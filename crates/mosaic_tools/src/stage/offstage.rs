@@ -1,17 +1,24 @@
 //! The world outside of a program on a stage, which nothing comes from and nothing gets into.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, Files, Memory, OperationId, Platform, Request};
+use mosaic_interp::platform::{
+    Answer, Files, Memory, OperationId, Platform, Request, decode_picture,
+};
+use mosaic_interp::value::Image;
 use mosaic_interp::{Code, Trap, Value};
 use mosaic_paint::Pixmap;
-use mosaic_scene::Str;
+use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{Surroundings, Time};
 
 /// Clocks and chance are the same every time. What the program stores and writes is only there as long as the stage. Requests to
 /// the network, to files that aren't there and to foreign code never get an answer, so what waits for one shows how it
-/// waits.
+/// waits. Only pictures of the program itself, its assets, are read.
 #[derive(Debug)]
 pub struct Offstage {
     /// Files, stored values and the clipboard, all empty at first. Put something in here to have it.
@@ -20,6 +27,8 @@ pub struct Offstage {
     pub time: Time,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
+    /// Where the pictures are that come with the program, by the names that it has for them.
+    pub assets: Rc<HashMap<String, PathBuf>>,
 }
 
 impl Offstage {
@@ -31,6 +40,7 @@ impl Offstage {
             memory,
             time: around.time,
             unanswered: Vec::new(),
+            assets: Rc::default(),
         }
     }
 
@@ -133,6 +143,26 @@ impl Platform for Offstage {
         picture: &Pixmap,
     ) -> Result<bool, Trap> {
         self.memory.matches_picture(file, name, picture)
+    }
+
+    fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
+        match source {
+            Image::Url(url) => {
+                self.leave(format!("the picture {:?}", url.as_str()));
+                None
+            }
+            Image::Asset(name) => {
+                let file = self.assets.get(name.as_str()).map(std::fs::read);
+                let picture = file
+                    .and_then(Result::ok)
+                    .and_then(|file| decode_picture(&file));
+                if picture.is_none() {
+                    self.leave(format!("the picture {:?}", name.as_str()));
+                }
+                picture
+            }
+            _ => self.memory.picture(image, source),
+        }
     }
 
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {

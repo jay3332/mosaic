@@ -146,9 +146,7 @@ impl Answer for Seen {
                 .iter()
                 .position(|tree| *tree == trees[at] && !tree.is_empty());
             match same {
-                Some(same) => {
-                    out.push_str(&format!(": the same as {}\n", heading(same)))
-                }
+                Some(same) => out.push_str(&format!(": the same as {}\n", heading(same))),
                 None => {
                     out.push('\n');
                     out.push_str(&trees[at]);

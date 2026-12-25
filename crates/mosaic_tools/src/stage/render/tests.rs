@@ -49,7 +49,11 @@ fn labels_say_what_differs() {
     let labels = |given: &[(&str, &str)]| {
         let shots = shots("Save", given);
         let labels = (0..shots.all.len()).map(|shot| shots.label(shot));
-        (shots.common.clone(), labels.collect::<Vec<_>>(), shots.group)
+        (
+            shots.common.clone(),
+            labels.collect::<Vec<_>>(),
+            shots.group,
+        )
     };
     let size = ("size", "120x40");
     assert_eq!(labels(&[size]), (vec!["120x40".into()], vec!["".into()], 1));
@@ -85,7 +89,9 @@ fn there_is_room_for_everything() {
         (0..12).map(|_| cell(20.0, 20.0, "20x20")).collect(),
         (0..7).map(|_| cell(8.0, 8.0, long)).collect(),
         vec![cell(1280.0, 800.0, "wide"), cell(390.0, 844.0, "narrow")],
-        (0..40).map(|n| cell(300.0, 40.0 * n as f32, "tall")).collect(),
+        (0..40)
+            .map(|n| cell(300.0, 40.0 * n as f32, "tall"))
+            .collect(),
         vec![cell(1.0, 9000.0, "a line"), cell(9000.0, 1.0, "another")],
     ];
     for (number, cells) in sheets.iter().enumerate() {
@@ -112,7 +118,10 @@ fn there_is_room_for_everything() {
             for (at, area) in areas.iter().enumerate() {
                 assert!(all.contains(area), "{number}: {area:?} in {all:?}");
                 for other in &areas[..at] {
-                    assert!(area.intersect(other).is_empty(), "{number}: {area:?} {other:?}");
+                    assert!(
+                        area.intersect(other).is_empty(),
+                        "{number}: {area:?} {other:?}"
+                    );
                 }
             }
         }
@@ -125,7 +134,11 @@ fn phones_stand_next_to_each_other_and_rows_below() {
         let mut shots = shots("Save", &[("size", size), ("dark", "both")]);
         let sheet = shots.sheet(None);
         let first = sheet.places[0].top;
-        sheet.places.iter().filter(|place| place.top == first).count()
+        sheet
+            .places
+            .iter()
+            .filter(|place| place.top == first)
+            .count()
     };
     assert_eq!(columns("390x844"), 2);
     assert_eq!(columns("390x60"), 1);

@@ -47,9 +47,11 @@ Where the instructions go, in percent:
 
 ## To go on
 ### `render`
-- Written, but not compiled yet and not registered: `crates/mosaic_tools/src/stage/render/` (`mod.rs` takes the shots, `sheet.rs` arranges them, `pen.rs` writes labels, `answer.rs` is what the command says) and `crates/mosaic_cli/src/commands/render.rs`.
-- To register: `mod render;` and `pub use render::{File, Picture, Rendered, SIDE, Shot, Shots};` in `stage/mod.rs`, `mosaic_text.workspace = true` in the `Cargo.toml` of `mosaic_tools`, `Session::rescale(scale)` in `crates/mosaic_interp/src/tools/session.rs` (sets `setup.scale` and tells the windows), and the command in `crates/mosaic_cli/src/commands.rs` like `tree`, with `--out` (`-o`).
-- Next: compile, look at pictures, tests in `crates/mosaic_cli/tests/program/render.rs`, pictures in terminals, very tall components in columns, several themes and states, speed.
+- **Works**: `mosaic render <what>` with all options for what is around it, one picture or several on a sheet with labels, `--out` (`-o`) for a file, a folder with one file for each, or `-`. Without it, the picture goes into `.mosaic` of the package. `--json`. Without `--scale` there are 2 pixels for each px if the picture stays small, otherwise 1, or fewer so that it has at most 1568 on its longer side.
+- Several themes, languages, sizes of text and sets of properties at once, for `tree` too (`surroundings.rs`).
+- Where: `crates/mosaic_tools/src/stage/render/` (`mod.rs` takes the shots, `sheet.rs` arranges them, `pen.rs` writes labels, `answer.rs` is what the command says), `crates/mosaic_cli/src/commands/render.rs`, `Session::rescale` in `mosaic_interp`.
+- **Half done**: pictures in terminals. `crates/mosaic_tui/src/inline.rs` asks the terminal and makes the bytes, and isn't used or tested yet.
+- **Next**: run the tests (`crates/mosaic_tools/src/stage/render/tests.rs`, `crates/mosaic_cli/tests/program/render.rs`), look at every kind of sheet, very tall components in columns, states such as hover and focus, speed.
 
 ### `run`
 - **Finished, first version**: `mosaic run [what]` shows a package, a file or a component in a window, or in the terminal with `--target terminal`, without a display and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain. It goes away when it is corrected. A stop of the program is shown in the same way.

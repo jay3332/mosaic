@@ -78,7 +78,14 @@ fn a_place_that_nobody_has_to_name() {
 #[test]
 fn several_on_a_sheet() {
     let folder = Folder::package(ROW);
-    let options = ["--size", "300x100,600x100", "--dark", "both", "-o", "a/b.png"];
+    let options = [
+        "--size",
+        "300x100,600x100",
+        "--dark",
+        "both",
+        "-o",
+        "a/b.png",
+    ];
     let words = [&["render", "PersonRow", "--json"], &options[..]].concat();
     let json = folder.run(&words).json(0);
     let all = json.at("pictures").and_then(Json::as_arr).unwrap();
@@ -89,11 +96,18 @@ fn several_on_a_sheet() {
     let (width, height) = size(&folder, "a/b.png");
     assert_eq!(sides, (width.into(), height.into()));
     let views = picture.at("views").and_then(Json::as_arr).unwrap();
-    let labels = views.iter().map(|view| view.at("label").and_then(Json::as_str).unwrap());
+    let labels = views
+        .iter()
+        .map(|view| view.at("label").and_then(Json::as_str).unwrap());
     let labels: Vec<_> = labels.collect();
     assert_eq!(
         labels,
-        ["300x100, light", "600x100, light", "300x100, dark", "600x100, dark"]
+        [
+            "300x100, light",
+            "600x100, light",
+            "300x100, dark",
+            "600x100, dark"
+        ]
     );
     // Each has its place, and none is on another.
     let places = views.iter().map(|view| {
@@ -113,12 +127,24 @@ fn several_on_a_sheet() {
 #[test]
 fn large_ones_get_smaller_and_say_so() {
     let folder = Folder::package(ROW);
-    let words = ["render", "PersonRow", "--size", "3000x400,390", "-o", "a.png"];
+    let words = [
+        "render",
+        "PersonRow",
+        "--size",
+        "3000x400,390",
+        "-o",
+        "a.png",
+    ];
     let text = folder.run(&words).ended(0);
     let (width, height) = size(&folder, "a.png");
-    assert!(width.max(height) <= 1568 && width > 1400, "{width}x{height}");
+    assert!(
+        width.max(height) <= 1568 && width > 1400,
+        "{width}x{height}"
+    );
     assert!(text.contains(", made smaller to "), "{text}");
-    let text = folder.run(&[&words[..], &["--scale", "1"]].concat()).ended(0);
+    let text = folder
+        .run(&[&words[..], &["--scale", "1"]].concat())
+        .ended(0);
     assert!(size(&folder, "a.png").0 > 3000);
     assert!(!text.contains("smaller"), "{text}");
 }
@@ -132,8 +158,16 @@ fn each_in_a_file() {
         .ended(0);
     let files = text.lines().filter(|line| line.contains(".png"));
     let files: Vec<&str> = files.map(|line| line.split("  ").next().unwrap()).collect();
-    let expected = ["300x100-light", "600x100-light", "300x100-dark", "600x100-dark"];
-    assert_eq!(files, expected.map(|name| format!("all/PersonRow-{name}.png")));
+    let expected = [
+        "300x100-light",
+        "600x100-light",
+        "300x100-dark",
+        "600x100-dark",
+    ];
+    assert_eq!(
+        files,
+        expected.map(|name| format!("all/PersonRow-{name}.png"))
+    );
     for file in files {
         size(&folder, file);
     }
@@ -162,8 +196,14 @@ fn what_is_wrong() {
     assert!(text.contains("can't be written"), "{text}");
     // A program that stops still shows how far it came, but one with errors has no picture.
     let text = folder.run(&["render", "Broken", "-o", "b.png"]).ended(1);
-    assert!(text.contains("error[int.") && text.starts_with("b.png"), "{text}");
-    folder.write("src/other.mos", "export component Other { Text(1 + \"\") }\n");
+    assert!(
+        text.contains("error[int.") && text.starts_with("b.png"),
+        "{text}"
+    );
+    folder.write(
+        "src/other.mos",
+        "export component Other { Text(1 + \"\") }\n",
+    );
     let text = folder.run(&["render", "Other", "-o", "c.png"]).ended(1);
     assert_eq!(text, folder.run(&["tree", "Other"]).ended(1));
     assert!(!folder.path().join("c.png").exists());

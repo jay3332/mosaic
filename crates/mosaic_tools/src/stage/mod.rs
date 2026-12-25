@@ -46,8 +46,9 @@
 //!
 //! - **The same every time.** Clocks, random numbers and made-up values are always the same, and nothing depends on the
 //!   machine.
-//! - **Nothing gets out.** The network, files and foreign code are never reached. What the program asked for is in
-//!   [`Stage::unanswered`], and what waits for it shows how it waits. A stand-in answers: `services` in the surroundings.
+//! - **Nothing gets out.** The network, files and foreign code are never reached. Only the program's own pictures are read, those
+//!   of `asset`. What the program asked for is in [`Stage::unanswered`], and what waits for it shows how it waits. A stand-in
+//!   answers: `services` in the surroundings.
 //! - **It ends.** Code that never ends is stopped, and [`Stage::stop`] says where.
 //! - **Only what matters counts.** A program with errors isn't run, and [`Refusal::Errors`] leads to what `mosaic check` says.
 //!   But errors in files that the subject doesn't need, directly or through others, don't prevent it: it runs without those
@@ -319,7 +320,8 @@ impl Stage {
 }
 
 fn start(play: &Play) -> Result<Session, Failure> {
-    let platform = Box::new(Offstage::new(&play.around));
+    let mut platform = Box::new(Offstage::new(&play.around));
+    platform.assets = play.places.clone();
     let options = Options {
         step_limit: Some(STEPS),
         ..Options::default()

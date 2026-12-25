@@ -138,7 +138,11 @@ impl Shots {
     /// Finds out what the shots have in common, and what is different about each.
     fn name(&mut self) {
         let props = Surroundings::different_props(self.all.iter().map(|shot| &shot.around));
-        let traits = self.all.iter().zip(props).map(|(shot, props)| shot.traits(props));
+        let traits = self
+            .all
+            .iter()
+            .zip(props)
+            .map(|(shot, props)| shot.traits(props));
         let traits: Vec<_> = traits.collect();
         let Some(first) = traits.first() else {
             return;
@@ -161,7 +165,11 @@ impl Shots {
         let count = traits.len();
         let changes = |kind: &&usize| count > 1 && traits[0][**kind] != traits[1][**kind];
         let changing: Vec<usize> = different.iter().filter(changes).copied().collect();
-        let begins = |at: &usize| changing.iter().all(|kind| traits[*at][*kind] == first[*kind]);
+        let begins = |at: &usize| {
+            changing
+                .iter()
+                .all(|kind| traits[*at][*kind] == first[*kind])
+        };
         let group = (1..count).find(begins).unwrap_or(count);
         self.group = if count.is_multiple_of(group) {
             group
@@ -300,10 +308,7 @@ impl Shot {
                 Some(theme) => Trait::Said(theme.clone()),
                 None => Trait::Usual("usual theme".into()),
             },
-            of(
-                around.language == usual.language,
-                around.language.clone(),
-            ),
+            of(around.language == usual.language, around.language.clone()),
             yes(around.rtl == Some(true), "from right to left"),
             of(
                 around.text_scale == 1.0,
