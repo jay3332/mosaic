@@ -297,6 +297,8 @@ fn compiling() {
         Json::Null,
     );
     assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
+    // What could be better in the library isn't said to somebody who uses it.
+    assert_eq!(list(&answer, "diagnostics").len(), 1, "{answer}");
     let hello = include_str!("../../../examples/hello.mos");
     let answer = about(&mut play, "compile", &[("main.mos", hello)], Json::Null);
     if !cfg!(feature = "web") {
@@ -327,7 +329,7 @@ fn compiling() {
 #[cfg(feature = "web")]
 fn names_of_fields_are_short() {
     let mut play = Play::new();
-    let text = "component Item {\n  property open: bool\n  computed icon = if open { Icon.check } else { Icon.search }\n  Row { icon  Text(\"a\") }\n}\n\nexport component Main {\n  state items = [1, 2]\n  Column {\n    for item in items key item { Item(open: item > 1, enter: .slide_up) }\n    Button(\"b\", icon: .plus, on click => items.push(3))\n  }\n}\n";
+    let text = "component Item {\n  property open: bool\n  computed icon: IconData = if open { .check } else { .search }\n  Row {\n    Icon(icon)\n    Text(\"a\")\n  }\n}\n\nexport component Main {\n  state items = [1, 2]\n  Column {\n    for item in items key item {\n      Item(open: item > 1, enter: .slide_up)\n    }\n    Button(icon: .plus, on click => items.push(3)) { \"b\" }\n  }\n}\n";
     let answer = about(&mut play, "compile", &[("main.mos", text)], Json::Null);
     assert!(is_ok(&answer), "{answer}");
     let js = string(&answer, "js");

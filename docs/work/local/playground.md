@@ -14,17 +14,17 @@ The compiler for the page, how the page asks it, the page, and **a second module
 - `playground/compiler/`: a class with promises, the thread behind it, and the module by itself. Questions that are out of date get no answer, and those that still wait are never begun. After a stop, or after 10 seconds, it goes on with a new module or thread.
 - [`playground/README.md`](../../../playground/README.md) says all that a page has to know.
 
-**Size:** 5724 kB, with gzip 1850 kB, **with brotli 1351 kB** of the 1.5 MB, with the shared branch as of `6cf404e4`. It was 871 kB on the evening of 24 December: 480 kB have come with what the checker learned since. **Two more nights like this one, and it is over the limit.** What was saved is in [its own section](#where-the-bytes-went).
+**Size:** 5873 kB, with gzip 1894 kB, **with brotli 1383 kB** of the 1.5 MB, with the shared branch as of `8d041192`. It was 871 kB on the evening of 24 December, 1156 in the night, and 1351 two hours before this one: what the checker learns costs about 30 kB in an hour. **At this speed it is over the limit within this day.** What was saved is in [its own section](#where-the-bytes-went), and what would help next is there too.
 
-**Speed:** checking 200 lines takes about 21 ms of processor time in Node at best, after 108 for the first and 30 for the second check. All with a load of 26 on 4 cores, so the real numbers are lower. Before the last two merges it was 13, 105 and 21, with less load. So it is under the 50 ms on a computer, and above on a processor that is four times slower, as in a phone: 117 ms in the middle and 900 for the first, before these merges. See [*Where the time goes*](#where-the-time-goes).
+**Speed:** checking 200 lines takes 21 ms of processor time in Node at best and 27 in the middle, after 116 for the first and 31 for the second check, with a load of 32 on 4 cores. Such a load alone makes it slower, but the way it goes is clear: it was 13, 105 and 21 in the night. So it is under the 50 ms on a computer, and above on a processor that is four times slower, as in a phone: 117 ms in the middle and 900 for the first, measured in the night. See [*Where the time goes*](#where-the-time-goes).
 
-**Memory:** 16.6 MB at first, 22.3 MB after 200 checks, and the same after 1000 different ones.
+**Memory:** 23.1 MB at first, 27.6 MB after 40 different checks, and the same after 200. In the night it was 16.6 and 22.3, and the same after 1000.
 
 ### Web pages
 
 `show.wasm` has the generator, and `compile` makes `index.html`, `app.css` and `app.js` of a program, and one document out of them for a frame.
 
-- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each. **37 of 51 work in both builds**, 5 more in one of them. The others are in the table below.
+- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each. **38 of 51 work in both builds**, 4 more in one of them. The others are in the table below.
 - An app with routes needs an address, which a document in a frame doesn't have. The document says that it begins at `/`, and then `examples/mail` goes from place to place.
 - **A program without an `app`** becomes a page of the component that `show` takes, or of the one that is asked for by name. That uses `mosaic_check::start`, as whoever builds a program does.
 - **It has a thread of its own**, so the program that runs doesn't wait for it. Where the generator stops or needs more than 10 s, the page gets a sentence and not an error.
@@ -36,7 +36,7 @@ What doesn't become a page, or not one that works:
 |---|---|---|
 | `ports/compass`, `drawing_board`, `jetsnack` | `canvas.clip_rect` isn't there for the web yet, and the page says so | `mosaic_js` |
 | `ports/puzzles`, release | Stops in `mosaic_ir/src/uses/last.rs:111`, "the len is 0 but the index is 2" | `mosaic_ir` |
-| `dashboard`, `ports/fluid`, `puzzles` and `uptime` with `dev`, `ports/glow` in release | Not ready after 60 s, and `uptime` in release after 27. `dashboard` in release takes 3 s | `mosaic_ir` or `mosaic_js` |
+| `dashboard`, `ports/fluid`, `puzzles` and `uptime` with `dev`, `ports/glow` in release | Not ready after 60 s, and `uptime` in release after 23 to 27. `dashboard` in release takes 2 to 4 s | `mosaic_ir` or `mosaic_js` |
 | `ports/sqlime` | Needs a library in C | Nobody |
 | `checkout`, `invite_row`, `small/10_promises`, `kernels` | Their components need a value, or there is none. The page gets a sentence that says it | Nobody |
 
@@ -49,7 +49,7 @@ What doesn't become a page, or not one that works:
 - **It is safe by its nature.** The program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
 - **Size:** 12,783 kB, with gzip 4339 kB, **with brotli 3204 kB**, with the generator, of which 335 kB are fonts and about 130 the tables of all languages. The generator was 242 kB when it couldn't do views. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4. With more than 8 MB, Chromium doesn't start it on the thread of the page any more. `Stage` has a thread for it.
 - **Speed**, processor time in Chromium: the first program 300 to 355 ms, a changed one 80 to 90 ms, a step of scrolling 0.4 ms. Four times slower: 2 s, 445 ms and 8.5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
-- **Memory:** 40.3 MB after 200 changes, and 40.7 after 1000.
+- **Memory:** 57 MB after 80 changes, and the same after 200. In the night it was 40.3, and 40.7 after 1000.
 
 **My recommendation** stays: `show` for the preview, and `compile` for *Output*, where somebody wants to see HTML, CSS and JavaScript. Both are useful: pages are real and have an accessibility tree, but the generator needs seconds for a large program, still stops at some, and doesn't survive a loop that never ends. The interpreter answers in 0.1 s and survives everything. A button *As a web page* could open what `compile` gives in the frame that is there.
 
@@ -113,11 +113,14 @@ Each line has everything of the lines before it, except where it says *instead*.
 | With the shared branch as of `9372352`: themes, templates, apps, tests, kernels | 4870 | 1530 | 1130 | 98 | 20.0 | 11.5 |
 | **Without the tables of all languages**, which the checker doesn't need, used | 4308 | 1399 | 1034 | 97 | 19.5 | 11.7 |
 | With the shared branch as of `2a2d88f`: shaders, specs, more rules | 4824 | 1570 | 1156 | 105 | 21.2 | 13.1 |
-| With the shared branch as of `6cf404e4`: translations, moments, more rules. **This is it now**. The times are with a load of 26 | 5724 | 1850 | 1351 | 108 | 29.5 | 20.8 |
+| With the shared branch as of `6cf404e4`: translations, moments, more rules. The times are with a load of 26 | 5724 | 1850 | 1351 | 108 | 29.5 | 20.8 |
+| With the shared branch as of `8d041192`. **This is it now**. The times are with a load of 32 | 5873 | 1894 | 1383 | 116 | 30.6 | 20.8 |
 
 `mosaic_syntax` with s is for the stack and not for the time. With z, the deepest programs needed 600 kB of the browser's stack, and with s 350 as before. Chromium has 840 on a thread, and the others aren't known.
 
 By crate, in kB with brotli, each by itself: `mosaic_check` 483, the library of Rust 329, `mosaic_syntax` 161, `mosaic_ir` 77, `mosaic_solver` 33, `mosaic_shader` 26, `mosaic_locale` 21, the others 36, and 236 of data, most of which is the text of the library. `node playground/build.mjs --parts` says it.
+
+**What would help next**, in this order: `opt-level` z for `mosaic_check` too, about 60 kB in the night, with checks that take a third longer. Or a smaller text of the library, which is most of the data: parts that few programs use, such as charts, could come when a program names them.
 
 **The board has decided for `opt-level = "s"`.** What is used is smaller and nearly as fast: s only for what runs with every key, and z for the rest.
 
