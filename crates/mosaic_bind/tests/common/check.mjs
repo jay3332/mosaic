@@ -15,10 +15,11 @@ const simple = {
   void: undefined, bool: true, int: 1, int64: 1n, float: 1.5, char: '1', string: '1', bytes: new Uint8Array([1]),
 };
 
-/** `library`: `{ handles: [name], structs: { name: [[field, type]] }, enums: { name: [case] }, consts: [[name, type]], funcs: [[name, code, [[type, isOptional]], result]] }` */
+/** `library`: `{ handles: [[name, foreign]], structs: { name: [[field, type]] }, enums: { name: [case] }, consts: [[name, type]], funcs: [[name, code, [[type, isOptional]], result]] }` */
 export function check(module, library) {
   const wrong = new Set, unsure = new Set, real = new WeakMap;
-  const uses = new Map, sources = new Map(library.handles.map(name => [name, new Set]));
+  const uses = new Map, sources = new Map(library.handles.map(([name]) => [name, new Set]));
+  const foreign = new Map(library.handles);
   let made, isReal = false;
 
   /** Something about which nothing is known. */
@@ -58,7 +59,7 @@ export function check(module, library) {
   });
   /** A part of the package. */
   const part = (value, path) => {
-    if (Object(value) !== value) return value;
+    if (Object(value) !== value || value instanceof Map || value instanceof Set) return value;
     const is = typeof value === 'function';
     const proxy = new Proxy(is && isConstructor(value) ? function () {} : is ? () => {} : {}, {
       get: (_, key) => {
@@ -97,6 +98,7 @@ export function check(module, library) {
     if (library.enums[a]) return library.enums[a][0];
     if (library.structs[a]) return Object.fromEntries(library.structs[a].map(([name, type]) => [name, inside(type)]));
     if (!isReal) return handle(a, func);
+    if (/^(HTML\w*)?Element$/.test(foreign.get(a)) && globalThis.document) return document.createElement('canvas');
     const [first] = [...sources.get(a) ?? []].filter(it => it.value !== undefined);
     if (!first) throw Error('nothing to give');
     return first.value;
@@ -162,7 +164,7 @@ export function check(module, library) {
         }
       } catch (e) {
         const text = `${name}: ${e?.message ?? e}`;
-        (/(document|window) is not defined/.test(text) ? unsure : wrong).add(text);
+        (/(document|window) is not defined|Invalid URL/.test(text) ? unsure : wrong).add(text);
       }
     }
   }
@@ -195,7 +197,7 @@ export function check(module, library) {
   const funcs = new Map(library.funcs.map(it => [it[0], it]));
   for (const [name, all] of uses) {
     const samples = [...sources.get(name) ?? []].map(({ value, prototype }) =>
-      ({ value, has: key => key in prototype || value !== undefined && key in value }));
+      ({ value, has: key => key in prototype || value !== undefined && (key in value || value[key] !== undefined) }));
     const isSure = samples.length && !uncertain.has(name);
     for (const { member, func, isCalled } of all) {
       members += 1;

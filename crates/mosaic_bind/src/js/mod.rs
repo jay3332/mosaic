@@ -1,5 +1,6 @@
 //! JavaScript: from a package to a library.
 
+mod code;
 mod comment;
 mod cross;
 mod decide;
@@ -56,7 +57,7 @@ fn read(name: &str, options: &JsOptions) -> Result<(Library, Vec<Problem>), Prob
         name,
         version: package.version.as_deref().map(package::major),
         description: package.description,
-        code: package.code.as_ref().and_then(package::code),
+        code: package.code.iter().filter_map(code::Code::new).collect(),
         options,
     };
     Ok(decide::library(&types, scope, &about))

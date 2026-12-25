@@ -28,6 +28,15 @@ pub(super) struct Place {
     pub root: PathBuf,
 }
 
+impl Place {
+    /// Whether it is code with `import` and `export`, by its name and what its package says.
+    pub fn is_module(&self) -> bool {
+        let root = self.root.clone();
+        let json = Json::Null;
+        Folder { root, json }.is_module(&self.path)
+    }
+}
+
 /// A package that is there.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) struct Package {
@@ -37,8 +46,8 @@ pub(super) struct Package {
     pub description: String,
     /// The file with the declarations.
     pub types: Place,
-    /// The file with the code, if it was found.
-    pub code: Option<Place>,
+    /// The files with the code, if there are any: the one for a page first, and then the one for a server.
+    pub code: Vec<Place>,
 }
 
 /// A folder with a `package.json`.
@@ -154,7 +163,7 @@ impl Finder {
             version: None,
             description: String::new(),
             types,
-            code: inside(&root, name),
+            code: inside(&root, name).into_iter().collect(),
         })
     }
 
@@ -260,22 +269,27 @@ impl Folder {
         })
     }
 
-    /// The file with the code of an entry, as a page would load it.
-    fn code(&self, entry: Option<&str>) -> Option<Place> {
+    /// The files with the code of an entry: what a page would load, and what a server would, if that is another one.
+    fn code(&self, entry: Option<&str>) -> Vec<Place> {
         let key = entry.map_or_else(|| ".".to_owned(), |entry| format!("./{entry}"));
-        if let Some(exports) = self.json.get("exports") {
-            return targets(exports, &key, "browser")
-                .iter()
-                .find_map(|path| inside(&self.root, path));
-        }
         let text = |key: &str| self.json.get(key).and_then(Json::as_str);
-        let path = entry
-            .or_else(|| text("module"))
-            .or_else(|| text("main"))
-            .unwrap_or("index.js");
-        ["", ".js", "/index.js"]
-            .iter()
-            .find_map(|end| inside(&self.root, &format!("{path}{end}")))
+        let found = |target: &str| {
+            if let Some(exports) = self.json.get("exports") {
+                return targets(exports, &key, target)
+                    .iter()
+                    .find_map(|path| inside(&self.root, path));
+            }
+            let path = entry
+                .or_else(|| text("module").filter(|_| target == "browser"))
+                .or_else(|| text("main"))
+                .unwrap_or("index.js");
+            ["", ".js", "/index.js"]
+                .iter()
+                .find_map(|end| inside(&self.root, &format!("{path}{end}")))
+        };
+        let mut out: Vec<Place> = ["browser", "node"].into_iter().filter_map(found).collect();
+        out.dedup();
+        out
     }
 
     /// Whether a file of the package has `import` and `export`.
@@ -293,102 +307,6 @@ impl Folder {
                 json.and_then(|json| Some(json.get("type")?.as_str()? == "module"))
                     .unwrap_or(false)
             }
-        }
-    }
-}
-
-/// Whether the file with the code of a package has `import` and `export`, and its text.
-pub(super) fn code(place: &Place) -> Option<(bool, String)> {
-    let text = read(&place.path)?;
-    let folder = Folder {
-        root: place.root.clone(),
-        json: Json::Null,
-    };
-    // The field `module` is for files that have them, whatever `type` says.
-    let has_export = || {
-        let mut lines = text.lines().map(str::trim_start);
-        lines.any(|line| {
-            [
-                "export ", "export{", "export*", "import ", "import{", "import\"",
-            ]
-            .iter()
-            .any(|it| line.starts_with(it))
-        }) || text.contains(";export{")
-            || text.contains(";export default")
-            || text.contains("}export{")
-    };
-    Some((folder.is_module(&place.path) || has_export(), text))
-}
-
-/// Whether code without `export` says that it exports a name, in one of the ways that Node and other tools look for:
-/// `exports.name =`, `exports["name"] =`, `defineProperty(exports, "name"`, and `module.exports = { name, other: value }`.
-pub(super) fn says_export(text: &str, name: &str) -> bool {
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-    let is_set = |rest: &str| {
-        let rest = rest.trim_start();
-        rest.starts_with('=') && !rest.starts_with("==")
-    };
-    for (at, _) in text.match_indices("exports") {
-        if text[..at].ends_with(is_part) {
-            continue;
-        }
-        let rest = &text[at + "exports".len()..];
-        let is_there = if let Some(rest) = rest.strip_prefix('.') {
-            rest.strip_prefix(name).is_some_and(is_set)
-        } else if let Some(rest) = rest.strip_prefix('[') {
-            let rest = rest.trim_start_matches(['"', '\'']);
-            let rest = rest.strip_prefix(name);
-            rest.is_some_and(|rest| is_set(rest.trim_start_matches(['"', '\'', ']'])))
-        } else if let Some(rest) = rest.trim_start().strip_prefix(',') {
-            let rest = rest.trim_start().trim_start_matches(['"', '\'']);
-            let rest = rest.strip_prefix(name);
-            text[..at].ends_with('(') && rest.is_some_and(|rest| rest.starts_with(['"', '\'']))
-        } else if is_set(rest) {
-            let value = rest.trim_start()[1..].trim_start();
-            // The names are those of another file then.
-            value.starts_with("require(")
-                || value
-                    .strip_prefix('{')
-                    .is_some_and(|value| lists_export(value, name))
-        } else {
-            false
-        };
-        if is_there {
-            return true;
-        }
-    }
-    false
-}
-
-/// Whether a name is in `a, b: c, 'd': e }`. What stands behind the first value that isn't a name is never seen.
-fn lists_export(mut text: &str, name: &str) -> bool {
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-    let word = |text: &mut &str| {
-        let rest = text.trim_start().trim_start_matches(['"', '\'']);
-        let end = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
-        let word = rest[..end].to_owned();
-        *text = rest[end..].trim_start_matches(['"', '\'']).trim_start();
-        word
-    };
-    loop {
-        let found = word(&mut text);
-        if found.is_empty() {
-            return false;
-        }
-        if let Some(rest) = text.strip_prefix(':') {
-            text = rest.trim_start();
-            // A text or a number ends it.
-            if !text.starts_with(|c| is_part(c) && !c.is_ascii_digit()) {
-                return false;
-            }
-            word(&mut text);
-        }
-        if found == name {
-            return true;
-        }
-        match text.strip_prefix(',') {
-            Some(rest) => text = rest,
-            None => return false,
         }
     }
 }
@@ -454,7 +372,7 @@ pub(super) fn read(path: &Path) -> Option<String> {
 }
 
 /// A path in a package, from a folder in it. `None` if it leads out.
-fn join(folder: &str, path: &str) -> Option<String> {
+pub(super) fn join(folder: &str, path: &str) -> Option<String> {
     let mut parts: Vec<&str> = folder
         .split(['/', '\\'])
         .filter(|it| !matches!(*it, "" | "."))
@@ -470,7 +388,7 @@ fn join(folder: &str, path: &str) -> Option<String> {
 }
 
 /// A file in a package, if it really is there and in it.
-fn inside(root: &Path, path: &str) -> Option<Place> {
+pub(super) fn inside(root: &Path, path: &str) -> Option<Place> {
     let path = fs::canonicalize(root.join(join("", path)?)).ok()?;
     (path.starts_with(root) && path.is_file()).then(|| Place {
         path,
@@ -642,39 +560,6 @@ fn fits(range: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What `Object.keys(await import(…))` says in Node.
-    #[test]
-    fn exports_without_export() {
-        let has = |text: &str, name: &str| says_export(text, name);
-        assert!(has("exports.add = add;", "add"));
-        assert!(has("module.exports.add=add", "add"));
-        assert!(has("exports['add'] = 1", "add"));
-        assert!(has("Object.defineProperty(exports, \"add\", {})", "add"));
-        assert!(has("module.exports = { sub, 'x': y, add }", "add"));
-        assert!(has(
-            "module.exports = { sub, add: require('fs'), y }",
-            "add"
-        ));
-        assert!(has("exports = module.exports = { sub, add }", "add"));
-        assert!(!has("module.exports = { sub, add: 'x', y }", "add"));
-        assert!(!has(
-            "module.exports = { sub, x: require('fs'), add }",
-            "add"
-        ));
-        assert!(has("module.exports = require('./other')", "add"));
-        assert!(!has(
-            "exports.adder = 1; exports.add == 2; my_exports.add = 1",
-            "add"
-        ));
-        assert!(!has("module.exports = { sub() {}, add }", "add"));
-        assert!(!has(
-            "module.exports = { sub: function () {}, add }",
-            "sub2"
-        ));
-        assert!(!has("iconv = module.exports; iconv.add = 1", "add"));
-        assert!(!has("module.exports = {", "add"));
-    }
 
     #[test]
     fn names() {

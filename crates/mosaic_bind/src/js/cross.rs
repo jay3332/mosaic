@@ -36,6 +36,7 @@ pub(super) const USELESS: Why = "gives something that nothing here takes";
 pub(super) const INTERNAL: Why = "has a type that the package keeps for itself";
 pub(super) const KIND: Why = "is a class that functions of the package make";
 pub(super) const HOOK: Why = "is a function that the package calls itself";
+pub(super) const NOWHERE: Why = "is in the declarations, and not in the code of the package";
 pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
@@ -212,6 +213,8 @@ impl<'n> At<'n> {
 pub(super) struct Facts<'a> {
     /// Classes that some function takes. What extends one of them is held as this one, so that it can be given.
     pub given: BTreeSet<Symbol<'a>>,
+    /// What functions give, rather than constants.
+    pub made: BTreeSet<Symbol<'a>>,
     /// What functions of the package itself give, whether it has a name for others or not.
     pub direct: BTreeSet<Symbol<'a>>,
     /// Interfaces that can't be structs.
@@ -257,6 +260,8 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     pub failed: BTreeMap<(String, Way), Why>,
     /// The classes that the package exports, by their names.
     pub exported: HashMap<&'a str, Symbol<'a>>,
+    /// Classes that are only in the declarations. For whoever gets one, it is an object with fields.
+    pub absent: HashSet<Symbol<'a>>,
     /// All that the package has a name for, with what it extends. `None` if it only has names for one thing or two.
     pub public: Option<HashSet<Symbol<'a>>>,
     /// Whether what is looked at now belongs to a function of the package itself.
@@ -282,6 +287,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             opaque: BTreeSet::new(),
             json: BTreeSet::new(),
             exported: HashMap::new(),
+            absent: HashSet::new(),
             public: None,
             is_direct: false,
             direct: BTreeSet::new(),
@@ -301,11 +307,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     }
 
     pub fn is_class(&self, symbol: Symbol<'a>) -> bool {
-        self.types
-            .world
-            .decls(symbol)
-            .iter()
-            .any(|decl| matches!(decl.kind, super::tree::DeclKind::Class(_)))
+        let is_class =
+            |decl: &&super::tree::Decl<'a>| matches!(decl.kind, super::tree::DeclKind::Class(_));
+        !self.absent.contains(&symbol) && self.types.world.decls(symbol).iter().any(is_class)
     }
 
     /// Some packages declare a class once for others and once more for themselves: `Chart` of chart.js.
@@ -513,7 +517,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         };
         let is_known = self.facts.json.contains(&name) || self.json.contains(&name);
         if is_known && !has_text() {
-            return self.json(name.name, at);
+            let object = self.types.object(seen);
+            return self.json(name.name, object.as_deref(), at);
         }
         // `type Carousel = { next: () => void }` is something to hold, if the package gives it.
         if self.has_methods(seen, at.way) {
@@ -838,7 +843,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             || objects > 1 && objects == parts.len() && at.way == Way::Out
         {
             return match name {
-                Some(symbol) => self.json(symbol.name, at),
+                Some(symbol) => self.json(symbol.name, None, at),
                 None => Ok(self.handle(Holds::Own("any"), at.way)?.into()),
             };
         }
@@ -897,7 +902,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             } else if found.iter().chain([&first]).all(|it| is_number(&it.ty)) {
                 Ok(Type::Float.into())
             } else {
-                Err(SEVERAL)
+                found.push(first);
+                same_parts(&found).ok_or(SEVERAL)
             };
         }
         // Each of them is right, so the one that says most.
@@ -924,11 +930,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let points = |it: &Crossed| match &it.ty {
             Type::Named(name) => match Self::number(name).map(|n| &self.things[n]) {
                 Some(Thing::Struct(_)) if is_text => 39,
-                Some(Thing::Struct(data)) if data.origin.is_some() => 63,
+                Some(Thing::Struct(data)) if data.origin.is_some() => 62,
                 Some(Thing::Struct(_)) => 60,
                 Some(Thing::Enum { .. }) => 55,
-                Some(Thing::Handle(holds)) if Some(*holds) == result => 20,
-                Some(Thing::Handle(holds)) if Some(*holds) == this => 52,
+                Some(Thing::Handle(holds)) if at.is_top && Some(*holds) == result => 20,
+                // `a.equals(b)`, but a point for `bounds.contains(point | bounds)`.
+                Some(Thing::Handle(holds)) if Some(*holds) == this => 63,
                 Some(Thing::Handle(Holds::Symbol(_))) if is_text => 39,
                 // What the package gives can be given back then: `LatLng | { lat, lng } | [number, number]`.
                 Some(Thing::Handle(Holds::Symbol(symbol))) if self.is_class(*symbol) => 64,
@@ -1093,12 +1100,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             && object.props.len() < 4
             && object.props.iter().any(|it| !it.is_optional && is_kind(it))
         {
-            return self.json(&name, at);
+            return self.json(&name, Some(object), at);
         }
         match self.data(key, &name, about, object, at) {
             Err(why) if symbol.is_none() && at.way == Way::In && is_sayable(why) => {
                 match has_name {
-                    Some(symbol) => self.json(symbol.name, at),
+                    Some(symbol) => self.json(symbol.name, Some(object), at),
                     None => Err(why),
                 }
             }
@@ -1107,8 +1114,21 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     }
 
     /// Something that a struct can't say, but JSON can.
-    fn json(&mut self, name: &str, at: At<'_>) -> Crosses {
+    fn json(&mut self, name: &str, object: Option<&Object<'a>>, at: At<'_>) -> Crosses {
+        // `Config & { RETURN_DOM: true }` gives something else than a `Config`.
+        let mut fixes = Vec::new();
+        for prop in object.iter().flat_map(|object| &object.props) {
+            let seen = self.types.prop_type(prop);
+            if at.way == Way::In
+                && !prop.is_optional
+                && matches!(seen.head, Head::IsBool(_))
+                && let Some(only) = self.cross(&seen, at.inside())?.only
+            {
+                fixes.push(format!("{}: {only}", field_name(&prop.name)));
+            }
+        }
         Ok(Crossed {
+            how: (!fixes.is_empty()).then(|| format!("{{ ...$, {} }}", fixes.join(", "))),
             says: (at.way == Way::In).then(|| format!("`$` is the package's `{name}`, as JSON.")),
             ..self.handle(Holds::Own("any"), at.way)?.into()
         })
@@ -1180,6 +1200,25 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if let Some(ty) = worth(&object).filter(|_| !is_class && at.way == Way::In) {
             return Ok(ty.into());
         }
+        // `interface Numbers { length: number; [index: number]: number }`, which can be a `Float32Array`.
+        if let Some((key, of)) = &object.index
+            && !is_class
+            && matches!(self.types.see(key).head, Head::Number)
+            && object.prop("length").is_some()
+            && !object.props.iter().any(|prop| self.is_function(prop))
+        {
+            let of = self.types.see(of);
+            let list = self.list(&of, at)?;
+            return Ok(match (at.way, list.how) {
+                (Way::In, how) => Crossed {
+                    how,
+                    ..list.ty.into()
+                },
+                (Way::Out, how) => {
+                    Crossed::how(list.ty, put(&how.unwrap_or_else(|| "$".into()), ALL))
+                }
+            });
+        }
         if !is_class && !self.facts.opaque.contains(&symbol) {
             let is_field = |prop: &Prop<'a>| !prop.is_optional && !prop.name.starts_with('_');
             let has_methods = object
@@ -1195,7 +1234,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 && object.news.is_empty()
                 && !object.props.is_empty();
             if is_data && self.facts.json.contains(&symbol) {
-                return self.json(symbol.name, at);
+                return self.json(symbol.name, Some(&object), at);
             }
             // A `Plugin` with twenty hooks and a name isn't the name. Who gets one hands it on.
             if is_data && at.way == Way::Out && has_hooks(&object) {
@@ -1205,7 +1244,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                     // A program writes that as the documentation of the package has it.
                     Err(why) if is_data && at.way == Way::In && is_sayable(why) => {
                         self.json.insert(symbol);
-                        return self.json(symbol.name, at);
+                        return self.json(symbol.name, Some(&object), at);
                     }
                     // What comes out as a struct and can't go back in is better held.
                     Err(FUNCTION | MIXED | SEVERAL | BROWSER | NAME | INTERNAL)
@@ -1782,7 +1821,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             let args: Vec<String> = args.into_iter().flatten().collect();
             let call = format!("$({})", args.join(", "));
             let call = back.map_or(call.clone(), |back| put(&back, &call));
-            format!("(({}) => {call})", heads.join(", "))
+            format!("(({}) => {})", heads.join(", "), body(&call))
         });
         Ok(Crossed {
             how: how.map(adapter).transpose()?,
@@ -1850,45 +1889,71 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         })
     }
 
-    /// A function that the program gets. It is called as it is, so everything in it has to go without an adapter.
+    /// A function that the program gets.
     fn given_function(&mut self, form: &Form<'a>, name: &str) -> Crosses {
         let mut params = Vec::new();
-        for param in &form.sig.params {
+        let mut heads = Vec::new();
+        let mut args = Vec::new();
+        let mut is_plain = true;
+        for (i, param) in form.sig.params.iter().enumerate() {
             if param.is_rest {
-                break;
-            }
-            // A function in a variable has no defaults, so everybody would have to write `none`.
-            if param.is_optional {
                 break;
             }
             let seen = param
                 .ty
                 .as_ref()
                 .map_or(Head::Any.into(), |ty| self.see(&form.ty(ty)));
+            // A function in a variable has no defaults, so everybody would have to write `none`. But `(data?: Data) => string`
+            // is nothing without its data.
+            let is_simple =
+                |it: &Seen<'a>| matches!(it.head, Head::Number | Head::String | Head::Bool);
+            if param.is_optional && (i > 0 || self.types.parts(&seen).iter().any(is_simple)) {
+                break;
+            }
             let inner = format!("{name}{}", names::upper_camel(param.name));
-            let it = self.cross(&seen, At::top(Way::In, &inner).inside())?;
-            if it.how.is_some() || it.only.is_some() {
+            let it = self.cross(&seen, At::top(Way::In, &inner).inside());
+            let it = match it {
+                Err(_) if param.is_optional => break,
+                it => it?,
+            };
+            if it.only.is_some() {
                 return Err(FUNCTION);
             }
+            let it = if param.is_optional { it.optional() } else { it };
+            is_plain &= it.how.is_none();
+            let mut head = names::snake(param.name.trim_matches('_'));
+            if !names::is_usable(&head)
+                || is_js_word(&head)
+                || head == "it"
+                || heads.contains(&head)
+            {
+                head = format!("arg{}", i + 1);
+            }
+            args.push(it.how.map_or(head.clone(), |how| put(&how, &head)));
+            heads.push(head);
             params.push(it.ty);
         }
         let result = match &form.sig.result {
-            None => Type::Void,
+            None => Type::Void.into(),
             Some(ty) => {
                 let seen = self.see(&form.ty(ty));
                 if matches!(seen.head, Head::Void | Head::Undefined | Head::Never) {
-                    Type::Void
+                    Type::Void.into()
                 } else {
                     let name = format!("{name}Result");
-                    let it = self.cross(&seen, At::top(Way::Out, &name).inside())?;
-                    if it.how.is_some() {
-                        return Err(FUNCTION);
-                    }
-                    it.ty
+                    self.cross(&seen, At::top(Way::Out, &name).inside())?
                 }
             }
         };
-        Ok(Type::Func(params, Box::new(result)).into())
+        is_plain &= result.how.is_none();
+        let ty = Type::Func(params, Box::new(result.ty));
+        if is_plain {
+            return Ok(ty.into());
+        }
+        let call = format!("it({})", args.join(", "));
+        let call = result.how.map_or(call.clone(), |how| put(&how, &call));
+        let how = format!("((it) => ({}) => {})($)", heads.join(", "), body(&call));
+        Ok(Crossed::how(ty, adapter(how)?))
     }
 
     /// A type that JavaScript or the browser has.
@@ -2305,4 +2370,27 @@ pub(super) fn is_js_word(name: &str) -> bool {
         "yield",
     ];
     WORDS.contains(&name)
+}
+
+/// A list of everything in something that isn't an array itself.
+const ALL: &str = "Array.from($)";
+
+/// `[number, number] | Float32Array`, as the first of the two: what can be a list or a tuple of the same parts.
+fn same_parts(all: &[Crossed]) -> Option<Crossed> {
+    let part = |it: &Crossed| match &it.ty {
+        Type::List(of) => Some((**of).clone()),
+        Type::Tuple(parts) if parts.iter().all(|part| *part == parts[0]) => Some(parts[0].clone()),
+        _ => None,
+    };
+    let of = part(&all[0])?;
+    let is_same = |it: &Crossed| {
+        part(it) == Some(of.clone()) && it.how.as_deref().is_none_or(|how| how == ALL)
+    };
+    let mut tuples = all.iter().filter(|it| matches!(it.ty, Type::Tuple(_)));
+    let best = tuples.next().unwrap_or(&all[0]);
+    let is_one = tuples.all(|it| it.ty == best.ty);
+    // An array of any length isn't a tuple.
+    let is_known = |it: &Crossed| it.ty == best.ty || it.how.is_some();
+    (all.iter().all(is_same) && is_one && all.iter().all(is_known))
+        .then(|| Crossed::how(best.ty.clone(), ALL))
 }

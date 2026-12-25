@@ -15,7 +15,7 @@ use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{Extern, ExternFunc, ExternId, FuncBody, Opaque, Program, Ty, TypeTable};
 use mosaic_js::{Entry, Options, generate};
 
-use super::with_bodies;
+use super::{node, with_bodies};
 
 /// Makes the functions and the handles foreign again.
 fn with_extern(program: &mut Program, bound: &Bound) {
@@ -48,7 +48,12 @@ fn with_extern(program: &mut Program, bound: &Bound) {
                 });
                 handles.insert(Ty::Struct(id, Vec::new()), Ty::Opaque(opaque));
             }
-            ItemKind::Struct(_) | ItemKind::Const(_) => {}
+            ItemKind::Const(it) => funcs.push(ExternFunc {
+                func: known[&format!("value_of_{}", it.name)],
+                foreign: Some(format!("() => module.{}", it.name)),
+                outs: Vec::new(),
+            }),
+            ItemKind::Struct(_) => {}
         }
     }
     let library = ExternId(program.externs.len() as u32);
@@ -85,8 +90,10 @@ pub fn compile(bound: &Bound, name: &str, text: &str) -> Result<String, String> 
     project.add_file(package, &format!("{module}.mos"), text);
     let mut checked = mosaic_check::check(&project);
     let shown = |d| mosaic_base::render::text(project.sources(), d, false);
-    // Names of JavaScript are only right in an `extern` block.
-    let is_mistake = |d: &&mosaic_base::Diagnostic| d.is_error() && d.code != "naming.case";
+    // Names of JavaScript are only right in an `extern` block, and the values of constants come from the package.
+    let is_mistake = |d: &&mosaic_base::Diagnostic| {
+        d.is_error() && d.code != "naming.case" && d.code != "const.stops"
+    };
     let mistakes = checked.diagnostics.iter().filter(is_mistake);
     let mistakes: Vec<String> = mistakes.map(shown).collect();
     if !mistakes.is_empty() {
@@ -113,20 +120,54 @@ pub fn compile(bound: &Bound, name: &str, text: &str) -> Result<String, String> 
     Ok(output.text("app.js").expect("a script").to_owned())
 }
 
-/// Runs each function of the program in Node, and gives their names with what they give, in the order of the names.
-pub fn run(bound: &Bound, project: &Path, name: &str, text: &str) -> String {
+/// Runs each function of the program in Node or in a page, and gives their names with what they give, in the order of the
+/// names.
+pub fn run(bound: &Bound, project: &Path, name: &str, text: &str, is_page: bool) -> String {
     let app = format!("{name}.app.mjs");
     match compile(bound, name, text) {
         Ok(script) => std::fs::write(project.join(&app), script).unwrap(),
         Err(mistakes) => return mistakes,
     }
+    let end = if is_page {
+        "await globalThis.end(0, lines.join('\\n'));"
+    } else {
+        "console.log(lines.join('\\n'));"
+    };
+    // What waits is a generator, which gives functions that want its task. The names of the fields of a task are short in a
+    // released program, but the first one that is looked at says whether it is over.
     let code = format!(
-        "const app = await import('./{app}');\nfor (const name of Object.keys(app).sort()) {{\n  let end;\n  try {{ end = await app[name]() }} catch (e) {{ end = e.stack }}\n  console.log(name + ': ' + end);\n}}\n"
+        "const app = await import('./{app}');
+const finish = steps => new Promise((give, fail) => {{
+  let over;
+  const next = value => (step(value), {{ done: false, value() {{}} }});
+  const task = new Proxy({{}}, {{ set: () => true, get: (_, key) => (over ??= key) === key ? 0 : {{ next }} }});
+  const step = value => {{
+    try {{
+      const it = steps.next(value);
+      it.done ? give(it.value) : it.value(task);
+    }} catch (e) {{ fail(e) }}
+  }};
+  step();
+}});
+const lines = [];
+for (const name of Object.keys(app).sort()) {{
+  let end;
+  try {{
+    end = app[name]();
+    if (typeof end?.next === 'function') end = await finish(end);
+  }} catch (e) {{ end = e.stack }}
+  lines.push(name + ': ' + end);
+}}
+{end}
+"
     );
-    let file = project.join(format!("{name}.run.mjs"));
-    std::fs::write(&file, code).unwrap();
+    let script = format!("{name}.run.mjs");
+    std::fs::write(project.join(&script), code).unwrap();
+    if is_page {
+        return node::in_page(project, &script).1;
+    }
     let output = Command::new("node")
-        .arg(&file)
+        .arg(project.join(&script))
         .env("TZ", "UTC")
         .output()
         .unwrap();

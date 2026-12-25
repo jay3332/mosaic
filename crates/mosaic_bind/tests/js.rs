@@ -53,7 +53,7 @@ fn packages() {
         if !node::is_there() {
             eprintln!("{name}: not tested with Node");
         } else if let Verdict::NotHere(said) | Verdict::Wrong(said) =
-            node::compare(&bound.library, &project)
+            node::compare(&bound.library, &project, false)
         {
             panic!("{name}: Node says\n{said}");
         }
@@ -107,6 +107,34 @@ fn mistakes() {
     }
 }
 
+/// The packages of a project, without those that only have types, or some of them: `MOSAIC_BIND_ONLY=leaflet,three`.
+fn names(project: &Path) -> Vec<String> {
+    let inside = |folder: &Path| {
+        let entries = std::fs::read_dir(folder).unwrap();
+        let names = entries.map(|it| it.unwrap().file_name().to_string_lossy().into_owned());
+        names
+            .filter(|name| !name.starts_with('.'))
+            .collect::<Vec<_>>()
+    };
+    let modules = project.join("node_modules");
+    let mut names = Vec::new();
+    for name in inside(&modules) {
+        if name == "@types" {
+            continue;
+        } else if name.starts_with('@') {
+            let own = inside(&modules.join(&name));
+            names.extend(own.iter().map(|own| format!("{name}/{own}")));
+        } else {
+            names.push(name);
+        }
+    }
+    if let Ok(only) = std::env::var("MOSAIC_BIND_ONLY") {
+        names.retain(|name| only.split(',').any(|it| it == name));
+    }
+    names.sort();
+    names
+}
+
 /// Everything in a project with real packages: `MOSAIC_BIND_PROJECT=some/folder`. Nothing about them is known, except for
 /// what is always true.
 #[test]
@@ -114,11 +142,8 @@ fn whole_packages() {
     let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
         return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
     };
-    for package in std::fs::read_dir(project.join("node_modules")).unwrap() {
-        let name = package.unwrap().file_name().to_string_lossy().into_owned();
-        if name.starts_with(['.', '@']) {
-            continue;
-        }
+    let has_page = node::has_page();
+    for name in names(&project) {
         match bind_js(
             &name,
             &JsOptions {
@@ -128,8 +153,15 @@ fn whole_packages() {
         ) {
             Ok(bound) => {
                 sound(&bound);
-                let says = match node::compare(&bound.library, &project) {
-                    Verdict::NotHere(why) => format!("can't be loaded in Node: {why}"),
+                let mut verdict = node::compare(&bound.library, &project, false);
+                // Some need a page for loading, and some have less without one.
+                if has_page
+                    && (!matches!(verdict, Verdict::Right(_)) || bound.text.contains("\"Element\""))
+                {
+                    verdict = node::compare(&bound.library, &project, true);
+                }
+                let says = match verdict {
+                    Verdict::NotHere(why) => format!("can't be loaded: {why}"),
                     Verdict::Right(what) => what,
                     Verdict::Wrong(what) => format!("WRONG\n{what}"),
                 };
@@ -162,11 +194,21 @@ fn programs() {
     if !node::is_there() {
         return eprintln!("not tested: Node isn't there");
     }
+    let inside = |folder: PathBuf| {
+        let entries = std::fs::read_dir(folder).unwrap();
+        entries.map(|entry| entry.unwrap().path())
+    };
+    let mut programs: Vec<PathBuf> = inside(path("programs")).collect();
+    let pages = path("programs").join("page");
+    if node::has_page() {
+        programs.extend(inside(pages.clone()));
+    } else {
+        eprintln!("those that need a page aren't tested: Playwright isn't there");
+    }
     let mut wrong = Vec::new();
-    for program in std::fs::read_dir(path("programs")).unwrap() {
-        let program = program.unwrap().path();
+    for program in programs.iter().filter(|it| it.is_file()) {
         let name = program.file_stem().unwrap().to_string_lossy().into_owned();
-        let text = std::fs::read_to_string(&program).unwrap();
+        let text = std::fs::read_to_string(program).unwrap();
         let mut args = args(&name, &text);
         args.js.project = project.clone();
         let bound = args
@@ -174,7 +216,13 @@ fn programs() {
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
         let (code, wanted): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| !line.starts_with("// "));
-        let found = web::run(&bound, &project, &name, &code.join("\n"));
+        let found = web::run(
+            &bound,
+            &project,
+            &name,
+            &code.join("\n"),
+            program.starts_with(&pages),
+        );
         let wanted = wanted.join("\n").replace("// ", "");
         eprintln!("{name}\n{found}");
         if found.trim_end() != wanted {

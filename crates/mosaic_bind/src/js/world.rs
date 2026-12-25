@@ -470,9 +470,14 @@ impl<'a> World<'a> {
             return;
         }
         seen.push(scope);
-        let (links, decls, is_open) = {
-            let names = &self.scopes.borrow()[scope];
-            (names.links.clone(), names.decls.clone(), names.is_open)
+        let (links, decls, is_open, is_space) = {
+            let scopes = self.scopes.borrow();
+            let names = &scopes[scope];
+            let is_space = names
+                .parent
+                .is_some_and(|parent| scopes[parent].spaces.values().any(|it| *it == scope));
+            let (links, decls) = (names.links.clone(), names.decls.clone());
+            (links, decls, names.is_open, is_space)
         };
         let mut known: std::collections::HashSet<Cow<'a, str>> =
             out.iter().map(|it| it.name.clone()).collect();
@@ -487,9 +492,9 @@ impl<'a> World<'a> {
                 });
             }
         };
-        // In a module that is only declared, everything is for others. But where some declarations say `export`, a value
+        // In what is only declared, everything is for others. But where some declarations of a file say `export`, a value
         // that doesn't is a mistake of the declarations, and not there.
-        let says_export = decls.iter().any(|decl| decl.is_exported);
+        let says_export = !is_space && decls.iter().any(|decl| decl.is_exported);
         for decl in &decls {
             let is_value = matches!(
                 decl.kind,

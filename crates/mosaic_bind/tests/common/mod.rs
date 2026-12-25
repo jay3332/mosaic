@@ -8,7 +8,7 @@ pub mod web;
 
 use std::path::{Path, PathBuf};
 
-use mosaic_bind::model::{Effect, ItemKind, Library, Param, Pass, Type};
+use mosaic_bind::model::{Effect, ItemKind, Library, Origin, Param, Pass, Type};
 use mosaic_bind::write::ty;
 use mosaic_bind::{Args, Bound, rules};
 
@@ -125,6 +125,14 @@ fn with_bodies(library: &Library) -> String {
                 });
                 let fields = fields.collect::<Vec<_>>().join(", ");
                 format!("export struct {} {{ {fields} }}\n", it.name)
+            }
+            // The value comes from the package.
+            ItemKind::Const(it) if matches!(library.origin, Origin::Js { .. }) => {
+                let ty = ty(&it.ty);
+                format!(
+                    "func value_of_{0}() -> {ty} = panic(\"JavaScript\")\nexport const {0}: {ty} = value_of_{0}()\n",
+                    it.name
+                )
             }
             ItemKind::Const(it) => {
                 let value = match &it.ty {

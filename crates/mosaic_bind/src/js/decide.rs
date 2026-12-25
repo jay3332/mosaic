@@ -7,13 +7,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use super::code::{self, Code};
 use super::comment::Comment;
 use super::cross::{
     At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, HOOK, Holds, KEPT,
-    KIND, LIFTED, MIXED, NAME, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body, field_name,
-    has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
+    KIND, LIFTED, MIXED, NAME, NOWHERE, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body,
+    field_name, has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
 };
-use super::package;
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
 use super::world::{Entity, Export, Scope, Symbol};
@@ -49,8 +49,7 @@ pub(super) struct About<'o> {
     pub name: &'o str,
     pub version: Option<String>,
     pub description: String,
-    /// Whether its code has `import` and `export`, and the text of the code.
-    pub code: Option<(bool, String)>,
+    pub code: Vec<Code>,
     pub options: &'o JsOptions,
 }
 
@@ -301,21 +300,27 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
     fn package(&mut self, scope: Scope) {
         let exports = self.types.world.exports(scope);
         let is_whole = exports.iter().any(|it| it.name == "=");
-        let has_modules = self
-            .about
-            .code
-            .as_ref()
-            .is_none_or(|(is_module, _)| *is_module);
+        let has_modules = self.about.code.first().is_none_or(|code| code.is_module);
         let root = if is_whole && !has_modules {
             "module.default"
         } else {
             "module"
+        };
+        let has_default = exports.iter().any(|it| it.name == "default" && !it.is_type);
+        let about = self.about;
+        let find = |name: &str| match root {
+            "module" => code::find(&about.code, name, has_default),
+            _ => code::Found::InDefault,
         };
         for it in &exports {
             if !it.is_type {
                 self.direct.insert(it.name.clone().into_owned());
             }
             if let Entity::Symbol(symbol) = it.entity {
+                let is_one = !matches!(&*it.name, "=" | "default") && self.cross.is_class(symbol);
+                if is_one && find(&it.name) == code::Found::Nowhere {
+                    self.cross.absent.insert(symbol);
+                }
                 if !it.is_type {
                     self.cross.exported.insert(symbol.name, symbol);
                 }
@@ -358,8 +363,22 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     self.export(found, it.entity);
                 }
                 name => {
-                    let is_seen = root == "module" && self.is_seen(name);
-                    let root = if is_seen { root } else { "module.default" };
+                    let found = find(name);
+                    let is_seen = found == code::Found::Itself;
+                    let root = match found {
+                        code::Found::Itself => root,
+                        code::Found::InDefault => "module.default",
+                        code::Found::Nowhere => {
+                            let is_value = match it.entity {
+                                Entity::Symbol(symbol) => self.types.is_value(symbol),
+                                _ => true,
+                            };
+                            if is_value && !name.starts_with('_') {
+                                self.leave_out(name, NOWHERE);
+                            }
+                            continue;
+                        }
+                    };
                     let callee = format!("{root}{}", access(name));
                     let found = Found {
                         name,
@@ -417,23 +436,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         (classes > 2).then_some(out)
     }
 
-    /// Whether `import { name }` finds something. Of a file with `module.exports`, whoever loads it only sees the names that
-    /// it can read there without running it. All of them are in the default export.
-    fn is_seen(&self, name: &str) -> bool {
-        let Some((false, text)) = &self.about.code else {
-            return true;
-        };
-        text.contains("__esModule") || package::says_export(text, name)
-    }
-
     /// What the default export is in code. Older packages say `exports.default = …`, which some tools take off and others
     /// don't.
     fn default_access(&self) -> String {
-        let is_old = self.about.code.as_ref().is_some_and(|(is_module, text)| {
-            !is_module
-                && text.contains("__esModule")
-                && (text.contains("exports.default") || text.contains("exports[\"default\"]"))
-        });
+        let is_old = self.about.code.iter().any(Code::has_old_default);
         if is_old {
             "(module.default.default ?? module.default)".into()
         } else {
@@ -530,7 +536,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .any(|decl| matches!(decl.kind, DeclKind::Func(_) | DeclKind::Value(_)))
         {
             let seen = self.types.value(entity, &[], &Env::new(symbol.scope));
-            self.value(it, &seen, docs);
+            self.value_of(Some(symbol), it, &seen, docs);
         }
         if let Some(inner) = self.types.world.space(symbol) {
             self.spaces.push_back(Space {
@@ -572,8 +578,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             if is_copy(it) {
                 continue;
             }
-            // `marked.parse` is `parse`, if there is one.
-            let is_known = *is_function && !name.is_empty() && self.direct.contains(&*it.name);
+            // `marked.parse` is `parse`, if there is one, and `plugins.Title` is `Title`.
+            let is_known = !name.is_empty()
+                && self.direct.contains(&*it.name)
+                && (*is_function || self.is_thing(&it.name) && self.is_object(it.entity));
             if it.is_type || matches!(&*it.name, "=" | "default") || is_known {
                 continue;
             }
@@ -603,8 +611,35 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
     }
 
+    /// Whether the package exports something with this name that is one object, such as `const Title: Plugin`.
+    fn is_thing(&self, name: &str) -> bool {
+        let symbol = self.cross.exported.get(name);
+        symbol.is_some_and(|symbol| {
+            let decls = self.types.world.decls(*symbol);
+            name.starts_with(|c: char| c.is_uppercase())
+                && !decls.is_empty()
+                && decls
+                    .iter()
+                    .all(|decl| matches!(decl.kind, DeclKind::Value(Some(_))))
+        })
+    }
+
+    /// Whether something is an object or a namespace, and no function or class.
+    fn is_object(&self, entity: Entity<'a>) -> bool {
+        match entity {
+            Entity::Symbol(symbol) => (self.types.world.decls(symbol).iter())
+                .all(|decl| matches!(decl.kind, DeclKind::Value(_) | DeclKind::Namespace(_))),
+            _ => false,
+        }
+    }
+
     /// A value: a function, a constant, an object with functions, or something to hold.
     fn value(&mut self, it: Found<'_>, seen: &Seen<'a>, docs: &'a str) {
+        self.value_of(None, it, seen, docs);
+    }
+
+    /// The value of a declaration, or of something in an object.
+    fn value_of(&mut self, own: Option<Symbol<'a>>, it: Found<'_>, seen: &Seen<'a>, docs: &'a str) {
         let Found {
             name,
             callee,
@@ -615,9 +650,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let object = match seen.head {
             Head::Object(_) | Head::Named(..) => {
                 let object = self.types.object(seen);
+                // `const _gsap: typeof gsap`, where `gsap` is a namespace, or a function with one.
+                if let (Head::Object(_), Some(symbol)) =
+                    (&seen.head, object.as_ref().and_then(|it| it.symbol))
+                    && self.types.world.space(symbol).is_some()
+                    && !self.done.contains(&Entity::Symbol(symbol))
+                {
+                    return self.export(it, Entity::Symbol(symbol));
+                }
                 // `const parse = marked`, which has its own name already.
                 if let Some(symbol) = object.as_ref().and_then(|it| it.symbol)
                     && depth > 0
+                    && own != Some(symbol)
                     && !self.done.insert(Entity::Symbol(symbol))
                 {
                     return;
@@ -684,11 +728,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             {
                 return;
             }
+            // `interface JSZip { new (): this; file(…): … }`: only what is made has the functions.
+            if let Head::Named(symbol, _) = seen.head
+                && object.news.iter().any(|form| self.makes(form, symbol))
+            {
+                return;
+            }
             let is_called = !object.news.is_empty() || !object.calls.is_empty();
             let is_taken = match seen.head {
                 // `const bounds: Bounds`, which has its functions already.
                 Head::Named(symbol, _) => {
                     self.facts.given.contains(&symbol)
+                        || self.facts.made.contains(&symbol) && self.cross.is_class(symbol)
                         || self.cross.exported.values().any(|it| *it == symbol)
                 }
                 _ => false,
@@ -751,6 +802,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
     }
 
+    /// Whether something gives one of a class or an interface.
+    fn makes(&self, form: &Form<'a>, symbol: Symbol<'a>) -> bool {
+        form.sig
+            .result
+            .as_ref()
+            .is_some_and(|result| match self.types.see(&form.ty(result)).head {
+                Head::This => true,
+                Head::Named(of, _) => of == symbol,
+                _ => false,
+            })
+    }
+
     /// The functions of an object that the package has only one of, such as `hljs`.
     fn called_on(&mut self, name: &str, callee: &str, object: &Object<'a>, depth: usize) {
         if depth > 3 {
@@ -806,9 +869,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     {
                         continue;
                     }
-                    if prop.is_optional && self.cross.is_function(prop) {
-                        continue;
-                    }
+                    let seen = if prop.is_optional {
+                        if self.cross.is_function(prop) {
+                            continue;
+                        }
+                        self.types.prop_type(prop)
+                    } else {
+                        seen
+                    };
                     let found = Found {
                         name: &full,
                         callee: &callee,
@@ -1470,6 +1538,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             docs: comment.text(self.docs_mode()),
             ..Candidate::default()
         };
+        let last = target.foreign.rsplit('.').next().unwrap_or("");
+        let is_remover = ["remove", "off", "un"]
+            .iter()
+            .any(|it| last.starts_with(it));
+        let is_listener = |ty: &Type| match ty {
+            Type::Optional(of) => matches!(&**of, Type::Func(_, of) if **of == Type::Void),
+            ty => matches!(ty, Type::Func(_, of) if **of == Type::Void),
+        };
         let mut labels = Params::default();
         if let Some((me, _)) = &target.me {
             labels.name(me);
@@ -1485,6 +1561,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             _ => None,
         };
         let keeps = self.keeps(target, form);
+        // `zoomTo(zoom, { easing })` calls it for each picture. `parse(text, { walkTokens })` is done when it gives the text.
+        let keeps_options = keeps || !self.gives_data(form);
         let mut optional = Vec::new();
         for (i, param) in params.iter().enumerate() {
             if let (0, Some(first)) = (i, &target.first) {
@@ -1548,9 +1626,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 Err(crate::js::cross::ANY)
             } else {
                 match crossed {
-                    Ok(it) if keeps && self.is_giving(&it.ty) => Err(KEPT),
+                    Ok(it)
+                        if (keeps || keeps_options && self.struct_of(&it.ty).is_some())
+                            && self.is_giving(&it.ty) =>
+                    {
+                        Err(KEPT)
+                    }
                     crossed => crossed,
                 }
+            };
+            let crossed = match crossed {
+                Ok(it) if is_remover && is_listener(&it.ty) => Err(LISTENER),
+                it => it,
             };
             let crossed = match crossed {
                 Ok(it) => it,
@@ -1582,8 +1669,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let has_fixes = self.struct_of(&crossed.ty).is_some_and(|index| {
                 matches!(&self.cross.things[index], Thing::Struct(data)
                     if data.fixes.iter().any(|(_, how)| !how.contains('$')))
-            });
-            out.score -= if has_fixes { 3 } else { 0 };
+            }) || self.cross.is_any(&crossed.ty) && crossed.how.is_some();
+            out.score -= if has_fixes { 4 } else { 0 };
             out.score -= if self.cross.is_any(&crossed.ty) {
                 6
             } else if self.has_any(&crossed.ty) {
@@ -1599,7 +1686,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             } else {
                 0
             };
-            let name = labels.name(&label);
+            let name = labels.name(label.trim_start_matches('_'));
             let code = if is_js_word(&name) {
                 labels.name(&format!("{name}_"))
             } else {
@@ -1621,7 +1708,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let (ty, arg) = match self.struct_of(&crossed.ty).filter(|_| !param.is_rest) {
                 // The functions of an object become parameters.
                 Some(index) => {
-                    if keeps && let Thing::Struct(data) = &self.cross.things[index] {
+                    if keeps_options && let Thing::Struct(data) = &self.cross.things[index] {
                         let kept = data.functions.iter().filter(|it| gives(&it.crossed.ty));
                         out.left_out.extend(kept.map(|it| LeftOut {
                             name: format!("{shown}({})", it.name),
@@ -1629,7 +1716,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                         }));
                     }
                     let how = crossed.how.as_deref().unwrap_or("$");
-                    match self.lift(index, how, &code, &mut labels, keeps) {
+                    match self.lift(index, how, &code, &mut labels, keeps_options) {
                         Some(lift) => {
                             out.lifted.push(index);
                             optional.extend(lift.optional);
@@ -1694,6 +1781,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             param.pass = Pass::Optional;
         }
         self.result(target, form, comment, &mut out)?;
+        // `add(out: vec3, a: vec3, b: vec3): vec3` writes into an array, which nobody sees here, and gives it.
+        if let [first, ..] = out.params.as_slice()
+            && first.name == "out"
+            && out.args[0] == "out"
+            && matches!(first.ty, Type::Tuple(_) | Type::List(_))
+            && (out.result.as_ref() == Some(&first.ty)
+                || matches!(&out.result, Some(Type::Optional(of)) if **of == first.ty))
+        {
+            out.params.remove(0);
+            out.args[0] = "[]".into();
+            out.is_plain = false;
+        }
         // `new Fraction(other: Fraction)` doesn't help who has none.
         let is_same = |it: &Param| Some(&it.ty) == out.result.as_ref();
         if target.me.is_none()
@@ -1836,7 +1935,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             if keeps && gives(&it.crossed.ty) {
                 continue;
             }
-            let mut name = labels.name(&it.name);
+            let mut name = labels.name(it.name.trim_start_matches('_'));
             if is_js_word(&name) {
                 name = labels.name(&format!("{name}_"));
             }
@@ -1904,6 +2003,20 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             _ => false,
         };
         self.types.parts(&seen).iter().any(is_kept)
+    }
+
+    /// Whether a function gives something that is ready, and not nothing, its own object, or something that works on.
+    fn gives_data(&self, form: &Form<'a>) -> bool {
+        let Some(result) = &form.sig.result else {
+            return false;
+        };
+        let seen = self.types.see(&form.ty(result));
+        let is_data = |it: &Seen<'a>| match &it.head {
+            Head::This | Head::Void | Head::Undefined | Head::Never => false,
+            Head::Named(symbol, _) => !self.cross.is_class(*symbol) && !self.has_methods(it),
+            _ => true,
+        };
+        self.types.parts(&seen).iter().any(is_data)
     }
 
     fn has_methods(&self, seen: &Seen<'a>) -> bool {
@@ -2037,6 +2150,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             }
         };
         out.score += if ty == Type::Void { 0 } else { 2 };
+        // `on(name)` gives the listener that `on(name, listener)` has set.
+        let is_function = |ty: &Type| match ty {
+            Type::Optional(of) => matches!(**of, Type::Func(..)),
+            _ => false,
+        };
+        out.score -= if is_function(&ty) { 5 } else { 0 };
         out.score -= if matches!(&ty, Type::Optional(of) if self.cross.is_any(of)) {
             4
         } else {
@@ -2270,6 +2389,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 "fire" | "emit" | "trigger" | "dispatchEvent" | "dispatch"
             ) {
                 continue;
+            }
+            if it.kind != Kind::Get {
+                self.walk(&it.result, Way::Out, &mut |holds, way| {
+                    if let Holds::Symbol(symbol) = holds
+                        && way == Way::Out
+                    {
+                        out.made.insert(symbol);
+                    }
+                });
             }
             for param in it.params.iter().skip(usize::from(it.has_me)) {
                 self.walk(&param.ty, Way::In, &mut |holds, way| {
@@ -2912,7 +3040,7 @@ fn gives(ty: &Type) -> bool {
 fn own_docs(name: &str) -> &'static str {
     match name {
         "any" => {
-            "Any value of JavaScript. `js_value` and `js_json` make one of JSON, and JSON of one."
+            "Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one."
         }
         "Date" => "JavaScript's `Date`: a moment, in milliseconds since 1970.",
         "Element" => "An element of the page.",

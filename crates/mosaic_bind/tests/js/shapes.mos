@@ -27,7 +27,7 @@ export extern js "shapes" version "1" {
     parent: Look? = none
   }
 
-  /// Any value of JavaScript. `js_value` and `js_json` make one of JSON, and JSON of one.
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
   type JsValue = "any"
 
   /// JavaScript's `Date`: a moment, in milliseconds since 1970.

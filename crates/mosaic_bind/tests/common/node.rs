@@ -52,7 +52,7 @@ pub fn declarations(library: &Library) -> String {
     let (mut handles, mut structs, mut consts, mut funcs) = (vec![], vec![], vec![], vec![]);
     for item in library.items() {
         match &item.kind {
-            ItemKind::Handle(it) => handles.push(format!("{:?}", it.name)),
+            ItemKind::Handle(it) => handles.push(format!("[{:?},{:?}]", it.name, it.foreign)),
             ItemKind::Struct(it) => {
                 let fields = it.fields.iter();
                 let fields = list(fields.map(|it| format!("[{:?},{}]", it.name, ty(&it.ty))));
@@ -102,39 +102,91 @@ pub enum Verdict {
     Wrong(String),
 }
 
-/// Compares declarations with the package, which `project` has in its `node_modules`.
-pub fn compare(library: &Library, project: &Path) -> Verdict {
+/// Whether there is a browser: `require('playwright')`, which can need `NODE_PATH="$(npm root -g)"`.
+pub fn has_page() -> bool {
+    Command::new("node")
+        .args(["-e", "require('playwright')"])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// A script that runs in a page, and gives what it says with `end(code, text)`.
+pub fn in_page(project: &Path, script: &str) -> (Option<i32>, String) {
+    std::fs::write(project.join("page.mjs"), include_str!("page.mjs")).unwrap();
+    let output = Command::new("node")
+        .arg(project.join("page.mjs"))
+        .arg(project)
+        .arg(script)
+        .env("TZ", "UTC")
+        .output()
+        .unwrap();
+    let text = if output.stdout.is_empty() {
+        output.stderr
+    } else {
+        output.stdout
+    };
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    )
+}
+
+/// Compares declarations with the package, which `project` has in its `node_modules`, in Node or in a page.
+pub fn compare(library: &Library, project: &Path, is_page: bool) -> Verdict {
     let Origin::Js { package, .. } = &library.origin else {
         panic!("not for JavaScript")
     };
-    let name = package.replace(['/', '@'], "_");
     std::fs::write(project.join("check.mjs"), include_str!("check.mjs")).unwrap();
-    let file = project.join(format!("{name}.check.mjs"));
+    let name = package.replace(['/', '@'], "_");
+    let what = if is_page { "page" } else { "check" };
+    let file = project.join(format!("{name}.{what}.mjs"));
     let said = file.with_extension("txt");
     let _ = std::fs::remove_file(&said);
+    let end = if is_page {
+        "const end = globalThis.end, showsAll = false;".to_owned()
+    } else {
+        format!(
+            "import {{ writeFileSync }} from 'node:fs';
+const showsAll = process.env.UNSURE;
+const end = (code, text) => {{ writeFileSync({said:?}, text); process.exit(code) }};"
+        )
+    };
     let code = format!(
-        "import {{ writeFileSync }} from 'node:fs';
+        "{end}
 import {{ check }} from './check.mjs';
 const library = {};
-const end = (code, text) => {{ writeFileSync({said:?}, text); process.exit(code) }};
 let module;
-try {{ module = await import({package:?}) }} catch (e) {{ end(3, String(e?.message ?? e).split('\\n')[0]) }}
+try {{ module = await import({package:?}) }} catch (e) {{ await end(3, String(e?.message ?? e).split('\\n')[0]) }}
 const {{ functions, members, unsure, wrong }} = check(module, library);
 const summary = `${{functions}} functions, ${{members}} members of handles, ${{unsure.length}} of them not seen`;
-end(wrong.length ? 1 : 0, [summary, ...wrong, ...process.env.UNSURE ? unsure.map(it => 'not seen: ' + it) : []].join('\\n'));
+end(wrong.length ? 1 : 0, [summary, ...wrong, ...showsAll ? unsure.map(it => 'not seen: ' + it) : []].join('\\n'));
 ",
         declarations(library)
     );
     std::fs::write(&file, code).unwrap();
-    // It can read the project, and write what it found, and nothing else. What packages print doesn't matter.
+    let (code, said) = if is_page {
+        in_page(project, &format!("{name}.{what}.mjs"))
+    } else {
+        in_node(project, &file, &said)
+    };
+    match code {
+        Some(0) => Verdict::Right(said),
+        Some(3) => Verdict::NotHere(said),
+        _ => Verdict::Wrong(said),
+    }
+}
+
+/// Runs a script that writes a file. It can read the project, and nothing else. What packages print doesn't matter.
+fn in_node(project: &Path, script: &Path, said: &Path) -> (Option<i32>, String) {
     let mut child = Command::new("node")
         .arg("--permission")
         .arg(format!("--allow-fs-read={}", project.display()))
         .arg(format!("--allow-fs-write={}", said.display()))
-        .arg(&file)
+        .arg(script)
         .current_dir(project)
         .stdout(Stdio::null())
-        .stderr(File::create(file.with_extension("err")).unwrap())
+        .stderr(File::create(script.with_extension("err")).unwrap())
         .spawn()
         .unwrap();
     let start = Instant::now();
@@ -145,15 +197,12 @@ end(wrong.length ? 1 : 0, [summary, ...wrong, ...process.env.UNSURE ? unsure.map
         if start.elapsed() > LONGEST {
             child.kill().unwrap();
             child.wait().unwrap();
-            return Verdict::NotHere("it takes too long".into());
+            return (Some(3), "it takes too long".into());
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let said = std::fs::read_to_string(&said)
-        .unwrap_or_else(|_| format!("Node ended with {status} for {}", file.display()));
-    match status.code() {
-        Some(0) => Verdict::Right(said),
-        Some(3) => Verdict::NotHere(said),
-        _ => Verdict::Wrong(said),
-    }
+    let text = std::fs::read_to_string(said);
+    let text =
+        text.unwrap_or_else(|_| format!("Node ended with {status} for {}", script.display()));
+    (status.code(), text)
 }
