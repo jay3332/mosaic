@@ -45,6 +45,8 @@ pub(super) struct Given {
     pub services: Vec<((ServiceId, u32), Fixed)>,
     /// The size of the window in px.
     pub size: [f64; 2],
+    /// The tag of the language of the person.
+    pub language: String,
     pub dark: bool,
     pub reduced_motion: bool,
     pub rtl: bool,
@@ -159,7 +161,10 @@ impl World {
     }
 }
 
-struct Shared(Rc<RefCell<World>>);
+struct Shared {
+    world: Rc<RefCell<World>>,
+    language: String,
+}
 
 impl Platform for Shared {
     fn random(&mut self) -> f64 {
@@ -171,13 +176,16 @@ impl Platform for Shared {
         if let Request::Foreign { function, .. } = request
             && let Some(func) = number_after(function.name, LATER)
         {
-            self.0.borrow_mut().open.push((id, FuncId(func)));
+            self.world.borrow_mut().open.push((id, FuncId(func)));
         }
         Ok(())
     }
 
     fn cancel(&mut self, id: OperationId) {
-        self.0.borrow_mut().open.retain(|(known, _)| *known != id);
+        self.world
+            .borrow_mut()
+            .open
+            .retain(|(known, _)| *known != id);
     }
 
     fn stored(&mut self, _: &str) -> Option<Str> {
@@ -193,13 +201,13 @@ impl Platform for Shared {
     }
 
     fn language(&self) -> &str {
-        "en-US"
+        &self.language
     }
 
     fn print(&mut self, _: &str) {}
 
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
-        let mut world = self.0.borrow_mut();
+        let mut world = self.world.borrow_mut();
         let name = function.name;
         if name == NUMBER {
             world.made += 1;
@@ -366,7 +374,10 @@ impl<'a> Run<'a> {
             },
             ..Options::default()
         };
-        let platform = Box::new(Shared(world.clone()));
+        let platform = Box::new(Shared {
+            world: world.clone(),
+            language: given.language.clone(),
+        });
         Ok(Self {
             stage,
             runtime: Runtime::new(stage.program.clone(), platform, options),

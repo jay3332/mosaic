@@ -14,6 +14,7 @@ use crate::boxes::{Content, Lines, NodeId};
 use crate::exec::{IssueKind, Limits};
 use crate::math::{is_false, is_true};
 use crate::replay::{Example, Replay};
+use crate::text::Kind;
 
 /// The most views of which it matters that only one can be pointed at.
 const MOST_POINTED_AT: usize = 48;
@@ -370,6 +371,14 @@ impl<'p> Case<'p> {
                         .map(|case| case.when.clone()),
                 ),
                 Some(Value::Num(number)) => sizes.push(number.clone()),
+                // The program's own language is the simplest.
+                Some(Value::Str(tag)) if m.is_tag(&later.path) => {
+                    let mut rest = tag;
+                    while let Kind::Either(when, _, otherwise, _) = rest.kind() {
+                        special.push(when.clone());
+                        rest = otherwise;
+                    }
+                }
                 _ => {}
             }
         }

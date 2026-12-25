@@ -29,7 +29,7 @@ impl Machine<'_> {
         if let Some(value) = self.on_numbers(&name, func, &args) {
             return (value, None);
         }
-        if let Some(value) = self.on_locale(&name, &args) {
+        if let Some(value) = self.on_locale(&name, &args, func.ret) {
             return (value, None);
         }
         let info = intrinsics::info(&name);

@@ -247,6 +247,10 @@ impl<'p> Uses<'p> {
                     ));
                     self.ty(&field.ty);
                 }
+                // Then the languages that somebody can have matter.
+                if program.lang.structs.contains(&("Locale".into(), *id)) {
+                    self.say(format_args!("speaks {:?}", program.languages));
+                }
                 args.iter().for_each(|ty| self.ty(ty));
             }
             Ty::Enum(id, args) => {

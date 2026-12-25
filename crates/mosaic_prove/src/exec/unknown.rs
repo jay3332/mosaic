@@ -98,6 +98,25 @@ impl Machine<'_> {
         }))
     }
 
+    /// A value from outside whose shape somebody else has made.
+    pub(super) fn known_later(
+        &mut self,
+        path: Rc<str>,
+        ty: TyId,
+        exists: Formula,
+        value: Value,
+    ) -> Value {
+        let later = Rc::new(Later {
+            ty,
+            path,
+            exists,
+            loose: None,
+            value: OnceCell::from(value),
+        });
+        self.seen.push(later.clone());
+        Value::Later(later)
+    }
+
     /// Another value of which nothing is known but its identity.
     pub fn opaque(&mut self) -> Value {
         self.opaques += 1;
@@ -255,6 +274,9 @@ impl Machine<'_> {
                 }
                 Value::Cases(Rc::new(all))
             }
+            Ty::Struct(id, _) if loose.is_none() && self.is_locale(*id) => {
+                self.any_locale(path, exists)
+            }
             Ty::Struct(id, _) => {
                 let fields = &program.structs[*id].fields;
                 let parts = fields
@@ -301,7 +323,12 @@ impl Machine<'_> {
     }
 
     /// Conditions of which exactly one holds.
-    fn one_of(&mut self, path: &str, count: usize, loose: Option<LooseId>) -> Vec<Formula> {
+    pub(super) fn one_of(
+        &mut self,
+        path: &str,
+        count: usize,
+        loose: Option<LooseId>,
+    ) -> Vec<Formula> {
         let mut all = vec![Formula::TRUE; count];
         let mut size = count.next_power_of_two();
         while size > 1 {
