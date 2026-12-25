@@ -24,7 +24,7 @@ fn compile(project: &Project, options: &MonoOptions) -> Program {
 }
 
 /// A program as it is, and optimized.
-fn levels(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
+fn optimized(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
     [OptLevel::None, OptLevel::Release]
         .into_iter()
         .map(|level| {
@@ -47,7 +47,7 @@ fn runtime(program: Rc<Program>) -> Runtime {
 
 /// Runs a program as it is, and optimized.
 fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
-    levels(program).map(|(level, program)| (level, runtime(program)))
+    optimized(program).map(|(level, program)| (level, runtime(program)))
 }
 
 fn show(project: &Project, trap: &Trap) -> String {
@@ -76,11 +76,11 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(tests.len(), source.matches("\ntest \"").count());
-    for (level, optimized) in levels(&program) {
-        let mut all = Vec::new();
+    for (level, program) in optimized(&program) {
+        let mut found = Vec::new();
         for i in &tests {
-            // Each test is a program of its own.
-            let mut runtime = runtime(optimized.clone());
+            // Each is a program of its own, as in `mosaic test`: with a test, its services end.
+            let mut runtime = runtime(program.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
             assert!(
@@ -88,10 +88,10 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
-            all.push(all_printed(&mut runtime));
+            found.push(all_printed(&mut runtime));
         }
-        all.retain(|printed| !printed.is_empty());
-        assert_eq!(all.join("\n"), printed, "{level:?}");
+        found.retain(|printed| !printed.is_empty());
+        assert_eq!(found.join("\n"), printed, "{level:?}");
     }
 }
 
@@ -141,9 +141,14 @@ fn find(program: &Program, file: FileId, name: &str) -> FuncId {
 }
 
 fn all_printed(runtime: &mut Runtime) -> String {
+    printed_by(runtime).join("\n")
+}
+
+/// The lines that a program has printed until now.
+fn printed_by(runtime: &mut Runtime) -> Vec<String> {
     let platform: &mut dyn std::any::Any = runtime.platform();
     let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-    memory.printed.join("\n")
+    std::mem::take(&mut memory.printed)
 }
 
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
@@ -248,6 +253,42 @@ fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
 
+/// A finished program that shows this, printed.
+fn finished(shown: &str) -> String {
+    let source = format!(
+        "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\n"
+    );
+    let project = Project::single("main.mos", source);
+    let mut checked = mosaic_check::check(&project);
+    mosaic_check::start(&project, &mut checked).expect("a component to start with");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let options = OptOptions {
+        level: OptLevel::Release,
+        ..Default::default()
+    };
+    mosaic_ir::print::program(&opt(program, &options))
+}
+
+/// The tables for the languages are only in programs that show one, and only that of the one if its name is constant. Each has a word that no other
+/// has. Where they stand is up to the optimizer.
+#[test]
+fn code_brings_only_the_languages_that_it_shows() {
+    let words = ["judge", "esac", "fileprivate", "ilike", "nonlocal"];
+    let brought = |shown: &str| {
+        let program = finished(shown);
+        words.map(|word| program.contains(word))
+    };
+    assert_eq!(brought("Code(name, block: true)"), [false; 5]);
+    assert_eq!(
+        brought("Code(name, block: true, language: \"python\")"),
+        [false, false, false, false, true]
+    );
+    assert_eq!(
+        brought("Code(name, block: true, language: name)"),
+        [true; 5]
+    );
+}
+
 /// A component of a program in a window without a display.
 fn session(source: &str, width: f32, height: f32) -> Session {
     let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
@@ -303,6 +344,33 @@ export component App {
     }
     // The last one has a byte too few.
     assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
+}
+
+/// An SVG has as many pixels as it needs where it is shown, already in the first picture.
+#[test]
+fn drawings_are_sharp_in_every_size() {
+    let mut session = session(
+        r#"
+export component App {
+  // 8 px large, and its left half is red.
+  computed half = image.bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><path fill='red' d='M0 0h4v8H0z'/></svg>".to_bytes())
+  Row(size: .hug, background: #ffffff) {
+    Image(half, label: .decorative, size: 80px)
+    Box(size: 80px, background: .picture(half)) {}
+    Image(half, label: .decorative, size: 8px)
+  }
+}
+"#,
+        200.0,
+        80.0,
+    );
+    let picture = session.picture();
+    for (left, half) in [(0, 40), (80, 40), (160, 4)] {
+        let row = (0..2 * half).map(|x| picture.get(left + x, 40));
+        let red = row.take_while(|color| *color == 0xff00_00ff).count();
+        let next = picture.get(left + half, 40);
+        assert_eq!((red as i32, next), (half, 0xffff_ffff), "at {left}");
+    }
 }
 
 /// A video: each frame is a new picture, and what nobody shows any more is forgotten.
@@ -374,6 +442,11 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
+#[test]
+fn markdown() {
+    check_functions("markdown.mos", include_str!("library/markdown.mos"), "");
+}
+
 const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\ncopied too\n1500ms\nat /next";
 
 #[test]
@@ -383,6 +456,96 @@ fn services() {
         include_str!("library/services.mos"),
         SERVICES,
     );
+}
+
+const BACKGROUND: &str = "got 13, now 310
+started
+a works
+a gave 27
+b works
+b gave 6
+42
+6 27 6 27
+not yet
+works for 10
+10 gave 27";
+
+#[test]
+fn background() {
+    let source = include_str!("library/background.mos");
+    check("background.mos", source, BACKGROUND);
+}
+
+/// A window keeps its pictures while a work runs that takes longer than one of them.
+#[test]
+fn a_long_work_leaves_time_for_pictures() {
+    let source = r#"
+app Long { window Main() { Page() } }
+component Page {
+  state sum = 0
+  mount {
+    sum = await in_background(() => {
+      print("begins")
+      return count_to(10000000)
+    })
+    print("$sum")
+  }
+  Text("$sum")
+}
+func count_to(most: int) -> int {
+  var sum = 0
+  for i in 1..most { sum += i % 7 }
+  return sum
+}
+"#;
+    let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(Rc::new(program), platform, Options::default());
+    runtime.start(None, 0.0);
+    let mut pictures = 0;
+    while pictures == 0 || runtime.wake_at().is_some() {
+        pictures += 1;
+        assert!(all_printed(&mut runtime).is_empty(), "it hasn't arrived");
+        assert!(pictures < 100_000, "it goes on");
+        runtime.frame(0, f64::from(pictures) * 16.0);
+        assert_eq!(runtime.stopped(), None);
+    }
+    assert!(pictures > 3, "{pictures}");
+    assert_eq!(all_printed(&mut runtime), "begins\n29999997");
+}
+
+/// What a work has printed comes with its value, and so does its stop.
+#[test]
+fn a_work_that_stops() {
+    let source = r#"
+component Page {
+  async func start() {
+    let work = spawn in_background(() => fail(1))
+    print("started")
+    print("${await work}")
+  }
+  Button("start", on click => start())
+}
+func fail(n: int) -> int {
+  print("works")
+  if n > 0 { panic("too much") }
+  return n
+}
+test "it stops" {
+  let view = render Page()
+  view.find(.button, "start").click()
+}
+"#;
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = compile(&Project::single("app.mos", source), &options);
+    for (level, mut runtime) in runtimes(&program) {
+        let trap = runtime.run_test(0).expect_err("it stops");
+        assert_eq!(trap.code().name(), "program.panic", "{level:?}");
+        assert_eq!(all_printed(&mut runtime), "started\nworks", "{level:?}");
+    }
 }
 
 /// What a service says when the program is over, whether it is opened again or not.
@@ -420,6 +583,15 @@ fn result_of_test(source: &str) -> Result<(), Trap> {
     let platform = Box::new(Memory::default());
     let mut runtime = Runtime::new(program, platform, Options::default());
     runtime.run_test(test.expect("a test with this name"))
+}
+
+#[test]
+fn components_in_other_themes() {
+    check(
+        "other_themes.mos",
+        include_str!("library/other_themes.mos"),
+        "",
+    );
 }
 
 #[test]
@@ -686,7 +858,11 @@ fn the_pointer_in_a_component() {
 
 #[test]
 fn components_in_the_background() {
-    check("background.mos", include_str!("library/background.mos"), "");
+    check(
+        "without_a_view.mos",
+        include_str!("library/without_a_view.mos"),
+        "",
+    );
 }
 
 #[test]

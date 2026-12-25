@@ -17,7 +17,7 @@ use crate::input::InputState;
 use crate::look::whole;
 use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
-use crate::picture::Pictures;
+use crate::picture::{Pictures, Shows};
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
@@ -533,6 +533,7 @@ impl Scene {
         {
             work.extend_from_slice(self.nodes.children(ix));
             self.nodes.free(ix);
+            self.pictures.forget_node(ix);
         }
         self.work = work;
     }
@@ -901,10 +902,34 @@ impl Scene {
         }
     }
 
+    /// Says that a picture that was [wanted](crate::Host::image_wanted) can't be shown. What was shown before it doesn't stay any longer.
+    pub fn no_image(&mut self, image: ImageRef) {
+        self.pictures.set_broken(image);
+        self.image_came(image);
+    }
+
+    /// Shows what those show now that had another picture until this one is there, or never will be.
+    fn image_came(&mut self, image: ImageRef) {
+        for (ix, place) in self.pictures.came(image) {
+            match place {
+                Shows::Content => self.mark_layout(ix, false),
+                Shows::Background => {}
+                Shows::Scrim => self.damage.all(),
+            }
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+    }
+
+    /// The picture that a host has given for this number.
+    pub fn image(&self, image: ImageRef) -> Option<&Picture> {
+        self.pictures.get(image)
+    }
+
     /// Gives a picture to all views that show it, or takes it away.
     pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
         let before = self.pictures.size(image);
         self.pictures.set(image, picture);
+        self.image_came(image);
         let resized = before != self.pictures.size(image);
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {

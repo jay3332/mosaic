@@ -231,7 +231,7 @@ mod tests {
         ("extern.result", "a library"),
         ("gpu.too_long", "a graphics card"),
         ("program.out_of_memory", "all memory"),
-        ("text.unmeasured", "a script without a page"),
+        ("text.unmeasured", "JavaScript without a page"),
     ];
 
     /// Codes with which the tests of an example stop, or what the checker says about it.

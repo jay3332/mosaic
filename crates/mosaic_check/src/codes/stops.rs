@@ -463,14 +463,12 @@ test "in a second" {
     error(
         "text.unmeasured",
         "Nothing here knows how large a text is",
-        "On the web, only the browser knows the letters and where a line breaks. So `Font.measure` needs a page there, and a script in Node or a worker has none. Measure where the page is, and give the size to the code without one. In windows, in terminals and in `mosaic test`, texts can always be measured.",
+        "How large a text is depends on its font, and in JavaScript only a browser can measure with it. A program without a page, such as one that `node` runs, has none. Call `measure` where something is shown: in a view, in a handler, or in a `computed`. A `test` can call it everywhere, because `mosaic test` has its own fonts.",
         r#"
-/// For a script in Node.
-export func fits(title: string) -> bool = Font().measure(title, width: 200px).lines == 1
+func main() { print("${Font().measure("Total").width}") }
 "#,
         r#"
-/// For a script in Node, which gets the size from the page.
-export func fits(title: TextSize) -> bool = title.lines == 1
+component App { Text("${Font().measure("Total").width}") }
 "#,
     ),
     error(

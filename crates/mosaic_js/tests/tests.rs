@@ -118,5 +118,5 @@ fn library() {
             $(check($name, include_str!(concat!("../../mosaic_interp/tests/library/", $name)));)*
         };
     }
-    library!("text.mos" "numbers.mos" "collections.mos" "json.mos" "simd.mos" "bytes.mos" "url.mos" "random.mos" "optionals.mos" "const_funcs.mos");
+    library!("text.mos" "numbers.mos" "collections.mos" "json.mos" "simd.mos" "bytes.mos" "url.mos" "random.mos" "optionals.mos" "markdown.mos" "const_funcs.mos");
 }

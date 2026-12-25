@@ -343,9 +343,8 @@ fn picture() -> Picture {
         mosaic_paint::Pixmap::from_pixels(8, 8, pixels).expect("a picture"),
     );
     Picture {
-        image: Rc::new(image),
         size: Size::new(40.0, 40.0),
-        numbers: None,
+        ..Picture::new(image)
     }
 }
 

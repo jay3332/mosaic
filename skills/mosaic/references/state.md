@@ -153,6 +153,9 @@ component Editor {
 - A handler starts an `async` function by calling it. In `async` code each call has `await`, or `spawn` to go on without waiting.
 - A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
 - `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
+- What takes longer than a few milliseconds goes to the background: `rows = await in_background(() => parse(text))`. The lambda, or the name of a function, only computes with the values of the moment of the call: no services, no writing of states, no events, no `await`. Functions, views and services can't go there. `async computed preview = in_background(() => render(photo, exposure))` follows a slider that doesn't rest: `preview.value` keeps getting results.
+- `state = await in_background(() => state.changed())` loses what a handler did to `state` meanwhile. Let the work give only what is new, and add it after: `let more = await …`, then `rows.append(more)`.
+- In a test, a work is done when the action returns. `TestClock(work: 100ms)` lets it take time.
 - What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
 - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
@@ -209,7 +212,9 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
+`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. Not `window.set_title` in a `mount` and a `watch`.
+
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
 A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
 

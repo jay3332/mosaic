@@ -231,7 +231,7 @@ Component   = ("intrinsic" <same-line>)? "component" <same-line> name
                 Generics? "{" Members "}"
 Members     = (";" | Member (End | &Member) | !Member Stmt End)*
 Member      = Property | Event | State | Computed | Consume | Watch | Mount
-            | Semantics | Spec | Func
+            | Semantics | Page | Spec | Func
 Property    = "property" <same-line> name TypeNote Default?
 Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
@@ -241,6 +241,7 @@ Watch       = "watch" <value-follows> <head> Guard Needs?
                 (Arrow | Block)
 Mount       = "mount" Needs? Block
 Semantics   = "semantics" <same-line> Args
+Page        = "page" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
                 (";" | ServiceMember)* "}"

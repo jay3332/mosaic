@@ -105,8 +105,6 @@ static bool f_string_ends_with(mos_str self, mos_str part) {
 }
 
 static MOS_LITERAL(s___86017e19, 1, 1, "&");
-MOS_MAP_LIST(mos_dict, mos_strs, keys, key, MOS_KEEP)
-MOS_MAP_LIST(mos_dict, mos_strs, values, value, MOS_KEEP)
 typedef struct Tuple_string_string {
   mos_str _0;
   mos_str _1;
@@ -116,6 +114,24 @@ MOS_INLINE void Tuple_string_string_drop(Tuple_string_string *x) { mos_str_drop(
 MOS_COPIES(Tuple_string_string)
 MOS_TYPE(Tuple_string_string)
 MOS_LIST(List_Tuple_string_string, Tuple_string_string, Tuple_string_string_type)
+MOS_MAP_LIST(mos_dict, mos_strs, keys, key, MOS_KEEP)
+MOS_MAP_LIST(mos_dict, mos_strs, values, value, MOS_KEEP)
+
+static List_Tuple_string_string Map_entries_string_string(mos_dict self) {
+  mos_strs self_2 = mos_dict_keys(self);
+  mos_strs other = mos_dict_values(self);
+  List_Tuple_string_string out = (List_Tuple_string_string)&mos_no_items;
+  int32_t a = (int32_t)self_2->head.count;
+  int32_t b = (int32_t)other->head.count;
+  for (int32_t i = 0, t1 = b < a ? b : a; i < t1; i++) {
+    List_Tuple_string_string_push(&out, (Tuple_string_string){._0 = mos_str_keep(self_2->at[i]), ._1 = mos_str_keep(other->at[i])});
+  }
+  List_Tuple_string_string t2 = out;
+  mos_strs_drop(other);
+  mos_strs_drop(self_2);
+  return t2;
+}
+
 MOS_FN(Fn_uint8_bool, bool, uint8_t)
 
 static bool f_is_letter(int32_t code) {
@@ -208,36 +224,27 @@ static mos_str f_with_query(mos_str url, mos_dict query) {
     t3 = f_string_ends_with(address, MOS_STR(s__opt_8601a52e)) || f_string_ends_with(address, MOS_STR(s___86017e19)) ? MOS_EMPTY : MOS_STR(s___86017e19);
   }
   mos_str between = t3;
-  mos_strs self = mos_dict_keys(query);
-  mos_strs other = mos_dict_values(query);
-  List_Tuple_string_string out = (List_Tuple_string_string)&mos_no_items;
-  int32_t a = (int32_t)self->head.count;
-  int32_t b = (int32_t)other->head.count;
-  for (int32_t i = 0, t5 = b < a ? b : a; i < t5; i++) {
-    List_Tuple_string_string_push(&out, (Tuple_string_string){._0 = mos_str_keep(self->at[i]), ._1 = mos_str_keep(other->at[i])});
-  }
-  mos_strs out_2 = (mos_strs)&mos_no_items;
-  List_Tuple_string_string t6 = out;
-  MOS_EACH(Tuple_string_string, x, t6) {
-    mos_str t7 = f_encode(mos_str_keep(x->_0));
-    mos_str t8 = f_encode(mos_str_keep(x->_1));
-    mos_strs_push(&out_2, MOS_FORMAT(MOS_S(t7), MOS_C('='), MOS_S(t8)));
-    mos_str_drop(t8);
+  List_Tuple_string_string pairs = Map_entries_string_string(query);
+  mos_strs out = (mos_strs)&mos_no_items;
+  List_Tuple_string_string t5 = pairs;
+  MOS_EACH(Tuple_string_string, x, t5) {
+    mos_str t6 = f_encode(mos_str_keep(x->_0));
+    mos_str t7 = f_encode(mos_str_keep(x->_1));
+    mos_strs_push(&out, MOS_FORMAT(MOS_S(t6), MOS_C('='), MOS_S(t7)));
     mos_str_drop(t7);
+    mos_str_drop(t6);
   }
-  List_Tuple_string_string_drop(t6);
-  mos_str t9 = mos_strs_join(out_2, MOS_STR(s___86017e19));
-  mos_str t10 = mos_str_slice(url, hash, 2147483647);
-  mos_str t11 = MOS_FORMAT(MOS_S(address), MOS_S(between), MOS_S(t9), MOS_S(t10));
-  mos_str_drop(t10);
+  List_Tuple_string_string_drop(t5);
+  mos_str t8 = mos_strs_join(out, MOS_STR(s___86017e19));
+  mos_str t9 = mos_str_slice(url, hash, 2147483647);
+  mos_str t10 = MOS_FORMAT(MOS_S(address), MOS_S(between), MOS_S(t8), MOS_S(t9));
   mos_str_drop(t9);
-  mos_strs_drop(out_2);
-  mos_strs_drop(other);
-  mos_strs_drop(self);
+  mos_str_drop(t8);
+  mos_strs_drop(out);
   mos_str_drop(between);
   mos_str_drop(address);
   mos_str_drop(url);
-  return t11;
+  return t10;
 }
 
 enum { METHOD_GET, METHOD_POST, METHOD_PUT, METHOD_PATCH, METHOD_DELETE, METHOD_HEAD, METHOD_OPTIONS };

@@ -192,6 +192,19 @@ export struct Font {
   /// ```
   func measure(text: Words, width: px? = none, max_lines: int = 0) -> TextSize =
     text_size(text, self, width, max_lines, fonts_now())
+
+  /// How wide the longest word of a text is. A view that is at least this wide breaks no word apart. A line also breaks after a hyphen or a
+  /// slash that a letter follows, and beside each sign of Chinese, Japanese and Korean, which begin at U+2E80.
+  ///
+  /// `Text(name, min_width: min(font.body.longest_word(name), 160px))` keeps its words whole, unless one is longer than 160px.
+  func longest_word(text: Words) -> px {
+    let signs = text.chars()
+    let is_end = (i: int) =>
+      signs[i].code >= 0x2e80
+      || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+    let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+    return apart.split(" ").map(word => measure(word).width).max()
+  }
 }
 
 /// How a change moves.

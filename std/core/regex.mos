@@ -73,6 +73,7 @@ export struct Regex {
 
   /// Whether the whole text fits: `Regex.of("\\d{4}").matches("12345")` is `false`. Whether a part of it does is `find(text) != none`.
   func matches(text: string) -> bool {
+    if let plain = plan.plain, !plain.ignores_case { return text == plain.text }
     var scan = plan.forward
     var state = scan.enter(plan, once, plan.sides[0])
     for c in text {
@@ -84,6 +85,10 @@ export struct Regex {
 
   /// The first match that begins at the position `from` or after it.
   func find(text: string, from: int = 0) -> RegexMatch? {
+    if let plain = plan.plain, !plain.ignores_case {
+      let start = text.index_of(plain.text, max(from, 0)) else { return none }
+      return found([start, start + plain.text.count], plain.text.chars(), start, names)
+    }
     // Reads on until nothing that comes later can change the match, which begins at `low` or after it.
     var scan = plan.forward
     var state = scan.enter(plan, until_found, plan.sides[0])
@@ -114,13 +119,13 @@ export struct Regex {
   /// All matches, one after the other. `Regex.of("a*").find_all("baac")` finds `""`, `"aa"` and `""`: one without characters is never directly behind another match.
   func find_all(text: string) -> List<RegexMatch> {
     let chars = text.chars()
-    return all(chars).map(slots => found(slots, chars, 0, names))
+    return all(text, chars).map(slots => found(slots, chars, 0, names))
   }
 
   /// The text with `with` in the place of every match. Nothing in `with` has a meaning, not even `$1`: to use a part of the match, there is [Regex.replace_each].
   func replace(text: string, with: string) -> string {
     let chars = text.chars()
-    return put(chars, all(chars), _ => with)
+    return put(chars, all(text, chars), _ => with)
   }
 
   /// The text with `change(match)` in the place of every match.
@@ -132,7 +137,7 @@ export struct Regex {
   /// ```
   func replace_each(text: string, change: (RegexMatch) -> string) -> string {
     let chars = text.chars()
-    return put(chars, all(chars), slots => change(found(slots, chars, 0, names)))
+    return put(chars, all(text, chars), slots => change(found(slots, chars, 0, names)))
   }
 
   /// The pieces between the matches: `Regex.of("\\s*,\\s*").split("a , b,c")` is `["a", "b", "c"]`. A match without characters separates two characters, and nothing at the ends.
@@ -140,7 +145,7 @@ export struct Regex {
     let chars = text.chars()
     var out: List<string> = []
     var start = 0
-    for slots in all(chars) {
+    for slots in all(text, chars) {
       if slots[1] > 0 && slots[0] < chars.count {
         out.push(string.from_chars(chars.slice(start, slots[0])))
         start = slots[1]
@@ -150,9 +155,9 @@ export struct Regex {
     return out
   }
 
-  /// All matches in these characters, each as the positions of its groups. Only for this module.
-  func all(chars: List<char>) -> List<List<int>> =
-    search(plan, chars.map(c => plan.kind(c)), 0, chars.count, only_first: false)
+  /// All matches in a text with these characters, each as the positions of its groups. Only for this module.
+  func all(text: string, chars: List<char>) -> List<List<int>> =
+    plan.plain?.places(text) ?? search(plan, chars.map(c => plan.kind(c)), 0, chars.count, only_first: false)
 }
 
 /// Where a pattern fits.
@@ -220,11 +225,36 @@ export struct RegexPlan {
   sides: List<int>
   forward: RegexScan
   backward: RegexScan
+  /// What to look for instead, if the pattern is nothing but a text.
+  plain: RegexPlain?
 
   func kind(c: char) -> int {
     let code = c.code
     if code < 128 { return ascii[code] }
     return others[last_below(borders, code) * 2 + if has_words && is_word(c) { 1 } else { 0 }]
+  }
+}
+
+/// A pattern without anything that has a meaning. Texts are found much faster than patterns. Only for this module.
+export struct RegexPlain {
+  /// In lower case if `ignores_case`.
+  text: string
+  /// Whether upper and lower case are the same, which is only for letters of ASCII.
+  ignores_case: bool
+
+  /// The positions of all matches, or `none` if only the steps of the pattern can say them.
+  func places(source: string) -> List<List<int>>? {
+    // Other letters can become more characters in lower case, and some, such as the sign for kelvin, are the same as one of ASCII.
+    if ignores_case && source.to_bytes().count != source.count { return none }
+    let pieces = (if ignores_case { source.lower() } else { source }).split(text)
+    var out: List<List<int>> = []
+    var at = 0
+    for i in 1..<pieces.count {
+      at += pieces[i - 1].count
+      out.push([at, at + text.count])
+      at += text.count
+    }
+    return out
   }
 }
 
@@ -602,6 +632,8 @@ enum Sign {
 const most_steps: int = 20000
 /// How much is prepared: the product of the steps of a pattern and the entries of a table.
 const most_prepared: int = 500
+/// The most characters of a pattern that is looked for as a text. For each place, some of them may be compared before the next one is tried.
+const most_plain: int = 100
 /// The most brackets inside of each other.
 const most_depth: int = 200
 
@@ -1142,11 +1174,54 @@ func planned(part: Part, sets: List<CharSet>, names: List<string>) -> RegexPlan 
     sides: kinds.known.map(s => s[0]),
     forward: forward,
     backward: forward.with(is_backward: true, ways: back),
+    plain: plain_of(part, sets),
   )
   return plan.with(
     forward: plan.forward.prepared(plan, [once, until_found]),
     backward: plan.backward.prepared(plan, [always]),
   )
+}
+
+/// The pattern as a text, if it is one.
+func plain_of(part: Part, sets: List<CharSet>) -> RegexPlain? {
+  let parts = if let .row(parts) = part.what { parts } else { [part] }
+  if parts.is_empty || parts.count > most_plain { return none }
+  var text = ""
+  var has_one_case = false
+  var has_both = false
+  for part in parts {
+    let .one(number) = part.what else { return none }
+    let set = sets[number]
+    let ranges = set.ranges
+    if set.words != 0 || set.is_negated || ranges.is_empty || ranges[0] != ranges[1] { return none }
+    let c = char.from_code(ranges[0]) ?? ' '
+    text += "$c"
+    let is_cased = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+    if ranges.count == 2 {
+      has_one_case = has_one_case || is_cased
+    } else if is_cased && has_only_cases(ranges) {
+      has_both = true
+    } else {
+      return none
+    }
+  }
+  if has_both && has_one_case { return none }
+  return RegexPlain(if has_both { text.lower() } else { text }, has_both)
+}
+
+/// Whether these ranges, which begin with a letter of ASCII, have its other case and no other letter of ASCII.
+func has_only_cases(ranges: List<int>) -> bool {
+  let other = ranges[0] ^ 32
+  var is_there = false
+  for i in 1..<ranges.count / 2 {
+    let (first, last) = (ranges[2 * i], ranges[2 * i + 1])
+    if first == other && last == other {
+      is_there = true
+    } else if first < 128 && (first != ranges[0] || last != first) {
+      return false
+    }
+  }
+  return is_there
 }
 
 /// Divides characters into kinds: those that are in the same sets and are the same for `\b` and lines.

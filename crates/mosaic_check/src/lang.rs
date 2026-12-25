@@ -10,18 +10,8 @@ use crate::decl::{
     Def, FuncInfo, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
 };
 use crate::hash::Map;
+use crate::library::ASSET_MEMBERS;
 use crate::syms::sym;
-
-/// The module with the members of the function `asset`.
-const ASSET_MEMBERS: &str = "core.asset";
-
-/// Modules of the library that a program imports with `std.` before them.
-pub(crate) const IMPORTED: [&str; 1] = ["icons.all"];
-
-/// Whether the names of a module of the library are known everywhere. The members of `asset` are found through it.
-pub(crate) fn is_known_everywhere(path: &str) -> bool {
-    path != ASSET_MEMBERS && !IMPORTED.contains(&path)
-}
 
 /// Declarations of the standard library that the language refers to.
 #[derive(Default)]
@@ -47,6 +37,7 @@ pub(crate) struct Lang {
     pub panic: Option<FuncId>,
     pub print: Option<FuncId>,
     pub claim: Option<FuncId>,
+    pub in_background: Option<FuncId>,
     pub encode: Option<FuncId>,
     pub decode: Option<FuncId>,
     pub min: Option<FuncId>,
@@ -84,6 +75,7 @@ impl Checker<'_> {
                         "print" => &mut lang.print,
                         "asset" => &mut lang.asset,
                         "claim" => &mut lang.claim,
+                        "in_background" => &mut lang.in_background,
                         "min" => &mut lang.min,
                         "max" => &mut lang.max,
                         "clamp" => &mut lang.clamp,
