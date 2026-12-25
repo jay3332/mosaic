@@ -221,10 +221,18 @@ fn is_used(scene: &Scene, node: NodeId) -> bool {
     false
 }
 
-/// Whether somebody could use it, by its role.
+/// Whether somebody could use it, by its role. What only has such things inside isn't meant.
 fn is_control(item: &Item) -> bool {
-    use Role::{Group, Heading, Image, List, None, Text};
-    !matches!(item.role, None | Text | Heading | Image | Group | List)
+    use Role::{
+        Button, Cell, Checkbox, ComboBox, Link, ListItem, MenuItem, Option, Radio, SearchField,
+        Separator, Slider, Stepper, Switch, Tab, TextField, TreeItem,
+    };
+    // A separator with a name is one that can be moved.
+    matches!(
+        item.role,
+        Button | Cell | Checkbox | ComboBox | Link | ListItem | MenuItem | Option | Radio
+    ) || matches!(item.role, SearchField | Slider | Stepper | Switch | Tab | TextField | TreeItem)
+        || item.role == Separator && !item.label.is_empty()
 }
 
 /// What there is to use, by name.
