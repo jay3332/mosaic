@@ -74,7 +74,7 @@ impl Shrinker<'_> {
             let end = self.tokens[i]
                 .other
                 .filter(|close| *close > i && !self.gone[i])
-                .map_or(i, |close| close)
+                .unwrap_or(i)
                 + 1;
             if !self.gone[i] {
                 units.push(i..end);

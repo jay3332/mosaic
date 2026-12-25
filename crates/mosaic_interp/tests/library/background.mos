@@ -156,8 +156,10 @@ component Near {
     let is_same = even == await in_background(() => points.count)
     found = "${first ?? -1} ${half(even)} ${maybe ?? 0} $is_same"
   }
-  Button("search", on click => search())
-  Text("near ${near.value ?? -1}, found $found")
+  Column {
+    Button("search", on click => search())
+    Text("near ${near.value ?? -1}, found $found")
+  }
 }
 
 test "a work can give what may be missing" {
