@@ -10,7 +10,7 @@ use crate::parallel::beside;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
 use mosaic_ir::uses::Calls;
-use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
+use mosaic_ir::{Code, EnumId, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
 use crate::analysis::Analysis;
 use crate::circles::Circles;
@@ -366,6 +366,12 @@ impl<'p> Cx<'p> {
             of.0,
             self.layouts.field_name(of, field)
         )
+    }
+
+    /// The names of those for parts of cases.
+    pub fn part_default_name(&self, of: EnumId, case: u32, part: u32) -> String {
+        let name = names::plain(self.program.enums[of].name.as_str());
+        format!("{name}_{}_default_{case}_{part}", of.0)
     }
 
     /// The name of a string that is written in the program.
