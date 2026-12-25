@@ -247,10 +247,10 @@ impl Geometry {
         let asked_x = with_fill(sideways, &style.width);
         let mut asked_y = with_fill(upwards, &style.height);
         if self.is_image(id) && self.node(id).uses_height {
-            // The picture doesn't decide the height that it goes by.
-            let by_picture = self.has_picture_ratio(id);
+            // The picture doesn't decide the height that it goes by, and asks for the same before it is there.
+            let by_itself = !&self.cx.lt(&Term::zero(), &style.aspect);
             asked_y = asked_y.then(|e| match e {
-                Ext::Auto | Ext::Hug => Cases::either(&by_picture, Ext::Fill(1.into()), e.clone()),
+                Ext::Auto | Ext::Hug => Cases::either(&by_itself, Ext::Fill(1.into()), e.clone()),
                 other => Cases::one(other.clone()),
             });
         }

@@ -457,11 +457,11 @@ Let $"wide"(h)$ be the width that goes with a height: $rho h$, or for the conten
 *Asking.* This is step 3 of "What a view asks for", for a view with a ratio:
 
 + If $X$ is `.auto` or `.hug` and `height` is a length $y$ (for an `Image`: and $Y$ is still this length), $X$ becomes the length $"wide"("limit"_y (y))$.
-+ If $Y$ is `.auto` or `.hug`, it becomes "by width". But the ratio of a picture is part of what an `Image` shows. So if it has no `aspect` and is contained upright (#sec("layout-container")), $Y$ becomes `1fr` instead.
++ If $Y$ is `.auto` or `.hug`, it becomes "by width".
 
 Then for an `Icon`: if $X$ is still `.auto` or `.hug`, it becomes the length of its own size and $"inset"_x$. And for an `Image`, with or without a ratio: if $Y$ is a weight or a percentage, the picture _covers_. If $X$ is `.auto` or `.hug` then, it becomes `1fr`.
 
-If the view is contained sideways, none of this changes $X$: it may need the width itself.
+If the view is contained sideways (#sec("layout-container")), none of this changes $X$: it may need the width itself. And the ratio of a picture is part of what an `Image` shows. So if an `Image` without `aspect` is contained upright, a $Y$ that is `.auto` or `.hug` becomes `1fr` before all of this, also while the picture isn't known yet.
 
 A picture that covers takes the space that it is given and doesn't ask for any: $N = L = "inset"_x$ and $H = "inset"_y$. It doesn't make its parent fill (#sec("layout-extents")) across the parent's main axis, nor in a cell.
 

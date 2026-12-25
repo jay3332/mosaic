@@ -281,6 +281,26 @@ fn a_rail_is_as_high_as_what_is_beside_it() {
     assert_eq!(heights(&arena, [card, view]), [120.0, 120.0]);
 }
 
+#[test]
+fn a_picture_has_its_place_before_it_is_there() {
+    for height in [Extent::Auto, Extent::Hug] {
+        let mut arena = root(
+            Row,
+            LayoutStyle {
+                height: Extent::Hug,
+                ..plain()
+            },
+        );
+        let view = arena.add(Some(0), Image, LayoutStyle { height, ..plain() });
+        arena.nodes[view as usize].uses_height = true;
+        arena.add(Some(0), Box, px(40.0, 70.0));
+        for picture in [Size::new(0.0, 0.0), Size::new(120.0, 80.0)] {
+            arena.nodes[view as usize].picture = picture;
+            assert_eq!(boxes(&arena, [view]), [[0.0, 0.0, 260.0, 70.0]]);
+        }
+    }
+}
+
 const CHOICES: Choices = Choices {
     depth: 6,
     nodes: 60,

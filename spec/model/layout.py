@@ -101,10 +101,10 @@ def asks(v, main):
         if main in ("v", "cell"): Y = ["fr", v.d["fill"]]
     covers = False
     if v.uses_width and X[0] == "auto": X = ["fr", 1]
+    if v.kind == "Image" and v.uses_height and not v.d["aspect"] > 0 and Y[0] in ("auto", "hug"): Y = ["fr", 1]
     if ratio(v):
         if X[0] in ("auto", "hug") and own[0] == "px" and (v.kind != "Image" or Y == own) and not v.uses_width:
             X = ["px", wide(v, v.limit_y(own[1]))]
-        if Y[0] in ("auto", "hug") and v.kind == "Image" and ratio(v)[1] and v.uses_height: Y = ["fr", 1]
         if Y[0] in ("auto", "hug"): Y = ["width"]
     if v.kind == "Icon" and X[0] in ("auto", "hug"): X = ["px", N(v, X, Y, covers, main)]
     if v.kind == "Image" and Y[0] in ("fr", "%"):

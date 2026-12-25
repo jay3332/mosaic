@@ -187,10 +187,11 @@ impl<'a, T: Tree> Child<'a, T> {
         let own_width = !filled
             && matches!(style.width, Extent::Auto | Extent::Hug)
             && !self.tree.uses_width(self.id);
-        // Nor does a picture decide the height that it goes by.
+        // Nor does a picture decide the height that it goes by, and it asks for the same before it is there.
+        let has_aspect = style.aspect > 0.0;
         if matches!(y, Extent::Auto | Extent::Hug)
             && self.has(Flags::IMAGE)
-            && self.has(Flags::PICTURE)
+            && !has_aspect
             && self.tree.uses_height(self.id)
         {
             (y, tall) = (Extent::Fill(1.0), Tall::Fill(1.0));
