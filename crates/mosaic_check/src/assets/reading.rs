@@ -7,15 +7,20 @@ use std::time::SystemTime;
 
 use mosaic_base::{Diagnostic, Symbol};
 
-use super::{Wanted, Written, is_below, kind};
+use super::{Wanted, Written, kind};
 
 /// The longest text that a program can be made with, in bytes.
 const LONGEST: u64 = 1_000_000;
+
+/// What systems put into folders by themselves, besides names that begin with `._`.
+const OF_SYSTEMS: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /// A file or folder that the program depends on besides its modules, as it was when the program was checked. It is also there
 /// for something that is missing, since the program is another one once it is there.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Seen {
+    /// The folder of the package.
+    package: PathBuf,
     place: PathBuf,
     /// Only the names of its files count.
     is_folder: bool,
@@ -33,20 +38,22 @@ enum State {
 }
 
 impl Seen {
-    fn new(place: PathBuf, is_folder: bool) -> Self {
-        let state = Self::state(&place, is_folder);
-        Self {
-            place,
+    fn new(package: &Path, path: &str, is_folder: bool) -> Self {
+        let mut seen = Self {
+            package: package.to_owned(),
+            place: package.join(path),
             is_folder,
-            state,
-        }
+            state: State::Missing,
+        };
+        seen.state = seen.now();
+        seen
     }
 
-    fn state(place: &Path, is_folder: bool) -> State {
-        if is_folder {
-            return names_in(place).map_or(State::Missing, State::Folder);
+    fn now(&self) -> State {
+        if self.is_folder {
+            return self.names().map_or(State::Missing, State::Folder);
         }
-        fs::metadata(place).map_or(State::Missing, |data| State::File {
+        fs::metadata(&self.place).map_or(State::Missing, |data| State::File {
             changed: data.modified().ok(),
             size: data.len(),
         })
@@ -62,30 +69,92 @@ impl Seen {
         self.is_folder
     }
 
+    /// For a folder, what `asset.names` gives by now. Nothing if that is a mistake.
+    pub fn names(&self) -> Option<Vec<String>> {
+        names_in(&self.package, &self.place).ok()
+    }
+
     /// Whether checking the program again could give something else because of this.
     pub fn has_changed(&self) -> bool {
-        Self::state(&self.place, self.is_folder) != self.state
+        self.now() != self.state
     }
 }
 
-/// The names of the files in a folder, sorted. Files in folders below it and hidden ones don't count.
-fn names_in(folder: &Path) -> io::Result<Vec<String>> {
-    let mut names = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        if !entry.path().is_file() {
-            continue;
-        }
-        let name = entry.file_name().into_string().map_err(|name| {
-            let name = name.to_string_lossy();
-            io::Error::other(format!("the name of `{name}` isn't Unicode"))
-        })?;
-        if !name.starts_with('.') {
-            names.push(name);
-        }
+/// Why nobody can say which files are in a folder.
+pub(super) enum Unlisted {
+    /// This is a link that leads out of the package.
+    Outside(String),
+    /// This is a link to a folder that it is in.
+    Circle(String),
+    Failed(io::Error),
+}
+
+impl From<io::Error> for Unlisted {
+    fn from(error: io::Error) -> Self {
+        Self::Failed(error)
     }
-    names.sort_unstable();
-    Ok(names)
+}
+
+/// The files in a folder of a package and in those below it, as paths from this folder, sorted.
+fn names_in(package: &Path, folder: &Path) -> Result<Vec<String>, Unlisted> {
+    let mut listing = Listing {
+        package: fs::canonicalize(package)?,
+        around: Vec::new(),
+        names: Vec::new(),
+    };
+    listing.add(folder, "")?;
+    listing.names.sort_unstable();
+    Ok(listing.names)
+}
+
+struct Listing {
+    package: PathBuf,
+    /// The folders that are being listed, without links.
+    around: Vec<PathBuf>,
+    names: Vec<String>,
+}
+
+impl Listing {
+    /// Adds the files of a folder. `before` is its own path with a `/`, or nothing for the first one.
+    fn add(&mut self, folder: &Path, before: &str) -> Result<(), Unlisted> {
+        let real = fs::canonicalize(folder)?;
+        let path = || before.trim_end_matches('/').to_owned();
+        if !real.starts_with(&self.package) {
+            return Err(Unlisted::Outside(path()));
+        }
+        if self.around.contains(&real) {
+            return Err(Unlisted::Circle(path()));
+        }
+        self.around.push(real);
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().into_string().map_err(|name| {
+                let name = name.to_string_lossy();
+                io::Error::other(format!("the name of `{before}{name}` isn't Unicode"))
+            })?;
+            if is_of_a_system(&name) {
+                continue;
+            }
+            let (path, place) = (format!("{before}{name}"), entry.path());
+            if place.is_dir() {
+                self.add(&place, &format!("{path}/"))?;
+            } else if place.is_file() {
+                if entry.file_type()?.is_symlink()
+                    && !fs::canonicalize(&place)?.starts_with(&self.package)
+                {
+                    return Err(Unlisted::Outside(path));
+                }
+                self.names.push(path);
+            }
+        }
+        self.around.pop();
+        Ok(())
+    }
+}
+
+/// Whether a file is there without anybody having put it there.
+fn is_of_a_system(name: &str) -> bool {
+    OF_SYSTEMS.contains(&name) || name.starts_with("._")
 }
 
 /// Why a text can't be part of the program.
@@ -103,7 +172,7 @@ impl Written<'_> {
     pub fn see(self) -> Option<Seen> {
         let folder = self.project.packages[self.package].place.as_ref()?;
         let is_right = self.wrong_path().is_none();
-        is_right.then(|| Seen::new(folder.join(self.path), self.wanted == Wanted::Names))
+        is_right.then(|| Seen::new(folder, self.path, self.wanted == Wanted::Names))
     }
 
     /// The text of the file, which is there.
@@ -173,23 +242,33 @@ impl Written<'_> {
         }
         let package = &self.project.packages[self.package];
         let names = match &package.place {
-            Some(folder) => names_in(&folder.join(self.path)),
+            Some(folder) => names_in(folder, &folder.join(self.path)),
             None => Ok(names_among(&package.assets, self.path)),
         };
-        let path = self.path;
-        let error = |message| Diagnostic::error("asset.unreadable", self.literal, message);
-        let names =
-            names.map_err(|why| Box::new(error(format!("`{path}` can't be read: {why}"))))?;
+        let names = names.map_err(|why| Box::new(self.unlisted(why)))?;
         Ok(names.iter().map(|name| Symbol::new(name)).collect())
+    }
+
+    fn unlisted(self, why: Unlisted) -> Diagnostic {
+        let folder = self.path;
+        let error = |message| Diagnostic::error("asset.unreadable", self.literal, message);
+        match why {
+            Unlisted::Outside(path) => self.outside(&format!("{folder}/{path}")),
+            Unlisted::Circle(path) => {
+                error(format!("`{folder}/{path}` is a link to a folder that it is in"))
+                    .note("so the names of the files would never end")
+            }
+            Unlisted::Failed(why) => error(format!("`{folder}` can't be read: {why}")),
+        }
     }
 }
 
 /// The same as [`names_in`] for a package that is in no folder.
 fn names_among(assets: &[(String, std::sync::Arc<[u8]>)], folder: &str) -> Vec<String> {
-    let below = assets.iter().filter(|(path, _)| is_below(path, folder));
-    let names = below.map(|(path, _)| path[folder.len()..].trim_start_matches('/'));
+    let paths = assets.iter().map(|(path, _)| path.as_str());
+    let names = paths.filter_map(|path| path.strip_prefix(folder)?.strip_prefix('/'));
     let mut names: Vec<String> = names
-        .filter(|name| !name.contains('/') && !name.starts_with('.'))
+        .filter(|name| !name.split('/').any(is_of_a_system))
         .map(str::to_owned)
         .collect();
     names.sort_unstable();

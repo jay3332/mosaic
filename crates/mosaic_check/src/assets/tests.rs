@@ -119,20 +119,33 @@ fn names_of_files() {
         "ä.md",
         "B.md",
         "a.md",
-        ".hidden",
+        ".well-known",
         "10.md",
         "9.md",
         "more/c.md",
+        "more/even/d.md",
+        ".DS_Store",
+        "more/Thumbs.db",
+        "more/desktop.ini",
+        "more/._c.md",
     ] {
         package.write(&format!("chapters/{name}"), "");
     }
     // By code points, so it is the same on every computer.
     assert_eq!(
         texts(&package.check(), "all"),
-        ["10.md", "9.md", "B.md", "a.md", "b.md", "ä.md"]
+        [
+            ".well-known",
+            "10.md",
+            "9.md",
+            "B.md",
+            "a.md",
+            "b.md",
+            "more/c.md",
+            "more/even/d.md",
+            "ä.md"
+        ]
     );
-    package.write("src/main.mos", "export const all = asset.names(\"\")\n");
-    assert_eq!(texts(&package.check(), "all"), ["mosaic.toml"]);
 }
 
 #[test]
@@ -215,6 +228,26 @@ fn links_lead_nowhere_else() {
     package.write("texts/a.txt", "inside");
     link(package.at("texts/a.txt"), "b.txt");
     assert_eq!(texts(&package.check(), "a"), ["inside"]);
+
+    // The same for what is in a folder, however deep.
+    package.write("src/main.mos", "export const all = asset.names(\"texts\")\n");
+    package.write("other/c.txt", "");
+    link(package.at("other"), "texts/other");
+    link(package.at("nowhere"), "texts/broken");
+    assert_eq!(texts(&package.check(), "all"), ["a.txt", "other/c.txt"]);
+    for to in ["files", "files/secret.txt"] {
+        link(other.at(to), "other/secret");
+        assert_eq!(
+            problems(&package.check()),
+            [outside("texts/other/secret")]
+        );
+        fs::remove_file(package.at("other/secret")).unwrap();
+    }
+    link(package.at("texts"), "other/back");
+    assert_eq!(
+        problems(&package.check()),
+        ["asset.unreadable: `texts/other/back` is a link to a folder that it is in"]
+    );
 }
 
 #[test]
@@ -239,13 +272,13 @@ fn files_that_change_are_noticed() {
     };
     assert_eq!(checked.seen.len(), 3);
     assert_eq!(changed(&checked), Vec::<PathBuf>::new());
-    // What is in the files of a folder doesn't matter, and neither do hidden ones.
+    // What is in the files of a folder doesn't matter, and neither does what a system puts there.
     package.write("chapters/a.md", "two and more");
-    package.write("chapters/.b.md.swp", "");
+    package.write("chapters/.DS_Store", "");
     assert_eq!(changed(&checked), Vec::<PathBuf>::new());
     package.write("logo.png", "");
     assert_eq!(changed(&checked), [package.at("logo.png")]);
-    package.write("chapters/b.md", "one");
+    package.write("chapters/more/b.md", "one");
     package.write("notes.md", "another one");
     assert_eq!(
         changed(&checked),

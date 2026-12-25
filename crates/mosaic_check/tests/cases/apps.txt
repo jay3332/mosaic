@@ -464,7 +464,7 @@ app Small {
 // file: main.mos
 const terms = asset.text("texts/terms.md")
 const chapters = asset.names("texts")
-const all = asset.names("")
+const all = asset.names("texts/old")
 component Terms { Column { Text(asset.text("texts/terms.md")); for name in chapters { Text(name) } } }
 func count() -> int = terms.count + all.count + (asset.text("empty.txt")).count
 // file: texts/terms.md
@@ -491,6 +491,7 @@ const l = asset.names("texts/terms.md")
 const m = asset.names("..")
 const n = asset.names("nowhere")
 const o = asset.name("texts")
+const p = asset.names("")
 // file: texts/terms.md
 >> asset.missing 1:22 `"texts/tersm.md"`: the package has no file `texts/tersm.md`
 >>   fix (likely): write `texts/terms.md`: 1:22 `"texts/tersm.md"` -> `"texts/terms.md"`
@@ -499,7 +500,7 @@ const o = asset.name("texts")
 >> asset.missing 3:22 `"Texts/Terms.md"`: the package has no file `Texts/Terms.md`
 >>   fix (likely): write `texts/terms.md`: 3:22 `"Texts/Terms.md"` -> `"texts/terms.md"`
 >> asset.missing 4:22 `"texts"`: `texts` is a folder, and not a file
->>   note: `asset.names("texts")` are the names of its files
+>>   note: `asset.names("texts")` are the files in it
 >> asset.missing 5:22 `""`: this names no file
 >> asset.missing 6:22 `"../terms.md"`: an asset is a file inside of the package
 >>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
@@ -521,6 +522,7 @@ const o = asset.name("texts")
 >>   note: the path starts at the folder of `mosaic.toml`
 >> import.unknown_item 15:17 `name`: the module `asset` has no item `name`
 >>   fix (likely): use `names`: 15:17 `name` -> `names`
+>> asset.missing 16:23 `""`: this names no folder
 
 ## paths that are computed
 // file: main.mos
@@ -564,7 +566,7 @@ component Card { Column { Image(asset("notes.md"), label: "Notes"); Image(asset(
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
 >>   note: `asset.text("notes.md")` is the text of a file
 >> asset.missing 1:81 `"folder.png"`: `folder.png` is a folder, and not a file
->>   note: `asset.names("folder.png")` are the names of its files
+>>   note: `asset.names("folder.png")` are the files in it
 
 ## something else with the name `asset`
 struct Asset { text: string, names: List<string> }
