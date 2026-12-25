@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 14:28 UTC
+Updated: 2026-12-25 15:04 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
@@ -70,8 +70,11 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 
 | | |
 | --- | --- |
-| `cargo clippy` as above | Clean for all four sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86 |
-| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with a load of 25 | All but one: `text_is_copied_in_kde`. `wl-copy` asks `xdg-mime` for the type of a text, which had come to this machine with another package. The test gives the type itself now, and passes |
+| `cargo clippy` as above | Clean for all sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86, with the shared branch of 14:42 UTC |
+| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with the same | All pass |
+| `cargo test -p mosaic_rt --test programs services` | Passes. The other tests of `mosaic_rt` were not run |
+| `cargo check -p mosaic_rt -p mosaic_preview -p mosaic_tui` with the same | Compiles |
+| GitHub's `Windows and input`, run 51801430606, on `a3e3818f` | All pass but the iPhone: Ubuntu 26.04, macOS, Windows, iPad, Android 24 and 35. On the iPhone the last line of a program that ended was lost before the tests began, though the file was there; the script looks at the file now |
 
 Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS.
 
