@@ -6,21 +6,31 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
-use crate::text::{char_as_text, in_text};
+use super::infer::Arg;
+use crate::decl::Sig;
+use crate::text::{char_as_text, has_word, in_text};
 
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
 
 impl<'a> Body<'_, 'a> {
+    /// Whether one of the names in a type was reported to be there twice, so that the types are the same for whoever wrote it.
+    fn is_there_twice(&self, ty: &str) -> bool {
+        let twice = self
+            .c
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "name.duplicate");
+        twice.into_iter().any(|d| has_word(ty, self.c.text(d.span)))
+    }
+
     /// Reports that a value doesn't fit its place, with the call that converts it if there is one.
     pub(super) fn mismatch(&mut self, value: &Expr, to: TyId, span: Span) {
         if self.c.has_error(value.ty) || self.c.has_error(to) {
             return;
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
-        let is_double = |d: &Diagnostic| d.code == "name.duplicate";
-        if from == wanted && self.c.diagnostics.iter().any(is_double) {
-            // Two types of a module have this name, which was said there.
+        if from == wanted && self.is_there_twice(&from) {
             return;
         }
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
@@ -77,6 +87,43 @@ impl<'a> Body<'_, 'a> {
             },
         };
         self.report(diagnostic);
+    }
+
+    /// Says once that a call is meant for something else if none of its values fits, as in `canvas.arc(10, 10, 5, 0, 6.28)`.
+    /// `reported` is how much was reported before the arguments were looked at.
+    pub(super) fn nothing_fits(
+        &mut self,
+        sig: &Sig,
+        args: &[Arg<'a>],
+        name: Span,
+        reported: usize,
+    ) {
+        let new = &self.c.diagnostics[reported..];
+        let is_wrong = |arg: &Arg<'a>| {
+            let mut new = new.iter();
+            new.any(|d| d.code == "type.mismatch" && d.span == arg.value.span)
+        };
+        if args.len() < 3
+            || new.len() != args.len()
+            || !args.iter().all(is_wrong)
+            // Only the units are missing.
+            || new.iter().all(|d| !d.fixes.is_empty())
+        {
+            return;
+        }
+        self.c.diagnostics.truncate(reported);
+        let params = sig.params.iter().take(args.len());
+        let params = params.map(|p| format!("`{}: {}`", p.name, self.c.show(p.ty)));
+        let params: Vec<String> = params.collect();
+        let (last, first) = params.split_last().expect("there are at least three");
+        self.report(
+            Diagnostic::error(
+                "call.arguments",
+                name,
+                format!("none of these values fits what `{}` takes", sig.name),
+            )
+            .note(format!("it takes {} and {last}", first.join(", "))),
+        );
     }
 
     /// The sides of a division of whole numbers, also if its result was converted, and the division itself.

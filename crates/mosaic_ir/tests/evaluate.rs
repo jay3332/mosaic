@@ -541,6 +541,51 @@ fn deep_calls() {
     stops(Why::TooDeep, down(i32::MAX));
 }
 
+#[test]
+fn quantifiers() {
+    // The names, all of the type of the items, and what `where` and the braces say.
+    type Parts = fn(&[Expr]) -> (Option<Expr>, Expr);
+    let quantifier = |exists, items: &[i32], count: u32, parts: Parts| {
+        let items = items.to_vec();
+        move |b: &mut Builder| {
+            let f = b.func("f", &[], T::BOOL, |f| {
+                let names: Vec<_> = (0..count).map(|_| f.name("n", T::INT)).collect();
+                let values: Vec<_> = names.iter().map(|name| f.get(*name)).collect();
+                let (filter, body) = parts(&values);
+                let domain = f.list(T::INT, items.iter().map(|i| int(*i)).collect());
+                let q = Quantifier {
+                    exists,
+                    names,
+                    domain,
+                    filter,
+                    body,
+                };
+                make(ExprKind::Quantifier(Box::new(q)), T::BOOL)
+            });
+            make(ExprKind::Call(f, vec![], vec![]), T::BOOL)
+        }
+    };
+    let less: Parts = |n| (None, lt(n[0].clone(), int(3)));
+    gives("true", quantifier(false, &[], 1, less));
+    gives("false", quantifier(true, &[], 1, less));
+    gives("true", quantifier(false, &[1, 2], 1, less));
+    gives("false", quantifier(false, &[1, 3], 1, less));
+    gives("true", quantifier(true, &[3, 1], 1, less));
+    gives("false", quantifier(true, &[3, 4], 1, less));
+    let nothing: Parts = |_| (Some(boolean(false)), boolean(true));
+    gives("true", quantifier(false, &[5], 2, nothing));
+    gives("false", quantifier(true, &[5], 2, nothing));
+    // Every pair of two that aren't the same: 4 - 1 is the only one that divides by zero, and comes after 1 - 4.
+    let pairs: Parts = |n| {
+        let (a, b) = (n[0].clone(), n[1].clone());
+        let differs = binary(BinaryOp::Ne, a.clone(), b.clone());
+        let part = binary(BinaryOp::Div, int(1), sub(sub(a, b), int(3)));
+        (Some(differs), lt(part, int(1)))
+    };
+    gives("true", quantifier(true, &[1, 4], 2, pairs));
+    stops(Why::DividesByZero, quantifier(false, &[1, 4], 2, pairs));
+}
+
 /// `json.encode(value, pretty)`.
 fn encoded(b: &mut Builder, value: Expr, pretty: bool) -> Expr {
     intrinsic(b, "json.encode", vec![value, boolean(pretty)], T::STR)

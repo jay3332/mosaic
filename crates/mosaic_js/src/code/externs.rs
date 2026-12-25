@@ -4,7 +4,9 @@
 //! Each foreign function that is used gets a function at the top of the script, which `runtime/src/extern.js` does most of the work for.
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Ty, TyId, TypeTable, print};
+use mosaic_ir::{
+    CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Ty, TyId, TypeTable, print,
+};
 
 use super::make::new;
 use super::{Gen, Helper};
@@ -157,20 +159,77 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// The exports of a package or file.
+    fn package(&mut self, source: &str) -> Var {
+        let source = Symbol::new(source);
+        if let Some(var) = self.packages.get(&source) {
+            return *var;
+        }
+        let var = self.var("package");
+        self.packages.insert(source, var);
+        self.script.imports.push((var, source));
+        var
+    }
+
+    /// The class of a platform view: `"package"` and `"./file.js"` have it as their default export, and `"package.Name"` under this name.
+    pub(super) fn foreign_class(&mut self, text: &str) -> js::Expr {
+        let is_class = |name: &str| name.starts_with(|c: char| c.is_ascii_uppercase());
+        let (source, name) = match text.rsplit_once('.') {
+            Some((source, name)) if is_class(name) && !source.is_empty() => (source, name),
+            _ => (text, "default"),
+        };
+        js::Expr::from(self.package(source)).named(foreign_name(name))
+    }
+
+    /// `d => { const p = {}; if (d & 1) p.center = …; return p }`: the properties of a platform view that the bits in `d` stand for, as others see them.
+    pub(super) fn given_properties(&mut self, comp: CompId) -> js::Expr {
+        let program = self.program;
+        let [d, p] = ["d", "p"].map(|name| self.var(name));
+        let mut body = vec![Stmt::constant(p, js::Expr::Object(Vec::new()))];
+        for prop in &program.comps[comp].props {
+            let cell = &program.comps[comp].cells[prop.cell];
+            let bits = self.body.cells.bits(prop.cell).map_or(0, |(_, bits)| bits);
+            let test = if bits == 0 {
+                js::Expr::binary(Binary::Lt, d.into(), js::Expr::int(0))
+            } else {
+                js::Expr::binary(Binary::BitAnd, d.into(), js::Expr::int(bits.into()))
+            };
+            let value = self.give(self.body.cells.read(prop.cell), cell.ty, None);
+            let place = js::Expr::from(p).named(foreign_name(cell.name.as_str()));
+            let set = Stmt::expr(js::Expr::assign(place, value));
+            body.push(Stmt::new(Js::If(test, vec![set], Vec::new())));
+        }
+        body.push(Stmt::new(Js::Return(Some(p.into()))));
+        js::Func::arrow(vec![d], body).into()
+    }
+
+    /// `{ move: (center) => emit(o, move, admit(…)) }`: what a platform view can send.
+    pub(super) fn foreign_events(&mut self, comp: CompId) -> js::Expr {
+        let of = &self.program.comps[comp];
+        let mut props = Vec::with_capacity(of.events.len());
+        for (i, event) in of.events.iter().enumerate() {
+            let name = format!("{}.{}", of.name, event.name);
+            let mut params = Vec::with_capacity(event.params.len());
+            let mut values = Vec::with_capacity(event.params.len());
+            for (param, ty) in &event.params {
+                let var = self.var(param.as_str());
+                let ty_name = js::Expr::str(&print::ty(self.program, *ty));
+                let args = vec![js::Expr::str(&name), ty_name, var.into(), self.taker(*ty)];
+                params.push(var);
+                values.push(self.call("admit", args, event.span));
+            }
+            let sent = self.emit(i as u32, values);
+            let f = js::Func::giving(params, sent);
+            props.push(Prop::Named(foreign_name(event.name.as_str()), f.into()));
+        }
+        js::Expr::Object(props)
+    }
+
     /// What is called: an export of the package, or an expression in which all exports are known.
     fn foreign_callee(&mut self, library: ExternId, i: u32, at: Span) -> js::Expr {
         let program = self.program;
         let of = &program.externs[library];
-        let source = Symbol::new(&of.source);
-        let package = match self.packages.get(&source) {
-            Some(var) => *var,
-            None => {
-                let var = self.var("package");
-                self.packages.insert(source, var);
-                self.script.imports.push((var, source));
-                var
-            }
-        };
+        let package = self.package(&of.source);
         let func = &of.funcs[i as usize];
         let Some(text) = &func.foreign else {
             let name = program.funcs[func.func].name.as_str();

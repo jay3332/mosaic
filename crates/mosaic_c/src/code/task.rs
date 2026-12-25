@@ -118,12 +118,12 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         }
         _ = writeln!(text, "}} {frame};");
         _ = writeln!(text, "static bool {name}_run(mos_task *task) {{");
+        fun.out = tidy::unread(&fun.out).into_owned();
         let around = fun.frames_around(shape, &fun.out.clone());
         if mentions(&fun.out, "f") || mentions(&around, "f") {
             _ = writeln!(text, "  {frame} *f = ({frame} *)task;");
         }
         text.push_str(&around);
-        fun.out = tidy::unread(&fun.out).into_owned();
         let ends = if fun.is_dead { "" } else { "  return true;\n" };
         if task.ends.is_empty() {
             let body: String = fun
@@ -199,9 +199,15 @@ fn write_cancel(
     if ends.iter().all(|(end, _)| end.is_empty()) {
         return "NULL".into();
     }
+    let uses_frame = mentions(around, "f") || ends.iter().any(|(end, _)| mentions(end, "f"));
+    let pointer = if uses_frame {
+        format!("  {frame} *f = ({frame} *)task;\n")
+    } else {
+        String::new()
+    };
     _ = write!(
         text,
-        "static void {name}_cancel(mos_task *task) {{\n  {frame} *f = ({frame} *)task;\n{around}  switch (task->state) {{\n"
+        "static void {name}_cancel(mos_task *task) {{\n{pointer}{around}  switch (task->state) {{\n"
     );
     let mut written = vec![false; ends.len()];
     for (i, (end, declares)) in ends.iter().enumerate() {
@@ -594,8 +600,13 @@ impl<'p> Fun<'_, 'p> {
         out: Option<&str>,
         e: &'p Expr,
     ) -> Option<(String, Fx)> {
+        if args.len() > self.cx.program.funcs[func].params as usize {
+            return self.call_of_value(func, args, out);
+        }
         match &self.cx.program.funcs[func].body {
-            FuncBody::Intrinsic(name) => return self.start_intrinsic(name.as_str(), args, out, e),
+            FuncBody::Intrinsic(name) if !crate::services::is_test_service(name.as_str()) => {
+                return self.start_intrinsic(name.as_str(), args, out, e);
+            }
             FuncBody::Extern(library, index) => {
                 return self.start_extern(*library, *index, args, e);
             }
@@ -630,19 +641,7 @@ impl<'p> Fun<'_, 'p> {
 
     /// Whether this calls an async function, which starts a task when nobody awaits the call.
     pub(crate) fn starts_task(&self, e: &Expr) -> bool {
-        let program = self.cx.program;
-        match &e.kind {
-            ExprKind::Call(func, ..) => program.funcs[*func].is_async,
-            ExprKind::CallService(service, method, _) => {
-                let func = program.services[*service].methods[*method as usize];
-                program.funcs[func].is_async
-            }
-            ExprKind::CallValue(callee, _) => {
-                let ty = self.cx.layouts.base(callee.ty);
-                matches!(program.types.get(ty), Ty::Func { is_async: true, .. })
-            }
-            _ => false,
-        }
+        crate::services::is_async_call(self.cx.program, e)
     }
 
     /// Starts a task whose result nobody wants. False if this does something else.

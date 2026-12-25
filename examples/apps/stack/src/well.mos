@@ -12,8 +12,16 @@ func tint(shape: Shape) -> Color = match shape {
   case l => color.accent
 }
 
+/// Whether the game is in a terminal, where only whole cells have sharp edges.
+export func in_cells() -> bool = control.height < 20px
+
 /// One square with a lighter upper edge, so that neighbors of one color can be told apart.
 func square(canvas: Canvas, x: int, y: int, unit: px, paint: Color) {
+  if in_cells() {
+    let shade = if (x + y) % 2 == 0 { paint } else { paint.lighter(0.06) }
+    canvas.fill_rect(Rect(unit * x, unit * y, unit, unit), shade)
+    return
+  }
   let rect = Rect(unit * x, unit * y, unit, unit).inset(max(unit * 0.04, 0.5px))
   canvas.fill_rect(rect, paint, radius: unit * 0.12)
   canvas.fill_rect(Rect(rect.x, rect.y, rect.width, unit * 0.16), paint.lighter(0.12), radius: unit * 0.08)
@@ -22,8 +30,10 @@ func square(canvas: Canvas, x: int, y: int, unit: px, paint: Color) {
 export draw Well(game: Game, line: Color = color.line, dim: bool = false) {
   func paint(canvas: Canvas, size: Size) {
     let unit = size.width / columns
-    for column in 1..<columns {
-      canvas.line(Point(unit * column, 0px), Point(unit * column, size.height), Stroke(1px, line))
+    if !in_cells() {
+      for column in 1..<columns {
+        canvas.line(Point(unit * column, 0px), Point(unit * column, size.height), Stroke(1px, line))
+      }
     }
     for (y, row) in game.well.enumerated() {
       for (x, shape) in row.enumerated() {
@@ -31,9 +41,14 @@ export draw Well(game: Game, line: Color = color.line, dim: bool = false) {
       }
     }
     if !game.over {
+      let shadow = tint(game.piece.shape)
       for (x, y) in game.ghost.squares {
-        let rect = Rect(unit * x, unit * y, unit, unit).inset(1px)
-        canvas.stroke_rect(rect, Stroke(2px, tint(game.piece.shape).faded(50%)), radius: unit * 0.12)
+        let rect = Rect(unit * x, unit * y, unit, unit)
+        if in_cells() {
+          canvas.fill_rect(rect, shadow.faded(25%))
+        } else {
+          canvas.stroke_rect(rect.inset(1px), Stroke(2px, shadow.faded(50%)), radius: unit * 0.12)
+        }
       }
       for (x, y) in game.piece.squares { square(canvas, x, y, unit, tint(game.piece.shape)) }
     }
@@ -46,8 +61,8 @@ export draw Well(game: Game, line: Color = color.line, dim: bool = false) {
 draw Small(shape: Shape) {
   func paint(canvas: Canvas, size: Size) {
     let unit = size.width / 4.0
-    let start = (size.width - unit * shape.size) / 2.0
-    canvas.translate(Point(start, unit * 0.5))
+    let start = if in_cells() { 0px } else { (size.width - unit * shape.size) / 2.0 }
+    canvas.translate(Point(start, if in_cells() { 0px } else { unit * 0.5 }))
     for (x, y) in shape.squares { square(canvas, x, y, unit, tint(shape)) }
   }
 }
@@ -59,7 +74,7 @@ export component Preview {
 
   Column(gap: space.xs, align: .start) {
     Text(title, font: font.small, color: color.text_muted)
-    Box(width: 80px, height: 56px) {
+    Box(width: if in_cells() { 64px } else { 80px }, height: if in_cells() { 32px } else { 56px }) {
       if let found = shape {
         Small(shape: found, role: .image, label: "$title: ${name(found)}")
       }

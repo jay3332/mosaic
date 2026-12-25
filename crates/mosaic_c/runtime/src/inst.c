@@ -131,8 +131,10 @@ static void free_cells(void *block, const void *how) {
   mos_free(block, kind->size);
 }
 void mos_frame_free(mos_frame *f) {
+  mos_frame *self = f->keeps_self ? ((mos_block *)f)->self : NULL;
   if (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY)) mos_free_deep(f, f->kind, free_cells);
   else mos_free(f, f->kind->size);
+  if (self) mos_frame_drop(self);
 }
 
 // `on appear` of a node: a frame at its place, that isn't in any other list.
@@ -186,7 +188,12 @@ void mos_frame_remove(mos_frame *f, bool nodes) {
   if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, false);
   if (f->kind->disappear && !(f->flags & MOS_FRAME_UNSEEN)) f->kind->disappear(f);
   if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, true);
-  if (f->kind->visit && f->owners > 1) mos_circle_maybe(f);
+  if (f->owners > 1) {
+    // Until now it was enough that the frame around it was there.
+    mos_frame *self = f->flags & MOS_FRAME_ITEM && !f->keeps_self ? ((mos_block *)f)->self : NULL;
+    if (self) f->keeps_self = true, mos_frame_keep(self);
+    if (f->kind->visit) mos_circle_maybe(f);
+  }
   mos_frame_drop(f);
 }
 
@@ -363,6 +370,10 @@ void mos_settle(void) {
   mos_turn++;
 }
 
+#if defined(MOS_TESTS)
+bool mos_test_is_settled(void) { return !(mos_tasks_ready() || queue.count || later.count); }
+#endif
+
 bool mos_mounted(void) {
   if (!unseen.count) return false;
   row now = unseen;
@@ -399,6 +410,7 @@ static uint32_t window_order;
 
 // While the main component of a window is made, it has no window yet.
 static window *opening;
+static const mos_kind empty_window = {.name = "nothing", .size = sizeof(mos_frame)};
 static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME}; // for services that are there without a window
 
 static mos_around *around_of(const mos_frame *f) {
@@ -451,18 +463,29 @@ void mos_around_enter(mos_around **at, mos_frame *up, uint32_t pos, uint32_t the
   around_changed(a, a->outer->now);
 }
 
-mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
+static window *begin_window(const mos_surroundings *around) {
   window *w = mos_alloc(sizeof *w);
   *w = (window){NULL, mos_alloc(sizeof(mos_around)), windows};
   *w->around = (mos_around){.owners = 1, .now = *around, .theme = MOS_NO_THEME};
-  opening = w;
-  w->main = mos_program->windows[number].open(root);
+  return opening = w;
+}
+static mos_frame *end_window(window *w, mos_frame *main) {
+  w->main = main;
   opening = NULL;
   w->main->pos = 1;
   w->main->index = window_order++;
   queue.mixed = queue.count > 0; // now that it has a place
   windows = w;
   return w->main;
+}
+mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
+  window *w = begin_window(around);
+  return end_window(w, mos_program->windows[number].open(root));
+}
+mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings *around) {
+  window *w = begin_window(around);
+  mos_frame *main = view.kind->show(view.of, NULL, 0, root, 0);
+  return end_window(w, main ? main : mos_frame_new(&empty_window, 0, NULL, 0, root));
 }
 
 void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) { around_changed(around_of(main), *around); }
@@ -483,7 +506,7 @@ void mos_end(void) {
   bool ends = global_count > 0;
   while (global_count) {
     mos_inst *i = globals[--global_count].inst;
-    memset(globals[global_count].slot, 0, sizeof i);
+    if (globals[global_count].slot) memset(globals[global_count].slot, 0, sizeof i);
     mos_frame_remove(&i->frame, false);
   }
   if (ends) mos_settle();
@@ -494,6 +517,9 @@ void mos_end(void) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);
     row_free(rows[i]);
   }
+#if defined(MOS_TESTS)
+  mos_test_end();
+#endif
   mos_circles_free(true);
   mos_foreign_end();
   mos_turn = 1, window_order = 0;
@@ -991,5 +1017,9 @@ const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id) {
       const void *found = up->kind->provided(up, pos, id);
       if (found) return found;
     }
+#if defined(MOS_TESTS)
+  return mos_test_provided(id);
+#else
   return NULL;
+#endif
 }

@@ -15,8 +15,8 @@ use super::evaluate::Why;
 use super::value::{Keyed, Value, from_const, is_set};
 use super::{intrinsic, json};
 use crate::{
-    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Program, TokenId, TraitId, Ty, TyId,
-    intrinsics::normalized, types_util::is_generic,
+    Expr, ExprKind, Func, FuncBody, FuncId, JsonOp, LocalId, Program, Quantifier, TokenId, TraitId,
+    Ty, TyId, intrinsics::normalized, types_util::is_generic,
 };
 use ops::{convert, unary};
 
@@ -254,9 +254,12 @@ impl<'a> Eval<'a> {
             }
             FuncBody::Intrinsic(name) => {
                 let ret = self.program.types.get(func.ret);
-                let result = match normalized(name.as_str()).as_str() {
-                    "json.encode" => self.json(func, &args),
-                    name => intrinsic::call(self, name, args, ret),
+                let result = match (normalized(name.as_str()).as_str(), args.as_slice()) {
+                    // What it writes depends on the type.
+                    ("json.encode", [value, Value::Bool(pretty)]) => {
+                        self.json(func.locals.raw[0].ty, value, *pretty)
+                    }
+                    (name, _) => intrinsic::call(self, name, args, ret),
                 };
                 self.explain(name.as_str(), result)
             }
@@ -271,12 +274,35 @@ impl<'a> Eval<'a> {
         }
     }
 
-    /// `json.encode`, which needs to know the type of the value.
-    fn json(&mut self, func: &Func, args: &[Value]) -> Result {
-        let ([value, Value::Bool(pretty)], Some(param)) = (args, func.locals.raw.first()) else {
-            return Err(Stop::Unknown);
+    /// Whether one of the combinations of items for these names decides the result of a quantifier.
+    fn decides(
+        &mut self,
+        q: &Quantifier,
+        items: &[Value],
+        names: &[LocalId],
+        locals: &mut Locals,
+    ) -> Result<bool> {
+        let Some((name, others)) = names.split_first() else {
+            self.round()?;
+            if let Some(filter) = &q.filter
+                && !self.truth(filter, locals)?
+            {
+                return Ok(false);
+            }
+            return Ok(self.truth(&q.body, locals)? == q.exists);
         };
-        let Some(ty) = self.known(param.ty) else {
+        for item in items {
+            bind(locals, *name, item.clone());
+            if self.decides(q, items, others, locals)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// A value of the type `ty` as JSON.
+    fn json(&mut self, ty: TyId, value: &Value, pretty: bool) -> Result {
+        let Some(ty) = self.known(ty) else {
             self.generic = true;
             return Err(Stop::Unknown);
         };
@@ -288,7 +314,7 @@ impl<'a> Eval<'a> {
             FEW_CALLS as usize
         };
         let longest = intrinsic::LONGEST;
-        match json::encode(self.program, ty, value, *pretty, deepest, longest) {
+        match json::encode(self.program, ty, value, pretty, deepest, longest) {
             Ok(text) => {
                 self.go_through(text.len() / 16)?;
                 Ok(Value::text(text))
@@ -541,6 +567,20 @@ impl<'a> Eval<'a> {
                 };
                 let values = self.all(values, locals)?;
                 self.call(func, values)?
+            }
+            ExprKind::Quantifier(q) => {
+                let items: Vec<Value> = match self.expr(&q.domain, locals)? {
+                    Value::List(items) => items.to_vec(),
+                    Value::Set(items) => items.iter().map(|(item, ())| item.clone()).collect(),
+                    _ => return Err(Stop::Unknown),
+                };
+                self.go_through(items.len())?;
+                let is_decided = self.decides(q, &items, &q.names, locals)?;
+                Value::Bool(is_decided == q.exists)
+            }
+            ExprKind::Json(JsonOp::Encode, a) => {
+                let value = self.expr(a, locals)?;
+                self.json(a.ty, &value, false)?
             }
             _ => return Err(Stop::Unknown),
         })

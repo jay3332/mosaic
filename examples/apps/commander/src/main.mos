@@ -37,7 +37,7 @@ export component Main {
   consume disk
   consume window
 
-  state places = [Place(folder: "/home/ana"), Place(folder: "/home/ana/letters")]
+  state places = [Place(folder: disk.starts().0), Place(folder: disk.starts().1)]
   state active = 0
   state mode: Mode = .browse
   state said = ""

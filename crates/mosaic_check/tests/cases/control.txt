@@ -721,3 +721,46 @@ func g() -> (int, int) = (1, 2)
 >> assign.target 7:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
 >>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
 >>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
+
+## a value from an `if` without `else`
+const empty: List<int> = if 1 < 2 { [] }
+
+enum Way { case left  case right }
+
+func main() {
+  let way: Way = if 1 < 2 { .left }
+  print("${empty.count} ${way.name}")
+  let n: int = if 1 < 2 { print("a") }
+  print("$n")
+}
+>> type.missing_else 1:26 `if 1 < 2 { [] }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 6:18 `if 1 < 2 { .left }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 8:16 `if 1 < 2 { print("a") }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+
+## changes in a `defer` that come to nothing
+func main() {
+  var total = 0
+  defer {
+    var a = 1
+    print("$a")
+    a += 1
+    total += 1
+    defer {
+      var b = 1
+      b += 1
+    }
+    for i in 0..<3 {
+      var last = 0
+      print("$last $i")
+      last = i
+    }
+  }
+  print("$total")
+  total += 1
+}
+>> warning statement.lost_change 6:5 `a += 1`: nothing reads `a` after this, so the change is lost
+>> warning statement.lost_change 10:7 `b += 1`: nothing reads `b` after this, so the change is lost
+>> warning statement.lost_change 15:7 `last = i`: nothing reads `last` after this, so the change is lost

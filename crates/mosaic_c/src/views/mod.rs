@@ -12,6 +12,7 @@ mod codes;
 mod facts;
 mod frame;
 mod gesture;
+mod held;
 mod inst;
 mod lists;
 mod loads;
@@ -25,6 +26,7 @@ mod remove;
 mod site;
 mod structs;
 mod style;
+mod testing;
 mod text;
 mod themed;
 
@@ -35,7 +37,7 @@ use mosaic_ir::style::{StyleId, Styles};
 use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use crate::code::Fun;
-use crate::code::value::{Fx, Own, Val};
+use crate::code::value::{Fx, Val};
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::host::{Host, Instance};
@@ -79,7 +81,16 @@ impl<'c, 'p> Views<'c, 'p> {
         let program = cx.program;
         let reached = reach::reach(cx, &roots);
         let mut names = cx.names.clone();
-        for name in ["themes", "constants", "files", "windows", "app", "main"] {
+        for name in [
+            "themes",
+            "constants",
+            "files",
+            "windows",
+            "app",
+            "main",
+            "tests",
+            "all_tests",
+        ] {
             names.reserve(name);
         }
         let mut styles = Styles::new(program);
@@ -313,8 +324,9 @@ impl Host for Views<'_, '_> {
                 Some(fun.called(text, e.ty, fx))
             }
             ExprKind::MakeView(usage) => self.make_view(fun, usage),
-            ExprKind::MakeService(comp, props) => self.make_service(fun, *comp, props),
+            ExprKind::MakeService(comp, props) => self.make_service(None, fun, *comp, props),
             ExprKind::Field(of, field) => self.service_field(fun, of, *field, e),
+            ExprKind::Render(render) => self.render(fun, render, e),
             _ => None,
         }
     }
@@ -417,7 +429,9 @@ impl Host for Views<'_, '_> {
             Item::Computed(comp, cell) => self.define_computed(out, comp, cell),
             Item::Setter(comp, cell) => self.define_setter(out, comp, cell),
             Item::Shown(comp, frame) => self.define_shown_name(out, comp, frame),
+            Item::Lazy(comp, frame) => self.define_lazy(out, comp, frame),
             Item::Made(comp) => self.define_made(out, comp),
+            Item::Level(comp) => self.define_level(out, comp),
             Item::StandIn(comp) => {
                 out.need(cx, Item::Tokens);
                 if let Some(plan) = self.plan_of(comp) {

@@ -87,7 +87,7 @@ const MEMORY: u8 = 3;
 
 /// A scene for a window that is painted with pixels.
 #[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
-fn new_scene() -> Scene {
+pub(crate) fn new_scene() -> Scene {
     let mut fonts = if cfg!(feature = "bundled-fonts") || with(|rt| rt.fake.is_some()) {
         bundled_fonts()
     } else {
@@ -147,6 +147,17 @@ fn title_of(app: &'static App) -> &'static str {
         _ => unsafe { crate::abi::c_text(app.title) },
     }
 }
+
+/// Starts the program for a test, which opens the windows. The person speaks the language of the program.
+#[cfg(feature = "test")]
+pub(crate) fn begin_test(app: &'static App, language: String) {
+    FRONT.set(Front::Headless);
+    begin(app, language);
+    with(|rt| rt.fake = Some(crate::services::clock::Fake::NEW));
+}
+
+#[cfg(feature = "test")]
+pub(crate) use png::encode;
 
 /// Starts the program, before its first window opens.
 fn begin(app: &'static App, language: String) {

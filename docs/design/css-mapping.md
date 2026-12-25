@@ -304,7 +304,7 @@ A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is 
 - A **`Row`, `Column`, `Flow` or `Grid`** is one element without `cl` and with `min-width: 0` in these cases:
   - Its height is what something inside follows: a height in `%`, or in a `Column` several children that fill y or one with a weight below 1, through any number of `Row`s, `Flow`s and `Column`s. The outer element would hide from them that the height is given.
   - There is nothing in it.
-  - Nothing around it asks for the least width of its content: its width is in px, or every container out to such a one, or to the window, stretches it. It can also be in a `Row` or `Flow` of which that is true.
+  - Nothing around it asks for the least width of its content: its width is in px and no `fill` takes the place of that, or every container out to such a one, or to the window, stretches it. It can also be in a `Row` or `Flow` of which that is true.
 - A **`Grid` with `.fit`** that would have `limit` has `cl` in its place.
 - A **`Text`** has `cut`, as with `overflow`, and a `<span>` around the text.
 - A **`Scroll`** consists of three elements and has `cut`.
@@ -562,8 +562,9 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 
 - **Lines that exactly fit.** Where a width comes out of a division, as in a grid of three columns, text or a `Flow` that fits exactly may still wrap, or the other way around, because of 1/64 px. This happens in about 1 of 20,000 random trees, and `tests/css` reports them separately.
 - **What sticks out.** A browser also scrolls to things that stick out of the views in a scroll. The engine doesn't count them. A program has them only where `mosaic check` reports that something overflows, or with `offset_x` and `offset_y`.
-- **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, one whose first line begins below its lower edge stands on that edge.
-- **A long word and `max_width`.** Take a `Text` that isn't stretched, with a `max_width`, and a word in it that is longer than its place in a `Column` or cell, but shorter than `max_width`. The engine breaks the word. In a browser the text sticks out of its place, because `max-width: min(100%, 320px)` would count as no limit at all while something around the text looks for its natural width.
+- **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, a scroll whose first line stands below its lower edge stands on that edge itself.
+- **A long word and `max_width`.** Take a `Text` that isn't stretched, with a `max_width`, and a word in it that is longer than its place in a `Column` or cell, but shorter than `max_width`. The engine breaks the word. In a browser the text sticks out of its place, as does one that `aspect` and `min_height` make wider than its place, because `max-width: min(100%, 320px)` would count as no limit at all while something around the text looks for its natural width.
+- **A stretched `Image` with `aspect` and `max_width`.** In a browser its least width is 0, because it gets `width: 100%`. In the engine it is the width of the picture, as for every other `Image` with `max_width`. This only matters where there is too little room for it.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
 - **Chinese and Japanese punctuation** that is half as wide (section 12.3) is `text-spacing-trim: normal`, which is the initial value, so nothing has to be written for it. Only Chromium has it, since version 123. Firefox (152) and Safari (26.3) don't know the property and set all signs in full, so a line of such text can be longer there and break earlier. Chromium differs from section 12.3 in this:
@@ -574,7 +575,7 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
   - `min-content` counts an opening sign in the middle of a text as half as wide although it is full when a line starts with it. At that width it sticks out.
 - **Custom layouts** run after the browser's layout, so a program that makes one depend on its own size settles one step later. It is done before anything is painted.
 
-**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 161 all agree except 3 of 48,000. Of 3,000 trees, at least one box differs in 21 in Firefox 162, in 82 in Safari 26.3 on macOS, and in 83 in Safari 26.5 on iOS. A newer WebKit (27.2, as Playwright has it) differs in 37. Such trees have far more unusual combinations than programs do. What differs, for example:
+**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 159 all agree except 3 of 48,000 (from seed 100000 on), for the reasons above. The other browsers were compared before trees had `clip`, fields with several lines and the new sizes of icons: of 3,000 trees, at least one box differed in 21 in Firefox 162, in 82 in Safari 26.3 on macOS, and in 83 in Safari 26.5 on iOS. A newer WebKit (27.2, as Playwright has it) differed in 37. Such trees have far more unusual combinations than programs do. What differs, for example:
 
 - *Firefox:* heights that follow from a limit, which are a `%` or the content of a horizontal `Scroll` in a view with `max_height` or in a `Flow`; the least width of columns that contain a view with `aspect`.
 - *Safari:*

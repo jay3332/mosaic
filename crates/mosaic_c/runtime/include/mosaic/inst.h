@@ -48,7 +48,7 @@ struct mos_frame {
   uint32_t owners; // the place where it is shown, closures, view values, and the queue
   uint16_t pos;    // its position in `up`
   uint8_t flags;
-  uint8_t unused;
+  bool keeps_self; // an item that was removed while something still owns it: now it owns its `self` too
   const mos_kind *kind;
   mos_frame *up;   // where it is shown; null for the main component of a window and for services
   uint32_t index;  // among the items of its `for`
@@ -222,7 +222,7 @@ void mos_slot_show(mos_slot *slot, mos_view view, mos_frame *up, uint32_t pos, m
 void mos_slot_change(mos_slot *slot, mos_view view, mos_frame *up, uint32_t pos, mos_node parent);
 MOS_INLINE void mos_slot_remove(mos_slot *slot, bool nodes) {
   mos_frame_remove(slot->shown, nodes);
-  slot->shown = NULL;
+  slot->shown = NULL, slot->kind = NULL;
 }
 
 // A block written between the braces of a component, or in a function that gives a View. Its frame starts with a mos_shown, and the frame where it is
@@ -308,7 +308,7 @@ MOS_INLINE void mos_look(mos_link *link) { link->to->told = 0; }
 // What is provided for a service or context to views at `pos` of `up`, or null when nothing is.
 const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
 // A default implementation, made when first needed. `slot` is the address of the global of the
-// program that points to it, which is null again after mos_end.
+// program that points to it, which is null again after mos_end. It can be null.
 void mos_global_add(mos_inst *service, void *slot);
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
 // A view with a theme of its own has other ones for all that is in it, where only the theme is different.
@@ -323,6 +323,8 @@ typedef struct mos_around {
 // A frame that has a view with a theme gives them for MOS_AROUND_ID in `provided`.
 mos_around *mos_around_of(mos_frame *up, uint32_t pos);
 enum { MOS_AROUND_ID = -1 };
+// Opens a window that shows a view, as mos_window_open opens one of the program.
+mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings *around);
 // A view with a theme, or without one if it is MOS_NO_THEME, at `pos` of `up`. `a` is null before the first call, and later ones change the theme.
 void mos_around_enter(mos_around **a, mos_frame *up, uint32_t pos, uint32_t theme);
 void mos_around_free(mos_around *a);

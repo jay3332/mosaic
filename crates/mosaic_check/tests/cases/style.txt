@@ -198,8 +198,9 @@ func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
->> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
->>   note: constants are evaluated while compiling
+>> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
+>>   4:28 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## rules
 component A {

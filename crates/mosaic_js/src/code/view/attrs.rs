@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use mosaic_abi::{Address, EventId, NodeKind, PropId, Role};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::style::{Cond, Layer, Slot, Source, Style, StyleValue};
-use mosaic_ir::{Const, Expr, ExprKind, Node, Ty};
+use mosaic_ir::{Expr, ExprKind, Node, Ty};
 
-use super::element::{self, bare, case, text};
+use super::element::{self, bare, case};
 use super::html::{Element, NodeRef, Part};
 use super::plan::{NodeIx, UseIx, address};
 use super::values::End;
@@ -652,6 +652,21 @@ impl<'p> Gen<'p> {
             )
         };
         const STATES: &[&str] = &["", "false", "true", "mixed"];
+        // ARIA knows values only for controls. For others the value is their description, and tests see by the empty attribute that it is one.
+        let describes = matches!(host.element.role, Some("img" | "group"))
+            && element::has(style, P::ValueText)
+            && !element::has(style, P::Hint);
+        if describes {
+            match &mut html {
+                Some(html) => html.set("aria-valuetext", ""),
+                None => {
+                    let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+                    let args = vec![js::Expr::str("aria-valuetext"), js::Expr::str("")];
+                    let set = js::Expr::method(n, "setAttribute", args);
+                    self.once(vec![Stmt::expr(set)]);
+                }
+            }
+        }
         for prop in [
             P::Id,
             P::Role,
@@ -685,6 +700,7 @@ impl<'p> Gen<'p> {
                 P::Label if host.kind == NodeKind::Image => dom("alt", "alt"),
                 P::Label => dom("aria-label", "ariaLabel"),
                 P::Hint => plain("aria-description"),
+                P::ValueText if describes => plain("aria-description"),
                 P::ValueText => dom("aria-valuetext", "ariaValueText"),
                 P::Checked if element.tag == "button" && element.role.is_none() => {
                     dom("aria-pressed", "ariaPressed")
@@ -994,13 +1010,12 @@ impl<'p> Gen<'p> {
             self.views.listeners.insert(super::events::Listener::Key);
             let n = js::Expr::from(host.outer.var(&mut self.script.vars));
             let (stmts, value, bits) = found.parts();
-            // Its first case is no group.
+            // The cases of `Axis` are what the runtime counts with, and `none` is no group.
             self.set_when_new(stmts, value, bits, None, |value| {
-                let group = js::Expr::binary(Binary::Sub, value.clone(), js::Expr::int(1));
                 let group = match value {
-                    js::Expr::Num(x) if x > 0.0 => js::Expr::Num(x - 1.0),
-                    js::Expr::Num(_) => js::Expr::Undefined,
-                    value => js::Expr::cond(value, group, js::Expr::Undefined),
+                    js::Expr::Num(_) => value,
+                    js::Expr::Null => js::Expr::Undefined,
+                    value => js::Expr::binary(Binary::Else, value, js::Expr::Undefined),
                 };
                 js::Expr::assign(n.member("_group"), group)
             });
@@ -1072,14 +1087,6 @@ impl<'p> Gen<'p> {
                 });
                 Some(Part::Live(node))
             }
-        }
-    }
-
-    /// The type of an expression, as text that a person can read, if a constant is a text.
-    pub(super) fn constant_text(e: &Expr) -> Option<&'static str> {
-        match &bare(e).kind {
-            ExprKind::Const(Const::Str(_)) => text(e),
-            _ => None,
         }
     }
 }

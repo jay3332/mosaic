@@ -7,7 +7,7 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     CompId, CompKind, Component, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, Program,
-    Provided, ServiceId,
+    Provided, ServiceId, Ty,
 };
 
 /// Which services are only functions. See the [module](self).
@@ -30,7 +30,7 @@ impl Services {
         let plain = program
             .comps
             .iter_enumerated()
-            .filter(|(_, comp)| keeps_nothing(comp))
+            .filter(|(_, comp)| keeps_nothing(program, comp))
             .map(|(id, _)| id.index())
             .collect();
         let mut services = Self {
@@ -80,6 +80,7 @@ impl Services {
                 services: self,
                 uses: false,
                 sees_theme: false,
+                is_awaited: false,
                 calls: Vec::new(),
             };
             match &f.body {
@@ -133,8 +134,10 @@ impl Services {
     }
 }
 
-fn keeps_nothing(comp: &Component) -> bool {
+fn keeps_nothing(program: &Program, comp: &Component) -> bool {
     matches!(comp.kind, CompKind::Service)
+        // Tasks end with the instance that starts them.
+        && !comp.funcs.iter().any(|(_, func)| starts_tasks(program, *func))
         && comp.cells.is_empty()
         && comp.events.is_empty()
         && comp.consumes.is_empty()
@@ -146,11 +149,55 @@ fn keeps_nothing(comp: &Component) -> bool {
 const OF_INSTANCES: &[&str] = &["claim", "focus.to"];
 
 fn works_on_instance(name: &str) -> bool {
+    OF_INSTANCES.contains(&&*mosaic_ir::intrinsics::normalized(name)) || is_test_service(name)
+}
+
+/// Whether a library function is one of a clock or of random numbers for tests: a C function that gets the instance.
+pub fn is_test_service(name: &str) -> bool {
     let name = &*mosaic_ir::intrinsics::normalized(name);
-    OF_INSTANCES.contains(&name)
-        || ["testclock.", "testrandom."]
-            .iter()
-            .any(|t| name.starts_with(t))
+    ["testclock.", "testrandom."]
+        .iter()
+        .any(|t| name.starts_with(t))
+}
+
+/// Whether an expression calls an async function.
+pub fn is_async_call(program: &Program, e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Call(func, ..) => program.funcs[*func].is_async,
+        ExprKind::CallService(service, method, _) => {
+            program.funcs[program.services[*service].methods[*method as usize]].is_async
+        }
+        ExprKind::CallValue(callee, _) => {
+            let mut ty = callee.ty;
+            while let Ty::Refined(id) = program.types.get(ty) {
+                ty = program.refined[*id].base;
+            }
+            matches!(program.types.get(ty), Ty::Func { is_async: true, .. })
+        }
+        _ => false,
+    }
+}
+
+/// Whether a function starts calls that it doesn't wait for.
+fn starts_tasks(program: &Program, func: FuncId) -> bool {
+    struct Starts<'p>(&'p Program, bool);
+    impl Visitor for Starts<'_> {
+        fn expr(&mut self, e: &Expr) {
+            match &e.kind {
+                ExprKind::Await(of) => return read::walk_expr(self, of),
+                ExprKind::Spawn(_) => self.1 = true,
+                ExprKind::Closure(func, _) => self.1 |= starts_tasks(self.0, *func),
+                _ => self.1 |= is_async_call(self.0, e),
+            }
+            read::walk_expr(self, e);
+        }
+    }
+    let FuncBody::Expr(body) = &program.funcs[func].body else {
+        return false;
+    };
+    let mut found = Starts(program, false);
+    found.expr(body);
+    found.1
 }
 
 /// What one function uses.
@@ -159,11 +206,17 @@ struct Scan<'p> {
     services: &'p Services,
     uses: bool,
     sees_theme: bool,
+    /// The next expression is what an `await` waits for.
+    is_awaited: bool,
     calls: Vec<FuncId>,
 }
 
 impl Visitor for Scan<'_> {
     fn expr(&mut self, e: &Expr) {
+        // A task that nobody waits for belongs to the instance. A function that gives one to its caller gets it too, which does no harm.
+        let is_awaited =
+            std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
+        self.uses |= !is_awaited && is_async_call(self.program, e);
         match &e.kind {
             ExprKind::Token(_) => self.sees_theme = true,
             ExprKind::Cell(_)
@@ -171,6 +224,7 @@ impl Visitor for Scan<'_> {
             | ExprKind::Emit(..)
             | ExprKind::Reload(_)
             | ExprKind::ViewBlock(_)
+            | ExprKind::MakeService(..)
             | ExprKind::Spawn(_) => self.uses = true,
             ExprKind::CallService(service, method, _) => {
                 match self.services.function(self.program, *service, *method) {

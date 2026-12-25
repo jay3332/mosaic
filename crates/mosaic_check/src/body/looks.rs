@@ -29,7 +29,11 @@ impl Body<'_, '_> {
     /// What a border, a shadow, corners, an icon or a picture is written like, if one of them is expected.
     pub(super) fn look_of(&mut self, from: TyId, target: TyId, span: Span) -> Option<Instead> {
         let name = match self.c.kind(target) {
-            Ty::Enum(id, _) if self.c.program.enums[*id].name.as_str() == "Motion" => "Motion",
+            Ty::Enum(id, _) => match self.c.program.enums[*id].name.as_str() {
+                "Motion" => "Motion",
+                "Role" => "Role",
+                _ => return None,
+            },
             Ty::Struct(id, _) => {
                 let of = &self.c.program.structs[*id];
                 if !self.c.project.is_std(of.span.file) {
@@ -43,9 +47,13 @@ impl Body<'_, '_> {
         match name {
             "Border" => Some(self.border(from, span)),
             "Shadow" => Some(self.shadow(from, span)),
-            "Corners" => self.corners(from, span),
+            "Corners" => self
+                .edges(from, "Corners", span)
+                .or_else(|| self.corners(from, span)),
+            "Insets" => self.edges(from, "Insets", span),
             "Font" => self.font(from, span),
             "Motion" => Some(self.motion(from, span)),
+            "Role" => self.role(from, target, span),
             "IconData" => self.icon(from, target, span),
             "image" => self.picture(from, span),
             _ => None,
@@ -144,7 +152,11 @@ impl Body<'_, '_> {
         let text = self.c.text(span);
         let fix = match self.c.kind(from) {
             Ty::Dim(Dim::Duration) => {
-                let new = format!("raw ease({text})");
+                // Nothing is `raw` where a theme says what its values are.
+                let new = match self.theme.is_some() {
+                    true => format!("ease({text})"),
+                    false => format!("raw ease({text})"),
+                };
                 Some((format!("write `{new}`"), new))
             }
             _ if matches!(text, "false" | "none") => {
@@ -161,6 +173,62 @@ impl Body<'_, '_> {
             note: self.tokens_of("motion", what),
             fix,
         }
+    }
+
+    /// `v.find("#save")` and `v.find("Save")`, which look for something else than a role.
+    fn role(&mut self, from: TyId, target: TyId, span: Span) -> Option<Instead> {
+        let text = self.c.text(span);
+        let is_text = *self.c.kind(from) == Ty::Str && text.starts_with('"');
+        if !is_text || self.constant_in_quotes(target, text).is_some() {
+            return None;
+        }
+        Some(Instead {
+            note: match text.strip_prefix("\"#") {
+                Some(id) => format!(
+                    "a role is what a view is for, such as `.button`, and `by_id(\"{id})` finds the view with this `id`"
+                ),
+                None => format!(
+                    "a role is what a view is for, such as `.button`, and its label can follow: `.button, {text}`"
+                ),
+            },
+            fix: None,
+        })
+    }
+
+    /// `(8px, 16px)` and `[8px, 8px, 0px, 0px]`, in the order of CSS.
+    fn edges(&self, from: TyId, target: &str, span: Span) -> Option<Instead> {
+        let is_length = |ty: &TyId| *self.c.kind(*ty) == Ty::Dim(Dim::Px);
+        let is_group = match self.c.kind(from) {
+            Ty::Tuple(parts) => parts.iter().all(is_length),
+            Ty::List(of) => is_length(of),
+            _ => false,
+        };
+        let text = self.c.text(span);
+        if !is_group || !text.starts_with(['(', '[']) {
+            return None;
+        }
+        let inner = &text[1..text.len() - 1];
+        let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+        let (note, new) = match (&parts[..], target) {
+            _ if inner.contains(['(', '[']) => return None,
+            ([y, x], "Insets") => (
+                "`Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom",
+                format!("Insets.xy(x: {x}, y: {y})"),
+            ),
+            ([_, _, _, _], "Insets") => (
+                "`Insets` has a distance for the top, end, bottom and start, in this order",
+                format!("Insets({inner})"),
+            ),
+            ([_, _, _, _], _) => (
+                "`Corners` has a radius for each corner, from `top_start` to `top_end`, `bottom_end` and `bottom_start`",
+                format!("Corners({inner})"),
+            ),
+            _ => return None,
+        };
+        Some(Instead {
+            note: note.into(),
+            fix: Some((format!("write `{new}`"), new)),
+        })
     }
 
     fn corners(&self, from: TyId, span: Span) -> Option<Instead> {

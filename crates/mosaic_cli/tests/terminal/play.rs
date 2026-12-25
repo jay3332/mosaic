@@ -75,10 +75,18 @@ impl Play {
         let program = program.to_str().expect("the path is text");
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        let session = Session::start_with(&mosaic, &["run", program], size, true, |command| {
+        Self::start(&mosaic, &["run", program], kind, size, data)
+    }
+
+    /// Any program for a terminal, such as a compiled one.
+    pub fn start(command: &str, args: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
+        let session = Session::start_with(command, args, size, true, |command| {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
+            command.env("MOSAIC_RUN", "terminal");
+            // This is for the test, and a compiled program would do it by itself.
+            command.env_remove("MOSAIC_SCRIPT");
             if kind.bits == 4 {
                 command.env("TERM", "xterm-16color");
             }

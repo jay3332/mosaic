@@ -58,6 +58,54 @@ fn keys_and_mouse() {
     assert_eq!(play.quit(), "");
 }
 
+/// A key can open what the next ones are for, and all of them can arrive at once.
+#[test]
+fn typed_ahead() {
+    let folder = Folder::new(&[(
+        "cells.mos",
+        r#"
+app Cells {
+  title = "Cells"
+  window Main(width: 480px, height: 256px) { App() }
+}
+
+component App {
+  state text = ""
+  state edits = false
+  state said = "nothing"
+  Column(
+    pad: space.lg,
+    gap: space.md,
+    on key(k) {
+      if edits || k.text != "=" { return false }
+      text = "="
+      edits = true
+      return true
+    },
+  ) {
+    Text("Said: $said")
+    if edits {
+      TextInput(label: "Formula", value: bind text, autofocus: true, on submit {
+        said = text
+        edits = false
+      })
+    } else {
+      Box(focusable: true, autofocus: true, label: "Cell", height: 16px)
+    }
+  }
+}
+"#,
+    )]);
+    let mut play = Play::new(&folder.path().join("cells.mos"), KINDS[0], SIZE);
+    play.wait_for("Said: nothing");
+    // The first one before there was a frame, perhaps.
+    play.press("\"=B2*2\" Enter");
+    play.wait_for("Said: =B2*2");
+    play.press("\"=C3\" Enter \"=D4\" Enter");
+    play.wait_for("Said: =D4");
+    assert_eq!(play.quit(), "");
+}
+
 /// A program goes on with its state when its files change. What is wrong with them is shown over it.
 #[test]
 fn changes_while_it_runs() {

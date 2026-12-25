@@ -117,10 +117,25 @@ impl<'a> Checker<'a> {
         }
         for id in ids!(self.opaque_decls, OpaqueDeclId) {
             let decl = &self.opaque_decls[id];
-            let Some(ItemKind::IntrinsicType(_, generics)) = decl.item.map(|i| &i.kind) else {
+            let Some(item) = decl.item else {
+                continue;
+            };
+            let ItemKind::IntrinsicType(_, generics) = &item.kind else {
                 continue;
             };
             let module = decl.module;
+            if !self.modules[module].is_std {
+                let start = item.span.start;
+                let word = Span::new(item.span.file, start, start + "intrinsic".len() as u32);
+                self.report(
+                    Diagnostic::error(
+                        "syntax.reserved",
+                        word,
+                        "an `intrinsic` type is part of the compiler, so only the standard library has them",
+                    )
+                    .note("`struct`, `enum` and `type` declare types"),
+                );
+            }
             let (params, names) = self.generics(generics, &TypeScope::module(module));
             self.opaque_decls[id].generics = params;
             let scope = self.declared_scope(module, &names);

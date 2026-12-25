@@ -13,7 +13,7 @@ mod facts;
 mod html;
 mod parts;
 mod place;
-mod plan;
+pub(super) mod plan;
 mod special;
 mod start;
 mod surroundings;
@@ -65,8 +65,6 @@ pub(super) struct Views<'p> {
     scripts: HashMap<String, Var>,
     /// Gestures claim presses.
     can_claim: bool,
-    /// Tests do everything to views that a person can.
-    listens_to_all: bool,
     /// Components that are told what to do with their roots.
     dressed: Option<HashSet<CompId>>,
     /// The patterns of the routes, and what each shows.
@@ -116,6 +114,8 @@ pub(super) struct Frame {
     is_root: bool,
     /// The views that are being generated are among those.
     at_root: bool,
+    /// What is generated now is only made when the size of the component is known.
+    knows_size: bool,
     /// Variables that stand for the node behind a component, until that is known.
     holes: Vec<(Var, Hole)>,
     /// `let`s with functions that compute them at any time.
@@ -137,7 +137,7 @@ impl Frame {
 const LAST_BIT: u32 = 1 << 30;
 
 /// Gives a bit, and moves on to the next one.
-const fn take_bit(next: &mut u32) -> u32 {
+pub(super) const fn take_bit(next: &mut u32) -> u32 {
     let bit = *next;
     if bit != LAST_BIT {
         *next = bit << 1;
@@ -166,7 +166,7 @@ impl<'p> Gen<'p> {
         if let Some(facts) = &self.views.facts {
             return facts.clone();
         }
-        let facts = Rc::new(facts::Facts::of(self.program));
+        let facts = Rc::new(facts::Facts::of(self.program, &self.services));
         self.views.facts = Some(facts.clone());
         facts
     }
@@ -194,6 +194,7 @@ impl<'p> Gen<'p> {
         let outer = self.views.frames.last();
         let theme_bits = outer.map_or(0, |frame| frame.theme_bits);
         let is_root = outer.is_none_or(|frame| frame.at_root);
+        let knows_size = outer.is_some_and(|frame| frame.knows_size);
         self.views.frames.push(Frame {
             block,
             owner,
@@ -210,6 +211,7 @@ impl<'p> Gen<'p> {
             theme_bits,
             is_root,
             at_root: is_root,
+            knows_size,
             holes: Vec::new(),
             lets: Vec::new(),
         });
@@ -355,9 +357,9 @@ impl<'p> Gen<'p> {
             return 0;
         };
         let mut read = BitSet::new();
-        self.reads(comp, code, &mut read);
+        self.reads(code, &mut read);
         let cells: Vec<CellId> = read.iter().map(mosaic_base::Idx::new).collect();
-        let mut bits = 0;
+        let mut bits = self.bits_of_calls(code);
         for id in cells {
             bits |= self.sources(comp, id, &mut BitSet::new());
         }

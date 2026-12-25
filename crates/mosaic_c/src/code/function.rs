@@ -87,7 +87,7 @@ impl<'p> Shape<'p> {
     }
 
     /// Names of the parameters.
-    fn names(&self) -> (Names, Vec<String>) {
+    pub(super) fn names(&self) -> (Names, Vec<String>) {
         let mut names = Names::default();
         // `fn` is the function value, `c` the same with what it captures, and `out` gets the result of a task.
         if self.value.is_some() || self.is_async {
@@ -296,19 +296,35 @@ impl<'p> Cx<'p> {
         let mut needs = Needs::default();
         needs.add(Item::Closure(func));
         let (name, f) = (&self.funcs[func], &self.program.funcs[func]);
-        let (mut text, mut drops) = (String::new(), String::new());
+        let (mut text, mut drops, mut sees) = (String::new(), String::new(), String::new());
         if self.has_instance(func)
             && let Some(instance) = out.host.instance_of(&mut needs, func)
         {
             let frame = instance.frame_of(&format!("c->{}", instance.name));
             _ = writeln!(drops, "  mos_frame_drop({frame});");
+            if f.owner.is_some_and(|(comp, _)| self.circles.has_comp(comp)) {
+                _ = writeln!(sees, "  mos_see(v, {frame}, mos_frame_visit);");
+            }
         }
         for (i, field) in self.capture_names(func).iter().enumerate() {
             let ty = f.locals[LocalId(i as u32)].ty;
             if let Some(drop) = self.drop(&mut needs, ty, &format!("c->{field}")) {
                 _ = writeln!(drops, "  {drop};");
             }
+            if let Some(see) = self.see(&mut needs, ty, &format!("c->{field}")) {
+                _ = writeln!(sees, "  {see};");
+            }
         }
+        // The functions of one type are looked at together, so this one may have nothing.
+        let see = if sees.is_empty() {
+            "NULL".to_owned()
+        } else {
+            _ = write!(
+                text,
+                "static void {name}_visit(const void *fn, mos_visitor *v) {{\n  const {name}_data *c = (const {name}_data *)fn;\n{sees}}}\n"
+            );
+            format!("{name}_visit")
+        };
         let drop = if drops.is_empty() {
             "NULL".to_owned()
         } else {
@@ -320,7 +336,7 @@ impl<'p> Cx<'p> {
         };
         _ = writeln!(
             text,
-            "MOS_LOCAL const mos_fn_kind {name}_kind = {{sizeof({name}_data), {drop}, NULL}};"
+            "MOS_LOCAL const mos_fn_kind {name}_kind = {{sizeof({name}_data), {drop}, {see}}};"
         );
         out.need_all(self, &needs);
         out.push(&text);
@@ -474,6 +490,11 @@ pub fn lower(cx: &Cx, host: &dyn Host, func: FuncId) -> Made {
     let host = own.as_deref().unwrap_or(host);
     let mut needs = Needs::default();
     let shape = Shape::of(cx, host, &mut needs, func);
+    if let FuncBody::Intrinsic(name) = &f.body
+        && crate::services::is_test_service(name.as_str())
+    {
+        return super::testing::service_function(cx, &shape, needs, func, name.as_str());
+    }
     let (body, of) = match (&f.body, cx.wrappers.get(&func)) {
         (FuncBody::Expr(body), _) => (body, Body::Func(func)),
         (FuncBody::Intrinsic(_) | FuncBody::Extern(..), Some(code)) => {

@@ -106,6 +106,9 @@ impl Compiler {
         if options.check_core {
             flags.push(format!("{define}MOS_COUNT_BLOCKS"));
         }
+        if options.tests {
+            flags.push(format!("{define}MOS_TESTS"));
+        }
         flags
     }
 
@@ -187,6 +190,19 @@ impl Compiler {
         }
     }
 
+    /// The file of a library that becomes a part of programs.
+    pub(super) fn archive(&self, name: &str) -> String {
+        if self.is_msvc() {
+            format!("{name}.lib")
+        } else {
+            format!("lib{name}.a")
+        }
+    }
+
+    pub(super) fn no_warnings(&self) -> &'static str {
+        if self.is_msvc() { "/w" } else { "-w" }
+    }
+
     pub(super) fn link_to(&self, program: &Path) -> Vec<String> {
         let program = program.to_string_lossy();
         if self.is_msvc() {
@@ -202,7 +218,16 @@ impl Compiler {
         if self.is_whole(options) {
             flags.extend(texts(&["-flto", "-Oz"]));
         }
-        flags.push(format!("-Wl,@{}", list.display()));
+        if self.kind == Kind::Zig {
+            // It takes no file with options. The stack is first there already.
+            let list = std::fs::read_to_string(list)
+                .unwrap_or_default()
+                .replace("-z\n", "-z,");
+            let options = list.lines().filter(|option| *option != "--stack-first");
+            flags.extend(options.map(|option| format!("-Wl,{option}")));
+        } else {
+            flags.push(format!("-Wl,@{}", list.display()));
+        }
         if !options.develop {
             flags.push("-Wl,-s".into());
         }

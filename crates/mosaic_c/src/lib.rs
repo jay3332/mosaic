@@ -4,6 +4,7 @@
 //! in `runtime`.
 
 mod analysis;
+mod circles;
 pub mod code;
 mod context;
 pub mod driver;
@@ -16,6 +17,7 @@ mod names;
 mod parallel;
 pub mod services;
 pub mod target;
+pub mod testing;
 pub mod types;
 pub mod views;
 pub mod whole;

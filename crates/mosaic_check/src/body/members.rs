@@ -10,6 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
+use super::meant::{COLORS, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
@@ -903,9 +904,15 @@ impl<'a> Body<'_, 'a> {
             names.retain(|name| *name != "cases");
         }
         let text = name.name.as_str();
-        let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
-        if let Some(corner) = corner {
-            diagnostic = diagnostic.note(corner.hint);
+        let gone = match shown.as_str() {
+            "Anchor" => foreign(text, Use::Member)
+                .filter(|f| f.write.is_empty())
+                .map(|f| f.hint),
+            "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
+            _ => None,
+        };
+        if let Some(gone) = gone {
+            diagnostic = diagnostic.note(gone);
         } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
             .or_else(|| similar(text, names.iter().copied()))
         {

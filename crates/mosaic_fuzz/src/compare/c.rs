@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use mosaic_base::SourceMap;
-use mosaic_c::driver::{Build, Compiler};
+use mosaic_c::driver::{Build, Compiler, Links};
 use mosaic_c::{File, Options, Target};
 use mosaic_ir::{FuncId, Optimize, Program};
 
@@ -167,8 +167,7 @@ impl Batch for C {
             output: &output,
             extra: &[runner],
             link: &["-lm".to_owned()],
-            include: &[],
-            folders: &[],
+            links: &Links::NONE,
             cache: &self.folder.path().join("cache"),
             program: &self.folder.path().join("program"),
         };

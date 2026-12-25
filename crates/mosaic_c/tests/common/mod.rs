@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mosaic_base::SourceMap;
-use mosaic_c::driver::{Build, Compiler};
+use mosaic_c::driver::{Build, Compiler, Links};
 use mosaic_c::{File, Options, Target};
 use mosaic_ir::{FuncId, Optimize, Program};
 
@@ -359,8 +359,10 @@ pub fn run_with(
         output: &output,
         extra: &extra,
         link: &link,
-        include,
-        folders: &[],
+        links: &Links {
+            include: include.to_vec(),
+            ..Links::default()
+        },
         cache: &cache,
         program: &path,
     };

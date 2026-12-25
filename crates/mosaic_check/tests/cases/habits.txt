@@ -1,0 +1,571 @@
+## CSS habits
+component Page {
+  Box(padding: 16px, margin: 8px, background_color: #ffffff, border_radius: 8px, display: "flex", z_index: 2, box_shadow: shadow.md, font_weight: 700, text_color: #000000, cursor: "pointer") { "a" }
+}
+>> component.unknown_argument 2:7 `padding`: `Box` has no property `padding`
+>>   fix (certain): use `pad`: 2:7 `padding` -> `pad`
+>> component.unknown_argument 2:22 `margin`: `Box` has no property `margin`
+>>   note: There are no margins. Space between children is the `gap` of their container, and space around the content `pad`.
+>> component.unknown_argument 2:35 `background_color`: `Box` has no property `background_color`
+>>   fix (certain): use `background`: 2:35 `background_color` -> `background`
+>> component.unknown_argument 2:62 `border_radius`: `Box` has no property `border_radius`
+>>   fix (certain): use `radius`: 2:62 `border_radius` -> `radius`
+>> component.unknown_argument 2:82 `display`: `Box` has no property `display`
+>>   note: `Row` puts its children side by side, `Column` below each other, `Box` above each other, and `Flow` wraps.
+>> component.unknown_argument 2:99 `z_index`: `Box` has no property `z_index`
+>>   fix (certain): use `z`: 2:99 `z_index` -> `z`
+>> component.unknown_argument 2:111 `box_shadow`: `Box` has no property `box_shadow`
+>>   fix (certain): use `shadow`: 2:111 `box_shadow` -> `shadow`
+>> component.unknown_argument 2:134 `font_weight`: `Box` has no property `font_weight`
+>>   note: here it is written as `font`
+>>   note: `font` holds everything about the text: `font: font.body.with(size: 18px, weight: 600)`.
+>> component.unknown_argument 2:152 `text_color`: `Box` has no property `text_color`
+>>   fix (certain): use `color`: 2:152 `text_color` -> `color`
+>> type.mismatch 2:181 `"pointer"`: this is a `string`, and a `Cursor` is expected
+>>   fix (certain): use `.pointer`: 2:181 `"pointer"` -> `.pointer`
+
+## numbers without units in arguments
+component Page { Column(gap: 8, pad: 16.0, width: 100, opacity: 0.5, scale: 1.1, rotate: 90) { "a" } }
+>> type.mismatch 1:30 `8`: this is an `int`, and a `px` is expected
+>>   fix (certain): give it the unit `px`: 1:31 `` -> `px`
+>> type.mismatch 1:38 `16.0`: this is a `float`, and an `Insets` is expected
+>>   fix (certain): give it the unit `px`: 1:42 `` -> `px`
+>> type.mismatch 1:51 `100`: this is an `int`, and an `Extent` is expected
+>>   fix (certain): give it the unit `px`: 1:54 `` -> `px`
+>> type.mismatch 1:65 `0.5`: this is a `float`, and a `Ratio` is expected
+>>   fix (likely): give it the unit `x`: 1:68 `` -> `x`
+>> type.mismatch 1:90 `90`: this is an `int`, and a `deg` is expected
+>>   fix (likely): give it the unit `deg`: 1:92 `` -> `deg`
+
+## percentages as text
+component Page { Box(width: "100%", height: "auto", opacity: "50%") { "a" } }
+>> type.mismatch 1:29 `"100%"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): write it without quotes: 1:29 `"100%"` -> `100%`
+>> type.mismatch 1:45 `"auto"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): use `.auto`: 1:45 `"auto"` -> `.auto`
+>> type.mismatch 1:62 `"50%"`: this is a `string`, and a `Ratio` is expected
+>>   fix (certain): write it without quotes: 1:62 `"50%"` -> `50%`
+
+## enum values from CSS
+component Page { Row(justify: "space-between", align: "center") { "a" }  }
+component Other { Row(justify: .space_between, align: .flex_start) { "a" }  }
+component More { Text("a", text_align: .left, overflow: .hidden, weight: .bold, size: 14px) }
+>> type.mismatch 1:31 `"space-between"`: this is a `string`, and a `Justify` is expected
+>>   fix (certain): use `.between`: 1:31 `"space-between"` -> `.between`
+>> type.mismatch 1:55 `"center"`: this is a `string`, and an `Align` is expected
+>>   fix (certain): use `.center`: 1:55 `"center"` -> `.center`
+>> type.unknown_implied 2:33 `space_between`: `Justify` has nothing named `.space_between`
+>>   fix (likely): use `.between`: 2:33 `space_between` -> `between`
+>> type.unknown_implied 2:56 `flex_start`: `Align` has nothing named `.flex_start`
+>>   fix (likely): use `.start`: 2:56 `flex_start` -> `start`
+>> type.unknown_implied 3:41 `left`: `TextAlign` has nothing named `.left`
+>>   fix (likely): use `.start`: 3:41 `left` -> `start`
+>> type.unknown_implied 3:58 `hidden`: `Overflow` has nothing named `.hidden`
+>>   fix (likely): use `.clip`: 3:58 `hidden` -> `clip`
+>> component.unknown_argument 3:66 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.bold`
+>>   fix (likely): write `font: font.body.bold`: 3:66 `weight: .bold` -> `font: font.body.bold`
+
+## colors in all forms
+component Page {
+  Column {
+    Box(background: #ffffff)
+    Box(background: raw #ffffff80)
+    Box(background: raw rgb(255, 0, 0))
+    Box(background: raw rgba(255, 0, 0, 0.5))
+    Box(background: raw hsl(200, 50%, 50%))
+    Box(background: "red")
+    Box(background: red)
+    Box(background: .red)
+    Box(background: color.red)
+    Box(background: color.accent.opacity(0.5))
+    Box(background: color.accent / 50%)
+    Box(background: color.primary)
+    Box(background: raw oklch(0.5 0.2 30))
+  }
+}
+>> warning style.literal 3:21 `#ffffff`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.surface_raised`, which is `#ffffff`
+>>   fix (likely): use `color.surface_raised`: 3:21 `#ffffff` -> `color.surface_raised`
+>>   fix (likely): say that it is meant to be the same in every theme: 3:21 `` -> `raw `
+>> name.unknown 6:25 `rgba`: there is no name `rgba` here
+>>   fix (certain): use `rgb`: 6:25 `rgba` -> `rgb`, 6:41 `0.5` -> `50%`
+>> name.unknown 7:25 `hsl`: there is no name `hsl` here
+>>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.
+>> type.mismatch 8:21 `"red"`: this is a `string`, and a `Paint` is expected
+>>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
+>> name.unknown 9:21 `red`: there is no name `red` here
+>>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
+>> type.unknown_implied 10:22 `red`: `Paint` has nothing named `.red`
+>>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
+>> token.unknown 11:27 `red`: there is no token `red` in the group `color`
+>>   fix (likely): use `danger`: 11:27 `red` -> `danger`
+>> type.unknown_member 12:34 `opacity`: `Color` has no member `opacity`
+>>   fix (certain): use `faded`: 12:34 `opacity` -> `faded`, 12:42 `0.5` -> `50%`
+>> type.operator 13:21 `color.accent / 50%`: `/` doesn't work between a `Color` and a `Ratio`
+>>   note: `.faded(50%)` makes a color see-through, and `.mix(other, 50%)` puts it together with another one
+>> token.unknown 14:27 `primary`: there is no token `primary` in the group `color`
+>>   fix (likely): use `accent`: 14:27 `primary` -> `accent`
+>> syntax.missing_comma 15:35 `0.2`: a comma is missing before `0.2`
+>>   fix (certain): add the comma: 15:34 `` -> `,`, 15:38 `` -> `,`
+
+## the pointer in views
+component Page { Column { if hovered { Text("a") }  Text(if pressed { "b" } else { "c" }) } }
+>> style.condition 1:30 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 1:61 `pressed`: `pressed` is only known in the condition of a `when`
+>>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+
+## the pointer in code
+component Page { state n = 0  computed is_big = hovered && n > 1; Button("a $is_big", on click => { if pressed { n += 1 } }) }
+>> style.condition 1:49 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 1:104 `pressed`: `pressed` is only known in the condition of a `when`
+>>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+
+## media queries
+component Page {
+  Box(
+    pad: space.md,
+    when window.width < 600 { set pad = space.sm },
+    when self.width > 100px && self.width < 200px { set pad = space.sm },
+    when width < 100px { set pad = space.sm },
+    when screen.width < 100px { set pad = space.sm },
+  ) { "a" }
+}
+>> type.operator 4:10 `window.width < 600`: `<` can't compare a `px` with an `int`
+>>   fix (likely): give the number the unit `px`: 4:28 `` -> `px`
+>> name.unknown 6:10 `width`: there is no name `width` here
+>>   fix (likely): use `self.width`, the width of the component: 6:10 `width` -> `self.width`
+>> name.unknown 7:10 `screen`: there is no name `screen` here
+>>   fix (certain): use `window`: 7:10 `screen` -> `window`
+
+## animations
+component Page {
+  state open = false
+  Column {
+    Box(animate: motion.settle, height: if open { 100px } else { 0px })
+    Box(animate: 200ms)
+    Box(animate: true)
+    Box(animate: "ease-in-out 0.2s")
+    Box(animate: ease(200ms))
+    Box(animate: raw ease_out(200ms))
+    Box(transition: motion.settle)
+    Button("a", on click => open = !open)
+  }
+}
+>> type.mismatch 5:18 `200ms`: this is a `Duration`, and a `Motion` is expected
+>>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   fix (likely): write `raw ease(200ms)`: 5:18 `200ms` -> `raw ease(200ms)`
+>> type.mismatch 6:18 `true`: this is a `bool`, and a `Motion` is expected
+>>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   fix (likely): write `motion.quick`: 6:18 `true` -> `motion.quick`
+>> type.mismatch 7:18 `"ease-in-out 0.2s"`: this is a `string`, and a `Motion` is expected
+>>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>> warning style.literal 8:18 `ease(200ms)`: this motion is written out, so no theme can change it
+>>   note: the nearest token is `motion.enter`
+>>   fix (likely): use `motion.enter`: 8:18 `ease(200ms)` -> `motion.enter`
+>>   fix (likely): say that it is meant to be the same in every theme: 8:18 `` -> `raw `
+>> component.unknown_argument 10:9 `transition`: `Box` has no property `transition`
+>>   note: here it is written as `animate`
+>>   note: `animate: motion.quick` lets every change of the look and place of a view move.
+
+## borders
+component Page {
+  Column {
+    Box(border: 1px)
+    Box(border: color.line)
+    Box(border: Border(color.line, 2px))
+    Box(border: "1px solid red")
+    Box(border: Border(raw #ff0000, width: 2px, style: .dashed))
+    Box(border_top: Border(color.line), border_color: color.line)
+    Box(border: none)
+    Box(border_left: color.line)
+  }
+}
+>> type.mismatch 3:17 `1px`: this is a `px`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 3:17 `1px` -> `color.line`
+>> type.mismatch 6:17 `"1px solid red"`: this is a `string`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>> call.arguments 7:24 `raw #ff0000`: `raw` is for the arguments of components, and this isn't one
+>>   note: it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`
+>>   fix (likely): leave it out: 7:24 `raw ` -> ``
+>> component.unknown_argument 8:41 `border_color`: `Box` has no property `border_color`
+>>   note: here it is written as `border: color.line`
+>>   note: `border` takes a color, or `Border(color: …, width: 2px)`.
+>> type.mismatch 9:17 `none`: a `Border` is always there, so it can't be `none`
+>>   fix (certain): use `.off`: 9:17 `none` -> `.off`
+>> component.unknown_argument 10:9 `border_left`: `Box` has no property `border_left`
+>>   note: here it is written as `border_start`
+>>   note: `start` is the left side, and the right one in languages that are written from right to left.
+
+## tokens where there is no theme
+const wide = space.md
+service s { computed c = color.accent  func f() -> px = space.sm }
+func g() -> px = space.md
+component Page { consume s; state p = space.md; Box(pad: g() + p) { "${wide}" } }
+>> token.no_theme 1:20 `md`: `md` is a token, and a constant has its value before there is a theme
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 2:32 `accent`: `accent` is a token, and a service belongs to no place on the screen, so it has no theme
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 2:63 `sm`: `sm` is a token, and a service belongs to no place on the screen, so it has no theme
+>>   note: components, templates and functions that they call can use tokens
+>> warning needs.unused 4:26 `s`: the component `Page` doesn't use `s`
+>>   fix (certain): remove `s`: 4:18 `consume s` -> ``
+
+## a token that is given a value
+component Page { Button("a", on click => { color.accent = #ff0000; look.dark = true }) }
+>> assign.target 1:44 `color.accent`: `color.accent` gets its value from the theme, and nothing else can change it
+>>   note: another theme can have another value, `theme Mine { color { accent = … } }`, and `theme: Mine` shows a view with it
+>> assign.target 1:68 `look.dark`: `look.dark` gets its value from the theme, and nothing else can change it
+>>   note: another theme can have another value, `theme Mine { look { dark = … } }`, and `theme: Mine` shows a view with it
+
+## raw in other places
+component Page { state n = 3; Box(width: raw 3px, pad: raw space.sm, on click => print(raw "a"), label: raw "x") }
+>> call.arguments 1:88 `raw "a"`: `raw` is for the arguments of components, and this isn't one
+>>   note: it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`
+>>   fix (likely): leave it out: 1:88 `raw ` -> ``
+
+## a misspelled token
+theme Mine { color { acent = #aa0000; brand = #aa0000 }  space { medium = 12px } }
+app A { theme = Mine; window Main { Box(background: color.brand) } }
+>> warning name.unused 1:22 `acent`: this is a new token, and nothing uses `color.acent`
+>>   note: `color.accent` is another one
+>>   fix (likely): use `accent`: 1:22 `acent` -> `accent`
+>> warning name.unused 1:66 `medium`: this is a new token, and nothing uses `space.medium`
+>>   note: `space.md` is another one
+>>   fix (likely): use `md`: 1:66 `medium` -> `md`
+
+## a link with href
+component Page { Column { Link("a", href: "/x"); Link(to: "/x"); Link("a", url: "/x") } }
+>> component.missing_property 1:27 `Link`: `Link` also needs `to: string`
+>>   basics.mos `to`: declared here
+>>   fix (certain): write `to`, which is where a `Link` leads: 1:37 `href` -> `to`
+>> component.missing_property 1:50 `Link`: `Link` also needs `text: string`
+>>   basics.mos `text`: declared here
+>> component.unknown_argument 1:76 `url`: `Link` has no property `url`
+>>   fix (certain): use `to`: 1:76 `url` -> `to`
+
+## a broken drawing that is used
+draw Bars<T: Ordered>(items: List<T>) { func paint(canvas: Canvas, size: Size) {} }
+struct Song { title string, year: int }
+func add(a int, b: int) -> int = 1
+component Page { Column { Bars(items: [1, 2, 3], more: 2); Text(Song(title: "a", year: 1).title); Text("${add(1, 2, 3)}"); Text(wrong) } }
+>> syntax.expected 1:10 `<`: expected `{`, but found `<`
+>> syntax.parameter 2:15 `title string`: the type follows the name: `title: string`
+>>   fix (certain): write `title: string`: 2:15 `title string` -> `title: string`
+>> syntax.parameter 3:10 `a int`: the type follows the name: `a: int`
+>>   fix (certain): write `a: int`: 3:10 `a int` -> `a: int`
+>> call.arguments 4:117 `3`: `add` takes 2 arguments, and is given 3
+>>   note: its parameters: `a: int`, `b: int`
+>> name.unknown 4:129 `wrong`: there is no name `wrong` here
+
+## canvas methods of the web
+draw Mark(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.beginPath()
+    canvas.arc(10, 10, 5, 0, 6.28)
+    canvas.fillStyle = "red"
+    canvas.fill()
+    canvas.fillRect(0, 0, 10, 10)
+    canvas.strokeCircle(size.center, 4px, Stroke(1px, tint))
+    canvas.moveTo(0, 0)
+  }
+}
+component Page { Mark(tint: color.accent) }
+>> type.unknown_member 3:12 `beginPath`: `Canvas` has no member `beginPath`
+>>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
+>> call.arguments 4:12 `arc`: none of these values fits what `arc` takes
+>>   note: it takes `center: Point`, `radius: px`, `start: deg`, `sweep: deg` and `stroke: Stroke`
+>> type.unknown_member 5:12 `fillStyle`: `Canvas` has no member `fillStyle`
+>>   note: what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.
+>> type.unknown_member 6:12 `fill`: `Canvas` has no member `fill`
+>> type.unknown_member 7:12 `fillRect`: `Canvas` has no member `fillRect`
+>>   note: `canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.
+>> type.unknown_member 8:12 `strokeCircle`: `Canvas` has no member `strokeCircle`
+>>   fix (likely): use `stroke_circle`: 8:12 `strokeCircle` -> `stroke_circle`
+>> type.unknown_member 9:12 `moveTo`: `Canvas` has no member `moveTo`
+>>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
+
+## tokens with other names
+theme Mine {
+  color { surfce = #aa0000; accennt = #aa0000; brand = #112233; primary = #112233 }
+  space { mdd = 3px; medium = 12px }
+}
+app A { theme = Mine; window Main { Text("a", color: color.brand) } }
+>> warning name.unused 2:11 `surfce`: this is a new token, and nothing uses `color.surfce`
+>>   note: `color.surface` is another one
+>>   fix (likely): use `surface`: 2:11 `surfce` -> `surface`
+>> warning name.unused 2:29 `accennt`: this is a new token, and nothing uses `color.accennt`
+>>   note: `color.accent` is another one
+>>   fix (likely): use `accent`: 2:29 `accennt` -> `accent`
+>> warning name.unused 2:65 `primary`: this is a new token, and nothing uses `color.primary`
+>>   note: `color.accent` is another one
+>>   fix (likely): use `accent`: 2:65 `primary` -> `accent`
+>> warning name.unused 3:11 `mdd`: this is a new token, and nothing uses `space.mdd`
+>>   note: `space.md` is another one
+>>   fix (likely): use `md`: 3:11 `mdd` -> `md`
+>> warning name.unused 3:22 `medium`: this is a new token, and nothing uses `space.medium`
+>>   note: `space.md` is another one
+>>   fix (likely): use `md`: 3:22 `medium` -> `md`
+
+## targets as a list
+app Notes { targets = [web, ios]; window Main { Text("a") } }
+>> app.setting 1:13 `targets`: an app has no setting `targets`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
+>>   fix (likely): write the targets in braces: 1:13 `targets = [web, ios]` -> `targets { web, ios }`
+
+## explore with a bare width
+component InviteRow { property name: string; Row { Text(name) } }
+explore InviteRow { across width in [320px, 768px] }
+>> explore.target 2:28 `width`: `InviteRow` has no property `width`
+>>   fix (certain): use `self.width`: 2:28 `width` -> `self.width`
+
+## fonts
+component Page { Column { Text("a", font: "Inter"); Text("b", font: 14px); Text("c", font: 700); Text("d", font: "bold"); Text("e", font: "14px Inter"); Text("f", font: font.title.bold) } }
+theme A { font { body = "Inter"; code = 12px } }
+>> type.mismatch 1:43 `"Inter"`: this is a `string`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `font.body.with(family: "Inter")`: 1:43 `"Inter"` -> `font.body.with(family: "Inter")`
+>> type.mismatch 1:69 `14px`: this is a `px`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `font.body.with(size: 14px)`: 1:69 `14px` -> `font.body.with(size: 14px)`
+>> type.mismatch 1:92 `700`: this is an `int`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `font.body.with(weight: 700)`: 1:92 `700` -> `font.body.with(weight: 700)`
+>> type.mismatch 1:114 `"bold"`: this is a `string`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
+>> type.mismatch 1:139 `"14px Inter"`: this is a `string`, and a `Font` is expected
+>> type.mismatch 2:25 `"Inter"`: this is a `string`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `Font(family: "Inter")`: 2:25 `"Inter"` -> `Font(family: "Inter")`
+>> type.mismatch 2:41 `12px`: this is a `px`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `Font(size: 12px)`: 2:41 `12px` -> `Font(size: 12px)`
+
+## a theme as a provider
+theme Sea { look { hue = 200.0 } }
+component Page { Column { Sea { "a" }; Theme(Sea) { "b" }; Theme(theme: Sea) { "c" }; Column(theme: Sea) { "d" } } }
+>> call.not_callable 2:27 `Sea`: `Sea` is a `Theme`, not a function
+>>   note: a view takes its theme as an argument, and gives it to everything inside: `Column(theme: Sea) { … }`
+>> call.not_callable 2:40 `Theme`: `Theme` can't be called
+>>   note: a view takes its theme as an argument, and gives it to everything inside: `Column(theme: Mine) { … }`
+>> call.not_callable 2:60 `Theme`: `Theme` can't be called
+>>   note: a view takes its theme as an argument, and gives it to everything inside: `Column(theme: Mine) { … }`
+
+## canvas of the web
+draw Mark(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.beginPath()
+    canvas.moveTo(0, 0)
+    canvas.fillStyle = "red"
+    canvas.drawCircle(size.center, 4px, tint)
+  }
+}
+component Page { Mark(tint: color.accent) }
+>> type.unknown_member 3:12 `beginPath`: `Canvas` has no member `beginPath`
+>>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
+>> type.unknown_member 4:12 `moveTo`: `Canvas` has no member `moveTo`
+>>   note: a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.
+>> type.unknown_member 5:12 `fillStyle`: `Canvas` has no member `fillStyle`
+>>   note: what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.
+>> type.unknown_member 6:12 `drawCircle`: `Canvas` has no member `drawCircle`
+>>   note: `canvas.fill_circle(center, radius, paint)` fills one, and `canvas.stroke_circle(center, radius, Stroke(2px, color.line))` draws the line around it.
+
+## a shader and vectors
+draw Sky(time: float) {
+  func pixel(at: Point, size: Size) -> Color { let x = at.x / size.width; return Color(x, 0.5, 0.2) }
+}
+draw Sea(time: float) {
+  func pixel(at: Point, size: Size) -> Color { let x = at.x / size.width; return vec4(x, 0.5, 0.2, 1.0) }
+}
+component Page { Column { Sky(time: 1.0); Sea(time: 2.0) } }
+>> call.not_callable 2:82 `Color`: `Color` can't be called
+>>   note: a color is written out, `#cc2827`, or made from numbers: `rgb(204, 40, 39)` from 0 to 255, and `oklch(0.6, 0.15, 30.0)`
+>> name.unknown 5:82 `vec4`: there is no name `vec4` here
+>>   note: A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.
+
+## groups that don't exist
+theme Sea { colour { deep = #001122 } spacing { gap = 3px } typography { body = Font() } mine { size = 3px } }
+app X { theme = Sea; window Main { "a" } }
+>> warning name.unused 1:13 `colour`: this is a new group, and nothing uses `colour`
+>>   note: `color` is another one
+>>   fix (likely): use `color`: 1:13 `colour` -> `color`
+>> warning name.unused 1:39 `spacing`: this is a new group, and nothing uses `spacing`
+>>   note: `space` is another one
+>>   fix (likely): use `space`: 1:39 `spacing` -> `space`
+>> warning name.unused 1:61 `typography`: this is a new group, and nothing uses `typography`
+>>   note: `font` is another one
+>>   fix (likely): use `font`: 1:61 `typography` -> `font`
+
+## a theme for others
+export theme Sea { colour { deep = #001122 } color { primary = #112233 } }
+
+## a hook for the theme
+component Page { let theme = use_theme(); Box(background: theme.color.accent) { "a" } }
+component Other { consume theme; Box(background: theme.color.accent) { "a" } }
+component More { Box(background: theme.color.accent, pad: Base.space.md) { "a" } }
+>> name.unknown 1:30 `use_theme`: there is no name `use_theme` here
+>>   note: a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.
+>> name.unknown 2:27 `theme`: there is no service or context `theme` here
+>>   note: a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.
+>> name.unknown 3:34 `theme`: there is no name `theme` here
+>>   fix (certain): leave out `theme.`: 3:34 `theme.` -> ``
+>> type.unknown_member 3:64 `space`: `Theme` has no member `space`
+>>   note: a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.
+
+## a widened token
+theme Sea { color { accent: Paint = #112233 } space { md = 3 } font { body = 14px } radius { md = "4px" } motion { quick = 100ms } shadow { md = none } }
+app X { theme = Sea; window Main { "a" } }
+>> type.mismatch 1:29 `Paint`: `color.accent` is a `Color`, and a theme can't change that
+>>   theme.mos `accent`: declared here
+>> type.mismatch 1:60 `3`: this is an `int`, and a `px` is expected
+>>   fix (certain): give it the unit `px`: 1:61 `` -> `px`
+>> type.mismatch 1:78 `14px`: this is a `px`, and a `Font` is expected
+>>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
+>>   fix (likely): write `Font(size: 14px)`: 1:78 `14px` -> `Font(size: 14px)`
+>> type.mismatch 1:99 `"4px"`: this is a `string`, and a `px` is expected
+>>   fix (certain): write it without quotes: 1:99 `"4px"` -> `4px`
+>> type.mismatch 1:124 `100ms`: this is a `Duration`, and a `Motion` is expected
+>>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   fix (likely): write `ease(100ms)`: 1:124 `100ms` -> `ease(100ms)`
+>> type.mismatch 1:146 `none`: a `Shadow` is always there, so it can't be `none`
+>>   fix (certain): use `.off`: 1:146 `none` -> `.off`
+
+## finding views in a test
+component P { state n = 0; Button("Add", id: "add", on click => n += 1) }
+test "a" {
+  let v = render P()
+  v.find("#add").click()
+  v.find("Add").click()
+  v.find("button").click()
+  v.click(.button)
+  expect v.n == 1
+  expect v.children.count == 1
+  v.getByText("Add").click()
+}
+>> type.mismatch 4:10 `"#add"`: this is a `string`, and a `Role` is expected
+>>   note: a role is what a view is for, such as `.button`, and `by_id("add")` finds the view with this `id`
+>> type.mismatch 5:10 `"Add"`: this is a `string`, and a `Role` is expected
+>>   note: a role is what a view is for, such as `.button`, and its label can follow: `.button, "Add"`
+>> type.mismatch 6:10 `"button"`: this is a `string`, and a `Role` is expected
+>>   fix (certain): use `.button`: 6:10 `"button"` -> `.button`
+>> type.unknown_member 7:5 `click`: `TestView<P.Event>` has no member `click`
+>>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>> type.unknown_member 8:12 `n`: `TestView<P.Event>` has no member `n`
+>>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>> type.unknown_member 9:12 `children`: `TestView<P.Event>` has no member `children`
+>>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>> type.unknown_member 10:5 `getByText`: `TestView<P.Event>` has no member `getByText`
+>>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+
+## a draw without a size
+draw Dot(tint: Color) { func paint(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
+component Page { Dot(tint: color.accent) }
+>> layout.function 1:30 `paint`: `Dot` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   fix (likely): give it these parameters: 1:50 `` -> `, size: Size`
+
+## a draw with a wrong parameter
+draw Dot(tint: Color) { func paint(canvas: Canvas, size: px) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
+draw Dash(tint: Color) { func draw(canvas: Canvas, size: Size) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
+layout Two { func arrange(children: Children, limits: Limits) { } }
+component Page { Column { Dot(tint: color.accent); Dash(tint: color.accent); Two { "a" } } }
+>> layout.function 1:30 `paint`: `Dot` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   fix (likely): give it these parameters: 1:58 `px` -> `Size`
+>> layout.function 2:6 `Dash`: `Dash` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (certain): call `draw` so: 2:31 `draw` -> `paint`
+>> layout.function 3:19 `arrange`: `Two` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+
+## shaders with other parameters
+draw A(tint: Color) { func pixel(at: Point) -> Color = tint }
+draw B(tint: Color) { func pixel() -> Color = tint }
+draw C(tint: Color) { func pixel(at: float2, size: Size) -> Color = tint }
+component Page { Column { A(tint: color.accent); B(tint: color.accent); C(tint: color.accent) } }
+>> layout.function 1:28 `pixel`: `A` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>>   fix (likely): give it these parameters: 1:43 `` -> `, size: Size`
+>> layout.function 2:28 `pixel`: `B` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>>   fix (likely): give it these parameters: 2:34 `` -> `at: Point, size: Size`
+>> name.unknown 3:38 `float2`: there is no type `float2` here
+>>   fix (certain): use `Point`: 3:38 `float2` -> `Point`
+
+## a test whose result nobody looks at
+func add(a: int, b: int) -> int = a + b
+test "e" { let x = add(1, 2); x == 3 }
+test "f" { add(1, 2) == 3 }
+component P { state n = 0; Button("a", on click => { n == 3 }) }
+>> warning statement.unused 2:31 `x == 3`: nothing uses this value, and making it does nothing else
+>>   fix (likely): expect it: 2:31 `` -> `expect `
+>> warning statement.unused 3:12 `add(1, 2) == 3`: nothing uses this value, and making it does nothing else
+>>   fix (likely): expect it: 3:12 `` -> `expect `
+>> warning statement.unused 4:54 `n == 3`: nothing uses this value, and making it does nothing else
+>>   fix (likely): assign the value with `=`: 4:56 `==` -> `=`
+
+## settings that are something else
+app Y { id = com.example.notes; window Main { "a" } }
+>> type.mismatch 1:14 `com.example.notes`: the `id` is a text
+>>   fix (certain): put it in quotes: 1:14 `com.example.notes` -> `"com.example.notes"`
+
+## a function of a library in a view
+extern js "date-fns" version "3" { func format(date: string, pattern: string) -> string; func log(a: string); async func get(a: string) -> string }
+component Page { Text(format("a", "b")) }
+>> effect.not_pure 2:23 `format`: `format` has effects, so it can't be called in pure code
+>>   1:36 `func`: declared here
+>>   note: if all that `format` does is to compute its result, it is a `pure func`
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+>>   fix (likely): say that it is pure: 1:36 `` -> `pure `
+
+## themes that are compared
+component Other { state t = Base.light; Column(theme: t) { Button("a", on click => t = if t == Base.light { Base.dark } else { Base.light }) } }
+theme Sea { color { line = light_dark(#ffffff, #000000) } }
+>> type.not_equatable 1:91 `t == Base.light`: two values of type `Theme` can't be compared with `==`
+>>   note: a `state` can remember which one was chosen, and `look.dark` tells whether the theme of a view is dark
+>> name.unknown 2:28 `light_dark`: there is no name `light_dark` here
+>>   note: `look.dark` tells whether the theme is dark: `if look.dark { #ffffff } else { #000000 }`.
+
+## window settings that don't fit
+app Y { window Main(width: 300, height: "a", title: 3, resizable: "no", min_width: 3px) { "a" } }
+>> type.mismatch 1:28 `300`: this is an `int`, and a `px` is expected
+>>   fix (certain): give it the unit `px`: 1:31 `` -> `px`
+>> type.mismatch 1:41 `"a"`: this is a `string`, and a `px` is expected
+>> type.mismatch 1:53 `3`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 1:53 `3` -> `"3"`
+>> app.window 1:56 `resizable`: a window has no argument `resizable`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+
+## routes with types
+app Y { route "/" => Home(); route "/user/:id" => User(id: route.id); route "/n/:n" => Num(n: int(route.n) ?? 0); route "/*" => Lost(path: route.rest); window Main { Router() } }
+component Home { Link("a", to: "/user/3") }
+component User { property id: string; Text(id) }
+component Num { property n: int; Text("$n") }
+component Lost { property path: string; Text(path) }
+>> type.conversion 1:95 `int`: a text doesn't always hold an `int`
+>>   note: `int.parse(route.n)` gives an `int?`, which is `none` for other texts
+>>   fix (likely): use `none` where there is no such number: 1:95 `int(route.n)` -> `int.parse(route.n)`
+>> route.pattern 1:121 `"/*"`: what `*` takes needs a name, as in `*rest`
+>>   fix (likely): write `/*rest`: 1:121 `"/*"` -> `"/*rest"`
+
+## routes with a wrong name
+app Y { route "/user/:id" => User(id: route.user); route "/b/{id}" => User(id: "a"); route "/c/[id]" => User(id: "a"); route "/d/:id" => User(id: id); window Main { Router() } }
+component User { property id: string; Text(id) }
+>> route.value 1:45 `user`: the pattern of this route has `:id`, and no `:user`
+>>   fix (likely): use `id`: 1:45 `user` -> `id`
+>> warning syntax.interpolation 1:62 `{id}`: `{id}` is plain text here; interpolation is `${id}`
+>>   fix (likely): add `$`: 1:62 `` -> `$`
+>> name.unknown 1:147 `id`: there is no name `id` here
+>>   fix (certain): use `route.id`: 1:147 `id` -> `route.id`
+
+## links to other places
+component Page { Column { Link("a", url: "/x"); Link("a", destination: "/x"); Box(background: .red); Box(border: .blue); Box(background: color.accent / 50%); Box(background: color.accent * 0.5) } }
+>> component.unknown_argument 1:37 `url`: `Link` has no property `url`
+>>   fix (certain): use `to`: 1:37 `url` -> `to`
+>> component.unknown_argument 1:59 `destination`: `Link` has no property `destination`
+>>   fix (certain): use `to`: 1:59 `destination` -> `to`
+>> type.unknown_implied 1:96 `red`: `Paint` has nothing named `.red`
+>>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
+>> type.unknown_implied 1:115 `blue`: `Border` has nothing named `.blue`
+>>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
+>> type.operator 1:138 `color.accent / 50%`: `/` doesn't work between a `Color` and a `Ratio`
+>>   note: `.faded(50%)` makes a color see-through, and `.mix(other, 50%)` puts it together with another one
+>> type.operator 1:175 `color.accent * 0.5`: `*` doesn't work between a `Color` and a number

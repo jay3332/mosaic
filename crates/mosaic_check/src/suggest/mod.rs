@@ -21,7 +21,8 @@ mod types;
 mod values;
 mod views;
 
-pub use looks::{look_token, look_value};
+pub use looks::{look_group, look_token, look_value};
+pub(crate) use values::OWN_THEME;
 pub(crate) use views::SHOWN;
 
 #[cfg(test)]

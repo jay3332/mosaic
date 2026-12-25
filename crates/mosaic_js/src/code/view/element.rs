@@ -189,7 +189,6 @@ pub(in crate::code) struct Element {
     pub sets_role: bool,
     /// `disabled` is an attribute.
     pub has_disabled: bool,
-    pub is_modal: bool,
     pub is_multiline: bool,
     pub can_be_item: bool,
     pub disabled_around: bool,
@@ -232,7 +231,7 @@ pub(in crate::code) fn aria_words() -> Vec<&'static str> {
 }
 
 impl Element {
-    pub fn new(facts: &Facts, inside: &Inside) -> Self {
+    pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
         use Role as R;
         let has_click = facts.events.contains(EventId::Click);
         let role = facts.role;
@@ -240,7 +239,6 @@ impl Element {
             plain: "div",
             takes_drops: facts.events.contains(EventId::Drop),
             is_pressed: facts.is_pressed(),
-            is_modal: facts.is_modal,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,
             ..Self::default()
