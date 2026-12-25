@@ -46,7 +46,7 @@ After them: what [the entries](library-2-entries.md#what-needs-the-engine) need 
 - **The interface of the library**: new are `Photo`, `PhotoViewer`, `Countdown`, `TileList`, `SelectionBar` and the enum `SplitKeep`. `SplitPane.size` is `px?`. No numbers of the ABI changed.
 - **The checker**: `led_away` in `crates/mosaic_check/src/body/view/call.rs` asks for a `click` without parameters. Without that, `click` of `Button`, `IconButton` and `MenuItem` can bring its `Pointer`, with one line in each.
 - **`language-3`**: `min_width: .hug`, and `back != none` for an event that isn't handled. `Table` needs it, so that `on select` works without `selectable: true`.
-- **The cloud, for the layout**: `min_width: .hug` is needed for step 6 of [the web sites](../../design/websites.md#21-steps) as well. A `Bar` as a `Flow` has to say "my buttons are never narrower than they want to be, and the title gets the rest". Without it, it stays a `layout`.
+- **The cloud, for the layout**: `min_width: .hug` is needed for step 6 of [the web sites](../../design/websites.md#21-in-which-order) as well. A `Bar` as a `Flow` has to say "my buttons are never narrower than they want to be, and the title gets the rest". Without it, it stays a `layout`.
 - **`languages`**: new English words in the library are "Clear", "Actions", "All 40", "Choose …", "Back to …", "1 of 8", "Zoom in", "Previous photo", "days", "left" and "The time is up".
 
 ## Findings
