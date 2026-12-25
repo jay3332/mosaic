@@ -20,7 +20,6 @@ mod made;
 #[allow(dead_code)]
 #[path = "common/programs.rs"]
 mod programs;
-#[allow(dead_code)]
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
 mod shader;
 

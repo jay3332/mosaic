@@ -8,9 +8,10 @@ use super::super::stairs;
 use super::values::{COLORS, pick};
 use crate::test_util::Random;
 use crate::{
-    ArrangeCx, Canvas, Host, ImageRef, NodeId, Paint, Picture, Point, Scene, Size, StyleDef,
-    StyleRule, StyleValue, ThemeId, Value,
+    ArrangeCx, Canvas, Host, ImageRef, NodeId, Paint, Picture, PixelFunction, Pixels, Point, Scene,
+    Size, StyleDef, StyleRule, StyleValue, ThemeId, Value,
 };
+use mosaic_paint::{Backdrop, Color};
 
 /// A view as the program knows it, with all that is needed to make the same one again.
 #[derive(Clone, Default)]
@@ -177,6 +178,9 @@ pub(super) fn put(
 pub(super) fn draw(variant: u32, canvas: &mut Canvas<'_>, size: Size) {
     let color = COLORS[variant as usize % COLORS.len()];
     let area = crate::Rect::new(2.0, 2.0, size.width - 4.0, size.height / 2.0);
+    if variant == 3 || variant == 6 {
+        return canvas.pixels(pixels(variant, size));
+    }
     if !variant.is_multiple_of(3) {
         canvas.fill_rect(area, &Paint::Solid(color), 4.0);
     }
@@ -187,6 +191,32 @@ pub(super) fn draw(variant: u32, canvas: &mut Canvas<'_>, size: Size) {
     }
     if variant == 5 {
         canvas.image(ImageRef(2), area);
+    }
+    if variant == 7 {
+        canvas.pixels(pixels(variant, size));
+    }
+}
+
+/// A picture of its own, or an effect that bends what is behind it.
+fn pixels(variant: u32, size: Size) -> Pixels {
+    let reference = move |at: mosaic_paint::Point, behind: &Backdrop| {
+        if variant == 3 {
+            let part = |v: f32, size: f32| (v / size * 255.0) as u8;
+            return Color::rgba(part(at.x, size.width), part(at.y, size.height), 90, 200);
+        }
+        let by = (at.y * 0.3).sin() * 5.0 + size.width / 4.0;
+        let color = behind.at(mosaic_paint::Point::new(at.x + by, at.y - 3.0));
+        Color {
+            r: color.r / 2 + 100,
+            ..color
+        }
+    };
+    Pixels {
+        key: variant.into(),
+        values: Rc::new([size.width]),
+        shader: None,
+        reference: PixelFunction::Own(Rc::new(reference)),
+        is_effect: variant != 3,
     }
 }
 

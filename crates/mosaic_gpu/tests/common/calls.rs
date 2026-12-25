@@ -111,11 +111,13 @@ pub enum Call {
     Other(Other),
 }
 
+type Play = dyn Fn(&mut dyn Painter);
+
 /// A call that only some tests know.
 #[derive(Clone)]
 pub struct Other {
     pub name: String,
-    pub paint: Rc<dyn Fn(&mut dyn Painter)>,
+    pub paint: Rc<Play>,
 }
 
 impl fmt::Debug for Other {
