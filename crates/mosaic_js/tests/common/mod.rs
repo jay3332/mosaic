@@ -64,7 +64,17 @@ pub fn has_browser() -> bool {
     found
 }
 
+/// The browser that `MOSAIC_ENGINE` asks for.
+pub fn engine() -> String {
+    let engine = std::env::var("MOSAIC_ENGINE").unwrap_or_default();
+    if engine.is_empty() {
+        "chromium".into()
+    } else {
+        engine
+    }
+}
+
 /// Whether another browser than Chromium was asked for.
 pub fn is_other_engine() -> bool {
-    std::env::var("MOSAIC_ENGINE").is_ok_and(|engine| !engine.is_empty() && engine != "chromium")
+    engine() != "chromium"
 }

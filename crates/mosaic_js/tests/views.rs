@@ -387,45 +387,95 @@ fn shows_the_same() {
         return;
     }
     let mut wrong = Vec::new();
-    for (path, [width, height], actions) in SHOWN {
-        let app = build(path, &Entry::App, true);
-        let setup = Setup {
-            size: Size::new(*width as f32, *height as f32),
-            ..Setup::default()
-        };
-        let memory = Box::new(Memory::default());
-        let session = Session::start(Rc::clone(&app.program), memory, setup, Default::default());
-        let mut session = session.unwrap_or_else(|problem| panic!("{path}: {}", problem.0));
-        let mut wanted = vec![shown(&mut session)];
-        for action in Action::parse_all(actions).unwrap_or_else(|problem| panic!("{}", problem.0)) {
-            session
-                .act(&action)
-                .unwrap_or_else(|trap| panic!("{path}: {trap:?}"));
-            wanted.push(shown(&mut session));
-        }
-        let folder = app.folder.to_str().expect("a path that is text");
-        let found = browser(
-            "shows.mjs",
-            &[folder, &format!("{width}x{height}"), actions],
-        );
-        assert_eq!(found.len(), wanted.len(), "{path}");
-        for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
-            let is_same = |(a, b): (&Item, &Item)| {
-                (&a.role, &a.label, &a.value, &a.states) == (&b.role, &b.label, &b.value, &b.states)
-                    && a.is_at(b)
-            };
-            let at = found.iter().zip(&wanted).position(|pair| !is_same(pair));
-            if at.is_some() || found.len() != wanted.len() {
-                let at = at.unwrap_or(found.len().min(wanted.len()));
-                wrong.push(format!(
-                    "{path}, step {step}, item {at}:\nfound  {:?}\nwanted {:?}\n",
-                    found.get(at),
-                    wanted.get(at)
-                ));
+    for (path, size, actions) in SHOWN {
+        wrong.extend(shown_differently(path, *size, actions));
+    }
+    if is_all() {
+        for path in all_examples() {
+            for size in [[1100, 800], [390, 844]] {
+                // One that can't be shown says nothing about the others.
+                let shown = std::panic::catch_unwind(|| shown_differently(&path, size, ""));
+                wrong.extend(shown.unwrap_or_else(|problem| {
+                    let text = problem.downcast_ref::<String>().cloned();
+                    vec![format!("{path}: {}", text.unwrap_or_default())]
+                }));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every program in `examples`, and a page with every component of the library.
+fn all_examples() -> Vec<String> {
+    let mut all = Vec::new();
+    for folder in ["examples", "examples/apps", "examples/ports"] {
+        let entries = std::fs::read_dir(repository().join(folder)).expect("a folder");
+        for entry in entries {
+            let path = entry.expect("a file").path();
+            if path.join("mosaic.toml").exists() || path.extension().is_some_and(|e| e == "mos") {
+                let path = path.strip_prefix(repository()).expect("a path in it");
+                all.push(
+                    path.to_str()
+                        .expect("a path that is text")
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    all.sort();
+    let gallery = repository().join("crates/mosaic_tools/src/docs/gallery.mos");
+    let gallery = std::fs::read_to_string(gallery).expect("a file");
+    let app = "\napp Shown {\n  window Main {\n    Scroll(size: .fill) { Gallery() }\n  }\n}\n";
+    let file = common::folder("gallery").join("gallery.mos");
+    std::fs::write(&file, gallery + app).expect("a file");
+    all.push(file.to_str().expect("a path that is text").into());
+    all
+}
+
+/// Where a browser shows something else than the interpreter in a window of this size, at the start and after each action: the first item of each step.
+fn shown_differently(path: &str, [width, height]: [u32; 2], actions: &str) -> Vec<String> {
+    // This one is built without `navigator.storage`, which Safari has.
+    if common::engine() == "webkit" && path.ends_with("files.mos") {
+        return Vec::new();
+    }
+    let app = build(path, &Entry::App, true);
+    let setup = Setup {
+        size: Size::new(width as f32, height as f32),
+        ..Setup::default()
+    };
+    let memory = Box::new(Memory::default());
+    let session = Session::start(Rc::clone(&app.program), memory, setup, Default::default());
+    let mut session = session.unwrap_or_else(|problem| panic!("{path}: {}", problem.0));
+    let mut wanted = vec![shown(&mut session)];
+    for action in Action::parse_all(actions).unwrap_or_else(|problem| panic!("{}", problem.0)) {
+        session
+            .act(&action)
+            .unwrap_or_else(|trap| panic!("{path}: {trap:?}"));
+        wanted.push(shown(&mut session));
+    }
+    let folder = app.folder.to_str().expect("a path that is text");
+    let found = browser(
+        "shows.mjs",
+        &[folder, &format!("{width}x{height}"), actions],
+    );
+    assert_eq!(found.len(), wanted.len(), "{path}");
+    let mut wrong = Vec::new();
+    for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
+        let is_same = |(a, b): (&Item, &Item)| {
+            (&a.role, &a.label, &a.value, &a.states) == (&b.role, &b.label, &b.value, &b.states)
+                && a.is_at(b)
+        };
+        let at = found.iter().zip(&wanted).position(|pair| !is_same(pair));
+        if at.is_some() || found.len() != wanted.len() {
+            let at = at.unwrap_or(found.len().min(wanted.len()));
+            wrong.push(format!(
+                "{path} in {width}x{height}, step {step}, item {at}:\nfound  {:?}\nwanted {:?}\n",
+                found.get(at),
+                wanted.get(at)
+            ));
+        }
+    }
+    wrong
 }
 
 /// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.
