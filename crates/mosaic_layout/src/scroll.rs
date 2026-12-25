@@ -153,7 +153,11 @@ fn shift_at<T: Tree>(
             let style = tree.style(parent);
             let size = tree.cache(parent).rect();
             let lead = style.lead_x();
-            let (left, right) = sides(tree.is_rtl(parent, window_rtl), lead, style.inset_x() - lead);
+            let (left, right) = sides(
+                tree.is_rtl(parent, window_rtl),
+                lead,
+                style.inset_x() - lead,
+            );
             Rect {
                 x: place.x - rect.x + left,
                 y: place.y - rect.y + style.lead_y(),
