@@ -38,7 +38,9 @@ impl Parser<'_> {
             return None;
         }
         let word = self.word();
-        let word_follows = next.kind.is_word() || next.kind == T::Underscore;
+        // `val in xs` and `val is .a` ask something about `val`.
+        let word_follows = next.kind.is_word() && !matches!(next.kind, T::In | T::Is)
+            || next.kind == T::Underscore;
         match word {
             "mut" | "val" | "auto" if word_follows => {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });

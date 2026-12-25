@@ -292,3 +292,8 @@ func f() -> int {
   let mut: int = 1
   return mut + 1
 }
+---
+func f(val: int, auto: int?, private: int, a: List<int>) -> bool {
+  let b = if c { val in a } else { auto is none }
+  return if b { private in a } else { d }
+}
