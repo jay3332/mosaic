@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 15:48 UTC
+Updated: 2026-12-25 15:55 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -10,7 +10,7 @@ Step 1 is built on this branch. **Step 2, the renderer, is on `local/space-3d`**
 Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built. [How it was tested](#step-1) says what passes and what is left.
 
 - **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type. `TextPart` adds a case to both, and a name in `lang.every`.
-- **Which kind a component is** gets found from the names in its root statement, before any code is checked (`mosaic_check/src/comps/kinds.rs`).
+- **Which kind a component is** gets found from the names in its root statement, before any code is checked (`mosaic_check/src/comps/kinds.rs`). It takes one pass, from each component to those that show it, however long a chain of them is.
 - **Numbers.** A place, a shape, a material, a camera and an environment are one kind of value, `ValueKind::Numbers`: the fields of a struct one after the other, for an enum the number of the case and then its parts, four numbers from 0 to 1 for a color, degrees for an angle. No layer between the language and `mosaic_space` knows what a material is.
 - **`mosaic_space`**, new, keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi/src/space.rs`, and gets it from the interpreter with `Scene::use_space`. In `mosaic_scene` all of it stands behind the Cargo feature `space`, which is one of its defaults. `mosaic_rt` and `mosaic_tui` take the crate without its defaults, so native programs and terminals have nothing of it.
 - **`mosaic_scene`** keeps things as nodes like all others, but never lays them out, paints or hits them as boxes. `Scene::frame` paints a scene when something of it is new, at once and with the middle quality.
@@ -119,6 +119,7 @@ All other findings are in the design, or in the plan below.
 | Run | What | Passed | Failed |
 | --- | --- | --- | --- |
 | 51805285519, arm64 | `mosaic_check`, `ir`, `interp`, `scene`, `space`, `layout`, `lsp`, `preview`, `abi`, with `dd9724077` taken in | 1,453 | In `check`: `golden` (three cases, none of `space.txt`), `certain_fixes_are_what_was_meant`, `components_with_two_ways_to_the_next` |
+| 51809507477, arm64 | `mosaic_check` again, with the kinds of components found in one pass (`74416369b`) | 172 | The same three |
 | 51805288656, x64 | `mosaic_tools`, `cli`, `prove`, `play`, the same state. Left out: `everything_in_the_library_fits`, `examples_do_what_they_say` and `every_example_runs`, which need more memory or time than GitHub's machines have | 487 | In `tools` `what_is_offered_is_proved` and `problems_are_told_where_they_are_written`; in `cli` `gallery::rows` |
 | 51799601646, macOS | `mosaic_cli`, with `ab4539ea9` taken in | 141 | `shells::in_bash`, `shells::in_zsh`, `gallery::choices` |
 | 51795224347, Windows | `mosaic_space`, `scene`, `interp`, with `de9f80a08` taken in | 860 | `json` in `interp` |
@@ -191,6 +192,7 @@ None is open. The board has answered all five:
 - **Clippy** stops at `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and at six places in `mosaic_c`. They were there before.
 - **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
 - **`local/space-3d`**, step 2, and this branch change no common file but this report. Whoever joins the second of them writes `Mesh::disc(a, 0.0)` for `Mesh::disc(a)` in `mosaic_space/src/made.rs`, because a disc has a hole there. What this step wished for is there too: `set_before` for another order of things, `View::content` for padding that isn't equal, and a `remove` that takes the same time however many things there are. With them, `settle` in `mosaic_space/src/lib.rs` needn't add all things again, and `Larger` in `src/camera.rs` goes. That belongs to step 3.
+- **Colored glass in front of nothing is gray**, which is the renderer's: `Mesh(.sphere(1), material: .glass(#20a050))` in a scene on a white page is #a3a3a3 in the middle, in front of a white wall #a7d9ba, and with `visible: true` #36a25e. A picture has one opacity for all three colors, and `Cover::Glass` in `mosaic_3d/src/surface.rs` takes the largest of the three shares that go through. Two ways out: the smallest share as the opacity and the rest as color, where nothing is behind it, which is exact on white. Or the scene paints over its own `background` if that is one color, which is always exact.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
 - **`moments-2`**: `at`, angles, `scale`, `poses` and the camera answer to `place` in `Motions`; the numbers of a shape to `size`; materials and lights to `color`. `settle` doesn't wait for clips.
 - **Assets**: `KINDS` in `crates/mosaic_check/src/assets.rs:22` gets `("ModelData", &["glb"])`. Step 5 also needs a way for the interpreter to get the bytes of an asset, and pictures in tests need the same.
