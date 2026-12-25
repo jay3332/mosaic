@@ -551,7 +551,9 @@ impl<'a> Reader<'a> {
             return Ok(Kind::Str(word.to_owned()));
         }
         let span = self.span(start, self.at);
-        let error = if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains([':', '-']) {
+        let is_like_moment =
+            word.starts_with(|c: char| c.is_ascii_digit()) && word.contains([':', '-']);
+        let error = if is_like_moment && !self.has_moments {
             Diagnostic::error(CODE, span, "dates and times can't be used here")
         } else {
             Diagnostic::error(CODE, span, format!("`{word}` isn't a value"))
