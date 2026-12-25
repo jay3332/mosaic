@@ -1,6 +1,6 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 15:40 UTC
+Updated: 2026-12-25 15:30 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
@@ -17,7 +17,6 @@ On `ab4539ea`, from `Whole` 51796421911. `Programs`, `Interpreter`, `Random prog
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Command** `gallery::choices` | looks for `[]`, `✓  ` and `● Medium`, but a box in a terminal is `[ ]` and `▐✓▌` now, and a chosen circle `◉` | `42beeabb` | the test: the README of `mosaic_tui` says what is painted now | **corrected in the join** |
 | **Tools** `stage::tests::problems_are_told_where_they_are_written`, `stage::tests::what_is_shown`, `test::tests::closed_layers_are_not_on_the_screen` | three new ones | `9bf6143c` | `mosaic_tools` | cloud |
 | **Tools** `what_is_offered_is_proved` | the prover no longer offers "let long words break with `min_width: 0px`" for a text in a row | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
 | **Checker** `golden`, `certain_fixes_are_what_was_meant` | 8 cases. Two offered fixes don't help: `use surface` for an unused token leads to `theme.contrast`, and `write the type string` for `type.mismatch` leads to `type.operator` | `de9f80a0` | `mosaic_check` | cloud: read the two fixes, the rest is `UPDATE=1` |
@@ -116,7 +115,7 @@ What the pictures and the use of the programs showed, all **corrected in the joi
      }
    }
    ```
-6. **A program can't bring its own fonts.** `docs/design/websites.md` plans it, and no generator has it. The site in Mosaic can't go live without its two. **Question 2.**
+6. **A program can't bring its own fonts.** The board has decided on a folder `fonts`, and nothing reads it yet. The site in Mosaic can't go live without its two. **Question 2.**
 
 ## `local/join`
 
@@ -134,7 +133,7 @@ On top of `ab4539ea`:
 
 1. Tab leads to a view that can't be seen: into the middle of the window, as Chromium does, or only as far as needed, as the interpreter does? My guess: the test compares places without this step, and nothing changes in either.
 
-2. Fonts of a program: who does them? Until then, the site in Mosaic shows Inter.
+2. The folder `fonts` that the board has decided on: who does it? I can begin at once. Until then, the site in Mosaic shows Inter.
 
 Answered by the code: a wrong value in an `app` or a `template` is `app.setting` and `template.property`.
 

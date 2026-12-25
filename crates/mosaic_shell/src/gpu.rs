@@ -55,7 +55,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
-use mosaic_gpu::{Gpu, Prepared, Window, window};
+use mosaic_gpu::{Gpu, Prepared, Renderer, Window, window};
 
 use crate::app::Target;
 use crate::geometry::Damage;
@@ -130,6 +130,11 @@ impl Drop for Preparation {
     }
 }
 
+fn watch(gpu: &Gpu, on: bool) {
+    // One that is lost will be made again.
+    let _ = gpu.with_renderer(|renderer| renderer.watch(on));
+}
+
 /// The graphics processor, for all windows of a program.
 ///
 /// Drop it, or [`close`](Self::close) its windows, before they are closed.
@@ -157,6 +162,8 @@ pub struct Graphics {
     frames: u32,
     changed: Vec<IRect>,
     stats: Stats,
+    /// Whether the program wants to know where functions for pixels stop.
+    watches: bool,
 }
 
 impl Graphics {
@@ -347,6 +354,7 @@ impl Graphics {
                     return Err(format!("{} is only software", info.name));
                 }
                 let window = connect(&gpu)?;
+                watch(&gpu, self.watches);
                 self.gpus.push(gpu);
                 window
             }
@@ -361,6 +369,28 @@ impl Graphics {
         self.windows.retain(|w| w.0 != window);
         self.new.retain(|&w| w != window);
         self.waiting.retain(|&w| w != window);
+    }
+
+    /// Whether to find out from the next frame on where functions for pixels stop, for [`stops`](Self::stops). Painting them takes twice as
+    /// long then, so this is for programs that are being developed.
+    pub fn watch(&mut self, on: bool) {
+        if std::mem::replace(&mut self.watches, on) != on {
+            self.gpus.iter().for_each(|gpu| watch(gpu, on));
+        }
+    }
+
+    /// Where functions for pixels have stopped in the last frame, which was one of this window: see [`Renderer::stops`]. This waits for the
+    /// graphics processor.
+    pub fn stops(&self, window: WindowId) -> Vec<(u64, u32)> {
+        if !self.watches {
+            return Vec::new();
+        }
+        let window = self.windows.iter().find(|w| w.0 == window);
+        // If it is lost, the next frame tells.
+        window.map_or_else(Vec::new, |(_, window)| {
+            let stops = window.gpu().with_renderer(Renderer::stops);
+            stops.unwrap_or_default()
+        })
     }
 
     /// Frees memory that is only needed when something is painted, for example when no window can be seen. Phones want this

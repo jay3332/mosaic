@@ -3,7 +3,7 @@
 mod common;
 
 use common::{check_all, project};
-use mosaic_check::token_values;
+use mosaic_check::{Project, check, token_values};
 use mosaic_ir::{ThemeId, print};
 
 /// A program that uses a theme for each combination, light and dark.
@@ -106,6 +106,24 @@ fn a_list_of_all_tokens() {
         })
         .collect();
     assert_eq!(places, ["crest(4px)", "crest(4px)", "12px"]);
+}
+
+/// A group belongs to the package of its theme: those that depend on it know it, and it means nothing in those that it depends on.
+#[test]
+fn a_group_is_a_name_only_where_its_package_is_known() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main/");
+    let charts = project.add_package("charts", "charts/");
+    project.add_dependency(main, "charts", charts);
+    let wave = "import charts.{Wave}\ntheme Site { size { title: px = 44px } }\n\
+                component App { Wave(size: size.title, tint: chart.line) }\n";
+    project.add_file(main, "main.mos", wave);
+    let axis = "export theme Lines { chart { line: Color = color.accent } }\n\
+                export component Wave {\n  property size: px\n  property tint: Color = chart.line\n  computed half = size / 2\n  \
+                Box(width: half, height: size, background: tint)\n}\n";
+    project.add_file(charts, "charts.mos", axis);
+    let found = check(&project).diagnostics;
+    assert!(found.is_empty(), "{found:?}");
 }
 
 /// Themes with an accent of their own, light and dark: `steps` values for red, green and blue each.

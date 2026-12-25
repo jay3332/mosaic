@@ -24,7 +24,7 @@ Paths: `.github/workflows/build.yml`, `crates/mosaic_cli/`, `crates/mosaic_tools
 ## How it was tested
 On a Mac, without windows: 66 fine, 36 built and not started, 3 known, 0 wrong, and 15 that aren't meant for their target. `mosaic_cli` `program` 80 of 82 with those that build programs and libraries (the two are corrected in `3f0893b96`), `mosaic_tools` 177 of 177, `mosaic_package` 112 of 112, and `mosaic_bind` `js` 26 of 26. The page in Chromium: a new text, a new style, a mistake and its correction. It compiles for Windows and Linux.
 
-With `--lib` it is green on Linux and macOS (run 51781901397). On Windows all tests are fine, and one page of the examples never answered; `build-5` has a time limit that says which.
+With `--lib` it is green on Linux and macOS (run 51781901397). On Windows all tests are fine, and one page of the examples never answered; `build-5` has a time limit that says which. A program in C uses both libraries of `makes_libraries`, sets a property, presses a button by keys and hears the event.
 
 ## Questions
 1. A page that follows its source should keep its state after every change, as `run` in a terminal does. That needs the generator in `mosaic_js`: names for the cells of an instance that stay the same from one version to the next, and a way to give them their values. Is that for the engineer of `mosaic_js`?

@@ -44,7 +44,7 @@ impl Parser<'_> {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });
                 Some(self.add(Self::let_stmt))
             }
-            "elif" | "elseif" | "elsif" => {
+            "elif" | "elseif" | "elsif" if !self.is_own(word) => {
                 self.stray_else();
                 Some(false)
             }
@@ -94,9 +94,13 @@ impl Parser<'_> {
                 }
                 Some(false)
             }
-            "throw" | "raise" if starts_operand(next.kind) => Some(self.add_kind(Self::throw)),
-            "guard" if word_follows || starts_operand(next.kind) => Some(self.add(Self::guard)),
-            "foreach" if word_follows || next.kind == T::LParen => {
+            "throw" | "raise" if starts_operand(next.kind) && !self.is_own(word) => {
+                Some(self.add_kind(Self::throw))
+            }
+            "guard" if (word_follows || starts_operand(next.kind)) && !self.is_own(word) => {
+                Some(self.add(Self::guard))
+            }
+            "foreach" if (word_follows || next.kind == T::LParen) && !self.is_own(word) => {
                 self.read_as(T::For);
                 Some(self.stmt())
             }
@@ -245,18 +249,20 @@ impl Parser<'_> {
         let to = value.span.end;
         let mut or_else = self.missing_block();
         if self.eat(T::Else) {
-            let edits = vec![
-                self.edit(word.start, from, "if !("),
-                self.edit(to, self.tok.span.start, ") "),
-            ];
-            self.report(
-                Diagnostic::error(
-                    "syntax.keyword",
-                    word,
-                    "`guard c else { … }` is written `if !c { … }`",
-                )
-                .fix_edits(FixStatus::Certain, "write `if`", edits),
+            let mut diagnostic = Diagnostic::error(
+                "syntax.keyword",
+                word,
+                "`guard c else { … }` is written `if !c { … }`",
             );
+            // A condition that is missing stands before the `else`.
+            if from < to {
+                let edits = vec![
+                    self.edit(word.start, from, "if !("),
+                    self.edit(to, self.tok.span.start, ") "),
+                ];
+                diagnostic = diagnostic.fix_edits(FixStatus::Certain, "write `if`", edits);
+            }
+            self.report(diagnostic);
             or_else = self.beside(Self::block);
         } else {
             self.expected("`else`");
@@ -383,24 +389,68 @@ impl Parser<'_> {
         }
     }
 
-    /// `let a = 1, b = 2`, at `,`.
+    /// `let a = 1, b = 2`, at `,`, where the `let` or the name began at `start`.
     #[cold]
-    pub(in super::super) fn second_let(&mut self, word: &str, mutable: bool) {
+    pub(in super::super) fn second_let(&mut self, start: u32, word: &str, mutable: bool) {
         let span = self.tok.span;
         let word = word.trim_matches('`');
+        let next = self.nth_token(1);
+        // `b: 2` can be an argument behind a `)` too many, and `b: int = 2` can't.
+        let named = next.kind.is_name()
+            && match self.nth(2) {
+                T::Eq => true,
+                T::Colon => (3..32)
+                    .take_while(|i| !self.nth_token(*i).newline_before)
+                    .any(|i| self.nth(i) == T::Eq),
+                _ => false,
+            };
+        if next.newline_before {
+            let (indent, own) = (self.indent(next.span.start), self.indent(start));
+            let deeper = indent > own;
+            let is_again = |(at, _): (usize, bool)| self.tokens[at].span.start == start;
+            let beside = indent == own && self.recovery.let_again.is_some_and(is_again);
+            if !(named && (deeper || beside)) {
+                self.structural(|_| {
+                    let message = "statements are separated by line breaks, not commas";
+                    // `(c, d) = pair` would get new values.
+                    let pair = matches!(next.kind, T::LParen | T::LBracket | T::LBrace);
+                    let status = if deeper || beside || pair {
+                        FixStatus::Likely
+                    } else {
+                        FixStatus::Certain
+                    };
+                    Diagnostic::error("syntax.separator", span, message).fix(
+                        status,
+                        "remove the comma",
+                        span,
+                        "",
+                    )
+                });
+                self.bump();
+                return;
+            }
+        }
         let diagnostic = Diagnostic::error(
             "syntax.declaration",
             span,
             format!("each `{word}` declares one name"),
         );
-        if self.nth(1).is_name() && matches!(self.nth(2), T::Eq | T::Colon) {
+        if named {
+            let edits = if next.newline_before {
+                let name = next.span.start;
+                vec![
+                    self.edit(span.start, span.end, ""),
+                    self.edit(name, name, format!("{word} ")),
+                ]
+            } else {
+                vec![self.edit(span.start, span.end, format!("; {word}"))]
+            };
             self.grouped(
                 self.recovery.item,
-                diagnostic.fix(
+                diagnostic.fix_edits(
                     FixStatus::Certain,
                     format!("write `{word}` before each"),
-                    span,
-                    format!("; {word}"),
+                    edits,
                 ),
             );
             self.bump();
@@ -596,7 +646,8 @@ impl Parser<'_> {
                 },
             };
         }
-        if next.span.start != sign.end {
+        // Without a target, that was said.
+        if next.span.start != sign.end || left.span.start == left.span.end {
             return done(left);
         }
         if matches!(self.tok.kind, T::Plus | T::Minus) {

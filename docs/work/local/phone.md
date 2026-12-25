@@ -1,7 +1,7 @@
 # The site on a phone
 
 Status: ready
-Updated: 2026-12-25 15:50 UTC
+Updated: 2026-12-25 15:30 UTC
 Paths: `site/` without `site/previews` and `site/shots`; the table "Where things stand" in `README.md`; the box "What exists today" in `docs/guide/README.md`
 
 The HTML and CSS are ready, for the first page and all others: **they can go to `main`**. Since the first part was joined (`300cefb4`), the points from the board are done, and programs fit on a phone (see [Second part](#second-part)). The version in Mosaic (`site/src`) still shows the old pages and comes next.
@@ -17,7 +17,7 @@ The HTML and CSS are ready, for the first page and all others: **they can go to 
 
 **What was missing for it**, for `library-2`, the language and the generators:
 
-1. **Fonts of the program.** `docs/design/websites.md` plans them. Nothing in the language, the generators or the windows can take a file yet. Without it, every site and app has Inter.
+1. **Fonts of the program.** The board has decided on a folder `fonts`. Nothing in the language, the generators or the windows can take a file yet. Without it, every site and app has Inter.
 2. **Lines of a program that go on deeper** when they don't fit (`text-indent` below 0 in CSS). Mosaic begins them at the left edge.
 3. **The color and distance of an underline.** Links in a text have a quieter line in HTML.
 4. **A round link with an arrow at its end**, as wide as its place. I built it from a `Row`. `Button(href:)` nearly does it.
@@ -68,7 +68,7 @@ At 1,280 px the first page went from 6,114 to 3,506.
 
 ## Questions
 
-1. Who gives programs their own fonts? It touches the package (`package.mos`), both generators, the windows and measuring in the prover. Until then the site in Mosaic can be looked at, and the one in HTML stays online.
+1. The board has decided on a folder `fonts` beside `mosaic.toml` (`attack-12-13`, 6). Who does it? It touches `mosaic build`, both generators, the windows, and measuring in the interpreter and the prover. I can begin with it at once. Until then the site in Mosaic can be looked at, and the one in HTML stays online.
 
 ## For others
 
