@@ -287,7 +287,7 @@ fn numbers() {
 /// Numbers, dates, times, units and lists in many languages.
 #[test]
 fn locale() {
-    let source = functions_of_tests(include_str!(library!("locale.mos")));
+    let source = include_str!(library!("locale.mos"));
     check("locale", &Project::single("locale.mos", source));
 }
 
@@ -299,19 +299,19 @@ fn collections() {
 
 #[test]
 fn positions() {
-    let source = functions_of_tests(include_str!(library!("positions.mos")));
+    let source = include_str!(library!("positions.mos"));
     check("positions", &Project::single("positions.mos", source));
 }
 
 #[test]
 fn angles() {
-    let source = functions_of_tests(include_str!(library!("angles.mos")));
+    let source = include_str!(library!("angles.mos"));
     check("angles", &Project::single("angles.mos", source));
 }
 
 #[test]
 fn optional() {
-    let source = functions_of_tests(include_str!(library!("optional.mos")));
+    let source = include_str!(library!("optional.mos"));
     check("optional", &Project::single("optional.mos", source));
 }
 
