@@ -69,6 +69,8 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme: rt.theme_for(appearance.dark),
+            fonts: 0,
+            storage_problem: rt.storage_problem as u8,
         };
         let root = scene.root();
         rt.windows.push(Window::new(scene, around));
@@ -141,6 +143,36 @@ pub(crate) fn appearance(new: Appearance) {
     }
 }
 
+/// Tells the program if texts have other sizes in a window than before, because it has other fonts. That is a turn.
+fn notice_fonts(window: usize) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        if !this.is_open() || !this.has_other_fonts() {
+            return None;
+        }
+        this.around.fonts = this.around.fonts.wrapping_add(1);
+        Some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// Tells the program whether values can be stored. Each window has a turn.
+fn storage_problem() {
+    for window in 0..with(|rt| rt.windows.len()) {
+        let changed = with(|rt| {
+            let now = rt.storage_problem as u8;
+            let this = &mut rt.windows[window];
+            let before = std::mem::replace(&mut this.around.storage_problem, now);
+            (this.is_open() && before != now).then_some((this.frame, this.around))
+        });
+        if let Some((frame, around)) = changed {
+            tell_around(frame, &around);
+        }
+    }
+}
+
 /// Something happened to a window. False if nothing in it had a use for it.
 pub(crate) fn input(window: usize, input: Input) -> bool {
     if !is_open(window) {
@@ -180,6 +212,7 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
         ops::finish(ticket, &Answer::Frame(now - since));
     }
     timers();
+    notice_fonts(window);
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
@@ -216,6 +249,7 @@ pub(crate) fn arrivals() {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
+            Arrival::StorageProblem => storage_problem(),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();

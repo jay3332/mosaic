@@ -55,6 +55,12 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
             self::answer(answer),
         ]),
         Outside::Stored(text) => one("stored", text.as_deref().into()),
+        Outside::StorageProblem(change, problem) => list([
+            "storage_problem".into(),
+            (*change).into(),
+            problem.map(storage_problem).into(),
+        ]),
+        Outside::Copied(done) => one("copied", (*done).into()),
         Outside::Name(name) => one("name", name.as_str().into()),
         Outside::Language(language) => one("language", language.as_str().into()),
         Outside::Matches(done) => one("matches", result(done, |same| (*same).into(), trap)),
@@ -91,6 +97,14 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
             read_answer(rest.get(2)?)?,
         ),
         "stored" => Outside::Stored(text(first)),
+        "storage_problem" => {
+            let problem = match rest.get(1)? {
+                Json::Null => None,
+                problem => Some(read_storage_problem(problem)?),
+            };
+            Outside::StorageProblem(first.as_i64()?.try_into().ok()?, problem)
+        }
+        "copied" => Outside::Copied(first.as_bool()?),
         "name" => Outside::Name(string(first)?),
         "language" => Outside::Language(string(first)?),
         "matches" => Outside::Matches(read_result(first, Json::as_bool, read_trap)?),
@@ -135,6 +149,21 @@ fn read_file_failure(json: &Json) -> Option<FileFailure> {
         Some("not_found") => FileFailure::NotFound,
         Some("denied") => FileFailure::Denied,
         _ => FileFailure::Other(string(json.as_arr()?.first()?)?),
+    })
+}
+
+fn storage_problem(problem: StorageProblem) -> Json {
+    match problem {
+        StorageProblem::Full => "full".into(),
+        StorageProblem::Refused => "refused".into(),
+    }
+}
+
+fn read_storage_problem(json: &Json) -> Option<StorageProblem> {
+    Some(match json.as_str()? {
+        "full" => StorageProblem::Full,
+        "refused" => StorageProblem::Refused,
+        _ => return None,
     })
 }
 

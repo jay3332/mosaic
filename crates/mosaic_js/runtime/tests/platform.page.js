@@ -224,7 +224,47 @@ test('files', async () => {
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
 });
-test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
+test('why nothing is stored', async () => {
+  const real = console.warn, said = [], seen = [];
+  console.warn = line => said.push(line.split(':')[0]);
+  program(up => {
+    const o = child(up), here = m.follow(o, m.storageHere(), 1, 1);
+    return o._n = document.createElement('p'), (o._u = d => { if (d & 1) seen.push(here._v) })(-1), o;
+  });
+  same(seen, [undefined]);
+  // It is known when the browser has said so, and what has read it follows in a turn of its own.
+  m.setKept('j', 'x'.repeat(2e7)), same(seen, [undefined]), await pause(20), same([seen.splice(0), said.splice(0)], [[undefined, 0], ['storage.full']]);
+  m.setKept('j', 'x'.repeat(2e7)), await pause(20), same([seen, said.splice(0)], [[], ['storage.full']]);
+  m.setKept('j', 'fits'), await pause(20), same([seen.splice(0), said], [[undefined], []]);
+  const { localStorage: own } = globalThis;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('no', 'SecurityError') } });
+  m.setKept('k', 'w'), await pause(20), m.setKept('k', 'v'), await pause(20), same([seen.splice(0), said.splice(0)], [[1], ['storage.refused']]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: own });
+  m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
+  console.warn = real;
+});
+test('clipboard', async () => {
+  same([await result(() => m.writeClipboard('copied')), await result(m.readClipboard)], [true, 'copied']);
+  // Nobody has pressed anything, and the browser says no.
+  const real = console.warn, own = navigator.clipboard, said = [];
+  console.warn = line => said.push(line);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new DOMException('Document is not focused.', 'NotAllowedError') } } });
+  same([await result(() => m.writeClipboard('more')), said.length, said[0].startsWith('clipboard.refused: '), said[0].endsWith('Document is not focused.')], [false, 1, true, true]);
+  // A page without HTTPS has none.
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  same([await result(() => m.writeClipboard('more')), said.length], [false, 2]);
+  delete navigator.clipboard, console.warn = real, same(navigator.clipboard, own);
+});
+test('permission for notifications', async () => {
+  const { Notification: real } = globalThis, { warn } = console, said = [];
+  console.warn = line => said.push(line.split(':')[0]);
+  const answers = async answer => (globalThis.Notification = { requestPermission: async () => answer }, await result(m.askToNotify));
+  same([await answers('granted'), await answers('denied'), said], [true, false, []]);
+  // This is what a browser gives that doesn't ask, because nobody has pressed anything.
+  same([await answers('default'), said.splice(0)], [false, navigator.userActivation?.isActive ? [] : ['notifications.refused']]);
+  delete globalThis.Notification, same(await result(m.askToNotify), false);
+  globalThis.Notification = real, console.warn = warn;
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;

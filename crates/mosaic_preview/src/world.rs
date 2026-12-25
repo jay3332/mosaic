@@ -12,7 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, OperationId, Platform, Request, decode_picture, picture_from,
+    Answer, FileFailure, OperationId, Platform, Request, StorageProblem, decode_picture,
+    picture_from,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -55,6 +56,7 @@ pub struct World {
     /// The folder with what the program keeps. Without one it changes nothing on this computer.
     data: Option<PathBuf>,
     storage: BTreeMap<String, String>,
+    storage_problem: Option<StorageProblem>,
     pub assets: HashMap<String, PathBuf>,
     /// Where paths of pictures start.
     pub folder: PathBuf,
@@ -79,6 +81,7 @@ impl World {
             count: Cell::new(0),
             data,
             storage: BTreeMap::new(),
+            storage_problem: None,
             assets: HashMap::new(),
             folder: PathBuf::new(),
             wishes: Vec::new(),
@@ -109,16 +112,18 @@ impl World {
         }
     }
 
-    fn write_storage(&self) {
+    fn write_storage(&mut self) {
         let Some(file) = self.storage_file() else {
             return;
         };
         let entries = self.storage.iter();
         let entries = entries.map(|(key, text)| (key.clone(), Json::Str(text.clone())));
         let text = Json::Obj(entries.collect()).to_string();
-        if let Err(why) = write(&file, text.as_bytes()) {
+        let written = write(&file, text.as_bytes());
+        if let Err(why) = &written {
             say(&format!("{}: {why}\n", file.display()));
         }
+        self.storage_problem = written.err().map(|why| StorageProblem::of(&why));
     }
 
     /// Where a file of the program is. A path without a start is one in the folder of the program.
@@ -260,6 +265,10 @@ impl Platform for World {
                 self.wishes.push(Wish::Paste(id));
                 return Ok(());
             }
+            Request::AskToNotify => {
+                say("A preview shows no notifications.\n");
+                Answer::Agreed(false)
+            }
             Request::Notify { title, text } => {
                 say(&format!(
                     "A preview shows no notifications: {title}: {text}\n"
@@ -304,8 +313,13 @@ impl Platform for World {
         self.write_storage();
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage_problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
         self.wishes.push(Wish::Copy(text.to_owned()));
+        true
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
