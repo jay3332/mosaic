@@ -1,6 +1,6 @@
 # Where a kernel runs, and what a wrong choice costs
-Status: in progress
-Updated: 2026-12-25 15:45 UTC
+Status: working
+Updated: 2026-12-25 15:36 UTC
 Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvidia`.
