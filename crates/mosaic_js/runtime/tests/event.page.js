@@ -309,6 +309,21 @@ test('Space and Enter press what is no button', async () => {
   page(`<div id=a role=button tabindex=0 ${size}></div>`, (o, find) => { a = find('#a'), a._click = (e, el) => log.push(m.pointer(e, el).$position) });
   a.focus(), await input('press', 'Space'), await input('press', 'Enter'), same(taken(), [{ $x: 50, $y: 25 }, { $x: 50, $y: 25 }]);
 });
+test('a click says whether it came from the keyboard', async () => {
+  listen();
+  let a, b;
+  const kind = (e, el) => log.push(m.pointer(e, el).$kind);
+  page(`<div><div id=a role=button tabindex=0 ${size}></div><button id=b ${size}><i>B</i></button></div>`, (o, find) => { a = find('#a'), b = find('#b'), a._click = b._click = kind, a._menu = kind });
+  for (const el of [a, b]) {
+    el.focus(), await input('press', 'Enter'), await input('press', 'Space'), same(taken(), [3, 3]);
+    // As a screen reader does it, also when the key before it went elsewhere.
+    el.click(), await input('press', 'x'), el.click(), same(taken(), [4, 4]);
+    await click(el), same(taken(), [0]);
+  }
+  a.focus(), await input('press', 'Enter'), b.click(), same(taken(), [3, 4]);
+  await input('press', 'ContextMenu'), await frames(2), same(taken(), [3]);
+  await click(a, { button: 'right' }), same(taken(), [0]);
+});
 test('focus and blur, for things inside too', async () => {
   listen();
   let a, b, c;

@@ -7,7 +7,9 @@ use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::Str;
 
-use super::{Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request};
+use super::{
+    Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, StorageProblem,
+};
 use crate::foreign::{Name, Table};
 use crate::random::Random;
 use crate::{Code, Trap, Value};
@@ -22,8 +24,12 @@ pub struct Memory {
     pub files: Files,
     /// What `storage` works with.
     pub storage: BTreeMap<String, Str>,
+    /// Why nothing can be stored or removed, if that is so.
+    pub storage_problem: Option<StorageProblem>,
     /// The text on the clipboard.
     pub clipboard: Option<Str>,
+    /// The program may not write to the clipboard, as in a browser where nobody has pressed anything.
+    pub clipboard_is_closed: bool,
     /// Every line that was printed.
     pub printed: Vec<String>,
     /// Every operation that was started, in order.
@@ -67,7 +73,9 @@ impl Default for Memory {
         Self {
             files: Files::default(),
             storage: BTreeMap::new(),
+            storage_problem: None,
             clipboard: None,
+            clipboard_is_closed: false,
             printed: Vec::new(),
             requests: Vec::new(),
             opened: Vec::new(),
@@ -118,7 +126,7 @@ impl Memory {
         self.choices.push_back(files);
     }
 
-    /// Prepares the result of the next `save_as`, message of the system or sharing.
+    /// Prepares the result of the next `save_as`, message of the system, question whether there may be some, or sharing.
     pub fn decide(&mut self, agreed: bool) {
         self.decisions.push_back(agreed);
     }
@@ -171,9 +179,10 @@ impl Platform for Memory {
                 }
                 Answer::Files(files)
             }
-            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
-                Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
-            }
+            Request::SaveAs(..)
+            | Request::AskToNotify
+            | Request::Notify { .. }
+            | Request::Share { .. } => Answer::Agreed(self.decisions.pop_front().unwrap_or(false)),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::Foreign {
                 function,
@@ -206,14 +215,24 @@ impl Platform for Memory {
     }
 
     fn store(&mut self, key: &str, value: Option<&Str>) {
+        if self.storage_problem.is_some() {
+            return;
+        }
         match value {
             Some(value) => self.storage.insert(key.to_owned(), value.clone()),
             None => self.storage.remove(key),
         };
     }
 
-    fn copy_text(&mut self, text: &str) {
-        self.clipboard = Some(Str::new(text));
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage_problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
+        if !self.clipboard_is_closed {
+            self.clipboard = Some(Str::new(text));
+        }
+        !self.clipboard_is_closed
     }
 
     fn set_title(&mut self, window: u32, title: &str) {

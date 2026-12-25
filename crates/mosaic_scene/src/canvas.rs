@@ -1,5 +1,6 @@
 //! What a `draw` paints on. The scene keeps the steps and repeats them whenever that part of the window is painted.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use mosaic_abi::TextAlign;
@@ -115,7 +116,8 @@ pub(crate) struct Drawing {
 /// that, unless the node has `clip`. Later calls cover earlier ones.
 pub struct Canvas<'a> {
     drawing: Drawing,
-    fonts: &'a mut FontDb,
+    /// In a cell because the program can measure texts with a [`Ruler`](crate::Ruler) while it draws.
+    fonts: &'a RefCell<FontDb>,
     pictures: &'a mut Pictures,
     rtl: bool,
     now: Bounds,
@@ -137,7 +139,7 @@ const FAR: f32 = 1e6;
 impl<'a> Canvas<'a> {
     pub(crate) fn new(
         size: Size,
-        fonts: &'a mut FontDb,
+        fonts: &'a RefCell<FontDb>,
         pictures: &'a mut Pictures,
         rtl: bool,
     ) -> Self {
@@ -238,9 +240,10 @@ impl<'a> Canvas<'a> {
 
     /// Paints a line of text with its baseline at `at`: starting there, ending there, or with its middle there.
     pub fn text(&mut self, text: &Str, at: Point, font: &Rc<Font>, color: u32, align: TextAlign) {
-        let mut paragraph = Paragraph::plain(text, text_style(font, self.fonts));
-        let width = paragraph.natural_width(self.fonts);
-        paragraph.layout(self.fonts, width);
+        let fonts = &mut *self.fonts.borrow_mut();
+        let mut paragraph = Paragraph::plain(text, text_style(font, fonts));
+        let width = paragraph.natural_width(fonts);
+        paragraph.layout(fonts, width);
         let ends_there = match align {
             TextAlign::Start | TextAlign::Justify => self.rtl,
             TextAlign::End => !self.rtl,
@@ -266,7 +269,8 @@ impl<'a> Canvas<'a> {
 
     /// Width of a line of text in px.
     pub fn measure(&mut self, text: &str, font: &Font) -> f32 {
-        Paragraph::plain(text, text_style(font, self.fonts)).natural_width(self.fonts)
+        let fonts = &mut *self.fonts.borrow_mut();
+        Paragraph::plain(text, text_style(font, fonts)).natural_width(fonts)
     }
 
     /// Paints a picture that covers a rectangle.
