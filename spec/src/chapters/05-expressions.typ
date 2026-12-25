@@ -137,7 +137,7 @@ If no list or set is expected, the type is the list of the join of the types of 
 
 The name of a theme is a value of the type `Theme` (#sec("style-parts")).
 
-A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
+A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. A function with `needs` is the same as a lambda that calls it, so it finds the value that the context has when it runs. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
 
 #error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, a template, a gesture, a group of tokens, an implementation of a service, or a case with a payload. Or a component, a service or a constant calls an implementation of a service that it doesn't provide (#sec("async-provide")).]
 

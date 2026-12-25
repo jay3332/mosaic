@@ -229,10 +229,18 @@ impl<'a> Body<'_, 'a> {
 
     /// A function that calls something which can't be a value by itself.
     fn wrapper(&mut self, call: Wrapped, this: Option<Box<Expr>>, ty: TyId, span: Span) -> Expr {
-        // What it takes along: the object, and values of contexts.
+        // What it takes along: the object, and values of contexts. A context that the component has is read when the function
+        // runs, as in a lambda that calls it.
         let mut kept: Vec<Expr> = this.map(|t| *t).into_iter().collect();
         let of_self = kept.len();
-        self.add_contexts(call.func, &mut kept, span);
+        let mut contexts = Vec::new();
+        let before = self.frame().effects.len();
+        self.add_contexts(call.func, &mut contexts, span);
+        let reads = self.frame().effects.split_off(before);
+        let values = contexts
+            .iter()
+            .filter(|c| !matches!(c.kind, ExprKind::Cell(_)));
+        kept.extend(values.cloned());
         let id = self.new_closure(span);
         let mut locals: IndexVec<LocalId, Local> = IndexVec::new();
         let mut local = |ty: TyId| {
@@ -249,7 +257,12 @@ impl<'a> Body<'_, 'a> {
         let mut captured = captured.into_iter();
         let mut values: Vec<Expr> = captured.by_ref().take(of_self).collect();
         values.extend(args);
-        values.extend(captured);
+        for context in contexts {
+            match context.kind {
+                ExprKind::Cell(_) => values.push(context),
+                _ => values.extend(captured.next()),
+            }
+        }
         let kind = self.wrapped(&call, values, span);
         let mut code = Expr::new(kind, call.declared, span);
         if call.is_async {
@@ -274,6 +287,7 @@ impl<'a> Body<'_, 'a> {
         self.c.uses(Mention::Func(call.func));
         let info = &mut self.c.funcs[id];
         info.uses.push((Mention::Func(call.func), span));
+        info.effects.extend(reads);
         info.effects.push(Effect {
             kind: EffectKind::Call(call.func),
             span,
