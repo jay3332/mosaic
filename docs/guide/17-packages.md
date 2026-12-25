@@ -97,10 +97,12 @@ And `src/notes.mos` shows all of them, also those that you write tomorrow:
 const names = asset.names("notes")
 
 export component Notes {
-  Column(gap: 8px) {
+  Column(gap: space.sm) {
     for name in names key name { Text(asset.text("notes/$name")) }
   }
 }
+
+test "every note is there" { expect (render Notes()).text.contains("two moons") }
 ```
 
 A path can't be made of a `state` or a property, because these only have a value when the program runs. Give a component the text instead of its name, or the picture: `property cover: image`. To choose one while the program runs, make a constant with all of them: `const all = names.map(name => asset.text("notes/$name"))`.
