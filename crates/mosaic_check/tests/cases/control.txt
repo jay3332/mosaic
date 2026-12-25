@@ -12,6 +12,24 @@ func f(x: int) -> int? = if x > 0 { x } else { none }
 >> type.mismatch 3:47 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 
+## a value from an if without else is one mistake
+func same<T>(value: T) -> T = value
+func a(x: int, list: List<int>) -> bool = if x > 0 { list.all(n => n > 1) }
+func b(x: int) -> string = "${if x > 0 { "a" } else { if x < 0 { "b" } }}"
+func c(x: int) -> string = "${if x > 0 { "a" } else if x < 0 { "b" }}"
+func d(x: int) -> int = same<List<int>>(if x > 0 { [] }).count
+func e(x: int) -> int = same<List<int>>((if x > 0 { [] })).count
+>> type.missing_else 2:43 `if x > 0 { list.all(n => n > 1) }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 3:55 `if x < 0 { "b" }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 4:53 `if x < 0 { "b" }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 5:41 `if x > 0 { [] }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 6:41 `(if x > 0 { [] })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+
 ## branches of different types
 func f(x: int) {
   let a = if x > 0 { 1 } else { "a" }
