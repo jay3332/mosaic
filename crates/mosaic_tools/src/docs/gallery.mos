@@ -76,13 +76,6 @@ component Gallery {
       Page(title: "Projects") { "No projects yet" }
     }
 
-    // DetailLayout
-    DetailLayout(title: "Ana", open: is_open, details: Text("Plays the cello"), on close => is_open = false) {
-      Page(title: "People") {
-        Button(on click => is_open = true) { "Ana" }
-      }
-    }
-
     // Code
     Code("mosaic check")
 
@@ -123,9 +116,6 @@ component Gallery {
     // Calendar
     Calendar(value: bind day, earliest: Date(2026, 5, 1))
 
-    // Calendar
-    Calendar(label: "Arrival", value: day, on change(value) => day = value)
-
     // TimeField
     TimeField(label: "Dinner", value: bind time, earliest: Time(18), step: 15min)
 
@@ -134,9 +124,6 @@ component Gallery {
 
     // ListBox
     ListBox(label: "City", items: ["Lisbon", "Oslo", "Rome"], name: c => c, value: bind city)
-
-    // ListBox
-    ListBox(label: "Person", items: people, name: p => p.name, value: none, on change(p) => name = p.name)
 
     // Tabs
     Tabs(label: "Trip", options: ["Days", "Costs"], name: t => t, value: bind tab) {
