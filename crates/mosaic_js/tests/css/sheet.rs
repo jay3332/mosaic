@@ -12,7 +12,7 @@ use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, Target, ViewCss};
 use super::style::{structure, value, variant};
 
 /// The rules for views and tokens, without the layout style sheet.
-fn own(sheet: &Sheet) -> &str {
+pub fn own(sheet: &Sheet) -> &str {
     let text = &sheet.text;
     let mut depth = 0;
     let end = text.char_indices().find(|(_, c)| {
@@ -54,7 +54,7 @@ fn when(cond: Cond, values: Vec<(PropId, StyleValue)>) -> StyleRule {
 }
 
 /// The sheet of views that are next to each other in the window.
-fn sheet(program: &Program, options: Options<'_>, views: &[(NodeKind, Style)]) -> Sheet {
+pub fn sheet(program: &Program, options: Options<'_>, views: &[(NodeKind, Style)]) -> Sheet {
     let mut css = Css::new(program, options);
     for (kind, style) in views {
         let view = css.view(*kind, (style, &[]), None, Meaning::default(), "view");

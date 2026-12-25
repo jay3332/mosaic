@@ -115,6 +115,8 @@ export const startPage = (s, tag) => {
   const root = document.documentElement;
   root.lang = tag;
   root.dir = isRightToLeft(localeOf(s, tag)) ? 'rtl' : 'ltr';
+  // The sides of drawn texts.
+  document.querySelectorAll('canvas').forEach(el => el._again?.());
 };
 /** What a language is called by those who speak it: `Deutsch`, `Français (Belgique)`. */
 export const localeName = (tag, s) => {
