@@ -284,7 +284,7 @@ fn keys_accents_and_repetition() {
     probe.wait_for(&[
         "Key",
         "pressed: true",
-        "character: \"c\", text: \"\"",
+        "character: \"c\", base: \"c\", text: \"\"",
         "shortcut: true",
     ]);
     probe.wait_for(&["Key", "pressed: false", "character: \"c\""]);
