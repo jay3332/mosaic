@@ -129,6 +129,7 @@ $ mosaic log 1 --since 30s
 - **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
 - **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. `idle` means that no request, motion or timer is left. Nobody has to guess how long something takes.
 - **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
+- **Motion isn't in the answers.** Everything is told and painted where it comes to rest, and what is on its way out is gone. So a dialog that was closed isn't there anymore, a button that fades in isn't half see-through, and the same actions have the same answers as on a stage, however fast the computer is.
 - **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
 - **Without a display**, `mosaic run --hidden` runs a program with a real clock, network and files, and shows it to nobody but the tools that attach.
 - Names of views, types and places in the source are always there. No option for debugging is needed.

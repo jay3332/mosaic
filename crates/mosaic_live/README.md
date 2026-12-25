@@ -28,6 +28,8 @@ while let Some(asked) = door.next() {
 - **The program says what is there, the tool says what it means.** A program finds views by the rules of [chapter 19](../../spec/src/chapters/19-tests.typ), acts on one of them by its number, and writes values as they are
   written in Mosaic, because nobody else can. Which view is meant, why something can't be done, what is different, PNG and every sentence are made in the tool, once for all targets.
 - **Numbers for views, never names.** A number never means another view later (`NodeId`), so a click on something that is gone hits nothing else.
+- **Views at rest.** A program that moves something says where it will be, and not where it is in this moment, and leaves out what is on its way out. Otherwise each answer after a click would have a motion
+  in it, and be another one each time.
 - **Nothing is sent unasked.** So at most one answer waits for a slow reader, and a program that nobody asks does nothing.
 - **JSON, with pixels after it.** Every target reads JSON already. What is missing has its usual value, so small answers are short. A field that somebody doesn't know is an error and isn't skipped: a
   question that is only half understood could do something else than the tool wants. The first thing that both say is the number of the words, so a tool can say when a program is newer than it.

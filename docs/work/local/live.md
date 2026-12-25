@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 10:32 UTC
+Updated: 2026-12-25 10:43 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts. **The first**, which is being built now: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window. The others: log, `wait`, secrets, title, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -17,12 +17,15 @@ The task has three parts. **The first**, which is being built now: the crate, on
 - Tried by hand with `examples/todo.mos` in a real window on a private display (Xvfb, painted in software): `apps`, `tree`, `try` with typing and clicks, `state`, `resize`, `render`.
 
 ## Being built
-- What moves is told where it comes to rest. Trying by hand showed that a dialog that has just been closed was still listed, with all its views, while it faded away, and that a button that fades in had the opacity of that moment.
-- `mosaic apps` names the folder of a single file twice (`examples/examples/todo.mos`).
+Written, and waiting for a place among the builds. The last commit that was compiled and tested is `214a7940`, so begin with `cargo check -p mosaic_scene -p mosaic_interp -p mosaic_tools -p mosaic_preview -p mosaic_cli -p mosaic_mcp --all-targets` if you go on from here.
+
+- What moves is told and painted where it comes to rest. Trying by hand showed that a dialog that has just been closed was still listed, with all its views, while it faded away, and that a button that fades in had the opacity of that moment. The scene could look at itself at rest already (`Scene::at_rest`).
+- `try` asks a running program for all its views once for each action, and not twice.
+- `mosaic apps` named the folder of a single file twice (`examples/examples/todo.mos`).
+- The shared branch of today and `local/seeing` (`0640370e`) are taken in. Conflicts: `mosaic_preview/src/{preview,source}.rs` and `mosaic_tools/src/stage/{mod,play}.rs` keep both sides, `mosaic_tui/tests/terminal/session.rs` is theirs, and what `seeing` says about typing into something that takes no text is in `stage/trying/refusal.rs` for running programs, too.
 
 ## Not begun
 - All measurements. `how_long_answers_take` in the tests of `mosaic_preview` is written for them.
-- Taking in the shared branch of today and `local/seeing` again.
 
 ## The design, and where it is from
 Two designs were written without knowing each other: A from the side of the program, B from the side of the agent. They agree on most: the program says what is there and the tool says what it means; actions take the number of a view; nothing is sent unasked; JSON; a socket for each program in a folder of the user, with a check of who is at the other end; at most 8 tools, 2,000 views, 1 MB in and 64 MB out.

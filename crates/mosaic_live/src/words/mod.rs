@@ -207,7 +207,8 @@ pub struct Moment {
     pub refused: Option<Refused>,
     /// The views for each name of [`find`](Question::find), in the order of the screen.
     pub found: Vec<Vec<u64>>,
-    /// The views, each before what is inside of it. The window itself is the first.
+    /// The views, each before what is inside of it. The window itself is the first. They are where they come to rest if something moves, and
+    /// those on their way out aren't there.
     pub views: Vec<View>,
     /// How many views aren't told.
     pub left_out: u32,
