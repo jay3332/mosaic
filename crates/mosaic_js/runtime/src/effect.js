@@ -271,6 +271,7 @@ export const textLines = node => {
 };
 export const useFontOf = (c, s) => {
   c.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`, c.letterSpacing = s.letterSpacing === 'normal' ? '0px' : s.letterSpacing;
+  c.fontKerning = 'normal';
 };
 /** Whether a paragraph is read from right to left: the one with the character at `at` of a text node. */
 export const isFromRight = (node, at) => {
@@ -330,8 +331,10 @@ export const pickedColor = el => {
 /** `drawn`: the styles of views that draw lines under or through this text. `picked` is what `pickedIn` gives. */
 export const paintWords = (c, node, s, base, turn, drawn, picked) => {
   if (!node.data) return;
+  let isRight;
   (effects._cuts.get(node) || textLines(node)).forEach(line => {
-    const { _text: text, _from: from, _to: to, _box: { x, y, width, height }, _dots: dots } = line, isRight = isFromRight(node, from);
+    const { _text: text, _from: from, _to: to, _box: { x, y, width, height }, _dots: dots } = line;
+    if (isRight === undefined || node.data[from - 1] === '\n') isRight = isFromRight(node, from);
     const place = c => c.setTransform(base.translate(x + width / 2, y + height / 2).multiply(turn));
     place(c), useFontOf(c, s);
     if (picked && picked[0] < to && picked[1] > from) {
@@ -379,7 +382,7 @@ export const paintField = (c, el, s, base, w, h) => {
   }
   const field = effects._field;
   field.style.cssText = `box-sizing:border-box;width:${width}px;white-space:pre${isMany ? '-wrap' : ''}`;
-  for (const name of ['font', 'letterSpacing', 'textAlign', 'direction', 'unicodeBidi', 'tabSize', 'overflowWrap', 'wordBreak', 'padding']) field.style[name] = s[name];
+  for (const name of ['fontStyle', 'fontWeight', 'fontSize', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'direction', 'unicodeBidi', 'tabSize', 'overflowWrap', 'wordBreak', 'padding']) field.style[name] = s[name];
   field.textContent = text;
   const down = isMany ? 0 : (height - field.offsetHeight) / 2, side = isMany ? 0 : parseFloat(s.paddingLeft), other = isMany ? 0 : parseFloat(s.paddingRight);
   c.save(), c.beginPath(), c.rect(left + side, top, width - side - other, height), c.clip();
