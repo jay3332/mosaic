@@ -87,7 +87,7 @@ impl Parser<'_> {
                     self.pointer_access();
                     expr = self.member_access(expr);
                 }
-                T::Colon if self.touching() && self.second_touches(T::Colon) => {
+                T::Colon if self.at_double_colon() => {
                     if !self.double_colon() {
                         break;
                     }
@@ -638,10 +638,14 @@ impl Parser<'_> {
         self.tok.kind = T::Dot;
     }
 
+    pub(super) fn at_double_colon(&self) -> bool {
+        self.at(T::Colon) && self.touching() && self.second_touches(T::Colon)
+    }
+
     /// `A::b` and `f::<T>(x)`, from Rust and C++. Leaves the current token at `.` or `<`.
     #[cold]
     #[inline(never)]
-    fn double_colon(&mut self) -> bool {
+    pub(super) fn double_colon(&mut self) -> bool {
         let span = self.tok.span.to(self.nth_token(1).span);
         let after = self.nth(2);
         let better = match after {

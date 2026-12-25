@@ -559,3 +559,31 @@ func f(xs: List<int>) {
     fix (Likely): put it in the parentheses
 10:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `column`
     fix (Likely): write `Column`
+
+=== a case with colons
+func f(a: E) -> int {
+  match a { E::a => g(1), E::b(x) => g(x) }
+  match a { case E::a: g(1); break; case E::b: g(2); break; }
+}
+---
+2:13 error syntax.arm at `E`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+2:14 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+2:25 error syntax.separator at `,`: cases are separated by line breaks, not commas
+    fix (Certain): remove the commas
+2:28 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+3:19 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+3:22 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces
+3:43 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+---
+func f(a: E) -> int {
+  match a { case E.a => g(1) case E.b(x) => g(x) }
+  match a { case E.a: g(1); break; case E.b: g(2); break; }
+}
+3:21 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces

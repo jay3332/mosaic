@@ -172,8 +172,10 @@ impl Parser<'_> {
             }
         }
         let mut parts = vec![self.ident()];
-        while self.at(T::Dot) {
-            self.bump();
+        while self.at(T::Dot) || self.at_double_colon() && self.double_colon() {
+            if !self.eat(T::Dot) {
+                break;
+            }
             parts.push(self.member_name());
         }
         let args = self.pattern_args();
