@@ -245,14 +245,15 @@ impl<'a> Checker<'a> {
             _ => wanted,
         };
         let diagnostic = if let Some((name, func)) = meant
-            && (self.fits(func, wanted) || ast.funcs.len() == 1)
+            && self.fits(func, wanted)
         {
-            let status = match self.fits(func, wanted) {
-                true => FixStatus::Certain,
-                false => FixStatus::Likely,
-            };
             let span = self.program.funcs[func].span;
-            diagnostic.fix(status, format!("call `{name}` so"), span, wanted.name)
+            diagnostic.fix(
+                FixStatus::Certain,
+                format!("call `{name}` so"),
+                span,
+                wanted.name,
+            )
         } else {
             let end = Span::new(item.span.file, item.span.end - 1, item.span.end - 1);
             let text = &self.project.sources.file(end.file).text[..end.start as usize];

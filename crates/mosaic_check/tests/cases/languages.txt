@@ -250,3 +250,4 @@ struct Words { list: List<string> }
 component Shown { property words: Words = Words(["one"])  Text(words.list[0]) }
 app A { window Main { Shown() } }
 # file: languages/en.toml
+>> warning name.unused 2:28 `words`: nothing in this program gives the property `words` of `Shown`, so it always has its default

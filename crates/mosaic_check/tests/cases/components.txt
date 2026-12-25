@@ -657,6 +657,16 @@ draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, siz
 draw Turned { func paint(size: Size, canvas: Canvas) {} }
 draw Short { func pixel(at: Point) -> Color = #ffffff }
 layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
+>> layout.function 1:6 `Nothing`: `Nothing` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (likely): add it: 1:53 `` -> ` func paint(canvas: Canvas, size: Size) { … } `
+>> layout.function 2:8 `Nowhere`: `Nowhere` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (likely): add it: 2:26 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `
+>> warning name.unused 3:61 `pixel`: nothing in `Both` uses the function `pixel`
+>>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
+>>   fix (likely): remove it: 3:56 `func pixel(at: Point, size: Size) -> Color = #ffffff` -> ``
+>> layout.function 4:20 `paint`: `Turned` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>> layout.function 5:19 `pixel`: `Short` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>> layout.function 6:21 `arrange`: `Large` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 
 ## a drawing with properties
 draw Bars {

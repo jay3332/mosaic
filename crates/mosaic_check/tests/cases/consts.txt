@@ -61,7 +61,7 @@ struct Nest<T> { value: T, more: List<Nest<T?>> }
 const a = Nest(1, [])
 >> generic.infinite 1:8 `Nest`: `Nest` needs itself with ever larger types: with `T?` for `T`, and so on
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
->> type.unknown 2:19 `[]`: nothing here says which type the items of `[]` has
+>> type.unknown 2:19 `[]`: nothing here says which type the items of `[]` have
 >>   note: write the type where the value goes, as in `let names: List<string> = []`
 
 ## what is computed

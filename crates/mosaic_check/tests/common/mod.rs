@@ -19,7 +19,7 @@ pub fn project(text: &str) -> Project {
         let language = path
             .strip_prefix("languages/")
             .and_then(|name| name.strip_suffix(".toml"));
-        if path.ends_with(".mos") {
+        if mosaic_base::source::is_code(path) {
             project.add_file(package, path, text);
         } else if let Some(tag) = language {
             project.add_translations(package, tag, path, text);

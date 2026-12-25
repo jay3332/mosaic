@@ -278,7 +278,7 @@ gesture Hold() {
   when idle { on pointer_down => if taken > told { done() } }
 }
 >> effect.not_pure 4:20 `take`: `take` has effects, so it can't be called in pure code
->>   note: `take` claims a press
+>>   note: `take` calls `claim`
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
 >> state.in_view 5:19 `tell`: `tell` sends the event `done`, and is called while a value is computed
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
