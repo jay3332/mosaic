@@ -292,7 +292,7 @@ impl Play {
             look: Look {
                 dark: around.dark,
                 reduced_motion: around.reduced_motion,
-                rtl: around.is_rtl(),
+                rtl: around.rtl,
             },
             // The app has it: see `use_theme`.
             theme: None,

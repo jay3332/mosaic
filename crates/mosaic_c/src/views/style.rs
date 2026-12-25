@@ -382,14 +382,12 @@ pub(crate) fn wrapped(all: &[String]) -> String {
 
 /// The parts of a condition, each before what it consists of.
 fn cond(of: &Cond, out: &mut Vec<String>) {
-    const MOST: &str = "INFINITY";
     let widths = |w: &mosaic_ir::style::Widths| {
-        let below = if w.below.is_finite() {
+        format!(
+            "{}, {}",
+            float32(f64::from(w.from)),
             float32(f64::from(w.below))
-        } else {
-            MOST.into()
-        };
-        format!("{}, {below}", float32(f64::from(w.from)))
+        )
     };
     match of {
         Cond::Interaction(which) => out.push(format!(

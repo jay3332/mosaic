@@ -56,7 +56,7 @@ impl Default for Setup {
             look: Look {
                 dark: false,
                 reduced_motion: false,
-                rtl: false,
+                rtl: None,
             },
             theme: None,
             tokens: Vec::new(),

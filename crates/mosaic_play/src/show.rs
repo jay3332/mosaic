@@ -122,7 +122,7 @@ impl<'a> Wanted<'a> {
                 scale: scale as f32,
                 dark: flag("dark")?,
                 theme: text("theme")?.map(str::to_owned),
-                rtl: maybe_flag("rtl")?.or((!is_on_stage).then_some(false)),
+                rtl: maybe_flag("rtl")?,
                 reduced_motion: flag("reduced_motion")?,
                 services: services.collect::<Result<_>>()?,
                 time: Time {

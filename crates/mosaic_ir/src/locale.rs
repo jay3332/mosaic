@@ -43,8 +43,45 @@ pub const DEFAULT_LANGUAGE: &str = "en";
 /// language in [`Program::languages`].
 pub const LANGUAGE_INDEX: &str = "language_index";
 
+/// The fact about the surroundings that says which way the layout runs, and the context by which a test sets it.
+const DIRECTION: &str = "direction";
+
 /// The name of the context, and of the fact about the surroundings.
 const NAME: &str = "locale";
+
+/// Which way lines run in the languages of a program, and so its layout: that of a window is the direction of the language that is shown in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Directions {
+    /// All of them are written from left to right.
+    LeftToRight,
+    /// All of them are written from right to left.
+    RightToLeft,
+    /// It depends on the language that somebody gets.
+    Both,
+}
+
+impl Program {
+    /// The directions of the languages.
+    pub fn directions(&self) -> Directions {
+        let is_right =
+            |tag: &Symbol| mosaic_locale::Locale::new("", tag.as_str()).is_right_to_left();
+        match self.languages.iter().filter(|tag| is_right(tag)).count() {
+            0 => Directions::LeftToRight,
+            all if all == self.languages.len() => Directions::RightToLeft,
+            _ => Directions::Both,
+        }
+    }
+
+    /// Whether `direction` is `.left_to_right` wherever the program reads it: no language of the program is written from right to left, and no
+    /// test wants to see it so.
+    pub fn is_left_to_right(&self) -> bool {
+        self.directions() == Directions::LeftToRight
+            && !self
+                .contexts
+                .iter()
+                .any(|context| context.name == DIRECTION)
+    }
+}
 
 /// Replaces every call of [`CURRENT`]. With `keep_ids` a function that somebody has the id of keeps its parameters.
 pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
