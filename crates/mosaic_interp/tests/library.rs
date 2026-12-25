@@ -318,6 +318,11 @@ fn views() {
 }
 
 #[test]
+fn grids() {
+    check("grids.mos", include_str!("library/grids.mos"), "");
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }

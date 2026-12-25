@@ -181,7 +181,14 @@ fn app() -> Spec {
         )
     };
     let cards = gap(view(NodeKind::Grid), 16.0)
-        .p(PropId::Columns, Value::Tracks(Rc::new(Tracks::Fit(170.0))))
+        .p(
+            PropId::Columns,
+            Value::Tracks(Rc::new(Tracks::Fit {
+                min: 170.0,
+                most: 0,
+                fills: false,
+            })),
+        )
         .wide()
         .pad(16.0)
         .with([

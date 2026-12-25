@@ -479,6 +479,7 @@ pub(crate) const fn would_move(prop: PropId) -> bool {
             | P::Aspect
             | P::Z
             | P::Columns
+            | P::Rows
             | P::Font
             | P::TransformOrigin
             | P::MaxLines
