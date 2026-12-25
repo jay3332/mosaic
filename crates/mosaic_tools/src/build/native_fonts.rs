@@ -477,7 +477,7 @@ mod tests {
             file[12 + 4 * n..16 + 4 * n].copy_from_slice(&start.to_be_bytes());
             let mut font = font.to_vec();
             let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
-            for record in font[12..].chunks_exact_mut(16).take(count) {
+            for record in font[12..].as_chunks_mut::<16>().0.iter_mut().take(count) {
                 let at = u32::from_be_bytes(record[8..12].try_into().unwrap()) + start;
                 record[8..12].copy_from_slice(&at.to_be_bytes());
             }
