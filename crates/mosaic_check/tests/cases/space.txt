@@ -12,12 +12,12 @@ component RainChart {
       }
       Floor(length: float(months.count))
     }
-    "The highest is ${months.map(m => m.rain).max() ?? 0} mm"
+    "The highest is ${months.map(m => m.rain).max_by(x => x) ?? 0} mm"
   }
 }
 component Bar {
   property height: float
-  Mesh(.box(width: 0.7, height: height, depth: 0.7), material: Material(.blue), origin: .bottom)
+  Mesh(.box(width: 0.7, height: height, depth: 0.7), material: Material(#2b6cb0), origin: .bottom)
 }
 component Floor {
   property length: float
@@ -28,9 +28,9 @@ component Floor {
 
 ## components are what their root statement shows
 import scene3d.{Group, Mesh, Scene3D, ScenePart, Shape}
-component Cube { property size = 1.0; Mesh(.box(width: size, height: size, depth: size)) }
+component Cube { property size: float = 1; Mesh(.box(width: size, height: size, depth: size)) }
 component Two {
-  property is_wide = false
+  property is_wide: bool = false
   let distance = if is_wide { 4.0 } else { 2.0 }
   Group { Cube(at: float3(-distance, 0, 0)); Cube(size: 2, at: float3(distance, 0, 0), turn: 30deg) }
 }
@@ -50,12 +50,12 @@ component Tower {
   Group {
     children
     for i in 0..<floors { each(i) }
-    if let top { Group(at: float3(0, float(floors), 0)) { top } }
+    if let top = top { Group(at: float3(0, float(floors), 0)) { top } }
   }
 }
-component Around { property children: ScenePart; children }
-component Once { property top: ScenePart? = none; if let shown = top { shown } }
-component Made { property n: int; computed shown = if n > 1 { ball(1) } else { Cube() }; shown }
+component Around { property children: ScenePart; Group { children } }
+component Once { property top: ScenePart? = none; Group { if let shown = top { shown } } }
+component Made { property n: int; computed is_large = n > 1; if is_large { ball(1) } else { Cube() } }
 func ball(radius: float) -> ScenePart { Mesh(.sphere(radius: radius)) }
 component Page {
   Scene3D(label: "Many things") {
@@ -115,7 +115,7 @@ component A {
     Scene3D(label: "Some balls") {
       for one in names key one { Mesh(.sphere(radius: 1)); one }
       Group {
-        Text("Together", color: .red)
+        Text("Together", color: color.accent)
       }
     }
   }
@@ -124,7 +124,7 @@ component A {
 ## slots of the wrong kind
 import scene3d.{Group, Mesh, Scene3D}
 component Tower { property children: View; Group { children } }
-component Frame { property inside: View? = none; Group { if let inside { inside } } }
+component Frame { property inside: View? = none; Group { if let inside = inside { inside } } }
 component Card { property row: (int) -> View; Scene3D(label: "Some things") { row(1) } }
 component Page { Tower { Mesh(.sphere(radius: 1)) } }
 
@@ -155,6 +155,16 @@ component B {
 }
 component C { property n: int; if n > 0 { A(is_ready: true) } else { B(n: 1) } }
 
+## values as the root
+import scene3d.{Mesh, Scene3D, ScenePart}
+component Around { property children: ScenePart; children }
+component Once { property top: ScenePart? = none; if let shown = top { shown } }
+component Made { computed shown = if 1 > 2 { ball(1) } else { ball(2) }; shown }
+component Two { property n: int; both(n) }
+func ball(radius: float) -> ScenePart { Mesh(.sphere(radius: radius)) }
+func both(n: int) -> ScenePart { for i in 0..<n { ball(float(i)) } }
+component Page { Scene3D(label: "Balls") { Around { ball(1) }; Once(); Made(); Two(n: 2) } }
+
 ## several things as the root
 import scene3d.{Group, Mesh, Scene3D}
 component A {
@@ -165,21 +175,22 @@ component B { for i in 0..<3 { Mesh(.sphere(radius: float(i))) } }
 component C {
   "A ball"
   Mesh(.sphere(radius: 1))
+  Mesh(.sphere(radius: 2))
 }
 component Page { Scene3D(label: "Balls") { A(); B() } }
 
 ## arguments of flat views on things
 import scene3d.{Group, Material, Mesh, Scene3D}
-component Cube { property size = 1.0; Mesh(.box(width: size, height: size, depth: size)) }
+component Cube { property size: float = 1; Mesh(.box(width: size, height: size, depth: size)) }
 component A {
   Scene3D(label: "Balls") {
     Mesh(.sphere(radius: 1), offset_x: 40px)
     Mesh(.sphere(radius: 1), rotate: 45deg)
-    Mesh(.sphere(radius: 1), background: .red)
+    Mesh(.sphere(radius: 1), background: #ff0000)
     Mesh(.sphere(radius: 1), width: 40px, opacity: 50%)
-    Mesh(.sphere(radius: 1), emissive: .red)
+    Mesh(.sphere(radius: 1), emissive: #ff0000)
     Mesh(.sphere(radius: 1), pad: 4px, position: (1, 2, 3))
-    Group(color: .red) { Cube(sise: 3, scael: 2) }
+    Group(color: #ff0000) { Cube(sise: 3, scael: 2) }
     Cube(size: 2, label: "A cube", animate: .spring())
     Cube(size: 2, weight: 4)
   }
@@ -187,15 +198,15 @@ component A {
 
 ## events, gestures and states of things
 import scene3d.{Mesh, Scene3D}
-gesture drag_it { event moved(by: Offset); phase idle { on pointer_down => go moving }; phase moving { on pointer_move(p) => moved(p.delta); on pointer_up => go idle } }
-component Cube { property size = 1.0; event picked(size: float); Mesh(.box(width: size, height: size, depth: size)) }
+gesture Tap { event tapped(); when idle { on pointer_down => tapped() } }
+component Cube { property size: float = 1; event picked(size: float); Mesh(.box(width: size, height: size, depth: size)) }
 component A {
   state chosen = 0.0
   Scene3D(label: "A cube of size $chosen", on click => chosen = 1) {
     Cube(on click => chosen = 2)
     Cube(on pickd(size) => chosen = size)
     Cube(on nothing => chosen = 3)
-    Mesh(.sphere(radius: 1), use drag_it(on moved(by) => chosen = 4))
+    Mesh(.sphere(radius: 1), use Tap(on tapped => chosen = 4))
     Mesh(.sphere(radius: 1), when hovered { set scale = 2 }, when chosen > 1 { set scale = 3 })
   }
 }
@@ -222,7 +233,7 @@ component A {
 
 ## templates for things
 import scene3d.{Material, Mesh, Scene3D, ScenePart}
-template Red for Mesh { set material = Material(.red) }
+template Red for Mesh { set material = Material(#ff0000) }
 template Large for ScenePart { set scale = 2 }
 template Wide for View { set width = 200px }
 component Cube { Mesh(.box(width: 1, height: 1, depth: 1), use Red) }

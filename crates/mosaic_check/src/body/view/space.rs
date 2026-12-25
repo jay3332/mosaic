@@ -227,14 +227,7 @@ impl<'a> Body<'_, 'a> {
         let Some(before) = before.map(|edit| edit.span) else {
             return false;
         };
-        let is_next = last.code == "space.outside"
-            && before.file == span.file
-            && before.end <= span.start
-            && self
-                .c
-                .text(Span::new(span.file, before.end, span.start))
-                .trim()
-                .is_empty();
+        let is_next = last.code == "space.outside" && self.c.are_beside(before, span);
         if is_next && let Some(mut last) = self.c.diagnostics.pop() {
             last.fixes.pop();
             let last = self.c.in_scene(last, &[before.to(span)], module);
@@ -296,7 +289,7 @@ impl<'a> Body<'_, 'a> {
             false => (span.start as usize, end),
         };
         let without = [
-            source[scene.start as usize..from].trim_end_matches(' '),
+            source[scene.start as usize..from].trim_end_matches([' ', ';']),
             &source[to..scene.end as usize],
         ];
         if !before.trim().is_empty() {
@@ -335,9 +328,14 @@ impl<'a> Body<'_, 'a> {
         true
     }
 
-    /// Reports a slot that holds views of another kind than the place where it is shown. Otherwise the same as [`Self::stands_here`].
+    /// Reports a slot that holds views of another kind than the place where it is shown, also one that is a function. Otherwise
+    /// the same as [`Self::stands_here`].
     pub(super) fn slot_stands_here(&mut self, value: &Expr, kind: ViewKind, span: Span) {
-        let declared = match (&value.kind, self.inside) {
+        let slot = match &value.kind {
+            ExprKind::CallValue(called, _) => &**called,
+            _ => value,
+        };
+        let declared = match (&slot.kind, self.inside) {
             (ExprKind::Cell(cell), Some((comp, _)))
                 if kind != self.holds.kind
                     && matches!(self.c.program.comps[comp].cells[*cell].kind, CellKind::Prop) =>

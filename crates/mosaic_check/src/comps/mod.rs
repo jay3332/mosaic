@@ -245,6 +245,8 @@ pub(crate) struct CompInfo<'a> {
     pub is_broken: bool,
     /// Where its root statement shows another kind of view than the component is, which was reported.
     pub both_kinds: Vec<Span>,
+    /// The things among its root statements, if these are several and of both kinds.
+    pub things: Vec<Span>,
     /// It shows something that nobody knows, so nobody knows what kind of view it is.
     pub is_unclear: bool,
 }
@@ -369,6 +371,7 @@ impl<'a> Checker<'a> {
             has_root: None,
             is_broken: false,
             both_kinds: Vec::new(),
+            things: Vec::new(),
             is_unclear: false,
         });
         debug_assert_eq!(id, same);

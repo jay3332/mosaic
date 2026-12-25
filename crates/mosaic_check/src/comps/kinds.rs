@@ -14,7 +14,7 @@ use mosaic_syntax::ast::{Pattern, PatternKind};
 use super::{InstanceKind, ViewTarget};
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
-use crate::hash::Map;
+use crate::hash::{Map, Set};
 
 /// What can be seen at one place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,9 +83,19 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
+        // One that shows such a component is wrong only there.
+        let mixed: Set<CompId> = roots
+            .iter()
+            .filter(|root| {
+                let mut found = root.shown.iter().filter_map(|one| kind_of(&kinds, one.0));
+                let first = found.next();
+                found.any(|kind| Some(kind) != first)
+            })
+            .map(|root| root.comp)
+            .collect();
         for root in &roots {
             let kind = kinds.get(&root.comp).copied().unwrap_or_default();
-            self.both_kinds(root, kind, &kinds);
+            self.both_kinds(root, kind, &kinds, &mixed);
             if kind != ViewKind::Flat {
                 self.program.comps[root.comp].shows = kind;
                 self.is_kind(root.id, kind);
@@ -120,10 +130,15 @@ impl<'a> Checker<'a> {
     }
 
     /// Reports a component whose root statement can show a thing and a flat view.
-    fn both_kinds(&mut self, root: &Root, kind: ViewKind, kinds: &Map<CompId, ViewKind>) {
+    fn both_kinds(
+        &mut self,
+        root: &Root,
+        kind: ViewKind,
+        kinds: &Map<CompId, ViewKind>,
+        mixed: &Set<CompId>,
+    ) {
         let is_other = |shown: &Shown| match shown {
-            // One that is both itself is wrong only there.
-            Shown::Like(comp) if !self.comps[*comp].both_kinds.is_empty() => false,
+            Shown::Like(comp) if mixed.contains(comp) => false,
             _ => kind_of(kinds, *shown).is_some_and(|found| found != kind),
         };
         let others = root.shown.iter().filter(|(shown, _)| is_other(shown));
@@ -138,8 +153,10 @@ impl<'a> Checker<'a> {
             ViewKind::Flat => others.clone(),
             ViewKind::Thing => same.by_ref().map(|(_, span)| *span).collect(),
         };
-        self.comps[root.comp].both_kinds = others;
+        let info = &mut self.comps[root.comp];
+        info.both_kinds = others;
         if root.statements > 1 {
+            info.things = things;
             return;
         }
         let word = |kind| match kind {
@@ -176,9 +193,17 @@ impl<'a> Checker<'a> {
     ) -> Diagnostic {
         const SCENE: &str = "Scene3D";
         let scene = format!("{SCENE}(label: \"…\")");
-        let wrapped = things.iter().map(|thing| Edit {
-            span: *thing,
-            text: self.inside_of(&scene, *thing),
+        // Those next to each other are in the same one.
+        let mut together: Vec<Span> = Vec::new();
+        for thing in things {
+            match together.last_mut() {
+                Some(last) if self.are_beside(*last, *thing) => *last = last.to(*thing),
+                _ => together.push(*thing),
+            }
+        }
+        let wrapped = together.iter().map(|things| Edit {
+            span: *things,
+            text: self.inside_of(&scene, *things),
         });
         let mut edits: Vec<Edit> = wrapped.collect();
         if !self.modules[module].names.contains_key(&Symbol::new(SCENE)) {
@@ -187,10 +212,19 @@ impl<'a> Checker<'a> {
         diagnostic.fix_edits(FixStatus::Likely, "show it in a `Scene3D`", edits)
     }
 
-    /// Whether nobody knows what kind of view this is, because it shows something unknown.
+    /// Whether there is nothing but space from the end of one part of the source to the next.
+    pub fn are_beside(&self, first: Span, second: Span) -> bool {
+        let between = Span::new(first.file, first.end, second.start);
+        first.file == second.file
+            && first.end <= second.start
+            && self.text(between).trim().is_empty()
+    }
+
+    /// Whether nobody knows what kind of view this is, because it shows something unknown or is both kinds.
     pub fn is_unclear(&self, id: OtherId) -> bool {
         let comp = self.view_sig(id).and_then(|sig| sig.comp());
-        comp.is_some_and(|comp| self.comps[comp].is_unclear)
+        let comp = comp.map(|comp| &self.comps[comp]);
+        comp.is_some_and(|comp| comp.is_unclear || !comp.both_kinds.is_empty())
     }
 
     /// Calls of this have the type of another kind from now on.

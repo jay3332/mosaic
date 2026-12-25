@@ -273,7 +273,14 @@ impl<'a> Body<'_, 'a> {
         )
         .label(first, "the first one is here");
         let container = self.container();
+        let (comp, _) = self.here();
+        let things = &self.c.comps[comp].things;
         let diagnostic = match are_together {
+            _ if !things.is_empty() => {
+                let diagnostic =
+                    diagnostic.note("a thing in space needs a scene to stand beside flat views");
+                self.c.in_scene(diagnostic, things, self.env.module)
+            }
             true => self.in_column(diagnostic, all, container),
             false if container == "Group" => {
                 diagnostic.note("a `Group` around them makes them one")
@@ -370,7 +377,10 @@ impl<'a> Body<'_, 'a> {
                             usage.span,
                             "this function shows several views or none, and a component has one root view",
                         )
-                        .note("put the views of the function into a `Column`, or this call"),
+                        .note(format!(
+                            "put the views of the function into a `{}`, or this call",
+                            self.container()
+                        )),
                     );
                 }
                 is_right
@@ -408,12 +418,15 @@ impl<'a> Body<'_, 'a> {
                     return is_right;
                 }
                 let span = *span;
+                let name = self.c.program.comps[comp].shows.name();
                 let diagnostic = Diagnostic::error(
                     "component.root",
                     span,
-                    "a `View` can hold several views or none, and a component has one root view",
+                    format!(
+                        "a `{name}` can hold several views or none, and a component has one root view"
+                    ),
                 );
-                let diagnostic = self.in_column(diagnostic, span, "Column");
+                let diagnostic = self.in_column(diagnostic, span, self.container());
                 self.report(diagnostic);
                 false
             }
@@ -500,7 +513,10 @@ impl<'a> Body<'_, 'a> {
                     value.expr.span,
                     "this function shows several views or none, and a component has one root view",
                 )
-                .note("put the views of the function into a `Column`"),
+                .note(format!(
+                    "put the views of the function into a `{}`",
+                    self.container()
+                )),
             );
         }
         is_right

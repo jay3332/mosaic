@@ -11,8 +11,7 @@ A #term("flat view")[flat view] has a box in the window and the type `View`. A #
 
 `Group` and `Mesh` are things. All other built-in views are flat. The children of a `Scene3D` and of things are things.
 
-- _A component is what its root view is._ It is a thing if its root statement (#sec("components-instances")) can show one, with all branches of `if`, `match` and `provide`. If it can only show nothing or itself, it is flat.
-- _Names alone decide this_, before any code is checked: those of components, of functions with their result types, and of slots, computed values and `let`s. If the root statement shows what comes out of anything else, such as an item of a list, that says nothing. A component with only such a root statement is flat, and `Group { … }` around the statement makes it a thing.
+- _A component is what its root view is._ It is a thing if its root statement (#sec("components-instances")) can show one, with all branches of `if`, `match` and `provide`. If it can only show nothing or itself, it is flat. The root statement alone decides this, and for a function in it, the type of its result.
 - _A slot_ whose type is `ScenePart`, `ScenePart?` or a function that returns `ScenePart` holds things. What #sec("components-properties") says about `View` in slots is true for it too.
 - _In a block for things_, a string isn't a view.
 
