@@ -35,7 +35,18 @@ impl Instance {
     }
 
     fn new() -> Result<Self, String> {
-        let library = Library::open().ok_or("Vulkan isn't installed")?;
+        let library = Library::open().ok_or_else(|| "Vulkan isn't installed".into());
+        let instance = library.and_then(Self::of);
+        #[cfg(feature = "check")]
+        if instance.is_err()
+            && let Some(library) = crate::check::of_chrome()
+        {
+            return Self::of(library);
+        }
+        instance
+    }
+
+    fn of(library: Library) -> Result<Self, String> {
         let find = library.find(c"vkGetInstanceProcAddr");
         if find.is_null() {
             return Err("vkGetInstanceProcAddr is missing".into());

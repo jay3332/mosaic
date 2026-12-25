@@ -2,12 +2,14 @@
 //!
 //! It is part of the SDK of Vulkan and of many systems. If it isn't in the usual places, `VK_LAYER_PATH` says where it is.
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::path::Path;
 use std::ptr::null;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::card::{Instance, list, text};
+use crate::library::Library;
 use crate::vk;
 
 const LAYER: &CStr = c"VK_LAYER_KHRONOS_validation";
@@ -35,6 +37,33 @@ pub fn assert_silent() {
     if !messages.is_empty() && !std::thread::panicking() {
         panic!("the validation layer says:\n{}", messages.join("\n"));
     }
+}
+
+/// SwiftShader, which computes with the processor and comes with Chrome. Tests take it where nothing else is there, as on the computers of GitHub. It is
+/// all of Vulkan in one library, but without the layer.
+pub(crate) fn of_chrome() -> Option<Library> {
+    let (folder, name) = if cfg!(windows) {
+        (
+            r"C:\Program Files\Google\Chrome\Application",
+            "vk_swiftshader.dll",
+        )
+    } else if cfg!(target_vendor = "apple") {
+        (
+            "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Libraries",
+            "libvk_swiftshader.dylib",
+        )
+    } else {
+        ("/opt/google/chrome", "libvk_swiftshader.so")
+    };
+    let folder = Path::new(folder);
+    // On Windows, each version has a folder of its own.
+    let inside = folder.read_dir().into_iter().flatten().flatten();
+    let folders = inside.map(|entry| entry.path()).chain([folder.into()]);
+    let place = folders
+        .map(|folder| folder.join(name))
+        .find(|place| place.is_file())?;
+    eprintln!("Vulkan is that of Chrome: {}", place.display());
+    Library::named(&CString::new(place.into_os_string().into_encoded_bytes()).ok()?)
 }
 
 unsafe extern "system" fn note(

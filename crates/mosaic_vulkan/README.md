@@ -28,7 +28,8 @@ python3 -I tools/vk.py <SDK>/share/vulkan/registry/vk.xml
 ## Tests
 
 `cargo test -p mosaic_vulkan` runs with every card that the system has, also with those that the processor imitates. `VK_DRIVER_FILES=<a file>` chooses one
-driver, and older loaders want `VK_ICD_FILENAMES`.
+driver, and older loaders want `VK_ICD_FILENAMES`. If the system has no driver at all, tests take the one that comes with Chrome, SwiftShader, which computes
+with the processor. So they do something on computers without a card too, on Linux, Windows and macOS, but there without the layer.
 
 With the feature `check`, which only tests turn on, the validation layer looks at every call, and also at what has to wait for what. A device that goes
 away ends the test if the layer has said something. The layer is part of the SDK. If the system doesn't have it, tests say so, and this is how they find it:
