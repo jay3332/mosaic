@@ -201,6 +201,19 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
+=== Shortcuts as values <input-shortcuts>
+
+A `Shortcut` says which keys are meant: a `text` or a key with a name (`named`), and whether `command`, `shift` and `alt` are held. `Shortcut("s")` has `command`, `Shortcut.types("n")` and `Shortcut.key(.f5)` have not.
+
+`s.fits(k)` is `true` if `k.command` is `s.command`, `k.named` is `s.named`, neither Control nor Meta is held beside the shortcut key, and one of these holds:
+
+- `s.named` is `.character`, `k.base` isn't `s.text`, and `k.text` is. So a sign is found on every keyboard, whatever has to be held to type it.
+- Otherwise `k.modifiers` has `shift` and `alt` as `s` has them, and `k.base` is `s.text` if `s.named` is `.character`.
+
+`s.label()` is how the system writes it. On `macos` and `ios` that is `⌥`, `⇧` and `⌘`, those that are held in this order, and the key, with nothing between them. Elsewhere it is `Ctrl`, `Alt` and `Shift` and the key, with `+` between them. A letter is written large.
+
+#error-rule("shortcut.text")[The text in `Shortcut("s")` or `Shortcut.types("s")` is written out and isn't one small letter, one digit or one sign.]
+
 === What built-in controls do <input-builtin>
 
 The controls of `std/ui` are ordinary components. With the rules above and their own handlers for `key`, they do this:
@@ -256,6 +269,8 @@ If the view with the focus is removed or can't have it any longer, nothing has t
 
 *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
 When it goes away, and the focus is in it or nowhere, the focus returns to the view that had it before, if that can still have it.
+
+*Before the next key.* What a turn does to the focus, by `focus.to`, `autofocus`, or a layer that comes or goes, is done before the next key, typed text or paste reaches a view, also if the window wasn't painted in between. So if a key opens a field, what is typed after it goes into the field, however fast it comes.
 
 *Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
 The view should then show in another way that it has the focus.
