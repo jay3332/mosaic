@@ -30,7 +30,7 @@ const MOST_CIRCLES: usize = 10;
 const MOST_MISTAKES: usize = 10;
 /// How many dependencies all packages together can have. Each is looked for on the disk, and a small repository can name
 /// millions of them.
-const MOST_DEPENDENCIES: usize = 100_000;
+const MOST_DEPENDENCIES: usize = 50_000;
 const TOO_MANY: &str = "the program has too many dependencies";
 /// How many repositories can fail before no other one is asked. A server that says nothing takes two minutes.
 const MOST_FAILED: usize = 40;

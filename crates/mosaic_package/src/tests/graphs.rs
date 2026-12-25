@@ -53,7 +53,7 @@ fn more_dependencies_than_anybody_has() {
         let text = format!("name = \"p{at}\"\nversion = \"1.0.0\"\n[dependencies]\n{lines}");
         folder.write(&format!("charts/p{at}/mosaic.toml"), &text);
     };
-    let paths: String = (0..14)
+    let paths: String = (0..7)
         .map(|at| format!("p{at} = {{ path = \"p{at}\" }}\n"))
         .collect();
     let url = folder.url("charts");
@@ -61,7 +61,7 @@ fn more_dependencies_than_anybody_has() {
         "charts = {{ git = \"{url}\", version = \"1\" }}\n"
     ));
 
-    for at in 0..14 {
+    for at in 0..7 {
         inner(at, &|n| format!("a{n} = {{ path = \"x{at}-{n}\" }}\n"));
     }
     folder.release("charts", "1.0.0", &format!("[dependencies]\n{paths}"));
@@ -70,7 +70,7 @@ fn more_dependencies_than_anybody_has() {
     assert!(start.elapsed() < Duration::from_secs(20));
 
     // All of them are there, but nobody has so many.
-    for at in 0..14 {
+    for at in 0..7 {
         inner(at, &|n| format!("a{n} = {{ path = \"../p0\" }}\n"));
     }
     folder.release("charts", "1.0.1", &format!("[dependencies]\n{paths}"));

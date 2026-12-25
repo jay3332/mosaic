@@ -51,7 +51,7 @@ The project that is built can be a stranger's, too: its `.git/config` could name
 | Files and folders in a commit, with those that are left out | 80,000 |
 | All files together | 256 MiB |
 | All versions of a program together, also those that are there already | 5,000 versions and 4 GiB |
-| All dependencies that the packages of a program name | 100,000 |
+| All dependencies that the packages of a program name | 50,000 |
 | Repositories that fail before no other one is asked | 40 |
 | Length of a path | 160 bytes |
 | What is downloaded | 512 MiB |
