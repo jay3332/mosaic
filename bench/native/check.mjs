@@ -1,7 +1,7 @@
 // Whether a program does what it should: it is used like a person would, and what its window shows is read.
 import { copyFileSync } from 'node:fs';
 import { build } from '../web/shared/data.js';
-import { likeness, readNumber, readText } from './screen.mjs';
+import { likeness, readLine, readNumber, readText } from './screen.mjs';
 
 export const rows = build(10000, (id, label) => ({ id, label }));
 export const matching = text => rows.filter(row => row.label.includes(text));
@@ -168,7 +168,9 @@ export function scrolled(lines, fail) {
 async function rowsProgram(user) {
   const expect = async (text, after) => {
     await user.look();
-    const wanted = matching(text), found = user.lines.map(line => line.y < list.y && /(\w+) of (\w+)/.exec(line.text)).find(Boolean);
+    const wanted = matching(text), line = user.lines.find(line => line.y < list.y && /\bof \w/.test(line.text)), numbers = /(\w+) of (\w+)/;
+    // A single digit in front may be missing until the line is read by itself.
+    const found = line && (numbers.exec(line.text) ?? numbers.exec(readLine(user.path, line.y)));
     // Tesseract takes some digits for letters that look like them.
     const count = found ? found.slice(1).map(word => word.replace(/[AOlISB]/g, letter => ({ A: 4, O: 0, l: 1, I: 1, S: 5, B: 8 })[letter])).join(' of ') : 'nothing';
     if (count !== `${wanted.length} of ${rows.length}`) user.fail(`it said "${count}" instead of "${wanted.length} of ${rows.length}" ${after}`);

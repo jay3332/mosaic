@@ -179,12 +179,20 @@ export function readText(path) {
   return lines;
 }
 
-/** The number in a part of a picture where nothing else is. Text that is alone and short is missed by `readText`. */
+/** What is in a part of a picture, by itself. Among other text, `readText` misses words that are alone and short. */
+function readPart({ width, height, gray }, path, top, bottom, ...options) {
+  const from = Math.max(0, Math.round(top)), to = Math.min(height, Math.round(bottom));
+  return recognize({ width, height: to - from, gray: gray.subarray(from * width, to * width) }, path, ...options).trim();
+}
+
+/** The number in a part of a picture where nothing else is. */
 export function readNumber(path, top, bottom) {
-  const { width, height, gray } = flatten(withoutStrikes(decode(path))), from = Math.max(0, Math.round(top)), to = Math.min(height, Math.round(bottom));
-  const text = recognize({ width, height: to - from, gray: gray.subarray(from * width, to * width) }, path, '--psm', '6', '-c', 'tessedit_char_whitelist=0123456789').trim();
+  const text = readPart(flatten(withoutStrikes(decode(path))), path, top, bottom, '--psm', '6', '-c', 'tessedit_char_whitelist=0123456789');
   return /^\d+$/.test(text) ? Number(text) : null;
 }
+
+/** The line of text whose middle is at a height. */
+export const readLine = (path, y) => readPart(clean(flatten(withoutStrikes(decode(path)))), path, y - 12, y + 12, '--psm', '7');
 
 /** How alike two texts are, from 0 to 1, because reading makes mistakes. */
 export function likeness(a, b) {
