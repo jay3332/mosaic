@@ -46,6 +46,9 @@ mod geometry;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 mod key;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod options;
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
 mod reactor;

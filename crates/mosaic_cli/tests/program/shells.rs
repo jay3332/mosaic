@@ -1,5 +1,6 @@
 //! Completing commands, in the shells that are installed.
 
+use crate::left_out::left_out;
 use std::path::Path;
 use std::process::Command;
 
@@ -54,7 +55,10 @@ fn shell(name: &str, folder: &Folder, arguments: &[&str]) -> Option<String> {
         .current_dir(folder.path())
         .env("PATH", std::env::join_paths(paths).unwrap())
         .output();
-    let output = output.ok()?;
+    let Ok(output) = output else {
+        left_out(format_args!("there is no {name}"));
+        return None;
+    };
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && err.is_empty(), "{name}: {err}");
     Some(String::from_utf8(output.stdout).unwrap())

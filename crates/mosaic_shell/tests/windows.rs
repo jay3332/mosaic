@@ -547,7 +547,7 @@ fn an_input_method_composes() {
     let count = unsafe { GetKeyboardLayoutList(32, layouts.as_mut_ptr()) };
     let japanese = |l: &&HKL| **l as usize & 0x3ff == JAPANESE;
     let Some(&layout) = layouts[..count as usize].iter().find(japanese) else {
-        eprintln!("skipped: there is no input method for Japanese");
+        left_out("there is no input method for Japanese");
         return;
     };
     let mut d = Desktop::start(&[("PROBE_TEXT", "1")]);
@@ -1025,7 +1025,7 @@ fn the_user_moves_the_window_while_it_draws() {
     // Wine leaves this to the window manager, which may ignore a pointer that isn't moved by hand.
     if d.probe.wait(&[&wanted], Duration::from_secs(5)).is_none() {
         assert!(in_wine(), "it didn't move");
-        eprintln!("skipped: windows can't be dragged here");
+        left_out("windows can't be dragged here");
     }
 }
 
@@ -1080,7 +1080,7 @@ fn the_user_resizes_the_window() {
         {
             mouse(MOUSEEVENTF_LEFTUP, 0);
             assert!(in_wine(), "it isn't {wanted}");
-            eprintln!("skipped: windows can't be resized by hand here");
+            left_out("windows can't be resized by hand here");
             return;
         }
         let (x, y) = ((width + step * 16) as usize, (height + step * 8) as usize);
@@ -1155,7 +1155,7 @@ fn fingers_and_pens() {
     let mut d = Desktop::start(&[]);
     // Wine has the functions, but does nothing in them.
     if in_wine() {
-        eprintln!("skipped: Wine has no devices that don't exist");
+        left_out("Wine has no devices that don't exist");
         return;
     }
     // Not exactly there, because devices have units of their own.
@@ -1332,7 +1332,9 @@ fn unusual_windows() {
         (in_wine() && tries > 100) || last.iter().zip(mix).all(|(a, b)| a.abs_diff(b) <= 3)
     });
     if tries > 100 {
-        eprintln!("skipped: this X server shows no transparency, {last:?} instead of {mix:?}");
+        left_out(format_args!(
+            "this X server shows no transparency, {last:?} instead of {mix:?}"
+        ));
     }
 }
 
@@ -1444,13 +1446,13 @@ fn the_accent_and_the_size_of_text_change() {
 fn the_display_gets_another_scale() {
     let _alone = alone();
     if in_wine() {
-        eprintln!("skipped: Wine has one scale");
+        left_out("Wine has one scale");
         return;
     }
     let _settings = DisplaySettings;
     // Small ones only have 100 %.
     if !DisplaySettings::resolution(1920, 1080) {
-        eprintln!("skipped: the display has no other resolution");
+        left_out("the display has no other resolution");
         return;
     }
     let mut d = Desktop::start(&[]);
@@ -1468,7 +1470,7 @@ fn the_display_gets_another_scale() {
         }
         if d.scale == before {
             assert!(before == first, "it stays at {before}");
-            eprintln!("skipped: the display has no other scale than {before}");
+            left_out(format_args!("the display has no other scale than {before}"));
             return;
         }
         eprintln!("a scale of {}", d.scale);
@@ -1507,7 +1509,7 @@ fn narrator_sees_and_acts() {
         return;
     }
     if in_wine() {
-        eprintln!("skipped: Wine has no UI Automation for others");
+        left_out("Wine has no UI Automation for others");
         return;
     }
     let mut d = Desktop::start(&[]);

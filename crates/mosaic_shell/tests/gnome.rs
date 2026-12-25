@@ -292,7 +292,7 @@ fn preferences_come_without_a_portal() {
     };
     let service = Path::new("/usr/libexec/dconf-service");
     if !service.exists() || !installed(&["gdbus", "gsettings"]) {
-        skipped(format_args!("no {}", service.display()));
+        left_out(format_args!("no {}", service.display()));
         return;
     }
     let with_dconf = |mut command: Command| {

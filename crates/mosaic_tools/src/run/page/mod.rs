@@ -53,6 +53,7 @@ pub fn in_browser(
     let options = Options {
         target: Some("web".to_owned()),
         develop: true,
+        keeps_state: true,
         ..Options::default()
     };
     let mut assets: Vec<PathBuf> = Vec::new();

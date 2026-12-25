@@ -74,8 +74,9 @@ impl Runtime {
         };
         let mut items = scope.contents.take();
         let mut result = Ok(());
-        for (view, item) in block.views.iter().zip(&mut items) {
-            result = self.update_item(view, item, scope, place, flags.has(Flags::DUE));
+        let due = flags.has(Flags::DUE);
+        for (at, view) in block.views.iter().enumerate() {
+            result = self.update_next(view, &mut items[at..], scope, place, due);
             if result.is_err() {
                 break;
             }
@@ -136,6 +137,53 @@ impl Runtime {
             }
         }
         Ok(())
+    }
+
+    /// Updates the first of some views that are next to each other.
+    fn update_next(
+        &mut self,
+        view: &ViewPlan,
+        items: &mut [Item],
+        scope: &Rc<Scope>,
+        place: &Place,
+        due: bool,
+    ) -> Result<(), Trap> {
+        let Some((item, rest)) = items.split_first_mut() else {
+            return Ok(());
+        };
+        let has_moved = place.moved.replace(false);
+        self.update_item(view, item, scope, place, due)?;
+        if place.moved.get() {
+            self.put_before(item, rest, place.window);
+        } else {
+            place.moved.set(has_moved);
+        }
+        Ok(())
+    }
+
+    /// Puts what is new in a view in front of the views after it. Those can still go in the same walk, and one that shows how it leaves is behind
+    /// what is new then, as in the source. [`order`](Self::order) would only see what stays.
+    fn put_before(&mut self, item: &Item, rest: &[Item], window: u32) {
+        let mut next = None;
+        for item in rest {
+            item.nodes(&mut |node| next = next.or(Some(node)));
+            if next.is_some() {
+                break;
+            }
+        }
+        let scene = self.scene_of(window);
+        let Some((mut next, parent)) = next.and_then(|node| Some((node, scene.parent(node)?)))
+        else {
+            return;
+        };
+        let mut nodes = Vec::new();
+        item.nodes(&mut |node| nodes.push(node));
+        for node in nodes.into_iter().rev() {
+            if scene.parent(node).is_none() {
+                scene.insert(parent, node, Some(next));
+            }
+            next = node;
+        }
     }
 
     fn update_item(
@@ -457,8 +505,8 @@ impl Runtime {
         }
         let mut children = node.children.take();
         let mut result = Ok(());
-        for (view, item) in plan.children.iter().zip(&mut children) {
-            result = self.update_item(view, item, scope, &inside, due);
+        for (at, view) in plan.children.iter().enumerate() {
+            result = self.update_next(view, &mut children[at..], scope, &inside, due);
             if result.is_err() {
                 break;
             }
