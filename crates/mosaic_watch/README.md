@@ -27,5 +27,8 @@ What is told is only a reason to look. A message too much does no harm, and what
 `Listener::hears_all` is `false` where not every change is told: on network disks, where the system allows fewer watches than there are folders,
 and on systems that tell nothing. Then whoever listens has to look again and again as well.
 
+Two things aren't told anywhere. A program can write to a file through memory after it has closed it. And a file can have a second name in a
+folder that nobody follows (a hard link), and be written by that one: `mosaic_tools` finds those files on Unix, and goes on looking at them.
+
 `MOSAIC_RANDOM=200 cargo test -p mosaic_watch random` does random things with files 200 times, and compares each time what is known from the
 messages with what is there.

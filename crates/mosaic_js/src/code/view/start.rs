@@ -61,6 +61,14 @@ impl<'p> Gen<'p> {
             self.missing("a program without an app");
             return;
         };
+        if self
+            .program
+            .app
+            .as_ref()
+            .is_some_and(|app| app.on_stop.is_some())
+        {
+            self.missing("`on stop` of an app");
+        }
         let maker = self.component_maker(comp);
         self.finish();
         let top = self.of_runtime("top");

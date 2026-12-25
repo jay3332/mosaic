@@ -169,8 +169,16 @@ impl Parser<'_> {
             .rposition(|s| s.block < open)
             .map_or(0, |i| i + 1);
         let inside = self.recovery.strays.split_off(first);
-        let (mine, lost): (Vec<_>, Vec<_>) = inside.into_iter().partition(|s| s.block == open);
+        let (mut mine, lost): (Vec<_>, Vec<_>) = inside.into_iter().partition(|s| s.block == open);
         self.recovery.lost_strays.extend(lost);
+        // The value of one can hold another, as after an `if` without braces.
+        mine.sort_by_key(|s| s.span.start);
+        let mut end = 0;
+        mine.retain(|s| {
+            let apart = s.span.start >= end;
+            end = end.max(s.span.end);
+            apart
+        });
         let Some(one) = mine.first() else {
             return Vec::new();
         };
@@ -362,9 +370,13 @@ impl Parser<'_> {
 
     fn colon_block_stmts(&mut self) -> Vec<Stmt> {
         let base = self.colon_opens();
-        let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
-        let start = self.pool::<Stmt>().len();
         let one_line = self.same_line();
+        let ctx = Ctx {
+            colon: one_line,
+            ..Ctx::BLOCK
+        };
+        let outer = std::mem::replace(&mut self.ctx, ctx);
+        let start = self.pool::<Stmt>().len();
         loop {
             let first = one_line && self.pool::<Stmt>().len() == start;
             if !self.in_colon_block(base, first) {
@@ -402,7 +414,7 @@ impl Parser<'_> {
 
     /// True while what follows is indented further than `base`, or on the line of the `:`.
     pub(in super::super) fn in_colon_block(&self, base: usize, first_on_line: bool) -> bool {
-        if is_closer(self.tok.kind) {
+        if is_closer(self.tok.kind) || self.ctx.colon && self.at(T::Else) {
             return false;
         }
         if self.tok.newline_before {

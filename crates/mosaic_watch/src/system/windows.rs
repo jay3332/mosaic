@@ -1,6 +1,6 @@
 //! `ReadDirectoryChangesW`, which follows a folder with or without everything below it. Its answers arrive at a port, where this waits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -74,6 +74,8 @@ struct Folder {
     inside: Vec<Place>,
     /// The places that depend on single entries, by the names in small letters.
     entries: HashMap<OsString, Vec<Place>>,
+    /// Folders in it that are on the way to a place, by their names in small letters.
+    above: HashSet<OsString>,
 }
 
 /// Memory that the system writes into, until the answer has arrived.
@@ -176,6 +178,19 @@ impl System {
         self.leaving.insert(number, folder.request);
     }
 
+    /// Another folder can be at this path now, and the handles would go on with the old ones.
+    fn leave_all(&mut self, path: &Path) {
+        let path = small(path.as_os_str());
+        let is_it = |folder: &Folder| Path::new(&small(folder.path.as_os_str())).starts_with(&path);
+        let old = self.folders.iter().filter(|(_, folder)| is_it(folder));
+        let old: Vec<usize> = old.map(|(number, _)| *number).collect();
+        for number in old {
+            if let Some(folder) = self.folders.remove(&number) {
+                self.leave(number, folder);
+            }
+        }
+    }
+
     /// Follows a folder, or goes on with it.
     fn folder(&mut self, path: &Path, is_deep: bool) -> Option<&mut Folder> {
         let is_it = |folder: &Folder| folder.path == path && folder.is_deep == is_deep;
@@ -191,6 +206,7 @@ impl System {
                 let mut folder = self.before.remove(&number)?;
                 folder.inside.clear();
                 folder.entries.clear();
+                folder.above.clear();
                 (number, folder)
             }
             None => self.open(path, is_deep)?,
@@ -233,6 +249,7 @@ impl System {
             }))),
             inside: Vec::new(),
             entries: HashMap::new(),
+            above: HashSet::new(),
         };
         // SAFETY: both handles are open.
         let is_joined = !unsafe { CreateIoCompletionPort(handle, port, number, 0) }.is_null();
@@ -314,9 +331,11 @@ impl System {
                 if must_follow {
                     told.add_all();
                 }
+                let mut others = Vec::new();
                 for (what, name) in messages {
-                    must_follow |= folder.hear(what, &name, told);
+                    must_follow |= folder.hear(what, &name, told, &mut others);
                 }
+                others.iter().for_each(|path| self.leave_all(path));
                 return must_follow;
             }
         }
@@ -366,8 +385,8 @@ impl Folder {
         }
     }
 
-    /// Understands one message. Gives whether folders have to be found again.
-    fn hear(&self, what: u32, name: &OsStr, told: &mut Told) -> bool {
+    /// Understands one message. Gives whether folders have to be found again, and adds to `others` where there is another one or none now.
+    fn hear(&self, what: u32, name: &OsStr, told: &mut Told, others: &mut Vec<PathBuf>) -> bool {
         let mut name = PathBuf::from(name);
         let mut path = self.path.join(&name);
         if has_short_name(&name) {
@@ -392,15 +411,17 @@ impl Folder {
         // Nobody tells when a file is closed. But then its size and time come.
         let is_done =
             about.is_some() && [FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME].contains(&what);
-        let mut must_follow = false;
-        for place in self
-            .entries
-            .get(&small(name.as_os_str()))
-            .into_iter()
-            .flatten()
-        {
+        let own_name = small(name.as_os_str());
+        let mut must_follow = self.above.contains(&own_name);
+        if must_follow {
+            told.add_all();
+        }
+        for place in self.entries.get(&own_name).into_iter().flatten() {
             told.add(place.path.clone(), is_done && !is_folder);
             must_follow |= about.is_none() || is_folder || is_link;
+        }
+        if must_follow {
+            others.push(path.clone());
         }
         if name.iter().any(is_hidden) {
             return must_follow;
@@ -421,6 +442,15 @@ impl Folder {
 
 impl Follow for System {
     fn entry(&mut self, folder: &Path, name: &OsStr, place: &Place) {
+        if let (Some(around), Some(own)) = (folder.parent(), folder.file_name()) {
+            // Those further above can't get another name while this one is open.
+            let hears_all = self.hears_all;
+            match self.folder(around, false) {
+                Some(around) => _ = around.above.insert(small(own)),
+                // Who can't read it can't change it either.
+                None => self.hears_all = hears_all,
+            }
+        }
         if let Some(folder) = self.folder(folder, false) {
             let places = folder.entries.entry(small(name)).or_default();
             if !places.iter().any(|other| other.path == place.path) {

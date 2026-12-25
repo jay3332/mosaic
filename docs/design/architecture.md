@@ -43,6 +43,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_rt` | C ABI over scene and shell, strings, lists, tasks, services | scene, shell, tui |
 | `mosaic_c` | IR → C, building with the system compiler | ir |
 | `mosaic_js` | IR → JavaScript, HTML, CSS | ir |
+| `mosaic_watch` | The system tells when files change: inotify, FSEvents, `ReadDirectoryChangesW` | nothing |
 | `mosaic_tools` | What the commands do: render, tree, try, test, build, bind, docs, diff, why, explore, bench | all of the above |
 | `mosaic_preview` | `mosaic run`: a program in a window or a terminal, which goes on while it is edited | tools, shell, tui |
 | `mosaic_play` | The compiler as a WebAssembly module, for the playground and for editors | tools, js, interp |
@@ -55,7 +56,7 @@ Runtime crates (`abi layout text paint image scene tui shell rt gpu 3d`) end up 
 
 ## Conventions
 
-- Rust 2024, stable toolchain. Safe Rust everywhere except `mosaic_shell`, `mosaic_rt`, and SIMD in `mosaic_paint`; each `unsafe` block says why it is sound.
+- Rust 2024, stable toolchain. Safe Rust everywhere except `mosaic_shell`, `mosaic_rt`, `mosaic_watch`, and SIMD in `mosaic_paint`; each `unsafe` block says why it is sound.
 - Public items have doc comments. Comments explain why, not what. No commented-out code, no TODOs left behind: finish it or record it in [`docs/work/board.md`](../work/board.md).
 - `cargo fmt`, and `cargo clippy` without warnings, for every crate.
 - Errors for people are `Diagnostic`s with a stable code, a precise span, and a fix whenever one is evident. A code is `area.problem`, for example `type.mismatch`.

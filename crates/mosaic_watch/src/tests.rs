@@ -55,7 +55,10 @@ impl Folder {
         const NOT_ALLOWED: i32 = 1314;
         match made {
             Err(error) if cfg!(windows) && error.raw_os_error() == Some(NOT_ALLOWED) => None,
-            made => Some(made.unwrap()),
+            made => {
+                made.unwrap();
+                Some(())
+            }
         }
     }
 
@@ -231,6 +234,31 @@ fn a_place_goes_and_comes_back() {
     folder.hears(&mut listener, &["src/a.mos"]);
 }
 
+/// The new one is there before anybody has heard that the old one is gone.
+#[test]
+fn another_folder_takes_the_name_of_a_place() {
+    let folder = Folder::new(&["src/a.mos", "pictures/logo.mos"]);
+    let mut listener = folder.listen(&["src", "pictures/logo.mos"]);
+    for (top, file) in [("src", "src/a.mos"), ("pictures", "pictures/logo.mos")] {
+        let old = format!("old {top}");
+        folder.rename(top, &old);
+        folder.write(file, "two");
+        folder.hears(&mut listener, &[file]);
+        folder.write(file, "three");
+        folder.hears(&mut listener, &[file]);
+        folder.write(&file.replace(top, &old), "four");
+        assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
+        // It goes, and comes back later.
+        folder.rename(top, "else");
+        folder.hears(&mut listener, &[file]);
+        folder.rename("else", top);
+        folder.hears(&mut listener, &[file]);
+        folder.write(file, "five");
+        folder.hears(&mut listener, &[file]);
+        fs::remove_dir_all(folder.at(&old)).unwrap();
+    }
+}
+
 /// Windows allows it only while nobody follows a folder in it.
 #[test]
 #[cfg(not(windows))]
@@ -319,8 +347,9 @@ fn what_is_not_told() {
 
 #[test]
 fn it_sleeps_while_nothing_happens() {
-    let folder = Folder::new(&["mosaic.toml", "src/a.mos"]);
-    let mut listener = folder.listen(&["mosaic.toml", "src"]);
+    // The folder around this one has those of the other tests, which come and go.
+    let folder = Folder::new(&["app/mosaic.toml", "app/src/a.mos"]);
+    let mut listener = folder.listen(&["app/mosaic.toml", "app/src"]);
     let (turns, start) = (listener.system.turns, Instant::now());
     assert_eq!(listener.wait(Some(4 * SILENCE)), Heard::Nothing);
     assert!(start.elapsed() >= 4 * SILENCE);
