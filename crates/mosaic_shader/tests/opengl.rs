@@ -12,7 +12,8 @@ use std::ptr::{null, null_mut};
 use common::entries::{GLSL_VERTEX, TEXTURE_WIDTH, from_pixels, glsl, results};
 use common::pictures::{HEIGHT, Picture, Texture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 
@@ -275,7 +276,7 @@ fn compare(program: &Program, cases: &[Case]) {
     };
     let mut judge = Judge::new("OpenGL", false);
     for case in cases {
-        let module = translate(program, &[case.func], Language::Glsl).expect("it could be");
+        let module = translated(program, std::slice::from_ref(case), Language::Glsl);
         let words = run(&context, &module, case);
         judge.compare(case, &module, 0, &words);
     }
@@ -293,6 +294,15 @@ fn random_functions_do_the_same() {
     for seed in seeds() {
         println!("seed {seed}");
         let (program, cases) = random_cases(seed, 60, false);
+        compare(&program, &cases);
+    }
+}
+
+#[test]
+fn loops_stop_after_so_many_rounds() {
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_loops(seed, 60);
         compare(&program, &cases);
     }
 }

@@ -108,6 +108,20 @@ impl<'a> Body<'_, 'a> {
         ty
     }
 
+    /// Whether an expression that has been checked can stand where a type is expected.
+    pub(super) fn is_right_as(&mut self, e: &'a ast::Expr, ty: TyId) -> bool {
+        self.attempts.enter(e.span);
+        let mut is_right = false;
+        if self.attempts.can_repeat(e.span) {
+            let start = self.begin();
+            let value = self.check(e, ty);
+            is_right = !self.is_wrong_since(&start, e.span) && !self.c.has_error(value.ty);
+            self.start_again(start, e.span);
+        }
+        self.attempts.leave();
+        is_right
+    }
+
     fn begin(&mut self) -> Start {
         let mark = self.mark();
         let facts = self.flow.fork();

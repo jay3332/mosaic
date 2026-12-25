@@ -55,6 +55,21 @@ fn moves(program: &Program, attrs: &[Attr], rules: &[Rule]) -> Memory {
     })
 }
 
+/// Names only the first and the last component of a long way to what remembers something.
+fn without_middle(what: String) -> String {
+    let Some((first, rest)) = what.split_once(HOLDS) else {
+        return what;
+    };
+    let last = rest.rsplit_once(HOLDS).or(rest.rsplit_once(AND_SO_ON));
+    match last {
+        Some((_, last)) => format!("{first}{AND_SO_ON}{last}"),
+        None => what,
+    }
+}
+
+const HOLDS: &str = ", which holds ";
+const AND_SO_ON: &str = ", and so on to ";
+
 impl Memories<'_> {
     fn node(&mut self, node: &Node) -> Memory {
         match node.kind {
@@ -92,7 +107,7 @@ impl Memories<'_> {
         let found = own.or_else(|| {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             self.in_blocks(comp, &blocks, false)
-                .map(|what| format!("holds {what}"))
+                .map(|what| format!("holds {}", without_middle(what)))
         });
         self.followed = followed;
         self.comps.insert(id, found.clone());

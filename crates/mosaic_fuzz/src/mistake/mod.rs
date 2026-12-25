@@ -60,6 +60,8 @@ pub struct Rule {
     /// Whether the specification only says that the program is wrong, and leaves the code open: any
     /// of the same group is right.
     pub is_free: bool,
+    /// Other codes that may be reported with it or instead of it, because of what stands around it in a program.
+    pub others: Vec<&'static str>,
     /// Who reports it.
     pub finder: Finder,
     /// Whether the checker says something else or nothing yet, which is written down. Such a rule is
@@ -92,6 +94,8 @@ pub struct Mistake {
     pub is_warning: bool,
     /// Whether any other code of the same group is right too.
     pub is_free: bool,
+    /// Other codes that may be reported with it or instead of it, because of what stands around it.
+    pub others: Vec<&'static str>,
     /// Who reports it.
     pub finder: Finder,
     /// The files without the mistake.
@@ -117,6 +121,7 @@ pub fn rules() -> Vec<Rule> {
             let code = words.next().expect("a rule has a code");
             let (mut place, mut finder) = (Place::Items, Finder::Checker);
             let (mut is_warning, mut is_free, mut is_open) = (false, false, false);
+            let mut others = Vec::new();
             for word in words {
                 match word {
                     "stmt" => place = Place::Stmt,
@@ -129,6 +134,7 @@ pub fn rules() -> Vec<Rule> {
                     "free" => is_free = true,
                     "prove" => finder = Finder::Prover,
                     "open" => is_open = true,
+                    _ if word.starts_with("or=") => others.extend(word[3..].split(',')),
                     _ => panic!("the rule {code} has the unknown word `{word}`"),
                 }
             }
@@ -136,6 +142,7 @@ pub fn rules() -> Vec<Rule> {
                 code,
                 is_warning,
                 is_free,
+                others,
                 place,
                 finder,
                 is_open,
@@ -294,18 +301,12 @@ impl Rule {
                 .map(|(path, text)| File::new(&path.replace([OPEN, CLOSE], ""), text))
                 .collect()
         };
-        let Self {
-            code,
-            is_warning,
-            is_free,
-            finder,
-            ..
-        } = *self;
         Mistake {
-            code,
-            is_warning,
-            is_free,
-            finder,
+            code: self.code,
+            is_warning: self.is_warning,
+            is_free: self.is_free,
+            others: self.others.clone(),
+            finder: self.finder,
             right: files(false),
             wrong: files(true),
         }

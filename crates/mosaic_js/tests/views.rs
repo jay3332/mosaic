@@ -87,6 +87,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -117,8 +118,11 @@ const TESTED_TOO: &[&str] = &[
     "examples/ports/ray_weekend",
     "examples/ports/sonner",
     "examples/ports/syncups",
-    "std/core/dates.mos",
-    "std/ui/dates.mos",
+    "examples/ports/drawing_board",
+    "examples/ports/fluid",
+    "examples/ports/piano_roll",
+    "examples/ports/uptime",
+    "std",
 ];
 
 /// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
@@ -525,8 +529,15 @@ fn examples_start() {
             .into_iter()
             .flat_map(files_in),
     );
-    // The first needs a library in C, the second a picture from the web.
-    paths.retain(|path| !path.ends_with("sqlime") && !path.ends_with("album.mos"));
+    // The first needs a library in C, the second a picture from the web. The others show nothing alone.
+    let left_out = [
+        "sqlime",
+        "album.mos",
+        "checkout.mos",
+        "invite_row.mos",
+        "kernels.mos",
+    ];
+    paths.retain(|path| !left_out.iter().any(|name| path.ends_with(name)));
     paths.sort();
     if !is_all() {
         paths.truncate(6);

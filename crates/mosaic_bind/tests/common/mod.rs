@@ -9,6 +9,7 @@ pub mod node;
 pub mod web;
 
 pub use left_out::left_out;
+
 use std::path::{Path, PathBuf};
 
 use mosaic_bind::{Args, Bound, rules};
@@ -18,6 +19,17 @@ pub fn path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join(name)
+}
+
+/// A project with real packages: the one that `MOSAIC_BIND_PROJECT` names, or else `tests/packages` after `npm ci`.
+pub fn project() -> Option<PathBuf> {
+    let named = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from);
+    let project = named.unwrap_or_else(|| path("packages"));
+    let is_there = project.join("node_modules").is_dir();
+    if !is_there {
+        left_out("nobody has called `npm ci` in `tests/packages`");
+    }
+    is_there.then_some(project)
 }
 
 /// The options that a case has on its first line: `// bind: --link z`.

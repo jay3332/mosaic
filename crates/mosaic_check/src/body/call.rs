@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
@@ -56,7 +56,8 @@ impl<'a> Body<'_, 'a> {
                     name: *name,
                     span: callee.span,
                 };
-                self.open_service(name).unwrap_or_else(|| self.named(name))
+                self.open_service(name)
+                    .unwrap_or_else(|| self.named_in_call(name))
             }
             ast::ExprKind::Member {
                 object,
@@ -565,9 +566,24 @@ impl<'a> Body<'_, 'a> {
                     given.name,
                     format!("`{text}` is a `{shown}`, not a function"),
                 );
+                let copy = self.copy_with(&value, given, want);
                 match given.parens {
+                    _ if let Some(edits) = copy => diagnostic.fix_edits(
+                        FixStatus::Likely,
+                        "use `with`, which gives a changed copy",
+                        edits,
+                    ),
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
-                        diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
+                        // Where something else is needed, that would only lead to the next mistake.
+                        match self.stands_as(value.ty, given, want) {
+                            true => {
+                                let title = "remove the parentheses";
+                                diagnostic.fix(FixStatus::Certain, title, parens, "")
+                            }
+                            false => diagnostic.note(format!(
+                                "`{text}` without the parentheses gives the `{shown}`"
+                            )),
+                        }
                     }
                     _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
                         "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
@@ -614,6 +630,58 @@ impl<'a> Body<'_, 'a> {
         );
         let expr = after(called.before, expr);
         self.maybe_task(expr, is_async, given)
+    }
+
+    /// The name of the member that is read of a call: `size` in `style.bold().size`.
+    fn member_after(&self, given: Given<'a>) -> Option<Symbol> {
+        let text = &self.c.project.sources.file(given.span.file).text;
+        let after = text[given.span.end as usize..].trim_start();
+        let after = after
+            .strip_prefix("?.")
+            .or_else(|| after.strip_prefix('.'))?;
+        let end = after.find(|c: char| !c.is_alphanumeric() && c != '_');
+        Some(Symbol::new(&after[..end.unwrap_or(after.len())]))
+    }
+
+    /// Whether a type is right where a call is written, as far as what is around it says.
+    fn stands_as(&mut self, ty: TyId, given: Given<'a>, want: Want) -> bool {
+        match self.member_after(given) {
+            Some(name) => !self.c.value_members(ty, name, &self.env).is_empty(),
+            None => want.is_none_or(|want| self.fits(ty, want)),
+        }
+    }
+
+    /// `.fade.with(with_parent: true)` for `.fade.with_parent()`, and `style.with(size: 4)` for `style.size(4)`: a field of a
+    /// struct is called as if it gave a changed one.
+    fn copy_with(&mut self, value: &Expr, given: Given<'a>, want: Want) -> Option<Vec<Edit>> {
+        let ExprKind::Field(object, at) = &value.kind else {
+            return None;
+        };
+        let parens = given.parens?;
+        let Ty::Struct(id, _) = *self.c.kind(object.ty) else {
+            return None;
+        };
+        let field = self.c.program.structs[id].fields[*at as usize].name;
+        // Not for `(style.size)(4)`.
+        if self.c.text(given.name) != field.as_str() {
+            return None;
+        }
+        let edit = |span: Span, text: String| Edit { span, text };
+        let head = edit(given.name, "with".into());
+        match given.args {
+            _ if given.children.is_some() => None,
+            [] if value.ty == TypeTable::BOOL
+                && !self.stands_as(value.ty, given, want)
+                && self.stands_as(object.ty, given, want) =>
+            {
+                Some(vec![head, edit(parens, format!("({field}: true)"))])
+            }
+            [only] if matches!(only.kind, ast::ArgKind::Value { name: None, .. }) => {
+                let label = edit(only.span.at_start(), format!("{field}: "));
+                Some(vec![head, label])
+            }
+            _ => None,
+        }
     }
 
     /// Of functions with the same name, the one that the arguments are for.

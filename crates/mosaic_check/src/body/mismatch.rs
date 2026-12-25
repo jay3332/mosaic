@@ -309,6 +309,19 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The source of an expression, in a form that a `.` can follow.
+    pub(super) fn object_of(&self, e: &ast::Expr) -> String {
+        match e.kind {
+            ast::ExprKind::Name(_)
+            | ast::ExprKind::Member { .. }
+            | ast::ExprKind::Call(_)
+            | ast::ExprKind::Index(..)
+            | ast::ExprKind::List(_)
+            | ast::ExprKind::Paren(_) => self.c.text(e.span).to_owned(),
+            _ => self.as_object(e.span),
+        }
+    }
+
+    /// The same for code of which only the place is known.
     pub(super) fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
         let simple = text

@@ -115,6 +115,11 @@ impl<'p> Gen<'p> {
         self.call("decode", vec![text, read], at)
     }
 
+    /// What reads a value from the JSON of a page before, where a name may be missing.
+    pub(super) fn state_reader(&mut self, ty: TyId) -> js::Expr {
+        self.with_names(JsonNames::Same, |g| g.reader(ty))
+    }
+
     /// Does something for one way of writing names.
     pub(super) fn with_names<R>(
         &mut self,

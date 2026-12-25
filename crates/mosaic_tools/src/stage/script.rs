@@ -308,6 +308,8 @@ fn take(
     let mut options = MonoOptions {
         // So that nothing is there that only other places can show.
         target: around.terminal.then(|| Symbol::new("terminal")),
+        // The state of the program before may lack what is new.
+        defaults: true,
         ..MonoOptions::app()
     };
     let mut component = None;
