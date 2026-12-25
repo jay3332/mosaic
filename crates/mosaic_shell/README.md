@@ -43,8 +43,8 @@ one codegen unit, `panic = "abort"`, stripped.
 
 | Size in bytes | empty Rust program | winit 0.30 + softbuffer 0.4 | mosaic_shell without accessibility | with accessibility |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 728,264 | 906,496 |
-| Linux x86-64, only X11 / only Wayland | | | 559,200 / 632,744 | |
+| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 751,208 | 929,440 |
+| Linux x86-64, only X11 / only Wayland | | | 577,608 / 644,680 | |
 | Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |
 | iOS arm64 | | | 387,648 | 556,164 |
@@ -111,7 +111,7 @@ GNOME 50.1 and KWin 6.6.4. GNOME 46.0 and KWin 5.27.11 ran in a container with U
 
 The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
 waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus and fcitx5 on X11, the Wayland
-protocol on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, what is selected and pasted with the
+protocol on sway, the Japanese ones of Windows and macOS), clipboards in all their forms in both directions, long and short, and with programs that never answer or never end, what is selected and pasted with the
 middle button on Linux, files dragged from a GTK window, two windows that
 animate, dialogs and preferences, light and dark, notifications that are clicked, replaced and closed, sleep and the end of a session, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
 Windows also has fingers and pens that the system plays and a display whose scale changes, macOS a second one with 2
