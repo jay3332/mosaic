@@ -21,7 +21,9 @@ export const split = text => {
   }
   return parts.map(part => part.trim());
 };
-const NAME = '(?:\\\\.|[\\w-]|[^\\x00-\\x7f])+', PIECE = new RegExp(
+const NAME = '(?:\\\\.|[\\w-]|[^\\x00-\\x7f])+';
+/** `*`, a class or an id, an attribute, a pseudo-class with what is in its brackets, or an element. */
+const PIECE = new RegExp(
   `(\\*)|(?:([.#])(${NAME}))|\\[\\s*(${NAME})\\s*(?:([~^$*|]?=)\\s*("[^"]*"|'[^']*'|[^\\]\\s]+)\\s*)?\\]|(::?)([\\w-]+)(?:\\(((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*)\\))?|(${NAME})`, 'y');
 const bare = name => name.replace(/\\(.)/g, '$1');
 const one = text => {
@@ -69,10 +71,17 @@ const one = text => {
 const attribute = (key, op, value) => n => {
   const own = n.getAttribute(key);
   if (own === null || !op) return own !== null;
-  return op === '=' ? own === value : op === '^=' ? own.startsWith(value) : op === '$=' ? own.endsWith(value) : op === '*=' ? own.includes(value) : own.split(/\s+/).includes(value);
+  return op === '=' ? own === value : op === '^=' ? own.startsWith(value) : op === '$=' ? own.endsWith(value) : op === '*=' ? own.includes(value)
+    : own.split(/\s+/).includes(value);
 };
 const constant = f => () => f, CONTROL = /^(button|input|textarea|select)$/;
-const isDisabled = n => CONTROL.test(n.localName) && n.hasAttribute('disabled'), inFocus = n => state.focus === n && n.isConnected;
+/** A `<fieldset>` takes all in it along. */
+const isDisabled = n => {
+  if (!CONTROL.test(n.localName) && n.localName !== 'fieldset') return false;
+  for (; n?.nodeType === 1; n = n.parentNode) if (n.hasAttribute('disabled') && (n.localName === 'fieldset' || CONTROL.test(n.localName))) return true;
+  return false;
+};
+const inFocus = n => state.focus === n && n.isConnected;
 const PSEUDO = {
   not: text => { const of = parse(text); return n => !matches(n, of) },
   is: text => { const of = parse(text); return n => matches(n, of) },
@@ -85,7 +94,8 @@ const PSEUDO = {
   'nth-child': text => {
     const found = /^\s*(?:(odd)|(even)|(-?\d*)n\s*(?:([+-])\s*(\d+))?|(\d+))\s*$/.exec(text);
     if (!found) return;
-    const [, odd, even, step, sign, plus, only] = found, a = odd || even ? 2 : only ? 0 : step === '' ? 1 : step === '-' ? -1 : +step, b = odd ? 1 : even ? 0 : only ? +only : plus ? +(sign + plus) : 0;
+    const [, odd, even, step, sign, plus, only] = found;
+    const a = odd || even ? 2 : only ? 0 : step === '' ? 1 : step === '-' ? -1 : +step, b = odd ? 1 : even ? 0 : only ? +only : plus ? +(sign + plus) : 0;
     return n => {
       const i = n.parentNode?.children.indexOf(n) + 1;
       return a ? (i - b) % a === 0 && (i - b) / a >= 0 : i === b;
@@ -106,7 +116,8 @@ const fits = (n, steps, i, scope) => {
   const how = steps[i][1];
   if (i === steps.length - 1) {
     if (!scope) return true;
-    return how === '>' ? n.parentNode === scope : how === '+' ? before(n) === scope : how === '~' ? n.parentNode === scope.parentNode && (scope.compareDocumentPosition(n) & 4) > 0 : n !== scope && scope.contains(n);
+    if (how === '~') return n.parentNode === scope.parentNode && (scope.compareDocumentPosition(n) & 4) > 0;
+    return how === '>' ? n.parentNode === scope : how === '+' ? before(n) === scope : n !== scope && scope.contains(n);
   }
   if (how === '>') return fits(n.parentNode, steps, i + 1, scope);
   if (how === '+') return fits(before(n), steps, i + 1, scope);

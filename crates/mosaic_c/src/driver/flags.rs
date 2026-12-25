@@ -6,7 +6,7 @@ use mosaic_ir::Optimize;
 
 use super::compiler::{Compiler, Kind};
 use crate::context::{Linked, Options};
-use crate::target::{Arch, System};
+use crate::target::System;
 
 fn texts(all: &[&str]) -> Vec<String> {
     all.iter().map(|text| (*text).to_owned()).collect()
@@ -98,7 +98,8 @@ impl Compiler {
                 flags.push("-flto".into());
             }
             if matches!(self.target.system, System::Linux { .. } | System::Android) {
-                let code = if options.library.is_some() {
+                // Android loads programs as libraries.
+                let code = if options.library.is_some() || self.target.system == System::Android {
                     "-fPIC"
                 } else {
                     "-fPIE"
@@ -197,6 +198,16 @@ impl Compiler {
             format!("{name}.lib")
         } else {
             format!("-l{name}")
+        }
+    }
+
+    /// What Rust and [`crate::whole`] name for Microsoft's linker, as this compiler takes it: Clang looks for `kernel32.lib` in this folder.
+    pub(super) fn as_link_argument(&self, arg: &str) -> String {
+        let is_name = !arg.contains(['/', '\\', ' ']);
+        match arg.strip_suffix(".lib") {
+            Some(name) if is_name && !self.is_msvc() => format!("-l{name}"),
+            _ if arg.starts_with("/defaultlib:") && !self.is_msvc() => format!("-Wl,{arg}"),
+            _ => arg.to_owned(),
         }
     }
 
@@ -301,7 +312,7 @@ impl Compiler {
                 }
             }
         }
-        if self.target.arch == Arch::Arm64 && self.target.system == System::Android {
+        if self.target.system == System::Android {
             // Newer phones have larger pages.
             flags.push("-Wl,-z,max-page-size=16384".into());
         }
