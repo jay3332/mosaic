@@ -95,6 +95,7 @@ extern js "marked" version "18" {
   async func load(address: string) -> Result<string, string>
   func maybe(text: string?) -> List<int>?
   func watch(editor: Editor, seen: ((string) -> void)? = none)
+  func watch(editor: Editor, seen: ((string) -> void)? = none)
 }
 
 func title() -> string = "marked $VERSION" + parse("*a*")
