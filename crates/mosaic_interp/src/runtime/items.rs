@@ -132,26 +132,21 @@ impl Runtime {
         let value = self.run_part(&plan.items, Some(scope), None)?;
         if let Some(without_end) = plan.range {
             let ends = value.as_struct();
-            if let Value::UInt64(from) = ends[0] {
-                let to = ends[1].as_uint64();
-                let last = if without_end {
-                    to.checked_sub(1)
-                } else {
-                    Some(to)
-                };
-                return Ok(
-                    last.map_or_else(Vec::new, |last| (from..=last).map(Value::UInt64).collect())
-                );
-            }
-            let (from, to) = (ends[0].as_int(), ends[1].as_int());
-            let items = from..if without_end {
-                to
-            } else {
-                to.saturating_add(1)
+            let whole = |end: &Value| match end {
+                Value::UInt64(end) => i128::from(*end),
+                end => i128::from(end.as_int()),
             };
-            let count = usize::try_from(items.end.saturating_sub(items.start)).unwrap_or(0);
+            let (from, to) = (whole(&ends[0]), whole(&ends[1]));
+            let items = from..to + i128::from(!without_end);
+            let count = (items.end - items.start).max(0);
+            let count = usize::try_from(count).unwrap_or(usize::MAX);
             room_for(count, size_of::<Value>()).map_err(|trap| trap.at(plan.span))?;
-            return Ok(items.map(Value::Int).collect());
+            // They are between the ends, so they fit where those do.
+            let item = match ends[0] {
+                Value::UInt64(_) => |item: i128| Value::UInt64(item as u64),
+                _ => |item: i128| Value::Int(item as i64),
+            };
+            return Ok(items.map(item).collect());
         }
         Ok(match value {
             Value::List(list) => list.iter().collect(),
@@ -306,7 +301,7 @@ impl Runtime {
             blocks: gone,
             ..Items::default()
         };
-        self.remove_items(&[Item::For(Box::new(gone))], place.window)
+        self.let_go(&[Item::For(Box::new(gone))], place.window)
     }
 
     /// For each new key the place of the old one that is the same, and a warning if there are equal ones.

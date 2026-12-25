@@ -18,6 +18,7 @@ use crate::{Scene, Str, Value, access, edit};
 /// What a `Text` node has.
 pub(crate) struct TextNode {
     pub text: Str,
+    /// 0 is any number.
     pub max_lines: u32,
     pub overflow: Overflow,
     pub underline: bool,
@@ -107,6 +108,14 @@ impl Block {
         }
     }
 
+    /// The height of one line of text that has one style.
+    pub fn line_height(&self, db: &FontDb) -> f32 {
+        db.as_cells().map_or_else(
+            || self.paragraph.borrow().style().text.line,
+            |cells| cells.height,
+        )
+    }
+
     /// Makes sure that lines are those for `width`. Costs nothing after [`lines`](Self::lines) with nearly the same.
     pub fn settle(&self, db: &mut FontDb, width: f32) {
         // Layout adds and subtracts padding, so widths differ a little.
@@ -183,16 +192,19 @@ impl Scene {
 
     pub(crate) fn update_text(&mut self, ix: u32) {
         let mut text = Str::default();
-        let (mut overflow, mut max_lines) = (Overflow::Wrap, 0);
+        let (mut overflow, mut max_lines) = (Overflow::Wrap, None);
         let (mut underline, mut strikethrough) = (false, false);
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::Text => text = string(value),
             PropId::Overflow => overflow = case(value, Overflow::from_u8, Overflow::Wrap),
-            PropId::MaxLines => max_lines = whole(value).max(0) as u32,
+            PropId::MaxLines => {
+                max_lines = (*value != Value::Unset).then(|| whole(value).max(0) as u32);
+            }
             PropId::Underline => underline = yes(value),
             PropId::Strikethrough => strikethrough = yes(value),
             _ => {}
         });
+        let max_lines = max_lines.unwrap_or(u32::from(overflow == Overflow::Ellipsis));
         let node = &mut self.nodes[ix];
         let is_new = !matches!(node.content, Content::Text(_));
         if is_new {

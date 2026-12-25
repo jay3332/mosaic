@@ -192,6 +192,10 @@ impl Drawer<'_> {
     fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines) {
         let e = area.edges;
         let outside = self.beside(&e);
+        if self.filled != e && lines.widths.iter().all(|w| *w >= 2.0) {
+            // It surrounds something that is chosen, such as a cell of a table, and lies over it.
+            self.tint_box(area, strongest(lines));
+        }
         for (side, x, letter) in [(LEFT_SIDE, e.left, '▏'), (RIGHT_SIDE, e.right - 1, '▕')] {
             let color = lines.colors[side];
             let Some(inside) = self.grid.get(x, e.top).map(|cell| self.behind(cell)) else {
@@ -204,6 +208,7 @@ impl Drawer<'_> {
                 && color & 0xff != 0
                 && lines.room[side]
                 && is_needed
+                && self.is_free(x, e.top, e.top + 1)
                 && !is_near(inside, color)
                 && contains(&area.clip, x, e.top)
             {

@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use mosaic_abi::{Align, NodeKind, Sticky};
+use mosaic_abi::{Align, Extent, NodeKind, Sticky};
 use mosaic_layout::{Layout, Point, Size, content_size, sticky_shift};
 
 use super::trees::{Arena, Rng};
@@ -123,6 +123,24 @@ fn has_more(arena: &Arena, id: u32) -> bool {
     })
 }
 
+/// Whether a text with a `max_width` sticks out of its place, because a word is longer. CSS can't say that without changing how wide the text is by
+/// nature.
+fn word_sticks_out(arena: &Arena) -> bool {
+    arena.nodes.iter().enumerate().any(|(id, node)| {
+        let style = &node.style;
+        let frame = style.pad.start + style.pad.end + style.border.start + style.border.end;
+        let in_row = node.parent.is_some_and(|parent| {
+            let parent = arena.nodes[parent as usize].kind;
+            matches!(parent, Some(NodeKind::Row | NodeKind::Flow))
+        });
+        node.kind == Some(NodeKind::Text)
+            && !style.max_width.is_nan()
+            && matches!(style.width, Extent::Auto | Extent::Hug)
+            && !in_row
+            && node.words.widths().least + frame > arena.rect(id as u32).width + 0.5
+    })
+}
+
 /// Lays out a tree in one window after the other, and gives everything that has to be there as JSON. `gaps` is what a layer leaves free.
 pub fn windows(arena: &Arena, sizes: &[Size], gaps: Size, rtl: bool, rng: &mut Rng) -> String {
     let mut out = String::from("[");
@@ -152,7 +170,7 @@ pub fn windows(arena: &Arena, sizes: &[Size], gaps: Size, rtl: bool, rng: &mut R
         }
         // A view that sticks may move even where nothing is scrolled.
         skip &= arena.nodes.iter().any(|n| n.style.sticky != Sticky::Off);
-        skip |= lower;
+        skip |= lower || word_sticks_out(arena);
         seen.add(0, 0.0, 0.0, None);
         let _ = write!(
             out,

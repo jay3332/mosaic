@@ -6,7 +6,7 @@ use mosaic_base::Idx;
 use mosaic_ir::{CellId, CompKind, FuncId};
 
 use super::Views;
-use super::nodes::{ROOT, node_ref};
+use super::nodes::ROOT;
 use super::plan::{Frame, FrameKind, Piece, Plan, Source, Yield};
 use super::reads::Reads;
 use super::text::Text;
@@ -31,6 +31,8 @@ pub(super) struct Writer<'v, 'c, 'p> {
     pub plan: &'v Plan<'p>,
     /// The number of the frame.
     pub at: usize,
+    /// The view with a theme that the code which is written now is in.
+    pub spot: Option<usize>,
     /// Functions and tables that the others need.
     pub before: String,
     pub needs: Needs,
@@ -43,6 +45,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             views,
             plan,
             at,
+            spot: plan.frames[at].block.and_then(|block| plan.spot_of[block]),
             before: String::new(),
             needs: Needs::default(),
             problems: Vec::new(),
@@ -92,7 +95,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     /// The pointer to the frame that a function of the component runs in.
     pub fn pointer_for(&self, func: FuncId) -> Option<String> {
         let (_, block) = self.views.cx.program.funcs[func].owner?;
-        let frame = self.plan.frame_of[block];
+        let frame = self.plan.frame_with(block);
         Some(self.plan.frames[frame].var().to_owned())
     }
 
@@ -365,11 +368,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
             _ => true,
         })
-    }
-
-    /// Whether the component has views, and not something else that is an instance too.
-    pub(super) fn is_view(&self) -> bool {
-        matches!(self.plan.comp.kind, CompKind::View)
     }
 
     /// The cells that the frame has itself, in the order in which they are declared.

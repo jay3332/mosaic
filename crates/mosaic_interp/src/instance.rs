@@ -100,8 +100,6 @@ pub(crate) struct Inst {
     /// They are known.
     pub is_sized: Cell<bool>,
     pub size_changed: Cell<u64>,
-    /// The number of the frame in which it heard of another size last. See [`crate::Runtime`]'s `frame_count`.
-    pub resized_in: Cell<u64>,
     /// When the code that draws or places ran last.
     pub looked: Cell<u64>,
     /// Blocks with the flag [`Flags::VIEWS`].
@@ -130,7 +128,6 @@ impl Inst {
             size: Cell::default(),
             is_sized: Cell::default(),
             size_changed: Cell::default(),
-            resized_in: Cell::default(),
             looked: Cell::default(),
             dirty: RefCell::default(),
             users: Users::default(),

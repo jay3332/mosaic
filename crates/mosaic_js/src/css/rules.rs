@@ -76,7 +76,7 @@ macro_rules! classes {
 
 classes! {
     M = "m", ROW = "R", COLUMN = "C", CELLS = "B", FLOW = "flow", BOX = "box", GRID = "grid", SPAN = "sp", FIT = "fit", LIMIT = "limit",
-    CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
+    OX = "ox", OY = "oy", TX = "tx", CL = "cl", CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
     AS = "as", AM = "am", AB = "ab", W = "w", FX = "fx", HX = "hx", FL = "fl", H = "h", FY = "fy", HY = "hy", P = "p", ST = "st", S = "s",
     PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", BY = "by", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
     KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", STR = "str", BL = "bl",
@@ -245,12 +245,16 @@ impl Compound {
             && (!self.any_columns || classes.columns > 0)
     }
 
-    /// Classes, then elements, as CSS counts them. A `:not` counts as one class.
+    /// Classes, then elements, as CSS counts them. A `:not` counts as one of what is in it.
     fn weight(&self) -> (u32, u32) {
         let elements = (self.has.bits & Classes::ELEMENTS.bits).count_ones();
         let classes = self.has.bits.count_ones() - elements;
-        let not = u32::from(self.not.bits != 0);
-        (classes + not + u32::from(self.any_columns), elements)
+        let not_class = self.not.bits & !Classes::ELEMENTS.bits != 0;
+        let not_element = !not_class && self.not.bits != 0;
+        (
+            classes + u32::from(not_class) + u32::from(self.any_columns),
+            elements + u32::from(not_element),
+        )
     }
 }
 
