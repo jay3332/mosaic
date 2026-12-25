@@ -12,6 +12,9 @@ export extend string {
   static intrinsic func from_chars(chars: List<char>) -> string
   /// What people see as single characters: `"👩‍👩‍👧é".graphemes()` has two items.
   intrinsic func graphemes() -> List<string>
+  /// How many cells it takes in a terminal, where `漢` and `✅` take two, and an accent on a letter none. Line breaks and tabs count as none. A few
+  /// old terminals show an emoji that is made of several characters in another width.
+  intrinsic computed cells: int
   /// Characters from `start` up to but not including `end`. Positions outside the text are moved to its ends.
   ///
   /// It copies them, and has to count from the beginning when there is a character outside of ASCII. To go through a long

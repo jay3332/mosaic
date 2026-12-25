@@ -137,6 +137,7 @@ const TOTAL: &[&str] = &[
     "set.insert",
     "set.remove",
     "set.to_list",
+    "string.cells",
     "string.chars",
     "string.count",
     "string.from_bytes",

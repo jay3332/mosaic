@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 3 // changes whenever something here changes
+#define MOS_INTERFACE 4 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -389,6 +389,7 @@ void mos_work_post(mos_work *work); // from every thread: only calls `done` here
 mos_str mos_unicode_upper(mos_str s);
 mos_str mos_unicode_lower(mos_str s);
 mos_strs mos_unicode_graphemes(mos_str s);
+int32_t mos_unicode_cells(mos_str s);
 bool mos_unicode_is_letter(mos_char c);
 
 // Colors as people see them --------------------------------------------------------------------------------------------

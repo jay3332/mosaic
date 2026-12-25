@@ -47,6 +47,7 @@ const SAME: &[(&str, &str)] = &[
     ("int8.from", "mos_i8_from"),
     ("list.join", "mos_strs_join"),
     ("oklch", "mos_oklch"),
+    ("string.cells", "mos_str_cells"),
     ("string.chars", "mos_str_chars"),
     ("string.count", "mos_str_count"),
     ("string.from_bytes", "mos_str_from_bytes"),

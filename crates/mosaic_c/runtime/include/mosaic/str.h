@@ -163,6 +163,7 @@ mos_bytes mos_str_to_bytes(mos_str s);
 mos_str mos_str_from_bytes(mos_bytes bytes); // null when they aren't UTF-8
 mos_strs mos_str_split(mos_str s, mos_str separator);
 mos_strs mos_str_graphemes(mos_str s);
+int32_t mos_str_cells(mos_str s); // of a terminal
 mos_str mos_strs_join(mos_strs parts, mos_str separator);
 
 bool mos_char_is_space(mos_char c);

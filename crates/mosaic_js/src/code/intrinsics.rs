@@ -512,6 +512,7 @@ fn in_test(name: &str) -> Option<&'static str> {
 fn direct(name: &str) -> Option<&'static str> {
     Some(match name {
         "string.count" => "count",
+        "string.cells" => "cellsOfText",
         "string.chars" => "chars",
         "string.from_chars" => "fromChars",
         "string.graphemes" => "graphemes",

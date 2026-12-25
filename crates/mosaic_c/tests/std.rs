@@ -19,9 +19,16 @@ use mosaic_ir::{
 
 /// Names what the test can't compare: what the stand-in for the library in C doesn't do right, which are colors and what the library makes of them.
 fn is_faked(name: &str) -> bool {
-    ["Color.", "oklch", "Theme.", "Base.tone", "palette"]
-        .iter()
-        .any(|start| name.starts_with(start))
+    [
+        "Color.",
+        "oklch",
+        "Theme.",
+        "Base.tone",
+        "palette",
+        "string.cells",
+    ]
+    .iter()
+    .any(|start| name.starts_with(start))
 }
 
 /// The languages of every program here.
