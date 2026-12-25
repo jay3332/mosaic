@@ -147,7 +147,7 @@ impl<'a> Body<'_, 'a> {
                 format!("`{shown}` is a gesture, and a `when` can only use templates"),
             )
             .note(format!(
-                "`use {shown}` stands directly among the arguments of the view, and a parameter can say when it does something"
+                "`use {shown}` stands directly among the arguments of the view: handlers can't come and go with a condition, but a parameter can say when it does something"
             )),
         );
     }

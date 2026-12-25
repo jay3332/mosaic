@@ -405,7 +405,7 @@ func make() -> View = Plain()
 >> text.children 5:31 `Plain`: a gesture does nothing for a `Span`, which has no box of its own
 >>   note: the `Text` around it can have one
 >> template.unknown 6:40 `Plain`: `Plain` is a gesture, and a `when` can only use templates
->>   note: `use Plain` stands directly among the arguments of the view, and a parameter can say when it does something
+>>   note: `use Plain` stands directly among the arguments of the view: handlers can't come and go with a condition, but a parameter can say when it does something
 >> name.not_a_value 7:28 `Plain`: `Plain` is a gesture, not a value
 >>   note: `use Plain` among the arguments of a view attaches it
 >> name.not_a_value 10:15 `Plain`: `Plain` is a gesture, not a value
