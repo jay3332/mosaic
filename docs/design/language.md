@@ -368,7 +368,7 @@ component Rows {
 }
 ```
 
-- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
+- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers and the `indices` of a list, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
 - `provide locale = "fr" { … }` sets a context for everything inside. The `{` after its value, also after a lambda, opens this block.
 - Views are data describing the screen. Building one twice makes two instances.
 
@@ -393,7 +393,7 @@ Every view accepts these, including your own components, where they apply to the
 |---|---|
 | Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
 | Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
-| Look | `background: Paint`, `border: Border` (and `border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
+| Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |

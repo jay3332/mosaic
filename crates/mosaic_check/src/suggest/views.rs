@@ -383,6 +383,10 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
         "border: Border(color: color.line, width: 2px)",
         "",
     ),
+    same("borderInline", "border_x"),
+    same("borderHorizontal", "border_x"),
+    same("borderBlock", "border_y"),
+    same("borderVertical", "border_y"),
     near("borderLeft", "border_start", SPACE_START),
     near("borderRight", "border_end", SPACE_START),
     near(

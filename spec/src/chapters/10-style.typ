@@ -219,7 +219,7 @@ In words: outer before inner, arguments before templates, later before earlier, 
   table.header[Name][Stronger ones],
   [`size`], [`width`, `height`],
   [`pad`], [`pad_x` and `pad_y`, and before those `pad_start`, `pad_end`, `pad_top`, `pad_bottom`],
-  [`border`], [`border_top`, `border_end`, `border_bottom`, `border_start`],
+  [`border`], [`border_x` and `border_y`, and before those `border_start`, `border_end`, `border_top`, `border_bottom`],
 )
 
 Between two sources the order above counts, not how specific a name is: `pad` in a call wins over `pad_top` of the root view. A `pad` or `radius` gives a value to all four edges or corners.

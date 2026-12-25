@@ -72,13 +72,17 @@ export intrinsic component View {
   /// A line inside the edges. A color alone is 1px wide, and `Border(color.line, 2px)` is wider. It takes space, so
   /// the content moves in.
   property border: Border = .off
-  /// A line inside the top edge alone. In the same call it wins over `border`.
+  /// A line inside the edges at the start and the end. In the same call it wins over `border`.
+  property border_x: Border = .off
+  /// A line inside the edges at the top and the bottom. In the same call it wins over `border`.
+  property border_y: Border = .off
+  /// A line inside the top edge alone. In the same call it wins over `border_y` and `border`.
   property border_top: Border = .off
-  /// A line inside the bottom edge alone. In the same call it wins over `border`.
+  /// A line inside the bottom edge alone. In the same call it wins over `border_y` and `border`.
   property border_bottom: Border = .off
-  /// A line inside the start edge alone. In the same call it wins over `border`.
+  /// A line inside the start edge alone. In the same call it wins over `border_x` and `border`.
   property border_start: Border = .off
-  /// A line inside the end edge alone. In the same call it wins over `border`.
+  /// A line inside the end edge alone. In the same call it wins over `border_x` and `border`.
   property border_end: Border = .off
   /// How round the corners are: `radius.md` for all, or `.top(radius.md)` for the upper two. Children aren't cut at
   /// them without `clip`.

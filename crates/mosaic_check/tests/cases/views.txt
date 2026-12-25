@@ -586,3 +586,18 @@ component Main {
 >>   fix (likely): write `"https://example.org"`: 27:41 `example.org` -> `https://example.org`
 >> warning link.nowhere 28:40 `"about"`: `"about"` leads nowhere
 >>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+
+## positions need no key
+struct Task { name: string, done: bool }
+struct Own { computed indices: List<int> = [1, 2] }
+component A {
+  state tasks: List<Task> = []
+  computed odd: List<int> = tasks.indices.filter(i => i % 2 == 1)
+  Column {
+    for i in tasks.indices { Checkbox(tasks[i].name, checked: bind tasks[i].done) }
+    for i in (tasks.indices) { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in 0..<tasks.count { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in odd { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in Own().indices { TextField(label: "$i", value: bind tasks[i].name) }
+  }
+}

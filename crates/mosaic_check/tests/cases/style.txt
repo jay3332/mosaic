@@ -49,6 +49,7 @@ component A {
     Box(border: color.line)
     Box(border: if big { Border(color.line) } else { .off })
     Box(border: color.line, border_start: .off)
+    Box(border_top: .off, border_y: color.line, border: Border(color.danger, 2px), border_x: .off)
     Box(radius: Corners(top_start: radius.sm))
     Box(background: .linear(90deg, [Stop(color.accent, 0%), Stop(color.surface, 100%)]))
   }
@@ -172,6 +173,7 @@ component A { Text("x", color: raw color.accent, width: raw 30px) }
 ## raw in a branch
 template Tinted(c: Color) for Row { set background = if self.width < 90px { raw #ff0000 } else { c } }
 component Own { property size: px  Row(gap: size) { "x" } }
+component Edges { Row(border_x: #ff0000, border_y: raw #ff0000, borderInline: color.line) { "x" } }
 component A {
   property wide: bool
   property far: int? = none

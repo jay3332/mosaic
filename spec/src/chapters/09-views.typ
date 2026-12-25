@@ -96,7 +96,7 @@ Nothing else counts. Two calls at different places in the program never give the
 
 *Keys.* The expression after `key` is evaluated for each item, with the names that the `for` binds. Its type must be `Equatable`. Keys are compared with `==`, among the items of the same `for`.
 
-Without `key`, a `for` is an error if its block can hold something that would then belong to the wrong item, and what it goes through isn't a range of integers. A block can hold something if one of these is in it, also inside the components that it uses:
+Without `key`, a `for` is an error if its block can hold something that would then belong to the wrong item, and what it goes through isn't a range of integers or the `indices` of a list, whose numbers are the positions. A block can hold something if one of these is in it, also inside the components that it uses:
 
 - a component with a `state`, `async computed`, `watch` or `mount`,
 - a `TextInput`, a `Scroll` or a `Layer`,
@@ -177,7 +177,7 @@ Every view, built in or not, accepts the #term("universal argument")[universal a
   [Size], [`width`, `height`, `size`, `min_width`, `max_width`, `min_height`, `max_height`, `fill`, `aspect`],
   [Place], [`align_self`, `offset_x`, `offset_y`, `z`, `column_span`, `row_span`, `sticky`],
   [Space], [`pad`, `pad_x`, `pad_y`, `pad_top`, `pad_bottom`, `pad_start`, `pad_end`],
-  [Look], [`background`, `border`, `border_top`, `border_bottom`, `border_start`, `border_end`, `radius`, `shadow`, `opacity`, `blur`, `backdrop_blur`, `clip`, `cursor`, `blend`, `scale`, `rotate`, `transform_origin`],
+  [Look], [`background`, `border`, `border_x`, `border_y`, `border_top`, `border_bottom`, `border_start`, `border_end`, `radius`, `shadow`, `opacity`, `blur`, `backdrop_blur`, `clip`, `cursor`, `blend`, `scale`, `rotate`, `transform_origin`],
   [Text], [`color`, `font`, `text_align`],
   [Motion], [`animate`, `enter`, `exit`, `shared`],
   [Meaning], [`role`, `label`, `hint`, `value_text`, `value_now`, `value_min`, `value_max`, `level`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden`, `inert`, `href`],

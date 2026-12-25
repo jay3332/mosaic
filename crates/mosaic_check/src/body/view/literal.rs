@@ -15,6 +15,8 @@ const WITH_TOKENS: &[&str] = &[
     "background",
     "color",
     "border",
+    "border_x",
+    "border_y",
     "border_top",
     "border_end",
     "border_bottom",
