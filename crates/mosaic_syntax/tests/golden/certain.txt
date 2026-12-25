@@ -2411,3 +2411,49 @@ const a = 1e3
 const b = 1.5E-3 + 1_0e1
 const c = 0xa_e + 0x_ff
 3:19 error syntax.number at `0x_ff`: `0x_ff` is not a hexadecimal number
+
+=== signs from Kotlin, SQL and C
+func a(n: int, xs: List<int>) -> bool = n !in xs && n + 1 !in xs
+func b(s: Load) -> bool = s !is .failed || !(s !is .done(_))
+func c(n: int) -> bool = n <> 6 && n<>7
+func d(n: uint8) -> uint8 = ~n
+func e(n: uint8) -> uint8 = ~(n + 1) + n ~ 1
+const f = List<>()
+---
+1:43 error syntax.operator at `!`: `!` stands in front of the whole comparison
+    fix (Certain): write `!(…)`
+1:59 error syntax.operator at `!`: `!` stands in front of the whole comparison
+    fix (Certain): write `!(…)`
+2:29 error syntax.operator at `!`: `!` stands in front of the whole comparison
+    fix (Certain): write `!(…)`
+2:48 error syntax.operator at `!`: `!` stands in front of the whole comparison
+    fix (Certain): write `!(…)`
+3:28 error syntax.operator at `<>`: what isn't equal is compared with `!=`
+    fix (Certain): write `!=`
+3:37 error syntax.operator at `<>`: what isn't equal is compared with `!=`
+    fix (Certain): write `!=`
+4:29 error syntax.character at `~`: `~` has no meaning here
+    fix (Certain): write `!`
+5:29 error syntax.character at `~`: `~` has no meaning here
+    fix (Certain): write `!`
+5:42 error syntax.character at `~`: `~` has no meaning here
+    note: `!x` flips every bit of a whole number `x`.
+6:16 error syntax.expected at `>`: expected an expression after `<`, but found `>`
+6:16 error syntax.chained at `>`: comparisons can't be chained; join them with `&&`
+    fix (Likely): compare twice
+6:17 error syntax.expected at `()`: `()` is not a value; an expression is missing
+    note: A function without parameters is written `() => …`.
+---
+func a(n: int, xs: List<int>) -> bool = !(n in xs) && !(n + 1 in xs)
+func b(s: Load) -> bool = !(s is .failed) || !(!(s is .done(_)))
+func c(n: int) -> bool = n != 6 && n!=7
+func d(n: uint8) -> uint8 = !n
+func e(n: uint8) -> uint8 = !(n + 1) + n ~ 1
+const f = List<>()
+5:42 error syntax.character at `~`: `~` has no meaning here
+    note: `!x` flips every bit of a whole number `x`.
+6:16 error syntax.expected at `>`: expected an expression after `<`, but found `>`
+6:16 error syntax.chained at `>`: comparisons can't be chained; join them with `&&`
+    fix (Likely): compare twice
+6:17 error syntax.expected at `()`: `()` is not a value; an expression is missing
+    note: A function without parameters is written `() => …`.

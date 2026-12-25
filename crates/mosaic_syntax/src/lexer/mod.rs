@@ -621,6 +621,11 @@ impl Lexer<'_> {
             '）' => Some(")"),
             _ if hidden::is_ignorable(c) => Some(""),
             _ if invisible => Some(" "),
+        // `~n`, from C
+        let flips = c == '~'
+            && self.pos == start + 1
+            && self.text[self.pos..]
+                .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '('));
             _ => None,
         };
         if let Some(better) = better {
@@ -633,7 +638,7 @@ impl Lexer<'_> {
         } else if elision {
             // Only the author knows what was left out.
         } else if c == '~' {
-            diagnostic = diagnostic.note("Flip every bit of `x` with `x ^ -1`.");
+            diagnostic = diagnostic.note("`!x` flips every bit of a whole number `x`.");
         } else if c == '\\' {
             diagnostic = diagnostic.note(
                 "A statement continues on the next line when that line starts with an operator.",
@@ -645,12 +650,14 @@ impl Lexer<'_> {
         if invisible {
             self.newline |= matches!(c, '\u{2028}' | '\u{2029}');
         }
-        self.push(T::Error, start, self.pos);
+        self.push(if flips { T::Not } else { T::Error }, start, self.pos);
     }
 }
 
 /// Position of the next line break at or after `from`, or the end.
 fn memchr_newline(bytes: &[u8], from: usize) -> usize {
+        } else if flips {
+            diagnostic = diagnostic.fix(FixStatus::Certain, "write `!`", span, "!");
     bytes[from..]
         .iter()
         .position(|b| *b == b'\n')
