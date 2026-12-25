@@ -314,10 +314,7 @@ fn functions_of_the_library() {
     );
 }
 
-/// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
-#[test]
-fn drawing() {
-    let source = include_str!("../../mosaic_interp/tests/library/drawing.mos");
+fn functions_of_tests(source: &str) -> String {
     let mut functions = String::new();
     for line in source.lines() {
         if line.starts_with("test \"") {
@@ -328,9 +325,31 @@ fn drawing() {
             functions += &format!("{line}\n");
         }
     }
+    functions
+}
+
+/// Files whose path is computed.
+#[test]
+fn computed_paths() {
+    let source = include_str!("../../mosaic_interp/tests/library/files.mos");
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let file = project.add_file(app, "main.mos", functions);
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
+    for path in include_str!("../../mosaic_interp/tests/library/files.txt").lines() {
+        project.add_asset(app, path, path);
+    }
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= source.matches("\ntest \"").count(), "{count}");
+}
+
+/// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
+#[test]
+fn drawing() {
+    let source = include_str!("../../mosaic_interp/tests/library/drawing.mos");
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
     let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
     assert!(count >= source.matches("\ntest \"").count(), "{count}");

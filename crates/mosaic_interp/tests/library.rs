@@ -134,6 +134,18 @@ fn all_printed(runtime: &mut Runtime) -> String {
     memory.printed.join("\n")
 }
 
+/// Files whose path is computed, which the compiler reads.
+#[test]
+fn computed_paths() {
+    let source = include_str!("library/files.mos");
+    let mut project = Project::single("files.mos", source);
+    let package = project.root().expect("the program");
+    for path in include_str!("library/files.txt").lines() {
+        project.add_asset(package, path, path);
+    }
+    check_in(&project, "files.mos", source, "");
+}
+
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
 
 #[test]

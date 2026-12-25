@@ -101,9 +101,9 @@ func pages() -> List<string> {
   while i < 3 { i += 1; all.push(asset.text("$i.md")) }
   return all
 }
-func down(i: int) -> List<string> = if i == 0 { [] } else { down(i - 1) + [asset.text("$i.md")] }
+func down(i: int) -> string = if i == 0 { "" } else { down(i - 1) + asset.text("$i.md") }
 const all = down(2)
-component Page { state count = 0; Column { for page in pages() + down(count) { Text(page) } } }
+component Page { state count = 0; Column { for page in pages() { Text(page) }; Text(down(count)); Text(all) } }
 // file: 1.md
 // file: 2.md
 

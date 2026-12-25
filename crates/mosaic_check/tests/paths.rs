@@ -122,17 +122,17 @@ export const pairs = names.map(name => (name, asset("photos/$name")))
     );
     let both = ["photos/cat.png", "photos/dog.png"];
     assert_eq!(assets, both);
-    assert_eq!(tables(&program), [both, both]);
+    assert_eq!(tables(&program), [both], "one for both calls");
 }
 
 #[test]
 fn a_constant_with_files_can_need_another_one() {
     let (program, _) = right(
-        &["list.txt", "cat", "texts/cat", "texts/list.txt"],
+        &["cat", "texts/cat", "texts/dog"],
         r#"
-const names = asset.text("list.txt").split("/")
-const first = asset.text("texts/${names.first ?? ""}")
-export const all = asset.text("${first.replace("texts/", "")}")
+const names = asset.names("texts")
+const first = asset.text("texts/${names[0]}")
+export const all = asset.text("${first.replace("texts/", with: "")}")
 "#,
     );
     has(&program, "all", &["cat"]);
@@ -157,7 +157,7 @@ component Gallery {
     for (i, photo) in all.enumerated() {
       if is_open { Image(asset("photos/${i + 1}.png"), label: photo.title) }
     }
-    for i in 1..=3 { let name = "$i.png"; Image(asset("photos/$name"), label: name) }
+    for i in 1..3 { let name = "$i.png"; Image(asset("photos/$name"), label: name) }
   }
 }
 func pictures() -> List<image> {
@@ -169,12 +169,7 @@ func pictures() -> List<image> {
     );
     let (one, two, three) = ("photos/1.png", "photos/2.png", "photos/3.png");
     assert_eq!(assets, [one, two, three]);
-    let expected = [
-        &[one, two][..],
-        &[one, two],
-        &[one, two, three],
-        &[one, two],
-    ];
+    let expected = [&[one, two][..], &[one, two, three]];
     assert_eq!(tables(&program), expected);
 }
 
@@ -185,7 +180,7 @@ fn a_function_is_called_with_something_known() {
         r#"
 func in_folder(name: string) -> image = asset("photos/$name")
 func deeper(name: string) -> image = in_folder("$name.png")
-func never(name: string) -> image = asset("none/$name")
+func unused(name: string) -> image = asset("none/$name")
 component Page {
   Column {
     Image(deeper("cat"), label: "Cat")
@@ -205,7 +200,7 @@ fn a_function_that_calls_itself_and_a_variable() {
     let (program, _) = right(
         &["1.txt", "2.txt"],
         r#"
-func down(i: int) -> List<string> = if i == 0 { [] } else { [asset.text("$i.txt")] + down(i - 1) }
+func down(i: int) -> string = if i == 0 { "" } else { asset.text("$i.txt") + down(i - 1) }
 func up() -> List<string> {
   var i = 0
   var found: List<string> = []
@@ -215,6 +210,5 @@ func up() -> List<string> {
 export const all = down(2)
 "#,
     );
-    let both = ["1.txt", "2.txt"];
-    assert_eq!(tables(&program), [both, both]);
+    assert_eq!(tables(&program), [["1.txt", "2.txt"]]);
 }

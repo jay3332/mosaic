@@ -9,7 +9,7 @@ mod unknown;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Files, Opening};
 use mosaic_ir::opt::paths::{Unknown, find};
 use mosaic_ir::visit::{VisitorMut, write};
@@ -26,6 +26,7 @@ const MOST_WRONG: usize = 3;
 /// A call whose path isn't written out.
 #[derive(Clone, Copy)]
 pub(crate) struct Computed {
+    pub func: FuncId,
     pub wanted: Wanted,
     /// The type of what it gives.
     pub ty: TyId,
@@ -67,9 +68,9 @@ impl<'a> Opener<'a> {
     }
 
     /// Adds a call.
-    pub fn add(&mut self, func: FuncId, call: Span, computed: Computed) {
-        if !self.funcs.contains(&func) {
-            self.funcs.push(func);
+    pub fn add(&mut self, call: Span, computed: Computed) {
+        if !self.funcs.contains(&computed.func) {
+            self.funcs.push(computed.func);
         }
         self.calls.insert(call, computed);
     }
@@ -210,8 +211,8 @@ pub(crate) fn read(
 enum With {
     /// It gives the same each time.
     Always(Expr),
-    /// What it gives for each path, in a constant of this type.
-    Table(GlobalId, TyId),
+    /// What it gives for each path is in this constant.
+    Table(GlobalId),
     /// It is wrong, which was reported.
     Wrong,
 }
@@ -258,6 +259,8 @@ impl Checker<'_> {
             .collect();
         calls.sort_by_key(|(call, _)| (call.file, call.start, call.end));
         let mut with = Map::default();
+        // Several calls can open the same files.
+        let mut tables: Map<(FuncId, TyId, Vec<(PackageId, String)>), GlobalId> = Map::default();
         for (call, computed) in calls {
             let opened = state.opened.remove(&call).unwrap_or_default();
             let instead = match opened.len() {
@@ -265,7 +268,12 @@ impl Checker<'_> {
                     let mut files = opened.into_values().map(|(_, file)| With::Always(file));
                     files.next().unwrap_or(With::Wrong)
                 }
-                _ => self.table(call, computed, opened),
+                _ => {
+                    let files = opened.iter().map(|(path, (of, _))| (*of, path.clone()));
+                    let key = (computed.func, computed.ty, files.collect());
+                    let table = tables.entry(key);
+                    With::Table(*table.or_insert_with(|| self.table(call, computed, opened)))
+                }
             };
             with.insert(call, instead);
         }
@@ -274,6 +282,7 @@ impl Checker<'_> {
         let mut put = PutIn {
             calls,
             with,
+            types: self.program.globals.iter().map(|global| global.ty).collect(),
             lookup,
         };
         write::walk_program(&mut put, &mut self.program);
@@ -306,20 +315,19 @@ impl Checker<'_> {
         call: Span,
         computed: Computed,
         opened: BTreeMap<String, (PackageId, Expr)>,
-    ) -> With {
+    ) -> GlobalId {
         let ty = self.ty(Ty::Map(TypeTable::STR, computed.ty));
         let entries = opened.into_iter().map(|(path, (_, file))| {
             let path = ExprKind::Const(Const::Str(Symbol::new(&path)));
             (Expr::new(path, TypeTable::STR, computed.path), file)
         });
         let table = ExprKind::Map(entries.collect());
-        let id = self.program.globals.push(Global {
+        self.program.globals.push(Global {
             name: Symbol::new("files"),
             ty,
             value: Code::constant(Expr::new(table, ty, computed.path)),
             span: call,
-        });
-        With::Table(id, ty)
+        })
     }
 }
 
@@ -327,6 +335,8 @@ impl Checker<'_> {
 struct PutIn<'p, 'a> {
     calls: &'p Opener<'a>,
     with: Map<Span, With>,
+    /// The type of each constant.
+    types: IndexVec<GlobalId, TyId>,
     /// The function that looks up a path in a table.
     lookup: Option<FuncId>,
 }
@@ -344,8 +354,8 @@ impl VisitorMut for PutIn<'_, '_> {
         *e = match (self.with.get(&e.span), self.lookup, path.pop()) {
             // It has the place of the path, so that nobody takes it for a call whose path is still to be found out.
             (Some(With::Always(file)), ..) => file.clone(),
-            (Some(With::Table(table, ty)), Some(lookup), Some(path)) => {
-                let table = Expr::new(ExprKind::Global(*table), *ty, path.span);
+            (Some(With::Table(table)), Some(lookup), Some(path)) => {
+                let table = Expr::new(ExprKind::Global(*table), self.types[*table], path.span);
                 let call = ExprKind::Call(lookup, vec![e.ty], vec![table, path]);
                 Expr::new(call, e.ty, e.span)
             }

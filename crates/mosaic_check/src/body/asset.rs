@@ -90,8 +90,13 @@ impl<'a> Body<'_, 'a> {
         path: Span,
     ) -> Expr {
         let ty = called.ret;
-        let computed = Computed { wanted, ty, path };
-        self.c.opener.add(func, call, computed);
+        let computed = Computed {
+            func,
+            wanted,
+            ty,
+            path,
+        };
+        self.c.opener.add(call, computed);
         if let Some(lookup) = self.c.lang.asset_opened {
             self.c.uses(Mention::Func(lookup));
         }
