@@ -6,7 +6,7 @@ use super::form::{Form, has_plain_height};
 use super::length::Length;
 use super::rules::{BORDER_WIDTHS, Classes};
 use super::slot::{Format, Part, Test};
-use super::state::{Columns, Inside, Size, State, Val, plain};
+use super::state::{Columns, Inside, Size, State, plain};
 
 type C = Classes;
 
@@ -858,11 +858,6 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
                 Columns::Unknown => {
                     let count = state.part(PropId::Columns, Part::Whole, Format::ColumnCount);
                     look.set("--n", count.unwrap_or_default());
-                    if matches!(state.get(PropId::Columns), Some(Val::Token(_))) {
-                        // Those of one theme can be as many as fit, and those of another not.
-                        let gap = state.text(PropId::Gap, Format::Px);
-                        look.set("--cg", gap.filter(|gap| gap != "0").unwrap_or("0px".into()));
-                    }
                 }
             }
         }
