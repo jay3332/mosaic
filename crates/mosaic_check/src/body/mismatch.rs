@@ -18,8 +18,9 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
-        // Two types with one name in a module, which was said there.
-        if from == wanted && self.c.diagnostics.iter().any(|d| d.code == "name.duplicate") {
+        let is_double = |d: &Diagnostic| d.code == "name.duplicate";
+        if from == wanted && self.c.diagnostics.iter().any(is_double) {
+            // Two types of a module have this name, which was said there.
             return;
         }
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
