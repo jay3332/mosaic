@@ -112,4 +112,5 @@ rustup target add wasm32-unknown-unknown
 cargo test --release -p mosaic_compute --test browser -- --ignored --nocapture --test-threads 1
 ```
 
-`MOSAIC_CHROME` is the browser if it isn't where it usually is, and `MOSAIC_SOFTWARE=1` says that it has no graphics card.
+`MOSAIC_CHROME` is the browser if it isn't where it usually is, and `MOSAIC_SOFTWARE=1` says that it has no graphics card. What WebGL 2 does without memory
+needs only Node, so `cargo test` runs it too: `tests/memory.mjs` pretends to be such a card.
