@@ -86,6 +86,15 @@ test "functions that read a state" {
 service talk {
   state count = 0
   func say() -> string = "service $count"
+  /// Gives itself to somebody who keeps it.
+  func later(left: int) -> List<(int) -> string> =
+    if left == 0 { [n => "$n of $count"] } else { [(_: int) => "$left"].concat(later(left - 1)) }
+  func again(left: int) -> (int) -> string = if left == 0 {
+    n => "$n and $count"
+  } else {
+    let next = again
+    next(left - 1)
+  }
   func more() { count += 1 }
 }
 
@@ -94,6 +103,8 @@ component Hears {
   Column {
     Says(word: () => talk.say())
     Says(word: () => "state ${talk.count}")
+    Says(word: () => talk.later(2).map(f => f(7)).join(", "))
+    Says(word: () => talk.again(2)(7))
     Button(on click => talk.more()) { "More" }
   }
 }
