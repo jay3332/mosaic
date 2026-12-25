@@ -472,7 +472,8 @@ impl<'a> Eval<'a> {
         let found = files.open(&opening);
         let found = found.and_then(|found| from_file(self.program, &found));
         self.is_missing |= found.is_none();
-        Some(found.ok_or(Stop::Unknown))
+        // Where only the files are wanted, the others are still opened.
+        Some(self.or_skipped(found.ok_or(Stop::Unknown)))
     }
 
     fn expr(&mut self, e: &Expr, locals: &mut Locals) -> Result {

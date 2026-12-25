@@ -342,8 +342,8 @@ impl Run<'_, '_> {
         let skipped = eval.skip.map_or(0, |skip| spare - skip.spare());
         self.left.work = self.left.work.saturating_sub(most - eval.rounds + skipped);
         match result {
+            Ok(_) | Err(Stop::Unknown) if is_missing => Err((piece.e.span, What::Wrong)),
             Ok(value) => Ok(Some(value)),
-            Err(Stop::Unknown) if is_missing => Err((piece.e.span, What::Wrong)),
             Err(Stop::Unknown) => {
                 let what = match (is_much, asks_language) {
                     (true, _) => What::Work,

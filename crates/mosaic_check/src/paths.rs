@@ -23,6 +23,9 @@ use crate::project::{PackageId, Project};
 /// How many wrong paths of one call are reported.
 const MOST_WRONG: usize = 3;
 
+/// What is said about a wrong path that is one of several.
+const EVERY: &str = "every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out";
+
 /// A call whose path isn't written out.
 #[derive(Clone, Copy)]
 pub(crate) struct Computed {
@@ -56,7 +59,8 @@ struct State {
     wrong: Map<Span, usize>,
     seen: Vec<Seen>,
     assets: Vec<Asset>,
-    problems: Vec<Diagnostic>,
+    /// With the call, if the path is made around it and not by whoever calls the function that it is in.
+    problems: Vec<(Option<Span>, Diagnostic)>,
 }
 
 impl<'a> Opener<'a> {
@@ -134,7 +138,7 @@ impl Files for Opener<'_> {
         if known.0 != package {
             let message = format!("two packages open `{}` through this call", opening.path);
             let problem = Diagnostic::error("asset.constant", place, message);
-            state.problems.push(problem);
+            state.problems.push((None, problem));
             return None;
         }
         Some(found)
@@ -166,7 +170,8 @@ impl Opener<'_> {
         } else if let Some(caller) = caller {
             problem = problem.label(caller, "the path comes from here");
         }
-        state.problems.push(problem);
+        let own = caller.is_none().then_some(opening.span);
+        state.problems.push((own, problem));
     }
 }
 
@@ -315,7 +320,17 @@ impl Checker<'_> {
 
     fn take_files(&mut self) -> State {
         let mut state = std::mem::take(&mut *self.opener.state());
-        self.diagnostics.append(&mut state.problems);
+        let problems = std::mem::take(&mut state.problems);
+        let paths = |call: &Span| {
+            let opened = state.opened.get(call).map_or(0, BTreeMap::len);
+            opened + state.wrong.get(call).copied().unwrap_or_default()
+        };
+        for (call, problem) in problems {
+            self.diagnostics.push(match call {
+                Some(call) if paths(&call) > 1 => problem.note(EVERY),
+                _ => problem,
+            });
+        }
         for seen in std::mem::take(&mut state.seen) {
             if !self.seen.contains(&seen) {
                 self.seen.push(seen);
