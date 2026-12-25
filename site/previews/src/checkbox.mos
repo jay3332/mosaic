@@ -1,4 +1,4 @@
-//! paint 174 fit
+//! paint 190 fit
 
 struct Thing { name: string, packed: bool = false }
 
@@ -6,7 +6,7 @@ export component Preview {
   state things =
     [Thing("Tent and pegs", packed: true), Thing("Sleeping bags", packed: true), Thing("Gas stove")]
   computed packed = things.count_where(t => t.packed)
-  Column(gap: space.md) {
+  Column(gap: space.md, pad: space.sm) {
     Checkbox(
       label: "Everything for the tent",
       hint: "$packed of ${things.count} packed",

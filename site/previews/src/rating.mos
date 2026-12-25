@@ -1,8 +1,8 @@
-//! paint 300 fit
+//! paint 316 fit
 
 export component Preview {
   state stars = 4
-  Column(gap: space.md) {
+  Column(gap: space.md, pad: space.sm) {
     Row(justify: .between) {
       Text("Your rating")
       Rating(label: "Your rating", value: bind stars)
