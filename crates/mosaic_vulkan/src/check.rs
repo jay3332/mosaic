@@ -3,6 +3,7 @@
 //! It is part of the SDK of Vulkan and of many systems. If it isn't in the usual places, `VK_LAYER_PATH` says where it is.
 
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::io::{Write as _, stderr};
 use std::path::Path;
 use std::ptr::null;
 use std::sync::Mutex;
@@ -62,7 +63,8 @@ pub(crate) fn of_chrome() -> Option<Library> {
     let place = folders
         .map(|folder| folder.join(name))
         .find(|place| place.is_file())?;
-    eprintln!("Vulkan is that of Chrome: {}", place.display());
+    // This way it is seen for tests that pass, too.
+    let _ = writeln!(stderr(), "Vulkan is that of Chrome: {}", place.display());
     Library::named(&CString::new(place.into_os_string().into_encoded_bytes()).ok()?)
 }
 
