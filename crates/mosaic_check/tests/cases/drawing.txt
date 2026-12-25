@@ -272,7 +272,8 @@ component Page {
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
 >> needs.missing 8:17 `save`: `save` needs `random`, and `note` doesn't have it
 >>   note: layouts and drawings only know their parameters: pass the value as one
->> async.no_wait 11:44 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>> async.no_wait 11:44 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: layouts and drawings run as often as the screen needs, so they start nothing
 >> effect.not_pure 15:76 `on_placed`: this calls a function value that can have effects, which pure code can't do
 >>   note: a `layout` only places its children, and does it as often as their sizes are asked for
 >> component.assign_property 20:44 `level`: `level` is a property, which only the parent changes

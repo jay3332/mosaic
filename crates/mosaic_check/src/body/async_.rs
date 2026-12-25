@@ -7,7 +7,8 @@ use mosaic_syntax::ast;
 
 use super::infer::Given;
 use super::{Body, Ret, Want};
-use crate::decl::MemberKind;
+use crate::comps::Sort;
+use crate::decl::{MemberKind, Owner};
 use crate::effects::EffectKind;
 use crate::members::Candidate;
 
@@ -262,8 +263,16 @@ impl<'a> Body<'_, 'a> {
         is_statement: bool,
     ) -> Diagnostic {
         let before = Span::new(word.file, word.start, operand.span.start);
-        let diagnostic = Diagnostic::error("async.no_wait", word, message)
-            .note("a call of an `async` function by itself starts a task");
+        let diagnostic = Diagnostic::error("async.no_wait", word, message);
+        let owner = self.func.map(|func| self.c.funcs[func].owner);
+        if let Some(Owner::Component(comp)) = owner
+            && self.c.comps[comp].sort == Sort::Primitive
+        {
+            return diagnostic.note(
+                "layouts and drawings run as often as the screen needs, so they start nothing",
+            );
+        }
+        let diagnostic = diagnostic.note("a call of an `async` function by itself starts a task");
         if !is_statement {
             return diagnostic;
         }
