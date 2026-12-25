@@ -1,4 +1,6 @@
 # Findings in the 3D renderer: which are true, and their corrections
+Taken over by the Mac, 2026-12-25 19:51 UTC
+
 Status: working
 Updated: 2026-12-25 15:40 UTC
 Paths: `crates/mosaic_3d` (also `local/space-3d`), small commits of their own
