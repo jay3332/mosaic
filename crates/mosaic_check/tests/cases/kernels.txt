@@ -461,7 +461,7 @@ kernel sel4(a: bool, b: bool) -> bool {
 >>   fix (likely): use `mul`: 8:15 `a * b` -> `a.mul(b)`
 >> type.operator 13:18 `a < b`: `<` doesn't work on a `Lanes<int>`
 >>   note: lanes have functions, and no operators
->>   fix (likely): write `a.is_less(b)`: 13:18 `a < b` -> `a.is_less(b)`
+>>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
 >> generic.bound 18:15 `min`: `min` needs a type with the trait `Comparable` for `T`, and `Lanes<int>` doesn't have it
 >>   note: lanes have functions of their own, which the functions for single values can't use: `a.min(b)`
 >> type.operator 23:15 `a == b`: `==` doesn't work on a `Lanes<int>`
@@ -469,7 +469,7 @@ kernel sel4(a: bool, b: bool) -> bool {
 >>   fix (likely): write `a.equals(b)`: 23:15 `a == b` -> `a.equals(b)`
 >> type.operator 28:15 `a && !b`: `&&` doesn't work on a `Lanes<bool>`
 >>   note: lanes have functions, and no operators
->>   fix (likely): write `a.and(!b)`: 28:15 `a && !b` -> `a.and(!b)`
+>>   fix (likely): write `a.and(b.not())`: 28:15 `a && !b` -> `a.and(b.not())`
 
 ## operators, conversions and conditions of lanes
 kernel a1(a: float32, b: float32) -> float32 { reference = if a <= b && a >= 0.5 { a } else { -b }; impl simd = if a <= b && a >= 0.5 { a } else { -b }; verify sampled(100) }
@@ -483,7 +483,7 @@ kernel a8(a: int) -> int { reference = a >> 2; impl simd = a >> 2; verify solver
 kernel a9(a: int) -> int { reference = a & 2; impl simd = a & 2; verify solver }
 >> type.operator 1:116 `a <= b && a >= 0.5`: `&&` doesn't work on a `Lanes<bool>`
 >>   note: lanes have functions, and no operators
->>   fix (likely): write `(a <= b).and(a >= 0.5)`: 1:116 `a <= b && a >= 0.5` -> `(a <= b).and(a >= 0.5)`
+>>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
 >> type.operator 1:148 `-b`: `-` doesn't work on a `Lanes<float32>`
 >>   note: lanes have functions, and no operators
 >>   fix (likely): write `b.mul(.all(-1.0))`: 1:148 `-b` -> `b.mul(.all(-1.0))`
@@ -550,6 +550,6 @@ func f(n: int, xs: List<int>) -> int {
 }
 >> kernel.over 3:18 `over`: `over` runs `twice` for every item of a list, and none is given
 >>   note: for one set of values, call `twice(…)` itself
->>   fix (likely): make it a list: 3:23 `n` -> `[n]`
+>>   fix (likely): remove `over`: 3:17 `.over` -> ``
 >> type.mismatch 4:30 `"a"`: `b` must be a `List<int>`, or an `int` for all of them, and this is a `string`
 >>   1:22 `b`: declared here

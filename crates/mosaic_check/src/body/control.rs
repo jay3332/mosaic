@@ -95,7 +95,9 @@ impl<'a> Body<'_, 'a> {
         joined: Option<Span>,
         binding: Option<BlockId>,
     ) -> Expr {
+        let written = value;
         let value = self.value(value, None);
+        self.has_no_none(written, None);
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
         self.binding = binding;

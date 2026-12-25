@@ -334,11 +334,15 @@ impl<'a> Body<'_, 'a> {
             Ty::Optional(_) => ty,
             _ => self.c.optional(ty),
         });
-        let value_span = value.span;
+        let (written, value_span) = (value, value.span);
         let value = match want {
             Some(want) => self.check(value, want),
             None => self.value(value, None),
         };
+        self.has_no_none(
+            written,
+            Some(Span::new(span.file, value_span.end, block.span.end)),
+        );
         let found = value.ty;
         let before = self.flow.fork();
         let otherwise = self.steps(block);

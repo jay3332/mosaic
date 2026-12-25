@@ -97,12 +97,20 @@ impl Body<'_, '_> {
         let right = self.type_at(b.span).unwrap_or(TypeTable::ERROR);
         let lanes = [left, right].into_iter().find(|ty| self.is_lanes(*ty))?;
         let of = self.show(lanes);
+        let found = self.c.diagnostics.split_off(reported);
+        // With what the messages about the two sides say, because this one stands for them.
+        let corrected = |this: &Self, side: &ast::Expr| {
+            let mut known = this.in_lanes.iter().rev();
+            known
+                .find(|(at, _)| *at == side.span)
+                .map(|(_, new)| new.clone())
+        };
         let object = |this: &mut Self, side: &ast::Expr, ty| match this.is_lanes(ty) {
-            true => this.as_object(side.span),
+            true => corrected(this, side).unwrap_or_else(|| this.as_object(side.span)),
             false => format!("Lanes.all({})", this.c.text(side.span)),
         };
         let value = |this: &mut Self, side: &ast::Expr, ty| match this.is_lanes(ty) {
-            true => this.c.text(side.span).to_owned(),
+            true => corrected(this, side).unwrap_or_else(|| this.c.text(side.span).to_owned()),
             false => format!(".all({})", this.c.text(side.span)),
         };
         let (x, y) = (object(self, a, left), value(self, b, right));
@@ -123,7 +131,6 @@ impl Body<'_, '_> {
             Op::And => format!("{x}.and({y})"),
             _ => format!("{x}.or({y})"),
         };
-        let found = self.c.diagnostics.split_off(reported);
         let is_about_it = |d: &Diagnostic| {
             [span, a.span, b.span].contains(&d.span)
                 && matches!(
@@ -172,6 +179,7 @@ impl Body<'_, '_> {
 
     fn no_operator(&mut self, sign: &str, of: &str, new: String, span: Span) {
         let message = format!("`{sign}` doesn't work on a `{of}`");
+        self.in_lanes.push((span, new.clone()));
         self.report(
             Diagnostic::error("type.operator", span, message)
                 .note("lanes have functions, and no operators")
@@ -199,6 +207,13 @@ impl Body<'_, '_> {
             let shown = self.show(value.ty);
             let message = format!("a condition is a `bool`, and this is a `{shown}`");
             self.report(Diagnostic::error("type.mismatch", span, message).note(CHOOSE));
+            return true;
+        }
+        // The test alone, written for lanes, would be no condition either.
+        let about = self.c.diagnostics.iter_mut().rev();
+        if let Some(about) = about.into_iter().find(|d| d.span == span) {
+            about.fixes.clear();
+            about.notes.push(CHOOSE.into());
         }
         true
     }

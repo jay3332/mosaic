@@ -332,6 +332,10 @@ pub(crate) struct Body<'c, 'a> {
     quiet_implied: bool,
     /// The chain with a `?.` that was checked last, and where each value before a `?.` in it ends.
     skipping: (Span, Vec<u32>),
+    /// What was said to be written in place of operators between lanes, by where they stand.
+    in_lanes: Vec<(Span, String)>,
+    /// The last chain with a `?.` on something that is never `none`, if its own value isn't an optional either.
+    never_none: Option<Span>,
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
     /// The variable whose new value is being checked.
@@ -392,6 +396,8 @@ impl<'c, 'a> Body<'c, 'a> {
             implied: None,
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
+            never_none: None,
+            in_lanes: Vec::new(),
             needs_value: Span::default(),
             growing: None,
             assigning: None,

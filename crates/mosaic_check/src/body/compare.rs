@@ -163,6 +163,7 @@ impl<'a> Body<'_, 'a> {
             }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {
+                self.has_no_none(value, None);
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
             }
             if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
