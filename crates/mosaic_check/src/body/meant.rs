@@ -7,7 +7,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op, ExprKind as Kind, Ident, ItemKind
 use super::infer::{Arg, Given};
 use super::{Body, Part, Want};
 use crate::decl::{Def, MemberKind, OtherId, Sig, TypeDef};
-use crate::text::{is_inside, list_of_names};
+use crate::text::is_inside;
 
 /// The type of the icons.
 pub(super) const ICON: &str = "IconData";
@@ -411,27 +411,21 @@ impl<'a> Body<'_, 'a> {
         Some((icon, format!("`.{icon}` was called `{name}` before")))
     }
 
-    /// Which icons show or mean something, as `mosaic icons` says.
-    pub(super) fn icons_for(&self, name: &str) -> Option<String> {
-        let command = name.replace('_', " ");
-        let icons = self.icons();
+    /// Icons that show or mean something, as `mosaic icons` finds them, those that fit best first.
+    pub(super) fn icons_for(&self, name: &str) -> Vec<&'a str> {
+        let wanted = name.replace('_', " ");
         // Those that are described by it earlier fit better, and `file` fits better than `file_minus`.
-        let mut found: Vec<(usize, &str)> = icons
+        let mut found: Vec<(usize, &str)> = self
+            .icons()
             .iter()
             .filter_map(|(icon, words)| {
                 let mut words = words.split([',', ';']).map(str::trim);
-                let at = words.position(|word| word == command)?;
+                let at = words.position(|word| word == wanted)?;
                 Some((at + 4 * icon.split('_').count(), *icon))
             })
             .collect();
         found.sort_unstable();
-        let shown = found.iter().take(4).map(|(_, icon)| format!(".{icon}"));
-        (!found.is_empty()).then(|| {
-            format!(
-                "for this there is {}; `mosaic icons {command}` shows more",
-                list_of_names(shown).replace(" and ", " or ")
-            )
-        })
+        found.into_iter().map(|(_, icon)| icon).collect()
     }
 
     /// All icons of the library with the words for them.

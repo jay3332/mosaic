@@ -512,8 +512,21 @@ component Page {
 >>   note: `.person_cycling` was called `bike` before
 >>   fix (likely): use `.person_cycling`: 3:11 `bike` -> `person_cycling`
 >> type.unknown_implied 4:11 `bicycle`: `IconData` has nothing named `.bicycle`
->>   note: for this there is `.person_cycling`; `mosaic icons bicycle` shows more
+>>   fix (likely): use `.person_cycling`, which shows it: 4:11 `bicycle` -> `person_cycling`
 >> type.unknown_implied 5:11 `wify`: `IconData` has nothing named `.wify`
 >>   fix (likely): use `.wifi`: 5:11 `wify` -> `wifi`
 >> type.unknown_implied 6:11 `zebra_crossing`: `IconData` has nothing named `.zebra_crossing`
 >>   note: `mosaic icons zebra crossing` looks for icons by what they show or mean
+
+## words for several icons
+component Page {
+  Row {
+    Icon(.garbage, label: "Remove")
+    Icon(.delete, label: "Remove")
+    Icon(.picture, label: "Picture")
+  }
+}
+>> type.unknown_implied 3:11 `garbage`: `IconData` has nothing named `.garbage`
+>>   note: `mosaic icons garbage` looks for icons by what they show or mean
+>> type.unknown_implied 5:11 `picture`: `IconData` has nothing named `.picture`
+>>   note: for this there is `.image`, `.images`, `.image_down` or `.image_minus`; `mosaic icons picture` shows them all

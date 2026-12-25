@@ -753,7 +753,7 @@ component Page {
 ## what a component of the library has
 component People {
   Column {
-    Table(label: "People", items: ["Ada"], columns: [TableColumn("Name", text: (name: string) => name)])
+    Table(label: "People", items: ["Ada"], key: name => name, columns: [TableColumn("Name", text: (name: string) => name)])
     Checkbox(label: "Name", items: ["Ada"])
   }
 }
@@ -765,7 +765,7 @@ component People {
 ## what a list to choose from has
 component People {
   state chosen = "Ada"
-  Select(label: "Name", items: ["Ada"], value: bind chosen)
+  Select(label: "Name", items: ["Ada"], name: name => name, value: bind chosen)
 }
 >> component.unknown_argument 3:25 `items`: `Select` has no property `items`
 >>   fix (certain): use `options`: 3:25 `items` -> `options`

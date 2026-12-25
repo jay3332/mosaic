@@ -20,7 +20,7 @@ use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
 use crate::suggest::{Use, foreign};
 use crate::syms::sym;
-use crate::text::{is_inside, similar};
+use crate::text::{is_inside, list_of_names, similar};
 
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
@@ -859,6 +859,10 @@ impl<'a> Body<'_, 'a> {
         let names = self.c.member_names(ty, false, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let text = name.name.as_str();
+        let icons = match shown == ICON {
+            true => self.icons_for(text),
+            false => Vec::new(),
+        };
         let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
         if let Some(corner) = corner {
             diagnostic = diagnostic.note(corner.hint);
@@ -869,11 +873,23 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             );
-        } else if let Some(icons) = Some(())
-            .filter(|()| shown == ICON)
-            .and_then(|()| self.icons_for(text))
-        {
-            diagnostic = diagnostic.note(icons);
+        } else if let [first, others @ ..] = &icons[..] {
+            diagnostic = match others {
+                [] => diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("use `.{first}`, which shows it"),
+                    name.span,
+                    *first,
+                ),
+                _ => {
+                    let shown = icons.iter().take(4).map(|icon| format!(".{icon}"));
+                    let shown = list_of_names(shown).replace(" and ", " or ");
+                    let command = text.replace('_', " ");
+                    diagnostic.note(format!(
+                        "for this there is {shown}; `mosaic icons {command}` shows them all"
+                    ))
+                }
+            };
         } else if let Some(better) = similar(text, names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
