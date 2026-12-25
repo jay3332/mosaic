@@ -381,7 +381,7 @@ impl Parser<'_> {
                         let before = p.pos;
                         p.beside(|p| member(p, before));
                         if p.pos == before {
-                            p.expected(what);
+                            p.no_member(what);
                             p.skip_one();
                             p.skip_line();
                         }
@@ -411,7 +411,7 @@ impl Parser<'_> {
                 let before = p.pos;
                 p.beside(|p| member(p, open));
                 if p.pos == before {
-                    p.expected(what);
+                    p.no_member(what);
                     p.skip_one();
                     p.skip_line();
                 }
@@ -536,6 +536,8 @@ impl Parser<'_> {
         };
         let value = if self.eat(T::Eq) {
             self.beside(|p| p.expr_after("`=`"))
+        } else if self.at(T::LBrace) && !name.name.is_empty() {
+            self.block_after(name, word)
         } else {
             self.structural(|p| {
                 Diagnostic::error(

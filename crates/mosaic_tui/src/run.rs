@@ -1,7 +1,9 @@
 //! Runs a program in a terminal.
 
+use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
 
 use mosaic_scene::{Input, Key, NamedKey, Point, PointerAction, PointerKind, Size, Str};
 
@@ -21,12 +23,24 @@ const FAR_FRAME: f64 = 1000.0 / 30.0;
 /// How long to wait for the rest of something that starts with Escape, before it is the key: here, and far away.
 const ESCAPE: f64 = 25.0;
 const FAR_ESCAPE: f64 = 60.0;
-/// The same for something long.
+/// The same for something long, and for what can only be an answer.
 const STRING: f64 = 1000.0;
+const ANSWER: f64 = 10_000.0;
 
 /// How long the first frame waits for the terminal to say what it can do.
 const ANSWERS: f64 = 150.0;
 const FAR_ANSWERS: f64 = 500.0;
+
+/// How long the end waits for answers that are on their way.
+const LAST: f64 = 250.0;
+const FAR_LAST: f64 = 1000.0;
+
+/// Through a connection, the terminal is asked whether it has seen everything each time this many bytes were sent. Until it
+/// has answered [`PENDING`] times, nothing more is painted: it would wait somewhere between, and be old when it is seen.
+const PART: usize = 1500;
+const PENDING: usize = 2;
+/// Milliseconds after which the terminal doesn't answer such questions at all.
+const NEVER: f64 = 3000.0;
 
 /// How long a terminal may take to tell what is on the clipboard. Some ask the person first.
 const CLIPBOARD: f64 = 3000.0;
@@ -50,7 +64,7 @@ pub fn run(options: Options, mut app: impl App) -> io::Result<()> {
         return print(&options, &mut app);
     };
     restore_after_panics();
-    let terminal = Terminal::open()?;
+    let terminal = Terminal::open(options.full_screen)?;
     Runner::new(options, app, capabilities, terminal).run()
 }
 
@@ -61,11 +75,18 @@ fn restore_after_panics() {
     ONCE.call_once(|| {
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
+            let telling = TELLING.lock().unwrap_or_else(PoisonError::into_inner);
             sys::restore();
             before(info);
+            drop(telling);
+            // If the program goes on, it needs the terminal again.
+            sys::nudge();
         }));
     });
 }
+
+/// Held while a panic is told, so that the program doesn't take the terminal again meanwhile.
+static TELLING: Mutex<()> = Mutex::new(());
 
 fn resize_event((columns, rows): (i32, i32), least: (i32, i32)) -> Event {
     Event::Input(Input::Resize {
@@ -131,6 +152,16 @@ struct Runner<A> {
     place: Modes,
     modes: Modes,
     is_far: bool,
+    /// When the terminal was asked whether it has seen everything, for the answers that are still missing. None if it
+    /// doesn't answer.
+    pending: Option<VecDeque<f64>>,
+    /// Bytes since the last question of that kind.
+    sent: usize,
+    /// When the last question was asked, and whether there ever was an answer.
+    asked_at: f64,
+    has_answered: bool,
+    /// A signal that came while the program was stopped.
+    ended: Option<i32>,
     /// When the last bytes arrived, and the last frame was painted.
     read_at: f64,
     painted_at: f64,
@@ -167,6 +198,11 @@ impl<A: App> Runner<A> {
             output: Vec::new(),
             modes: Modes::default(),
             is_far: !sys::is_here(),
+            pending: Some(VecDeque::new()),
+            sent: 0,
+            asked_at: f64::NEG_INFINITY,
+            has_answered: false,
+            ended: None,
             read_at: 0.0,
             painted_at: f64::NEG_INFINITY,
             interrupted_at: None,
@@ -182,14 +218,57 @@ impl<A: App> Runner<A> {
     fn run(mut self) -> io::Result<()> {
         let result = self.live();
         // Whatever happened, the terminal gets its own back.
-        self.screen.leave(&mut self.output);
-        let written = self.terminal.write(&self.output);
-        self.terminal.set_cleanup(&self.cleanup(false));
-        sys::restore();
+        let written = self.give_back();
         if let Some(signal) = result? {
             self.terminal.die(signal);
         }
         written
+    }
+
+    /// Leaves the terminal as it was, for whatever comes after the program.
+    fn give_back(&mut self) -> io::Result<()> {
+        self.screen.leave(&mut self.output);
+        self.output.extend(self.cleanup(false));
+        // Answers that are still on their way, and moves of the mouse, would be typed into the shell.
+        let can_wait = self.shell.capabilities.can_be_asked
+            && !self.terminal.is_restored()
+            && (self.has_answered || now() < self.asked_at + STRING);
+        if can_wait {
+            self.output.extend_from_slice(modes::READY);
+        }
+        let written = self.terminal.write(&self.output);
+        self.output.clear();
+        let is_whole = self.terminal.finish();
+        let cleanup = match is_whole {
+            true => Vec::new(),
+            false => self.cleanup(true),
+        };
+        self.terminal.set_cleanup(&cleanup);
+        if can_wait && is_whole {
+            self.await_last();
+        }
+        sys::restore();
+        written
+    }
+
+    /// Reads until the terminal has answered the last question.
+    fn await_last(&mut self) {
+        let mut left = self.pending.take().map_or(0, |all| all.len()) + 1;
+        let end = now() + if self.is_far { FAR_LAST } else { LAST };
+        while left > 0 && now() < end {
+            let Ok(woken) = self.terminal.wait(Some(end - now())) else {
+                break;
+            };
+            self.ended = self.ended.or(woken.ended);
+            if woken.ended.is_some() || woken.input && !self.read().unwrap_or(false) {
+                break;
+            }
+            while let Some(item) = self.parser.next() {
+                left -= usize::from(item == Item::Reply(Reply::Ready)).min(left);
+            }
+        }
+        self.pending = Some(VecDeque::new());
+        self.sent = 0;
     }
 
     /// What brings the terminal back. After a crash the cursor may be anywhere.
@@ -214,6 +293,22 @@ impl<A: App> Runner<A> {
         self.terminal.enter(&on, &self.cleanup(true))
     }
 
+    /// Takes it over again, after something else had it: nobody knows what is in it now.
+    fn enter_again(&mut self) -> io::Result<()> {
+        // A panic has to be told first.
+        drop(TELLING.lock().unwrap_or_else(PoisonError::into_inner));
+        self.enter()?;
+        self.screen.restart();
+        // The size may be different, and has to be told in any case. The colors as well.
+        self.shell.size = (0, 0);
+        self.resize()?;
+        if self.shell.capabilities.can_be_asked {
+            self.output.extend_from_slice(modes::COLORS);
+            self.asked_at = now();
+        }
+        Ok(())
+    }
+
     /// Until the program ends. Returns the signal if it was one.
     fn live(&mut self) -> io::Result<Option<i32>> {
         self.enter()?;
@@ -221,18 +316,19 @@ impl<A: App> Runner<A> {
             return Ok(Some(signal));
         }
         self.app.start(&mut self.shell);
-        self.resize();
+        self.resize()?;
         for item in std::mem::take(&mut self.early) {
-            self.take(item);
+            self.take(item)?;
         }
         loop {
+            self.do_wishes()?;
+            if self.ended.is_some() {
+                return Ok(self.ended);
+            }
             if self.terminal.is_restored() {
                 // The program survived a panic.
-                self.enter()?;
-                self.screen.forget();
-                self.shell.request_frame();
+                self.enter_again()?;
             }
-            self.do_wishes()?;
             let wait = self.paint()?;
             if self.shell.quits {
                 return Ok(None);
@@ -250,11 +346,14 @@ impl<A: App> Runner<A> {
         let mut capabilities = self.shell.capabilities.clone();
         capabilities.cell = size.cell;
         if capabilities.can_be_asked {
-            self.has_probes = self.options.full_screen;
+            self.has_probes = self.options.full_screen && size.rows > 1;
             if self.has_probes {
                 self.parser.awaits_positions = 2;
             }
-            self.terminal.write(&modes::questions(self.has_probes))?;
+            let takes_strings = capabilities.takes_strings;
+            let questions = modes::questions(self.has_probes, takes_strings);
+            self.terminal.write(&questions)?;
+            self.asked_at = now();
             let end = now() + if self.is_far { FAR_ANSWERS } else { ANSWERS };
             loop {
                 let left = end - now();
@@ -272,6 +371,7 @@ impl<A: App> Runner<A> {
                 while let Some(item) = self.parser.next() {
                     match item {
                         Item::Reply(reply) => {
+                            self.has_answered = true;
                             is_done |= matches!(reply, Reply::Attributes(_));
                             self.learn(&mut capabilities, &reply);
                         }
@@ -337,23 +437,58 @@ impl<A: App> Runner<A> {
     }
 
     /// Asks for the size, and tells it.
-    fn resize(&mut self) {
+    fn resize(&mut self) -> io::Result<()> {
         let size = self.terminal.size();
         let cells = (size.columns.clamp(1, 1000), size.rows.clamp(1, 1000));
-        if let (Some(cell), true) = (size.cell, size.cell != self.shell.capabilities.cell) {
-            self.shell.capabilities.cell = Some(cell);
-            self.screen
-                .set_capabilities(self.shell.capabilities.clone());
-            self.shell.request_frame();
+        if size.cell.is_some() && size.cell != self.shell.capabilities.cell {
+            let mut capabilities = self.shell.capabilities.clone();
+            capabilities.cell = size.cell;
+            self.adopt(capabilities)?;
         }
-        if self.shell.size == cells {
-            return;
-        }
-        self.shell.size = cells;
+        let before = std::mem::replace(&mut self.shell.size, cells);
+        // Also if it is the same as before: it may have been another one in between, and the terminal has cut its lines.
         self.screen.resize(cells.0, cells.1);
         self.shell.request_frame();
-        self.app
-            .event(&mut self.shell, resize_event(cells, self.options.least));
+        if before != cells {
+            let event = resize_event(cells, self.options.least);
+            self.app.event(&mut self.shell, event);
+        }
+        Ok(())
+    }
+
+    /// Whether what is painted now would be seen soon.
+    fn is_free(&mut self) -> bool {
+        if self.terminal.is_behind() {
+            return false;
+        }
+        let Some(pending) = &self.pending else {
+            return true;
+        };
+        if pending.front().is_some_and(|at| now() > at + NEVER) {
+            self.pending = None;
+            return true;
+        }
+        pending.len() < PENDING
+    }
+
+    /// Sends what was collected.
+    fn send_output(&mut self) -> io::Result<()> {
+        if self.output.is_empty() {
+            return Ok(());
+        }
+        self.sent += self.output.len();
+        if self.is_far
+            && self.sent >= PART
+            && self.has_answered
+            && let Some(pending) = &mut self.pending
+        {
+            self.output.extend_from_slice(modes::READY);
+            pending.push_back(now());
+            self.sent = 0;
+        }
+        self.terminal.write(&self.output)?;
+        self.output.clear();
+        Ok(())
     }
 
     /// Paints if it is time for it. Returns how long to wait for what comes next.
@@ -361,8 +496,10 @@ impl<A: App> Runner<A> {
         let time = now();
         let frame = if self.is_far { FAR_FRAME } else { FRAME };
         let next = self.painted_at + frame;
+        let is_free = self.is_free();
         // The last frame is always painted, as it may stay.
-        if self.shell.wants_frame && (time >= next || self.shell.quits) {
+        let paints = self.shell.wants_frame && (is_free && time >= next || self.shell.quits);
+        if paints {
             self.painted_at = time;
             self.shell.wants_frame = false;
             let target = Target {
@@ -372,14 +509,18 @@ impl<A: App> Runner<A> {
             };
             self.app.frame(&mut self.shell, target);
         }
-        self.screen.set_cursor(self.shell.caret);
-        self.screen.flush(&mut self.output);
-        if !self.output.is_empty() {
-            self.terminal.write(&self.output)?;
-            self.output.clear();
+        // Before a frame there may be only a part of something, such as an empty screen of another size.
+        if paints || is_free && !self.shell.wants_frame {
+            self.screen.set_cursor(self.shell.caret);
+            self.screen.flush(&mut self.output);
         }
+        self.send_output()?;
+        // Otherwise the terminal says when it is time.
+        let is_free = self.is_free();
+        let pending = self.pending.as_ref().and_then(VecDeque::front);
         let times = [
-            self.shell.wants_frame.then_some(self.painted_at + frame),
+            (self.shell.wants_frame && is_free).then_some(self.painted_at + frame),
+            pending.filter(|_| !is_free).map(|at| at + NEVER),
             self.shell.wake_at,
             self.parser
                 .is_waiting()
@@ -396,6 +537,7 @@ impl<A: App> Runner<A> {
     /// How long to wait for the rest of a sequence.
     fn patience(&self) -> f64 {
         match self.parser.is_in_string() {
+            true if self.has_answered && self.parser.is_in_answer() => ANSWER,
             true => STRING,
             false if self.is_far => FAR_ESCAPE,
             false => ESCAPE,
@@ -409,13 +551,17 @@ impl<A: App> Runner<A> {
         }
         if woken.suspend {
             self.suspend()?;
+            if self.ended.is_some() {
+                return Ok(self.ended);
+            }
         } else if woken.resumed {
-            // It was stopped without a chance to clean up, and something else used the terminal.
-            self.enter()?;
-            self.screen.forget();
-        }
-        if woken.resized || woken.resumed {
-            self.resize();
+            // It was stopped without a chance to clean up, so everything is still on. What was sent may be cut anywhere.
+            self.terminal.drop_rest();
+            let cleanup = self.cleanup(true);
+            self.terminal.write(&cleanup)?;
+            self.enter_again()?;
+        } else if woken.resized {
+            self.resize()?;
         }
         if woken.input {
             if !self.read()? {
@@ -423,15 +569,15 @@ impl<A: App> Runner<A> {
                 return Ok(Some(HANG_UP));
             }
             while let Some(item) = self.parser.next() {
-                self.take(item);
+                self.take(item)?;
             }
         }
         if self.parser.is_waiting() && now() >= self.read_at + self.patience() {
             if let Some(item) = self.parser.give_up() {
-                self.take(item);
+                self.take(item)?;
             }
             while let Some(item) = self.parser.next() {
-                self.take(item);
+                self.take(item)?;
             }
         }
         self.tell_wheel();
@@ -458,7 +604,7 @@ impl<A: App> Runner<A> {
         self.app.event(&mut self.shell, Event::Input(input))
     }
 
-    fn take(&mut self, item: Item) {
+    fn take(&mut self, item: Item) -> io::Result<()> {
         if !matches!(item, Item::Mouse(Mouse::Wheel { .. })) {
             self.tell_wheel();
         }
@@ -473,8 +619,9 @@ impl<A: App> Runner<A> {
             Item::Paste(text) => {
                 self.send(Input::Paste(text.as_str().into()));
             }
-            Item::Reply(reply) => self.answer(&reply),
+            Item::Reply(reply) => self.answer(&reply)?,
         }
+        Ok(())
     }
 
     fn press(&mut self, key: Key) {
@@ -595,8 +742,14 @@ impl<A: App> Runner<A> {
     }
 
     /// An answer to a question, or news.
-    fn answer(&mut self, reply: &Reply) {
+    fn answer(&mut self, reply: &Reply) -> io::Result<()> {
+        self.has_answered = true;
         match reply {
+            Reply::Ready => {
+                if let Some(pending) = &mut self.pending {
+                    pending.pop_front();
+                }
+            }
             Reply::Clipboard(text) => {
                 if !self.asked.is_empty() {
                     let (id, _) = self.asked.remove(0);
@@ -607,12 +760,11 @@ impl<A: App> Runner<A> {
             reply => {
                 let mut capabilities = self.shell.capabilities.clone();
                 if !self.learn(&mut capabilities, reply) {
-                    return;
+                    return Ok(());
                 }
                 let has_fonts = capabilities.joins != self.shell.capabilities.joins;
                 let before = self.shell.appearance.clone();
-                // A terminal that can't be written to is noticed soon enough.
-                let _ = self.adopt(capabilities);
+                self.adopt(capabilities)?;
                 if has_fonts {
                     self.app.notice(&mut self.shell, Notice::Fonts);
                 }
@@ -621,6 +773,7 @@ impl<A: App> Runner<A> {
                 }
             }
         }
+        Ok(())
     }
 
     fn pasted(&mut self, id: RequestId, text: Option<String>) {
@@ -648,7 +801,10 @@ impl<A: App> Runner<A> {
                     }
                 }
                 Wish::Bell => self.output.push(7),
-                Wish::AskColors => self.output.extend_from_slice(modes::COLORS),
+                Wish::AskColors => {
+                    self.output.extend_from_slice(modes::COLORS);
+                    self.asked_at = now();
+                }
                 Wish::Copy(text) => {
                     sys::write_clipboard(&text);
                     if can_talk && cfg!(unix) {
@@ -668,7 +824,8 @@ impl<A: App> Runner<A> {
                     if !is_read {
                         if self.shell.capabilities.can_be_asked {
                             self.output.extend_from_slice(modes::CLIPBOARD);
-                            self.asked.push((id, now()));
+                            self.asked_at = now();
+                            self.asked.push((id, self.asked_at));
                         } else {
                             self.pasted(id, None);
                         }
@@ -683,23 +840,13 @@ impl<A: App> Runner<A> {
     /// Gives the terminal back until the shell continues the program.
     fn suspend(&mut self) -> io::Result<()> {
         self.app.notice(&mut self.shell, Notice::Suspended);
-        self.screen.leave(&mut self.output);
-        self.terminal.write(&self.output)?;
-        self.output.clear();
-        self.terminal.set_cleanup(&self.cleanup(false));
-        sys::restore();
-        self.terminal.stop();
-        self.enter()?;
-        self.screen.restart();
-        // It may be different now, and has to be told in any case.
-        self.shell.size = (0, 0);
-        self.resize();
-        self.shell.request_frame();
-        self.app.notice(&mut self.shell, Notice::Resumed);
-        // Its colors as well.
-        if self.shell.capabilities.can_be_asked {
-            self.output.extend_from_slice(modes::COLORS);
+        self.give_back()?;
+        self.ended = self.ended.or(self.terminal.stop());
+        if self.ended.is_some() {
+            return Ok(());
         }
+        self.enter_again()?;
+        self.app.notice(&mut self.shell, Notice::Resumed);
         Ok(())
     }
 }

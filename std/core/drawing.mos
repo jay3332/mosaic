@@ -56,6 +56,27 @@ export extend Canvas {
   intrinsic func rotate(by: deg)
   intrinsic func scale(by: float)
   intrinsic func clip(rect: Rect, radius: px = 0px)
+
+  /// Asks for the color of every point by itself. A `draw` with `func pixel(at: Point, size: Size) -> Color` is painted by this.
+  func shade(size: Size, pixel: (Point, Size) -> Color) {
+    let columns = (size.width / 1px).ceil()
+    if columns < 1 { return }
+    for row in 0..<(size.height / 1px).ceil() {
+      let top = 1px * row
+      // Neighbors of the same color are one rectangle.
+      var start = 0
+      var color = pixel(Point(0.5px, top + 0.5px), size)
+      for column in 1..<columns {
+        let next = pixel(Point(1px * column + 0.5px, top + 0.5px), size)
+        if next != color {
+          self.fill_rect(Rect(1px * start, top, 1px * (column - start), 1px), color)
+          start = column
+          color = next
+        }
+      }
+      self.fill_rect(Rect(1px * start, top, 1px * (columns - start), 1px), color)
+    }
+  }
 }
 
 /// The size a `layout` may use. A side without a limit is `px.unlimited`.

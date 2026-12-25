@@ -343,21 +343,24 @@ fn state_stays_after_an_edit() {
     assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
 }
 
-/// What the checker doesn't compile yet isn't called a mistake of the program. When it does, this needs another example or can go.
+/// A component around the current route shows it, also by itself.
 #[test]
-fn what_is_not_compiled_yet() {
+fn a_frame_around_routes() {
     let small = workspace(&[(
         "main.mos",
         "\
-theme Mine { color { text = #112233 } }
-component Inner { property look: Theme
-  Column(theme: self.look) { Text(\"a\") }
+app A {
+  route \"/\" => Home()
+  window Main() { Frame() }
 }
-component Outer { Inner(look: Mine) }
+component Home { Text(\"home\") }
+component Frame { Column { Text(\"around\"); Router() } }
 ",
     )]);
-    let stop = open_one(&small, "Outer", &[]).stop().unwrap();
-    assert!(stop.message.contains("can't be run yet"), "{stop:?}");
+    let stage = open_one(&small, "Frame", &[]);
+    assert_eq!(words(&stage), "Column\nText \"around\"\nHome \"home\"");
+    let stage = open_one(&small, "Home", &[]);
+    assert_eq!(stage.play().program.app.as_ref().unwrap().routes.len(), 0);
 }
 
 /// A window that nobody gave a height is as high as what is in it, also after an edit, but never too high for a picture.

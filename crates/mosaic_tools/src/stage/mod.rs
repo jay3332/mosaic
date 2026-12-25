@@ -63,10 +63,8 @@
 //! - `mosaic run` has windows and a world outside of its own, so it takes the [`Play`] and not the stage.
 //! - `mosaic test` and `mosaic approve` run the tests of a program with `mosaic_interp::tools::run_tests`. They need the checked
 //!   program like a stage does, and are to be the third thing that `script.rs` makes of it.
-//! - A test called `sample` is to give values for properties, in place of those made from types. Both wait for the checker to
-//!   compile `test` blocks.
+//! - A test called `sample` is to give values for properties, in place of those made from types.
 
-mod for_now;
 mod notes;
 mod offstage;
 mod script;
@@ -263,10 +261,6 @@ impl Stage {
         let trap = self.session.stopped()?;
         let message = match trap.code() {
             Code::Interrupted => "this doesn't end, or needs far too long".to_owned(),
-            // A program with errors isn't run, so nothing was reported.
-            Code::Unsupported if trap.message().contains("the checker has reported") => {
-                "this can't be run yet: the checker accepts it, but doesn't compile it".to_owned()
-            }
             _ => trap.message().to_owned(),
         };
         let hint = match trap.code() {

@@ -78,6 +78,11 @@ impl Meeting {
         if lo > hi { (-INF, INF) } else { (lo, hi) }
     }
 
+    /// Whether the second way has the number of the first one plus something that is always the same, as after `i += 1`.
+    pub fn is_step(&self) -> bool {
+        matches!(&self.sides, [Side::At(a), Side::At(b)] if a.sym == b.sym)
+    }
+
     /// Whether the second way has smaller, or larger ones.
     pub fn grew(&self) -> (bool, bool) {
         let [a, b] = self.ranges;

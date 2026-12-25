@@ -1,13 +1,11 @@
 //! Clip paths and masks: what they leave of other elements.
 
-use super::path::Lines;
-use super::raster::{Area, Mask};
+use super::raster::{Area, Mask, mul255};
 use super::style::Style;
 use super::values::Transform;
 use super::xml::MAX_DEPTH;
-use super::{Painter, Place, box_transform, is_shape};
+use super::{Painter, Place, box_transform, is_shape, own_transform, rectangle};
 use crate::Error;
-use crate::color::mul255;
 
 impl<'a> Painter<'a> {
     /// What a clip path leaves of `target`, together with the clip that is already there.
@@ -17,27 +15,28 @@ impl<'a> Painter<'a> {
         target: usize,
         place: Place<'_>,
     ) -> Result<Mask, Error> {
-        self.check_work()?;
         if place.depth > MAX_DEPTH {
             return Ok(Mask::default());
         }
-        let style = self.style(element, &Style::default());
+        let style = self.own_style(element)?;
         let mut place = place.transformed(Transform::IDENTITY);
-        let own_clip;
+        let mut own_clip = Mask::default();
         if let Some(clip) = self.find_kind(style.clip, "clipPath") {
             own_clip = self.clip(clip, target, place)?;
             place.clip = Some(&own_clip);
         }
-        place = place.transformed(style.transform.map_or(Transform::IDENTITY, Transform::read));
+        place = place.transformed(own_transform(element, &style, place.viewport));
         if self.document.get(element, "clipPathUnits") == Some("objectBoundingBox") {
-            let Some(transform) = box_transform(self.bounds(target, place)) else {
+            let Some(transform) = box_transform(self.bounds(target, place)?) else {
+                own_clip.free(&mut self.budget);
                 return Ok(Mask::default());
             };
             place = place.transformed(transform);
         }
         let mut result = Mask::default();
         self.add_clips(element, &style, place, &mut result)?;
-        clip_mask(&mut result, place.clip);
+        self.reduce(&mut result, place.clip)?;
+        own_clip.free(&mut self.budget);
         Ok(result)
     }
 
@@ -49,7 +48,6 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
         all: &mut Mask,
     ) -> Result<(), Error> {
-        self.check_work()?;
         let document = self.document;
         let target = if self.name(element) == "use" {
             self.reference(element)
@@ -57,25 +55,23 @@ impl<'a> Painter<'a> {
             None
         };
         for child in document.children(element).chain(target) {
-            let style = self.style(child, style);
-            let mut place =
-                place.transformed(style.transform.map_or(Transform::IDENTITY, Transform::read));
+            let style = self.style(child, style)?;
+            let mut place = place.transformed(own_transform(child, &style, place.viewport));
             if !style.is_displayed || !style.is_visible || place.depth > MAX_DEPTH {
                 continue;
             }
             let mut own_clip = Mask::default();
             if let Some(clip) = self.find_kind(style.clip, "clipPath") {
                 own_clip = self.clip(clip, child, place)?;
-                self.take_memory(own_clip.pixels())?;
                 place.clip = Some(&own_clip);
             }
             if is_shape(self.name(child)) {
-                let lines = self.outline(child, 0.0, place);
-                let mut mask = self.cover(lines, style.clip_even_odd, place);
+                let lines = self.outline(child, 0.0, place)?;
+                let mut mask = self.cover(&lines, style.clip_even_odd, place)?;
                 if style.clip.is_some() {
-                    clip_mask(&mut mask, place.clip);
+                    self.reduce(&mut mask, place.clip)?;
                 }
-                self.unite(all, mask);
+                self.unite(all, mask)?;
             } else if matches!(self.name(child), "use" | "g") {
                 let [x, y] = self.point(child, ["x", "y"], place.viewport);
                 self.add_clips(
@@ -85,51 +81,67 @@ impl<'a> Painter<'a> {
                     all,
                 )?;
             }
-            self.memory += own_clip.pixels();
+            own_clip.free(&mut self.budget);
         }
         Ok(())
     }
 
     /// Adds what a mask covers to another one.
-    fn unite(&mut self, all: &mut Mask, mask: Mask) {
+    fn unite(&mut self, all: &mut Mask, mask: Mask) -> Result<(), Error> {
         let (a, b) = (Area::of(all), Area::of(&mask));
+        if b.is_empty() {
+            return Ok(());
+        }
         if a.is_empty() {
             *all = mask;
-            return;
+            return Ok(());
         }
-        if b.is_empty() {
-            return;
-        }
-        let (x, y) = (a.left.min(b.left), a.top.min(b.top));
-        let (width, height) = (a.right.max(b.right) - x, a.bottom.max(b.bottom) - y);
-        self.work = self.work.saturating_sub(4 * (width * height) as u64);
-        let data = (0..width * height).map(|i| {
-            let (x, y) = (x + i % width, y + i / width);
-            let (a, b) = (all.at(x, y), mask.at(x, y));
-            a + mul255(b, 255 - a)
-        });
-        let data = data.collect();
-        *all = Mask {
-            x,
-            y,
-            width,
-            height,
-            data,
+        let whole = Area {
+            left: a.left.min(b.left),
+            top: a.top.min(b.top),
+            right: a.right.max(b.right),
+            bottom: a.bottom.max(b.bottom),
         };
+        if whole != a {
+            self.budget.spend(whole.pixels() / 2)?;
+            let mut larger = Mask::new(whole, &mut self.budget)?;
+            for y in a.top..a.bottom {
+                larger.row_mut(a.left, y)[..a.width()].copy_from_slice(all.row(a.left, y));
+            }
+            std::mem::replace(all, larger).free(&mut self.budget);
+        }
+        self.budget.spend(b.pixels())?;
+        for y in b.top..b.bottom {
+            for (v, covered) in all.row_mut(b.left, y).iter_mut().zip(mask.row(b.left, y)) {
+                *v += mul255(*covered, 255 - *v);
+            }
+        }
+        mask.free(&mut self.budget);
+        Ok(())
     }
 
     /// A rectangle with left, top, width and height, together with the clip that is already there.
-    pub(super) fn clip_rect(&mut self, [x, y, width, height]: [f32; 4], place: Place<'_>) -> Mask {
-        let mut lines = Lines::default();
-        lines.push([
-            [x, y],
-            [x + width, y],
-            [x + width, y + height],
-            [x, y + height],
-        ]);
-        let mut mask = self.cover(lines, false, place);
-        clip_mask(&mut mask, place.clip);
-        mask
+    pub(super) fn clip_rect(
+        &mut self,
+        [x, y, width, height]: [f32; 4],
+        place: Place<'_>,
+    ) -> Result<Mask, Error> {
+        let lines = rectangle([x, y, x + width, y + height]);
+        let mut mask = self.cover(&lines, false, place)?;
+        self.reduce(&mut mask, place.clip)?;
+        Ok(mask)
+    }
+
+    /// Reduces a mask by a clip.
+    fn reduce(&mut self, mask: &mut Mask, clip: Option<&Mask>) -> Result<(), Error> {
+        let area = Area::of(mask);
+        if let Some(clip) = clip {
+            self.budget.spend(area.pixels() / 2)?;
+            for y in area.top..area.bottom {
+                clip.reduce(area.left, y, mask.row_mut(area.left, y));
+            }
+        }
+        Ok(())
     }
 
     /// How much a mask element leaves of `target`.
@@ -140,7 +152,7 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
     ) -> Result<Mask, Error> {
         let document = self.document;
-        let style = self.style(element, &Style::default());
+        let style = self.own_style(element)?;
         let is_relative = |name: &str, default: &str| {
             document.get(element, name).unwrap_or(default) == "objectBoundingBox"
         };
@@ -149,7 +161,7 @@ impl<'a> Painter<'a> {
         let mut region_place = place;
         let mut inner = place.transformed(Transform::IDENTITY);
         if region_is_relative || content_is_relative {
-            let Some(transform) = box_transform(self.bounds(target, place)) else {
+            let Some(transform) = box_transform(self.bounds(target, place)?) else {
                 return Ok(Mask::default());
             };
             if region_is_relative {
@@ -175,7 +187,7 @@ impl<'a> Painter<'a> {
             side("width", w, 1.2),
             side("height", h, 1.2),
         ];
-        let clip = self.clip_rect(region, region_place);
+        let clip = self.clip_rect(region, region_place)?;
         if Area::of(&clip).is_empty() {
             return Ok(Mask::default());
         }
@@ -189,21 +201,9 @@ impl<'a> Painter<'a> {
             },
             &mut layer,
         )?;
-        let mask = layer.take_mask(style.mask_uses_alpha);
+        let mask = layer.take_mask(style.mask_uses_alpha, &mut self.budget)?;
+        clip.free(&mut self.budget);
         self.spare.push(layer);
         Ok(mask)
-    }
-}
-
-/// Reduces a mask, which must not be larger than `clip`.
-pub(super) fn clip_mask(mask: &mut Mask, clip: Option<&Mask>) {
-    let Some(clip) = clip else { return };
-    if mask.width == 0 {
-        return;
-    }
-    for (y, row) in mask.data.chunks_exact_mut(mask.width).enumerate() {
-        for (v, clip) in row.iter_mut().zip(clip.row(mask.x, mask.y + y)) {
-            *v = mul255(*v, *clip);
-        }
     }
 }

@@ -135,6 +135,7 @@ impl<'a> Body<'_, 'a> {
         }
         let has_code = match self.c.funcs[func].source {
             crate::decl::Source::Func(ast) => ast.body.is_some(),
+            crate::decl::Source::Kernel(_) => true,
             _ => false,
         };
         let is_itself = has_code

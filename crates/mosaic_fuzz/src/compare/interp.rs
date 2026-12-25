@@ -67,8 +67,9 @@ impl Interpreter {
         Self::go(program, file, job, false)
     }
 
-    /// Shows the component of a job in a window, and does there what its script says, with input as a
-    /// shell gives it. This gives the trees too. [`Raw`](crate::ui::Action::Raw) steps are left out.
+    /// Shows the component of a job in a window, and does there what its script says, with input as
+    /// a shell gives it. This gives the trees too. [`Raw`](crate::ui::Action::Raw) steps are left
+    /// out.
     pub fn show_program(program: &Rc<Program>, file: FileId, job: &Job) -> Outcome {
         Self::go(program, file, job, true)
     }

@@ -272,8 +272,15 @@ pub fn pure(seed: u64, settings: Settings) -> Case {
 
 /// Writes a program with an interface and a script for it.
 pub fn interface(seed: u64, settings: Settings) -> Case {
-    let mut g = Gen::new(seed ^ 0x005e_ed0f_1e55, settings);
-    g.interface_program()
+    let mut seed = seed ^ 0x005e_ed0f_1e55;
+    // Few programs run for so long that even this crate gives up. Those are of no use.
+    loop {
+        let mut g = Gen::new(seed, settings);
+        if let Some(case) = g.interface_program() {
+            return case;
+        }
+        seed = g.rng.bits();
+    }
 }
 
 impl Gen {

@@ -3,14 +3,16 @@
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, Ty, TyId, TypeTable,
+};
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, LocalName, Ret, Want};
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
 use crate::effects::Effect;
-use crate::index::{DefinitionKind, Meaning};
+use crate::index::Meaning;
 use crate::members::Env;
 use crate::syms::sym;
 
@@ -39,6 +41,7 @@ impl<'a> Checker<'a> {
         }
         self.parameters_without_code();
         self.all_defaults();
+        self.kernel_samples();
         for id in (0..self.contexts.len()).map(|i| mosaic_ir::ContextId(i as u32)) {
             let place = self.contexts[id];
             if !self.is_looked_at(place.module) {
@@ -64,10 +67,9 @@ impl<'a> Checker<'a> {
             let Some(sig) = info.sig.clone() else {
                 continue;
             };
-            for param in sig.params.iter().filter(|p| !p.span.is_empty()) {
-                let kind = DefinitionKind::Param;
-                let def = self.index.define(param.name, kind, param.span, None, None);
-                self.index.definitions[def].meaning = Meaning::Type(param.ty);
+            for param in &sig.params {
+                self.index
+                    .define_param(param.name, param.span, param.ty, None);
             }
         }
     }
@@ -113,7 +115,7 @@ impl<'a> Checker<'a> {
         let info = &self.funcs[id];
         let (owner, module, source) = (info.owner, info.module, info.source);
         let quiet = info.quiet;
-        let reported = self.diagnostics.len();
+        let before = self.before();
         if let Owner::Condition(refined) = owner {
             self.condition_body(id, refined, module);
             return;
@@ -127,7 +129,9 @@ impl<'a> Checker<'a> {
         let env = self.env_of(id, generics);
         let this = self.this_of(owner);
         match source {
-            Source::None | Source::Intrinsic => {}
+            Source::None | Source::Intrinsic | Source::Kernel(_) => {}
+            Source::Version(kernel, code) => self.version_body(id, kernel, code),
+            Source::Keep(condition) => self.keep_body(id, condition),
             Source::Value(value) => {
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
@@ -152,16 +156,18 @@ impl<'a> Checker<'a> {
                     body.names.push((need.name.name, LocalName::Need(i)));
                 }
                 body.needs = needs;
-                if let Owner::Component(comp) = owner {
-                    body.inside = Some((comp, mosaic_ir::BlockId(0)));
+                match owner {
+                    Owner::Component(comp) => body.inside = Some((comp, mosaic_ir::BlockId(0))),
+                    Owner::Theme(theme) => body.theme = Some(theme),
+                    _ => {}
                 }
                 body.parameters(id);
                 let expr = body.function_code(code, ret, ast);
                 body.finish(id, expr);
             }
         }
-        if quiet {
-            self.diagnostics.truncate(reported);
+        if let (true, Some(ast)) = (quiet, source.func()) {
+            self.take_back(before, ast.span);
         }
     }
 
@@ -221,13 +227,29 @@ impl<'a> Checker<'a> {
         self.index.definitions[def].meaning = Meaning::Type(ty);
     }
 
-    /// The value of a token, as far as its type goes.
-    pub fn theme_value(&mut self, value: &'a ast::Expr, env: Env) -> Expr {
+    /// Checks the value of a token, which can use tokens and the functions of its theme.
+    pub fn token_code(
+        &mut self,
+        theme: ThemeId,
+        value: &'a ast::Expr,
+        ty: Want,
+    ) -> (Code, Vec<Effect>, Vec<FuncId>) {
+        let env = Env::module(self.themes.infos[theme].module);
         let mut body = Body::new(self, env, TypeParams::from([]), None);
+        body.is_constant = true;
+        body.theme = Some(theme);
         body.enter(Ret::Nothing, false);
-        let expr = body.value(value, None);
-        body.leave();
-        expr
+        let expr = match ty {
+            Some(ty) => body.check(value, ty),
+            None => body.value(value, None),
+        };
+        let frame = body.leave();
+        let code = Code {
+            locals: frame.locals,
+            expr,
+            deps: Default::default(),
+        };
+        (code, frame.effects, frame.closures)
     }
 
     /// Checks an expression outside of functions.

@@ -16,7 +16,11 @@ pub fn project(text: &str) -> Project {
     let mut project = Project::new();
     let package = project.add_package("example", "example/");
     for (path, text) in codes::files(text) {
-        project.add_file(package, path, text);
+        if path.ends_with(".mos") {
+            project.add_file(package, path, text);
+        } else {
+            project.add_asset(package, path);
+        }
     }
     project
 }

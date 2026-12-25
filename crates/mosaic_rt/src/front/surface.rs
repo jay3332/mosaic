@@ -1,4 +1,4 @@
-//! The picture of a window, kept from frame to frame, and painted by the processor.
+//! A picture of all that a scene shows, kept from frame to frame, where there is no window to paint into.
 
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::{Frame, Scene};
@@ -38,11 +38,5 @@ impl Surface {
             scene.paint(&mut self.renderer.paint(&mut self.pixmap, *area), *area);
             changed(*area);
         }
-    }
-
-    /// Frees what can be made again.
-    #[cfg(feature = "desktop")]
-    pub fn trim(&mut self) {
-        self.renderer = Renderer::new();
     }
 }

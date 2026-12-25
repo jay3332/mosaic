@@ -15,6 +15,7 @@ use super::args::{EventOf, Use};
 use super::bind::Bound;
 use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
+use super::template::has_use;
 use crate::comps::{ViewSig, ViewTarget};
 use crate::decl::OtherId;
 
@@ -36,14 +37,14 @@ impl<'a> Body<'_, 'a> {
             self.not_shown(&sig, given);
         }
         self.text_and_spans(&sig, given);
-        let mut call = self.sorted(sig, given);
+        let mut call = self.sorted(id, sig, given);
         let mut bounds = Vec::new();
         let mut children = Vec::new();
         let mut arguments = Styling::default();
         let mut ranked = Ranked::default();
         match call.sig.target {
             ViewTarget::Node(_) | ViewTarget::Every => {
-                self.node_values(&call, &mut ranked, &mut children, &mut bounds);
+                self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
             }
             ViewTarget::Comp(_) | ViewTarget::Canvas(..) => {
                 arguments.own = self.own_values(&mut call, &mut bounds);
@@ -56,29 +57,39 @@ impl<'a> Body<'_, 'a> {
             let ty = call.every.sig.params[value.prop].ty;
             let raw = value.mode != ArgMode::Plain;
             let code = self.styled(value.name, raw, value.value, ty);
-            if value.name == "theme" {
-                // Which tokens hold inside is decided with the themes.
-                self.c.partial.insert(self.env.module);
-            }
             self.attrs(value.name, code, &mut ranked);
         }
         let mut styling = Styling::default();
-        for template in &call.templates {
-            let template = self.template(&call, template);
+        let has_templates = !call.templates.is_empty()
+            || call.rules.iter().any(|(_, styles)| has_use(styles))
+            || self.c.themes.uses.iter().any(|one| Some(one.on) == call.on);
+        if has_templates {
+            for own in &arguments.own {
+                call.values[own.prop] = Some(own.value.clone());
+            }
+        }
+        if has_templates {
+            styling = self.theme_templates(&mut call);
+        }
+        for template in std::mem::take(&mut call.templates) {
+            let template = self.template(&call, template, false);
+            self.weaker_values(&mut call, &template);
             styling.over(template, &self.c.program.types);
         }
         arguments.sheet = ranked.sheet(&self.c.program.types);
         styling.over(arguments, &self.c.program.types);
+        self.open_rules();
         for (cond, styles) in &call.rules {
             let rule = self.rule(&call, cond, styles, false);
             styling.over(rule, &self.c.program.types);
         }
+        self.close_rules();
         let in_text = call.sig.target == ViewTarget::Node(NodeKind::Text);
         let outer = std::mem::replace(&mut self.in_text, in_text);
         let slot = self.children(&mut call, &mut children);
         self.in_text = outer;
         let handlers = self.handlers(&call, &bounds);
-        self.must_have(&call, &styling, slot.is_some());
+        self.must_have(&call, slot.is_some());
         self.unhandled(&call, &handlers);
         let (own_handlers, outer_handlers) = handlers
             .into_iter()
@@ -109,6 +120,20 @@ impl<'a> Body<'_, 'a> {
             node.comp = Some(Box::new(usage));
             out.push(View::Node(Box::new(node)));
             return;
+        }
+        if self.c.is_router(comp)
+            && let Some(arg) = given.args.first()
+        {
+            self.report(
+                Diagnostic::error(
+                    "component.unknown_argument",
+                    arg.span,
+                    "`Router` has no view of its own that could take this",
+                )
+                .note(
+                    "it shows what a route shows; say it there, or put `Router()` into a `Column`",
+                ),
+            );
         }
         usage.outer = styling.sheet.attrs;
         usage.outer_rules = styling.sheet.rules;
@@ -142,12 +167,12 @@ impl<'a> Body<'_, 'a> {
     /// The own arguments of a built-in view, which become properties of its node.
     fn node_values(
         &mut self,
-        call: &Use<'a>,
+        call: &mut Use<'a>,
         ranked: &mut Ranked,
         children: &mut Vec<View>,
         bounds: &mut Vec<Bound<'a>>,
     ) {
-        for value in &call.own {
+        for value in &call.own.clone() {
             let ty = call.types[value.prop];
             if ty == TypeTable::VIEW {
                 let span = value.value.span;
@@ -171,6 +196,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 self.styled(value.name, value.mode == ArgMode::Raw, value.value, ty)
             };
+            call.values[value.prop] = Some(code.clone());
             self.attrs(value.name, code, ranked);
         }
     }
@@ -366,6 +392,24 @@ impl<'a> Body<'_, 'a> {
         props
     }
 
+    /// Notes what a template says about properties without an argument, for the templates after it.
+    pub(super) fn weaker_values(&mut self, call: &mut Use<'a>, template: &Styling) {
+        for own in &template.own {
+            if call.own.iter().any(|v| v.prop == own.prop) {
+                continue;
+            }
+            let value = match &own.cond {
+                None => Some(own.value.clone()),
+                Some(cond) => {
+                    let base = call.values[own.prop].take();
+                    let base = base.or_else(|| self.default_here(call, own, own.prop));
+                    base.and_then(|base| self.only_when(cond, &own.value, base))
+                }
+            };
+            call.values[own.prop] = value;
+        }
+    }
+
     /// A value that only counts while a condition holds.
     fn only_when(&mut self, cond: &mosaic_ir::StyleCond, value: &Code, base: Code) -> Option<Code> {
         let span = value.expr.span;
@@ -418,7 +462,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Reports properties without a value.
-    fn must_have(&mut self, call: &Use<'a>, styling: &Styling, has_children: bool) {
+    pub(super) fn must_have(&mut self, call: &Use<'a>, has_children: bool) {
         let children = Symbol::new("children");
         let missing: Vec<_> = call
             .sig
@@ -429,7 +473,6 @@ impl<'a> Body<'_, 'a> {
             .filter(|(i, p)| {
                 !p.has_default
                     && !call.own.iter().any(|v| v.prop == *i)
-                    && !styling.own.iter().any(|v| v.prop == *i && v.cond.is_none())
                     && !(p.name == children && (has_children || call.given.children.is_some()))
             })
             .map(|(_, p)| p)

@@ -1,9 +1,10 @@
 //! The files that are checked together.
 
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{FileId, IndexVec, SourceMap, define_index};
+use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
 use mosaic_syntax::Parsed;
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
@@ -26,10 +27,20 @@ static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
 pub(crate) struct Package {
     /// The name in its `mosaic.toml`.
     pub name: String,
+    /// The version in its `mosaic.toml`.
+    pub version: String,
+    /// The folder with its `mosaic.toml`, on this machine.
+    pub place: Option<PathBuf>,
+    /// Files that aren't modules, for packages without a place.
+    pub assets: Vec<String>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
     pub dependencies: Vec<(String, PackageId)>,
+    /// `language` in its `mosaic.toml`: the one that its texts are written in.
+    pub language: Option<(String, Span)>,
+    /// Its files with translations, by their languages: `languages/de.toml`.
+    pub languages: Vec<(String, FileId)>,
 }
 
 /// A file and what it is a module of.
@@ -69,6 +80,9 @@ define_index! {
     FileIx;
 }
 
+/// The version of a package that says none, such as a single file.
+const UNKNOWN_VERSION: &str = "0.1.0";
+
 /// The standard library.
 pub(crate) const STD_PACKAGE: PackageId = PackageId(0);
 
@@ -93,8 +107,13 @@ impl Project {
         };
         project.packages.push(Package {
             name: "std".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            place: None,
+            assets: Vec::new(),
             folder: "std/".into(),
             dependencies: Vec::new(),
+            language: None,
+            languages: Vec::new(),
         });
         for (path, text) in STD {
             project.add_file(STD_PACKAGE, path, *text);
@@ -123,14 +142,42 @@ impl Project {
     pub fn add_package(&mut self, name: &str, folder: impl Into<String>) -> PackageId {
         self.packages.push(Package {
             name: name.into(),
+            version: UNKNOWN_VERSION.into(),
+            place: None,
+            assets: Vec::new(),
             folder: folder.into(),
             dependencies: Vec::new(),
+            language: None,
+            languages: Vec::new(),
         })
+    }
+
+    /// Sets the version of a package, which its app has unless it says something else.
+    pub fn set_version(&mut self, package: PackageId, version: &str) {
+        self.packages[package].version = version.into();
     }
 
     /// Lets imports in `of` find the package `on` under `name`.
     pub fn add_dependency(&mut self, of: PackageId, name: &str, on: PackageId) {
         self.packages[of].dependencies.push((name.into(), on));
+    }
+
+    /// Whether a package uses another one, itself or by way of others.
+    pub(crate) fn depends_on(&self, package: PackageId, on: PackageId) -> bool {
+        let mut seen = vec![package];
+        let mut next = 0;
+        while let Some(of) = seen.get(next).copied() {
+            next += 1;
+            for (_, used) in &self.packages[of].dependencies {
+                if *used == on {
+                    return true;
+                }
+                if !seen.contains(used) {
+                    seen.push(*used);
+                }
+            }
+        }
+        false
     }
 
     /// Adds a file. `path` leads to it below the source root of the package: `cards/track_row.mos`.
@@ -156,11 +203,52 @@ impl Project {
         id
     }
 
+    /// Says in which language the texts of a package are written, by the value in its `mosaic.toml`. Otherwise that is English.
+    pub fn set_language(&mut self, package: PackageId, tag: &str, span: Span) {
+        self.packages[package].language = Some((tag.into(), span));
+    }
+
+    /// Adds the translations of a package into a language. `path` is how messages show the file: `languages/de.toml`. It isn't one of
+    /// the [`Self::files`], which are modules.
+    pub fn add_translations(
+        &mut self,
+        package: PackageId,
+        tag: &str,
+        path: &str,
+        text: impl Into<Arc<str>>,
+    ) -> FileId {
+        let file = self.add_other_file(package, path, text);
+        self.packages[package].languages.push((tag.into(), file));
+        file
+    }
+
+    /// The files with translations of all packages.
+    pub fn translations(&self) -> impl Iterator<Item = FileId> + '_ {
+        let packages = self.packages.iter();
+        packages.flat_map(|package| package.languages.iter().map(|(_, file)| *file))
+    }
+
+    /// Adds a file that isn't a module, for messages. `path` is how they show it.
+    pub(crate) fn add_other_file(
+        &mut self,
+        package: PackageId,
+        path: &str,
+        text: impl Into<Arc<str>>,
+    ) -> FileId {
+        // The path of a module is shown below the folder of its package.
+        let folder = std::mem::take(&mut self.packages[package].folder);
+        let file = self.add_file(package, path, text);
+        self.packages[package].folder = folder;
+        self.remove_file(file);
+        file
+    }
+
     /// Replaces the text of a file.
     pub fn set_file(&mut self, file: FileId, text: impl Into<Arc<str>>) {
         let text = text.into();
+        let is_module = !self.translations().any(|other| other == file);
         let entry = &mut self.files[FileIx(file.0)];
-        entry.removed = false;
+        entry.removed &= !is_module;
         if *self.sources.file(file).text != *text {
             entry.parsed = OnceLock::new();
             self.sources.update(file, text);

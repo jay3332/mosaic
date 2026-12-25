@@ -3,151 +3,12 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-
-use common::interp::expected;
-use common::{End, Ran, difference, generate, run_with, ways};
-use mosaic_base::{SourceMap, Span};
+use common::foreign::{attach, attached, compare, folder, stop};
+use common::{End, Ran, generate, run_with, ways};
+use mosaic_base::SourceMap;
 use mosaic_c::File;
-use mosaic_check::Project;
 use mosaic_ir::builder::*;
-use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{
-    Expr, Extern, ExternFunc, ExternId, FuncBody, FuncId, Opaque, Optimize, Program, Ty,
-    TypeTable as T,
-};
-
-fn checked(source: &str) -> Program {
-    let mut project = Project::new();
-    let app = project.add_package("app", "");
-    project.add_file(app, "main.mos", source);
-    let checked = mosaic_check::check(&project);
-    let errors: Vec<String> = checked
-        .diagnostics
-        .iter()
-        .filter(|d| d.is_error())
-        .map(|d| format!("{}: {}", d.code, d.message))
-        .collect();
-    assert!(checked.is_ok(), "{errors:#?}");
-    mono_with(
-        checked.program,
-        &MonoOptions {
-            keep_all: true,
-            ..MonoOptions::default()
-        },
-    )
-    .expect("no endless types")
-}
-
-/// Makes functions of the program foreign: by name, with the expression in the other language if it isn't the name.
-fn attach(program: &mut Program, lang: &str, source: &str, all: &[(&str, &str)]) {
-    let id = ExternId(program.externs.len() as u32);
-    let mut funcs = Vec::new();
-    for (index, (name, foreign)) in all.iter().enumerate() {
-        let func = program
-            .funcs
-            .iter_enumerated()
-            .find(|(_, f)| f.name.as_str() == *name)
-            .unwrap_or_else(|| panic!("no {name}"))
-            .0;
-        program.funcs[func].body = FuncBody::Extern(id, index as u32);
-        program.funcs[func].is_pure = false;
-        funcs.push(ExternFunc {
-            func,
-            foreign: (!foreign.is_empty()).then(|| (*foreign).to_owned()),
-            outs: Vec::new(),
-        });
-    }
-    program.externs.push(Extern {
-        lang: lang.into(),
-        source: source.into(),
-        options: Vec::new(),
-        funcs,
-        span: Span::default(),
-    });
-}
-
-/// All functions without parameters whose names start with `case`.
-fn cases(program: &Program) -> Vec<FuncId> {
-    program
-        .funcs
-        .iter_enumerated()
-        .filter(|(_, f)| f.name.as_str().starts_with("case"))
-        .map(|(id, _)| id)
-        .collect()
-}
-
-/// A program with foreign functions, its cases, and what they do with the bodies that these functions have in Mosaic.
-fn attached(
-    text: &str,
-    lang: &str,
-    source: &str,
-    all: &[(&str, &str)],
-) -> (Program, Vec<FuncId>, Vec<Ran>) {
-    let program = checked(text);
-    let right = expected(&Rc::new(program.clone()), &cases(&program))
-        .into_iter()
-        .map(|ran| ran.expect("it ends"))
-        .collect();
-    let mut program = program;
-    attach(&mut program, lang, source, all);
-    let program = opt(
-        program,
-        &OptOptions {
-            keep_unused: true,
-            ..OptOptions::release(Optimize::Speed)
-        },
-    );
-    let cases = cases(&program);
-    (program, cases, right)
-}
-
-/// A folder with a file, and sources whose module is in it.
-fn folder(name: &str, file: &str, text: &str) -> (PathBuf, SourceMap) {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    std::fs::create_dir_all(&folder).expect("a folder");
-    std::fs::write(folder.join(file), text).expect("written");
-    let mut sources = SourceMap::default();
-    sources.add(folder.join("main.mos").to_string_lossy(), "");
-    (folder, sources)
-}
-
-fn compare(
-    program: &Program,
-    sources: &SourceMap,
-    cases: &[FuncId],
-    right: &[Ran],
-    more: &[File],
-    count: usize,
-) {
-    for way in ways(count) {
-        let ran = run_with(program, sources, cases, &way, &[f64::INFINITY], more, &[])
-            .unwrap_or_else(|e| panic!("{}: {e}", way.name))
-            .remove(0);
-        for ((ran, right), case) in ran.into_iter().zip(right).zip(cases) {
-            let ran = match ran.end {
-                End::Stop { code, message, .. } => Ran {
-                    end: End::Stop {
-                        code,
-                        message,
-                        line: 0,
-                    },
-                    printed: ran.printed,
-                },
-                _ => ran,
-            };
-            assert!(
-                ran == *right,
-                "{}, {}: {}",
-                way.name,
-                program.funcs[*case].name,
-                difference(&ran, right)
-            );
-        }
-    }
-}
+use mosaic_ir::{Expr, FuncId, Opaque, Program, Ty, TypeTable as T};
 
 const SHAPES: &str = r#"
 #[derive(Clone)]
@@ -159,6 +20,13 @@ pub struct Point {
 }
 pub fn moved(p: Point, by: i32) -> Point {
     Point { x: p.x + by, name: p.name + "'", rest: p.rest.iter().map(|x| x + 0.5).collect(), r#type: p.r#type.map(|t| !t) }
+}
+pub fn each(points: &[Point], f: impl Fn(Point, i32)) {
+    points.iter().zip(0..).for_each(|(p, i)| f(p.clone(), i));
+}
+pub fn mapped(xs: &[&str], f: impl Fn(&str) -> Option<String>, g: impl Fn(&[i32]) -> i32) -> Vec<String> {
+    let text = |x: &&str| f(x).unwrap_or("-".into()) + &g(&[1, x.chars().count() as i32]).to_string();
+    xs.iter().map(text).collect()
 }
 pub fn count(text: Option<&str>, all: Option<&[i32]>) -> Option<i32> {
     Some(text?.len() as i32 + all?.iter().sum::<i32>())
@@ -188,6 +56,8 @@ func small(n: int) -> Small = 3
 func number(text: string) -> Result<int, string> = if text == "12" { .ok(12) } else { .error("invalid digit found in string") }
 func check(points: List<Point>) -> List<List<Point>> = [points.reversed(), []]
 func nothing(n: int) {}
+func each(points: List<Point>, f: (Point, int) -> void) needs { } { for (i, p) in points.enumerated() { f(p, i) } }
+func mapped(xs: List<string>, f: (string) -> string?, g: (List<int>) -> int) -> List<string> = xs.map(x => (f(x) ?? "-") + "${g([1, x.count])}")
 
 func case_sum() -> (int64, uint64) = sum(-5, 60000, 5_000_000_000, 18_000_000_000_000_000_000)
 func case_mixed() -> (bool, char, float32, float, Color) = mixed(-0.0, 1.5, false, 'λ', #12345678)
@@ -208,6 +78,15 @@ func case_number() -> Result<int, string> = number("12")
 func case_no_number() -> Result<int, string> = number("a")
 func case_check() -> List<List<Point>> = check([Point(1, "a", [1.0], none), Point(2, "b", [], false)])
 func case_nothing() -> int { nothing(1); return 1 }
+func case_each() -> int needs { } {
+  let more = "!".repeated(3)
+  each([Point(1, "a", [1.0], none), Point(2, "b", [], false)], (p, i) => print("$i: ${p.name}${p.x}${p.rest.count}$more"))
+  return 1
+}
+func case_mapped() -> List<string> {
+  let by = "xy".count
+  return mapped(["a", "", "äö"], x => if x == "" { none } else { x.repeated(by) }, xs => xs.sum() * by)
+}
 "#;
 
 const IN_RUST: &[(&str, &str)] = &[
@@ -236,6 +115,8 @@ const IN_RUST: &[(&str, &str)] = &[
         "|points| vec![points.iter().rev().cloned().collect::<Vec<Point>>(), Vec::new()]",
     ),
     ("nothing", "|n| assert!(n == 1)"),
+    ("each", ""),
+    ("mapped", ""),
 ];
 
 #[test]
@@ -308,14 +189,6 @@ void mos_js_call(const mos_js_function *f, const uint8_t *args, size_t count, mo
   }
 }
 "#;
-
-fn stop(code: &str, message: &str) -> End {
-    End::Stop {
-        code: code.into(),
-        line: 0,
-        message: message.into(),
-    }
-}
 
 /// Handles, exceptions and values of a wrong type. `has_end` says whether the library has a function that closes a counter.
 fn counters(

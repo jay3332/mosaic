@@ -6,11 +6,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use mosaic_ir::visit::{Visitor, read};
 use mosaic_base::Idx;
+use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    CellKind, Code, CompId, ContextId, Expr, FuncId, GlobalId, KernelId, Program, RefinedId, ServiceId, ThemeId,
-    TokenId, Ty, TyId, print,
+    CellKind, Code, CompId, ContextId, Expr, FuncId, GlobalId, KernelId, Program, RefinedId,
+    ServiceId, ThemeId, TokenId, Ty, TyId, print,
 };
 
 use crate::prove::Prover;

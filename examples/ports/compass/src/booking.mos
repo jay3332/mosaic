@@ -1,0 +1,153 @@
+//! One booked trip, and making a new one.
+
+import activity_picture.{ActivityPicture}
+import errands.{errands}
+import itinerary.{itinerary}
+import languages.{texts}
+import models.{Activity, Booking}
+import pieces.{ErrorIndicator, Glass, HomeButton, Loaded, Margins, Page, TagChip, TopLine, Waiting, narrow}
+import places.{Place, go, go_up}
+import scenery.{Picture, scene_of}
+import texts.{Texts}
+import trips.{book, trips}
+
+/// Books what is in the itinerary, and then shows the booking at its own address. So nothing is booked a second time when somebody comes
+/// back to this address, and the way back from the new booking leads to the first screen.
+export component NewBooking {
+  consume errands, itinerary, router, texts, trips
+  state failed = false
+
+  func start() {
+    failed = false
+    errands.start(async () => {
+      if let .ok(id) = await book(itinerary.plan) {
+        // Somebody who has left meanwhile stays where they are
+        if router.path != Place.book.path { return }
+        go_up(.home)
+        go(.booking(id))
+      } else {
+        failed = true
+      }
+    })
+  }
+
+  mount { start() }
+
+  Page {
+    Margins {
+      TopLine { Spacer() }
+      Box(width: .fill, align: .center) {
+        if failed {
+          ErrorIndicator(text: texts.error_loading_booking, way_out: texts.try_again, on leave => start())
+        } else {
+          Waiting()
+        }
+      }
+    }
+  }
+}
+
+export component BookingScreen {
+  property id: int
+  consume router, share, texts, trips
+  async computed booking = trips.booking(id)
+  state sharing = false
+
+  async func send(trip: Booking) {
+    if sharing { return }
+    sharing = true
+    await share.send(share_text(trip, texts), title: trip.name)
+    sharing = false
+  }
+
+  Page(
+    floating: Button(
+      use Primary,
+      use Large,
+      icon: .share,
+      disabled: booking.value == none,
+      busy: sharing,
+      on click {
+        if let trip = booking.value { send(trip) }
+      },
+    ) { texts.share_trip },
+  ) {
+    Loaded(
+      booking.value,
+      failed: booking is .failed,
+      trouble: texts.error_loading_booking,
+      way_out: texts.close,
+      on leave => go_up(.home),
+      view: trip => Column(width: .fill, align: .center, gap: space.xl) {
+        Header(trip)
+        Body(trip)
+      },
+    )
+  }
+}
+
+/// What is handed to other apps.
+export func share_text(booking: Booking, texts: Texts) -> string = texts.shared_trip(
+  booking.destination.name,
+  texts.date_range(booking.dates),
+  booking.activities.map(a => " - ${a.name}").join("\n"),
+)
+
+/// The picture goes over into the page, and the name stands where it does.
+component Header {
+  property booking: Booking
+  consume texts
+
+  Box(width: .fill, height: if self.width < narrow { 280px } else { 380px }, align: .top) {
+    Picture(scene_of(booking.destination.name, tags: booking.destination.tags), width: .fill, height: .fill)
+    Box(
+      width: .fill,
+      height: .fill,
+      background: .linear(
+        180deg,
+        [
+          Stop(color.surface.faded(0%), at: 35%),
+          Stop(color.surface.faded(80%), at: 72%),
+          Stop(color.surface, at: 100%),
+        ],
+      ),
+    )
+    Margins(align_self: .bottom) {
+      Column(gap: space.xxs) {
+        Heading(booking.destination.name, level: 1, font: font.title)
+        Text(texts.date_range(booking.dates))
+      }
+    }
+    Margins(pad_top: space.gutter) { HomeButton(use Glass, align_self: .end) }
+  }
+}
+
+component Body {
+  property booking: Booking
+  consume texts
+
+  Margins {
+    Text(booking.destination.known_for, max_width: 680px)
+    Flow(gap: space.sm) {
+      for tag in booking.destination.tags { TagChip(tag) }
+    }
+    Heading(texts.your_chosen_activities, level: 2, pad_top: space.sm)
+    Grid(columns: .fit(min: 300px), gap: space.xl) {
+      for activity in booking.activities key activity.ref { BookedActivity(activity) }
+    }
+  }
+}
+
+component BookedActivity {
+  property activity: Activity
+  consume texts
+
+  Row(gap: space.lg, align: .start) {
+    ActivityPicture(activity.name)
+    Column(fill: true, gap: space.xxs) {
+      Text(texts.time_of_day(activity.time_of_day).upper(), font: font.above, color: color.text_muted)
+      Text(activity.name, max_lines: 1, overflow: .ellipsis)
+      Text(activity.description, max_lines: 2, overflow: .ellipsis, font: font.small, color: color.text_muted)
+    }
+  }
+}

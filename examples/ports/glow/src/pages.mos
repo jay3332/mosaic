@@ -1,0 +1,210 @@
+//! What can stand in place of the list or a document: an error, the line that asks, and an editor.
+
+import actions.{name_of_key}
+import line_view.{kept}
+import look.{cell_height, cell_width}
+import pager_view.{Logo}
+import session.{Draft}
+
+/// Any key goes back. The keys come from the view around it.
+export component ErrorPage {
+  property message: string
+  event close()
+  Column(
+    width: .fill,
+    pad_y: cell_height,
+    pad_x: cell_width * 3,
+    gap: cell_height,
+    align: .start,
+    role: .alert,
+    label: "Error: $message",
+  ) {
+    Text(kept(" ERROR "), color: color.glow.cream, background: color.glow.red)
+    Text(message, color: color.glow.normal)
+    Text(
+      "press any key to return",
+      color: color.glow.subtle,
+      cursor: .pointer,
+      focusable: false,
+      on click => close(),
+    )
+  }
+}
+
+const usage = [
+  ("README.md", "a file: Markdown, or code"),
+  ("docs", "the documents in a folder"),
+  ("https://…", "a page"),
+  ("github://owner/name", "the README of a repository, also gitlab://"),
+  ("", ""),
+  ("-w, --width 100", "word-wrap at width (0 to disable)"),
+  ("-s, --style light", "auto, dark or light"),
+  ("-l, --line-numbers", "show line numbers"),
+  ("-n, --preserve-new-lines", "keep newlines"),
+  ("-a, --all", "show hidden and ignored files"),
+  ("-h, --help", "read the guide"),
+]
+
+/// Takes what the original takes on its command line.
+export component AskPage {
+  property width: int
+  property problem: string
+  /// True while something is fetched.
+  property is_busy: bool
+  event answer(line: string)
+  event close()
+  consume focus
+  state line = ""
+
+  Column(
+    width: .fill,
+    height: .fill,
+    clip: true,
+    pad_y: cell_height,
+    pad_x: cell_width * 3,
+    // A click beside the line would take the focus away, and then no key did anything.
+    on pointer_down => focus.to("line"),
+  ) {
+    Row { Logo() }
+    Row(pad_y: cell_height) {
+      Text(kept("glow "), color: color.glow.prompt)
+      TextInput(
+        id: "line",
+        label: "File, folder or address, and options",
+        value: bind line,
+        placeholder: "file, folder or address, and options",
+        placeholder_color: color.glow.bar_text,
+        autofocus: true,
+        focus_ring: .clear,
+        caret_color: color.glow.fuchsia,
+        color: color.glow.normal,
+        fill: true,
+        on submit => answer(line),
+        on key(k) {
+          let key = name_of_key(k)
+          let leaves = key == "esc" || key == "ctrl+c"
+          if leaves { close() }
+          return leaves
+        },
+      )
+    }
+    if problem != "" {
+      Text(problem, color: color.glow.red, live: .assertive, pad_bottom: cell_height)
+    } else if is_busy {
+      Text("Loading document...", color: color.glow.bar_text, live: .polite, pad_bottom: cell_height)
+    }
+    Column(fill: true, clip: true) {
+      // See `PagerView`: what doesn't fit is cut off, and the keys below stay in the window.
+      Column(height: 0px, width: .fill) {
+        for (word, text) in usage {
+          Row(min_height: cell_height) {
+            if width >= 70 {
+              Text(word, width: cell_width * 27, color: color.glow.normal)
+              Text(text, color: color.glow.bar_text)
+            } else {
+              // No room for both columns: the names of the options say enough.
+              Text(word, color: color.glow.normal, overflow: .clip)
+            }
+          }
+        }
+      }
+    }
+    Row(pad_top: cell_height) {
+      for (key, text) in [("enter", "open"), ("esc", "cancel")] {
+        Text(kept("$key "), color: color.glow.normal)
+        Text(kept("$text   "), color: color.glow.bar_text)
+      }
+    }
+  }
+}
+
+/// The original starts the program in `$EDITOR`. No program can be started here, so this one has a plain editor.
+export component EditorPage {
+  property draft: Draft
+  event save(text: string)
+  event close()
+  consume focus
+  state text = draft.text
+  /// True after `esc` with changes: it has to be pressed again.
+  state is_warned = false
+
+  computed has_changes = text != draft.text
+  computed glow = color.glow
+
+  func leave() {
+    if has_changes && !is_warned { is_warned = true } else { close() }
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      let key = name_of_key(k)
+      if key == "esc" || key == "ctrl+c" {
+        leave()
+        return true
+      }
+      if k.shortcut("s") || key == "ctrl+s" {
+        save(text)
+        return true
+      }
+      return false
+    },
+  ) {
+    Scroll(fill: true, width: .fill) {
+      TextInput(
+        id: "text",
+        label: draft.document.name,
+        value: bind text,
+        multiline: true,
+        autofocus: true,
+        focus_ring: .clear,
+        caret_color: glow.fuchsia,
+        color: glow.normal,
+        width: .fill,
+        min_height: self.height - cell_height,
+        pad_x: cell_width * 2,
+        pad_y: cell_height,
+        on change => is_warned = false,
+      )
+    }
+    Row(
+      height: cell_height,
+      background: glow.bar,
+      color: glow.bar_text,
+      on pointer_down => focus.to("text"),
+    ) {
+      Logo()
+      Text(
+        if draft.problem != "" {
+          draft.problem
+        } else if is_warned {
+          "Not saved"
+        } else {
+          draft.document.name
+        },
+        fill: true,
+        overflow: .ellipsis,
+        pad_x: cell_width,
+        live: .polite,
+      )
+      EditorKey(key: "ctrl+s", text: "save", on click => save(text))
+      EditorKey(key: "esc", text: if is_warned { "discard" } else { "back" }, on click => leave())
+    }
+  }
+}
+
+component EditorKey {
+  property key: string
+  property text: string
+  event click()
+  Text(
+    kept(" $key $text "),
+    label: text.capitalized(),
+    background: color.glow.help_button,
+    cursor: .pointer,
+    focus_ring: .clear,
+    on click => click(),
+    when focus_visible { set color = color.glow.logo  set background = color.glow.logo_background },
+  )
+}

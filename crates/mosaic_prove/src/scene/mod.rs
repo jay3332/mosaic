@@ -50,6 +50,8 @@ pub struct Scene {
     pub hidden: Vec<Issue>,
     /// Conditions under which code of the view would stop the program. They aren't met if there is something on the screen.
     pub stops: Vec<Formula>,
+    /// What is passed to the component stays where it is put and is as high as it wants: nothing of it scrolls or fills the height.
+    pub(crate) passed_is_plain: bool,
     /// The view is made to see whether it stops, so that it does isn't ruled out.
     pub(crate) may_stop: bool,
     /// The same, once they are known.

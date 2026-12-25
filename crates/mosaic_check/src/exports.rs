@@ -27,6 +27,12 @@ impl<'a> Checker<'a> {
                 }
             }
             ItemKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
+            ItemKind::Kernel(k) => {
+                for ty in k.params.iter().filter_map(|p| p.ty.as_ref()) {
+                    self.no_private(ty, &scope, &[]);
+                }
+                self.no_private(&k.ret, &scope, &[]);
+            }
             ItemKind::Struct(s) => {
                 self.no_private_bounds(&s.generics, &scope);
                 for field in &s.fields {

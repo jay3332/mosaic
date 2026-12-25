@@ -53,8 +53,7 @@ theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each ne
 **Showing.** `stage::open` finds what is meant, `Surroundings` say what is around it, and a `Stage` runs it. Only the part of the library is
 checked that the program uses. The workspace keeps the checked program, so another component, size or theme takes only what it takes to start.
 Files with errors are left out if nothing that is shown needs them. Clocks, chance and made-up values are the same every time, and nothing
-reaches the network or files. `for_now.rs` writes themes, windows and routes in a form that the checker knows already; it goes when the checker
-compiles them.
+reaches the network or files.
 
 **Trees** say of the library's components only what people can read or use: a text field is one line, not the five views that it is made of. The
 same views in a row are one line too. What the program makes itself is always there.

@@ -61,6 +61,8 @@ pub(crate) enum Answer {
 /// Something for the main thread.
 pub(crate) enum Arrival {
     Answer(Ticket, Answer),
+    /// A foreign function has given its result.
+    Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
     Picture(u32, Option<mosaic_paint::Pixmap>),
     /// Files, or a text, that were dropped here.
@@ -110,20 +112,28 @@ pub(crate) fn arrivals() -> Vec<Arrival> {
 
 /// Does some work on another thread. Where there are none, it is done at once.
 pub(crate) fn work(name: &str, job: impl FnOnce() + Send + 'static) {
+    // Enough for everything that is done there, on every system.
+    work_with(name, 1 << 20, job);
+}
+
+/// The same with so many bytes for the stack. False when the system doesn't give a thread, and the job is lost.
+pub(crate) fn work_with(name: &str, stack: usize, job: impl FnOnce() + Send + 'static) -> bool {
     #[cfg(not(target_family = "wasm"))]
     {
-        // Enough for everything that is done there, on every system.
         let thread = std::thread::Builder::new()
             .name(name.to_owned())
-            .stack_size(1 << 20);
-        if let Err(error) = thread.spawn(job) {
+            .stack_size(stack);
+        let made = thread.spawn(job);
+        if let Err(error) = &made {
             crate::stop::warn("platform.thread", &format!("no thread for {name}: {error}"));
         }
+        made.is_ok()
     }
     #[cfg(target_family = "wasm")]
     {
-        let _ = name;
+        let _ = (name, stack);
         job();
+        true
     }
 }
 
@@ -210,7 +220,7 @@ impl Ops {
         self.waiting.len() > self.frames.len()
     }
 
-    fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {
+    pub fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {
         let op = self.waiting.remove(&ticket)?;
         self.tickets.remove(&op);
         self.costly.remove(&ticket);

@@ -152,7 +152,7 @@ fn compare(name: &str, original: &Program) {
         let mut wrong = Vec::new();
         let (mut values, mut stops, mut skipped) = (0, 0, Vec::new());
         for (i, some) in wanted.chunks(4000).enumerate() {
-            let facts = Facts::of(&program);
+            let facts = Facts::of(&program, &options);
             let mut g = Gen::new(&facts, &options);
             let mut runs = Vec::new();
             let mut there = Vec::new();
@@ -259,6 +259,13 @@ fn text() {
 fn numbers() {
     let source = functions_of_tests(include_str!(library!("numbers.mos")));
     check("numbers", &Project::single("numbers.mos", source));
+}
+
+/// Numbers, dates, times, units and lists in many languages.
+#[test]
+fn locale() {
+    let source = functions_of_tests(include_str!(library!("locale.mos")));
+    check("locale", &Project::single("locale.mos", source));
 }
 
 #[test]

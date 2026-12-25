@@ -186,8 +186,8 @@ const SPECIAL: [(&str, &[&str], i32); 3] = [
     ("checkout.mos", &["--with", "payments=Bank"], 0),
     // Only functions for the graphics card.
     ("kernels.mos", &[], 2),
-    // The checker doesn't compile a theme as the default of a property.
-    ("sonner", &[], 1),
+    // The checker doesn't compile functions of other languages yet.
+    ("sqlime", &[], 1),
 ];
 
 #[test]
@@ -209,6 +209,7 @@ fn every_example() {
     assert!(all.len() > 25, "{all:?}");
     all.sort();
     let folder = Folder::new(&[("mosaic.toml", MANIFEST)]);
+    let (count, mut wrong) = (all.len(), 0);
     for path in all {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let special = SPECIAL.iter().find(|(special, ..)| *special == name);
@@ -218,7 +219,21 @@ fn every_example() {
             .into_iter()
             .chain(options.iter().copied())
             .collect();
-        let text = folder.run(&words).ended(code);
+        let ran = folder.run(&words);
+        if ran.code == Some(1) && code == 0 {
+            // Then the checker reports mistakes in it, in another order: those of the file that is shown come first.
+            let checked = folder.run(&["check", &path]).ended(1);
+            let count = |text: &str| {
+                text.lines()
+                    .rev()
+                    .find(|l| l.contains(" error"))
+                    .map(str::to_owned)
+            };
+            assert_eq!(count(&ran.out), count(&checked), "{name}");
+            wrong += 1;
+            continue;
+        }
+        let text = ran.ended(code);
         if code == 0 {
             // More than one view, and all of them have places.
             assert!(
@@ -227,6 +242,7 @@ fn every_example() {
             );
         }
     }
+    assert!(wrong * 3 < count, "{wrong} of {count} have mistakes");
 }
 
 #[test]

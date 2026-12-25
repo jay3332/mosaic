@@ -1,0 +1,163 @@
+//! SQL as a list of words.
+
+export enum Kind {
+  /// Not in quotes, so it can mean something to the language.
+  case plain
+  /// A name in `"…"`, `[…]` or backticks.
+  case name
+  case text
+  case number
+  /// The digits of `x'…'`.
+  case blob
+  case sign
+  /// Something that no statement can have.
+  case wrong
+  case end
+}
+
+export struct Word {
+  kind: Kind
+  /// Without quotes.
+  text: string
+  start: int = 0
+  end: int = 0
+
+  /// What the grammar compares: `select` for `SELECT`, and nothing for a name or a text.
+  computed key: string = if kind is .plain | .sign { text.lower() } else { "" }
+}
+
+/// The words of a text, without comments. The last one is always the `end`.
+export func words_of(sql: string) -> List<Word> {
+  let chars = sql.chars()
+  var words: List<Word> = []
+  var at = 0
+  while let start = next_start(chars, at) {
+    let word = word_at(chars, start)
+    words.push(word)
+    at = word.end
+  }
+  words.push(Word(.end, "", chars.count, chars.count))
+  return words
+}
+
+/// Where the next word begins, behind spaces and comments.
+func next_start(chars: List<char>, from: int) -> int? {
+  var at = from
+  while let c = chars.get(at) {
+    if c.is_space() {
+      at += 1
+    } else if c == '-' && chars.get(at + 1) == '-' {
+      while at < chars.count && chars[at] != '\n' { at += 1 }
+    } else if c == '/' && chars.get(at + 1) == '*' {
+      let inside = at + 2
+      at = inside
+      // The `*` that opens it can't close it.
+      while at < chars.count && !(at > inside && chars[at - 1] == '*' && chars[at] == '/') { at += 1 }
+      at += 1
+    } else {
+      return at
+    }
+  }
+  return none
+}
+
+func word_at(chars: List<char>, start: int) -> Word {
+  let c = chars[start]
+  if starts_name(c) {
+    if c.lower() == 'x' && chars.get(start + 1) == '\'' {
+      let digits = quoted(chars, start + 1, '\'')
+      let is_right = digits.text.count % 2 == 0 && digits.text.chars().all(is_hex)
+      return digits.with(
+        kind: if is_right && !(digits.kind is .wrong) { .blob } else { .wrong },
+        start: start,
+      )
+    }
+    let end = end_of(chars, start, c => starts_name(c) || c.is_digit() || c == '$')
+    return Word(.plain, string.from_chars(chars.slice(start, end)), start, end)
+  }
+  if c.is_digit() || (c == '.' && (chars.get(start + 1) ?? ' ').is_digit()) { return number(chars, start) }
+  match c {
+    case '\'' => return quoted(chars, start, '\'')
+    case '"' | '`' => return quoted(chars, start, c)
+    case '[' => return quoted(chars, start, ']')
+    case _ {}
+  }
+  let two = string.from_chars(chars.slice(start, start + 2))
+  let size = if ["||", "<=", ">=", "==", "!=", "<>"].contains(two) { 2 } else { 1 }
+  let text = two.slice(0, size)
+  return Word(
+    if size == 2 || "+-*/%<>=(),;.".contains(text) { .sign } else { .wrong },
+    text,
+    start,
+    start + size,
+  )
+}
+
+func starts_name(c: char) -> bool = c.is_letter() || c == '_' || c.code > 127
+
+func is_hex(c: char) -> bool = c.is_digit() || (c.lower() >= 'a' && c.lower() <= 'f')
+
+func end_of(chars: List<char>, start: int, goes_on: (char) -> bool) -> int {
+  var at = start
+  while at < chars.count && goes_on(chars[at]) { at += 1 }
+  return at
+}
+
+func number(chars: List<char>, start: int) -> Word {
+  var at = end_of(chars, start, c => c.is_digit())
+  if chars.get(at) == '.' { at = end_of(chars, at + 1, c => c.is_digit()) }
+  if let e = chars.get(at), e.lower() == 'e' {
+    let sign = if let s = chars.get(at + 1), s == '+' || s == '-' { 1 } else { 0 }
+    let end = end_of(chars, at + 1 + sign, c => c.is_digit())
+    if end > at + 1 + sign { at = end }
+  }
+  // `12ab` is neither a number nor a name.
+  let end = end_of(chars, at, c => starts_name(c) || c.is_digit())
+  return Word(if end > at { .wrong } else { .number }, string.from_chars(chars.slice(start, end)), start, end)
+}
+
+/// What is between quotes. Two of them stand for one inside.
+func quoted(chars: List<char>, start: int, close: char) -> Word {
+  var out: List<char> = []
+  var at = start + 1
+  while at < chars.count {
+    if chars[at] == close {
+      if close == ']' || chars.get(at + 1) != close {
+        return Word(if close == '\'' { .text } else { .name }, string.from_chars(out), start, at + 1)
+      }
+      at += 1
+    }
+    out.push(chars[at])
+    at += 1
+  }
+  return Word(.wrong, string.from_chars(chars.slice(start)), start, chars.count)
+}
+
+func shown(sql: string) -> string = words_of(sql).map(w => "${w.kind.name}:${w.text}").join(" ")
+
+test "words" {
+  expect shown("Select a,b1 from [my t];")
+    == "plain:Select plain:a sign:, plain:b1 plain:from name:my t sign:; end:"
+  expect shown("'it''s' \"a\"\"b\" `c`") == "text:it's name:a\"b name:c end:"
+  expect shown("a<=b||c<>-1") == "plain:a sign:<= plain:b sign:|| plain:c sign:<> sign:- number:1 end:"
+  expect shown("1 .5 2. 1e5 1.5E-3 1e")
+    == "number:1 number:.5 number:2. number:1e5 number:1.5E-3 wrong:1e end:"
+  expect shown("x'0aFF' x'0' x") == "blob:0aFF wrong:0 plain:x end:"
+}
+
+test "comments aren't words" {
+  expect shown("a -- b\nc /* d; */ e -- f") == "plain:a plain:c plain:e end:"
+  expect shown("/* never closed") == "end:"
+  expect shown("/* a *//*/ x */ y") == "plain:y end:"
+}
+
+test "a word knows where it stands" {
+  let words = words_of("select 'é' as x")
+  expect words[1].start == 7 && words[1].end == 10
+  expect words[3].start == 14 && words[3].end == 15
+}
+
+test "what is never closed is wrong to the end" {
+  expect shown("select 'abc") == "plain:select wrong:'abc end:"
+  expect shown("a # b") == "plain:a wrong:# plain:b end:"
+}

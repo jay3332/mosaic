@@ -21,12 +21,20 @@ impl<'a> Checker<'a> {
         }
         // What was made for functions while they were checked is complete.
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
-            let module = self.comps[comp].module;
-            let is_looked_at = self.is_looked_at(module) && !self.is_known_right(module);
-            if self.comps[comp].sort != Sort::Made && is_looked_at && !self.is_stopped() {
+            let info = &self.comps[comp];
+            // What it takes over from a service in another file belongs to that file.
+            let is_looked_at = self.is_looked_at(info.module)
+                || info
+                    .written
+                    .iter()
+                    .any(|w| !w.quiet && self.is_looked_at(w.module));
+            let is_other = matches!(self.comps[comp].sort, Sort::Made | Sort::Template(_));
+            let waits = self.is_known_right(info.module);
+            if !is_other && !waits && is_looked_at && !self.is_stopped() {
                 self.member_code(comp);
             }
         }
+        self.template_bodies();
     }
 
     /// Checks everything in a component, service or drawing except for its functions.
@@ -83,7 +91,7 @@ impl<'a> Checker<'a> {
                 self.empty_slots(comp);
             }
             Sort::Service(_) => self.same_values(comp),
-            Sort::Primitive | Sort::Made => {}
+            Sort::Primitive | Sort::Made | Sort::Template(_) => {}
         }
     }
 

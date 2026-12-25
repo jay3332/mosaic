@@ -267,7 +267,7 @@ fn pixels_match_the_reference() {
     same_pixels(6, |k, dst, _, _, r| k.scale(dst, r.next() as u8));
     same_pixels(7, |k, dst, _, mask, _| k.scale_mask(dst, mask));
     same_pixels(8, |k, dst, _, _, r| k.fill(dst, r.next()));
-    same_pixels(9, |k, dst, src, _, _| k.swap_rb(dst, src));
+    same_pixels(9, |k, dst, _, _, _| k.swap_rb(dst));
     same_pixels(10, |k, dst, src, _, _| {
         let (n, half) = (dst.len() / 2, src.len() / 2);
         k.halve(&mut dst[..n / 2], &src[..half], &src[half..]);
@@ -276,9 +276,9 @@ fn pixels_match_the_reference() {
 
 #[test]
 fn swapping_moves_red_and_blue() {
-    let mut out = [0; 9];
     for k in Kernels::available() {
-        k.swap_rb(&mut out, &[0x1122_3344; 9]);
+        let mut out = [0x1122_3344; 9];
+        k.swap_rb(&mut out);
         assert_eq!(out, [0x1144_3322; 9]);
     }
 }

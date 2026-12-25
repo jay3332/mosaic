@@ -1,0 +1,343 @@
+//! Net: turn the tiles until every wire is part of one network.
+
+import frame.puzzle.{About, Input, Invented, Puzzle, Reply, Scene}
+import frame.random.{Random}
+import frame.reading.{Reader}
+import frame.settings.{Setting}
+import net.make.{loops, network, tile_of_digit}
+import net.params.{NetParams}
+import net.picture.{Cell, Network}
+import net.solver.{solved}
+import net.tiles.{Field, down, locked, right, to_back, to_left, to_right, ways}
+
+export struct Net {
+  field: Field
+  /// False also when barriers go all the way round.
+  wrapping: bool
+  tiles: List<int>
+  /// The closed ways of each tile. They never change.
+  barriers: List<int>
+  is_done: bool = false
+  is_helped: bool = false
+  /// The tile that the last move turned, and how many quarter turns against the clock.
+  last: int = 0
+  quarters: int = 0
+}
+
+/// Where a finger holds a tile, in pixels from the corner of the tile.
+export struct Grip {
+  tile: int
+  column: int
+  row: int
+  x: int
+  y: int
+  has_turned: bool = false
+}
+
+export struct NetHand {
+  /// The tile in the top left corner, on a field that goes on at its ends.
+  origin: (int, int) = (0, 0)
+  /// The tile that the current comes from.
+  source: (int, int)
+  cursor: (int, int)
+  shows_cursor: bool = false
+  /// For mixing the tiles while playing.
+  random: Random
+  /// The tile that a finger holds.
+  grip: Grip? = none
+  marks_loops: bool = true
+}
+
+extend Net: Puzzle<NetParams, NetHand> {
+  static func about() -> About = About(
+    name: "Net",
+    word: "net",
+    short: "Turn the tiles until every wire is connected.",
+    goal: "Turn the tiles until all of them are connected. There are no loops, and no wire ends in nothing.",
+    controls: [
+      ("Click or A", "turn a tile to the left"),
+      ("Right click or D", "turn it to the right"),
+      ("F", "turn it by half"),
+      ("Shift and click, or S", "lock a tile that is right, or unlock it"),
+      ("Finger", "tap to turn, drag to turn further, hold to lock"),
+      ("Arrow keys", "go to a tile"),
+      ("Shift and arrow keys", "move the field, if it goes on at its ends"),
+      ("Control and arrow keys", "move the source"),
+      ("J", "mix the tiles that aren't locked"),
+    ],
+  )
+
+  static func invent(params: NetParams, random: Random) -> Invented =
+    network(Field(w: params.w, h: params.h), params.wrapping, params.is_unique, params.barriers, random)
+
+  static func desc_fault(params: NetParams, desc: string) -> string? {
+    var reader = Reader.over(desc)
+    for _ in 0..<params.w * params.h {
+      if reader.is_done { return "Game description shorter than expected" }
+      if tile_of_digit(reader.next) == none { return "Game description contained unexpected character" }
+      reader.skip()
+      while reader.take('h') || reader.take('v') {}
+    }
+    return if reader.is_done { none } else { "Game description longer than expected" }
+  }
+
+  static func start(params: NetParams, desc: string) -> Net {
+    let field = Field(w: params.w, h: params.h)
+    var tiles: List<int> = []
+    var barriers = List.filled(field.count, 0)
+    var reader = Reader.over(desc)
+    for tile in 0..<field.count {
+      tiles.push(tile_of_digit(reader.next) ?? 0)
+      reader.skip()
+      while reader.next == 'h' || reader.next == 'v' {
+        let way = if reader.next == 'v' { right } else { down }
+        let other = field.beside(tile, way)
+        barriers[tile] = barriers[tile] | way
+        barriers[other] = barriers[other] | to_back(way)
+        reader.skip()
+      }
+    }
+    if !params.wrapping {
+      for tile in 0..<field.count {
+        for way in ways {
+          if field.is_end(tile, way) { barriers[tile] = barriers[tile] | way }
+        }
+      }
+    }
+    // Somebody may have typed a closed field as one that goes on, so the barriers decide.
+    let is_open =
+      (0..<field.count).any(tile => ways.any(way => field.is_end(tile, way) && barriers[tile] & way == 0))
+    return Net(field: field, wrapping: is_open, tiles: tiles, barriers: barriers)
+  }
+
+  func solve(now: Net, known: string?) -> Result<string, string> {
+    var goal: List<int> = []
+    if let text = known {
+      // It may come from a file, and be too long.
+      goal = text.chars().take(field.count).map(c => (tile_of_digit(c) ?? 0) | locked)
+    } else {
+      let (verdict, found) = solved(field, tiles, barriers, wrapping)
+      if verdict == .impossible { return .error("No solution exists for this puzzle") }
+      goal = found
+    }
+    var move = "S"
+    for (tile, to) in goal.enumerated() {
+      let from = now.tiles[tile]
+      if from == to { continue }
+      let place = "${tile % field.w},${tile / field.w}"
+      if from & locked != 0 { move += ";L$place" }
+      let turn = match to & 15 {
+        case t if t == to_left(from & 15) => ";A$place"
+        case t if t == to_right(from & 15) => ";C$place"
+        case t if t == to_back(from & 15) => ";F$place"
+        case _ => ""
+      }
+      move += turn
+      if to & locked != 0 { move += ";L$place" }
+    }
+    return .ok(move)
+  }
+
+  func after(move: string) -> Net? {
+    var next = self.with(quarters: 0, last: 0)
+    var reader = Reader.over(move)
+    let is_solution = reader.take('S')
+    let is_plain = !is_solution && !reader.take('J')
+    if !is_plain { reader.take(';') }
+    if is_plain && reader.is_done { return none }
+    if is_solution { next.is_helped = true }
+    while !reader.is_done {
+      let kind = reader.next
+      reader.skip()
+      let (x, y) = reader.pair() else { return none }
+      if x < 0 || y < 0 || x >= field.w || y >= field.h { return none }
+      let tile = y * field.w + x
+      let old = next.tiles[tile]
+      let quarters = match kind {
+        case 'A' => 1
+        case 'F' => 2
+        case 'C' => -1
+        case 'L' => 0
+        case _ => return none
+      }
+      next.tiles[tile] = match kind {
+        case 'A' => to_left(old)
+        case 'F' => to_back(old)
+        case 'C' => to_right(old)
+        case _ => old ^ locked
+      }
+      if is_plain {
+        next.last = tile
+        if quarters != 0 { next.quarters = quarters }
+      }
+      reader.take(';')
+    }
+    next.is_done = is_done || next.is_connected()
+    return next
+  }
+
+  func is_solved() -> bool = is_done
+  func was_helped() -> bool = is_helped
+
+  func hand(seed: string) -> NetHand {
+    let middle = (field.w / 2, field.h / 2)
+    return NetHand(source: middle, cursor: middle, random: Random.from(seed))
+  }
+
+  func press(hand: NetHand, input: Input) -> (NetHand, Reply) = match input {
+    case press(button, spot) if spot.finger => take(hand, button, spot)
+    case drag(_, spot) if spot.finger => pull(hand, spot)
+    case release if hand.grip != none => release(hand)
+    case press(button, spot) {
+      let clicked = hand.with(shows_cursor: false)
+      let idle: Reply = if hand.shows_cursor { .hand } else { .nothing }
+      let grip = grip(hand, spot) else { return (clicked, idle) }
+      let action = match button {
+        case primary => "A"
+        case secondary => "C"
+        case middle => "L"
+      }
+      return (clicked, act(action, grip.tile) ?? idle)
+    }
+    case arrow(way, shift, control) => move(hand, way, shift, control)
+    case enter => key(hand, "A")
+    case space => key(hand, "L")
+    case letter(c) => match c.lower() {
+      case 'a' => key(hand, "A")
+      case 's' => key(hand, "L")
+      case 'd' => key(hand, "C")
+      case 'f' => key(hand, "F")
+      case 'j' => jumble(hand)
+      case _ => (hand, .unused)
+    }
+    case _ => (hand, .unused)
+  }
+
+  func hand_text(hand: NetHand) -> string? =
+    "O${hand.origin.0},${hand.origin.1};C${hand.source.0},${hand.source.1}"
+
+  func with_hand_text(hand: NetHand, text: string) -> NetHand {
+    var next = hand
+    var reader = Reader.over(text)
+    if !reader.take('O') { return hand }
+    let origin = reader.pair() else { return hand }
+    if !reader.take(';') || !reader.take('C') { return hand }
+    let source = reader.pair() else { return hand }
+    if holds(origin) { next.origin = origin }
+    if holds(source) { next.source = source }
+    return next
+  }
+
+  func preferences(hand: NetHand) -> List<Setting> = [
+    Setting(
+      name: "Highlight loops involving unlocked squares",
+      value: .flag(hand.marks_loops),
+      word: "unlocked-loops",
+    ),
+  ]
+  func with_preferences(hand: NetHand, settings: List<Setting>) -> NetHand =
+    hand.with(marks_loops: settings[0].is_on)
+
+  func motion(hand: NetHand, to: Net, forward: bool) -> Duration =
+    if (if forward { to } else { self }).quarters != 0 { 130ms } else { 0s }
+
+  func flash(to: Net) -> Duration = if !is_done && to.is_done && !is_helped && !to.is_helped {
+    70ms * (max(field.w, field.h) + 4)
+  } else {
+    0s
+  }
+
+  /// Half a tile of space goes round the field.
+  func extent() -> (float, float) = (float(field.w + 1), float(field.h + 1))
+
+  func status(hand: NetHand) -> string {
+    let source = hand.source.1 * field.w + hand.source.0
+    // An empty source has nothing to count.
+    if tiles[source] & 15 == 0 { return "" }
+    let lit = active(source).count_where(a => a)
+    let all = tiles.count_where(t => t & 15 != 0)
+    return if is_done && lit == all { "" } else { "Active: $lit/$all" }
+  }
+
+  func picture(scene: Scene<Net, NetHand>) -> View {
+    Network(field: field, cells: cells(scene), width: .fill, height: .fill)
+  }
+}
+
+export extend Net {
+  func holds(place: (int, int)) -> bool =
+    place.0 >= 0 && place.1 >= 0 && place.0 < field.w && place.1 < field.h
+
+  /// The tiles that get current from this one.
+  func active(source: int) -> List<bool> {
+    var out = List.filled(field.count, false)
+    out[source] = true
+    var waiting = [source]
+    while let tile = waiting.pop() {
+      for way in ways {
+        let other = field.beside(tile, way)
+        if !out[other]
+            && tiles[tile] & way != 0
+            && tiles[other] & to_back(way) != 0
+            && barriers[tile] & way == 0 {
+          out[other] = true
+          waiting.push(other)
+        }
+      }
+    }
+    return out
+  }
+
+  /// True when every tile that has a wire gets current, whichever of them it comes from.
+  func is_connected() -> bool {
+    let first = tiles.find_index(t => t & 15 != 0) else { return true }
+    let lit = active(first)
+    return tiles.indices.all(tile => lit[tile] || tiles[tile] & 15 == 0)
+  }
+
+  /// What is to be seen, tile by tile from the corner of the picture.
+  func cells(scene: Scene<Net, NetHand>) -> List<Cell> {
+    let hand = scene.hand
+    // While a tile turns, everything else is as it was before.
+    let shown = scene.before ?? self
+    let step = if scene.forward { self } else { shown }
+    let way = min(scene.moved / 130ms, 1.0) * (if scene.forward { 1.0 } else { -1.0 })
+    let lit = shown.active(hand.source.1 * field.w + hand.source.0)
+    let marks = loops(field, shown.tiles, barriers, !hand.marks_loops)
+    let frame = (scene.flashed / 70ms).truncate()
+    return (0..<field.count).map(i => {
+      let (x, y) = (i % field.w, i / field.w)
+      let (column, row) = ((x + hand.origin.0) % field.w, (y + hand.origin.1) % field.h)
+      let at = row * field.w + column
+      let tile = shown.tiles[at]
+      // The flash goes round the source in rings.
+      let from = (hand.source.0 - hand.origin.0).modulo(field.w)
+      let below = (hand.source.1 - hand.origin.1).modulo(field.h)
+      let ring = max((x - from).abs(), (y - below).abs())
+      let is_flipped = frame >= ring && frame < ring + 4 && (frame - ring) % 2 == 1
+      return Cell(
+        ways: tile & 15,
+        is_lit: lit[at],
+        is_locked: (tile & locked != 0) != is_flipped,
+        is_source: hand.source == (column, row),
+        has_cursor: hand.shows_cursor && hand.cursor == (column, row),
+        wrong: marks[at] | shown.misfits(at),
+        walls: barriers[at],
+        // Angles grow with the clock.
+        angle: if scene.before != none && step.last == at { -90deg * step.quarters * way } else { 0deg },
+      )
+    })
+  }
+
+  /// The wires of a locked tile that can't go on: into a wall, or to a locked neighbor without one.
+  func misfits(tile: int) -> int {
+    if tiles[tile] & locked == 0 { return 0 }
+    return ways
+      .filter(way => {
+        let other = tiles[field.beside(tile, way)]
+        return tiles[tile] & way != 0
+          && (barriers[tile] & way != 0 || (other & locked != 0 && other & to_back(way) == 0))
+      })
+      .fold(0, (all, way) => all | way)
+  }
+}

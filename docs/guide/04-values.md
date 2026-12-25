@@ -151,6 +151,43 @@ export component App {
 
 To get a book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
 
+## Numbers and dates for people
+
+`"$n"` writes a number the same way everywhere: `38200.5`. People like it better as `38,200.5`, and in Germany as `38.200,5`. `.text()` writes a value as people read it, and it has some relatives:
+
+```mosaic
+const due = Date(2026, 12, 24)
+
+export component App {
+  state copies = 38200
+  state price = 89.5
+  state writers = ["Austen", "Butler", "Morrison"]
+
+  Column(pad: space.xl, gap: space.sm) {
+    Text("${copies.text()} copies for ${price.money("EUR")} each")
+    Text("By ${writers.listed()}")
+    Text("Back by ${due.text(.long)}, ${due.ago(Date(2026, 12, 21))}")
+  }
+}
+```
+
+![Three lines: 38,200 copies for €89.50 each, By Austen, Butler, and Morrison, and Back by December 24, 2026, in 3 days](for-people.png)
+
+| Written | Gives |
+|---|---|
+| `copies.text()`, `price.text(digits: 2)` | `38,200`, `89.50` |
+| `copies.compact()` | `38K`, where there is little room |
+| `price.money("EUR")` | `€89.50` |
+| `share.text()`, for a `Ratio` | `45%` |
+| `length.unit(.kilometer)` | `12.5 km` |
+| `day.text()`, `day.text(.long)`, `day.text(.full)` | `Dec 24, 2026`, `December 24, 2026`, `Thursday, December 24, 2026` |
+| `time.text()` | `6:05 PM` |
+| `(90min).text()` | `1 hr, 30 min` |
+| `day.ago(today)` | `yesterday`, `in 3 days` |
+| `names.listed()` | `Austen, Butler, and Morrison` |
+
+Don't put these together from pieces, as in `"€${price}"`: the sign stands behind the number in half of Europe. `"$n"` and `day.iso` are right for files, addresses and other programs, which want the same text everywhere.
+
 ## Everything is a value
 
 When you put a list or a struct somewhere else, it is a copy. If you then change one, the other stays the same:

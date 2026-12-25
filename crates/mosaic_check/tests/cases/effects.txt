@@ -15,10 +15,35 @@ func d() -> string = random.id()
 func a(n: int) -> int needs { random } = n
 func b(n: int) -> int needs { random, clock } { print(random.id()); return n }
 func c(n: int) -> int needs { } = n
+func d(name: string) needs { clock } { print(name) }
+func e(save: () -> void) needs { clock } { save() }
+func f(n: int) -> int
+  needs { random } { return n }
+func g(n: int) -> int needs { random, /* for later */ clock } = n
+func h(n: int) -> int needs { random /* for later */ } = n
+component I {
+  state n = 0
+  func add() needs { clock } { n += 1 }
+  Text("$n", on click => add())
+}
 >> warning needs.unused 1:31 `random`: `a` doesn't use `random`
->>   fix (certain): remove `random`: 1:31 `random` -> ``
+>>   fix (certain): remove `random`: 1:22 ` needs { random }` -> ``
 >> warning needs.unused 2:39 `clock`: `b` doesn't use `clock`
 >>   fix (certain): remove `clock`: 2:37 `, clock` -> ``
+>> warning needs.unused 4:30 `clock`: `d` doesn't use `clock`
+>>   fix (certain): remove `clock`: 4:21 ` needs { clock }` -> ``
+>> warning needs.unused 5:34 `clock`: `e` doesn't use `clock`
+>>   fix (certain): remove `clock`: 5:34 `clock` -> ``
+>> warning needs.unused 7:11 `random`: `f` doesn't use `random`
+>>   fix (certain): remove `random`: 6:22 `…` -> ``
+>> warning needs.unused 8:31 `random`: `g` doesn't use `random`
+>>   fix (certain): remove `random`: 8:31 `random, /* for later */ ` -> ``
+>> warning needs.unused 8:55 `clock`: `g` doesn't use `clock`
+>>   fix (certain): remove `clock`: 8:37 `, /* for later */ clock` -> ``
+>> warning needs.unused 9:31 `random`: `h` doesn't use `random`
+>>   fix (certain): remove `random`: 9:31 `random` -> ``
+>> warning needs.unused 12:22 `clock`: `add` doesn't use `clock`
+>>   fix (certain): remove `clock`: 12:13 ` needs { clock }` -> ``
 
 ## unknown needs
 func a() needs { randm } { }
@@ -190,6 +215,119 @@ async func all(texts: List<string>) needs { store } {
 >> warning statement.lost_error 25:32 `await store.save("")`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 25:32 `` -> `if let .error(e) = `, 25:52 `` -> ` { … }`
+
+## errors of a service that nobody waits for
+service store {
+  state items: List<string> = []
+  async func save() -> Result<void, string>
+  async func load() -> int
+}
+component A {
+  consume store
+  Column {
+    Button(on click { store.save(); store.load() }) { "Save" }
+    Button(on click { spawn store.save(); let _ = await store.save() }) { "Save" }
+  }
+  watch store.items.count => store.save()
+  mount { store.save() }
+}
+>> warning statement.lost_error 9:23 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 9:23 `` -> `if let .error(e) = await `, 9:35 `` -> ` { … }`
+>> warning statement.lost_error 12:30 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 12:30 `` -> `if let .error(e) = await `, 12:42 `` -> ` { … }`
+>> warning statement.lost_error 13:11 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 13:11 `` -> `if let .error(e) = await `, 13:23 `` -> ` { … }`
+
+## what a state was before a wait
+struct Form { name: string, age: int }
+service http2 {
+  async func size(of: string) -> int
+  async func more(after: int) -> List<string>
+}
+service totals {
+  consume http2
+  state sum = 0
+  async func add(url: string) {
+    sum += await http2.size(url)
+    let size = await http2.size(url)
+    sum += size
+  }
+}
+component Timer {
+  consume clock, http2, totals
+  state elapsed = 0s
+  state total = 0
+  state names: List<string> = []
+  state form = Form(name: "", age: 0)
+  mount {
+    while true { elapsed += await clock.frame() }
+  }
+  watch total => total += await http2.size("a")
+  func result() -> int = total
+  Column {
+    Button(on click {
+      elapsed += await clock.frame() / 2
+      total = total + await http2.size("a")
+      total = 3 * (total + 1) - (await http2.size("a")) % 5
+      total = if total > 5 { total + await http2.size("a") } else { 0 }
+      total += if total > 5 { await http2.size("a") } else { 0 }
+      names = names.concat(await http2.more(after: names.count))
+      form.age += await http2.size(form.name)
+      form = Form(name: form.name, age: await http2.size("a"))
+    }) { "Wrong" }
+    Button(on click {
+      total = await http2.size("a") + total
+      total = if total > 5 { await http2.size("a") } else { 0 }
+      names = await http2.more(after: names.count)
+      names.push("${await http2.size("a")}")
+      form.name = "${form.age} ${await http2.size("a")}"
+      var sum = 0
+      for name in names { sum += await http2.size(name) }
+      total = sum
+      elapsed = 0s
+    }) { "Right" }
+  }
+}
+>> warning async.old_value 10:5 `sum`: `sum` is read here, before the `await`, so what changes it while this waits is lost
+>>   10:12 `await http2.size(url)`: this waits
+>>   fix (likely): wait first, and then read `sum`: 10:5 `` -> `let result = await http2.size(url)\n    `, 10:12 `await http2.size(url)` -> `result`
+>> warning needs.unused 16:25 `totals`: the component `Timer` doesn't use `totals`
+>>   fix (certain): remove `totals`: 16:23 `, totals` -> ``
+>> warning async.old_value 22:18 `elapsed`: `elapsed` is read here, before the `await`, so what changes it while this waits is lost
+>>   22:29 `await clock.frame()`: this waits
+>>   fix (likely): wait first, and then read `elapsed`: 22:18 `` -> `let passed = await clock.frame(); `, 22:29 `await clock.frame()` -> `passed`
+>> warning async.old_value 24:18 `total`: `total` is read here, before the `await`, so what changes it while this waits is lost
+>>   24:27 `await http2.size("a")`: this waits
+>>   fix (likely): wait first, and then read `total`: 24:18 `` -> `{ let result2 = await http2.size("a"); `, 24:27 `await http2.size("a")` -> `result2`, 24:48 `` -> ` }`
+>> warning name.unused 25:8 `result`: nothing in `Timer` uses the function `result`
+>>   fix (likely): remove it: 25:3 `func result() -> int = total…` -> ``
+>> warning async.old_value 28:7 `elapsed`: `elapsed` is read here, before the `await`, so what changes it while this waits is lost
+>>   28:18 `await clock.frame()`: this waits
+>>   fix (likely): wait first, and then read `elapsed`: 28:7 `` -> `let passed2 = await clock.frame() / 2\n      `, 28:18 `await clock.frame() / 2` -> `passed2`
+>> warning async.old_value 29:15 `total`: `total` is read here, before the `await`, so what changes it while this waits is lost
+>>   29:23 `await http2.size("a")`: this waits
+>>   fix (likely): wait first, and then read `total`: 29:7 `` -> `let result3 = await http2.size("a")\n      `, 29:23 `await http2.size("a")` -> `result3`
+>> warning async.old_value 30:20 `total`: `total` is read here, before the `await`, so what changes it while this waits is lost
+>>   30:34 `await http2.size("a")`: this waits
+>>   fix (likely): wait first, and then read `total`: 30:7 `` -> `let result4 = await http2.size("a")\n      `, 30:34 `await http2.size("a")` -> `result4`
+>> warning async.old_value 31:30 `total`: `total` is read here, before the `await`, so what changes it while this waits is lost
+>>   31:38 `await http2.size("a")`: this waits
+>>   note: wait first, on a line of its own, and then read `total`: `let result = await …`
+>> warning async.old_value 32:7 `total`: `total` is read here, before the `await`, so what changes it while this waits is lost
+>>   32:31 `await http2.size("a")`: this waits
+>>   fix (likely): wait first, and then read `total`: 32:7 `` -> `let result5 = if total > 5 { await http2.size("a") } else { 0 }\n      `, 32:16 `if total > 5 { await http2.size("a") } else { 0 }` -> `result5`
+>> warning async.old_value 33:15 `names`: `names` is read here, before the `await`, so what changes it while this waits is lost
+>>   33:28 `await http2.more(after: names.count)`: this waits
+>>   fix (likely): wait first, and then read `names`: 33:7 `` -> `let result6 = await http2.more(after: names.count)\n      `, 33:28 `await http2.more(after: names.count)` -> `result6`
+>> warning async.old_value 34:7 `form.age`: `form.age` is read here, before the `await`, so what changes it while this waits is lost
+>>   34:19 `await http2.size(form.name)`: this waits
+>>   fix (likely): wait first, and then read `form.age`: 34:7 `` -> `let result7 = await http2.size(form.name)\n      `, 34:19 `await http2.size(form.name)` -> `result7`
+>> warning async.old_value 35:25 `form.name`: `form.name` is read here, before the `await`, so what changes it while this waits is lost
+>>   35:41 `await http2.size("a")`: this waits
+>>   fix (likely): wait first, and then read `form.name`: 35:7 `` -> `let result8 = await http2.size("a")\n      `, 35:41 `await http2.size("a")` -> `result8`
 
 ## async lambdas
 async func load(n: int) -> int needs { } = n

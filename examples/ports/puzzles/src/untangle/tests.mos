@@ -1,0 +1,249 @@
+//! Tests of Untangle.
+
+import frame.midend.{Midend, made}
+import frame.puzzle.{Input, Spot}
+import frame.random.{Random}
+import frame.saving.{SaveError, game_from, save_text}
+import icons.{untangle_icon}
+import untangle.graph.{Edge, Place, tangle}
+import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
+
+type Game = Midend<UntangleParams, Untangle, UntangleHand>
+
+func game(points: int, seed: string) -> Game {
+  let params = UntangleParams(points: points)
+  return made(params, params, seed)
+}
+
+/// A square with both diagonals, which cross.
+func square() -> Untangle = Untangle.start(UntangleParams(points: 4), "0-1,1-2,2-3,0-3,0-2,1-3")
+
+func at(x: int, y: int) -> Spot = Spot(x: x, y: y, tile: 64)
+
+test "the saved game of the original's icon opens" {
+  let opened: Result<Game, SaveError> = game_from(untangle_icon)
+  let .ok(game) = opened else { panic("the file should open") }
+  expect game.turns.count == 7
+  expect game.at == 5
+  expect game.position.points[3] == Place(x: 75, y: 126, d: 64)
+  // The last move was undone.
+  expect game.position.points[7] == Place(x: 30, y: 202, d: 64)
+  // It is written as it was read.
+  expect save_text(game) == untangle_icon
+  // The seed makes the same puzzle, with the same solution.
+  let again = tangle(10, Random.from(game.seed ?? ""))
+  expect again.desc == game.desc
+  expect again.solution == game.solution
+}
+
+test "points that are equally far are tried by their number" {
+  // Worked out from the C code. In any other order of equals, the lines come out differently.
+  let made = tangle(10, Random.from("5"))
+  expect made.desc == "0-1,0-2,0-3,0-8,1-8,1-9,2-3,2-5,2-6,3-5,4-6,4-7,4-8,4-9,5-6,6-7,7-9,8-9"
+  expect made.solution
+    == "S;P0:9,7/2;P1:7,1/2;P2:7,7/2;P3:9,9/2;P4:3,3/2;P5:5,9/2;P6:3,7/2;P7:1,1/2;P8:7,3/2;P9:5,1/2"
+}
+
+test "parameters" {
+  expect UntangleParams.standard().encoded(true) == "10"
+  expect UntangleParams.standard().decoded("17").points == 17
+  expect UntangleParams(points: 3).fault(true) == "Number of points must be at least four"
+  expect UntangleParams(points: 4).fault(true) == none
+  expect UntangleParams(points: 101).fault(true) == "More than 100 points take too long to make"
+  expect UntangleParams(points: 101).fault(false) == none
+  expect UntangleParams.standard().decoded("99999999999").fault(true)
+    == "Number of points must not be unreasonably large"
+  expect UntangleParams.presets().map(p => p.title())
+    == ["6 points", "10 points", "15 points", "20 points", "25 points"]
+}
+
+test "descriptions with mistakes" {
+  let p = UntangleParams(points: 4)
+  expect Untangle.desc_fault(p, "0-1,2-3") == none
+  expect Untangle.desc_fault(p, "") == none
+  expect Untangle.desc_fault(p, "0-4") == "Number out of range in game description"
+  expect Untangle.desc_fault(p, "4-0") == "Number out of range in game description"
+  expect Untangle.desc_fault(p, "-1-2") == "Number out of range in game description"
+  expect Untangle.desc_fault(p, "0+1") == "Expected '-' after number in game description"
+  expect Untangle.desc_fault(p, "0-1;1-2") == "Expected ',' after number in game description"
+  expect Untangle.desc_fault(p, "2-2") == "Node linked to itself in game description"
+}
+
+test "the crossing lines are known" {
+  let start = square()
+  expect start.edges
+    == [
+      Edge(a: 0, b: 1),
+      Edge(a: 0, b: 2),
+      Edge(a: 0, b: 3),
+      Edge(a: 1, b: 2),
+      Edge(a: 1, b: 3),
+      Edge(a: 2, b: 3),
+    ]
+  expect start.crossed == [false, true, false, false, true, false]
+  expect !start.is_solved()
+}
+
+test "a move is a text, and wrong texts are no moves" {
+  let start = square()
+  let next = start.after("P0:1,1/2") ?? panic("a move")
+  expect next.points[0] == Place(x: 1, y: 1, d: 2)
+  expect start.after("") == start.with(is_fresh_solution: false)
+  for text in ["P4:1,1/2", "P0:1,1/0", "P0:1,1", "P0:1/2", "Q", "P0:1,1/2x", "P0:99999,1/2"] {
+    expect start.after(text) == none
+  }
+}
+
+test "done is done, also when a line crosses again" {
+  let start = square()
+  // One point into the triangle of the others.
+  let solved = start.after("P0:3,3/2;P1:1,8/8;P2:23,8/8;P3:12,20/8") ?? panic("a move")
+  expect solved.is_solved()
+  let worse = solved.after("P0:8,0/8") ?? panic("a move")
+  expect worse.crossed.any(c => c)
+  expect worse.is_solved()
+}
+
+test "dragging a point" {
+  let start = square()
+  // Point 0 is at the top of the circle.
+  let top = start.points[0]
+  let (away, no) = start.press(UntangleHand(), .press(.primary, at(top.x + 13, top.y)))
+  expect no == .nothing
+  expect away.dragged == none
+  let (taken, yes) = start.press(UntangleHand(cursor: 2), .press(.primary, at(top.x + 12, top.y)))
+  expect yes == .hand
+  expect taken.dragged == 0
+  expect taken.cursor == none
+  let (moved, _) = start.press(taken, .drag(.primary, at(70, 80)))
+  expect moved.target == Place(x: 70, y: 80, d: 64)
+  let (dropped, reply) = start.press(moved, .release(.primary, at(70, 80)))
+  expect reply == .move("P0:70,80/64")
+  expect dropped.dragged == none
+  // It is where it was dragged to, so nothing moves on the screen.
+  let next = start.after("P0:70,80/64") ?? panic("a move")
+  let after = start.let_go(dropped, next)
+  expect start.motion(after, next, true) == 0s
+  expect start.motion(next.let_go(after, start), next, true) == 130ms
+}
+
+test "the grid for points stays within the numbers that can be counted with" {
+  let hand = UntangleHand(dragged: 0, snaps: true)
+  for count in [4, 10, 429, 430, 5000] {
+    let start = Untangle.start(UntangleParams(points: count), "0-1")
+    let corner = Spot(x: start.size * 8 - 1, y: start.size * 8 - 1, tile: 8)
+    let (moved, _) = start.press(hand, .drag(.primary, corner))
+    expect moved.target.d == 2 * min(count - 1, 30000 / (2 * start.size))
+    expect moved.target.d == 2 * (count - 1) || count > 429
+    let (_, end) = start.press(moved, .release(.primary, corner))
+    let place = moved.target
+    expect end == .move("P0:${place.x},${place.y}/${place.d}")
+    expect start.after("P0:${place.x},${place.y}/${place.d}") != none
+  }
+}
+
+test "a point that a file has put far away can't be hit, and stops nothing" {
+  let start = square()
+  let away = start.after("P0:30000,-30000/1;P1:30000,30000/1") ?? panic("a move")
+  expect away.nearest(at(96, 96)) == none
+  let there = away.points[2]
+  expect away.nearest(at(there.x, there.y)) == 2
+}
+
+test "a finger finds a point from farther away" {
+  let start = square()
+  let top = start.points[0]
+  let spot = Spot(x: top.x + 20, y: top.y, tile: 64, finger: true)
+  let (taken, _) = start.press(UntangleHand(), .press(.primary, spot))
+  expect taken.dragged == 0
+}
+
+test "a drag that ends outside is no move" {
+  let start = square()
+  for spot in [at(-1, 5), at(5, -1), at(start.size * 64, 5), at(5, start.size * 64)] {
+    let (_, reply) = start.press(
+      UntangleHand(dragged: 0, target: start.target(spot.x, spot.y, 64, false)),
+      .release(.primary, spot),
+    )
+    expect reply == .hand
+  }
+}
+
+test "a grid holds the dragged points" {
+  let start = square()
+  // Four points, so a grid of three by three on a side of three tiles.
+  expect start.size == 3
+  expect start.target(10, 100, 64, true) == Place(x: 3, y: 9, d: 6)
+  expect start.target(191, 191, 64, true) == Place(x: 15, y: 15, d: 6)
+}
+
+test "the keys go from point to point" {
+  let start = square()
+  // The four points are up, right, down and left.
+  let press = (hand: UntangleHand, input: Input) => start.press(hand, input).0
+  var hand = press(UntangleHand(), .enter)
+  expect hand.cursor == 0
+  hand = press(hand, .arrow(.down, shift: false, control: false))
+  expect hand.cursor == 1
+  hand = press(hand, .arrow(.left, shift: false, control: false))
+  expect hand.cursor == 0
+  hand = press(hand, .space)
+  expect hand.cursor == 1
+  hand = press(hand, .tab(back: true))
+  expect hand.cursor == 0
+  // Nothing lies above the top.
+  expect start.press(hand, .arrow(.up, shift: false, control: false)).1 == .unused
+  hand = press(hand, .enter)
+  expect hand.dragged == 0
+  expect hand.cursor == none
+  hand = press(hand, .arrow(.down, shift: false, control: false))
+  expect hand.target.y == start.points[0].y + 32
+  let (down, reply) = start.press(hand, .enter)
+  expect reply == .move("P0:${hand.target.x},${hand.target.y}/64")
+  expect down.cursor == 0
+}
+
+test "Tab goes over all points and then out of the picture" {
+  let start = square()
+  let there = start.press(UntangleHand(cursor: 2), .tab(back: false))
+  expect there.0.cursor == 3 && there.1 == .hand
+  let out = start.press(there.0, .tab(back: false))
+  expect out.0.cursor == none && out.1 == .unused
+  expect start.press(UntangleHand(), .tab(back: true)).0.cursor == 3
+  expect start.press(UntangleHand(cursor: 0), .tab(back: true)).1 == .unused
+}
+
+test "the solution is taken in the form that is nearest" {
+  for seed in 0..<8 {
+    var g = game(10, "$seed")
+    expect g.solve() == none
+    expect g.position.is_solved()
+    expect g.position.is_helped
+    expect crossings(g.position) == 0
+    // Solving again leaves every point where it is.
+    let places = g.position.points
+    expect g.solve() == none
+    expect g.position.points == places
+  }
+}
+
+/// The number of lines that cross another one.
+func crossings(of: Untangle) -> int = of.crossed.count_where(c => c)
+
+test "every preset gives puzzles that have a solution" {
+  for p in UntangleParams.presets() {
+    for seed in 0..<3 {
+      let made = tangle(p.points, Random.from("$seed"))
+      expect Untangle.desc_fault(p, made.desc) == none
+      let start = Untangle.start(p, made.desc)
+      expect crossings(start) > 0
+      let solved = start.after(made.solution) ?? panic("a move")
+      expect crossings(solved) == 0
+      // Each point has its own tile, and none has too many lines.
+      expect Set.from(solved.points.map(q => "${q.x},${q.y}")).count == p.points
+      for i in 0..<p.points {
+        expect start.edges.count_where(e => e.a == i || e.b == i) <= 4
+      }
+    }
+  }
+}

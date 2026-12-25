@@ -11,7 +11,6 @@ use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Session;
 use mosaic_scene::{Called, Line, Place, Point, Size, Str};
 
-use super::for_now;
 use super::{Play, Subject};
 
 /// How many views in a row that the program makes at the same place are written as text, such as the rows of a long list. If there are
@@ -86,7 +85,7 @@ impl Tree {
             let comps = comps.iter().filter(|comp| Some(**comp) != shown);
             let comps = comps
                 .map(|comp| &program.comps[*comp])
-                .filter(|comp| !for_now::is_added(comp));
+                .filter(|comp| !is_made(comp.name.as_str()));
             let comps: Vec<_> = comps.collect();
             // Those of the program, and which one of the library the innermost of them has around everything.
             let first = comps
@@ -227,6 +226,11 @@ impl fmt::Display for TreeLine {
             None => Ok(()),
         }
     }
+}
+
+/// Whether a component only stands for the content of a window or a route, which the checker calls `App.Main`, or for the current route.
+fn is_made(name: &str) -> bool {
+    name == "Router" || name.contains('.')
 }
 
 /// Leaves out what says nothing: what components of the library are made of, and texts that the line around them has too.

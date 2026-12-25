@@ -662,6 +662,7 @@ macro_rules! visitor {
                     v.func_id(&$($m)? k.func, None);
                     v.func_id(&$($m)? k.reference, None);
                     for (_, func) in &$($m)? k.impls { v.func_id(func, None) }
+                    if let Some(keep) = &$($m)? k.keep { v.func_id(keep, None) }
                 }
                 for t in &$($m)? p.tests {
                     v.func_id(&$($m)? t.func, None);

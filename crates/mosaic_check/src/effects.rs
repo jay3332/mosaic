@@ -190,8 +190,8 @@ impl<'a> Checker<'a> {
         let info = &self.funcs[id];
         let has_code = match info.source {
             Source::Func(ast) => ast.body.is_some(),
-            Source::Value(_) => true,
-            Source::Intrinsic | Source::None => false,
+            Source::Value(_) | Source::Version(..) | Source::Keep(_) => true,
+            Source::Intrinsic | Source::Kernel(_) | Source::None => false,
         };
         let needs = info.needs.is_some();
         match info.owner {
@@ -231,11 +231,15 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
-    fn must_be_pure(&self, id: FuncId) -> bool {
+    pub fn must_be_pure(&self, id: FuncId) -> bool {
         let info = &self.funcs[id];
         matches!(
             info.owner,
-            Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
+            Owner::Module
+                | Owner::Extend(_)
+                | Owner::Trait(_)
+                | Owner::Condition(_)
+                | Owner::Theme(_)
         ) && info.needs.is_none()
     }
 
@@ -332,6 +336,7 @@ impl<'a> Checker<'a> {
                     | Owner::Extend(_)
                     | Owner::Trait(_)
                     | Owner::Condition(_)
+                    | Owner::Theme(_)
                     | Owner::Component(_)
             )
         {
@@ -342,7 +347,7 @@ impl<'a> Checker<'a> {
         if self.missing_needs(id, &calls) {
             return;
         }
-        self.unused_needs(id);
+        self.unused_needs(id, does);
         if !self.must_be_pure(id) {
             return;
         }
@@ -357,6 +362,12 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note("the condition of a refinement type must be pure");
             }
             (_, Source::Value(_)) => diagnostic = diagnostic.note("a computed value must be pure"),
+            (_, Source::Version(..)) => diagnostic = diagnostic.note("a kernel must be pure"),
+            (_, Source::Keep(_)) => {
+                diagnostic.code = "kernel.keep";
+                diagnostic = diagnostic
+                    .note("`keep if` compares what was measured, `self.speedup`, with constants");
+            }
             _ => {
                 let name = self.func_name(id);
                 diagnostic = diagnostic.note(format!(
@@ -493,7 +504,7 @@ impl<'a> Checker<'a> {
         true
     }
 
-    fn unused_needs(&mut self, id: FuncId) {
+    fn unused_needs(&mut self, id: FuncId, does: &[Does]) {
         let info = &self.funcs[id];
         let Source::Func(ast) = info.source else {
             return;
@@ -508,6 +519,14 @@ impl<'a> Checker<'a> {
             return;
         }
         let needs = info.needs.clone().unwrap_or_default();
+        let effects = &info.effects;
+        // An empty `needs` allows effects without a service.
+        let keep = !matches!(info.owner, Owner::Component(_))
+            && effects.iter().any(|e| self.is_effect(e, does));
+        let whole = match (keep, needs.len()) {
+            (false, 1) => ast.needs_span.and_then(|span| self.without_needs(span)),
+            _ => None,
+        };
         for (i, need) in needs.iter().enumerate().filter(|(_, n)| !n.used) {
             let name = need.name;
             let span = match (needs.get(i + 1), i.checked_sub(1).map(|b| &needs[b])) {
@@ -515,7 +534,7 @@ impl<'a> Checker<'a> {
                 (None, Some(before)) => {
                     Span::new(name.span.file, before.name.span.end, name.span.end)
                 }
-                (None, None) => name.span,
+                (None, None) => whole.unwrap_or(name.span),
             };
             self.report(
                 Diagnostic::warning(
@@ -531,6 +550,17 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
+    }
+
+    /// What to remove so that a function has no `needs`: also the space before it.
+    fn without_needs(&self, needs: Span) -> Option<Span> {
+        let text = &self.project.sources.file(needs.file).text;
+        let inside = &text[needs.start as usize..needs.end as usize];
+        if inside.contains("//") || inside.contains("/*") {
+            return None;
+        }
+        let before = text[..needs.start as usize].trim_end().len() as u32;
+        Some(Span::new(needs.file, before, needs.end))
     }
 
     /// Adds names to the `needs` of a function, or `needs { }` if there are none to add.

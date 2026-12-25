@@ -1,0 +1,96 @@
+//! A server inside of the app. It answers as the server of the original does, but from the part of the data that lies in the app.
+//! `DemoServer` is plain data, so tests can ask it without a network and without waiting.
+
+import json
+import local_trips.{activities_of, all_continents, all_destinations}
+import wire.{BookingEntry, Pass, from_server, to_server, write_date}
+
+/// The one account that there is.
+const email = "email@example.com"
+const password = "password"
+const token = "demo-token"
+
+struct Form { email: string, password: string }
+
+export struct DemoServer {
+  next_id: int = 0
+  bookings: List<BookingEntry> = []
+
+  /// With one booking, which has all the activities of its destination.
+  static func sample() -> DemoServer {
+    let alaska = all_destinations[0]
+    let trip = BookingEntry(
+      id: 0,
+      name: "${alaska.name}, ${alaska.continent}",
+      start_date: write_date(Date(2024, 7, 20)),
+      end_date: write_date(Date(2024, 8, 15)),
+      destination_ref: alaska.ref,
+      activities_ref: activities_of(alaska.ref).map(a => a.ref),
+    )
+    return DemoServer(next_id: 1, bookings: [trip])
+  }
+
+  mutating func answer(request: Request) -> Result<Response, HttpError> {
+    let path = request.url.split("/").drop(3)
+    let part = (i: int) => path.get(i) ?? ""
+    if path == ["login"] { return login(request.body) }
+    if request.headers["authorization"] != "Bearer $token" { return refused(401, "Unauthorized") }
+    return match (request.method, part(0), part(1), part(2)) {
+      case (.get, "continent", "", _) => sent(json.encode(all_continents.map(c => ["name": c])))
+      case (.get, "destination", "", _) => sent(to_server(json.encode(all_destinations)))
+      case (.get, "destination", ref, "activity") => sent(to_server(json.encode(activities_of(ref))))
+      case (.get, "user", "", _) => sent("{\"id\":\"123\",\"name\":\"Sofie\",\"email\":\"$email\"}")
+      case (.get, "booking", "", _) => sent(to_server(json.encode(bookings)))
+      case (.post, "booking", "", _) => add(request.body)
+      case (.get, "booking", id, "") => find(int.parse(id))
+      case (.delete, "booking", id, "") => remove(int.parse(id))
+      case _ => refused(404, "Route not found")
+    }
+  }
+
+  mutating func add(body: string) -> Result<Response, HttpError> {
+    let entry = json.decode<BookingEntry>(from_server(body)).value else { return refused(400, "Bad request") }
+    if entry.id != none {
+      return refused(400, "Booking already has id, use PUT instead.")
+    }
+    let numbered = entry.with(id: next_id)
+    next_id += 1
+    bookings.push(numbered)
+    return sent(to_server(json.encode(numbered)), status: 201)
+  }
+
+  func find(id: int?) -> Result<Response, HttpError> = match bookings.find(b => b.id == id) {
+    case none => refused(404, "Invalid id")
+    case booking => sent(to_server(json.encode(booking)))
+  }
+
+  mutating func remove(id: int?) -> Result<Response, HttpError> {
+    if !bookings.any(b => b.id == id) { return refused(404, "Invalid id") }
+    bookings.remove_where(b => b.id == id)
+    return sent("", status: 204)
+  }
+}
+
+func login(body: string) -> Result<Response, HttpError> {
+  let known = Form(email, password: password)
+  if json.decode<Form>(body).value != known { return refused(401, "Invalid credentials") }
+  return sent(to_server(json.encode(Pass(token, user_id: "123"))))
+}
+
+func sent(body: string, status: int = 200) -> Result<Response, HttpError> =
+  .ok(Response(status, headers: ["content-type": "application/json"], body: body))
+
+func refused(status: int, body: string) -> Result<Response, HttpError> = .error(.status(status, body: body))
+
+/// Takes the place of the network.
+export service DemoHttp for http {
+  /// How long an answer takes.
+  property delay: Duration = 300ms
+  consume clock
+  state server = DemoServer.sample()
+
+  async func send(request: Request) -> Result<Response, HttpError> {
+    await clock.sleep(delay)
+    return server.answer(request)
+  }
+}

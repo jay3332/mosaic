@@ -5,8 +5,10 @@ use crate::caps::Capabilities;
 
 /// Asks what it can do. The last answer is that to a question which every terminal answers.
 ///
-/// With `probe` it is also tried out how it measures and repeats letters. That needs a line which may be overwritten.
-pub(crate) fn questions(probe: bool) -> Vec<u8> {
+/// With `probe` it is also tried out how it measures and repeats letters. That needs a second line which may be
+/// overwritten: in the first one the answers would look like keys. With `strings` there may be questions that are strings of
+/// their own kind (DCS).
+pub(crate) fn questions(probe: bool, strings: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
     for mode in ["2026", "2027", "2031", "1016", "69"] {
         out.extend_from_slice(b"\x1b[?");
@@ -16,15 +18,17 @@ pub(crate) fn questions(probe: bool) -> Vec<u8> {
     out.extend_from_slice(b"\x1b[?u\x1b[>0q\x1b[16t");
     out.extend_from_slice(COLORS);
     // A color that needs all of them, and what became of it.
-    out.extend_from_slice(b"\x1b[48;2;17;34;51m\x1bP$qm\x1b\\\x1b[m");
+    if strings {
+        out.extend_from_slice(b"\x1b[48;2;17;34;51m\x1bP$qm\x1b\\\x1b[m");
+    }
     if probe {
         // Hidden, and gone before anyone could see it.
-        out.extend_from_slice(b"\x1b[8m\x1b[H");
+        out.extend_from_slice(b"\x1b[8m\x1b[2H");
         // Tmux only repeats letters of ASCII.
         out.extend_from_slice("─".as_bytes());
-        out.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[H\x1b[K");
+        out.extend_from_slice(b"\x1b[3b\x1b[6n\r\x1b[K");
         out.extend_from_slice("\u{1F469}\u{200D}\u{1F680}".as_bytes());
-        out.extend_from_slice(b"\x1b[6n\x1b[m\x1b[H\x1b[K");
+        out.extend_from_slice(b"\x1b[6n\x1b[m\r\x1b[K\x1b[H");
     }
     out.extend_from_slice(b"\x1b[c");
     out
@@ -32,6 +36,9 @@ pub(crate) fn questions(probe: bool) -> Vec<u8> {
 
 /// Asks for the colors.
 pub(crate) const COLORS: &[u8] = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
+
+/// Asks whether it has seen everything that was sent before.
+pub(crate) const READY: &[u8] = b"\x1b[5n";
 
 /// Asks for the clipboard.
 pub(crate) const CLIPBOARD: &[u8] = b"\x1b]52;c;?\x1b\\";

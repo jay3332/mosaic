@@ -13,11 +13,10 @@ use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::view::CellKind;
-use mosaic_ir::{App, Expr, ExprKind, FuncBody, Program};
+use mosaic_ir::{App, ExprKind, Program};
 use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
-use super::for_now::Added;
 use super::{Extent, Refusal, Subject, Surroundings};
 use crate::answer::Failure;
 use crate::report::View;
@@ -28,7 +27,6 @@ use crate::workspace::Workspace;
 pub(crate) struct Script {
     key: Key,
     checked: Checked,
-    added: Added,
 }
 
 /// What a check was for.
@@ -38,8 +36,6 @@ struct Key {
     left_out: BTreeSet<FileId>,
     /// Components and implementations of the library that are shown, whether the program uses them or not.
     library: BTreeSet<String>,
-    /// The theme in place of that of the app.
-    theme: Option<String>,
 }
 
 impl Script {
@@ -47,9 +43,7 @@ impl Script {
     fn of(workspace: &Workspace, key: &Key) -> Arc<Self> {
         let known = workspace.scripts();
         let fits = |script: &&Arc<Self>| {
-            script.key.left_out == key.left_out
-                && script.key.library.is_superset(&key.library)
-                && (key.theme.is_none() || script.key.theme == key.theme)
+            script.key.left_out == key.left_out && script.key.library.is_superset(&key.library)
         };
         if let Some(script) = known.borrow().iter().find(fits) {
             return script.clone();
@@ -58,16 +52,11 @@ impl Script {
         for file in &key.left_out {
             project.remove_file(*file);
         }
-        project.parse_all();
-        let added = Added::to(&mut project, key.theme.as_deref());
-        let library = key.library.iter().chain(&added.library);
-        let library: Vec<&str> = library.map(String::as_str).collect();
-        let mut checked = mosaic_check::check_for(&project, &library);
-        added.complete(&mut checked);
+        let library: Vec<&str> = key.library.iter().map(String::as_str).collect();
+        let checked = mosaic_check::check_for(&project, &library);
         let script = Arc::new(Self {
             key: key.clone(),
             checked,
-            added,
         });
         known.borrow_mut().push(script.clone());
         script
@@ -75,7 +64,7 @@ impl Script {
 
     fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
         let all = self.checked.diagnostics.iter();
-        all.filter(|d| d.is_error() && !self.added.has(d))
+        all.filter(|d| d.is_error())
     }
 }
 
@@ -136,10 +125,7 @@ impl Play {
                 return Err(failure.hint(format!("There is {}.", all.join(", "))).into());
             }
         }
-        let mut key = Key {
-            theme: around.theme.clone(),
-            ..Key::default()
-        };
+        let mut key = Key::default();
         key.library
             .extend(around.services.iter().map(|(_, by)| by.clone()));
         if let Subject::Component { name, .. } = subject
@@ -192,7 +178,7 @@ impl Play {
         Ok(play)
     }
 
-    /// The same program with something else around it. Only another theme or service can mean that it is checked again.
+    /// The same program with something else around it.
     pub fn with(&self, workspace: &Workspace, around: &Surroundings) -> Result<Self, Refusal> {
         if self.around.theme != around.theme || self.around.services != around.services {
             return Self::new(workspace, &self.subject, around);
@@ -269,24 +255,15 @@ impl Play {
         let window = self.program.app.iter().flat_map(|app| &app.windows).next();
         let side = |name: &str| {
             let (_, value) = window?.args.iter().find(|(arg, _)| *arg == name)?;
-            constant(&self.program, value).map(|side| side as f32)
+            match value.kind {
+                ExprKind::Const(Const::Float(side)) => Some(side as f32),
+                _ => None,
+            }
         };
         Extent {
             width: side("width").unwrap_or(Extent::DESK.width),
             height: side("height").or(Extent::DESK.height),
         }
-    }
-}
-
-/// A number that is written as it is, or that a function gives which does nothing else.
-fn constant(program: &Program, value: &Expr) -> Option<f64> {
-    match &value.kind {
-        ExprKind::Const(Const::Float(number)) => Some(*number),
-        ExprKind::Call(func, _, args) if args.is_empty() => match &program.funcs[*func].body {
-            FuncBody::Expr(value) => constant(program, value),
-            _ => None,
-        },
-        _ => None,
     }
 }
 
@@ -301,6 +278,7 @@ fn take(
     use_theme(&mut program, around);
     let mut options = MonoOptions::app();
     let mut component = None;
+    let mut routes = Vec::new();
     match subject {
         Subject::App(None) => {}
         Subject::App(Some(address)) => go_to(&mut program, address),
@@ -314,7 +292,7 @@ fn take(
             if let Some(app) = &mut program.app {
                 // Its theme and services count for the component too.
                 app.windows.clear();
-                app.routes.clear();
+                routes = std::mem::take(&mut app.routes);
             }
         }
     }
@@ -350,8 +328,22 @@ fn take(
         };
         options.roots.push(found.path);
     }
-    let program =
-        mono_with(program, &options).map_err(|error| Failure::tool(error.message.clone()))?;
+    let whole = (!routes.is_empty()).then(|| program.clone());
+    let mono = |program| {
+        let program = mono_with(program, &options);
+        program.map_err(|error| Failure::tool(error.message.clone()))
+    };
+    let mut program = mono(program)?;
+    if let Some(mut whole) = whole
+        && program.comps.iter().any(|comp| comp.name == "Router")
+    {
+        // The component shows the current route, which needs all of them.
+        whole
+            .app
+            .iter_mut()
+            .for_each(|app| app.routes = std::mem::take(&mut routes));
+        program = mono(whole)?;
+    }
     let options = OptOptions {
         keep_unused: true,
         ..OptOptions::default()
@@ -362,14 +354,19 @@ fn take(
 /// Makes the theme that somebody wants that of the app. A program without an app gets one for it: only with an app, its theme also
 /// counts in its dark form when values are written into the program.
 fn use_theme(program: &mut Program, around: &Surroundings) {
-    let name = around.theme.as_deref().unwrap_or("Base");
-    let mut themes = program.themes.iter_enumerated();
-    let Some((theme, _)) = themes.find(|(_, theme)| theme.name == name) else {
+    let called = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
+    };
+    let (theme, dark_theme) = match (&around.theme, &program.app) {
+        (Some(name), _) => (called(name), None),
+        (None, Some(_)) => return,
+        (None, None) => (called("Base"), called("BaseDark")),
+    };
+    let Some(theme) = theme else {
         return;
     };
-    if program.app.is_some() && around.theme.is_none() {
-        return;
-    }
+    let dark_theme = dark_theme.unwrap_or(theme);
     let app = program.app.take().unwrap_or_else(|| App {
         name: Symbol::new(""),
         id: String::new(),
@@ -378,7 +375,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         icon: None,
         targets: Vec::new(),
         theme,
-        dark_theme: theme,
+        dark_theme,
         terminal_theme: theme,
         fidelity: Default::default(),
         optimize: Default::default(),
@@ -389,7 +386,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
     });
     program.app = Some(App {
         theme,
-        dark_theme: theme,
+        dark_theme,
         ..app
     });
 }

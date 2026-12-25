@@ -1,0 +1,111 @@
+//! What the app is about. The names are those of the original.
+
+import dates.{DateRange}
+
+/// A place to travel to.
+export struct Destination {
+  /// Its name for machines, such as `alaska`.
+  ref: string
+  name: string
+  country: string
+  continent: string
+  known_for: string
+  tags: List<string>
+}
+
+export enum TimeOfDay {
+  case any
+  case morning
+  case afternoon
+  case evening
+  case night
+
+  /// The screen of the activities has two parts: this one, and the evening.
+  computed is_daytime: bool = self is .any | .morning | .afternoon
+}
+
+/// Something to do at a destination.
+export struct Activity {
+  /// Its name for machines. Only the activities of one destination have different ones.
+  ref: string
+  name: string
+  description: string
+  location_name: string
+  /// In hours. The original says days, but its data can only mean hours.
+  duration: float
+  time_of_day: TimeOfDay
+  family_friendly: bool
+  /// From 1 to 5. More is more expensive.
+  price: int
+  destination_ref: string
+}
+
+export struct Booking {
+  dates: DateRange
+  destination: Destination
+  /// In the order in which the destination lists them.
+  activities: List<Activity>
+
+  computed name: string = "${destination.name}, ${destination.continent}"
+}
+
+/// What a list of bookings shows.
+export struct BookingSummary {
+  id: int
+  name: string
+  dates: DateRange
+}
+
+export struct User { name: string }
+
+/// What somebody has chosen so far on the way to a booking.
+export struct Itinerary {
+  continent: string? = none
+  dates: DateRange? = none
+  guests: int = 0
+  /// Refs, because the lists they come from can be loaded again.
+  destination: string? = none
+  activities: List<string> = []
+
+  computed can_search: bool = continent != none && dates != none && guests > 0
+  /// Presses that would lead below zero do nothing.
+  func with_guests(count: int) -> Itinerary = with(guests: max(count, 0))
+  /// Choosing a continent a second time takes it back.
+  func toggling(name: string) -> Itinerary = with(continent: if continent == name { none } else { name })
+}
+
+/// Why something didn't work, for the log. What people read is in `texts.mos`.
+export struct Trouble { why: string }
+
+const january: DateRange = DateRange(Date(2024, 1, 1), end: Date(2024, 1, 31))
+
+test "Initial values are correct" {
+  let form = Itinerary()
+  expect !form.can_search
+  expect form.continent == none
+  expect form.dates == none
+  expect form.guests == 0
+}
+
+test "Setting dateRange updates correctly" { expect Itinerary().with(dates: january).dates == january }
+
+test "Setting selectedContinent updates correctly" {
+  let form = Itinerary().toggling("CONTINENT")
+  expect form.continent == "CONTINENT"
+  expect form.toggling("OTHER").continent == "OTHER"
+  // Pressing it again takes it back
+  expect form.toggling("CONTINENT").continent == none
+}
+
+test "Setting guests updates correctly" {
+  expect Itinerary().with_guests(2).guests == 2
+  // Guests should not be negative
+  expect Itinerary().with_guests(-1).guests == 0
+}
+
+test "Set all values and save" {
+  let form = Itinerary().with_guests(2).toggling("CONTINENT")
+  expect !form.can_search
+  expect form.with(dates: january).can_search
+  expect !form.with(dates: january, guests: 0).can_search
+}

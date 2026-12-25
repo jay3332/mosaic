@@ -53,6 +53,7 @@ pub(super) fn to_text(how: Text, bits: u64) -> Value {
         Text::Int => return Value::str(decimal(&mut digits, bits as i64)),
         Text::UInt64 => bits.to_string(),
         Text::Float => shared::float_to_string(float),
+        Text::Float32 => shared::float32_to_string(float as f32),
         Text::Char => {
             let c = char::from_u32(bits as u32).unwrap_or('\u{fffd}');
             return Value::str(c.encode_utf8(&mut [0; 4]));

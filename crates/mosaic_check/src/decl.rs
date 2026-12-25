@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol, define_index};
 use mosaic_ir::{
-    CompId, ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, OpaqueId, RefinedId,
-    ServiceId, StructId, TraitId, Ty, TyId,
+    CompId, ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, KernelId, OpaqueId,
+    RefinedId, ServiceId, StructId, ThemeId, TraitId, Ty, TyId,
 };
 use mosaic_syntax::ast;
 
@@ -152,7 +152,6 @@ impl Other<'_> {
             K::Draw(_) => "a drawing",
             K::Gesture(_) => "a gesture",
             K::Platform(_) => "a platform view",
-            K::Kernel(_) => "a kernel",
             K::App(_) => "an app",
             _ => "a declaration",
         }
@@ -165,7 +164,7 @@ impl Other<'_> {
 
     /// Whether everything in it is checked, so that names which nothing uses are known.
     pub fn is_checked(&self) -> bool {
-        self.is_view() || self.is_service()
+        self.is_view() || self.is_service() || matches!(self.item.kind, ast::ItemKind::App(_))
     }
 
     /// Whether it is an implementation of a service.
@@ -307,6 +306,8 @@ pub(crate) enum Owner {
     Component(CompId),
     /// The condition of a refinement type.
     Condition(RefinedId),
+    /// Known in the theme and in those that extend it.
+    Theme(ThemeId),
     /// Made by the compiler: a default value, a closure.
     Made,
 }
@@ -321,6 +322,12 @@ pub(crate) enum Source<'a> {
     Value(&'a ast::Expr),
     /// `intrinsic computed`
     Intrinsic,
+    /// What callers of a kernel see: a head without code of its own.
+    Kernel(&'a ast::Kernel),
+    /// The `reference` or an `impl` of a kernel, which have the head of the kernel.
+    Version(KernelId, &'a ast::FuncBody),
+    /// What stands after `keep if` in a kernel.
+    Keep(&'a ast::Expr),
 }
 
 impl<'a> Source<'a> {
@@ -328,6 +335,15 @@ impl<'a> Source<'a> {
         match self {
             Self::Func(ast) => Some(ast),
             _ => None,
+        }
+    }
+
+    /// The written parameters.
+    pub fn params(self) -> &'a [ast::Param] {
+        match self {
+            Self::Func(ast) => &ast.params,
+            Self::Kernel(ast) => &ast.params,
+            _ => &[],
         }
     }
 }
@@ -385,18 +401,9 @@ impl<'a> FuncInfo<'a> {
     ) -> Self {
         Self {
             source: Source::Func(ast),
-            module,
-            owner,
             def: Some(def),
-            sig: None,
-            needs: None,
-            effects: Vec::new(),
-            uses: Vec::new(),
-            names: Rc::from([]),
             exported,
-            closures: Vec::new(),
-            needs_wrong: false,
-            quiet: false,
+            ..Self::made(module, owner, Rc::from([]))
         }
     }
 

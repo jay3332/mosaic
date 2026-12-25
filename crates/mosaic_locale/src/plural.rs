@@ -1,7 +1,7 @@
 //! Which form of a text goes with a number.
 
 use crate::Locale;
-use crate::number::is_finite;
+use crate::number::is_plain;
 
 /// The forms that languages have. What they mean differs: 21 is `One` in Russian and `Other` in English.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -135,7 +135,7 @@ impl Operands {
 /// The form for a number by rules such as `o:i=1&v=0;f:n%10=2..4&n%100!=12..14`: each form with conditions, where `&` is stronger
 /// than `/`, which means "or".
 fn form_by(rules: &str, number: &str, power: u32) -> Form {
-    if rules.is_empty() || !is_finite(number) {
+    if rules.is_empty() || !is_plain(number) {
         return Form::Other;
     }
     let operands = Operands::new(number, power);
