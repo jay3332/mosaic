@@ -654,7 +654,7 @@ impl<'a> Body<'_, 'a> {
         let ret = match &self.frame().ret {
             Ret::Known(ret) => *ret,
             Ret::Open(_) if error.is_none() => {
-                self.frame().returns_none = true;
+                self.frame().returns_none.get_or_insert(mark);
                 return Some(None);
             }
             Ret::Open(_) => {
@@ -781,6 +781,18 @@ impl<'a> Body<'_, 'a> {
             proof.otherwise = Diagnostic::error(proof.otherwise.code, mark, message.clone());
             proof.wrong.clone_from(&message);
         }
+    }
+
+    /// Reports the first `?` of a lambda that turns out to have no result.
+    pub(super) fn nothing_to_leave_with(&mut self, mark: Span) {
+        self.report(
+            Diagnostic::error(
+                "try.type",
+                mark,
+                "`?` returns `none`, and this lambda has no result",
+            )
+            .note("`let x = … else { … }` says what happens without a value"),
+        );
     }
 
     /// The only case with a single part of a type.
