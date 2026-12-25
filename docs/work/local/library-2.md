@@ -1,13 +1,13 @@
 # The second part of the library
-Status: working
-Updated: 2026-12-25 07:53 UTC
+Status: ready
+Updated: 2026-12-25 08:04 UTC
 Paths: `std/ui`, and `std/core` for what isn't in `core-2`. For the layout of `Grid`, also `crates/mosaic_layout`, its part of `crates/mosaic_js`, chapter 11 and `docs/design/css-mapping.md`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md), and what became of each entry of the site and the look in [the entries](library-2-entries.md).
 
 ## Done
 
-This branch hands in the components. The four parts below them, which go deeper than the library, come afterwards on `local/library-3`.
+This branch hands in the components. The four parts below them, which go deeper than the library, come afterwards on `local/library-3`, together with pictures of the new components for the site.
 
 - **Several rows can be chosen**: `RowList` and `Table` with `chosen: bind picked`, a set of keys. Each row has a box, and a table has one at its head. Shift takes everything in between, with the pointer and the arrow keys, and Escape gives all back.
 - **`TileList`**: the same for pictures and cards side by side. **`SelectionBar`**: how many are chosen, what can be done with them, and a way out.
@@ -34,13 +34,15 @@ After them: what [the entries](library-2-entries.md#what-needs-the-engine) need 
 
 ## How it was tested
 
-On the state that holds the shared branch of 25 December, 07:05 UTC. After it, only the shared branch of 07:55 came in, without a conflict, and `CI` ran again.
+The first two lines and the run 51748905261 on GitHub are from the state with the shared branch of 25 December, 07:05 UTC. After it came the shared branch of 07:55, without a conflict, and three small corrections in `lists.mos` and `panes.mos`, whose tests ran again.
 
 | What | Result |
 | --- | --- |
 | Tests of all examples, apps, the 17 ports and the site, with the new library in the interpreter | 1,959 pass, none fails |
-| Tests in the files of `std/ui` that changed | 61 pass: dates 11, lists 18, overlays 5, panes 19, pickers 6, basics 1, buttons 1 |
-| `CI` on GitHub, Linux: format and lint, all crates, the runtimes in C and JavaScript, the guide and the skills, the editors | GITHUB |
+| Tests in the files of `std/ui` that changed | 63 pass: dates 11, lists 19, overlays 5, panes 20, pickers 6, basics 1, buttons 1 |
+| `CI` on GitHub, Linux: format and lint, all crates, the runtimes in C and JavaScript, the guide and the skills, the editors | Everything is green, run 51748905261 for `dad11d0f` |
+| The same with the shared branch of 07:55, run 51750762494 | Four jobs fail in the same places as in the shared branch's own run 51750425650: `from_json` in `mosaic_ir/src/opt/eval.rs` for clippy, `json_is_read` and `deep_json_is_read` in the tests, `circles` in the C runtime, `moments.page.js` in browsers. The tests stop there, so the crates behind them only ran before the merge. All other jobs are green |
+| The site with this library | 1,211 pages, `site/check.mjs` finds no problems. Its tests in browsers didn't run for this branch |
 | Every new and changed component, painted and looked at | In light, dark, narrow, from right to left and in a terminal |
 | 64 programs and previews, painted with the library before and after, 390 and 1,100 pixels wide | Only `steps` and the mail differ, where they should. These are first screens in light, with nothing opened. `album` and `checkout` can't be painted this way |
 | Every component had a second look by somebody who hadn't built it | The mistakes that this found are corrected, each in a commit of its own |
@@ -65,6 +67,8 @@ On the state that holds the shared branch of 25 December, 07:05 UTC. After it, o
 
 ## Findings
 
+- `site/shots/painter`, which paints the previews of the site, doesn't compile since the shared branch of 07:55: `Window`, `App` and `Key` have new fields. The correction comes with the new pictures on `local/library-3`, and nothing else needs the painter.
+- **In a browser, `clicks` of a pointer event is 1 for each press**, also for the second one of a double click: `event.js:268` in `crates/mosaic_js/runtime/src` takes `e.detail`, which is 0 for pointer events. `PhotoViewer` looks at the time between two presses itself. A program that waits for `p.clicks == 2` in a `gesture` waits forever there.
 - No property says to assistive technology that several can be chosen. `mosaic_shell` on Linux reads it already, but the scene never sets it.
 - `focus_group: .both` moves Up and Down to the neighbor at the side. `TileList` works around it.
 - Tab into a focus group goes to the chosen one, not to the one that had the focus last.
