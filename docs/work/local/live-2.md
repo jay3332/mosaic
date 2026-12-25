@@ -1,12 +1,12 @@
 # Agents see and use a program that is running, second part
-Status: handed over
-Updated: 2026-12-25 18:35 UTC
+Status: stopped
+Updated: 2026-12-25 21:26 UTC
 Paths: as [`live`](live.md)
 
 This goes on from `local/live`, which was handed in by itself at `11596ea8`. Nothing goes there any more until it is answered. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
 
 
-**For the seventh machine, which takes this over:** the fifth had it for half an hour and changed nothing, so it is as the eighth machine left it. It is based on `local/live` as handed in, and the shared branch has moved by about 390 commits since then. A trial merge at 17:54 collided in four files. **Take `local/seeing-2` in before this one**: several windows in `mosaic run` and the tools that look at a running program meet there, that branch has joined both with the first part of `live`, and where they collide its side is newer.
+**Taken over by the seventh machine at 19:50 UTC**, and stopped with [all others](https://github.com/jay3332/mosaic/blob/claude/affectionate-sagan-mp30xe/docs/work/stopped.md) at 21:00. It only took in what was new: `seeing-2`, `insight`, the shared branch of 20:00, `library-4` and `pages-2`, with all collisions resolved. **None of that was compiled.** So compile first, then go on with `wait`. After this branch comes the door that takes files, as the board says for `editor-preview`: only `mosaic run --follow` takes them, only in memory, and never paths outside of the package. What `seeing-2` says about `Pane` and `View` belongs to this branch, too.
 
 ## Done
 Only speed until now. Nothing that a command prints is different.
