@@ -53,6 +53,6 @@ None.
 
 ## For others
 
-- It takes `desktops`, `bind` and `playground` now, all three at once, and then `guide` if nobody has it.
-- With 4 cores for three tasks, no numbers about speed from here count unless the report says that nothing else was running.
+- What it does now is above, under *What runs here*.
+- With 4 cores for six tasks, no numbers about speed from here count unless the report says that nothing else was running.
 - The machine goes away when its session ends. What is pushed is all that remains.
