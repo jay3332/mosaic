@@ -117,7 +117,7 @@ impl Inline {
             }
             Graphics::Sixel => {
                 let pixels = part_of(picture, (0, 0), size, self.background);
-                encode_sixel(&pixels, size, &mut out);
+                encode_sixel(&pixels, size, true, &mut out);
             }
         }
         out.extend_from_slice(b"\r\n");

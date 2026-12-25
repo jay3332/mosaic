@@ -2,6 +2,7 @@
 
 pub(crate) mod graphics;
 mod out;
+mod palette;
 mod scroll;
 
 use mosaic_paint::IRect;
