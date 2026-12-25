@@ -19,7 +19,7 @@ pub(super) struct Code {
     /// Where `exports` stands in it, if it is no module.
     exports: Vec<usize>,
     /// The names in `, name =`, once somebody asks.
-    listed: OnceCell<HashSet<String>>,
+    set_names: OnceCell<HashSet<String>>,
 }
 
 /// Where something is that the declarations export.
@@ -61,7 +61,7 @@ impl Code {
             text,
             names,
             exports,
-            listed: OnceCell::new(),
+            set_names: OnceCell::new(),
         })
     }
 
@@ -93,8 +93,8 @@ impl Code {
             // In case that `declared` has lost its way.
             Some(_)
                 if self
-                    .listed
-                    .get_or_init(|| listed(&self.text))
+                    .set_names
+                    .get_or_init(|| set_names(&self.text))
                     .contains(name) =>
             {
                 Found::Itself
@@ -294,7 +294,7 @@ fn declared(text: &str, names: &mut HashSet<String>) {
 }
 
 /// All names in `, name =`.
-fn listed(text: &str) -> HashSet<String> {
+fn set_names(text: &str) -> HashSet<String> {
     let names = text.match_indices(',').filter_map(|(at, _)| {
         let mut rest = text[at + 1..].trim_start();
         let name = word(&mut rest);
