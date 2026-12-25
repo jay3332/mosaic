@@ -209,8 +209,14 @@ impl<'a> Printer<'a> {
                 self.cell(*cell);
                 self.out.push(')');
             }
-            ExprKind::Closure(func, captures) => {
-                self.out.push_str("closure ");
+            ExprKind::Known(cell) => {
+                self.out.push_str("known(");
+                self.cell(*cell);
+                self.out.push(')');
+            }
+            ExprKind::Closure(func, captures) | ExprKind::Background(func, captures) => {
+                let is_work = matches!(e.kind, ExprKind::Background(..));
+                (self.out).push_str(if is_work { "background " } else { "closure " });
                 self.func_name(*func);
                 self.out.push('[');
                 self.commas(captures, |p, a| p.expr(a));

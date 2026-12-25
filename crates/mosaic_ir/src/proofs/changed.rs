@@ -44,6 +44,7 @@ impl Look<'_, '_> {
             ExprKind::Const(_)
             | ExprKind::Local(_)
             | ExprKind::Cell(_)
+            | ExprKind::Known(_)
             | ExprKind::Global(_)
             | ExprKind::Token(_)
             | ExprKind::Field(..)
