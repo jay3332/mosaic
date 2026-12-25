@@ -137,8 +137,8 @@ impl Random {
             self.between(0.2, 1.0),
             self.between(0.2, 1.0),
         );
-        // Devices paint the tint of all glass of a mesh before its light. That is only right if no more than one front and
-        // one back of it are behind each other.
+        // Devices give the color of glass to everything behind a mesh first. If parts of the same side of it are behind each
+        // other, the light of the farther one doesn't get the color of the nearer one.
         let kinds = if material.cover == Cover::Glass {
             10
         } else {

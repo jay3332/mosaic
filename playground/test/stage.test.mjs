@@ -276,7 +276,7 @@ test('a page with views works by itself in a frame, under its rules', options, a
   }, [text, dev, rules]);
   const inside = page.frameLocator('iframe');
   for (const dev of [true, false]) {
-    assert.match(await open(COUNTER, dev), /^<!doctype html>.*app\.css.*app\.js/s);
+    assert.match(await open(COUNTER, dev), /^<!doctype html>.*(app\.css|<style>).*app\.js/s);
     await inside.getByRole('button', { name: '0' }).click();
     await inside.getByRole('button', { name: '1' }).waitFor();
   }

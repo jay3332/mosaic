@@ -586,9 +586,11 @@ impl<W: Write> Server<W> {
     /// Looks at a file that has changed, or says what is wrong with it, so that nobody has to wait for everything else. Gives whether there
     /// was something to do. When something new comes in between, that is more urgent.
     fn look_first(&mut self) -> io::Result<bool> {
-        let mut packages = self.packages.iter_mut();
-        let next = packages.find_map(|package| Some((package.next_unsaid()?, package)));
-        let Some((file, package)) = next else {
+        let unsaid = self
+            .packages
+            .iter_mut()
+            .find_map(|package| Some((package.next_unsaid()?, package)));
+        let Some((file, package)) = unsaid else {
             return Ok(false);
         };
         let is_new = &self.waiting.is_new;

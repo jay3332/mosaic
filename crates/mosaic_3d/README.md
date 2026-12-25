@@ -141,7 +141,7 @@ the card, which stayed at 180 of 2,280 MHz all the time:
 So even a sleeping card has time for each of them in `HIGH`, and is 460 to 1,030 times faster than `Painter`, which is for single pictures. The commands take
 0.03 to 0.3 ms of the processor. Smaller pictures, one thread and the spreads are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
 
-Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread, the same machine). A million vertices of 24 bytes take
+Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread of the virtual machine). A million vertices of 24 bytes take
 about 40 ms.
 
 What an environment looks like for rough surfaces is computed when it is seen first. That takes 40 to 55 ms on one core, and 15 to 25 ms on four.

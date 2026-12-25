@@ -231,6 +231,7 @@ impl<'a> Checker<'a> {
             self.index.settle();
         }
         self.leave_out_uses_of_misfits();
+        self.consume_for_all();
         self.finish_diagnostics();
         self.early = std::mem::replace(&mut self.diagnostics, found);
     }
@@ -238,6 +239,7 @@ impl<'a> Checker<'a> {
     /// Finishes everything else.
     pub fn say_all(&mut self) {
         self.leave_out_uses_of_misfits();
+        self.consume_for_all();
         if self.look.files.is_none() {
             self.unused_declarations();
         }

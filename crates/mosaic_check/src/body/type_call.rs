@@ -6,7 +6,7 @@ use mosaic_syntax::ast;
 
 use super::call::unit_word;
 use super::infer::Given;
-use super::names::attaches;
+use super::unknown::attaches;
 use super::{Body, Want};
 use crate::decl::Def;
 use crate::text::in_text;

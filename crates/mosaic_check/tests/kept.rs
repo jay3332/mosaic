@@ -337,8 +337,13 @@ fn compare_early(project: &Project, file: Option<FileId>) -> Result<(), String> 
             let about = all.iter().filter(|d| d.span.file == file);
             about.cloned().collect()
         };
-        let (alone, all) = (about(begin(Some(&[file])).early()), about(&early));
-        same("early messages of a look at one file", &alone, &all)?;
+        let alone = [file];
+        let alone = about(begin(Some(&alone)).early());
+        same(
+            "early messages of a look at one file",
+            &alone,
+            &about(&early),
+        )?;
     }
     let checked = everything.finish().expect("nothing stops it").checked;
     let mut all = checked.diagnostics;
