@@ -23,6 +23,7 @@ use crate::dialect::indented;
 use crate::shape::{Shape, Shapes, plain};
 use crate::{Function, Input, Language, Site, Source, library};
 use body::Body;
+pub(crate) use expr::known_float;
 
 /// Something that becomes a function.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -93,6 +94,8 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
+    /// Whether more functions can be those of the card.
+    pub(crate) is_cuda: bool,
 }
 
 impl<'a> Lower<'a> {
@@ -100,6 +103,7 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
+            is_cuda: false,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -461,6 +465,9 @@ impl<'a> Lower<'a> {
             Language::Metal => buffers
                 .map(|number| format!("  device const uint* mo_w{number};\n"))
                 .collect(),
+            Language::Cuda => buffers
+                .map(|number| format!("  const uint* mo_w{number};\n"))
+                .collect(),
             _ => String::new(),
         };
         [
@@ -470,6 +477,7 @@ impl<'a> Lower<'a> {
             &buffers,
             end,
             language.run(),
+            &library::own(&rest, language),
             &sight[1],
             &spell(&rest),
         ]

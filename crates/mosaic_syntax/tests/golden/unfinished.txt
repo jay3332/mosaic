@@ -802,7 +802,6 @@ func f() { match x { case (Some(
 ---
 (module (func f (block (match x (case <error> block)))))
 1:28 error syntax.none at `Some`: an optional holds its value directly, without `Some`
-    fix (Likely): remove `Some`
 1:32 error syntax.unclosed at `(`: this `(` is never closed
     fix (Likely): add `)`
 
@@ -1006,3 +1005,14 @@ func act(a: int) ->** ? = b
     note: Every value is passed by value; copies are cheap.
     fix (Likely): remove it
 1:23 error syntax.expected at `?`: expected a type, but found `?`
+
+=== an arm from C with an assignment to nothing
+func f() {
+  match a { case 1: g(1); break;
+    ||= x + 1 }
+}
+---
+(module (func f (block (match a (case 1 (block (call g (() (arg 1)))))))))
+2:19 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces
+2:33 error syntax.expected at ``: expected an expression, but the line ends

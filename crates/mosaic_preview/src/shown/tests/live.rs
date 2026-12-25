@@ -214,6 +214,29 @@ fn the_window_shows_what_a_tool_did() {
     assert_eq!(difference(&picture, &open.screen.pixels), None);
 }
 
+/// Where people touch the screen, controls have to be larger, and a tool hears of that.
+#[test]
+fn a_window_that_is_touched_is_judged_for_fingers() {
+    let folder = Folder::new("fingers", NAMES);
+    let mut open = Open::new(&folder);
+    let for_mouse = open.tree();
+    assert!(
+        !for_mouse.contains("touch") && !for_mouse.contains("44px"),
+        "{for_mouse}"
+    );
+    open.screen.shown.set_look(mosaic_interp::Look {
+        can_hover: false,
+        ..mosaic_interp::Look::default()
+    });
+    let for_finger = open.tree();
+    let heading = for_finger.lines().next().unwrap_or_default();
+    assert!(heading.ends_with(", touch"), "{for_finger}");
+    assert!(
+        for_finger.contains("at least 44px in both directions"),
+        "{for_finger}"
+    );
+}
+
 const MOVES: &str = "export component App {
   state is_open = false
   state count = 0

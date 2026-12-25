@@ -3,7 +3,7 @@
 mod common;
 
 use common::{apply_fixes, check_invariants, parse_text};
-use mosaic_base::Severity;
+use mosaic_base::{FixStatus, Severity};
 
 /// The messages about `text`, which has to be a program all the same.
 fn warnings(text: &str) -> Vec<String> {
@@ -33,6 +33,28 @@ fn turned_text() {
     assert_eq!(
         apply_fixes(string, &parse_text(string).diagnostics),
         "const a = \"user\\u{202e} \\u{2066}// check\\u{2069} ${b}\\u{202e}\"\n"
+    );
+    // An escape means nothing in a raw string.
+    for raw in [
+        "#\"a \u{202e} b\"#",
+        "#\"\"\"\n  a \u{202e} b\n  \"\"\"#",
+        "r\"\u{202e}\"",
+    ] {
+        let text = format!("const a = {raw}\n");
+        let parsed = parse_text(&text);
+        let turned = parsed.diagnostics.iter();
+        let mut turned = turned.filter(|d| d.severity == Severity::Warning);
+        let fix = &turned.next().unwrap().fixes[0];
+        assert_eq!(
+            (fix.status, fix.edits[0].text.as_str()),
+            (FixStatus::Likely, "")
+        );
+    }
+    let character = "const a = '\u{202e}'\n";
+    assert_eq!(warnings(character).len(), 1);
+    assert_eq!(
+        apply_fixes(character, &parse_text(character).diagnostics),
+        "const a = '\\u{202e}'\n"
     );
     // Languages that are written from right to left need none of them.
     assert_eq!(

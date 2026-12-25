@@ -104,7 +104,9 @@ impl Preview {
             still: false,
             ..Setup::default()
         };
+        let sources = loaded.sources.clone();
         let options = Options {
+            places: Some(Rc::new(move |span| sources.locate(span))),
             fonts: around.fonts.clone(),
             cancel: around
                 .dog
@@ -410,7 +412,7 @@ impl Preview {
 
     /// Does something for a tool as a person would, and says why if that can't be done.
     pub fn act(&mut self, act: &Act) -> Option<Refused> {
-        let origin = origin(&self.session, &self.sources);
+        let origin = origin(&self.session, &self.sources, self.is_touched());
         let dog = self.around.dog.as_deref();
         let refused = during(dog, || live::act(&mut self.session, origin, act));
         // The session has made frames that nobody has painted, and more can be due.
@@ -428,7 +430,7 @@ impl Preview {
         self.unpainted.extend(moved.chain(frame.damage));
         let title = self.title.clone();
         let title = title.unwrap_or_else(|| self.window().title);
-        let origin = origin(&self.session, &self.sources);
+        let origin = origin(&self.session, &self.sources, self.is_touched());
         let is_elsewhere = question.window.is_some_and(|window| window != 0);
         let nothing = Question::default();
         let asked = if is_elsewhere { &nothing } else { question };
@@ -479,12 +481,18 @@ impl Preview {
         }
     }
 
+    /// Whether people use it with their fingers. In a terminal nothing hovers either, but nobody makes its lines larger for that.
+    fn is_touched(&self) -> bool {
+        !self.around.look.can_hover && self.around.place.name != "terminal"
+    }
+
     /// What is around the program, as options of the tools.
     fn around(&self) -> Vec<(String, String)> {
         let Look {
             dark,
             reduced_motion,
             rtl,
+            can_hover: _,
         } = self.around.look;
         let language = self.around.place.language.clone();
         let mut all = vec![("locale".to_owned(), language)];
@@ -492,6 +500,7 @@ impl Preview {
             ("dark", dark),
             ("rtl", rtl == Some(true)),
             ("reduced-motion", reduced_motion),
+            ("touch", self.is_touched()),
         ] {
             all.extend(is_so.then(|| (name.to_owned(), String::new())));
         }
@@ -609,7 +618,7 @@ impl Preview {
 }
 
 /// Where a program comes from, for what tools hear about it.
-fn origin<'a>(session: &Session, sources: &'a SourceMap) -> Origin<'a> {
+fn origin<'a>(session: &Session, sources: &'a SourceMap, touch: bool) -> Origin<'a> {
     let path = session.setup().component.as_ref();
     let shown = path.and_then(|path| {
         let mut all = session.program().comps.iter();
@@ -619,7 +628,7 @@ fn origin<'a>(session: &Session, sources: &'a SourceMap) -> Origin<'a> {
         sources,
         looked_at: shown.map(|comp| sources.file(comp.span.file).path.as_str()),
         fits: false,
-        touch: false,
+        touch,
     }
 }
 

@@ -8,8 +8,9 @@ use mosaic_ir::{
 };
 
 use super::labels::roots;
-use super::walk::{blocks_of, parts};
+use super::walk::{Steps, blocks_of, parts};
 use crate::checker::Checker;
+use crate::hash::Set;
 
 /// The direction of a size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,6 +25,13 @@ impl Axis {
         match self {
             Self::X => [PropId::Width, PropId::MinWidth, PropId::MaxWidth],
             Self::Y => [PropId::Height, PropId::MinHeight, PropId::MaxHeight],
+        }
+    }
+    /// The limits that aren't lengths.
+    fn limits(self) -> [PropId; 2] {
+        match self {
+            Self::X => [PropId::MinWidthSize, PropId::MaxWidthSize],
+            Self::Y => [PropId::MinHeightSize, PropId::MaxHeightSize],
         }
     }
     pub fn word(self) -> &'static str {
@@ -131,6 +139,7 @@ struct Sizes<'p> {
     of: CompId,
     /// It uses its size in the other direction too.
     both: bool,
+    steps: Steps,
 }
 
 impl<'p> Sizes<'p> {
@@ -160,7 +169,7 @@ impl<'p> Sizes<'p> {
                 outer.pop();
                 found
             }
-            View::Comp(usage) if depth < self.program.comps.len() => {
+            View::Comp(usage) if depth < self.program.comps.len() && self.steps.next() => {
                 outer.push(call_layer(comp, usage));
                 let found = self.roots(usage.comp, outer, depth + 1);
                 outer.pop();
@@ -191,6 +200,16 @@ impl<'p> Sizes<'p> {
                 if let Some(attr) = values.iter().find(|a| self.circular(user, &a.value)) {
                     return Some(self.needs_itself(attr));
                 }
+            }
+        }
+        // A limit that asks the content.
+        let limits = self.axis.limits();
+        for layer in layers {
+            let of_rules = layer.rules.iter().flat_map(|rule| &rule.attrs);
+            let mut all = layer.attrs.iter().chain(of_rules);
+            let asks = |a: &&Attr| limits.contains(&a.prop) && !is_fixed(program, &a.value.expr);
+            if let Some(attr) = all.find(asks) {
+                return Some(self.depends(attr.value.expr.span, Change::None));
             }
         }
         // The outermost call wins over what the views inside of it say.
@@ -294,6 +313,7 @@ impl<'p> Sizes<'p> {
         let choice = choice?;
         let mut props = self.axis.props().to_vec();
         props.push(PropId::Fill);
+        props.extend(self.axis.limits());
         let written = |view: &View| {
             let (attrs, rules) = match view {
                 View::Node(node) => (&node.attrs, &node.rules),
@@ -343,16 +363,43 @@ pub(super) fn call_layer<'p>(comp: &'p Component, usage: &'p CompUse) -> Layer<'
 }
 
 /// Whether a component can show another one as its root.
-pub(super) fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize) -> bool {
-    from == to
-        || depth < program.comps.len()
-            && roots(&program.comps[from]).into_iter().any(
-                |view| matches!(view, View::Comp(u) if leads_to(program, u.comp, to, depth + 1)),
-            )
+pub(super) fn leads_to(program: &Program, from: CompId, to: CompId) -> bool {
+    let mut seen = Set::default();
+    let mut open = vec![from];
+    while let Some(id) = open.pop() {
+        if id == to {
+            return true;
+        }
+        if seen.insert(id) {
+            let shown = roots(&program.comps[id]).into_iter();
+            open.extend(shown.filter_map(|view| match view {
+                View::Comp(usage) => Some(usage.comp),
+                _ => None,
+            }));
+        }
+    }
+    false
+}
+
+/// The components with a call that says how large the called one is, in one direction. In most programs these are few.
+fn with_sized_calls(program: &Program, axis: Axis) -> Vec<CompId> {
+    let comps = program.comps.iter_enumerated().filter(|(_, comp)| {
+        let blocks: Vec<BlockId> = comp.blocks.indices().collect();
+        let mut calls = parts(comp, &blocks).comps.into_iter();
+        calls.any(|usage| says_size(usage, axis))
+    });
+    comps.map(|(id, _)| id).collect()
+}
+
+fn says_size(usage: &CompUse, axis: Axis) -> bool {
+    let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
+    let mut said = usage.outer.iter().chain(rules);
+    said.any(|a| a.prop == axis.props()[0])
 }
 
 impl Checker<'_> {
     pub(super) fn sizes(&mut self) {
+        let mut callers = [None, None];
         for of in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             // A drawing or layout has no views that could decide its size.
             let has_views = !self.program.comps[of].blocks.is_empty();
@@ -360,12 +407,13 @@ impl Checker<'_> {
                 continue;
             }
             for axis in [Axis::X, Axis::Y] {
-                self.size_of(of, axis);
+                self.size_of(of, axis, &mut callers[axis as usize]);
             }
         }
     }
 
-    fn size_of(&mut self, of: CompId, axis: Axis) {
+    /// `callers` are found when the first one asks for them.
+    fn size_of(&mut self, of: CompId, axis: Axis, callers: &mut Option<Vec<CompId>>) {
         let used = |axis: Axis| {
             let mut sizes = self.comps[of].sizes.iter();
             sizes
@@ -381,6 +429,7 @@ impl Checker<'_> {
             axis,
             of,
             both: used(axis.other()).is_some(),
+            steps: Steps::new(),
         };
         let why = sizes.roots(of, &mut Vec::new(), 0);
         if let Some(why) = &why
@@ -413,13 +462,11 @@ impl Checker<'_> {
         }
         // Calls can give it another size.
         let mut wrong = Vec::new();
-        for (_, comp) in program.comps.iter_enumerated() {
+        for id in callers.get_or_insert_with(|| with_sized_calls(program, axis)) {
+            let comp = &program.comps[*id];
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             for usage in parts(comp, &blocks).comps {
-                let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
-                let mut said = usage.outer.iter().chain(rules);
-                if !said.any(|a| a.prop == axis.props()[0]) || !leads_to(program, usage.comp, of, 0)
-                {
+                if !says_size(usage, axis) || !leads_to(program, usage.comp, of) {
                     continue;
                 }
                 let mut outer = vec![call_layer(comp, usage)];

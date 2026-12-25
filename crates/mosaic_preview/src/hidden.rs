@@ -64,7 +64,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
     let language = show.language("en-US");
     let locale = language.clone();
     let around = Around {
-        look: show.look(false, false),
+        look: show.look(false, false, true),
         fonts: Rc::new(move || {
             let mut fonts = FontDb::system();
             fonts.set_loader(fonts::load);
