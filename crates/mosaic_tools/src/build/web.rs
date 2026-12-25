@@ -10,7 +10,7 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Options, Said, level};
+use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
 use crate::workspace::Workspace;
@@ -80,7 +80,23 @@ pub fn build(
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
     });
     let notes = notes.collect();
-    folder.finish().map(|files| Ok((files, notes)))
+    let mut parts = Vec::new();
+    if options.explain {
+        // The map would say in the script where it is, so there is another one for this.
+        let with_map = mosaic_js::generate(&program, Some(workspace.sources()), &wanted);
+        let output = with_map.unwrap_or_default();
+        let text = |end: &str| output.files.iter().find(|file| file.path.ends_with(end));
+        if let (Some(script), Some(map)) = (text(".js"), text(".js.map")) {
+            parts = parts::of_script(&script.text, &map.text);
+        }
+    }
+    folder.finish().map(|files| {
+        Ok(Content {
+            files,
+            notes,
+            parts,
+        })
+    })
 }
 
 /// Takes in a script that isn't Mosaic, if it is a file of the package. Browsers load others by their address.

@@ -148,9 +148,19 @@ fn makes_programs() {
             .read("dist/terminal/assets/dot.svg")
             .starts_with("<svg")
     );
-    let ran = folder.run(&["build", "-t", "terminal", "-o", "again", "--json"]);
-    let answer = Json::parse(&ran.out).expect("JSON");
-    assert!(answer.get("built").is_some(), "{}", ran.out);
+    let ran = folder.run(&["build", "-t", "terminal", "-o", "again", "--explain-size"]);
+    // Microsoft's linker has no list of this kind.
+    if !cfg!(target_env = "msvc") {
+        for part in [
+            "What takes the space",
+            "The program",
+            "Hello",
+            "Controls",
+            "mosaic_tui",
+        ] {
+            assert!(ran.out.contains(part), "{part}: {}", ran.out);
+        }
+    }
     let system = std::env::consts::OS;
     let ran = folder.run(&["build", "-t", system]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -197,4 +207,27 @@ fn says_what_it_leaves_out() {
     let ran = folder.run(&["build"]);
     let message = "programs can't be built for `android` and `ios` here";
     assert!(ran.err.contains(message), "{}", ran.err);
+}
+
+#[test]
+fn says_what_takes_the_space_in_a_page() {
+    let folder = Folder::package(APP);
+    let ran = folder.run(&["build", "-t", "web", "--explain-size", "--json"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let answer = Json::parse(&ran.out).expect("JSON");
+    let Some(Json::Arr(built)) = answer.get("built") else {
+        panic!("{}", ran.out);
+    };
+    let Some(Json::Arr(parts)) = built[0].get("parts") else {
+        panic!("{}", ran.out);
+    };
+    let of = |part: &Json| part.get("size").and_then(Json::as_f64).expect("a size");
+    let sum: f64 = parts.iter().map(of).sum();
+    let script = folder.read("dist/web/app.js");
+    // The map stands behind the script in the measured one.
+    assert!(
+        (sum - script.len() as f64).abs() < 60.0,
+        "{sum}, {}",
+        script.len()
+    );
 }

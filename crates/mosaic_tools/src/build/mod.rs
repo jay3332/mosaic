@@ -2,10 +2,12 @@
 //!
 //! - [`web`] puts together what a web server gives to browsers.
 //! - [`native`] makes a program for this system.
+//! - [`parts`] says what takes the space.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
 mod folder;
 mod native;
+mod parts;
 mod web;
 
 use std::fmt::Write;
@@ -15,6 +17,7 @@ use std::time::{Duration, Instant};
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, obj};
 use mosaic_ir::Optimize;
+pub use parts::Part;
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::style::{Style, printable, table};
@@ -47,13 +50,20 @@ pub struct Options {
     pub out: Option<PathBuf>,
     /// For looking for mistakes: readable, with a map to the source.
     pub develop: bool,
+    /// Say what takes the space.
+    pub explain: bool,
 }
 
-/// The files with their sizes, or what is wrong with the program.
-type Files = Result<Vec<(String, u64)>, Vec<Diagnostic>>;
+/// What is in the folder of a target, or what is wrong with the program.
+type Said = Result<Content, Vec<Diagnostic>>;
 
-/// The same, with what else there is to say about them, one sentence each.
-type Said = Result<(Vec<(String, u64)>, Vec<String>), Vec<Diagnostic>>;
+/// What is in the folder of a target, and what there is to say about it.
+#[derive(Default)]
+struct Content {
+    files: Vec<(String, u64)>,
+    notes: Vec<String>,
+    parts: Vec<Part>,
+}
 
 /// What came out.
 #[derive(Debug)]
@@ -88,6 +98,8 @@ pub struct Made {
     pub files: Vec<(String, u64)>,
     /// What isn't as good as it could be, one sentence each.
     pub notes: Vec<String>,
+    /// What takes the space, if somebody asked for it.
+    pub parts: Vec<Part>,
 }
 
 /// Why nothing was built.
@@ -148,15 +160,15 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         };
         let said = match *target {
             "web" => web::build(workspace, &checked, options, &place)?,
-            _ => native::build(workspace, &checked, options, target, &place)?
-                .map(|files| (files, Vec::new())),
+            _ => native::build(workspace, &checked, options, target, &place)?,
         };
         match said {
-            Ok((files, notes)) => made.push(Made {
+            Ok(content) => made.push(Made {
                 target,
                 folder: place,
-                files,
-                notes,
+                files: content.files,
+                notes: content.notes,
+                parts: content.parts,
             }),
             Err(found) => return wrong(found),
         }
@@ -280,6 +292,14 @@ impl Built {
             let rows = made.files.iter();
             let rows = rows.map(|(path, bytes)| (printable(path).into_owned(), size(*bytes)));
             out.push_str(&table(&rows.collect::<Vec<_>>(), style, 2));
+            if !made.parts.is_empty() {
+                let _ = writeln!(out, "  {}", style.bold("What takes the space"));
+                let rows = made.parts.iter().map(|part| {
+                    let text = format!("{:>8}  {}", size(part.size), printable(&part.largest()));
+                    (part.name.to_owned(), text)
+                });
+                out.push_str(&table(&rows.collect::<Vec<_>>(), style, 4));
+            }
             for note in &made.notes {
                 let _ = writeln!(out, "  {}", style.wrap(&printable(note), 2, 2));
             }
@@ -294,6 +314,12 @@ impl Built {
     }
 
     fn json(&self) -> Json {
+        let part = |part: &Part| {
+            let of = part.of.iter();
+            let of =
+                of.map(|(name, size)| obj! { "name" => name.as_str(), "size" => *size as f64 });
+            obj! { "name" => part.name, "size" => part.size as f64, "of" => Json::Arr(of.collect()) }
+        };
         let made = self.made.iter().map(|made| {
             let files = made.files.iter();
             let files = files
@@ -302,6 +328,7 @@ impl Built {
                 "target" => made.target,
                 "folder" => made.folder.to_string_lossy().into_owned(),
                 "files" => Json::Arr(files.collect()),
+                "parts" => made.parts.iter().map(part).collect::<Vec<_>>(),
                 "notes" => made.notes.iter().map(String::as_str).collect::<Vec<_>>(),
             }
         });

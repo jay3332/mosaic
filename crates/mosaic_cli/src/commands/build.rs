@@ -21,6 +21,7 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         optimize: call.value("optimize"),
         out: call.value("out").map(PathBuf::from),
         develop: call.has("develop"),
+        explain: call.has("explain-size"),
     };
     let (done, wait) = channel::<()>();
     if !output.json && stderr().is_terminal() {
