@@ -174,6 +174,20 @@ fn a_long_one_plays_to_its_end() {
 }
 
 #[test]
+fn another_one_plays_after_the_device_was_closed() {
+    let (_sound, memory, mut player, _) = desk();
+    for id in 0..3 {
+        player.play(track(id, part("tone", RATE, 0, 48_000)), Duration::ZERO);
+        let heard = memory.hear(1000);
+        assert!(error(&heard, 0) < 1e-4, "{id}");
+        player.stop();
+        // Nobody listens for that long.
+        memory.hear(6 * RATE as usize);
+        wait(|| !memory.is_open());
+    }
+}
+
+#[test]
 fn no_gap_between_two_tracks() {
     let (_sound, memory, mut player, _) = desk();
     player.play(track(1, part("a", RATE, 0, 70_001)), Duration::ZERO);
