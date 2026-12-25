@@ -89,3 +89,9 @@ error[spec.contradiction]: no input meets these conditions together, so nothing 
   --> app.mos:65:11
 65 |     given self.width >= 800px
    |           ^^^^^^^^^^^^^^^^^^^ together with this one
+
+error[spec.unknown]: it isn't known whether this always holds: it doesn't when `self.width` is 280px, `window.width` is 439px, `asking` is true and "Really" is 91px wide, and no way to get there was found
+  --> app.mos:98:12
+98 |     assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  note: if this can't happen, say so with a `given`

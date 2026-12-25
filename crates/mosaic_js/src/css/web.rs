@@ -22,8 +22,8 @@ use super::when::{Beside, Marker, Set, When, choices, sets};
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
-    /// Where it is there only in some cases.
-    pub choices: Vec<Choice>,
+    /// See `Css::put_where`.
+    pub ways: Vec<Vec<Choice>>,
 }
 
 /// The number of something that goes one of several ways, and of the way.
@@ -31,10 +31,16 @@ pub type Choice = (u32, u32);
 
 impl Child {
     /// Whether this one and the other one are never there together.
-    fn is_apart(&self, other: &Self) -> bool {
+    pub fn is_apart(&self, other: &Self) -> bool {
         let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
-        let mut choices = self.choices.iter();
-        choices.any(|a| other.choices.iter().any(|b| is_other(a, b)))
+        let are_other =
+            |a: &Vec<Choice>, b: &Vec<Choice>| a.iter().any(|a| b.iter().any(|b| is_other(a, b)));
+        !self.ways.is_empty()
+            && !other.ways.is_empty()
+            && self
+                .ways
+                .iter()
+                .all(|a| other.ways.iter().all(|b| are_other(a, b)))
     }
 }
 

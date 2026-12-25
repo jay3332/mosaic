@@ -61,18 +61,10 @@ impl<'p> Gen<'p> {
             self.missing("a program without an app");
             return;
         };
-        if self
-            .program
-            .app
-            .as_ref()
-            .is_some_and(|app| app.on_stop.is_some())
-        {
-            self.missing("`on stop` of an app");
-        }
         let maker = self.component_maker(comp);
         self.finish();
         let top = self.of_runtime("top");
-        let mut start = Vec::new();
+        let mut start: Vec<_> = self.last_moment(top.clone()).into_iter().collect();
         let home = self.options.base_path.trim_end_matches('/').to_owned();
         if !home.is_empty() && (self.runtime.parts.has(Of::LINK) || self.has_places()) {
             let path = self.of_runtime("site").member("_path");
@@ -110,6 +102,20 @@ impl<'p> Gen<'p> {
         start.push(Stmt::expr(run));
         self.script.start.extend(start);
         self.finish();
+    }
+
+    /// `atStop(…)` for `on stop` of the app, whose services belong to `top`.
+    fn last_moment(&mut self, top: js::Expr) -> Option<Stmt> {
+        let func = self.program.app.as_ref()?.on_stop?;
+        let run = self.func_var(func);
+        let run = if self.tasks.needs_owner(func) {
+            let problem = self.var("problem");
+            let call = js::Expr::call(run.into(), vec![top, problem.into()], Span::default());
+            js::Func::giving(vec![problem], call).into()
+        } else {
+            run.into()
+        };
+        Some(Stmt::expr(self.call("atStop", vec![run], Span::default())))
     }
 
     /// What makes the component of a window from the owner of everything: its maker, unless it has properties.

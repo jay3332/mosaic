@@ -7,6 +7,7 @@ import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { readFiles } from './service.js';
+import { lookForStates } from './state.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
 /** Whether what is in an element goes from right to left: on such a page, or in a view with that `direction`. */
@@ -161,6 +162,7 @@ export const claimPress = (p, r) => {
   try { el.setPointerCapture(p._event.pointerId) } catch {}
   // `pressed` ends for what is inside of it and around it.
   el.setAttribute('data-held', '');
+  lookForStates();                                              //?STATE
   p._hold?.();                                                  //?HOLD
   offer(p, r => r._cancel, p._event, other => other !== r && others.includes(other));
   if (p._drag && p._drag._el !== r) moveDrag(p, p._event, 3);   //?DRAG
@@ -300,6 +302,7 @@ export const onDrop = (el, f) => {
   const over = by => {
     depth = by ? Math.max(depth + by, 0) : 0;
     el.toggleAttribute('data-over', depth > 0);
+    lookForStates();                                            //?STATE
   };
   el.addEventListener('dragenter', e => { isDisabled(el) || (over(1), e.preventDefault(), e.stopPropagation()) });
   el.addEventListener('dragover', e => { isDisabled(el) || (e.preventDefault(), e.stopPropagation()) });

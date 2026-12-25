@@ -468,7 +468,7 @@ impl<'p> Plan<'p> {
             let parent = self.nodes[id].view;
             for item in &self.nodes[id].children {
                 for view in self.views_of(item.what) {
-                    sheet.put_where(parent, view, item.count, &item.choices);
+                    sheet.put_where(parent, view, item.count, &item.ways);
                 }
             }
         }
@@ -491,6 +491,9 @@ impl<'p> Plan<'p> {
             for name in of.element.names(of.node) {
                 sheet.element(name);
             }
+            if of.element.can_be_empty {
+                sheet.element("e");
+            }
             // What `announce` makes.
             if constant(&of.style, PropId::Live).and_then(case) > Some(0) {
                 sheet.element("away");
@@ -505,6 +508,7 @@ impl<'p> Plan<'p> {
         }
         if wanted.has_text {
             sheet.element("p");
+            sheet.element("e");
         }
         for name in &wanted.elements {
             sheet.element(name);

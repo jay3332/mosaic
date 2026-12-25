@@ -86,6 +86,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_js/tests/programs/states.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
@@ -373,6 +374,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         r#"click button "Next""#,
     ),
     (
+        "crates/mosaic_js/tests/programs/functions.mos",
+        [900, 700],
+        r#"click button "More"; click button "More""#,
+    ),
+    (
         "crates/mosaic_js/tests/from_the_right",
         [900, 700],
         r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
@@ -460,6 +466,29 @@ fn platform_views() {
             let wanted = Json::parse(wanted).expect("a line of JSON");
             assert_eq!(*found, wanted, "dev: {is_dev}");
         }
+    }
+}
+
+/// `on stop` of the app runs once, knows what has happened, and finds everything as the stop has left it. The page stays as it was.
+#[test]
+fn the_last_moment() {
+    if !common::has_browser() {
+        return;
+    }
+    for is_dev in [true, false] {
+        let path = "crates/mosaic_js/tests/programs/stop.mos";
+        let app = build(path, &Entry::App, is_dev);
+        let folder = app.folder.to_str().expect("a path that is text");
+        let found = browser("stop.mjs", &[folder]);
+        let what = "6 is outside of a list with 3 items";
+        let problem = format!("made late; list.index at true: {what}");
+        let wanted = [
+            Json::from("abcdef 1"),
+            Json::from(problem),
+            Json::from("abc"),
+            Json::Array(vec![Json::from(format!("Error: list.index: {what}"))]),
+        ];
+        assert_eq!(found, [Json::Array(wanted.to_vec())], "dev: {is_dev}");
     }
 }
 

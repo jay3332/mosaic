@@ -1,6 +1,7 @@
 //! What instances know about the window, the device, the theme and their own size, by section 8 of the runtime's README, and what they do by themselves:
 //! `mount` and `watch`.
 
+use mosaic_abi::Interaction;
 use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::{CellId, CellKind, CompId, FuncBody};
 
@@ -94,6 +95,7 @@ impl<'p> Gen<'p> {
             }
         }
         self.declare_theme(comp, has_parts, next_bit);
+        self.declare_states(comp, next_bit);
         let plan = self.plan();
         let Some(sides) = plan.sized.get(&comp).copied() else {
             return;
@@ -128,6 +130,33 @@ impl<'p> Gen<'p> {
             told: self.var("told"),
             is_shared: false,
         });
+    }
+
+    /// `self.hovered` and its like, which share a bit because they change together.
+    fn declare_states(&mut self, comp: CompId, next_bit: &mut u32) {
+        let mut is = None;
+        for (id, cell) in self.program.comps[comp].cells.iter_enumerated() {
+            let CellKind::SelfIs(what) = cell.kind else {
+                continue;
+            };
+            let name = match what {
+                Interaction::Hovered => "_hovered",
+                Interaction::Pressed => "_pressed",
+                Interaction::Focused => "_focused",
+                _ => unreachable!("a component can only ask for these"),
+            };
+            let (is, bits) = *is.get_or_insert_with(|| {
+                let bits = take_bit(next_bit);
+                let args = vec![self.owner(), js::Expr::int(bits.into())];
+                let states = self.call("statesOf", args, Span::default());
+                let var = self.var("is");
+                self.out.push(Stmt::constant(var, states));
+                (var, bits)
+            });
+            let cells = self.cells();
+            cells.bind(id, js::Expr::from(is).member(name));
+            cells.set_bits(id, bits);
+        }
     }
 
     /// Follows the theme if anything in the component asks for it.

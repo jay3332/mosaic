@@ -5,7 +5,7 @@
 use mosaic_abi::PropId;
 
 use crate::look::Inherited;
-use crate::node::{NIL, dirty};
+use crate::node::{Flags, NIL, dirty};
 use crate::sheet::{Asks, Group};
 use crate::{NodeId, Scene, Value};
 
@@ -95,8 +95,10 @@ impl Scene {
         // More than a few changes are cheaper to paint at once than to compare with what was there.
         let mut count = 0;
         for ix in nodes {
-            let groups = stacks[self.nodes[ix].stack as usize];
-            if groups != 0 {
+            let node = &self.nodes[ix];
+            let groups = stacks[node.stack as usize];
+            // One that is leaving looks as it did, whether the program or the theme has its values.
+            if groups != 0 && !node.has(Flags::LEAVING) {
                 self.dirty(ix, groups);
                 count += 1;
             }

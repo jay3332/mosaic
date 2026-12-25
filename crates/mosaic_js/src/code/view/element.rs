@@ -1,8 +1,9 @@
 //! Which element of HTML each view is, by the table "Elements" in `runtime/CSS.md`.
 
 use mosaic_abi::{EventId, NodeKind, PropId, Role};
-use mosaic_ir::style::{Events, Layer, Style, StyleValue};
-use mosaic_ir::{Const, Expr, ExprKind, Node, Program};
+use mosaic_ir::intrinsics::normalized;
+use mosaic_ir::style::{Events, Layer, Source, Style, StyleValue};
+use mosaic_ir::{Const, Expr, ExprKind, FuncBody, Node, Program, View};
 
 use crate::css::Meaning;
 
@@ -28,6 +29,7 @@ pub(super) struct Facts {
     pub takes_focus: bool,
     pub has_exit: bool,
     takes_text: bool,
+    can_be_empty: bool,
 }
 
 /// What is in a view, whatever is between them.
@@ -103,6 +105,50 @@ pub(in crate::code) fn text(e: &Expr) -> Option<&'static str> {
     }
 }
 
+/// Whether a text can be without letters at times.
+fn can_be_empty(program: &Program, node: &Node, layer: &Layer<'_>, style: &Style) -> bool {
+    let is_empty = |value: &StyleValue| match value {
+        StyleValue::Const(value) => gives_nothing(program, value.expr()),
+        StyleValue::Token(_) => true,
+        StyleValue::Slot(index) => {
+            let slot = layer.slots.iter().find(|slot| slot.index == *index);
+            slot.is_none_or(|slot| match slot.source {
+                Source::Code { expr, .. } => gives_nothing(program, expr),
+                Source::SelfWidth(_) => true,
+            })
+        }
+    };
+    let mut given = style
+        .base
+        .iter()
+        .chain(style.rules.iter().flat_map(|rule| &rule.values));
+    if has(style, PropId::Text) {
+        return given.any(|(prop, value)| *prop == PropId::Text && is_empty(value));
+    }
+    // Parts are elements, but those in an `if` or a `for` can be missing.
+    !node
+        .children
+        .iter()
+        .any(|view| matches!(view, View::Node(_)))
+}
+
+/// Whether a string can be empty, as far as its code tells.
+fn gives_nothing(program: &Program, e: &Expr) -> bool {
+    match &bare(e).kind {
+        ExprKind::Const(Const::Str(text)) => text.as_str().is_empty(),
+        ExprKind::Concat(parts) => parts.iter().all(|part| gives_nothing(program, part)),
+        ExprKind::If(_, a, Some(b)) => gives_nothing(program, a) || gives_nothing(program, b),
+        ExprKind::Call(id, ..) => match &program.funcs[*id].body {
+            FuncBody::Intrinsic(name) => !matches!(
+                normalized(name.as_str()).as_str(),
+                "int.text" | "int64.text" | "float.text" | "float.fixed"
+            ),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
 /// What a view has wherever its component is used, and not only where a call adds it.
 #[derive(Clone, Copy)]
 pub(in crate::code) struct Sure {
@@ -113,7 +159,7 @@ pub(in crate::code) struct Sure {
 
 impl Facts {
     pub fn new(
-        _: &Program,
+        program: &Program,
         node: &Node,
         layer: &Layer<'_>,
         style: &Style,
@@ -163,6 +209,7 @@ impl Facts {
             takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
             takes_text,
+            can_be_empty: node.kind == NodeKind::Text && can_be_empty(program, node, layer, style),
             events,
         }
     }
@@ -207,6 +254,8 @@ pub(in crate::code) struct Element {
     pub disabled_around: bool,
     pub focus_inside: bool,
     pub has_leaving: bool,
+    /// It is a text that has no letters at times, and is a line high all the same.
+    pub can_be_empty: bool,
     takes_drops: bool,
     is_pressed: bool,
 }
@@ -252,6 +301,7 @@ impl Element {
             plain: "div",
             takes_drops: facts.events.contains(EventId::Drop),
             is_pressed: facts.is_pressed(),
+            can_be_empty: facts.can_be_empty,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,
             sets_click: facts.events.contains(EventId::Click) && !has_click,

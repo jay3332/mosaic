@@ -249,26 +249,23 @@ impl<'p> Gen<'p> {
                     }
                     _ => js::Expr::Null,
                 };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
+                self.add_fixed(
+                    &mut out,
+                    of.cells[prop.cell].name.as_str(),
+                    value,
+                    is_moving,
+                );
                 continue;
             };
             let bits = self.bits_of(code);
             if bits == 0 || !is_moving || out.bits == 0 {
                 let value = self.making(|g| g.code(comp, code, Want::Keep));
-                let value = if is_moving && !self.is_stable(&value) {
-                    let var = self.var(of.cells[prop.cell].name.as_str());
-                    self.make(Stmt::constant(var, value));
-                    var.into()
-                } else {
-                    value
-                };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
+                self.add_fixed(
+                    &mut out,
+                    of.cells[prop.cell].name.as_str(),
+                    value,
+                    is_moving,
+                );
                 continue;
             }
             let (stmts, value) = self.apart(|g| g.code(comp, code, Want::Keep));
@@ -309,6 +306,21 @@ impl<'p> Gen<'p> {
             out.bits = 0;
         }
         out
+    }
+
+    /// Adds a value that never changes. Other calls of the component may have others, so if it is `moving`, the updates of this one have it too.
+    fn add_fixed(&mut self, out: &mut UseValues, name: &str, value: js::Expr, is_moving: bool) {
+        let value = if is_moving && !self.can_repeat(&value) {
+            let var = self.var(name);
+            self.make(Stmt::constant(var, value));
+            var.into()
+        } else {
+            value
+        };
+        if is_moving {
+            out.set.push(value.clone());
+        }
+        out.args.push(value);
     }
 }
 

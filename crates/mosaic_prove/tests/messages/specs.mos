@@ -84,11 +84,14 @@ component Area {
 
 // The question is in the middle of the window, and this may be a narrow part of it.
 component Ask {
-  property name: string
   state asking = false
-  Row(gap: space.xs) {
-    IconButton(icon: .trash, label: "Delete", on click => asking = true)
-    if asking { Dialog(title: name, on close => asking = false) { name } }
+  Row(gap: 8px) {
+    Button(on click => asking = true) { "Delete" }
+    if asking {
+      Layer(anchor: .window, on dismiss => asking = false) {
+        Button(on click => asking = false) { "Really" }
+      }
+    }
   }
   spec {
     given self.width in 280px..760px

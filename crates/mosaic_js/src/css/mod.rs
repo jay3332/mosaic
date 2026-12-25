@@ -196,20 +196,26 @@ impl<'p> Css<'p> {
         self.put_where(parent, child, count, &[]);
     }
 
-    /// The same for a view that is there only in some cases, such as a branch. Two with other cases of the same choice are never there together. The
-    /// numbers of the choices are up to the parent.
-    pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
+    /// The same for a view that is there only in some cases, such as a branch. Each of `ways` has the cases in which it is there. Two views are never there
+    /// together if each two of their ways have other cases of the same choice. The numbers of the choices are up to the parent. Without any way, nothing is
+    /// known.
+    pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, ways: &[Vec<Choice>]) {
         let children = self.children.entry(self.views[parent].node).or_default();
-        match children.iter_mut().find(|c| c.view == child) {
-            Some(old) => {
-                old.count = Count::Many;
-                old.choices.retain(|choice| choices.contains(choice));
-            }
-            None => children.push(Child {
-                view: child,
-                count,
-                choices: choices.to_vec(),
-            }),
+        let new = Child {
+            view: child,
+            count,
+            ways: ways.to_vec(),
+        };
+        let Some(old) = children.iter_mut().find(|c| c.view == child) else {
+            children.push(new);
+            return;
+        };
+        let is_one = old.is_apart(&new) && old.count != Count::Many && count != Count::Many;
+        old.count = if is_one { Count::Maybe } else { Count::Many };
+        if ways.is_empty() {
+            old.ways.clear();
+        } else if !old.ways.is_empty() {
+            old.ways.extend(new.ways);
         }
     }
 

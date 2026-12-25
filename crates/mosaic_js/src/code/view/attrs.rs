@@ -121,6 +121,9 @@ impl<'p> Gen<'p> {
         if of.layer.events.contains(EventId::Drag) {
             elements[inner].set("class", "drag");
         }
+        if of.element.can_be_empty {
+            elements[content].set("class", "e");
+        }
         self.handlers(
             &node.handlers,
             &host.inner,
