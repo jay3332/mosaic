@@ -4,7 +4,7 @@ Written by the cloud, and only by it: the other machines write `local/<task>.md`
 
 Updated: 25 December 2026, 12:30 UTC
 
-**News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below. **`main` stands at `cb6c4f8d` since 10:36 UTC**, with `build-2`, `language-3`, `bind` and both parts of `phone`.
+**News of 25 December, 18:40 UTC, please read now: Jay goes down to three machines.** The cloud, the Mac and the seventh go on. **The third, the fourth, the fifth and the sixth hand over and are switched off**, by [these rules](#how-to-hand-over). Who gets what stands under [*Three go on*](#three-go-on). The seventh and the Mac needn't wait for anything: go on, and take a branch over when its report says `handed over`.
 
 What stays from it:
 
@@ -43,7 +43,7 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Seven machines take tasks, and two are off for some days:
+**This table is from before 18:40 UTC on 25 December.** Now three go on, as [below](#three-go-on). Two more are off for some days:
 
 | Machine | Has | Then |
 | --- | --- | --- |
@@ -104,20 +104,31 @@ Beside it since 25 December, from Jay: agents can [see and use a program that is
 
 What isn't finished then is left out of `main` and has a report. A small part that works is worth more than a large one that nearly does.
 
-### If only three go on
+### Three go on
 
-**This doesn't hold now.** It is the plan for the case that Jay switches four machines off later. Then each has a part of the project that the other two leave alone, so nobody waits, and everything meets on one branch several times a day.
+Since 25 December, 18:40 UTC. Each has a part of the project that the other two leave alone, so nobody waits, and everything meets on the shared branch several times a day.
 
-| Machine | Its part | In this order |
+| Machine | Its part | Its own branches go on. Then, from those that are switched off |
 | --- | --- | --- |
-| **The cloud** | What makes programs out of programs: `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_prove`, `mosaic_lsp`, `mosaic_cli`, `mosaic_tui`, and the new generators for machine code. The shared branch, `main`, decisions, this board | 1. Whole programs on the web and natively. 2. The attacks on the checker, the prover and the tools. 3. `stacks` and the new meaning of themes. 4. Pages out of files (step 8 of `websites.md`). [Machine code](../design/native.md#later-without-c) beside all of it, from today on, with what is left of the processor |
-| **The Mac**, ten tasks at once ([how](#ten-cores)) | The language and what runs it: `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_layout`, `mosaic_text`, `mosaic_paint`, `mosaic_gpu`, `mosaic_shell`, `mosaic_media` | 1. `language-2`, `core-2`, `corrections-2`. 2. `language-3`, [`background`](#the-five-designs), [`moments`](#the-five-designs), `effects`, `same-release`, `quick-interp`. 3. From the third: `messages-3`, `messages-4`, `hunt`. From the fourth: `words`, `texts`. From the fifth: `desktops`, `bind`, [`foreign`](#foreign) |
-| **The seventh** | What people see and touch: `std/ui`, `examples`, `site`, `skills`, `docs/guide`, `mosaic_mcp`, `mosaic_tools`, `mosaic_play`, `mosaic_package`. And that all of it fits together | 1. [`whole`](#whole) always, and `local/join` every two hours with all branches that are pushed, also of machines that are off. 2. From the sixth: `site`, `library-2`, [`pages`](#the-five-designs), `ports`. From the fifth: `seeing`, `playground`. 3. `agents-2`, [`editing`](#the-five-designs) |
+| **The cloud** | What makes programs out of programs: `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_prove`, `mosaic_lsp`, `mosaic_cli`, `mosaic_tui`, `mosaic_fuzz`, kernels and Vulkan, the generators for machine code. The shared branch, `main`, decisions, this board | From the third: `hunt-2`. From the fourth: `browsers`, `race-web`. From the fifth: `race-editor-2` with `race-editor` and `race-watch` |
+| **The Mac**, ten tasks at once ([how](#ten-cores)) | The language and what runs it: `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_layout`, `mosaic_text`, `mosaic_font`, `mosaic_paint`, `mosaic_gpu`, `mosaic_3d`, `mosaic_shell`, `mosaic_media` | From the third: `attack-5-6-fixes`, `attack-7-8-fixes-5`, `attack-9-10-fixes`, `attack-fix-syntax`, `attack-fix-2`, `look-syntax-2`. From the fourth: `attack-fix-layout`, `attack-12-13-fixes`. From the fifth: `fonts`, `desktops-2` |
+| **The seventh** | What people see and touch: `std/ui`, `examples`, `site`, `skills`, `docs/guide`, `mosaic_mcp`, `mosaic_tools`, `mosaic_preview`, `mosaic_play`, `mosaic_package`. And that all of it fits together: [`whole`](#whole), always | From the sixth, **first of all**: `library-4` if it isn't joined yet, then `pages-2` with `pages-files` and `pages-contents`. From the fifth: `seeing-2`, `live-2`, `editor-preview` and `-2`, `playground-2`. From the third: `insight` |
 
-- **What waits** until these are done: `every-state` when the Mac has other work, `rows-first`, `pictures` beyond what it has, the rest of `second-look`, `measure`.
+- **The order for everybody**: first [the list for 26 December](#by-the-end-of-26-december), then what is nearly finished, then the corrections of the `attack` branches that are marked as serious, then the rest.
+- **What waits** until these are done: `every-state` when the Mac has other work, `rows-first`, `pictures` beyond what it has, the rest of `second-look`, `measure`, `newcomer`.
 - **What two of you need to change**: whoever owns the crate does it. Write one line into the report under `## For others`, and go on with something else. Small corrections of up to twenty lines are fine everywhere, each in a commit of its own.
 - **Small pieces**: a branch lives for at most half a day before it is `ready` or joined. Large steps go in with what already works. That is what made joining slow with seven.
-- If another container stays instead of the seventh, it takes over the seventh's row, and begins with its own branches.
+
+### How to hand over
+
+For the third, the fourth, the fifth and the sixth. A container that is switched off is gone, with everything that isn't pushed.
+
+1. **Begin nothing new**, and no new agents. The third, the fourth and the fifth have about 45 minutes. The sixth brings `library-4` to `ready` first, at most two hours, and hands over the rest beside it.
+2. **For each branch, choose by what it needs.** Under 20 minutes to a state that compiles and passes its tests: finish that, `Status: ready`. More: stop where it compiles, cut out or leave out what doesn't work yet, and write `Status: handed over`. Half of it finished: bring that half in as `ready`, and the rest on a second branch.
+3. **Take the shared branch in** wherever that goes without a long search. If it doesn't, don't: say in the report which files collide, and which side is right.
+4. **The report is what the next one has instead of you.** What works, what doesn't and why, the next three steps with files and functions, how to test it, what you tried that didn't work, and what you know that stands nowhere. Under a page.
+5. **Push everything**, also what doesn't compile, with `[skip ci]` and a message that says so: every worktree, every stash, branches that only you have, and plans, scripts and programs for tests that lie outside of the repository (into `docs/work/local/<task>/`, below 1 MB, without passwords, names of computers or paths of a home folder).
+6. **At last, `machine-<n>.md`** gets a section `## Handed over`: each branch with its last commit, its state in one line and who takes it over, then `Status: off`. Compare each branch with `git ls-remote origin` before you say that all is pushed.
 
 ### Ten cores
 
