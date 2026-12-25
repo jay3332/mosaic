@@ -56,7 +56,7 @@ The answers to the six questions of [`look-syntax.md`](look-syntax.md), each in 
 
 `spec/check_grammar.py` and the recognizer in `mosaic_fuzz` follow 1, 3 and 4. The parser did 3 and 4 already.
 
-**What the check found**, all corrected, each with a test:
+**What the check found**, all corrected, the first four and `mosaic bind` with a test:
 
 - `"\` and U+202E behind it: the certain fix wrote a second `\`, so the text became `\\u{202e}`. Now it takes the first one for the escape, and asks.
 - In `extend A`, `let é = a⏎.b(é)` means a member `é` in the value, which can stand in another file. The fix was certain all the same, because the line break was taken for the end of the statement.
