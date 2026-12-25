@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 12:20 UTC
+Updated: 2026-12-25 12:21 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -8,7 +8,7 @@ Paths: `bench/large` (new), `bench/native`
 
 - `generate.mjs` writes one interface in both languages, with as many components as asked for, each in a file of its own and each used by others. `mosaic check` and Slint's compiler have no remark, and both look the same.
 - `measure.mjs` measures the preview, the language servers, the compilers alone, and builds for development and for release, with the same steps for both. `--add` puts more rounds to those that are there.
-- It needs a `mosaic` with `mosaic run` in windows, which is on `local/seeing`, and with `mosaic build`, which is on the shared branch. `local/seeing` has both since `dcdfbd0b`. This branch has neither yet.
+- It needs a `mosaic` with `mosaic run` in windows, which is on `local/seeing`, and with `mosaic build`, which is on the shared branch. `local/seeing` has both since `dcdfbd0b`. This branch only has `mosaic build`.
 
 **Small programs**, `bench/native`:
 
@@ -27,6 +27,16 @@ Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,00
 Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, `speed` and `size`, and those of Slint with its default, with each renderer alone, with the software renderer at every level, also with X11 alone and without support for screen readers, and in the style `material`. Of the 40 examples of this repository, 33 became native programs before there was `mosaic build`, through the example `build` of `mosaic_c`. `compass`, `drawing_board` and `jetsnack` need `canvas.clip_rect`, which `docs/work/local/build-2.md` on the shared branch knows, `sqlime` needs the headers of SQLite, and `checkout`, `invite_row` and `kernels` show nothing alone.
 
 ## For whoever checks the comparison
+Large projects. What could be unfair, and what is known about it:
+
+1. **Both programs.** `node bench/large/generate.mjs 100 <folder>`, then for instance `invoice_screen.mos` beside `invoice-screen.slint`. Slint's files have 1.4 times as many lines and 1.5 times as many bytes, because it has a line for each property and an import for each file. If somebody who knows Slint well would write something shorter, `bench/large/parts/slint.mjs` is the place.
+2. **There is no graphics card on the private display**, as below. Slint's viewer paints with OpenGL by itself, which is software there and also in its memory. So its own software renderer is measured beside it, and the better one of both counts.
+3. **From saving to the picture**, Mosaic's times are far apart (92 to 175 ms with 100 components), because `mosaic run` looks at the files again and again, and the change comes at some moment between two looks. Slint is told by the system. Ten rounds have 40 samples of it.
+4. **The language servers** get changes as they ask for them: Mosaic's the change alone, Slint's the whole text. Neither has a preview open. Slint's says what is wrong with an open file and those that use it, and Mosaic's what is wrong with the whole package, which is why it takes longer. Both say in the end what is wrong with files that nobody has opened.
+5. **Builds for development** have what both do by themselves: `cargo build` without any setting, and `mosaic build --develop`. Slint's guide recommends its live preview meanwhile, so that is there as well. Its program is a debug build, in which Slint's interpreter is about six times slower than in its viewer.
+6. **The size for release.** Slint's program has all renderers and styles that its template has. What leaves them out is measured with small programs. Nobody tried `opt-level = "s"` or `"z"` with a large one.
+7. **Times of builds** only count if no compiler was paused meanwhile, which this computer does when its memory gets scarce.
+
 Small programs. What could be unfair, and what is known about it:
 
 1. **There is no graphics card on the private display.** OpenGL is Mesa's there, on the processor, and most of the time that Slint needs with femtovg and skia is that of Mesa's threads. Its software renderers paint in the same way as Mosaic's programs, so only these can be compared there. Nobody may say that Mosaic is faster than Slint with a card before both ran on a display with one.
