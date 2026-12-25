@@ -949,3 +949,20 @@ const c: ui.Color = d
 const a: ((int) -> int?)? = none
 const b: List<(string, int)>? = none
 const c: ui.Color = d
+
+=== raw strings
+component A { Text( #"a  "b"  \"# )
+      Text(#"""
+        a  \
+          """b"""
+        """#) }
+const b=match c{case #"\d"#=>d}
+---
+component A {
+  Text(#"a  "b"  \"#)
+  Text(#"""
+    a  \
+      """b"""
+    """#)
+}
+const b = match c { case #"\d"# => d }

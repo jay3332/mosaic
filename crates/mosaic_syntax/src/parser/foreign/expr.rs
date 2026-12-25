@@ -404,7 +404,7 @@ impl Parser<'_> {
         match prefix.name.as_str() {
             "f" | "F" => self.python_braces(&mut edits),
             "r" | "R" => {
-                if !self.raw_signs(&mut edits) {
+                if !self.raw_marks(&mut edits) {
                     status = FixStatus::Likely;
                 }
             }
@@ -412,7 +412,10 @@ impl Parser<'_> {
             // Bytes, or something else that isn't a text.
             _ => status = FixStatus::Likely,
         }
-        let note = if prefix.name == "f" || prefix.name == "s" {
+        let is_raw = matches!(prefix.name.as_str(), "r" | "R");
+        let note = if is_raw {
+            "In `#\"…\"#` nothing is special, neither `\\` nor `$`."
+        } else if prefix.name == "f" || prefix.name == "s" {
             "Every string interpolates `$name` and `${expression}`."
         } else {
             "Every string is written the same way; `\\` starts an escape."
@@ -427,7 +430,9 @@ impl Parser<'_> {
             .note(note)
             .fix_edits(
                 status,
-                if edits_braces {
+                if edits_braces && is_raw {
+                    "write `#\"…\"#`".to_owned()
+                } else if edits_braces {
                     "write a Mosaic string".to_owned()
                 } else {
                     format!("remove `{}`", prefix.name)
@@ -447,22 +452,29 @@ impl Parser<'_> {
         (self.tok.span.start, self.tokens[last].span.end)
     }
 
-    /// Makes plain signs of each `\` and `$` in the string at the current token, a raw one. False if it ends elsewhere
-    /// here than it does there.
-    fn raw_signs(&mut self, edits: &mut Vec<Edit>) -> bool {
+    /// Puts `#` around the string at the current token, a raw one, if something in it would be special. False if nobody
+    /// knows where it ends.
+    fn raw_marks(&mut self, edits: &mut Vec<Edit>) -> bool {
         let (start, end) = self.string_here();
         let text = &self.text[start as usize..end as usize];
-        if text.contains("\\\"") {
+        // From Rust, with its own marks.
+        if text.starts_with('#') {
+            return true;
+        }
+        if self.tok.broken {
             return false;
         }
-        for (at, sign) in text.match_indices(['\\', '$']) {
-            let at = start + at as u32;
-            let after = self.text[at as usize + 1..].chars().next();
-            if sign == "\\" || after.is_some_and(|c| c == '{' || c == '_' || c.is_alphabetic()) {
-                edits.push(self.edit(at, at, "\\"));
+        if text.contains(['\\', '$']) {
+            let quotes = text.len() - text.trim_end_matches('"').len();
+            let inside = &text[..text.len() - quotes];
+            let mut marks = "#".to_owned();
+            while inside.contains(&format!("\"{marks}")) {
+                marks.push('#');
             }
+            edits[0].text = marks.clone();
+            edits.push(self.edit(end, end, &marks));
+            self.drop_diagnostics(start, end);
         }
-        self.drop_diagnostics(start, end);
         true
     }
 

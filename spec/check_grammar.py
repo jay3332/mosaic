@@ -72,6 +72,7 @@ NUMBER = re.compile(
     r"|[0-9](?:_?[0-9])*(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?"
 )
 ESCAPE = re.compile(r"\\(?:[nrt\\\"'0$]|u\{([0-9a-fA-F]{1,6})\})")
+RAW = re.compile(r'(#+)(?:"""[\s\S]*?"""|"(?!"")[^\n\r]*?")\1')
 
 
 class Lexer:
@@ -124,6 +125,12 @@ class Lexer:
                 self.string()
             elif c == "'":
                 self.char()
+            elif raw := RAW.match(text, at):
+                if string == '"' and "\n" in raw.group():
+                    raise Wrong("syntax.unclosed_string", at, "a line break in a one-line string")
+                self.push("string", at, raw.end())
+            elif c == "#" and re.match(r'#+"', text[at:]):
+                raise Wrong("syntax.unclosed_string", at, "a raw string is not closed")
             elif c == "#":
                 end = at + 1
                 while end < len(text) and xid_continue(text[end]):
@@ -589,6 +596,8 @@ class Letters(Grammar):
         return super().compile(node)
 
     def rule(self, name):
+        if name == "raw-string":
+            return lambda at, _mode: m.end() if (m := RAW.match(self.tokens, at)) else -1
         if name in self.PROSE and self.rules[name][0][0] == "prose":
             test = self.PROSE[name]
             return lambda at, _mode: at + 1 if at < len(self.tokens) and test(self.tokens[at]) else -1
@@ -659,6 +668,12 @@ WRONG = [
     ("syntax.unclosed_string", 'const a = "abc\n"'),
     ("syntax.unclosed_string", 'const a = "${b\n}"'),
     ("syntax.unclosed_string", 'const a = """abc'),
+    ("syntax.unclosed_string", 'const a = #"abc"'),
+    ("syntax.unclosed_string", 'const a = ##"abc"#'),
+    ("syntax.unclosed_string", 'const a = #"a\nb"#'),
+    ("syntax.unclosed_string", 'const a = #"""abc"#'),
+    ("syntax.unclosed_string", 'const a = "${#"""b\n"""#}"'),
+    (None, 'const a = #"abc"##'),
     ("syntax.unclosed_comment", "/* a /* b */ const a = 1"),
     ("syntax.interpolation", 'const a = "$if"'),
     # Numbers and `%`

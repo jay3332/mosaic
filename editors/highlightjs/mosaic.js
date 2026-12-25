@@ -55,6 +55,7 @@ export default function mosaic(hljs) {
   const STRING = {
     scope: 'string',
     variants: [
+      { match: /(#+)(?:"""[^]*?"""|"(?!"")[^\n]*?")\1/ },
       { begin: /"""/, end: /"""/, contains: [...TEXT, interpolation(/\$\{/)] },
       // One without its end stops at the line break, and so does an interpolation: then it is text.
       { begin: /"/, end: /"|$/, contains: [...TEXT, interpolation(/\$\{(?=[^\n]*\})/)] },
