@@ -18,7 +18,7 @@ The command with its options is in `mosaic_cli`, and calls `run` here. Values fo
 | `src/source.rs` | Makes programs from files on a thread of its own, now and after each change, and corrects mistakes when somebody asks for it |
 | `src/preview.rs` | Runs one: what a person does goes in, and what to paint, to ask the system and to wait for comes out |
 | `src/shown.rs`, `src/problems.mos`, `src/trouble.rs` | What is wrong, over the program. It is shown by a program too |
-| `src/window.rs`, `src/terminal.rs` | Connect that to the windows of `mosaic_shell`, and to `mosaic_tui` |
+| `src/window.rs`, `src/terminal.rs` | Connect that to `mosaic_shell` and `mosaic_tui` |
 | `src/world.rs` | This computer, as programs see it. Most of it is `mosaic_tools::run::system` |
 | `src/interrupt.rs` | Ctrl+C in the terminal ends what is in a window |
 | `src/tell.rs` | What the command says while a program runs |

@@ -8,16 +8,17 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - **Icons that a program can't mean aren't parsed** by `check`, `fix`, `test`, `tree`, `render`, `try` and `run`, nor by the same tools for agents. `crates/mosaic_check/src/icons.rs` says how: an icon stays if its name stands anywhere in the program or in the rest of the library, and a comment takes the place of the others, so every place stays as it is. If a message needs the names of all icons, as a suggestion for a wrong one does, the check starts again with all of them.
 - `Project::parsed` still gives whole files. So editors, `mosaic icons`, `mosaic docs` and `mosaic build` have all icons as before, and nothing changed in `mosaic_tools`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_play`.
 - The plan had a table of places in the build script. Now that only lists the 156 icons whose names the library has itself, and the places are found line by line, which takes 3 million instructions.
-
 - **`mosaic run` shows all windows of an app**, as chapter 20 says: each with its title, sizes, focus and state, all with the same services. Closing the first one ends the program, and the others go on without one that is closed. See *Several windows*.
 
 ### Several windows
-- **A change that is saved** shows in all windows. They keep their place, size, state and focus, by the name of the `window`. A new one opens, one that is gone from the source closes, and another `title`, `width` or `min_width` counts at once.
+- **A change that is saved** shows in all windows. They keep their place, size, state and focus, by the name of the `window`; the first stays the first under any name. A new one opens, one that is gone from the source closes, and another `title`, `width` or `min_width` counts at once. A title from `window.set_title` stays until the source has another `title`. Before, each change took it away.
 - **What somebody has closed stays closed** until the program begins anew. Otherwise it would come back with each change that is saved.
 - **What is wrong lies over all windows, and goes away in all of them** when it is put away in one. A mistake is about the program: every window then shows the last version that worked, and after a stop none goes on. Over one window alone, the others would look right though they are old or dead, and nobody who writes in an editor sees which one is in front.
 - **In a terminal there is only the first window**, because the spec says so and the built program does the same. Nothing of the others runs. `mosaic run` says that once, and how to see another one: `mosaic run <file>:<Component>`. Keys for going from one window to the next would show something that the program never has there.
 - `--size` is for the first window. The others have what the program says.
 
+### How the windows were tested
+RESULTS
 ### What the icons cost
 Release builds, with others compiling at the same time (load 15 to 25 on 4 cores): the best of 30 runs, and instructions from `valgrind --tool=callgrind`. The build before is `85a613d03`, and the one after has the shared branch of 14:03 in it too.
 
@@ -58,15 +59,18 @@ Previews and samples, when question 1 has an answer.
 The tools of `mosaic mcp` are in `local/live`, so they are not done here.
 
 ## For others
-**Changed in `mosaic_interp`**, because `run` can't do without it. Each of these makes it do what built programs do already:
+**Changed in `mosaic_interp`**, because `run` can't do without it. The first two are as in built programs:
 - In a terminal, only the first window of an app is made.
 - `window.close()` and `window.set_title()` are about the window of the component that calls them. They always meant the first one, so *Close* in a second window ended the program, in `mosaic try` too.
 - `Session::reload` and `Runtime::change_program` keep the size and the focus of each window, and closed ones closed. `Runtime::windows` still has those that a stop at the start has left without content.
+- When a change takes away the `page(title: …)` that gave a window its title, the window gets its own title back.
 - `Runtime::is_stale` says whether a window needs a frame.
 
-**Whoever joins `local/live`** (tried with `git merge-tree` at `4ab7d9742`, not built). `Shown` and `Preview` have several windows now, and everything is about one of them, as in `Session`: `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`).
+The interpreter still makes all windows when its platform is `web`, where the spec has only the first one. Tools and tests run under that name, so this isn't changed.
+
+**Whoever joins `local/live`** (`git merge-tree` at `11596ea8e` has conflicts in `preview.rs`, `shown.rs` and `window.rs`; nobody has built it). `Shown` and `Preview` have several windows now, and everything is about one of them, as in `Session`: `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`).
 - `unpainted` and `title` of `Preview` belong into `View`. A tool that makes frames has to set `is_painted` to false in all of them: that is `paint_all`, in place of `is_new`.
-- `Preview::tell` calls `use_window(question.window)`. Then the refusal "this window isn't open" and `windows.retain(number == 0)` can go, here and in `live.rs`, and each title comes from its own `View`.
+- `Preview::tell` can call `use_window` with the window of the question. Then `is_elsewhere`, "this window isn't open" for all but the first, and `windows.retain(…)` can go, there and in `live.rs`, and each title comes from its own `View`.
 - `Shown::arrange` replaces `is_new = true; has_turned = true` after a program is loaded, and `is_another` comes after it. `Live::next` is only needed for the first window.
 - `wanted_size` in `window.rs` is for one window: ask it in the loop over `views` in `after`, and let it say which.
 - `hidden.rs` shows only the first window. It needs a loop over `shown.windows()`, with a size for each, wherever `has_other_windows()` says so, like `arrange` in `window.rs`, and `Wish::Close(number)` has to close that one.
