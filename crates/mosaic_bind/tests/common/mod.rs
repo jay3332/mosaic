@@ -73,15 +73,28 @@ pub fn sound(bound: &Bound) {
     );
 }
 
+/// What the checker says about a project. Warnings about files of the library belong to the library.
+fn said<'a>(
+    project: &'a mosaic_check::Project,
+    checked: &'a mosaic_check::Checked,
+) -> Vec<&'a mosaic_base::Diagnostic> {
+    let is_ours = |d: &&mosaic_base::Diagnostic| {
+        let file = project.sources().file(d.span.file);
+        d.is_error() || !file.name.starts_with("std/")
+    };
+    checked.diagnostics.iter().filter(is_ours).collect()
+}
+
 /// Gives a file to the checker, which mustn't say anything.
 pub fn accepted(name: &str, text: &str) {
     let project = mosaic_check::Project::single(&format!("{name}.mos"), text);
     let checked = mosaic_check::check(&project);
-    if let Some(d) = checked.diagnostics.first() {
+    let said = said(&project, &checked);
+    if let Some(d) = said.first() {
         let shown = mosaic_base::render::text(project.sources(), d, false);
         panic!(
             "{name}: the checker says {} things. The first one:\n{shown}",
-            checked.diagnostics.len()
+            said.len()
         );
     }
 }
@@ -97,7 +110,7 @@ pub fn used_by(bound: &Bound, name: &str, program: &str) {
     );
     project.add_file(package, &format!("{name}.mos"), program);
     let checked = mosaic_check::check(&project);
-    if let Some(d) = checked.diagnostics.first() {
+    if let Some(d) = said(&project, &checked).first() {
         panic!("{}", mosaic_base::render::text(project.sources(), d, false));
     }
 }
