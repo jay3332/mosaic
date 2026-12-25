@@ -53,7 +53,7 @@ enum { // Overflow
   MOS_OVERFLOW_WRAP = 0, MOS_OVERFLOW_ELLIPSIS, MOS_OVERFLOW_CLIP,
 };
 
-enum { // Wrap
+enum { // TextWrap
   MOS_WRAP_AUTO = 0, MOS_WRAP_BALANCE, MOS_WRAP_OFF,
 };
 

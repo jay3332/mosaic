@@ -1,6 +1,6 @@
 //! The classes and values that make a browser lay a view out like `mosaic_layout`, as `docs/design/css-mapping.md` says.
 
-use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky, Wrap};
+use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky, TextWrap};
 
 use super::form::{Form, has_plain_height};
 use super::length::Length;
@@ -885,10 +885,10 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
         Length::Px(n) => Length::Lines(*n),
         lines => LINE.times(lines.clone()),
     };
-    match state.case(PropId::Wrap).and_then(Wrap::from_u8) {
-        Some(Wrap::Balance) => view.set("text-wrap", "balance"),
-        Some(Wrap::Off) => view.set("white-space", "pre"),
-        Some(Wrap::Auto) | None => {}
+    match state.case(PropId::Wrap).and_then(TextWrap::from_u8) {
+        Some(TextWrap::Balance) => view.set("text-wrap", "balance"),
+        Some(TextWrap::Off) => view.set("white-space", "pre"),
+        Some(TextWrap::Auto) | None => {}
     }
     if form == Form::One {
         // Then it only has a greatest number of lines, and nothing else says how high it is.
@@ -923,7 +923,7 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
             view.add(C::CUT);
             inner.add(C::ELL);
             let is_any = state.test(PropId::MaxLines) == Some(Test::Zero);
-            let is_off = state.case(PropId::Wrap) == Some(Wrap::Off as u8);
+            let is_off = state.case(PropId::Wrap) == Some(TextWrap::Off as u8);
             if is_off {
                 inner.set("text-overflow", "ellipsis");
             }

@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, Wrap};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, TextWrap};
 use mosaic_layout::{Lines, Widths};
 use mosaic_paint::{Affine, Color, FillRule, IRect, Painter, PlacedGlyph};
 use mosaic_text::{Align, Direction, FontDb, GlyphRun, Paragraph, ParagraphStyle, Span, TextStyle};
@@ -21,7 +21,7 @@ pub(crate) struct TextNode {
     /// 0 is any number.
     pub max_lines: u32,
     pub overflow: Overflow,
-    pub wrap: Wrap,
+    pub wrap: TextWrap,
     /// Nothing if its letters decide.
     pub direction: Option<TextDirection>,
     pub underline: bool,
@@ -49,7 +49,7 @@ impl Default for TextNode {
             text: Str::default(),
             max_lines: 0,
             overflow: Overflow::Wrap,
-            wrap: Wrap::Auto,
+            wrap: TextWrap::Auto,
             direction: None,
             underline: false,
             strikethrough: false,
@@ -202,7 +202,7 @@ impl Scene {
     pub(crate) fn update_text(&mut self, ix: u32) {
         let mut text = Str::default();
         let (mut overflow, mut max_lines) = (Overflow::Wrap, None);
-        let (mut wrap, mut text_direction) = (Wrap::Auto, None);
+        let (mut wrap, mut text_direction) = (TextWrap::Auto, None);
         let (mut underline, mut strikethrough) = (false, false);
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::Text => text = string(value),
@@ -210,7 +210,7 @@ impl Scene {
             PropId::MaxLines => {
                 max_lines = (*value != Value::Unset).then(|| whole(value).max(0) as u32);
             }
-            PropId::Wrap => wrap = case(value, Wrap::from_u8, Wrap::Auto),
+            PropId::Wrap => wrap = case(value, TextWrap::from_u8, TextWrap::Auto),
             PropId::TextDirection => text_direction = direction(value),
             PropId::Underline => underline = yes(value),
             PropId::Strikethrough => strikethrough = yes(value),
@@ -245,7 +245,9 @@ impl Scene {
         let mut new = SpanNode::default();
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::Text => new.text = string(value),
-            PropId::Wrap => new.kept = case(value, Wrap::from_u8, Wrap::Auto) == Wrap::Off,
+            PropId::Wrap => {
+                new.kept = case(value, TextWrap::from_u8, TextWrap::Auto) == TextWrap::Off
+            }
             PropId::Raise => new.raise = finite(value),
             PropId::Underline => new.underline = yes(value),
             PropId::Strikethrough => new.strikethrough = yes(value),
@@ -360,7 +362,7 @@ pub(crate) fn direction(value: &Value) -> Option<TextDirection> {
 pub(crate) struct Shape {
     pub overflow: Overflow,
     pub max_lines: u32,
-    pub wrap: Wrap,
+    pub wrap: TextWrap,
     pub direction: Option<TextDirection>,
 }
 
@@ -381,9 +383,9 @@ pub(crate) fn paragraph_style(inherited: &Inherited, own: Shape, rtl: bool) -> P
         },
         max_lines: own.max_lines,
         wrap: match own.wrap {
-            Wrap::Auto => mosaic_text::Wrap::Auto,
-            Wrap::Balance => mosaic_text::Wrap::Balance,
-            Wrap::Off => mosaic_text::Wrap::Off,
+            TextWrap::Auto => mosaic_text::Wrap::Auto,
+            TextWrap::Balance => mosaic_text::Wrap::Balance,
+            TextWrap::Off => mosaic_text::Wrap::Off,
         },
         direction: match own.direction {
             None => Direction::Auto,

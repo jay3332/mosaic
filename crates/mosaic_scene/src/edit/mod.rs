@@ -21,7 +21,7 @@ mod pointer;
 mod tests;
 mod texts;
 
-use mosaic_abi::{NodeKind, Overflow, PropId, Wrap};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
 use mosaic_paint::IRect;
 use mosaic_text::Span;
 
@@ -125,7 +125,7 @@ pub(crate) fn update_paragraph(scene: &mut Scene, ix: u32) {
     let own = Shape {
         overflow,
         max_lines: lines,
-        wrap: Wrap::Auto,
+        wrap: TextWrap::Auto,
         direction: input.direction,
     };
     let mut style = paragraph_style(&node.inherited, own, rtl);

@@ -123,6 +123,7 @@ const LIBRARY: &[&str] = &[
     "TextAlign",
     "TextDirection",
     "TextLength",
+    "TextWrap",
     "Theme",
     "Time",
     "Tracks",
@@ -131,7 +132,6 @@ const LIBRARY: &[&str] = &[
     "View",
     "Weekday",
     "Wheel",
-    "Wrap",
 ];
 
 /// Whether something can be declared with this name.

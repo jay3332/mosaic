@@ -1,6 +1,6 @@
 //! What is written for texts, fields, spans and icons where their direction and their lines are concerned.
 
-use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, Wrap};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, TextWrap};
 use mosaic_ir::builder::{boolean, float, int, string};
 use mosaic_ir::style::Style;
 use mosaic_ir::{Expr, Program};
@@ -103,25 +103,25 @@ fn a_direction_of_its_own_leaves_the_view_as_it_is() {
 
 #[test]
 fn lines_end_where_the_program_says() {
-    let of = |wrap: Wrap, more: Vec<(PropId, Expr)>| {
+    let of = |wrap: TextWrap, more: Vec<(PropId, Expr)>| {
         let mut values = vec![(PropId::Wrap, case(wrap as u32))];
         values.extend(more);
         values.sort_by_key(|(prop, _)| *prop);
         rules(NodeKind::Text, false, values)
     };
-    assert_eq!(of(Wrap::Balance, vec![]), ".a{text-wrap:balance}");
-    assert_eq!(of(Wrap::Off, vec![]), ".a{white-space:pre}");
+    assert_eq!(of(TextWrap::Balance, vec![]), ".a{text-wrap:balance}");
+    assert_eq!(of(TextWrap::Off, vec![]), ".a{white-space:pre}");
     let cut = |lines| {
         let how = case(Overflow::Ellipsis as u32);
         vec![(PropId::MaxLines, int(lines)), (PropId::Overflow, how)]
     };
     assert_eq!(
-        of(Wrap::Off, cut(2)),
+        of(TextWrap::Off, cut(2)),
         ".a{white-space:pre}.a>*{-webkit-line-clamp:2;text-overflow:ellipsis;word-break:normal}"
     );
     // A browser only ends lines with an ellipsis where it counts them.
     assert_eq!(
-        of(Wrap::Off, cut(0)),
+        of(TextWrap::Off, cut(0)),
         ".a{white-space:pre}.a>*{-webkit-line-clamp:99999;text-overflow:ellipsis;word-break:normal}"
     );
 }

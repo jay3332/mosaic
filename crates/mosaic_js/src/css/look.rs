@@ -1,6 +1,6 @@
 //! What a view looks like, in CSS: everything that doesn't change where things are.
 
-use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign, Wrap};
+use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign, TextWrap};
 use mosaic_ir::Expr;
 
 use super::layout::Look;
@@ -319,7 +319,7 @@ pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
 
 /// A part of a text.
 fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
-    if state.case(PropId::Wrap) == Some(Wrap::Off as u8) {
+    if state.case(PropId::Wrap) == Some(TextWrap::Off as u8) {
         look.set("white-space", "pre");
     }
     let raise = state.text(PropId::Raise, Format::SignedPx);

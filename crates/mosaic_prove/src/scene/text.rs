@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{NodeKind, Overflow, PropId, Wrap};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
 use mosaic_ir::{Node, TypeTable, View};
 use mosaic_solver::{Formula, Term};
 
@@ -215,8 +215,8 @@ impl Machine<'_> {
         }
         let overflow = self.choice_of(s, PropId::Overflow, Overflow::from_u8, Overflow::Wrap);
         // `.balance` changes neither how many lines there are nor how wide they can be.
-        let wrap = self.choice_of(s, PropId::Wrap, Wrap::from_u8, Wrap::Auto);
-        let is_off = wrap.is(|w| *w == Wrap::Off);
+        let wrap = self.choice_of(s, PropId::Wrap, TextWrap::from_u8, TextWrap::Auto);
+        let is_off = wrap.is(|w| *w == TextWrap::Off);
         let is_clear = is_true(&is_off) || is_false(&is_off);
         // Without `max_lines`, only `.ellipsis` has a limit, which is one line.
         let is_one = matches!(overflow.only(), Some(Overflow::Ellipsis));
@@ -345,13 +345,17 @@ impl Machine<'_> {
                         Some(own) => self.join(&own.set, own.value.clone(), font.clone()),
                         None => font.clone(),
                     };
-                    let wrap =
-                        self.choice_of(&look.settings, PropId::Wrap, Wrap::from_u8, Wrap::Auto);
+                    let wrap = self.choice_of(
+                        &look.settings,
+                        PropId::Wrap,
+                        TextWrap::from_u8,
+                        TextWrap::Auto,
+                    );
                     out.push(Piece {
                         when: at.when.clone(),
                         text,
                         font: font.clone(),
-                        is_held: !is_false(&wrap.is(|w| *w == Wrap::Off)),
+                        is_held: !is_false(&wrap.is(|w| *w == TextWrap::Off)),
                     });
                     self.pieces(&node.children, scope, &font, at, out);
                 }

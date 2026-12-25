@@ -381,7 +381,7 @@ props! {
     Theme = "theme": Enum, Layout, inherited;
     /// Which way the lines of this text are read, whatever is in them. A [`TextDirection`]; unset, its letters decide.
     TextDirection = "text_direction": Enum, Layout;
-    /// Where the lines of a text, or of a part of it, can break. A [`Wrap`].
+    /// Where the lines of a text, or of a part of it, can break. A [`TextWrap`].
     Wrap = "wrap": Enum, Layout;
     /// How far a part of a text stands above its line, without making the line higher. In px, negative for below.
     Raise = "raise": F32, Layout;
@@ -532,7 +532,7 @@ named_enum! {
 
 named_enum! {
     /// Where the lines of a text can break.
-    pub enum Wrap {
+    pub enum TextWrap {
         /// Wherever its language allows it, once a line is full.
         Auto = "auto",
         /// The same, but so that a few lines are about equally long, as in a title.

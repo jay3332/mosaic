@@ -130,8 +130,8 @@
     [`value_now`], [`float`], [_unset_], [every view], [meaning], [The value of something like a slider for screen readers, between `value_min` and `value_max`.],
     [`value_text`], [`Words`], [_unset_], [every view], [meaning], [The value of something like a slider in words, such as `"3 of 10"`. Screen readers say it instead of `value_now`.],
     [`width`], [`Extent`], [`.auto`], [every view], [layout, moves], [How wide it is: `320px`, `50%` of the parent, `.fill` for all the space that is left, or `.hug` for as wide as its content. `pad` and `border` are part of it. `.auto`, the default, is like `.hug`, but the view is stretched where the parent does that, and fills if something inside fills.],
-    [`wrap`], [`Wrap`], [`.auto`], [`Span`], [layout], [`.off` keeps the words of this part together on one line, such as a name or a command. The other two cases are only for a whole `Text`.],
-    [`wrap`], [`Wrap`], [`.auto`], [`Text`], [layout], [Where its lines can break. `.balance` makes the few lines of a title about equally long, and `.off` keeps a text on one line even where that sticks out. With `overflow: .ellipsis`, each line that is too long then ends with "…".],
+    [`wrap`], [`TextWrap`], [`.auto`], [`Span`], [layout], [`.off` keeps the words of this part together on one line, such as a name or a command. The other two cases are only for a whole `Text`.],
+    [`wrap`], [`TextWrap`], [`.auto`], [`Text`], [layout], [Where its lines can break. `.balance` makes the few lines of a title about equally long, and `.off` keeps a text on one line even where that sticks out. With `overflow: .ellipsis`, each line that is too long then ends with "…".],
     [`z`], [`int`], [`0`], [every view], [paint], [Higher is in front of its siblings, and among equal ones the last. It isn't compared with views that have another parent. What belongs in front of everything is a `Layer`.],
   )
 }
@@ -215,10 +215,10 @@
     [`Sticky`], [enum], [`off`, `top`, `bottom`, `start`, `end`],
     [`Stop`], [struct], [`color: Color`, `at: Ratio`],
     [`TextAlign`], [enum], [`start`, `center`, `end`, `justify`],
+    [`TextWrap`], [enum], [`auto`, `balance`, `off`],
     [`Tracks`], [enum], [`count(int)`, `fit(min: px)`, `list(List<Extent>)`],
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: px = 0px`, `offset_y: px = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motion? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
     [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],
-    [`Wrap`], [enum], [`auto`, `balance`, `off`],
   )
 }

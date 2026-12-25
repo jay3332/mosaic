@@ -342,7 +342,7 @@ export intrinsic component Text {
   property max_lines: int? = none
   /// Where its lines can break. `.balance` makes the few lines of a title about equally long, and `.off` keeps a text
   /// on one line even where that sticks out. With `overflow: .ellipsis`, each line that is too long then ends with "…".
-  property wrap: Wrap = .auto
+  property wrap: TextWrap = .auto
   /// Which way it is read. Its first letter says that by itself, and numbers and signs without any letter run from left
   /// to right. So this is only for a text that begins with a word of another language. `text_align` isn't affected:
   /// `.start` is where the layout starts.
@@ -361,7 +361,7 @@ export intrinsic component Span {
   property text: Words
   /// `.off` keeps the words of this part together on one line, such as a name or a command. The other two cases are
   /// only for a whole `Text`.
-  property wrap: Wrap = .auto
+  property wrap: TextWrap = .auto
   /// How far it stands above the others, or below them if it is negative: `raise: 6px` with a smaller `font` for the
   /// 2 in "m²". The lines stay as high as they are.
   property raise: px = 0px

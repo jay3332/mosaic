@@ -360,7 +360,7 @@ export enum Overflow {
 }
 
 /// Where the lines of a text can break. (abi)
-export enum Wrap {
+export enum TextWrap {
   /// Wherever its language allows it, once a line is full. The default.
   case auto
   /// The same, but so that up to six lines are about equally long. For titles, and for a few words in the middle.
