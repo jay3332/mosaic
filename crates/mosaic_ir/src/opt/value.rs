@@ -34,7 +34,7 @@ pub(super) enum Value {
     Map(Arc<Keyed<Value>>),
     /// With what it has captured, and what the type parameters of the code around it are.
     Func(FuncId, Many, Arc<Vec<Option<TyId>>>),
-    /// A file of the package that only the running program can open: the function that does, and the path.
+    /// A picture or a file of the package that only the running program can open: the function that does, and the address or path.
     File(FuncId, Arc<str>),
     /// Something that opens no file, where only the files are wanted. It is only there while [`super::eval::skip`] is at work, and never holds a
     /// function that opens files.
