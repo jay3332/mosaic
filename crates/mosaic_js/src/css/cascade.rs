@@ -355,11 +355,16 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
         }
         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
-        let hides = |j: usize, i: usize| i < j && same[i].1.iter().all(|s| same[j].1.contains(s));
+        let is_hidden = |on: &[usize], i: usize| {
+            let later = || on.iter().filter(|j| **j > i);
+            let says = &same[i].1;
+            says.iter()
+                .all(|one| later().any(|j| same[*j].1.contains(one)))
+        };
         let mut rows = sets(&whens, &|_, _| true);
         let is_many = is_cut(&rows);
         if is_many {
-            rows = self.shown(parent, &whens, &|_, _| true, &hides);
+            rows = self.shown(parent, &whens, &|_, _| true, &is_hidden);
         } else {
             // Later ones win, so more conditions come after fewer.
             rows.sort_by_key(|set| set.on.len());
@@ -372,7 +377,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             let place = place(&is_on);
             let is_known = if is_many {
                 // Any of those that hold may be the last one.
-                let may_win = |(some, _): &&(Vec<usize>, Place)| can_be_with(some, &on, &hides);
+                let may_win = |(some, _): &&(Vec<usize>, Place)| can_be_with(some, &on, &is_hidden);
                 kept.iter().filter(may_win).all(|(_, old)| *old == place)
             } else {
                 let wins = |(some, _): &&(Vec<usize>, Place)| some.iter().all(|i| on.contains(i));
@@ -416,7 +421,14 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let inherited = rules.len();
         let mut blocking = C::NONE;
 
-        let (combinations, hidden) = self.combinations(view, &blocks, &of_context);
+        let is_hidden = |on: &[usize], i: usize| {
+            let context = of_context.get(&i);
+            let later = on.iter().filter(|j| {
+                **j > i && (blocks[i].change.is_none() || of_context.get(j) == context)
+            });
+            is_hidden_by(&blocks[i], &later.map(|j| &blocks[*j]).collect::<Vec<_>>())
+        };
+        let (combinations, is_many) = self.combinations(view, &blocks, &is_hidden);
         for Set { on, from } in combinations {
             let mut own_contexts = on.iter().filter_map(|i| of_context.get(i));
             let own_context = own_contexts.next();
@@ -465,13 +477,18 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                         difference(&given, &wanted, is_same)
                     };
                     let mut values = left(None);
-                    // What rules may do of which nobody has looked whether they apply too.
-                    let hides = |j: usize, i: usize| hidden.contains(&(i, j));
-                    let may_apply = |rule: &&Rule| {
-                        is_here(rule) && !applies(rule) && can_be_with(&rule.blocks, &on, &hides)
-                    };
-                    if !hidden.is_empty() {
+                    if is_many {
+                        // What is hidden by these blocks may apply too, and its rules must not be seen either.
+                        let may_apply = |rule: &&Rule| {
+                            is_here(rule)
+                                && !applies(rule)
+                                && can_be_with(&rule.blocks, &on, &is_hidden)
+                        };
+                        let mut seen: HashSet<&[Decl]> = HashSet::new();
                         for rule in rules.iter().filter(may_apply) {
+                            if !seen.insert(&rule.values) {
+                                continue;
+                            }
                             for decl in left(Some(rule)) {
                                 if !values.iter().any(|(name, _)| *name == decl.0) {
                                     values.push(decl);
@@ -539,14 +556,14 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
 
     /// Sets of blocks that can apply together and depend on each other, and when that is, in the order in which their rules have to be written.
     ///
-    /// Of very many blocks not every set is there, only those of blocks that all say something. Then there are also pairs of a block and a later one that
-    /// hides it: the first can apply too in every set with the second one.
+    /// Of very many blocks not every set is there, only those in which `is_hidden` says of none that the others hide it. The second result says that this is
+    /// so. Then what is hidden by a set can apply together with it.
     fn combinations(
         &self,
         view: ViewId,
         blocks: &[Block],
-        of_context: &HashMap<usize, usize>,
-    ) -> (Vec<Set>, HashSet<(usize, usize)>) {
+        is_hidden: &dyn Fn(&[usize], usize) -> bool,
+    ) -> (Vec<Set>, bool) {
         let joint = joint(self.web.kind(view), self.web.form(view), blocks);
         let some: Vec<usize> = (0..blocks.len())
             .filter(|i| !blocks[*i].is_always())
@@ -555,16 +572,12 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let is_near =
             |on: &[usize], i: usize| on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0);
         let mut all = sets(&whens, &is_near);
-        let mut hidden = HashSet::new();
         let is_many = is_cut(&all);
         if is_many {
-            let hides = |j: usize, i: usize| {
-                i < j && of_context.get(&i) == of_context.get(&j) && blocks[j].hides(&blocks[i])
-            };
-            all = self.shown(view, &whens, &is_near, &|j, i| hides(some[j], some[i]));
-            for j in &some {
-                hidden.extend(some.iter().filter(|i| hides(*j, **i)).map(|i| (*i, *j)));
-            }
+            all = self.shown(view, &whens, &is_near, &|on, i| {
+                let on: Vec<usize> = on.iter().map(|j| some[*j]).collect();
+                is_hidden(&on, some[i])
+            });
         }
         for i in all
             .iter_mut()
@@ -577,11 +590,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
             });
         }
-        (all, hidden)
+        (all, is_many)
     }
 
-    /// The sets of conditions that can hold together without one that hides another: `hides(j, i)` says that `i` makes no difference when the later `j` holds.
-    /// Twenty that change the same property are only twenty sets, where [`sets`] has a million.
+    /// The sets of conditions that can hold together without one that the others hide: `is_hidden(on, i)` says that everything `i` changes is changed again by
+    /// later ones in `on`. Twenty that change the same property are only twenty sets, where [`sets`] has a million.
     ///
     /// They are in such an order that a set comes after all others that can hold at the same time and in which something is hidden by this one: the last
     /// condition in which two of them differ decides.
@@ -590,10 +603,13 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         view: ViewId,
         whens: &[When],
         is_next: &dyn Fn(&[usize], usize) -> bool,
-        hides: &dyn Fn(usize, usize) -> bool,
+        is_hidden: &dyn Fn(&[usize], usize) -> bool,
     ) -> Vec<Set> {
-        let is_hidden = |on: &[usize], i: usize| on.iter().any(|j| hides(*j, i) || hides(i, *j));
-        let mut all = sets(whens, &|on, i| is_next(on, i) && !is_hidden(on, i));
+        let is_seen = |on: &[usize], i: usize| {
+            let with = [on, &[i]].concat();
+            !with.iter().any(|j| is_hidden(&with, *j))
+        };
+        let mut all = sets(whens, &|on, i| is_next(on, i) && is_seen(on, i));
         if is_cut(&all) {
             self.web.give_up(view);
         }
@@ -602,10 +618,25 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
     }
 }
 
-/// Whether some blocks can apply at the same time as those of a set: each is one of them or hidden by one.
-fn can_be_with(some: &[usize], on: &[usize], hides: &dyn Fn(usize, usize) -> bool) -> bool {
-    some.iter()
-        .all(|i| on.contains(i) || on.iter().any(|j| hides(*j, *i)))
+/// Whether some conditions can hold at the same time as a set with nothing hidden in it: each is in the set or hidden by it.
+fn can_be_with(some: &[usize], on: &[usize], is_hidden: &dyn Fn(&[usize], usize) -> bool) -> bool {
+    some.iter().all(|i| on.contains(i) || is_hidden(on, *i))
+}
+
+/// Whether a block makes no difference when these later ones apply.
+fn is_hidden_by(block: &Block, later: &[&Block]) -> bool {
+    let changes = match block.change {
+        None => true,
+        Some(Change::Place(_)) => later
+            .iter()
+            .any(|other| matches!(other.change, Some(Change::Place(_)))),
+        some => later.iter().any(|other| other.change == some),
+    };
+    let sets = |prop: PropId| {
+        let of = |other: &&Block| other.values.iter().any(|(own, _)| *own == prop);
+        later.iter().any(of)
+    };
+    changes && block.values.iter().all(|(prop, _)| sets(*prop))
 }
 
 /// For each block the groups of properties that it changes, as bits. The CSS of properties in a group depends on all of them.
