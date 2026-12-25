@@ -4,7 +4,7 @@ use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::outside::FromOutside;
 use mosaic_ir::style::{Layer, Source, Style};
-use mosaic_ir::{Attr, Expr, ExprKind, Node};
+use mosaic_ir::{Attr, CompUse, Expr, ExprKind, Node};
 
 use super::attrs::{Found, Host};
 use super::component::Bound;
@@ -416,6 +416,21 @@ impl<'p> Gen<'p> {
             self.piece(bits, stmts);
             return;
         }
+        self.provide_theme(bits, stmts, theme, set);
+    }
+
+    /// The argument `theme` of a component, which is there for its own code too. Gives the owner and the bits of the theme from before.
+    pub(super) fn theme_of_use(&mut self, usage: &'p CompUse) -> Option<(js::Var, u32)> {
+        let attr = (usage.outer.iter()).find(|attr| attr.prop == PropId::Theme)?;
+        let before = (self.frame().owner, self.frame().theme_bits);
+        let (bits, comp) = (self.bits_of(&attr.value), self.body.cells.comp());
+        let (mut stmts, theme) = self.apart(|g| g.code(comp, &attr.value, Want::Keep));
+        let theme = self.stable_in(&mut stmts, "theme", theme);
+        self.provide_theme(bits, stmts, theme, Vec::new());
+        Some(before)
+    }
+
+    fn provide_theme(&mut self, bits: u32, mut stmts: Vec<Stmt>, theme: js::Expr, set: Vec<Stmt>) {
         self.uses(Of::THEME);
         let _ = self.new_owner();
         let p = self.frame().owner;
