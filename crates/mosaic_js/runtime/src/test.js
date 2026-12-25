@@ -27,8 +27,8 @@ export const runTest = async (test, given) => {
   }
   turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);
-  // Its services end in turns of their own, the last first. The next test makes new ones.
-  while (top._services) turn(kill, top._in.splice(--top._services, 1)[0]);   //?SCOPE
+  // Its services end in one turn, the last first. The next test makes new ones.
+  turn(() => { while (top._services) kill(top._in.splice(--top._services, 1)[0]) });   //?SCOPE
   top._made = {}, top._scope = scope;                                        //?SCOPE
 };
 /** `expect` isn't true. Of a comparison, both sides are shown. */

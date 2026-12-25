@@ -364,7 +364,7 @@ fn equal_rules_are_shared() {
     assert_eq!(classes, ["m R a", "m C a", "m R b", "m R"]);
 }
 
-/// Without `fit` a picture covers, and without `border_style` a border is solid. Browsers begin with other values.
+/// Without `fit` a picture covers, and without a style a border is solid. Browsers begin with other values.
 #[test]
 fn values_that_are_missing_are_those_of_mosaic() {
     let mut program = Program::default();
@@ -396,7 +396,7 @@ fn values_that_are_missing_are_those_of_mosaic() {
     let mut css = Css::new(&program, Options::default());
     for (kind, prop) in [
         (NodeKind::Image, PropId::Fit),
-        (NodeKind::Box, PropId::BorderStyle),
+        (NodeKind::Box, PropId::BorderTopStyle),
     ] {
         let hovered = when(
             Cond::Interaction(Interaction::Hovered),

@@ -19,7 +19,7 @@ pub fn project(text: &str) -> Project {
         let language = path
             .strip_prefix("languages/")
             .and_then(|name| name.strip_suffix(".toml"));
-        if path.ends_with(".mos") {
+        if mosaic_base::source::is_code(path) {
             project.add_file(package, path, text);
         } else if let Some(tag) = language {
             project.add_translations(package, tag, path, text);
@@ -102,20 +102,36 @@ fn named(when: &str, problems: Vec<String>, program: &Program) -> Vec<String> {
     problems.into_iter().take(5).map(shown).collect()
 }
 
-/// A text of one file after a fix. `None` if the places in it make no sense.
-pub fn apply(text: &str, fix: &Fix) -> Option<String> {
-    if codes::files(text).len() > 1 {
-        return Some("…".into());
-    }
-    let mut edits: Vec<_> = fix.edits.iter().collect();
-    edits.sort_by_key(|e| std::cmp::Reverse((e.span.start, e.span.end)));
-    let mut text = text.to_owned();
-    for edit in edits {
-        let (start, end) = (edit.span.start as usize, edit.span.end as usize);
-        if !text.is_char_boundary(start) || !text.is_char_boundary(end) || start > end {
+/// A text after a fix. `None` if the places in it make no sense.
+pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
+    // Where each file begins in the text.
+    let files = codes::files(text).into_iter();
+    let starts: Vec<(String, usize, usize)> = files
+        .map(|(path, part)| {
+            let start = part.as_ptr() as usize - text.as_ptr() as usize;
+            (format!("example/{path}"), start, start + part.len())
+        })
+        .collect();
+    let mut edits = Vec::new();
+    for edit in &fix.edits {
+        let path = &project.sources().file(edit.span.file).path;
+        let (_, first, last) = starts.iter().find(|(name, ..)| name == path)?;
+        let (start, end) = (
+            first + edit.span.start as usize,
+            first + edit.span.end as usize,
+        );
+        if start > end || end > *last {
             return None;
         }
-        text.replace_range(start..end, &edit.text);
+        edits.push((start, end, &edit.text));
+    }
+    edits.sort_by_key(|(start, end, _)| std::cmp::Reverse((*start, *end)));
+    let mut text = text.to_owned();
+    for (start, end, new) in edits {
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            return None;
+        }
+        text.replace_range(start..end, new);
     }
     Some(text)
 }

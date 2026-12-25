@@ -497,7 +497,14 @@ component Shown {
   property text: Words
   property icon: IconData
   property empty: bool
-  Flow(height: font.small.line, clip: true, gap: space.sm, align: .center, justify: .between) {
+  Flow(
+    height: font.small.line,
+    clip: true,
+    gap: space.sm,
+    align: .center,
+    justify: .between,
+    font: font.small,
+  ) {
     Text(text, overflow: .ellipsis, color: if empty { color.text_muted } else { color.text })
     Icon(icon, size: control.icon, color: color.text_muted)
   }
@@ -603,6 +610,8 @@ export component TimeField {
   consume focus
   state open = false
   computed every = max((step / 1min).round(), 1)
+  /// The first hour of each half of the day, where people count to twelve, or of the whole day.
+  computed parts: List<int> = if Locale.current().has_24_hours { [0] } else { [0, 12] }
 
   /// Whether something from `first` to `last` can be chosen.
   func possible(first: Time, last: Time) -> bool = last >= (earliest ?? last) && first <= (latest ?? first)
@@ -644,22 +653,26 @@ export component TimeField {
       )
       if open {
         Popover(on close => open = false) {
-          TimeCells(
-            label: "Hour",
-            // Without an hour there are no minutes to go to.
-            on key(k) {
-              if k.is(.tab) && !k.modifiers.shift && value == none { open = false }
-              return false
-            },
-          ) {
-            for hour in 0..<24 {
-              TimeCell(
-                text: hour.padded(2),
-                chosen: value?.hour == hour,
-                autofocus: hour == (value ?? earliest ?? Time(0)).hour,
-                disabled: !possible(Time(hour), Time(hour, 59, 59)),
-                on choose => change(in_hour(hour)),
-              )
+          for from in parts key from {
+            TimeCells(
+              label: "Hour",
+              part: if parts.count == 1 { "" } else { half_of_day(from) },
+              // Without an hour there are no minutes to go to.
+              on key(k) {
+                if k.is(.tab) && !k.modifiers.shift && value == none && from == parts.last { open = false }
+                return false
+              },
+            ) {
+              for hour in from..<(from + 24 / parts.count) {
+                TimeCell(
+                  text: if parts.count == 1 { hour.padded(2) } else { "${(hour + 11) % 12 + 1}" },
+                  name: if parts.count == 1 { hour.padded(2) } else { Time(hour).text() },
+                  chosen: value?.hour == hour,
+                  autofocus: hour == (value ?? earliest ?? Time(0)).hour,
+                  disabled: !possible(Time(hour), Time(hour, 59, 59)),
+                  on choose => change(in_hour(hour)),
+                )
+              }
             }
           }
           TimeCells(
@@ -673,6 +686,7 @@ export component TimeField {
               let time = Time(value?.hour ?? 0, i * every)
               TimeCell(
                 text: ":${time.minute.padded(2)}",
+                name: ":${time.minute.padded(2)}",
                 chosen: value?.minute == time.minute,
                 disabled: value == none || !possible(time, time),
                 on choose {
@@ -717,25 +731,43 @@ component ClearButton {
   }
 }
 
+/// What people write after the hours of this half, such as "AM".
+func half_of_day(hour: int) -> string =
+  string.from_chars(Time(hour).text().chars().filter(c => !c.is_digit() && c != ':')).trim()
+
 /// Times to choose from. The arrow keys move between them.
 component TimeCells {
   property label: Words
+  /// The half of the day that they are in, which is shown in place of the label.
+  property part: Words = ""
   property children: View
   Column(gap: space.xs) {
-    Text(label, font: font.caption, color: color.text_muted, pad_start: space.md, hidden: true)
-    Grid(role: .radio_group, label: label, columns: 6, gap: space.xs, width: 264px, focus_group: .both) {
-      children
-    }
+    Text(
+      if part == "" { label } else { part },
+      font: font.caption,
+      color: color.text_muted,
+      pad_start: space.md,
+      hidden: true,
+    )
+    Grid(
+      role: .radio_group,
+      label: if part == "" { label } else { "$label, $part" },
+      columns: 6,
+      gap: space.xs,
+      width: 264px,
+      focus_group: .both,
+    ) { children }
   }
 }
 
 component TimeCell {
   property text: Words
+  property name: string
   property chosen: bool
   event choose()
   Box(
     role: .radio,
-    label: text,
+    label: name,
     checked: chosen,
     height: control.entry,
     align: .center,
@@ -776,9 +808,9 @@ test "the arrow keys go through the days, but not beyond the latest" {
 test "a time has an hour first, and then minutes" {
   let view = render TimeField(label: "From", value: Time(9, 40), latest: Time(18, 30))
   view.find(.button, "From").click()
-  expect view.find(.radio, "09").checked && view.find(.radio, ":40").checked
-  expect view.find(.radio, "19").disabled
-  view.find(.radio, "18").click()
+  expect view.find(.radio, Time(9).text()).checked && view.find(.radio, ":40").checked
+  expect view.find(.radio, Time(19).text()).disabled
+  view.find(.radio, Time(18).text()).click()
   // Nobody has taken the change over, so it is still nine.
   view.find(.radio, ":15").click()
   expect view.events == [.change(Time(18, 30)), .change(Time(9, 15))]
@@ -789,6 +821,15 @@ test "minutes need an hour" {
   let view = render TimeField(label: "From", value: none, step: 15min)
   view.find(.button, "From").click()
   expect view.find_all(.radio).count == 28 && view.find(.radio, ":45").disabled
+}
+
+test "hours are written as people there count them" {
+  let american = render TimeField(label: "From", value: Time(18, 30)) with { locale: Locale.of("en-US") }
+  american.find(.button, "From").click()
+  expect american.has(.radio_group, "Hour, AM") && american.find(.radio, "6:00 PM").checked
+  let austrian = render TimeField(label: "Von", value: Time(18, 30)) with { locale: Locale.of("de-AT") }
+  austrian.find(.button, "Von").click()
+  expect austrian.find_all(.radio_group).count == 2 && austrian.find(.radio, "18").checked
 }
 
 test "the title leads to other months and years" {

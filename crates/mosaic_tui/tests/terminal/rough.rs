@@ -158,6 +158,10 @@ fn closed_terminal() {
 /// What was ignored when the program started is ignored after it as well.
 #[test]
 fn ignored_signals() {
+    if !std::path::Path::new("/proc/self/status").exists() {
+        // Nobody else tells it.
+        return;
+    }
     let bits = |signals: &[i32]| signals.iter().fold(0_u64, |sum, s| sum | 1 << (s - 1));
     let session = |ignored: &'static [i32]| {
         let mut session = Session::start_with("trouble", &[], (80, 24), true, |c| unsafe {

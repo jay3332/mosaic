@@ -34,6 +34,9 @@ const OUTSIDE: Point = Point {
     y: -1000.0,
 };
 
+/// The least time between two things that people or services do while something waits for a time, in ms.
+const MOMENT: f64 = 1.0;
+
 /// Time between two frames, in ms.
 const FRAME: f64 = 16.0;
 
@@ -488,11 +491,13 @@ impl<'a> Run<'a> {
                 which,
                 args,
             } => {
+                self.moment();
                 let node = self.find(view, *which).ok_or(Failed::Else(0))?;
                 let name = name_of(self.scene(), node);
                 Ok(vec![self.event(*event, node, &name, args)?])
             }
             Does::Answers(all) => {
+                self.moment();
                 let mut words = Vec::new();
                 for (method, value) in all {
                     let id = {
@@ -526,6 +531,15 @@ impl<'a> Run<'a> {
                 );
                 Ok(vec![format!("wait {time}")])
             }
+        }
+    }
+
+    /// Lets a moment pass if a task waits for a time, so that what starts to wait next isn't due together with it.
+    fn moment(&mut self) {
+        let next = self.now + MOMENT;
+        if self.runtime.wake_at().is_some_and(|at| at > next) {
+            self.now = next;
+            self.runtime.wake(next);
         }
     }
 

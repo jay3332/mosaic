@@ -127,7 +127,8 @@ export enum Tone {
   case danger
 }
 
-/// A short status, such as "New" or "Overdue".
+/// A short status, such as "New" or "Overdue". What is behind it shines through, so on a picture it takes
+/// `background: color.surface_raised`.
 export component Badge {
   property text: Words
   property tone: Tone = .neutral
@@ -340,7 +341,7 @@ export component Progress {
 /// Stands in for content that is on its way: lines of text by default, as far apart as those of `font.body`.
 ///
 /// Other shapes are one line with a size: `Skeleton(size: 36px, radius: radius.full)` for an `Avatar`, `Skeleton(height: 140px)` for
-/// a picture. Of several next to each other, give all but one `hidden: true`, or people who listen hear "Loading" for each.
+/// a picture, and `Skeleton(height: .auto, aspect: 1.5)` for one that is as high as its width says. Of several next to each other, give all but one `hidden: true`, or people who listen hear "Loading" for each.
 export component Skeleton {
   /// How many lines.
   property rows: int = 1
@@ -455,9 +456,11 @@ export component ErrorNote {
   event retry?()
   /// Leave it off when trying again can't help.
   property can_retry: bool = true
+  /// While it is being tried again. The button keeps its place and the focus, and shows that something goes on.
+  property busy: bool = false
   Callout(text: message, tone: .danger) {
     if can_retry {
-      Button(use Small, icon: .rotate_cw, on click => retry()) { "Try again" }
+      Button(use Small, icon: .rotate_cw, busy: busy, on click => retry()) { "Try again" }
     }
   }
 }

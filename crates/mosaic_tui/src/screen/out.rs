@@ -1,11 +1,18 @@
 //! Bytes for a terminal, as few as possible.
 
-use crate::color::{Depth, OWN, ansi, brightness, indexed, is_tinted, readable, stands_out};
+use crate::color::{
+    Depth, OWN, ansi, brightness, indexed, is_dark, is_tinted, readable, stands_out,
+};
 use crate::draw::Look;
 use crate::grid::{Cell, attr, text};
 
 /// A color of the 256 or 16 in a cell: its number, and this. Others end with `ff`.
 const NUMBERED: u32 = 1;
+
+/// Whether one of the 16 colors isn't black, gray or white.
+fn has_hue(n: u32) -> bool {
+    !matches!(n, 0 | 7 | 8 | 15)
+}
 
 /// What a cell looks like in the end, with the colors that the terminal has.
 pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
@@ -22,6 +29,10 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
             out.bg = numbered(out.bg, ansi);
             if out.text == '▀' as u32 {
                 // A part of a picture.
+            } else if cell.attrs & attr::FADED != 0 && has_hue(out.bg >> 8) {
+                // The nearest color would be the same as if it wasn't faded.
+                let n = if is_dark(look.bg) { 8 } else { 7 };
+                out.bg = n << 8 | NUMBERED;
             } else if matches!(out.bg >> 8, 9..15) {
                 // Letters are easier to read on the darker form of a color.
                 out.bg -= 8 << 8;

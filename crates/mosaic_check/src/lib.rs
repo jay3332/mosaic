@@ -36,6 +36,7 @@ pub mod package;
 mod painters;
 pub mod patterns;
 mod primitives;
+mod private;
 mod project;
 pub mod refine;
 pub mod services;

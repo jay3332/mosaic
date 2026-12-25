@@ -25,15 +25,16 @@ impl<'a> Checker<'a> {
         let mut above: Vec<(Vec<Part<'a>>, Span)> = Vec::new();
         for (number, (pattern, view)) in app.routes.iter().enumerate() {
             let parts = match parts(pattern) {
-                Ok(parts) => parts,
+                Ok(parts) => Some(parts),
                 Err(wrong) => {
                     self.report(*wrong);
-                    // The names count as known, as far as they can be read.
-                    let parts = pattern.value.split('/').map(part);
-                    parts.filter(|p| *p != Part::Fixed("")).collect()
+                    None
                 }
             };
-            let covering = above.iter().find(|(other, _)| covers(other, &parts));
+            let covering = parts.as_ref().and_then(|parts| {
+                let mut above = above.iter();
+                above.find(|(other, _)| covers(other, parts))
+            });
             if let Some((_, first)) = covering {
                 self.report(
                     Diagnostic::warning(
@@ -45,17 +46,15 @@ impl<'a> Checker<'a> {
                     .note("the first route that fits is shown, so put special ones above general ones"),
                 );
             }
-            let names: Vec<Symbol> = parts
-                .iter()
-                .filter_map(Part::name)
-                .map(Symbol::new)
-                .collect();
-            above.push((parts, pattern.span));
+            let names: Option<Vec<Symbol>> = parts
+                .as_ref()
+                .map(|parts| (parts.iter().filter_map(Part::name).map(Symbol::new)).collect());
+            above.extend(parts.map(|parts| (parts, pattern.span)));
             let name = Ident {
                 name: Symbol::new(&format!("route{}", number + 1)),
                 span: pattern.span,
             };
-            let comp = self.route_content(app.name.name, name, module, &names, view);
+            let comp = self.route_content(app.name.name, name, module, names.as_deref(), view);
             for noted in &self.comps[comp].codes {
                 self.apps.constants.push(Constant {
                     effects: noted.effects.clone(),
@@ -141,10 +140,21 @@ fn parts(pattern: &StrLit) -> Result<Vec<Part<'_>>, Box<Diagnostic>> {
         let part = part(text);
         let name = part.name().unwrap_or("");
         let inside = &text[usize::from(part.name().is_some())..];
-        if let Some(sign) = inside.chars().find(|c| matches!(c, ':' | '*')) {
-            return Err(Box::new(wrong(format!(
-                "`{sign}` stands at the start of a part, for the whole of it, and not inside `{text}`"
-            ))));
+        if matches!(*text, "*" | "**") {
+            let message = "what `*` takes needs a name, as in `*rest`".to_owned();
+            return fixed(message, format!("/{}", with_part(&split, i, "*rest")));
+        }
+        if let Some(at) = inside.find([':', '*']) {
+            let (before, sign) = inside.split_at(at);
+            let message = format!(
+                "`{}` stands at the start of a part, for the whole of it, and not inside `{text}`",
+                &sign[..1]
+            );
+            let better = match part {
+                Part::Fixed(_) => format!("/{}", with_part(&split, i, &format!("{before}/{sign}"))),
+                _ => String::new(),
+            };
+            return fixed(message, better);
         }
         if part.name().is_some() {
             if !is_name(name) {
@@ -179,6 +189,13 @@ fn is_fine(pattern: &str) -> bool {
 fn is_name(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The parts of a pattern with another one at a place.
+fn with_part(parts: &[&str], at: usize, new: &str) -> String {
+    let mut parts = parts.to_vec();
+    parts[at] = new;
+    parts.join("/")
 }
 
 /// Whether a pattern matches every place that another one matches.

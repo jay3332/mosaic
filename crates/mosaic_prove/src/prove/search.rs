@@ -326,9 +326,12 @@ impl<'p> Case<'p> {
                 if let Some((_, does)) = does {
                     let id = NodeId(index as u32);
                     who.push((id, does.clone() & m.g.there(id)));
-                    if what != Interaction::Hovered {
-                        all.push(does.clone().implies(!&seen.disabled));
-                    }
+                    // The pointer can be over what is disabled.
+                    let is_free = match what {
+                        Interaction::Hovered => !&seen.inert,
+                        _ => !seen.is_off(),
+                    };
+                    all.push(does.clone().implies(is_free));
                 }
             }
             if who.len() > MOST_POINTED_AT {

@@ -387,7 +387,7 @@ pub fn sample() -> Sample {
     root.is_root = true;
     root.attrs.push(Attr::constant(PropId::PadTop, px(8.0)));
     root.attrs.push(Attr::constant(
-        PropId::BorderColor,
+        PropId::BorderTopColor,
         make(ExprKind::Token(faded), T::COLOR),
     ));
     root.rules.push(Rule {

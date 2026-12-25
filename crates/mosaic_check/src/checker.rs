@@ -183,6 +183,9 @@ pub(crate) struct Checker<'a> {
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
+    /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
+    pub codable: Set<StructId>,
+    pub codable_blocks: Set<ExtendId>,
     pub lang: Lang,
     /// What is kept to find texts for people.
     pub notes: crate::language::Notes<'a>,
@@ -211,6 +214,8 @@ pub(crate) struct Checker<'a> {
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
     pub pending_proofs: Vec<crate::consts::PendingProof>,
+    /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
+    pub unclear_with: Set<Span>,
     /// Unknown names that were reported, so that one missing import is one error.
     pub reported: Set<(ModuleId, Symbol)>,
     /// Type parameters that nothing declares, each with the item in which it was reported.
@@ -303,6 +308,8 @@ impl<'a> Checker<'a> {
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
+            codable: Set::default(),
+            codable_blocks: Set::default(),
             lang: Lang::default(),
             notes: crate::language::Notes::new(project),
             texts: Texts::default(),
@@ -317,6 +324,7 @@ impl<'a> Checker<'a> {
             passed: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
+            unclear_with: Set::default(),
             reported: Set::default(),
             undeclared: Set::default(),
             follow_facts: false,

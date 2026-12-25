@@ -156,6 +156,7 @@ Func        = Modifier* "func" <same-line> word Generics? <same-line> Params
                 Result? Needs? Body?
 Modifier    = ("async" | "static" | "mutating" | "pure" | "intrinsic")
                 <same-line> &word
+Private     = "private" <same-line> &word
 Generics    = <same-line> "<" Generic ("," Generic)* ">"
 Generic     = name (":" <joined> Type ("+" Type)*)?
 Params      = "(" (Param ("," Param)* ","?)? ")"
@@ -170,7 +171,10 @@ Such a function can only be called after a `.`, as in `key.is(.enter)`.
 
 Modifiers may have any order. #Sec("statements-functions") says which of them go together, and which functions must have a body.
 
-#error-rule("syntax.modifier")[A modifier is written twice.]
+#nt("Private") stands in front of all modifiers and everything else that belongs to a member. #Sec("declarations-exports") says what it does.
+
+#error-rule("syntax.modifier")[A modifier is written twice, or stands in front of `private`.]
+#error-rule("syntax.visibility")[`private`, or a word like it, stands where it has no meaning: in front of an item, a case of an enum, a member of a trait, of an `extend` with a trait or of a component, or a #nt("Consume"), #nt("Watch") or #nt("Mount") of a service.]
 #error-rule("syntax.missing_body")[A function has no body, although it isn't `intrinsic` and isn't declared in a trait, a service or an extern block.]
 #error-rule("syntax.local_function")[A `func` is declared in a block. A lambda bound with `let` does the same.]
 
@@ -179,12 +183,12 @@ Modifiers may have any order. #Sec("statements-functions") says which of them go
 ```grammar
 Struct      = "struct" <same-line> name Generics? "{"
                 (";" | Field ","? | TypeMember)* "}"
-Field       = name TypeNote Default?
+Field       = Private? name TypeNote Default?
 Enum        = "enum" <same-line> name Generics? "{" (";" | Case | TypeMember)* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
 Payload     = (name ":")? Type
-TypeMember  = Const | TypeComputed | Func
+TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
 Trait       = "trait" <same-line> name Generics? "{" (";" | Func)* "}"
@@ -238,8 +242,8 @@ Semantics   = "semantics" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
                 (";" | ServiceMember)* "}"
-ServiceMember = Property | State | Computed | Open | Consume | Watch | Mount
-              | Func
+ServiceMember = Private? (Property | State | Computed | Open | Func)
+              | Consume | Watch | Mount
 Open        = ("state" | "computed") <same-line> name TypeNote
 
 Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"

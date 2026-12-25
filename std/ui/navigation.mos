@@ -7,12 +7,16 @@ export component Tabs<T: Equatable> {
   property options: List<T>
   /// The words for an option.
   property name: (T) -> Words
-  /// A number after the words, such as how many things are behind it: `count: t => people_in(t).count`.
-  property count: ((T) -> int)? = none
+  /// A number after the words, such as how many things are behind it: `count: t => people_in(t).count`. No number stands where it
+  /// gives `none`.
+  property count: ((T) -> int?)? = none
   property value: T
   /// What the chosen one shows.
   property children: View
   event change(value: T)
+
+  func counted(option: T) -> string =
+    if let number = count { number(option).map(n => "$n") ?? "" } else { "" }
 
   Column(gap: space.lg) {
     Box(align: .bottom_start) {
@@ -25,7 +29,7 @@ export component Tabs<T: Equatable> {
             Column(
               role: .tab,
               label: name(option),
-              hint: if let number = count { "${number(option)}" } else { "" },
+              hint: counted(option),
               selected: chosen,
               min_height: control.line,
               pad_x: space.sm,
@@ -45,8 +49,8 @@ export component Tabs<T: Equatable> {
               Box(height: 0px)
               Row(gap: raw 6px) {
                 Text(name(option), overflow: .clip)
-                if let number = count {
-                  Text("${number(option)}", font: font.caption.numeric, color: color.text_muted)
+                if counted(option) != "" {
+                  Text(counted(option), font: font.caption.numeric, color: color.text_muted)
                 }
               }
               if chosen {

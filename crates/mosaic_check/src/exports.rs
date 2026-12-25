@@ -35,7 +35,7 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Struct(s) => {
                 self.no_private_bounds(&s.generics, &scope);
-                for field in &s.fields {
+                for field in s.fields.iter().filter(|f| !f.is_private) {
                     self.no_private(&field.ty, &scope, &s.generics);
                 }
                 self.no_private_in_members(&s.members, &scope, &s.generics);
@@ -64,7 +64,7 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Context(c) => self.no_private(&c.ty, &scope, &[]),
             ItemKind::Service(s) if s.implements.is_none() => {
-                for member in &s.members {
+                for member in s.members.iter().filter(|m| !m.is_private) {
                     match &member.kind {
                         ast::MemberKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
                         ast::MemberKind::State(d) | ast::MemberKind::Computed { decl: d, .. } => {
@@ -87,10 +87,10 @@ impl<'a> Checker<'a> {
         scope: &TypeScope,
         generics: &[ast::Generic],
     ) {
-        for member in members {
+        for member in members.iter().filter(|m| !m.is_private()) {
             match member {
                 TypeMember::Func(f) => self.no_private_in_func(f, scope, generics),
-                TypeMember::Const(_, c) => {
+                TypeMember::Const { decl: c, .. } => {
                     if let Some(ty) = &c.ty {
                         self.no_private(ty, scope, generics);
                     }

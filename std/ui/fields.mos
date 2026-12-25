@@ -608,8 +608,9 @@ export component Segments<T: Equatable> {
   property name: (T) -> Words
   /// Shows an option as something else than its words, such as with an icon. The words are still said to assistive technology.
   property row: ((T) -> View)? = none
-  /// A number after the words, such as how many things of this kind there are: `count: s => jobs.count(j => j.stage == s)`.
-  property count: ((T) -> int)? = none
+  /// A number after the words, such as how many things of this kind there are: `count: s => jobs.count_where(j => j.stage == s)`. No
+  /// number stands where it gives `none`.
+  property count: ((T) -> int?)? = none
   /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `Segments<Light?>(…)`.
   property value: T?
   property hint: Words = ""
@@ -620,6 +621,9 @@ export component Segments<T: Equatable> {
   state by_arrow = false
   /// In a terminal the well is one line high, with its edges.
   computed is_line = control.height <= control.target
+
+  func counted(option: T) -> string =
+    if let number = count { number(option).map(n => "$n") ?? "" } else { "" }
 
   func follow(option: T) {
     if by_arrow {
@@ -657,7 +661,7 @@ export component Segments<T: Equatable> {
           fill: true,
           role: .radio,
           label: name(option),
-          hint: if let number = count { "${number(option)}" } else { "" },
+          hint: counted(option),
           checked: chosen,
           height: if is_line { control.height - 8px } else { max(control.height - 8px, control.target) },
           pad_x: space.md,
@@ -676,9 +680,9 @@ export component Segments<T: Equatable> {
           on click => change(option),
         ) {
           if let view = row { view(option) } else { Text(name(option), overflow: .clip) }
-          if let number = count {
+          if counted(option) != "" {
             Text(
-              "${number(option)}",
+              counted(option),
               font: font.caption.numeric,
               color: if chosen { color.on_chosen.faded(80%) } else { color.text_muted },
             )

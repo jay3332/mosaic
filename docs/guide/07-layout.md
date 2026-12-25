@@ -153,7 +153,7 @@ export component App {
 
 `self.width` is the width of the component, and not that of the window. So the page also does the right thing in a narrow part of a large window. It can only be asked if it doesn't depend on what is inside: here the width is `.fill` in both cases.
 
-For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+For a small difference a rule is enough: `Column(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 
 ## One component decides
 

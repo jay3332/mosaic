@@ -1,0 +1,57 @@
+//! Several numbers as one value, for geometry, for colors in numbers and for shaders.
+//!
+//! `+`, `-`, a sign, `*` and `/` work on them part by part, and are built into the language, as they are for `Point`.
+
+/// Two numbers.
+export struct float2 {
+  x: float
+  y: float
+
+  const zero: float2 = float2(0, 0)
+
+  /// The sum of the products of the parts: 0 if the two are at a right angle.
+  func dot(other: float2) -> float = x * other.x + y * other.y
+  /// How far it is from zero.
+  computed length: float = self.dot(self).sqrt()
+  /// The same direction with the length 1. Zero stays zero.
+  computed normalized: float2 = if length > 0 { self / length } else { self }
+  /// The value `amount` of the way to `other`, from 0 to 1.
+  func mix(other: float2, amount: float = 0.5) -> float2 = self + (other - self) * amount
+}
+
+/// Three numbers.
+export struct float3 {
+  x: float
+  y: float
+  z: float
+
+  const zero: float3 = float3(0, 0, 0)
+
+  /// The sum of the products of the parts: 0 if the two are at a right angle.
+  func dot(other: float3) -> float = x * other.x + y * other.y + z * other.z
+  /// How far it is from zero.
+  computed length: float = self.dot(self).sqrt()
+  /// The same direction with the length 1. Zero stays zero.
+  computed normalized: float3 = if length > 0 { self / length } else { self }
+  /// The value `amount` of the way to `other`, from 0 to 1.
+  func mix(other: float3, amount: float = 0.5) -> float3 = self + (other - self) * amount
+}
+
+/// Four numbers.
+export struct float4 {
+  x: float
+  y: float
+  z: float
+  w: float
+
+  const zero: float4 = float4(0, 0, 0, 0)
+
+  /// The sum of the products of the parts: 0 if the two are at a right angle.
+  func dot(other: float4) -> float = x * other.x + y * other.y + z * other.z + w * other.w
+  /// How far it is from zero.
+  computed length: float = self.dot(self).sqrt()
+  /// The same direction with the length 1. Zero stays zero.
+  computed normalized: float4 = if length > 0 { self / length } else { self }
+  /// The value `amount` of the way to `other`, from 0 to 1.
+  func mix(other: float4, amount: float = 0.5) -> float4 = self + (other - self) * amount
+}

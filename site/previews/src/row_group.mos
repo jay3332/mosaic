@@ -1,0 +1,16 @@
+//! paint 354 fit
+
+export component Preview {
+  state bell = true
+  state days = 3
+  RowGroup {
+    ListRow(title: "Name of the hen house", href: "/name") { "Villa Coop" }
+    Switch(label: "Ring when the door closes", hint: "Every evening at dusk", value: bind bell)
+    ListRow(title: "Days between feedings") {
+      NumberField(label: "Days between feedings", hide_label: true, value: bind days, low: 1, high: 9)
+    }
+    ListRow(title: "Eggs this week") {
+      Text("23", font: font.label.semibold.numeric, color: color.text)
+    }
+  }
+}
