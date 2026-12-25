@@ -14,7 +14,9 @@ use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, POINT,
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -641,6 +643,335 @@ fn the_clipboard_goes_both_ways() {
     press(VK_X);
     with(VK_CONTROL, VK_C);
     until("another copy", || paste().as_deref() == Some("copied x"));
+}
+
+/// What another program sees on the clipboard: the names of its formats, or their numbers, and what is in them.
+struct Board;
+
+impl Board {
+    fn open() -> Self {
+        // SAFETY: no pointers.
+        until("the clipboard is free", || unsafe {
+            OpenClipboard(null_mut()) != 0
+        });
+        Self
+    }
+
+    fn formats(&self) -> Vec<String> {
+        let name = |format: u32| {
+            let mut name = [0; 256];
+            // SAFETY: the room is as large as is said.
+            let len = unsafe { GetClipboardFormatNameW(format, name.as_mut_ptr(), 256) };
+            match len {
+                0 => format.to_string(),
+                len => String::from_utf16(&name[..len as usize]).unwrap(),
+            }
+        };
+        // SAFETY: it is open.
+        let next = |&f: &u32| Some(unsafe { EnumClipboardFormats(f) }).filter(|&f| f != 0);
+        std::iter::successors(next(&0), next).map(name).collect()
+    }
+
+    fn get(&self, format: &str) -> Option<Vec<u8>> {
+        // SAFETY: it is open, and the memory as large as the system says.
+        unsafe {
+            let memory = GetClipboardData(number(format));
+            (!memory.is_null()).then(|| {
+                let start = GlobalLock(memory).cast::<u8>();
+                let bytes = std::slice::from_raw_parts(start, GlobalSize(memory)).to_vec();
+                GlobalUnlock(memory);
+                bytes
+            })
+        }
+    }
+
+    fn put(&self, format: &str, bytes: &[u8]) {
+        // SAFETY: the memory is as large as the bytes, and the clipboard takes it.
+        unsafe {
+            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+            let to = GlobalLock(memory).cast::<u8>();
+            to.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            GlobalUnlock(memory);
+            assert!(!SetClipboardData(number(format), memory).is_null());
+        }
+    }
+}
+
+impl Drop for Board {
+    fn drop(&mut self) {
+        // SAFETY: it is open.
+        unsafe { CloseClipboard() };
+    }
+}
+
+fn number(format: &str) -> u32 {
+    let name = wide(format);
+    // SAFETY: a string that ends with zero.
+    let number = || unsafe { RegisterClipboardFormatW(name.as_ptr()) };
+    format.parse().unwrap_or_else(|_| number())
+}
+
+/// Copies these.
+fn copy_as(contents: &[(&str, &[u8])]) {
+    let board = Board::open();
+    // SAFETY: it is open.
+    unsafe { EmptyClipboard() };
+    for (format, bytes) in contents {
+        board.put(format, bytes);
+    }
+}
+
+/// The number that the probe says for these bytes.
+fn sum(bytes: &[u8]) -> String {
+    let add = |sum: u32, &b: &u8| sum.wrapping_mul(31).wrapping_add(b as i8 as u32);
+    let sum = bytes.iter().fold(1, add);
+    format!("content {} bytes, sum {sum}", bytes.len())
+}
+
+const CF_HDROP: &str = "15";
+const CF_DIBV5: &str = "17";
+
+#[test]
+fn many_forms_go_both_ways() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[("PROBE_TOLD", "1")]);
+    d.probe.tell("offer html=<b>Größe</b> 语|later:700:png=64x48|text=Größe 语|files=C:\\a b;D:\\c|application/x-own=1\\02");
+    d.probe.wait_for(&["done offer"]);
+    until("it is there", || {
+        Board::open()
+            .formats()
+            .iter()
+            .any(|f| f == "application/x-own")
+    });
+    let board = Board::open();
+    let formats = board.formats();
+    let own = [
+        "HTML Format",
+        "PNG",
+        CF_DIBV5,
+        "13",
+        CF_HDROP,
+        "application/x-own",
+    ];
+    assert_eq!(formats[..6], own);
+    let html = String::from_utf8(board.get("HTML Format").unwrap()).unwrap();
+    assert!(
+        html.contains("<!--StartFragment--><b>Größe</b> 语<!--EndFragment-->"),
+        "{html}"
+    );
+    assert_eq!(board.get("application/x-own").unwrap()[..3], *b"1\x002");
+    let files = board.get(CF_HDROP).unwrap();
+    let names = wide("C:\\a b\0D:\\c\0");
+    let names: Vec<u8> = names.into_iter().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(files[20..][..names.len()], names);
+    // Nobody wanted the picture yet, so nobody has made it.
+    let lines = d.probe.lines().join("\n");
+    assert!(!lines.contains("makes"), "{lines}");
+    // The window goes on while it is made.
+    let start = std::time::Instant::now();
+    let png = std::thread::scope(|s| {
+        let paste = s.spawn(|| {
+            // The clipboard belongs to the thread that has opened it.
+            let board = Board::open();
+            (board.get("PNG").unwrap(), board.get(CF_DIBV5).unwrap())
+        });
+        drop(board);
+        d.probe.wait_for(&["makes png on another thread"]);
+        d.probe.tell("title still there");
+        d.probe.wait_for(&["done title"]);
+        assert!(start.elapsed() < Duration::from_millis(600));
+        let (png, dib) = paste.join().unwrap();
+        assert_eq!(dib.len(), 124 + 64 * 48 * 4);
+        png
+    });
+    assert!(png.starts_with(b"\x89PNG") && png.ends_with(b"IEND\xae\x42\x60\x82"));
+    // What we have copied ourselves.
+    for (form, content) in [
+        ("html", r#"Some(Html("<b>Größe</b> 语"))"#),
+        ("text", r#"Some(Text("Größe 语"))"#),
+        ("files", r#"Some(Files(["C:\\a b", "D:\\c"]))"#),
+        ("application/x-own", &sum(b"1\x002")),
+        ("png", &sum(&png)),
+        ("image/jpeg", "None"),
+    ] {
+        d.probe.tell(&format!("read {form}"));
+        d.probe.wait_for(&["ontent", content]);
+    }
+    // Text alone goes the same way from now on.
+    d.probe.tell("copy alone");
+    until("the text", || paste().as_deref() == Some("alone"));
+    assert_eq!(Board::open().formats()[0], "13");
+
+    // What others have copied.
+    let dib = |bytes: &[u8]| {
+        let mut dib = vec![40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 32, 0];
+        dib.resize(40, 0);
+        dib.extend_from_slice(bytes);
+        dib
+    };
+    for (contents, answers) in [
+        (
+            vec![
+                ("HTML Format", &b"<i>\xc3\xa4</i>"[..]),
+                ("image/bmp", b"BM\0"),
+                (CF_HDROP, &files),
+            ],
+            [
+                ("forms", r#"[Html, Other("image/bmp"), Files]"#),
+                ("read html", r#"Html("<i>ä</i>")"#),
+                ("read files", r#"Files(["C:\\a b", "D:\\c"])"#),
+                ("read image/bmp", &sum(b"BM\0")),
+                ("read png", "None"),
+            ],
+        ),
+        // Not what its name says, and files that would be somewhere else in the memory.
+        (
+            vec![
+                ("PNG", b"nonsense"),
+                (CF_HDROP, &[0xff; 24]),
+                ("8", &[1; 64]),
+            ],
+            [
+                ("forms", "[Png, Files]"),
+                ("read png", "None"),
+                ("read files", "Files([])"),
+                ("read html", "None"),
+                ("read text", "None"),
+            ],
+        ),
+    ] {
+        copy_as(&contents);
+        for (what, answer) in answers {
+            d.probe.tell(what);
+            let notice = if what == "forms" { "Forms" } else { "ontent" };
+            d.probe.wait_for(&[notice, answer]);
+        }
+    }
+    copy_as(&[("PNG", &png)]);
+    d.probe.tell("read png");
+    d.probe.wait_for(&[&sum(&png)]);
+    copy_as(&[("8", &dib(&[1, 2, 3, 0]))]);
+    d.probe.tell("read png");
+    d.probe.wait_for(&["ClipboardContent", "Some(Png("]);
+
+    // What was still to be made when the program ended.
+    d.probe.tell("offer later:1200:png=64x48");
+    d.probe.wait_for(&["done offer"]);
+    d.probe.tell("q");
+    d.probe.finish();
+    assert_eq!(Board::open().get("PNG").as_ref(), Some(&png));
+}
+
+/// The parts of the system for programs in .NET on the other side.
+#[test]
+fn many_forms_go_to_dot_net_and_back() {
+    let _alone = alone();
+    if in_wine() {
+        eprintln!("skipped: Wine has no .NET");
+        return;
+    }
+    let run = |script: &str| {
+        let all = format!(
+            "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; \
+             $c = [System.Windows.Forms.Clipboard]; {script}"
+        );
+        let mut command = Command::new("powershell");
+        let out = command
+            .args(["-NoProfile", "-STA", "-Command", &all])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{error}");
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace("\r\n", "\n")
+    };
+    let mut d = Desktop::start(&[("PROBE_TOLD", "1")]);
+    d.probe
+        .tell("offer html=<b>bold</b>|later:100:png=64x48|text=plain|files=C:\\a b;D:\\c");
+    d.probe.wait_for(&["done offer"]);
+    let seen = run(
+        "$c::GetText(); $c::GetFileDropList(); $i = $c::GetImage(); \"$($i.Width) $($i.Height)\"; \
+         $c::GetText('Html') -match '<!--StartFragment--><b>bold</b><!--EndFragment-->'",
+    );
+    assert_eq!(seen, "plain\nC:\\a b\nD:\\c\n64 48\nTrue");
+    run(
+        "$f = New-Object System.Collections.Specialized.StringCollection; [void]$f.Add('C:\\x y'); \
+         $c::SetFileDropList($f)",
+    );
+    d.probe.tell("read files");
+    d.probe.wait_for(&[r#"Files(["C:\\x y"])"#]);
+    run("$b = New-Object System.Drawing.Bitmap 7, 5; $b.SetPixel(0, 0, 'Red'); $c::SetImage($b)");
+    d.probe.tell("forms");
+    d.probe.wait_for(&["ClipboardForms", "Png"]);
+    let file = std::env::temp_dir().join("mosaic-clipboard.png");
+    d.probe.tell(&format!("keep {}", file.display()));
+    d.probe.tell("read png");
+    d.probe.wait_for(&["ClipboardContent", "Some(Png("]);
+    d.probe.wait_for(&["kept"]);
+    let seen = run(&format!(
+        "$i = [System.Drawing.Bitmap]::FromFile('{}'); \"$($i.Width) $($i.Height) $($i.GetPixel(0, 0).Name)\"",
+        file.display()
+    ));
+    assert_eq!(seen, "7 5 ffff0000");
+    let _ = std::fs::remove_file(file);
+}
+
+/// Another program that has copied something, and doesn't give it.
+#[test]
+fn nobody_can_hold_the_program_up() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[("PROBE_TOLD", "1")]);
+    let (ready, is_ready) = std::sync::mpsc::channel();
+    let (end, is_over) = std::sync::mpsc::channel::<()>();
+    let other = std::thread::spawn(move || {
+        // SAFETY: a class of the system, and strings that end with zero. The window belongs to this thread, which doesn't look for messages.
+        unsafe {
+            let class = wide("STATIC");
+            let window = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                null_mut(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            );
+            until("the clipboard is free", || OpenClipboard(window) != 0);
+            EmptyClipboard();
+            SetClipboardData(CF_UNICODETEXT, null_mut());
+            CloseClipboard();
+        }
+        ready.send(()).unwrap();
+        let _ = is_over.recv();
+    });
+    is_ready.recv().unwrap();
+    let start = std::time::Instant::now();
+    d.probe.tell("forms");
+    d.probe.wait_for(&["ClipboardForms", "[Text]"]);
+    d.probe.tell("read text");
+    d.probe.wait_for(&["done read"]);
+    d.probe.tell("title still there");
+    d.probe.wait_for(&["done title"]);
+    assert!(start.elapsed() < Duration::from_secs(3));
+    let answer = |d: &Desktop| {
+        d.probe
+            .lines()
+            .iter()
+            .any(|l| l.contains("ClipboardContent"))
+    };
+    while !answer(&d) && start.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    println!("the answer has come after {:?}", start.elapsed());
+    assert!(answer(&d));
+    drop(end);
+    other.join().unwrap();
 }
 
 #[test]

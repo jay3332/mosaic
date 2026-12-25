@@ -7,11 +7,13 @@ mod clipboard;
 mod com;
 mod dialog;
 mod drop;
+mod forms;
 mod input;
 mod keyboard;
 mod messages;
 mod notes;
 mod pacing;
+mod picture;
 mod session;
 mod settings;
 mod surface;
@@ -41,6 +43,7 @@ use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, She
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::App;
+use crate::clipboard::{Content, Form, Offer};
 use crate::event::{Appearance, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
@@ -48,6 +51,7 @@ use crate::options::{
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
+use forms::Order;
 use window::Window;
 
 /// Posted by other threads to the hidden window.
@@ -121,6 +125,8 @@ impl Wake {
 struct State {
     /// For what was started at its first use. Programs that never use it don't have the code to end it, either.
     finish: Cell<Option<fn()>>,
+    /// The thread that has the clipboard, once the program has used it for more than text.
+    board: RefCell<Option<forms::Board>>,
     options: Options,
     wake: Arc<Wake>,
     wake_at: Cell<Option<f64>>,
@@ -203,6 +209,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     let helper = create_helper()?;
     let state = Rc::new(State {
         finish: Cell::new(None),
+        board: RefCell::new(None),
         options,
         wake: Arc::new(Wake {
             window: helper as usize,
@@ -224,6 +231,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     if let Some(finish) = state.finish.take() {
         finish();
     }
+    drop(state.board.take());
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.destroy());
     // SAFETY: our window, on its thread.
@@ -416,6 +424,24 @@ pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     notes::withdraw(request);
 }
 
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    order(Order::Offer(offers));
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    order(Order::Forms(request));
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    order(Order::Read(request, form));
+}
+
+fn order(order: Order) {
+    if let Some(state) = state() {
+        forms::order(&state, order);
+    }
+}
+
 /// What the program asks for.
 pub(crate) struct Native(Rc<State>);
 
@@ -571,11 +597,19 @@ impl Backend for Native {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Text(request));
+        }
         let text = clipboard::read(self.0.wake.window as HWND);
         reactor::queue(Item::Notice(Notice::Clipboard(request, text)));
     }
 
     fn write_clipboard(&mut self, text: &str) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Offer(vec![Content::Text(text.into()).into()]));
+        }
         clipboard::write(self.0.wake.window as HWND, text);
     }
 

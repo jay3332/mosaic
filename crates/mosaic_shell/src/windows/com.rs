@@ -295,6 +295,15 @@ pub(super) struct IXmlDocumentIO {
     pub LoadXml: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
 }
 
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IStream {
+    pub base: IUnknown_Vtbl,
+    Read: Unused,
+    Write: Unused,
+    pub Seek: unsafe extern "system" fn(*mut c_void, i64, u32, *mut u64) -> HRESULT,
+}
+
 pub(super) fn is_same(a: &GUID, b: &GUID) -> bool {
     (a.data1, a.data2, a.data3, a.data4) == (b.data1, b.data2, b.data3, b.data4)
 }

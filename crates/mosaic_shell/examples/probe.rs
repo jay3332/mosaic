@@ -76,6 +76,8 @@ struct Probe {
     save: bool,
     /// Lines of standard input that nobody has acted on yet.
     told: Arc<Mutex<Vec<String>>>,
+    /// The file for the next picture from the clipboard.
+    keep: Option<std::path::PathBuf>,
     /// Which of `SHAPES` the pointer has everywhere.
     shape: Option<usize>,
     #[cfg(feature = "accessibility")]
@@ -455,6 +457,8 @@ impl Probe {
             "offer" => cx.offer_clipboard(text.split('|').map(offer).collect()),
             "forms" => log!("forms {:?}", cx.clipboard_forms()),
             "read" => log!("read {:?}", cx.read_clipboard_as(form(rest))),
+            // Where the next picture goes that is read.
+            "keep" => self.keep = Some(rest.into()),
             "title" => cx.set_title(id, &text),
             // `notify title|text|a button|…`
             "notify" => {
@@ -838,6 +842,10 @@ impl App for Probe {
             Notice::Appearance => log!("appearance {:?}", cx.appearance()),
             Notice::ClipboardContent(_, Some(Content::Png(bytes) | Content::Other(_, bytes))) => {
                 log!("content {} bytes, sum {}", bytes.len(), sum(&bytes));
+                if let Some(file) = self.keep.take() {
+                    std::fs::write(file, bytes).unwrap();
+                    log!("kept");
+                }
             }
             // Into the text field, where tests see it that can't read the log.
             Notice::Open(addresses) => {
