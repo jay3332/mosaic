@@ -511,7 +511,7 @@ export component App {
   state kinds: List<PointerKind> = []
   Column {
     Box(role: .button, label: "Go", focusable: true, on click(p) => kinds.push(p.kind)) { Text("Go") }
-    Text(kinds.map(kind => "$kind").join(" "))
+    Text(kinds.map(kind => kind.name).join(" "))
   }
 }
 "#,
