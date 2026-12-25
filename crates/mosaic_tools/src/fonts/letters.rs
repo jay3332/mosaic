@@ -1,0 +1,722 @@
+//! Which letters a program can show, and which fonts it uses, so that what it brings along has nothing more.
+//!
+//! A text that is shown was a text or a letter in the program before, so this collects all of them: constants, numbers, and what the library writes
+//! in the languages of the program. Where they go doesn't matter. What comes from outside, such as what people type, can have any letter.
+//!
+//! **What isn't listed here can give any letter too.** Something new in the library makes fonts larger that way, and never leaves out a letter.
+
+use std::collections::{BTreeSet, HashSet};
+
+use mosaic_abi::{NodeKind, PropId};
+use mosaic_font::Letters;
+use mosaic_ir::const_intrinsics::dimension_to_string;
+use mosaic_ir::intrinsics::normalized;
+use mosaic_ir::outside::FromOutside;
+use mosaic_ir::visit::Visitor;
+use mosaic_ir::visit::read::{walk_cell, walk_component, walk_expr, walk_node, walk_program, walk_stmt};
+use mosaic_ir::{
+    Attr, BlockId, Cell, CellKind, Code, CompKind, Component, Const, Conversion, Expr, ExprKind,
+    FuncBody, FuncId, Handler, HandlerEvent, JsonOp, LocalId, Node, Pattern, PlaceStep, Program,
+    ServiceId, Stmt, StmtKind, StructId, Ty, TyId,
+};
+use mosaic_locale::data;
+
+use super::{Font, is_same};
+
+/// What a program shows with its fonts.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Shown {
+    /// The letters that are in the program.
+    pub letters: Letters,
+    /// Why there can be any others, as the end of a sentence that says so: `people can type text`. Without one, there are none.
+    pub others: Option<String>,
+    /// The names of the families that it asks for. `None` if a name is only made while it runs.
+    pub families: Option<BTreeSet<String>>,
+}
+
+/// The letters that a program can show, or `None` if they aren't known. It is one that was optimized, so that nothing is in it that isn't used.
+pub fn letters(program: &Program) -> Option<Letters> {
+    Shown::of(program).only().cloned()
+}
+
+impl Shown {
+    /// Looks at a program after `mono` and `opt`.
+    pub fn of(program: &Program) -> Self {
+        let lang = &program.lang.structs;
+        let font = lang.iter().find(|(name, _)| name == "Font").map(|f| f.1);
+        let services = program.services.iter().flat_map(|s| &s.methods);
+        let members = program.comps.iter().flat_map(|comp| {
+            let of_service = comp.implements.iter().flat_map(|i| &i.methods);
+            of_service.chain(comp.funcs.iter().map(|(_, func)| func))
+        });
+        let mut look = Look {
+            program,
+            shown: Self {
+                families: Some(BTreeSet::new()),
+                ..Self::default()
+            },
+            font: font.and_then(|id| {
+                let mut fields = program.structs[id].fields.iter();
+                Some((id, fields.position(|field| field.name == "family")? as u32))
+            }),
+            listed: services.chain(members).copied().collect(),
+            called: HashSet::new(),
+            asked: HashSet::new(),
+            in_code: false,
+        };
+        // `on stop(problem)` gets a text too, but nothing is shown after it.
+        walk_program(&mut look, program);
+        look.functions();
+        look.app();
+        look.shown
+    }
+
+    /// The letters, if there can be no others.
+    pub fn only(&self) -> Option<&Letters> {
+        self.others.is_none().then_some(&self.letters)
+    }
+
+    /// Whether a font can be asked for.
+    pub fn uses(&self, font: &Font) -> bool {
+        let Some(families) = &self.families else {
+            return true;
+        };
+        let mut names = font.face.families.iter();
+        names.any(|name| families.iter().any(|family| is_same(family, name)))
+    }
+
+    fn outside(&mut self, why: impl Into<String>) {
+        self.others.get_or_insert_with(|| why.into());
+    }
+
+    fn add(&mut self, text: &str) {
+        self.letters.extend(text.chars());
+    }
+}
+
+/// The letters that people who read these languages type and write: those of the languages, and what is on every keyboard.
+pub fn usual(languages: &[&str]) -> Letters {
+    let mut letters = Letters::new();
+    letters.add_all(' '..='~');
+    let mut has_table = false;
+    for table in languages.iter().filter_map(|tag| data::table(tag)) {
+        letters.extend(table.chars().filter(|c| !c.is_control()));
+        has_table = true;
+    }
+    if !has_table {
+        letters.extend(data::table("en").unwrap_or_default().chars());
+    }
+    letters.extend("‘’“”„«»–—…•".chars());
+    add_both_cases(&mut letters);
+    letters
+}
+
+fn add_both_cases(letters: &mut Letters) {
+    let all: Vec<char> = letters.iter().collect();
+    for c in all {
+        letters.extend(c.to_lowercase());
+        letters.extend(c.to_uppercase());
+        if c == 'Σ' {
+            // At the end of a word.
+            letters.add('ς');
+        }
+    }
+}
+
+/// What a number can have as a text.
+const NUMBER: &str = "0123456789-+.eInfinityNaN∞";
+
+/// What the result of a function of the library has.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Gives {
+    /// Nothing that it didn't get.
+    Same,
+    /// These letters.
+    These(&'static str),
+    /// What is in the tables for the languages, and digits.
+    Language,
+    Upper,
+    Lower,
+    /// Names from the program, and signs.
+    Json,
+    /// Anything.
+    Any,
+}
+
+/// What a function has in its result, for those whose result can have text. `None` if nobody has said it.
+fn gives(name: &str) -> Option<Gives> {
+    Some(match name {
+        "string.lower" => Gives::Lower,
+        "string.upper" => Gives::Upper,
+        "encode" | "json.encode" => Gives::Json,
+        "color.hex" => Gives::These("#0123456789abcdef"),
+        "date_iso" | "decimal" | "float.fixed" | "instant_iso" | "read_number" | "time_iso" => {
+            Gives::These("0123456789-+.:TZInfinityNaN")
+        }
+        "locale.current" | "locale_tag" | "system.language" | "system.platform" => {
+            Gives::These("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        }
+        "ago_text" | "compact_text" | "date_text" | "dates_text" | "days_ago_text"
+        | "duration_text" | "list_text" | "locale_name" | "moment_text" | "money_text"
+        | "month_text" | "number_text" | "percent_text" | "time_text" | "times_text"
+        | "unit_text" | "weekday_text" => Gives::Language,
+        "func.once"
+        | "in_background"
+        | "list.at"
+        | "list.concat"
+        | "list.filled"
+        | "list.get"
+        | "list.insert"
+        | "list.join"
+        | "list.map_async"
+        | "list.push"
+        | "list.remove"
+        | "list.slice"
+        | "map.get"
+        | "map.keys"
+        | "map.remove"
+        | "map.values"
+        | "router.view"
+        | "set.from"
+        | "set.to_list"
+        | "string.chars"
+        | "string.from_chars"
+        | "string.graphemes"
+        | "string.replace"
+        | "string.slice"
+        | "string.split"
+        | "string.trim" => Gives::Same,
+        "char.from_code"
+        | "clipboard.read_text"
+        | "decode"
+        | "files.choose"
+        | "files.list"
+        | "files.read"
+        | "files.read_bytes"
+        | "files.remove"
+        | "files.write"
+        | "files.write_bytes"
+        | "http.send"
+        | "json.decode"
+        | "storage.get"
+        | "string.from_bytes" => Gives::Any,
+        _ => return None,
+    })
+}
+
+struct Look<'p> {
+    program: &'p Program,
+    shown: Shown,
+    /// `Font` of the library, and the place of its `family`.
+    font: Option<(StructId, u32)>,
+    /// Functions that a component or a service has. That alone is no use of them.
+    listed: HashSet<FuncId>,
+    called: HashSet<FuncId>,
+    /// Functions of services that are called.
+    asked: HashSet<(ServiceId, u32)>,
+    in_code: bool,
+}
+
+impl Look<'_> {
+    /// Whether something in a value of this type is what somebody looks for. Of function values, only the type itself is asked.
+    fn has(&self, ty: TyId, is_it: &mut dyn FnMut(&Ty) -> bool) -> bool {
+        let program = self.program;
+        let (mut open, mut seen) = (vec![ty], HashSet::new());
+        while let Some(ty) = open.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            let ty = program.types.get(ty);
+            if is_it(ty) {
+                return true;
+            }
+            match ty {
+                Ty::Optional(of) | Ty::List(of) | Ty::Set(of) | Ty::Task(of) => open.push(*of),
+                Ty::Map(key, value) => open.extend([*key, *value]),
+                Ty::Tuple(parts) => open.extend(parts),
+                Ty::Refined(id) => open.push(program.refined[*id].base),
+                Ty::Struct(id, args) => {
+                    open.extend(args);
+                    open.extend(program.structs[*id].fields.iter().map(|field| field.ty));
+                }
+                Ty::Enum(id, args) => {
+                    open.extend(args);
+                    let parts = program.enums[*id].cases.iter().flat_map(|c| &c.payload);
+                    open.extend(parts.map(|(_, ty)| *ty));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether there can be text in a value, or in what a function value gives.
+    fn has_text(&self, ty: TyId) -> bool {
+        self.has(ty, &mut |ty| match ty {
+            Ty::Str | Ty::Char | Ty::Error | Ty::Param(..) | Ty::Rendered(_) => true,
+            Ty::Func { ret, .. } => self.has_text(*ret),
+            _ => false,
+        })
+    }
+
+    /// Whether a value has functions that somebody calls with text.
+    fn takes_text(&self, ty: TyId) -> bool {
+        self.has(ty, &mut |ty| match ty {
+            Ty::Func { params, .. } => params.iter().any(|ty| self.has_text(*ty)),
+            _ => false,
+        })
+    }
+
+    fn has_font(&self, ty: TyId) -> bool {
+        self.has(
+            ty,
+            &mut |ty| matches!((ty, self.font), (Ty::Struct(id, _), Some((font, _))) if *id == font),
+        )
+    }
+
+    /// A value of this type comes from outside.
+    fn comes(&mut self, ty: TyId, why: &str) {
+        if self.has_text(ty) {
+            self.shown.outside(why);
+        }
+        if self.has_font(ty) {
+            self.shown.families = None;
+        }
+    }
+
+    /// Looks at what is called, now that everything was seen.
+    fn functions(&mut self) {
+        let program = self.program;
+        for comp in &program.comps {
+            for of in &comp.implements {
+                let methods = of.methods.iter().zip(0..);
+                let asked = methods.filter(|(_, at)| self.asked.contains(&(of.service, *at)));
+                self.called.extend(asked.map(|(func, _)| *func));
+            }
+        }
+        let mut called: Vec<FuncId> = self.called.iter().copied().collect();
+        called.sort_unstable();
+        let mut of_language = Vec::new();
+        for id in called {
+            let func = &program.funcs[id];
+            match &func.body {
+                FuncBody::Extern(..) => {
+                    let why = format!("`{}` is written in another language", func.name);
+                    let locals = func.locals.iter().take((func.captures + func.params) as usize);
+                    if locals.into_iter().any(|local| self.takes_text(local.ty)) {
+                        self.shown.outside(&why);
+                    }
+                    self.comes(func.ret, &why);
+                }
+                FuncBody::Intrinsic(name) => {
+                    let name = normalized(name.as_str());
+                    if gives(&name) == Some(Gives::Language) {
+                        of_language.push(name);
+                    } else if self.has_text(func.ret) {
+                        self.library(&name);
+                    }
+                }
+                FuncBody::Expr(_) | FuncBody::Kernel(_) | FuncBody::None => {}
+            }
+        }
+        if !of_language.is_empty() {
+            self.language(&of_language);
+        }
+        // Of what is in upper case now, the program can make the lower case, and the other way around.
+        for (upper, name) in [
+            (true, "string.upper"),
+            (false, "string.lower"),
+            (true, "string.upper"),
+        ] {
+            let is_it = |id: &FuncId| matches!(&program.funcs[*id].body, FuncBody::Intrinsic(own) if normalized(own.as_str()) == name);
+            if self.called.iter().any(is_it) {
+                let all: Vec<char> = self.shown.letters.iter().collect();
+                for c in all {
+                    if upper {
+                        self.shown.letters.extend(c.to_uppercase());
+                    } else {
+                        self.shown.letters.extend(c.to_lowercase());
+                    }
+                }
+                if !upper && self.shown.letters.has('σ') {
+                    // At the end of a word.
+                    self.shown.letters.add('ς');
+                }
+            }
+        }
+    }
+
+    fn library(&mut self, name: &str) {
+        match gives(name) {
+            Some(Gives::Same | Gives::Language | Gives::Upper | Gives::Lower) => {}
+            Some(Gives::These(letters)) => self.shown.add(letters),
+            Some(Gives::Json) => self.json(),
+            Some(Gives::Any) | None => {
+                self.shown.outside(format!("`{name}` can give any text"));
+            }
+        }
+    }
+
+    /// What the library writes in the languages of the program: the tables that a finished program has for it.
+    fn language(&mut self, functions: &[String]) {
+        let languages: Vec<&str> = self.program.languages.iter().map(|l| l.as_str()).collect();
+        let functions: Vec<&str> = functions.iter().map(|name| &**name).collect();
+        let words: Vec<&str> = mosaic_ir::locale::words(self.program).into_iter().collect();
+        let packed = data::packed(&languages, &functions, &words);
+        if functions.contains(&"locale_name") {
+            self.shown.add(&packed.rules);
+        }
+        for (_, table) in &packed.tables {
+            self.shown.letters.extend(table.chars().filter(|c| *c != '\n'));
+            // The digits of a language follow its zero, which is the fifth part of a line about numbers.
+            let lines = table.lines().filter_map(|line| line.strip_prefix('n'));
+            let zeros = lines.filter_map(|line| line.split('|').nth(4)?.chars().next());
+            for zero in zeros {
+                let digits = (0..10).filter_map(|digit| char::from_u32(u32::from(zero) + digit));
+                self.shown.letters.extend(digits);
+            }
+        }
+        self.shown.add(NUMBER);
+        // Between two numbers or words, as `date.rs` and `words.rs` of the tables write them for some languages.
+        self.shown.add("\u{A0}-eu");
+    }
+
+    /// Everything that JSON has beside the values.
+    fn json(&mut self) {
+        self.shown.letters.add_all(' '..='~');
+        let mut names = Letters::new();
+        for of in &self.program.structs {
+            names.extend(of.fields.iter().flat_map(|field| field.name.as_str().chars()));
+        }
+        for case in self.program.enums.iter().flat_map(|of| &of.cases) {
+            names.extend(case.name.as_str().chars());
+            let parts = case.payload.iter().filter_map(|(name, _)| name.as_ref());
+            names.extend(parts.flat_map(|name| name.as_str().chars()));
+        }
+        // They can be written in another way, such as `firstName`.
+        add_both_cases(&mut names);
+        self.shown.letters.add_set(&names);
+    }
+
+    /// What isn't in the code: titles, and what the address of a page says.
+    fn app(&mut self) {
+        let Some(app) = &self.program.app else {
+            return;
+        };
+        self.shown.add(&app.title);
+        let of_windows = app.windows.iter().flat_map(|window| &window.titles);
+        for (_, title) in app.titles.iter().chain(of_windows) {
+            self.shown.add(title);
+        }
+        let comps = app.routes.iter().map(|(_, comp)| &self.program.comps[*comp]);
+        let mut types = comps.flat_map(|c| c.props.iter().map(|prop| c.cells[prop.cell].ty));
+        if types.any(|ty| self.has_text(ty)) || FromOutside::Push.find(self.program).is_some() {
+            self.shown.outside("an address can have any text");
+        }
+    }
+
+    /// The families that an expression can be the name of.
+    fn family(&mut self, name: &Expr) {
+        match &name.kind {
+            ExprKind::Const(Const::Str(name)) => {
+                if let Some(families) = &mut self.shown.families {
+                    families.insert(name.as_str().to_owned());
+                }
+            }
+            // It is that of another font.
+            ExprKind::Field(of, _) if self.has_font(of.ty) => {}
+            ExprKind::If(_, then, Some(or_else)) => {
+                self.family(then);
+                self.family(or_else);
+            }
+            ExprKind::Match(_, arms) => arms.iter().for_each(|arm| self.family(&arm.body)),
+            ExprKind::Block(_, Some(value)) => self.family(value),
+            _ => self.shown.families = None,
+        }
+    }
+
+    /// What a value of a type has as a text.
+    fn as_text(&mut self, ty: TyId) {
+        match self.program.types.get(ty) {
+            Ty::Str | Ty::Char => {}
+            Ty::Bool => self.shown.add("truefalse"),
+            Ty::Int(_) | Ty::Float | Ty::Float32 => self.shown.add(NUMBER),
+            Ty::Dim(dim) => {
+                self.shown.add(NUMBER);
+                self.shown.add(&dimension_to_string(*dim, 1.0));
+            }
+            Ty::Color => self.shown.add("#0123456789abcdef"),
+            Ty::Refined(id) => self.as_text(self.program.refined[*id].base),
+            _ => self.shown.outside("a value of the program has a text that isn't known"),
+        }
+    }
+
+    /// Whether a function does more with the text in one of its parameters than to leave it.
+    fn reads_text(&self, func: FuncId, param: LocalId) -> bool {
+        struct Reads<'a, 'p>(&'a Look<'p>, LocalId, bool);
+        impl Visitor for Reads<'_, '_> {
+            fn local(&mut self, id: &LocalId) {
+                self.2 |= *id == self.1;
+            }
+            fn expr(&mut self, e: &Expr) {
+                if let ExprKind::Field(of, _) = &e.kind
+                    && matches!(&of.kind, ExprKind::Local(id) if *id == self.1)
+                    && !self.0.has_text(e.ty)
+                {
+                    return;
+                }
+                walk_expr(self, e);
+            }
+        }
+        let mut reads = Reads(self, param, false);
+        match &self.program.funcs[func].body {
+            FuncBody::Expr(body) => reads.expr(body),
+            _ => return true,
+        }
+        reads.2
+    }
+
+    fn within(&mut self, walk: impl FnOnce(&mut Self)) {
+        let before = std::mem::replace(&mut self.in_code, true);
+        walk(self);
+        self.in_code = before;
+    }
+}
+
+impl Visitor for Look<'_> {
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+        if self.in_code || !self.listed.contains(id) {
+            self.called.insert(*id);
+        }
+    }
+
+    // What a value is compared with isn't shown.
+    fn pattern(&mut self, _: &Pattern) {}
+
+    fn attr(&mut self, attr: &Attr) {
+        // Texts that only machines read, or that are drawn without the fonts of the program.
+        let is_silent = matches!(
+            attr.prop,
+            PropId::Href
+                | PropId::Id
+                | PropId::Shared
+                | PropId::Label
+                | PropId::Hint
+                | PropId::ValueText
+        );
+        if !is_silent || !matches!(attr.value.expr.kind, ExprKind::Const(_)) {
+            self.code(&attr.value);
+        }
+    }
+
+    fn code(&mut self, code: &Code) {
+        self.expr(&code.expr);
+    }
+
+    fn stmt(&mut self, stmt: &Stmt) {
+        if let StmtKind::Assign(place, value) = &stmt.kind
+            && let Some((_, family)) = self.font
+            && matches!(place.path.last(), Some(PlaceStep::Field(at)) if *at == family)
+            && matches!(self.program.types.get(place.ty), Ty::Str)
+        {
+            // Of which struct it is a field isn't said here.
+            self.family(value);
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        // Every kind is named, so that a new one has to be thought about here.
+        match &e.kind {
+            ExprKind::Const(Const::Str(text)) => self.shown.add(text.as_str()),
+            ExprKind::Const(Const::Char(c)) => self.shown.letters.add(*c),
+            ExprKind::Struct(fields) => {
+                if let (Ty::Struct(id, _), Some((font, family))) =
+                    (self.program.types.get(e.ty), self.font)
+                    && *id == font
+                {
+                    for (field, at) in fields.iter().zip(0..) {
+                        if at == family {
+                            self.family(field);
+                        }
+                        if at != family || !matches!(field.kind, ExprKind::Const(_)) {
+                            self.expr(field);
+                        }
+                    }
+                    return;
+                }
+            }
+            ExprKind::Convert(Conversion::ToString, of) => self.as_text(of.ty),
+            ExprKind::CallService(service, method, _) => {
+                self.asked.insert((*service, *method));
+            }
+            ExprKind::Json(JsonOp::Encode, _) => self.json(),
+            ExprKind::Json(JsonOp::Decode, _) => self.comes(e.ty, "JSON can have any text"),
+            ExprKind::Panic(message) if matches!(message.kind, ExprKind::Const(_)) => return,
+            ExprKind::Render(_)
+            | ExprKind::Quantifier(_)
+            | ExprKind::SpecAttr(..)
+            | ExprKind::SpecCall(..)
+            | ExprKind::SpecSelf
+            | ExprKind::SpecStateIs(..)
+            | ExprKind::CallTrait { .. }
+            | ExprKind::Error => self.shown.outside("it isn't a finished program"),
+            ExprKind::Const(_)
+            | ExprKind::Local(_)
+            | ExprKind::Cell(_)
+            | ExprKind::Global(_)
+            | ExprKind::Token(_)
+            | ExprKind::Unary(..)
+            | ExprKind::Binary(..)
+            | ExprKind::And(..)
+            | ExprKind::Or(..)
+            | ExprKind::Convert(..)
+            | ExprKind::Field(..)
+            | ExprKind::Tuple(_)
+            | ExprKind::Variant(..)
+            | ExprKind::None
+            | ExprKind::Some(_)
+            | ExprKind::List(_)
+            | ExprKind::Map(_)
+            | ExprKind::Concat(_)
+            | ExprKind::Call(..)
+            | ExprKind::CallMut(..)
+            | ExprKind::CallValue(..)
+            | ExprKind::ServiceCell(..)
+            | ExprKind::Emit(..)
+            | ExprKind::Reload(_)
+            | ExprKind::Closure(..)
+            | ExprKind::Background(..)
+            | ExprKind::Known(_)
+            | ExprKind::Block(..)
+            | ExprKind::If(..)
+            | ExprKind::Match(..)
+            | ExprKind::Is(..)
+            | ExprKind::Try { .. }
+            | ExprKind::Await(_)
+            | ExprKind::Spawn(_)
+            | ExprKind::Panic(_)
+            | ExprKind::CheckRefined(..)
+            | ExprKind::ViewBlock(_)
+            | ExprKind::MakeView(_)
+            | ExprKind::MakeService(..) => {}
+        }
+        self.within(|look| walk_expr(look, e));
+    }
+
+    fn node(&mut self, block: BlockId, node: &Node) {
+        match node.kind {
+            NodeKind::TextInput => self.shown.outside("people can type text"),
+            NodeKind::Platform => self.shown.outside("there is a view of the system in it"),
+            NodeKind::Row
+            | NodeKind::Column
+            | NodeKind::Box
+            | NodeKind::Grid
+            | NodeKind::Flow
+            | NodeKind::Scroll
+            | NodeKind::Text
+            | NodeKind::Span
+            | NodeKind::Image
+            | NodeKind::Icon
+            | NodeKind::Layer
+            | NodeKind::Canvas
+            | NodeKind::Custom => {}
+        }
+        walk_node(self, block, node);
+    }
+
+    fn handler(&mut self, handler: &Handler) {
+        if let HandlerEvent::Scene(_) = handler.event {
+            let func = &self.program.funcs[handler.func];
+            let params = func.captures..func.captures + func.params;
+            for param in params.map(LocalId) {
+                if self.has_text(func.locals[param].ty) && self.reads_text(handler.func, param) {
+                    self.shown.outside("people can type text");
+                }
+            }
+        }
+        self.within(|look| look.func_id(&handler.func, None));
+    }
+
+    fn cell_decl(&mut self, cell: &Cell) {
+        match &cell.kind {
+            CellKind::Environment(name) if *name == "locale" => self.library("locale.current"),
+            CellKind::Environment(_) => {
+                self.comes(cell.ty, "something around the program has a text");
+            }
+            CellKind::Prop
+            | CellKind::State(_)
+            | CellKind::Computed(_)
+            | CellKind::Async { .. }
+            | CellKind::LastValue(_)
+            | CellKind::Context(_)
+            | CellKind::Service(..)
+            | CellKind::Item
+            | CellKind::Bound
+            | CellKind::Let(_)
+            | CellKind::SlotParam
+            | CellKind::SelfWidth
+            | CellKind::SelfHeight
+            | CellKind::SelfIs(_) => {}
+        }
+        walk_cell(self, cell);
+    }
+
+    fn component(&mut self, comp: &Component) {
+        match comp.kind {
+            CompKind::Platform(_) => self.shown.outside("there is a view of the system in it"),
+            CompKind::View
+            | CompKind::Service
+            | CompKind::Gesture { .. }
+            | CompKind::Layout(_)
+            | CompKind::Draw(_) => {}
+        }
+        walk_component(self, comp);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use mosaic_base::Symbol;
+    use mosaic_ir::Optimize;
+    use mosaic_ir::mono::{MonoOptions, mono_with};
+    use mosaic_ir::opt::{OptOptions, opt};
+
+    use super::*;
+    use crate::testing::TestFolder;
+    use crate::workspace::Workspace;
+
+    fn program(path: &Path, target: &str) -> Program {
+        let workspace = Workspace::open(path).expect("a package");
+        let mut checked = mosaic_check::check(workspace.project());
+        let wrong: Vec<_> = checked.diagnostics.iter().filter(|d| d.is_error()).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+        mosaic_check::start(workspace.project(), &mut checked).expect("a program");
+        let only = MonoOptions {
+            target: Some(Symbol::new(target)),
+            ..MonoOptions::app()
+        };
+        let program = mono_with(checked.program, &only).expect("a program");
+        opt(program, &OptOptions::release(Optimize::Balanced))
+    }
+
+    fn shown(source: &str) -> Shown {
+        let folder = TestFolder::package(source);
+        Shown::of(&program(folder.path(), "web"))
+    }
+
+    /// The letters of a program, beside those that are in every one.
+    fn text(source: &str) -> String {
+        let shown = shown(source);
+        assert_eq!(shown.others, None);
+        let nothing = self::shown("component Main { Text(\"\") }\n").letters;
+        shown.letters.iter().filter(|c| !nothing.has(*c)).collect()
+    }
+
+    #[test]
+    fn what_a_program_says_itself() {
+        assert_eq!(text("component Main { Text(\"öko\") }\n"), "köo");
+    }
+}

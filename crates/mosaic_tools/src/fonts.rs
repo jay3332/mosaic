@@ -10,6 +10,10 @@ use mosaic_text::{FontData, FontDb};
 
 use crate::workspace::Workspace;
 
+mod letters;
+
+pub use letters::{Shown, letters, usual};
+
 /// The files that were read before in this process.
 fn known() -> MutexGuard<'static, Known> {
     static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
