@@ -107,6 +107,8 @@ pub fn has_word(text: &str, word: &str) -> bool {
 /// Where a word is in a text.
 pub fn words(text: &str, word: &str) -> impl Iterator<Item = u32> {
     let is_part = |c: char| c == '_' || c.is_alphanumeric();
+    // Most files don't have it, and finding out whether they do is several times faster than finding out where.
+    let text = if text.contains(word) { text } else { "" };
     let all = text.match_indices(word).map(|(at, _)| at);
     let whole = all.filter(move |at| {
         !text[..*at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part)

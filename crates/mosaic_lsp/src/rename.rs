@@ -137,20 +137,30 @@ fn is_apart(before: &Analysis, at: Span, is_near: bool) -> bool {
         // Not all code of the library is checked, but what is wrong in there is no business of this program.
         return is_std || meanings.next().is_some();
     }
-    let is_token = || {
-        let item = item_with(before, at);
-        item.is_some_and(|item| matches!(item.kind, ItemKind::Theme(_)))
+    let is_declared = |id: &DefinitionId| {
+        let span = before.definition(*id).span;
+        (span.file, span.start) == (at.file, at.start)
     };
-    meanings.next().is_some_and(|id| {
-        let definition = before.definition(id);
-        let is_here = (definition.span.file, definition.span.start) == (at.file, at.start);
-        is_here
-            && match definition.kind {
-                DefinitionKind::Case => true,
-                DefinitionKind::Cell => is_token(),
-                _ => false,
-            }
-    }) && meanings.next().is_none()
+    let is_of_type = |id: DefinitionId| {
+        use DefinitionKind as Kind;
+        matches!(before.definition(id).kind, Kind::Struct | Kind::Enum)
+    };
+    let is_found_after_dot = |id: DefinitionId| match before.definition(id).kind {
+        DefinitionKind::Case => true,
+        DefinitionKind::Cell => {
+            let item = item_with(before, at);
+            item.is_some_and(|item| matches!(item.kind, ItemKind::Theme(_)))
+        }
+        // Without a dot, only the type itself calls it.
+        DefinitionKind::Func => is_std && before.definition(id).parent.is_some_and(is_of_type),
+        _ => false,
+    };
+    if is_std {
+        // The code of the library sees nothing of a program.
+        return meanings.filter(is_declared).all(is_found_after_dot);
+    }
+    let is_apart = |id| is_declared(&id) && is_found_after_dot(id);
+    meanings.next().is_some_and(is_apart) && meanings.next().is_none()
 }
 
 /// The number of the name at a place. In a comment or a text there is none.
