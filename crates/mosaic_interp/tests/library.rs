@@ -393,6 +393,11 @@ fn names_behind_none() {
 }
 
 #[test]
+fn components_in_the_background() {
+    check("background.mos", include_str!("library/background.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");

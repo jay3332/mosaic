@@ -1,0 +1,36 @@
+//! Components that only work in the background.
+
+component Counting {
+  property seconds: int
+  event passed()
+  watch seconds { passed() }
+}
+
+component Both {
+  state seconds = 0
+  state passed = 0
+  Column {
+    Counting(seconds: seconds, on passed => passed += 1)
+    Button("next", on click => seconds += 1)
+    "passed: $passed"
+  }
+}
+
+test "it works" {
+  let both = render Both()
+  expect both.has_text("passed: 0")
+  both.find(text: "next").click()
+  expect both.has_text("passed: 1")
+}
+
+component Two {
+  Column(gap: 10) {
+    Box(width: 10, height: 10)
+    Counting(seconds: 1, on passed { })
+    Box(width: 10, height: 10)
+  }
+}
+
+test "a component without a view takes no place" {
+  expect (render Two()).height == 30
+}

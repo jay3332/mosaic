@@ -333,6 +333,7 @@ component TrackList {
 | `spec { … }` | See [Specs](#14-specs) |
 
 - Exactly one root view follows or mixes with the members. It may be an `if`, `match` or `provide`; branches that show nothing are fine.
+  A component with a `mount` or `watch` needs none: it works in the background, takes no place, and a `gap` doesn't count it.
 - The first declared property may be passed without its name: `Text("Hi")`, `Image(photo, label: "Ana")`.
 - Children in braces fill the property `children: View`. Other `View` properties and view functions are slots: `Card(header: Text("Q3")) { … }`,
   `property row: (T) -> View` is passed as `row: track => TrackRow(track: track)` and used as `row(track)`.

@@ -851,3 +851,23 @@ component Card {
 component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
+
+## components that only work in the background
+component Background {
+  consume clock
+  mount { while true { await clock.sleep(1s) } }
+}
+component Watching {
+  property count: int
+  let twice = count * 2
+  watch twice { print("$twice") }
+}
+component App { Column { Background()  Watching(count: 1, padding: 3)  "a" } }
+
+## a component that works and shows none of its views
+component Other {
+  state count = 0
+  mount { count = 1 }
+  func render() -> View = Text("$count")
+}
+component Two { mount { print("a") }  "a"  "b" }
