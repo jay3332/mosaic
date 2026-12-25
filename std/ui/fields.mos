@@ -99,6 +99,9 @@ export template Outline(
   when disabled { set opacity = 50%  set cursor = .not_allowed }
 }
 
+/// The field is a `SearchField` that shows its cross.
+context has_cross: bool = false
+
 /// One line of text. `input: .password` and `.new_password` bring a button that shows what is typed.
 ///
 /// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
@@ -126,6 +129,7 @@ export component TextField {
   /// Enter was pressed.
   event submit?()
   consume focus
+  consume has_cross
   /// What is typed into a field for a password can be read.
   state shown = false
   state typing = false
@@ -143,8 +147,8 @@ export component TextField {
       use Outline(wrong: error != "", typing: typing),
       height: control.height,
       pad_start: space.md,
-      // The cross of a `SearchField` ends as far from the outline as the magnifier begins, and not the ground around it.
-      pad_end: if secret { space.xs } else if input is .search && value != "" { space.sm } else { space.md },
+      // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
+      pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
       on pointer_down => focus.to("input"),
     ) {
@@ -269,34 +273,36 @@ export component SearchField {
   event submit?()
   consume focus
 
-  TextField(
-    id: "field",
-    label: label,
-    value: bind value,
-    placeholder: label,
-    icon: .search,
-    input: .search,
-    hide_label: true,
-    on submit => submit(),
-  ) {
-    if value != "" {
-      Box(
-        role: .button,
-        label: "Clear",
-        size: control.target,
-        align: .center,
-        cursor: .pointer,
-        radius: radius.xl,
-        animate: motion.quick,
-        when hovered && !disabled { set background = color.hover  set color = color.text },
-        when pressed { set background = color.press },
-        focus_ring: color.focus_edge,
-        when focus_visible { set shadow = shadow.focus },
-        on click {
-          change("")
-          focus.to("field")
-        },
-      ) { Icon(.x, size: control.icon) }
+  provide has_cross = value != "" {
+    TextField(
+      id: "field",
+      label: label,
+      value: bind value,
+      placeholder: label,
+      icon: .search,
+      input: .search,
+      hide_label: true,
+      on submit => submit(),
+    ) {
+      if value != "" {
+        Box(
+          role: .button,
+          label: "Clear",
+          size: control.target,
+          align: .center,
+          cursor: .pointer,
+          radius: radius.xl,
+          animate: motion.quick,
+          when hovered && !disabled { set background = color.hover  set color = color.text },
+          when pressed { set background = color.press },
+          focus_ring: color.focus_edge,
+          when focus_visible { set shadow = shadow.focus },
+          on click {
+            change("")
+            focus.to("field")
+          },
+        ) { Icon(.x, size: control.icon) }
+      }
     }
   }
 }
