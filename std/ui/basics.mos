@@ -139,7 +139,8 @@ export component Badge {
     // A single digit gets a circle.
     min_width: 22px,
     justify: .center,
-    text_align: .center,
+    // Several lines begin below each other beside an icon.
+    text_align: if icon == none { .center } else { .start },
     pad_y: raw 3px,
     gap: space.xs,
     // Round ends leave more room beside an icon than beside a letter.
