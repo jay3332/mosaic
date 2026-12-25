@@ -120,7 +120,7 @@ impl<'a> Body<'_, 'a> {
                     );
                     let how =
                         self.c
-                            .with_trait(diagnostic, arg, (*of, &trait_args), span, &self.env);
+                            .how_to_have(diagnostic, arg, (*of, &trait_args), span, &self.env);
                     self.report(how);
                     return self.error(span);
                 }

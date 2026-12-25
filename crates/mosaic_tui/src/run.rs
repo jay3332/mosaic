@@ -33,9 +33,10 @@ const ANSWER: f64 = 10_000.0;
 const ANSWERS: f64 = 150.0;
 const FAR_ANSWERS: f64 = 500.0;
 
-/// How long the end waits for answers that are on their way.
+/// How long the end waits for answers that are on their way. A terminal that has answered before will do it again, but maybe not
+/// soon on a busy machine, and what comes too late would be typed into the shell.
 const LAST: f64 = 250.0;
-const FAR_LAST: f64 = 1000.0;
+const SURE_LAST: f64 = 1000.0;
 
 /// Through a connection, the terminal is asked whether it has seen everything each time this many bytes were sent. Until it
 /// has answered [`PENDING`] times, nothing more is painted: it would wait somewhere between, and be old when it is seen.
@@ -274,7 +275,8 @@ impl<A: App> Runner<A> {
         } else {
             usize::from(!self.has_attributes)
         };
-        let end = now() + if self.is_far { FAR_LAST } else { LAST };
+        let is_sure = self.is_far || self.has_answered;
+        let end = now() + if is_sure { SURE_LAST } else { LAST };
         while left > 0 && now() < end {
             let Ok(woken) = self.terminal.wait(Some(end - now())) else {
                 break;
