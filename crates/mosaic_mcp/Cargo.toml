@@ -1,0 +1,16 @@
+[package]
+name = "mosaic_mcp"
+description = "The server of Mosaic for coding agents, and the guides that they read"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_base.workspace = true
+mosaic_package.workspace = true
+mosaic_tools.workspace = true
+
+[lints]
+workspace = true
