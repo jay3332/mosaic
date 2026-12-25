@@ -84,9 +84,10 @@ const MOST_LANGUAGES: usize = 4;
 /// Restrictions of the runs that an answer is about.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Assumed {
-    /// What a component gets as `children` fits where the component puts it, stays there, and has a height of its own: a `Scroll` or something
-    /// that fills the height could make the component as high as the window, however low that is.
-    pub passed_fits: bool,
+    /// What a component gets as `children` fits where the component puts it, leaves the views beside it their room, stays there, and has a
+    /// height of its own: a `Scroll` or something that fills the height could make the component as high as the window, however low that is.
+    /// The component itself is as high as it asks to be, unless it scrolls or fills the height.
+    pub used_well: bool,
     /// The window is one that somebody reads in: see [`Assumed::window_is_usual`].
     pub usual_window: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
@@ -378,7 +379,7 @@ impl<'p> Prover<'p> {
         machine.more_facts.clone_from(&self.options.more);
         machine.scene.names = self.names.clone();
         machine.scene.singled_out = at_once;
-        machine.scene.passed_is_plain = self.assumed.passed_fits;
+        machine.scene.passed_is_plain = self.assumed.used_well;
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
@@ -389,9 +390,9 @@ impl<'p> Prover<'p> {
             let fact = Assumed::window_is_usual(window, [&g.given_width, &g.given_height]);
             g.cx.fact(fact);
         }
-        if self.assumed.passed_fits {
-            let fits = machine.passed_fits();
-            machine.g.cx.fact(fits);
+        if self.assumed.used_well {
+            let used_well = machine.is_used_well();
+            machine.g.cx.fact(used_well);
         }
         if let Some(more) = &self.options.more {
             let always = more.always(&mut machine, &scope);

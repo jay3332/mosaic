@@ -378,9 +378,12 @@ impl Gen {
 
     /// `a ?? b`.
     fn default_expr(&mut self, ty: &Type, d: u32) -> Expr {
-        if matches!(ty, Type::Optional(_)) && self.chance(50) {
+        if matches!(ty, Type::Optional(_)) && (self.chance(50) || !self.has.nested_none) {
             let a = self.alone_of(ty, d);
-            let b = self.fixed_of(ty, d);
+            let mut b = self.fixed_of(ty, d);
+            if !self.has.nested_none && matches!(b.kind, Kind::If(_) | Kind::Match(_)) {
+                b = self.keep(b);
+            }
             return Expr::new(Kind::Default(boxed(a), boxed(b)), ty.clone());
         }
         let a = self.alone_of(&ty.clone().optional(), d);

@@ -399,7 +399,7 @@ static uint32_t window_order;
 
 // While the main component of a window is made, it has no window yet.
 static window *opening;
-static mos_around nowhere = {.owners = MOS_STATIC}; // for services that are there without a window
+static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME}; // for services that are there without a window
 
 static mos_around *around_of(const mos_frame *f) {
   while (f && f->up) f = f->up;
@@ -407,17 +407,54 @@ static mos_around *around_of(const mos_frame *f) {
     if (w->main == f) return w->around;
   return opening ? opening->around : windows ? windows->around : &nowhere;
 }
-mos_around *mos_around_of(mos_frame *up) {
-  mos_around *a = around_of(up);
+mos_around *mos_around_of(mos_frame *up, uint32_t pos) {
+  const void *own = mos_provided(up, pos, (uint32_t)MOS_AROUND_ID);
+  mos_around *a = own ? (mos_around *)(uintptr_t)own : around_of(up);
   mos_keep(a);
   return a;
 }
-void mos_around_free(mos_around *a) { mos_free(a, sizeof *a); }
+void mos_around_free(mos_around *a) {
+  if (a->outer) {
+    if ((*a->at = a->next)) a->next->at = a->at;
+    mos_around_drop(a->outer);
+  }
+  mos_free(a, sizeof *a);
+}
+
+static void around_changed(mos_around *a, mos_surroundings new) {
+  if (a->theme != MOS_NO_THEME) new.theme = (uint8_t)a->theme, new.dark = mos_program->themes[a->theme].dark;
+  mos_surroundings old = a->now;
+  a->now = new;
+  uint32_t cells = 0;
+  if (old.window_width != new.window_width) cells |= 1 << MOS_AROUND_WIDTH;
+  if (old.window_height != new.window_height) cells |= 1 << MOS_AROUND_HEIGHT;
+  if (old.dark != new.dark) cells |= 1 << MOS_AROUND_DARK;
+  if (old.reduced_motion != new.reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
+  if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
+  if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
+  mos_source_stale(&a->source, cells);
+  mos_source_changed(&a->source, cells);
+  for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
+}
+
+void mos_around_enter(mos_around **at, mos_frame *up, uint32_t pos, uint32_t theme) {
+  mos_around *a = *at;
+  if (!a) {
+    mos_around *outer = mos_around_of(up, pos);
+    *at = a = mos_alloc(sizeof *a);
+    *a = (mos_around){.owners = 1, .now = outer->now, .theme = MOS_NO_THEME, .outer = outer, .next = outer->first, .at = &outer->first};
+    if (a->next) a->next->at = &a->next;
+    outer->first = a;
+  }
+  if (a->theme == theme) return;
+  a->theme = theme;
+  around_changed(a, a->outer->now);
+}
 
 mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
   window *w = mos_alloc(sizeof *w);
   *w = (window){NULL, mos_alloc(sizeof(mos_around)), windows};
-  *w->around = (mos_around){1, *around, {NULL, 0}};
+  *w->around = (mos_around){.owners = 1, .now = *around, .theme = MOS_NO_THEME};
   opening = w;
   w->main = mos_program->windows[number].open(root);
   opening = NULL;
@@ -428,20 +465,7 @@ mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surrounding
   return w->main;
 }
 
-void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) {
-  mos_around *a = around_of(main);
-  mos_surroundings old = a->now;
-  a->now = *around;
-  uint32_t cells = 0;
-  if (old.window_width != around->window_width) cells |= 1 << MOS_AROUND_WIDTH;
-  if (old.window_height != around->window_height) cells |= 1 << MOS_AROUND_HEIGHT;
-  if (old.dark != around->dark) cells |= 1 << MOS_AROUND_DARK;
-  if (old.reduced_motion != around->reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
-  if (old.right_to_left != around->right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
-  if (old.theme != around->theme) cells |= 1 << MOS_AROUND_THEME;
-  mos_source_stale(&a->source, cells);
-  mos_source_changed(&a->source, cells);
-}
+void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) { around_changed(around_of(main), *around); }
 
 void mos_window_closed(mos_frame *main) {
   window **at = &windows;

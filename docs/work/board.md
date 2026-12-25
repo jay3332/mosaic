@@ -13,7 +13,7 @@ What stays from it:
 3. Before you correct something outside of your paths, look whether it is corrected already: `git fetch`, then `git log --all --since=3.hours -- <file>`. Tonight two of us found and corrected the same mistake in `mosaic_ir/src/text.rs` within a few minutes.
 4. A branch lives for at most half a day before it is `ready`. Large steps go in with what already works: that is what makes joining quick.
 
-The shared branch is new since 05:04 UTC (`cbee095`): the generators for the web and for native programs, the prover, the tools, the terminal and the rules for all runtimes, 490 files of the cloud, are joined with `local/join` and `local/site`. **Take it in now.** It compiles, and GitHub tests all of it: the workflow `Whole` has the parts that `CI` leaves out. `words` still collides in 7 files, which its author knows best.
+The shared branch is new again since 05:50 UTC (`b5afeb9`): what the nine engineers of the cloud wrote in the night is joined, 71 files of which collided. It compiles with all targets and features, and GitHub tests all of it at the moment. **Take it in now**, and before you hand in anything. New in it: a view hears of its own new size through `Scene::watch_size` and `Host::resized(…, watcher, size)`, only of the sides that it uses, and `MOS_INTERFACE` is 6. **`core-2` and `pictures` therefore take 7 and 8**, in the order in which they are joined.
 
 What `ports-4` has found, 146 to 180, has [a decision for each](../design/additions.md#20-what-four-more-programs-asked-for). The work is in the tasks that were there already: [`language-3`](#language-3), [`messages-4`](#messages-4), [`library-2`](#library-2), [`effects`](#effects) and [`quick-interp`](#quick-interp).
 
@@ -21,16 +21,17 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Seven machines take tasks:
+Eight machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `corrections-2`, `effects`, `same-release`, `quick-interp`, `hunt`. `core-2`, `language-2`, `pictures` and `media-mac` are ready or joined. **Begin now: [`language-3`](#language-3), [`background`](#the-five-designs), [`moments`](#the-five-designs), `constants`** | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is ready. **[`messages-4`](#messages-4)** | [`editing`](#the-five-designs), its first steps |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**: take in the shared branch, 7 files collide | [`texts`](#texts): from right to left, and how lines break. Nobody knows this better |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | [`foreign`](#foreign), because `bind` has taught you what C needs |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | [`foreign`](#foreign), if the eighth machine hasn't begun it |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | **`site`**, until it can go online: `site/check.mjs` still finds five pages that are too large. [`library-2`](#library-2) beside it | [`pages`](#the-five-designs), its first steps. No more ports for now |
 | The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. [`agents-2`](#agents-2) beside it | [`stacks`](#the-five-designs), its first steps |
+| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | [`foreign`](#foreign) moves there, if nobody has begun it |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -192,6 +193,8 @@ What was merged earlier and has nothing open is in the history of this file.
 
 ### real-gpu
 
+**The eighth machine does this**, as [`nvidia`](graphics-card.md#nvidia). What stands here belongs to it as well.
+
 `mosaic_gpu` has only run on Mesa's software renderer, never on a real card.
 
 - `cargo test -p mosaic_gpu` and `cargo run --release -p mosaic_gpu --example bench`, on every card and driver there is. On Windows with WGL, and with ANGLE if a browser's `libEGL.dll` is at hand. The variables for the stricter checks are in the crate's README.
@@ -346,7 +349,7 @@ These steps can start now, because they don't touch what the cloud is writing at
 | `stacks` | The seventh | What the library needs, then the pass `stacks` **with the meaning of today**, and the interpreter and the checker ask it. Step 3 changes the meaning for all at once: one person, when all of 2 are there. Not before the cloud says so |
 | `editing` | The third, after `messages-4` | `TextRange`, `EditedText` and `History` with their 40 questions; then what arrives from the system, in `mosaic_shell`, `mosaic_rt`, `mosaic_scene` and `mosaic_tui`; then `Shortcut` as a value |
 | `pages` | The sixth, after `library-2` | The wishes of the router; the library without `layout`; contents that are read when a program is built, with the time for 3 MB of Markdown; `page(…)`; then `markdown`, `code`, `feed`, `facts` and `url` |
-| [`foreign`](#foreign) | The fifth, after `bind` | Sections 13 and 14 and step 4 of `cores.md` answer what the design of `foreign` was to find out. So build that step, and correct entry 118 first |
+| [`foreign`](#foreign) | The eighth, or the fifth if it is done with `bind` and `desktops` earlier | Sections 13 and 14 and step 4 of `cores.md` answer what the design of `foreign` was to find out. So build that step, and correct entry 118 first |
 
 - `MOS_INTERFACE` goes up with each change of the interface for C. Whoever lands later takes the next number.
 - Somebody with the devices, please open the page that tries typing in Safari, Firefox and on an Android phone before anybody builds step 7 of `typing.md`: it is [`typing-page.html`](typing-page.html), and says itself what to do. The Mac can do the first two alone.
@@ -539,7 +542,7 @@ Paths where the cloud changes something at the moment. Reading, trying and repor
 | `crates/mosaic_prove` | State graphs, kernels, proposed fixes |
 | `crates/mosaic_js` with its `runtime/` | The generator for the web: code and styles are done, components and views are being written |
 | `crates/mosaic_c` with its `runtime/`, `crates/mosaic_rt` | The generator for native programs: code and the library are done, components and views are being written |
-| `crates/mosaic_paint`, `crates/mosaic_gpu` without the paths above | Corrections of details in painting |
+| `crates/mosaic_paint`, `crates/mosaic_gpu`, `crates/mosaic_3d`, `crates/mosaic_shader`, `crates/mosaic_compute` | The eighth machine, from now on: [everything on a card of NVIDIA](graphics-card.md#nvidia). **`effects` on the Mac: please hand in what passes now**, as `ready`, so that both don't correct the same. What is left of it can follow on `local/effects-2` |
 | `crates/mosaic_tui` | Every example and component in a terminal, from end to end |
 | `crates/mosaic_cli`, `crates/mosaic_tools`, `crates/mosaic_lsp` | The command `mosaic` and the language server |
 | `crates/mosaic_fuzz` | Random programs |
@@ -555,7 +558,7 @@ In this order, as far as one thing waits for another:
 2. Both generators, compared with the interpreter on the scenarios of the specification and on random programs.
 3. `render`, `tree`, `try`, `diff`, `why`, `explore`, the server for agents, the preview in editors.
 4. `run` with hot reload, `build` for every target, packages with a lock file, libraries for C, Rust and JavaScript.
-5. Shaders, `Scene3D` and kernels as parts of the language.
+5. Shaders, `Scene3D` and kernels as parts of the language: begun by [the eighth machine](graphics-card.md#space).
 6. The guide, the site, numbers against other tools, and `main`.
 7. Machine code without C, with [Cranelift and LLVM](../design/native.md#later-without-c). Jay said on 25 December that this doesn't wait for the rest: it goes on beside it from now on, with less weight.
 

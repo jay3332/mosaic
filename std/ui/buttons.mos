@@ -171,7 +171,8 @@ export component IconButton {
     role: .button,
     label: label,
     checked: if let on = active { on } else { .unset },
-    size: control.height,
+    width: control.square,
+    height: control.height,
     radius: radius.md,
     align: .center,
     color: color.text_muted,
@@ -192,13 +193,15 @@ export component IconButton {
 }
 
 export template Small for IconButton {
-  set size = control.small
+  set width = control.small + control.square - control.height
+  set height = control.small
   set radius = radius.sm
   set icon_size = control.icon
 }
 
 export template Large for IconButton {
-  set size = control.large
+  set width = control.large + control.square - control.height
+  set height = control.large
   set icon_size = 20px
 }
 
