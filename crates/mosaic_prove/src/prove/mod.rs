@@ -91,25 +91,31 @@ pub(crate) struct Assumed {
     /// height of its own: a `Scroll` or something that fills the height could make the component as high as the window, however low that is.
     /// The component itself is as high as it asks to be, unless it scrolls or fills the height.
     pub used_well: bool,
-    /// The window is one that somebody reads in: see [`Assumed::window_is_usual`].
+    /// The window is one that somebody reads in, and the component gets a width that is usual there: see [`Assumed::window_is_usual`].
     pub usual_window: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
     /// is for finding examples that a person takes seriously.
     pub usual_texts: bool,
 }
 
-/// The least size of a window in px in which people read: 1280 by 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10.
-const LEAST_WINDOW: [i64; 2] = [320, 256];
+/// The least and the greatest width in px that a component gets if nobody says otherwise. The least one, and [`LEAST_HEIGHT`], are 1280 by
+/// 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10.
+pub(crate) const WIDTHS: [i64; 2] = [320, 7680];
+
+/// The least height of a window in px in which people read.
+const LEAST_HEIGHT: i64 = 256;
 
 impl Assumed {
-    /// Whether the window is at least [`LEAST_WINDOW`], and at least as large as what the component gets.
+    /// Whether what the component gets is as wide as [`WIDTHS`] says and at least [`LEAST_HEIGHT`] high, and the window is at least as large.
+    /// This is about the room for the component. Its root can have a width of its own.
     fn window_is_usual(window: [&Term; 2], given: [&Term; 2]) -> Formula {
-        let [width, height] = LEAST_WINDOW;
+        let [least, most] = WIDTHS;
         Formula::and([
-            window[0].ge(width),
+            given[0].ge(least),
+            given[0].le(most),
             window[0].ge(given[0]),
             window[1].ge(given[1]),
-            given[1].ge(height),
+            given[1].ge(LEAST_HEIGHT),
         ])
     }
 }

@@ -352,3 +352,14 @@ func g(a: int) -> Small = match a {
 >>   note: for example, 0 doesn't fit
 >>   note: `Small.from(c)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 1 to 20: 18:5 `c` -> `clamp(c, 1, 20)`
+
+## an example with floats
+type Percent = float where self >= 0 && self <= 100
+type Small = int where self >= 0 && self <= 50
+func up(p: Percent) -> Percent = p + 1.0
+func half(p: Percent) -> Percent = p * 0.5
+func apart(p: Percent, q: Percent) -> Percent = p - q
+func area(a: Small, b: Small) -> Small = a * b
+func bounded(a: Small, b: Small) -> Small { if a > 10 || b > 5 { return 0 } return a * b }
+func scaled(p: Percent, by: float) -> Percent = p * by
+func root(p: Percent, by: float) -> Percent = by.sqrt() * p

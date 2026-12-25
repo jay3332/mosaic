@@ -16,7 +16,7 @@ use crate::types::layout::Repr;
 
 /// How a value crosses the border.
 #[derive(Clone, Debug)]
-pub(super) enum Wire {
+pub(crate) enum Wire {
     /// As it is, in this type of C.
     Plain(&'static str),
     /// `const char *`, or null when it is an optional.
@@ -56,7 +56,7 @@ impl Foreign<'_> {
 
 impl<'p> Cx<'p> {
     /// How a type crosses the border to C.
-    fn wire(&self, ty: TyId) -> Option<Wire> {
+    pub(crate) fn wire(&self, ty: TyId) -> Option<Wire> {
         let base = self.layouts.base(ty);
         Some(match &self.layouts.get(base).repr {
             Repr::Bool => Wire::Plain("bool"),
@@ -171,7 +171,7 @@ impl<'p> Cx<'p> {
         )
     }
 
-    pub(super) fn wire_ty(&self, wire: &Wire) -> String {
+    pub(crate) fn wire_ty(&self, wire: &Wire) -> String {
         match wire {
             Wire::Plain(ty) => format!("{ty} "),
             Wire::Text { .. } => "const char *".into(),
@@ -532,7 +532,7 @@ impl<'p> Cx<'p> {
     }
 
     /// The texts and handles in a value of a library, with their places.
-    pub(super) fn inside(&self, wire: &Wire, place: &str, found: &mut Vec<(Wire, String)>) {
+    pub(crate) fn inside(&self, wire: &Wire, place: &str, found: &mut Vec<(Wire, String)>) {
         match wire {
             Wire::Struct(id) => {
                 for (i, field) in self.program.structs[*id].fields.iter().enumerate() {

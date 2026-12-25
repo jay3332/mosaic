@@ -53,6 +53,8 @@ pub struct Scene {
     pub stops: Vec<Formula>,
     /// What is passed to the component stays where it is put and is as high as it wants: nothing of it scrolls or fills the height.
     pub(crate) passed_is_plain: bool,
+    /// Names of what was passed, if that is so.
+    pub(crate) passed: Vec<Rc<str>>,
     /// The view is made to see whether it stops, so that it does isn't ruled out.
     pub(crate) may_stop: bool,
     /// The same, once they are known.
