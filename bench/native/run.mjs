@@ -6,6 +6,7 @@ import { arch, cpus, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import { build, command, folder, jobs, missing, programs, toolkits, version } from './build.mjs';
 import { check, matching, scrolled } from './check.mjs';
 import { prepare, Program, renderer, tidy, usage } from './probe.mjs';
@@ -137,6 +138,36 @@ const busy = () => cpus().reduce((sum, { times: { idle, ...times } }) => sum + O
 const wait = seconds => new Promise(done => setTimeout(done, seconds * 1000));
 const reading = canRead();
 
+/**
+ * Counts how often everything here stood still. What shares out a computer may stop this script together with all that it has started, and
+ * a program that is stopped looks like one that needs nothing. In a thread of its own, because this one waits for other programs.
+ */
+const stops = new Int32Array(new SharedArrayBuffer(4));
+if (isMeasured) {
+  new Worker(`
+    const { workerData } = require('node:worker_threads');
+    let last = performance.now();
+    setInterval(() => {
+      const now = performance.now();
+      if (now - last > 500) Atomics.add(workerData, 0, 1);
+      last = now;
+    }, 50);
+  `, { eval: true, workerData: stops }).unref();
+}
+
+/** Does it again if everything stood still meanwhile. */
+async function undisturbed(action) {
+  for (let i = 0; i < 5; i++) {
+    const before = Atomics.load(stops, 0), [ended] = await Promise.allSettled([action()]);
+    // The thread may notice it a moment later.
+    await wait(0.1);
+    if (Atomics.load(stops, 0) > before) continue;
+    if (ended.status === 'rejected') throw ended.reason;
+    return ended.value;
+  }
+  throw new Error('everything was stopped meanwhile, five times');
+}
+
 /** Starts a program in a mode, does something with it, and ends it, whatever happens. */
 async function running(run, mode, action = () => {}) {
   const program = await Program.start(run.name, run.command, mode, run.hasProbe);
@@ -163,6 +194,8 @@ async function rest(program) {
   const wakeups = mac ? after.wakeups - before.wakeups : Object.entries(after.wakeups).reduce((sum, [thread, count]) => sum + count - (before.wakeups[thread] ?? 0), 0);
   return { ...after, cpu: (after.cpu - before.cpu) / seconds, wakeups: wakeups / seconds };
 }
+
+const start = run => running(run, 'start', program => look(run, program.started));
 
 const idle = run => running(run, 'idle', async program => {
   // Until scroll bars have faded away, and GTK's caret has stopped, which is in the first field from the start.
@@ -253,7 +286,7 @@ const results = {
   processor: `${cpus().length} × ${cpus()[0].model.trim()}`,
   memory: totalmem(), note: options.note ?? null, versions, skipped,
   // Without what doesn't change a number. The folder for the results also belongs to whoever measures.
-  commands: [['node run.mjs', ...Object.entries(options).filter(([name]) => !['out', 'note', 'jobs'].includes(name)).map(([name, value]) => value === true ? `--${name}` : `--${name} ${value}`)].join(' ')],
+  commands: [['node run.mjs', ...Object.entries(options).filter(([name, value]) => value !== undefined && !['out', 'note', 'jobs'].includes(name)).map(([name, value]) => value === true ? `--${name}` : `--${name} ${value}`)].join(' ')],
 };
 function ask(name, ...args) {
   return spawnSync(name, args, { encoding: 'utf8' }).stdout?.trim();
@@ -289,30 +322,30 @@ if (parts.includes('check') || isMeasured) {
     }
     if (isMeasured) {
       const right = runs.filter(run => run.right !== false), others = [];
-      const attempt = async (run, when, action) => {
+      const attempt = async (run, when, measure, keep = () => {}) => {
         try {
-          await action();
+          keep(await undisturbed(() => measure(run)));
         } catch (error) {
           problems.push(`${run.name} ${when}: ${error.message.split('\n')[0]}`);
           console.error(`${run.name} ${when}: ${error.message}`);
         }
       };
       // The first start fills caches of files, fonts and shaders. It isn't measured.
-      for (const run of right) await attempt(run, 'at the first start', () => running(run, 'start'));
+      for (const run of right) await attempt(run, 'at the first start', run => running(run, 'start'));
       for (let sample = 1; sample <= samples; sample++) {
         // Three starts of the same program right after each other would all meet the processor at the same speed.
         if (parts.includes('start')) for (let i = 0; i < 3; i++) for (const run of shuffle(right)) {
-          await attempt(run, `at a start in round ${sample}`, () => running(run, 'start', program => run.starts.push(look(run, program.started))));
+          await attempt(run, `at a start in round ${sample}`, start, started => run.starts.push(started));
         }
         for (const run of shuffle(right)) {
-          await attempt(run, `in round ${sample}`, async () => {
-            if (parts.includes('idle')) put(run, 'idle', await idle(run));
-            if (run.program === 'rows' && parts.includes('scroll')) put(run, 'scroll', await scroll(run));
-            if (run.program === 'rows' && parts.includes('type')) put(run, 'type', await type(run));
+          for (const [part, measure] of Object.entries({ idle, scroll, type })) {
+            if (parts.includes(part) && (part === 'idle' || run.program === 'rows')) await attempt(run, `(${part}) in round ${sample}`, measure, result => put(run, part, result));
+          }
+          others.push(await undisturbed(async () => {
             const before = busy();
             await wait(1);
-            others.push((busy() - before) / 10);
-          });
+            return (busy() - before) / 10;
+          }));
         }
         console.log(`Measured ${sample} of ${samples}`);
       }
