@@ -36,16 +36,17 @@ def identical(a, b, functions=None):
         return a == b and math.copysign(1, a) == math.copysign(1, b) or a != a and b != b
     if isinstance(a, (list, tuple)):
         return len(a) == len(b) and all(identical(x, y, functions) for x, y in zip(a, b))
-    return a == b
+    return isinstance(a, Stop) or a == b  # a cell without a value is like any other one
 
 
-def names_in(code):
-    """The names that stand in a function, and in those inside of it."""
+def names_in(code, texts=False):
+    """The names that stand in a function, and in those inside of it. With `texts` also its texts, because one names a service."""
     names, todo = set(), [getattr(code, "__code__", None)]
     while todo:
         c = todo.pop()
         if c:
             names.update(c.co_names)
+            names.update(k for k in c.co_consts if texts and isinstance(k, str))
             todo += [k for k in c.co_consts if hasattr(k, "co_names")]
     return names
 
@@ -186,11 +187,12 @@ class Cell:
 
 
 class Reaction:
-    """Pure code that is run again when a cell that it read has changed: a computed cell, a watched value, or view code."""
+    """Pure code that is run again when a cell that it depends on has changed: a computed cell, a watched value, or view code, which has
+    `apply`."""
 
     def __init__(self, code, x, apply=None):
         self.code, self.x, self.apply = code, x, apply
-        self.reads, self.due = {}, False
+        self.reads, self.due = {}, False  # cells and the versions that they had
         self.waits = None  # the instance whose size it waits for
 
 
@@ -384,29 +386,62 @@ class Machine:
 
     def read(self, cell):
         if isinstance(cell, Computed) and (not cell.known or self.stale(cell.reaction)):
-            value = self.evaluate(cell.reaction)
-            if not cell.known or not identical(cell.value, value):
-                cell.value, cell.known = value, True
-                cell.version += 1
+            self.compute(cell)
         if self.tracking:
             self.tracking[-1][cell] = cell.version
+        if isinstance(cell.value, Stop):
+            raise cell.value
         return cell.value
+
+    def compute(self, cell):
+        """Evaluates a computed cell. If its code stops, the cell has no value from then on, which stops only those who read it."""
+        try:
+            value = self.evaluate(cell.reaction)
+        except Stop as stop:
+            value = stop
+        if cell.known:
+            cell.set(value)
+        cell.value, cell.known = value, True  # the first value isn't a change
+
+    def version(self, cell):
+        """The version that a cell has now. One that was never evaluated has had no changes."""
+        if isinstance(cell, Computed) and cell.known and self.stale(cell.reaction):
+            self.compute(cell)
+        return cell.version
 
     def evaluate(self, reaction):
         self.tracking.append({})
         reaction.waits = None
-        value = reaction.code(reaction.x) if callable(reaction.code) else reaction.code
-        reaction.reads = self.tracking.pop()
-        return value
+        try:
+            return reaction.code(reaction.x) if callable(reaction.code) else reaction.code
+        finally:
+            reaction.reads = self.tracking.pop()
+            if reaction.apply and reaction.x:
+                for cell in self.named(reaction.x._frame, reaction.code):
+                    reaction.reads.setdefault(cell, cell.version)
+
+    def named(self, frame, code):
+        """The cells that the text of code names, directly or in functions of services that it calls, whatever ran last."""
+        names, links = names_in(code, texts=True), frame.inst.links
+        for name in names:
+            around = frame
+            while around and name not in around.cells:
+                around = around.outer
+            if around:
+                yield around.cells[name]
+            used = links.get(name)
+            if isinstance(used, Cell):
+                yield used
+            elif used:
+                yield from (used.cells[n] for n in names if n in used.cells)
+                for n in names & used.comp.funcs.keys():
+                    yield from self.named(used, used.comp.funcs[n])
 
     def stale(self, reaction):
-        """A cell that it read has another version now, or the size that it waited for is known."""
+        """A cell that it depends on has another version now, or the size that it waited for is known."""
         if reaction.waits:
             return reaction.waits.known
-        self.tracking.append({})  # looking isn't reading
-        found = any((self.read(c), c.version)[1] != v for c, v in reaction.reads.items())
-        self.tracking.pop()
-        return found
+        return any(self.version(c) != v for c, v in reaction.reads.items())
 
     def must_wait(self, i, *codes):
         """Waiting for a size: the size is unknown, and one of the pieces of code needs it."""

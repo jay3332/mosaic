@@ -12,6 +12,7 @@ macro_rules! scenarios {
 }
 
 scenarios! {
+    a_condition_names_more_than_it_reads
     a_height_that_nobody_uses
     a_root_that_is_replaced
     await_that_does_not_wait
@@ -47,6 +48,7 @@ scenarios! {
     the_time_between_two_frames
     things_that_wait_for_a_size
     two_awaits_in_one_turn
+    values_that_nobody_needs
     watch_nan
     watch_never_settles
     watch_order

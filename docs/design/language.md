@@ -689,7 +689,7 @@ The program runs in **turns** on one logical thread. A turn is caused by one eve
 1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
 2. `computed` values that depend on changed state are recomputed when read, at most once per change.
 3. When no code is left to run, `watch`es whose value changed start, in tree order. If they change state, repeat from 2 (at most 100 rounds, then the program stops with `turn.endless`).
-4. Views that read changed cells update, depth first, each at most once.
+4. Views whose code names changed cells update, depth first, each at most once. A `computed` that has to stop now, as `people[1]` with one item left, stops the program only where it is read, so nothing happens if its view goes away in this step.
 5. Layout runs for what changed, then `self.width`/`self.height` updates, then `mount` and `appear` for new instances, until nothing changes any more.
 6. The frame is drawn.
 

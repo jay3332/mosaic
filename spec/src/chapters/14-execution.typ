@@ -125,14 +125,29 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
 In words: the cell has the new value afterwards. It counts as a change only if the value isn't #t[identical] to the last one.
 "Differs" always has this meaning in this chapter and the next one: NaN doesn't differ from NaN, and `0.0` differs from `-0.0`.
 
-*Dependencies.* Code _depends_ on the cells that it read when it ran last, directly, in functions that it called, or through computed values. It is #term[out of date] if one of these cells has another version now.
+*Dependencies.* Code _depends_ on the cells that its text names, directly or in functions that it calls, whatever ran last. A computed value counts as one cell. The code is #term[out of date] if one of these cells has another version now than when it ran last.
 
-- A computed value, a `let` in a view block and a default are evaluated when they are read and out of date, or were never evaluated. Then their own cell is set to the result as above. So a computed value whose result stays the same doesn't make anything out of date.
+- A computed value, a `let` in a view block and a default are evaluated when they are read and out of date, or were never evaluated. Then their own cell is set to the result as above, and the first result isn't a change. So a computed value whose result stays the same doesn't make anything out of date.
+- To find out whether such a cell has another version now, it is evaluated in the same way, but this isn't reading. If its code would stop the program, the program goes on. The cell has no value from then on, which is a change like another value, and the program stops when code reads it.
 - View code, which gives the arguments of views and the conditions, subjects and items of `if`, `match` and `for`, runs again when the views are updated.
 - Watches and `async computed` start again as #sec("execution-watches") and #sec("async-load") say.
 - Handlers, functions, tasks, `mount` and the first value of a `state` never run again because of a change.
 
 #choice[Pure code may run more often than this, or less often if its result can't be different. Whatever stops the program must still stop it, at the same step. `print` in pure code may therefore print more or fewer times.]
+
+#example[The click takes the last name away. To find out whether the text is out of date, `people[1]` is evaluated and would stop the program. But the text is removed in the same update, so nothing reads `person` any more, and the program goes on.
+```mosaic
+component Names {
+  state people = ["Ana", "Ben"]
+  Column {
+    Button(on click => people.pop()) { "Less" }
+    for i in 0..<people.count {
+      let person = people[i]
+      Text("${i + 1}. $person")
+    }
+  }
+}
+```]
 
 === Waiting for a size <execution-size>
 
@@ -275,7 +290,7 @@ component Panel {
 }
 ```]
 
-#choice[An implementation may skip pieces that aren't out of date in any way it likes, may find out ahead of time which cells a piece can read, and may move nodes in any order. The order in which instances and block instances are made and removed is fixed, because their tasks and handlers can be observed.]
+#choice[An implementation may skip pieces that aren't out of date in any way it likes, and may move nodes in any order. The order in which instances and block instances are made and removed is fixed, because their tasks and handlers can be observed.]
 
 == Layout and mounting <execution-layout>
 

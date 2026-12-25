@@ -9,7 +9,7 @@ use super::Runtime;
 use crate::code::bits;
 use crate::context::Outside;
 use crate::exec::to_text;
-use crate::instance::{GIVEN, Scope};
+use crate::instance::{GIVEN, NO_VALUE, Scope};
 use crate::plan::{Environment, Part, Quick};
 use crate::value::identical_in;
 use crate::views::Root;
@@ -59,7 +59,8 @@ impl Runtime {
         }
     }
 
-    /// Brings a cell up to date if it is computed.
+    /// Brings a cell up to date if it is computed, for somebody who wants to know whether it has changed. If its code stops, that is a change
+    /// too, and the program goes on: only those who read the value need it.
     pub(super) fn refresh(&mut self, scope: &Rc<Scope>, cell: CellId) -> Result<(), Trap> {
         let comp = scope.plan.comp;
         match self.program.comps[comp].cells[cell].kind {
@@ -74,13 +75,36 @@ impl Runtime {
                 let place = self.facts.places[comp][cell];
                 let home = scope.at_block(place.block.unwrap_or(BlockId(0)));
                 // Nobody has read one whose code never ran.
-                match home.cells[place.index as usize].seen.get() {
-                    0 => Ok(()),
-                    _ => self.refresh_here(home, cell, place.index),
+                if home.cells[place.index as usize].seen.get() == 0
+                    || self.still_stops(home, cell, place.index)?
+                {
+                    return Ok(());
+                }
+                match self.refresh_here(home, cell, place.index) {
+                    Err(trap) if trap.code() == Code::Interrupted => Err(trap),
+                    _ => Ok(()),
                 }
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether a computed value has none, and its code would stop again at the same place.
+    fn still_stops(&mut self, home: &Rc<Scope>, cell: CellId, index: u16) -> Result<bool, Trap> {
+        let slot = &home.cells[index as usize];
+        let checked = slot.checked.get();
+        if checked & NO_VALUE == 0 {
+            return Ok(false);
+        }
+        if checked != self.now.now() | NO_VALUE {
+            let lazy = home.plan.lazy[cell].clone();
+            let deps = lazy.as_ref().map_or(&[][..], |lazy| &lazy.piece.deps);
+            if self.has_changed(home, deps, slot.seen.get())? {
+                return Ok(false);
+            }
+            slot.checked.set(self.now.now() | NO_VALUE);
+        }
+        Ok(true)
     }
 
     fn refresh_here(&mut self, home: &Rc<Scope>, cell: CellId, index: u16) -> Result<(), Trap> {
@@ -92,7 +116,8 @@ impl Runtime {
         let Some(lazy) = home.plan.lazy[cell].clone() else {
             return Ok(());
         };
-        if ran != 0 && !self.has_changed(home, &lazy.piece.deps, ran)? {
+        let had_value = slot.checked.get() & NO_VALUE == 0;
+        if ran != 0 && had_value && !self.has_changed(home, &lazy.piece.deps, ran)? {
             slot.checked.set(self.now.now());
             return Ok(());
         }
@@ -100,12 +125,24 @@ impl Runtime {
         let theme = std::mem::take(&mut self.theme_now);
         let value = self.evaluate(&lazy.piece.code, home);
         self.theme_now = theme;
-        let value = value?;
+        let value = match value {
+            Ok(value) => value,
+            Err(trap) => {
+                if ran != 0 {
+                    slot.seen.set(self.now.now());
+                    if had_value {
+                        slot.changed.set(self.now.next());
+                    }
+                    slot.checked.set(self.now.now() | NO_VALUE);
+                }
+                return Err(trap);
+            }
+        };
         slot.seen.set(self.now.now());
         if ran == 0 {
             // Whoever has read it saw this value.
             slot.value.replace(value);
-        } else if !identical_in(home.is_opaque(index), &slot.value.borrow(), &value) {
+        } else if !had_value || !identical_in(home.is_opaque(index), &slot.value.borrow(), &value) {
             slot.value.replace(value);
             slot.changed.set(self.now.next());
         }
