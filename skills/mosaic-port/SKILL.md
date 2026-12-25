@@ -94,7 +94,7 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `transition` | `transition` | `animate: motion.quick` |
 | `transition: transform 400ms, opacity 200ms` | | two views, one in the other, each with its `animate` |
 | `transition-timing-function: ease` | `ease` | `raw ease(400ms)`; for `cubic-bezier(…)`, `raw curve(400ms, 0.2, 0.0, 0.0, 1.0)` |
-| `fill-rule: evenodd` in an icon | | `IconData("name", path: "…", stroke: 0.0, fill_rule: .evenodd)`, or the icon loses its holes |
+| `fill-rule: evenodd` in an icon | | `IconData("name", path: "…", stroke: 0.0, fill_rule: .even_odd)`, or the icon loses its holes |
 | `rounded-lg shadow-md border` | | `radius: radius.lg, shadow: shadow.md, border: color.line` |
 | `text-gray-500` | | `color: color.text_muted` |
 | `inline-block` width by content | `w-fit` | `width: .hug` |

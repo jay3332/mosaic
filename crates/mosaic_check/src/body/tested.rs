@@ -93,6 +93,9 @@ impl Body<'_, '_> {
     ) {
         let text = self.c.text(test.value.span).to_owned();
         let file = &self.c.project.sources.file(after.file).text;
+        // The new name would stand for the value, which can't be assigned.
+        let fix =
+            fix.filter(|_| !is_assigned(&file[after.start as usize..after.end as usize], &text));
         let is_it = |span: Span| {
             crate::text::is_inside(span, after)
                 && (file[span.start as usize..span.end as usize] == text
@@ -142,6 +145,22 @@ impl Body<'_, '_> {
         }
         Some((whole, new))
     }
+}
+
+/// Whether `code` gives `name` another value.
+fn is_assigned(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(at, _)| {
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let after = &code[at + name.len()..];
+        let after_sign = after
+            .trim_start()
+            .trim_start_matches(['+', '-', '*', '/', '%', '&', '|', '^', '<', '>', '?']);
+        !code[..at].ends_with(|c| is_part(c) || c == '.')
+            && !after.starts_with(is_part)
+            && after_sign.starts_with('=')
+            && !after_sign.starts_with("==")
+            && !after_sign.starts_with("=>")
+    })
 }
 
 /// Whether it may say that a value can be `none`.

@@ -188,6 +188,7 @@ fn is_literal(value: &Expr) -> bool {
         | ExprKind::None
         | ExprKind::Char(_)
         | ExprKind::Str(_)
+        | ExprKind::Raw(_)
         | ExprKind::Color(_) => true,
         ExprKind::List(items) => items.is_empty(),
         ExprKind::Unary(_, value) => is_literal(value),

@@ -98,6 +98,7 @@ impl Builder {
                     name: (*name).into(),
                     ty: *ty,
                     default: None,
+                    is_private: false,
                 })
                 .collect(),
             span: Span::default(),

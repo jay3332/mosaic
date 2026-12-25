@@ -34,9 +34,9 @@ export func by_constants(a: int) -> int = a / 7 + a % 7 + a / -3 + a % -10 + a /
 export func modulo(a: int, b: int) -> int = a.modulo(b)
 export func absolute(a: int) -> int = a.abs()
 export func clamped(a: int, b: int, c: int) -> int = a.clamp(b, c)
-export func wrapping(a: int, b: int) -> int = wrapping_add(a, b) ^ wrapping_sub(a, b) ^ wrapping_mul(a, b)
-export func saturating_a(a: int, b: int) -> int = saturating_add(a, b)
-export func saturating_s(a: int, b: int) -> int = saturating_sub(a, b)
+export func wrapping(a: int, b: int) -> int = a.wrapping_add(b) ^ a.wrapping_sub(b) ^ a.wrapping_mul(b)
+export func saturating_a(a: int, b: int) -> int = a.saturating_add(b)
+export func saturating_s(a: int, b: int) -> int = a.saturating_sub(b)
 export func compare_ints(a: int, b: int) -> bool = (a < b) != (a >= b) && (a <= b) == !(a > b) && ((a == b) || (a != b))
 
 export func add_u32(a: uint32, b: uint32) -> uint32 = a + b
@@ -198,7 +198,7 @@ export func sum_below(a: int8, b: uint8) -> int {
 }
 export func last_ints(a: uint8) -> int {
   var count = 0
-  for i in (big - int(a) % 9)..big { count = wrapping_add(count, i) }
+  for i in (big - int(a) % 9)..big { count = count.wrapping_add(i) }
   return count
 }
 export func nested(a: uint8, b: uint8) -> int {
@@ -272,7 +272,7 @@ export func filled(a: int, b: int) -> int {
   var xs = List.filled(5, a)
   xs[2] = b
   var sum = 0
-  for x in xs { sum = wrapping_add(sum, x) }
+  for x in xs { sum = sum.wrapping_add(x) }
   return sum + xs.count
 }
 export func structures(a: int, b: uint8, c: bool) -> Outer {

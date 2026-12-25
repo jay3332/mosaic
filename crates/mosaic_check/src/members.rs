@@ -33,6 +33,15 @@ impl Env {
     }
 }
 
+/// How a member is written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Written {
+    /// `value.name`, `Type.name`
+    Dotted,
+    /// `name`, in a function of the type
+    Alone,
+}
+
 /// A member that a name can mean.
 #[derive(Clone, Debug)]
 pub(crate) enum Candidate {
@@ -70,6 +79,10 @@ impl<'a> Checker<'a> {
     pub fn is_visible(&self, seen: Visibility, from: ModuleId) -> bool {
         match seen {
             Visibility::Everywhere => true,
+            Visibility::Users(package) => {
+                let own = self.modules[from].package;
+                own == package || self.project.depends_on(own, package)
+            }
             Visibility::Package(package) => self.modules[from].package == package,
             Visibility::Module(module) => module == from,
         }
@@ -94,9 +107,24 @@ impl<'a> Checker<'a> {
 
     /// Members for values, as in `e.name`. Several only if they are functions of the same name.
     pub fn value_members(&mut self, ty: TyId, name: Symbol, env: &Env) -> Vec<Candidate> {
-        let mut ty = ty;
+        self.members_for_values(ty, name, Written::Dotted, env)
+    }
+
+    /// Members of `self` that a name means by itself. What an extension that the module doesn't see gives needs `self.`, so
+    /// that no other file changes what a name means.
+    pub fn members_alone(&mut self, this: TyId, name: Symbol, env: &Env) -> Vec<Candidate> {
+        self.members_for_values(this, name, Written::Alone, env)
+    }
+
+    fn members_for_values(
+        &mut self,
+        mut ty: TyId,
+        name: Symbol,
+        written: Written,
+        env: &Env,
+    ) -> Vec<Candidate> {
         loop {
-            let found = self.members_on(ty, name, true, env);
+            let found = self.members_on(ty, name, true, written, env);
             if !found.is_empty() {
                 return found;
             }
@@ -108,7 +136,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn members_on(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Vec<Candidate> {
+    fn members_on(
+        &mut self,
+        ty: TyId,
+        name: Symbol,
+        values: bool,
+        written: Written,
+        env: &Env,
+    ) -> Vec<Candidate> {
         match *self.kind(ty) {
             Ty::Struct(id, _) if values && name == sym().with => {
                 return vec![Candidate::With(id, ty)];
@@ -128,14 +163,14 @@ impl<'a> Checker<'a> {
                 if member.kind.is_for_values() != values {
                     continue;
                 }
-                if let Ok(args) = self.applies(&member, Some(ty), env) {
+                if let Ok(args) = self.applies(&member, Some(ty), written, env) {
                     found.push(Candidate::Member { id, args, on: ty });
                 }
             }
             self.keep_most_specific(&mut found);
         }
         if found.is_empty() {
-            found = self.trait_members(ty, name, values, env);
+            found = self.trait_members(ty, name, values, written, env);
         }
         found
     }
@@ -159,10 +194,15 @@ impl<'a> Checker<'a> {
         &mut self,
         member: &Member,
         ty: Option<TyId>,
+        written: Written,
         env: &Env,
     ) -> Result<Vec<Option<TyId>>, Unfit> {
         let extend = &self.extends[member.of];
-        if !self.is_visible(extend.seen, env.module) {
+        let seen = match written {
+            Written::Dotted => extend.seen,
+            Written::Alone => extend.seen_alone,
+        };
+        if !self.is_visible(seen, env.module) {
             return Err(Unfit::Hidden);
         }
         if member.is_private && extend.module != env.module {
@@ -192,11 +232,21 @@ impl<'a> Checker<'a> {
     }
 
     /// Functions that a type has from a trait: by the bounds of a type parameter, by a default, or built in.
-    fn trait_members(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Vec<Candidate> {
+    fn trait_members(
+        &mut self,
+        ty: TyId,
+        name: Symbol,
+        values: bool,
+        written: Written,
+        env: &Env,
+    ) -> Vec<Candidate> {
         let mut found = Vec::new();
         for (of, method) in self.trait_methods.get(&name).cloned().unwrap_or_default() {
             let func = self.program.traits[of].methods[method as usize];
             if self.sig(func).this.is_some() != values {
+                continue;
+            }
+            if !self.is_trait_known(ty, of, written, env) {
                 continue;
             }
             for args in self.trait_args(ty, of, env) {
@@ -209,6 +259,48 @@ impl<'a> Checker<'a> {
             }
         }
         found
+    }
+
+    /// Whether code can see that a type has a trait, if it has it. By a bound or built in, it always can.
+    fn is_trait_known(&self, ty: TyId, of: TraitId, written: Written, env: &Env) -> bool {
+        if matches!(self.kind(ty), Ty::Param(..) | Ty::SelfTy) {
+            return true;
+        }
+        let mut is_written = false;
+        for extend in &self.extends {
+            let of_it = extend.implements.as_ref().map(|(of, _)| *of);
+            let mut args = vec![None; extend.generics.len()];
+            if of_it != Some(of) || !self.unify(extend.ty, ty, &mut args) {
+                continue;
+            }
+            let seen = match written {
+                Written::Dotted => extend.seen,
+                Written::Alone => extend.seen_alone,
+            };
+            if self.is_visible(seen, env.module) {
+                return true;
+            }
+            is_written = true;
+        }
+        !is_written
+    }
+
+    /// The type arguments of a trait for each time that a type has it, by itself or by the base of a refinement type.
+    pub fn every_implementation(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
+        let mut all = Vec::new();
+        let mut at = Some(ty);
+        while let Some(ty) = at {
+            for args in self.trait_args(ty, of, env) {
+                if !all.contains(&args) && self.implements(ty, of, &args, env) {
+                    all.push(args);
+                }
+            }
+            at = match self.kind(ty) {
+                Ty::Refined(id) => Some(self.program.refined[*id].base),
+                _ => None,
+            };
+        }
+        all
     }
 
     /// The type arguments with which a type has a trait: none if it doesn't have it.
@@ -260,7 +352,7 @@ impl<'a> Checker<'a> {
             TypeOrName::Name(def) => return self.members_of_name(def, name, env),
         };
         loop {
-            let found = self.members_on(ty, name, false, env);
+            let found = self.members_on(ty, name, false, Written::Dotted, env);
             if !found.is_empty() {
                 return found;
             }
@@ -279,7 +371,7 @@ impl<'a> Checker<'a> {
         for id in self.by_name.get(&(head, name)).cloned().unwrap_or_default() {
             let member = self.members[id];
             if !member.kind.is_for_values()
-                && let Ok(args) = self.applies(&member, None, env)
+                && let Ok(args) = self.applies(&member, None, Written::Dotted, env)
             {
                 let on = self.extends[member.of].ty;
                 found.push(Candidate::Member { id, args, on });
@@ -428,7 +520,7 @@ impl<'a> Checker<'a> {
                         name.name
                     ),
                 );
-                let how = self.with_trait(diagnostic, arg, of, name.span, env);
+                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
                 self.report(how);
                 return;
             }
@@ -461,7 +553,7 @@ impl<'a> Checker<'a> {
             )));
             return;
         }
-        let names = self.member_names(ty, values, env);
+        let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let used = if values { Use::Member } else { Use::Constant };
         if let Some(foreign) = foreign(name.name.as_str(), used)
@@ -596,7 +688,7 @@ impl<'a> Checker<'a> {
                     }
                     let extend = &self.extends[member.of];
                     let (on, module) = (extend.ty, extend.module);
-                    match self.applies(&member, Some(ty), env) {
+                    match self.applies(&member, Some(ty), Written::Dotted, env) {
                         Err(Unfit::Bound(arg, of)) => {
                             return Some(WhyUnfit::Lacks(arg, of));
                         }
@@ -622,8 +714,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Every name that could stand after the dot, for suggestions and completion.
-    pub fn member_names(&mut self, ty: TyId, values: bool, env: &Env) -> Vec<Symbol> {
+    /// Every name that could stand after the dot, or alone, for suggestions and completion.
+    pub fn member_names(
+        &mut self,
+        ty: TyId,
+        values: bool,
+        written: Written,
+        env: &Env,
+    ) -> Vec<Symbol> {
         let mut names = Vec::new();
         let mut at = ty;
         loop {
@@ -631,7 +729,7 @@ impl<'a> Checker<'a> {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
                     if member.kind.is_for_values() == values
-                        && self.applies(&member, Some(at), env).is_ok()
+                        && self.applies(&member, Some(at), written, env).is_ok()
                     {
                         names.push(member.name);
                     }

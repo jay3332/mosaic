@@ -47,6 +47,7 @@ test "what is rendered can have another locale" {
 }
 
 test "a test can have one" with { locale: Locale.of("en-CH") } {
-  expect (1234.5).text() == "1’234.5"
-  expect render Price(value: 1234.5).text.contains("1’234.50")
+  expect (1234.5).text() == "1'234.5"
+  let view = render Price(value: 1234.5)
+  expect view.text.contains("1'234.50")
 }
