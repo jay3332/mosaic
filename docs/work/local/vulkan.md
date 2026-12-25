@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 13:39 UTC
+Updated: 2026-12-25 13:51 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -21,6 +21,7 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **This driver computes wrong numbers in short branches, and `mosaic_spirv` works around it.** `local/nvidia` had found the mistake with WebGPU. In kernels, up to 3 % of random functions with one short `if` are wrong on the card, with whole numbers that wrap and with numbers with a point: `if c { s = s + z; y = s + 5 }` can add `z` to `y` twice. The compiler gives each instruction the condition of the branch, and takes new values for old ones. The same happens in a loop with at most one round, behind `if c { continue }`, and in branches with one statement each, because the compiler joins those with the same condition.
   - What helps is `OpMemoryBarrier` for the subgroup at the beginning of each branch that changes a variable of the function or returns something computed, and where a round goes on behind something that may leave it. The compiler then keeps the jump. Of 14,400 functions, 86 were wrong without it, and none with it. Which branches those are is in `risky` in `crates/mosaic_spirv/src/lib.rs`.
   - Jumps cost time where items go different ways. With a million items: nothing for checked sums, loops, whole lists and the fractal in `cost.mos`, 22 to 27 % in three loops that branch all the time, 3.1 times the time in a loop that does nothing but swap. With 6,400 items the card isn't full, and the same four take 1.4 to 1.9 and 8.4 times as long. Other meanings of the barrier (acquire, release, the memory of groups or of pictures) cost exactly the same.
+  - **For WebGPU, whose language has no such barrier, an early end that never happens does the same**: `if never { return … }` at the beginning of the same branches, where `never` is a number from outside that is always 0. None of 1,200 functions was wrong with it, 31 without (as SPIR-V, not through a browser). It costs less than the barrier where items go different ways (swaps 2.3 times instead of 8.4, the others 1.04 to 1.21), but 7 to 9 % in long loops and 37 % in the hash. `atomicLoad` there leaves 2 of the 1,200 wrong, and an `atomicMin` that changes nothing none, but takes 18 to 42 times as long.
   - Drivers of others get the modules without them: `Card::module` in `mosaic_vulkan` takes them out. On lavapipe they cost up to 30 %.
   - No help: `DontFlatten`, weights of branches, and asking for a pipeline that isn't optimized, which changes nothing at all. `OpSelect` or bits with a mask instead of a branch: some functions stay wrong.
   - **Never use `DontInline`.** None of 3,600 was wrong with it, but then one function lost the card, and another one ran for more than 5 s, though it has no loop. This compiler can't do calls.
@@ -83,7 +84,7 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | All of these with lavapipe of Mesa 26.2.4 and LLVM 22 (`other.sh`), 12:08 UTC | Pass, also `too_many_rounds` and `too_many_masked`. 53,077 runs of functions and 63,600 with HLSL |
 | The same with SwiftShader, which comes with Chrome, 12:09 UTC | `mosaic_vulkan`, the unit tests and `hlsl` pass. It doesn't promise to round to the nearest, so exact kernels with sums stay on the processor, as they should. `functions` and `whole` didn't know that such cards exist, and are corrected |
 | `gh workflow run try.yml --ref local/vulkan-try -f crates='mosaic_vulkan mosaic_spirv mosaic_compute' -f system=…`, 12:14 UTC, together with the shared branch | **Linux (x86-64), Windows (x86-64) and macOS (ARM): all tests pass, with SwiftShader from the Chrome that is there**, without the layer. On macOS only the unit tests take Vulkan, the others Metal. One round earlier, without Vulkan, `mosaic_shader`, `mosaic_gpu` and `mosaic_interp` passed on Linux, too, and clippy and `cargo fmt` said nothing. `mosaic_check` fails in `suggest`, `certain` and `golden`, as on the shared branch itself |
-| The same with the barriers, 13:27 UTC | Linux and Windows: all pass, with `short_branches_do_the_same` and `where_barriers_are`. clippy and `cargo fmt` say nothing. macOS still waits for a computer |
+| The same with the barriers, 13:27 UTC | Linux and Windows: all pass, with `short_branches_do_the_same` and `where_barriers_are`. clippy and `cargo fmt` say nothing. So they do on macOS |
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
 
