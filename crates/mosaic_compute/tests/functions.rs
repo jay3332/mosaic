@@ -4,9 +4,19 @@
 
 mod common;
 
-use common::orders::{cards, compare};
-use common::shader::cases;
+use common::branches::branches;
+use common::orders::{Way, cards, compare};
 use common::shader::random::{random_cases, seeds};
+use common::shader::{Case, cases};
+use mosaic_ir::Program;
+
+/// Runs these functions on a card, which has to take all of them if it rounds as the processor does.
+fn check(way: &mut Way, program: &Program, cases: &[Case]) {
+    let mut judge = way.judge();
+    let refused = compare(&mut way.compute, &mut judge, program, cases);
+    assert!(refused == 0 || !way.rounds, "it refuses {refused} kernels");
+    judge.finish();
+}
 
 #[test]
 fn functions_do_the_same_as_in_the_interpreter() {
@@ -33,10 +43,20 @@ fn random_functions_do_the_same() {
         for way in &mut cards {
             // Without arithmetic of floating-point numbers where a language leaves open how it rounds.
             let (program, cases) = random_cases(seed, 60, way.strict);
-            let mut judge = way.judge();
-            let refused = compare(&mut way.compute, &mut judge, &program, &cases);
-            assert!(refused == 0 || !way.rounds, "it refuses {refused} kernels");
-            judge.finish();
+            check(way, &program, &cases);
+        }
+    }
+}
+
+/// Some drivers compute them without a jump, and mix up old and new values then.
+#[test]
+fn short_branches_do_the_same() {
+    let mut cards = cards();
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = branches(seed, 120);
+        for way in &mut cards {
+            check(way, &program, &cases);
         }
     }
 }

@@ -7,6 +7,10 @@
 //! marked. In kernels, NaN, infinities and the sign of zero stay, and results are rounded to the nearest. Not every card promises the last one, so it is
 //! only asked for if something is rounded and everything in a kernel is exact: quotients, roots, sines and the like never are on cards, and drivers of
 //! NVIDIA (580.159.04) end the program if they have to divide so, as they also do for a tangent.
+//!
+//! The same drivers compute wrong numbers in short branches, unless there is a barrier in them: see [`BARRIER`].
+
+use std::collections::{HashMap, HashSet};
 
 use naga::back::spv;
 use naga::front::{glsl, wgsl};
@@ -20,9 +24,16 @@ const ENTRY_POINT: u16 = 15;
 const EXECUTION_MODE: u16 = 16;
 const CAPABILITY: u16 = 17;
 const EXTENDED: u16 = 12;
+const TYPE_INT: u16 = 21;
 const TYPE_FLOAT: u16 = 22;
+const TYPE_POINTER: u16 = 32;
 const CONSTANT: u16 = 43;
 const FUNCTION: u16 = 54;
+const PARAMETER: u16 = 55;
+const CALL: u16 = 57;
+const VARIABLE: u16 = 59;
+const STORE: u16 = 62;
+const PART_OF_VARIABLE: u16 = 65;
 const DECORATE: u16 = 71;
 const MEMBER_DECORATE: u16 = 72;
 /// Sums, differences and products of numbers and vectors, also in larger pieces.
@@ -32,6 +43,24 @@ const DOT: u16 = 148;
 const CONVERSIONS: [u16; 2] = [111, 112];
 /// The least of a number in memory and another one, which all items change together. No kernel has other operations of this kind.
 const ATOMIC_LEAST: u16 = 237;
+const LOOP: u16 = 246;
+const SELECTION: u16 = 247;
+const LABEL: u16 = 248;
+const JUMP: u16 = 249;
+const CHOICE: u16 = 250;
+const SWITCH: u16 = 251;
+const RETURN: u16 = 253;
+const RETURN_VALUE: u16 = 254;
+/// What drivers of NVIDIA need at the beginning of a branch that changes variables. They like to give each instruction of a short branch its condition
+/// instead of jumping over all of them. Then they mix up old and new values: in `if c { s = s + z; y = s + 5 }`, `y` can get `z` twice. That happened to 1
+/// to 3 % of random functions with such a branch, and to none with this, which keeps the jump. It is for a subgroup and the memory of lists, and costs
+/// nothing else. Drivers that are right can leave it out: no kernel has another one.
+pub const BARRIER: u16 = 225;
+/// Its scope, and what it keeps in order: what was read and written in lists.
+const SUBGROUP: u32 = 3;
+const LISTS: u32 = 0x48;
+/// Variables of a function, in the types of pointers.
+const LOCAL: u32 = 7;
 /// Quotients and remainders of numbers with a point.
 const DIVISIONS: [u16; 3] = [136, 140, 141];
 const NO_CONTRACTION: u32 = 42;
@@ -137,23 +166,102 @@ fn is_rounded(operation: u16, instruction: &[u32]) -> bool {
     }
 }
 
+/// The labels where a [`BARRIER`] belongs: of branches that change something, and of what follows in a round of a loop behind something that may leave it.
+/// A variable of the function counts, and what the function returns. Other branches only write constants, as the checks of sums do, and have nothing to
+/// mix up.
+fn risky(words: &[u32]) -> HashSet<u32> {
+    let all: Vec<_> = instructions(words).collect();
+    let (mut pointers, mut locals) = (HashSet::new(), HashSet::new());
+    let (mut constants, mut places) = (HashSet::new(), HashMap::new());
+    for (at, &(op, i)) in all.iter().enumerate() {
+        match op {
+            TYPE_POINTER if i[2] == LOCAL => _ = pointers.insert(i[1]),
+            PARAMETER | VARIABLE | PART_OF_VARIABLE if pointers.contains(&i[1]) => {
+                locals.insert(i[2]);
+            }
+            // From `true` to a list of zeros.
+            41..=46 => _ = constants.insert(i[2]),
+            LABEL => _ = places.insert(i[1], at),
+            _ => {}
+        }
+    }
+    let changes = |&(op, i): &(u16, &[u32])| match op {
+        STORE => locals.contains(&i[1]),
+        RETURN_VALUE => !constants.contains(&i[1]),
+        CALL => i[4..].iter().any(|argument| locals.contains(argument)),
+        _ => false,
+    };
+    // Where a jump can go. The second and every other word of a switch behind the first is a number.
+    let targets = |&(op, i): &(u16, &[u32])| -> Vec<u32> {
+        match op {
+            JUMP => vec![i[1]],
+            CHOICE => i[2..4].to_vec(),
+            SWITCH => i[2..].iter().step_by(2).copied().collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut found = HashSet::new();
+    // Where parts of what is around this end: branches, rounds and loops.
+    let mut ends = Vec::new();
+    let end_behind = |ends: &[usize], start: usize| {
+        let later = ends.iter().copied().filter(|end| *end > start);
+        later.min().unwrap_or(all.len())
+    };
+    let mut end_of_loops = 0;
+    for (at, &(op, i)) in all.iter().enumerate() {
+        if op == LOOP {
+            ends.extend([places[&i[1]], places[&i[2]]]);
+            end_of_loops = end_of_loops.max(places[&i[1]]);
+        }
+        if op != SELECTION {
+            continue;
+        }
+        let after = places[&i[1]];
+        let leaves = |jump: &(u16, &[u32])| {
+            let is_inside = |label| (at..=after).contains(&places[label]);
+            matches!(jump.0, RETURN | RETURN_VALUE) || !targets(jump).iter().all(is_inside)
+        };
+        if after < end_of_loops
+            && all[at + 1..after].iter().any(leaves)
+            && all[after..end_behind(&ends, after)].iter().any(changes)
+        {
+            found.insert(i[1]);
+        }
+        let branches = targets(&all[at + 1]);
+        ends.extend(branches.iter().map(|label| places[label]));
+        ends.push(after);
+        for label in branches.iter().filter(|label| **label != i[1]) {
+            // Everything inside of a branch comes before the next one.
+            let start = places[label];
+            if all[start..end_behind(&ends, start)].iter().any(changes) {
+                found.insert(*label);
+            }
+        }
+    }
+    found
+}
+
 /// Adds an instruction.
 fn push(out: &mut Vec<u32>, operation: u16, operands: &[u32]) {
     out.push((operands.len() as u32 + 1) << 16 | u32::from(operation));
     out.extend(operands);
 }
 
-/// Asks for exact results and for these abilities, and corrects how memory is used.
+/// Asks for exact results and for these abilities, and corrects how memory is used and what drivers do with branches.
 fn exactly(words: &[u32], abilities: &[u32]) -> Vec<u32> {
     let mut out = words[..HEADER].to_vec();
-    // `naga` says which memory an operation is about, but no order, which isn't allowed. Nothing has to wait for these, and that is said with 0.
-    let zero = words[3];
-    out[3] += 1;
+    // The numbers of new things, and how many there are now.
+    let [zero, subgroup, lists, integer] = [0, 1, 2, 3].map(|i| words[3] + i);
+    out[3] += 4;
+    let mut all = instructions(words);
+    let integers = all.find(|(op, i)| *op == TYPE_INT && i[2] == 32);
     let mut atomic = instructions(words).find(|(op, _)| *op == ATOMIC_LEAST);
+    let risky = risky(words);
     for &ability in abilities {
         push(&mut out, CAPABILITY, &[ability]);
     }
     let (mut needs_extension, mut needs_marks) = (!abilities.is_empty(), true);
+    let mut needs_barriers = !risky.is_empty();
     for (op, instruction) in instructions(words) {
         if op != CAPABILITY && needs_extension {
             // A text ends with a zero byte, and fills whole words.
@@ -170,15 +278,29 @@ fn exactly(words: &[u32], abilities: &[u32]) -> Vec<u32> {
             }
             needs_marks = false;
         }
+        // Types and constants come before the first function.
         if op == FUNCTION
             && let Some((_, least)) = atomic.take()
         {
             push(&mut out, CONSTANT, &[least[1], zero, 0]);
         }
+        if op == FUNCTION && needs_barriers {
+            let integer = integers.map_or(integer, |(_, i)| i[1]);
+            if integers.is_none() {
+                push(&mut out, TYPE_INT, &[integer, 32, 0]);
+            }
+            push(&mut out, CONSTANT, &[integer, subgroup, SUBGROUP]);
+            push(&mut out, CONSTANT, &[integer, lists, LISTS]);
+            needs_barriers = false;
+        }
         let at = out.len();
         out.extend(instruction);
+        // `naga` says which memory this is about, but no order, which isn't allowed. Nothing has to wait for it, and that is said with 0.
         if op == ATOMIC_LEAST {
             out[at + 5] = zero;
+        }
+        if op == LABEL && risky.contains(&instruction[1]) {
+            push(&mut out, BARRIER, &[subgroup, lists]);
         }
         // There is one entry point, which its modes follow.
         if op == ENTRY_POINT {

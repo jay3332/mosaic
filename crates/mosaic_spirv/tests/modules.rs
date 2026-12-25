@@ -204,6 +204,58 @@ fn what_modules_ask_for() {
     );
 }
 
+/// Only branches that change something need one, and what follows in a round behind something that may leave it.
+#[test]
+fn where_barriers_are() {
+    let count = |body: &str| {
+        let text = format!(
+            "@group(0) @binding(0) var<storage, read_write> out: array<i32>;
+            var<private> stopped: i32;
+            fn add(to: ptr<function, i32>) {{ *to += 1; }}
+            fn f(x: i32) -> i32 {{ var s = x; var y = x; {body} return s + y; }}
+            @compute @workgroup_size(64) fn mo_main(@builtin(global_invocation_id) id: vec3<u32>) {{
+                out[id.x] = f(i32(id.x)) + stopped;
+            }}"
+        );
+        let words = mosaic_spirv::kernel(&text).unwrap_or_else(|why| panic!("{body}: {why}"));
+        validate("barriers", &words);
+        let all = instructions(&words);
+        all.iter()
+            .filter(|(op, _)| *op == mosaic_spirv::BARRIER)
+            .count()
+    };
+    for (body, right) in [
+        ("s = s * 3; y = s + 1;", 0),
+        ("if x > 3 { s = s * 3; y = s + 1; }", 1),
+        ("if x > 3 { s = s * 3; } else { y = s + 1; }", 2),
+        ("if x > 3 { if x > 5 { s = y; } }", 2),
+        ("if x > 3 { add(&s); }", 1),
+        ("if x > 3 { return s; }", 1),
+        ("if x > 3 { return 7; }", 0),
+        ("if x > 3 { stopped = 1; }", 0),
+        (
+            "switch x { case 1: { s = y; } case 2: { return 7; } default: { y = s; } }",
+            2,
+        ),
+        // The round itself, because it only happens if `i` is less.
+        ("for (var i = 0; i < x; i++) { s = s * 3; }", 1),
+        (
+            "for (var i = 0; i < x; i++) { s = s * 3; if s > 9 { continue; } y = s; }",
+            2,
+        ),
+        ("for (var i = 0; i < x; i++) { if s > 9 { break; } }", 0),
+        (
+            "for (var i = 0; i < x; i++) { if s > 9 { if y > 9 { break; } s = y; } y = s; }",
+            4,
+        ),
+    ] {
+        assert_eq!(count(body), right, "{body}");
+    }
+    // There is no integer in this one, which the barrier needs.
+    let text = "@compute @workgroup_size(64) fn mo_main() { var s = 1.0; if s > 0.5 { s = 2.0; } }";
+    validate("floats", &mosaic_spirv::kernel(text).unwrap());
+}
+
 #[test]
 fn mistakes_have_a_place() {
     let error = mosaic_spirv::kernel("fn f() -> i32 { return true; }").unwrap_err();
