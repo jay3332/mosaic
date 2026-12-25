@@ -119,6 +119,68 @@ func b(x: List<int>) -> List<int> = x + 1
 >> type.operator 1:51 `x + y`: `+` doesn't work on a `List<int>`
 >>   fix (likely): use `concat`: 1:51 `x + y` -> `x.concat(y)`
 >> type.operator 2:37 `x + 1`: `+` doesn't work between a `List<int>` and a number
+>>   fix (likely): use `concat` with a list of one: 2:37 `x + 1` -> `x.concat([1])`
+
+## lists have no `+`, also where the type of an item is missing
+enum Status {
+  case open
+  case done
+}
+func choices() -> List<Status?> = [none] + Status.cases
+func more(all: List<Status?>) -> List<Status?> = [none] + all
+func last(all: List<Status>) -> List<Status?> = all + [none]
+func named(all: List<Status>) -> List<Status> = [.open, Status.done] + all
+func ended(all: List<Status>) -> List<Status> = all.filter(s => s == .done) + [.open]
+func counted(all: List<Status>) -> int = ([none] + all).count
+func both() -> List<Status> = [.open] + [.done]
+func nothing(all: List<int>) -> List<int> = [] + all
+func nothing_more(all: List<int>) -> List<int> = all + []
+func numbers(all: List<float>) -> List<float> = [1] + all
+func one(all: List<int>) -> List<int> = all + 1
+func grown(all: List<Status>) -> List<Status> {
+  var all = all
+  all += [.open]
+  all += [.open, .done]
+  all += [none]
+  return all
+}
+>> type.operator 5:35 `[none] + Status.cases`: `+` doesn't work on a `List<Status?>`
+>>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = [none]`, and then `first.concat(Status.cases.map(x => x))`
+>> type.operator 6:50 `[none] + all`: `+` doesn't work on a `List<Status?>`
+>>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = [none]`, and then `first.concat(all)`
+>> type.operator 7:49 `all + [none]`: `+` doesn't work on a `List<Status?>`
+>>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = all.map(x => x)`, and then `first.concat([none])`
+>> type.operator 8:49 `[.open, Status.done] + all`: `+` doesn't work on a `List<Status>`
+>>   fix (likely): use `concat`: 8:49 `[.open, Status.done] + all` -> `[.open, Status.done].concat(all)`
+>> type.operator 9:49 `all.filter(s => s == .done) + [.open]`: `+` doesn't work on a `List<Status>`
+>>   fix (likely): use `concat`: 9:49 `all.filter(s => s == .done) + [.open]` -> `all.filter(s => s == .done).concat([.open])`
+>> type.operator 10:43 `[none] + all`: `+` doesn't work on a `List<Status?>`
+>>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = [none]`, and then `first.concat(all.map(x => x))`
+>> type.operator 11:31 `[.open] + [.done]`: `+` doesn't work on a `List<Status>`
+>>   fix (likely): use `concat`: 11:31 `[.open] + [.done]` -> `[Status.open].concat([.done])`
+>> type.operator 12:45 `[] + all`: `+` doesn't work on a `List<int>`
+>>   fix (likely): leave out the empty list: 12:45 `[] + all` -> `all`
+>> type.operator 13:50 `all + []`: `+` doesn't work on a `List<int>`
+>>   fix (likely): leave out the empty list: 13:50 `all + []` -> `all`
+>> type.operator 14:49 `[1] + all`: `+` doesn't work between a `List<int>` and a `List<float>`
+>>   note: `concat` does it, once the first list has a type: `let first: List<float> = [1]`, and then `first.concat(all)`
+>> type.operator 15:41 `all + 1`: `+` doesn't work between a `List<int>` and a number
+>>   fix (likely): use `concat` with a list of one: 15:41 `all + 1` -> `all.concat([1])`
+>> type.operator 18:3 `all += [.open]`: `+` doesn't work on a `List<Status>`
+>>   fix (certain): use `push`: 18:3 `all += [.open]` -> `all.push(.open)`
+>> type.operator 19:3 `all += [.open, .done]`: `+` doesn't work on a `List<Status>`
+>>   fix (certain): use `append`: 19:3 `all += [.open, .done]` -> `all.append([.open, .done])`
+>> type.operator 20:3 `all += [none]`: `+` doesn't work on a `List<Status>`
+>>   note: `all.append(…)` adds the items of another list
+
+## what else is wrong in a list stays
+func a(all: List<int>) -> List<int> = [missing] + all
+func b(all: List<int>) -> List<int> = [none] + missing
+func c(size: int) -> List<int?> = [none] + size
+>> name.unknown 1:40 `missing`: there is no name `missing` here
+>> name.unknown 2:48 `missing`: there is no name `missing` here
+>> type.unknown 3:36 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
 
 ## integers of different sizes
 func a(x: int, y: int64) -> int64 = x + y
@@ -462,3 +524,14 @@ component Page {
 >> type.no_join 10:25 `90%`: this is a `Ratio`, and the values before it are a `fr`
 >>   10:20 `1fr`: a `fr`
 >>   note: if both fit one type, write that type where the value goes
+
+## what is looked for in a list whose items have a wider type
+func small() -> uint8 = 5
+func a() -> bool = small() in [-2, 5] || small() in [300]
+func b(x: uint8, all: int) -> bool = x in [1, all]
+func c(x: uint8) -> bool = x in [1, 2.5]
+func d(x: uint8) -> bool = x in [1, none]
+func e(x: uint8) -> bool = x in [.one, 300]
+>> type.unknown_implied 6:35 `one`: `uint8` has nothing named `.one`
+>>   note: it has `.clamped` and `.from`
+>> number.range 6:40 `300`: `300` doesn't fit in `uint8`, which goes from 0 to 255

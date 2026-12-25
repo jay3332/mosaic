@@ -256,13 +256,60 @@ fn noticed(program: &Program) -> BitSet {
                 || comp.consumes.iter().any(|id| out.contains(id.index()))
                 || comp.cells.iter().any(|cell| match &cell.kind {
                     CellKind::Async { .. } => true,
-                    CellKind::State(code) => does_something(program, &code.expr),
+                    CellKind::State(code) => {
+                        does_something(program, &code.expr) || could_stop(program, &code.expr)
+                    }
                     _ => false,
                 });
             goes_on |= is_noticed && out.insert(of.service.index());
         }
     }
     out
+}
+
+/// Whether evaluating a value could stop the program. Numbers that are known are computed already, so what is left of arithmetic with integers can.
+fn could_stop(program: &Program, e: &Expr) -> bool {
+    struct Search<'p> {
+        program: &'p Program,
+        found: bool,
+        seen: HashSet<FuncId>,
+    }
+    impl Visitor for Search<'_> {
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+            if !self.found && self.seen.insert(*id) {
+                match &self.program.funcs[*id].body {
+                    FuncBody::Expr(body) => self.expr(body),
+                    FuncBody::Intrinsic(name) => {
+                        self.found |= mosaic_ir::intrinsics::info(name.as_str()).stops;
+                    }
+                    _ => self.found = true,
+                }
+            }
+        }
+        fn expr(&mut self, e: &Expr) {
+            use mosaic_ir::BinaryOp as B;
+            self.found |= match &e.kind {
+                ExprKind::Binary(B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge, ..) => false,
+                ExprKind::Binary(_, a, _) | ExprKind::Unary(_, a) => {
+                    matches!(self.program.types.get(a.ty), mosaic_ir::Ty::Int(_))
+                }
+                ExprKind::CallValue(..) | ExprKind::Panic(_) => true,
+                _ => false,
+            };
+            walk::walk_expr(self, e);
+        }
+        fn stmt(&mut self, s: &mosaic_ir::Stmt) {
+            self.found |= matches!(s.kind, StmtKind::While(..));
+            walk::walk_stmt(self, s);
+        }
+    }
+    let mut search = Search {
+        program,
+        found: false,
+        seen: HashSet::new(),
+    };
+    search.expr(e);
+    search.found
 }
 
 /// Whether evaluating a value can change something outside of it, or uses a service.
