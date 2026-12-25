@@ -28,7 +28,7 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - Closing the second by its own button and by its title bar leaves the first, also after a change. Closing the first ends the program with exit code 0, and so does Ctrl+C.
 - In a pseudo terminal: the first window with the note, and `src/main.mos:Quick` for the other one.
 
-The same with tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>` and a build of 17:38, a little before the last corrections in `live.rs`: `tree` shows both windows; `try` types and clicks in the second, gives it another size and closes it, and the first one shows what has come of it.
+The same with tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>` and the build of 18:53: `tree` shows both windows; `try` types and clicks in the second, gives it another size and closes it, and the first one shows what has come of it. A saved change comes in between, and both keep their state.
 
 **How to test it again**: that script, and the commands in the table. Nobody has tried Wayland, macOS, Windows or a real screen with two windows, nor `run --hidden` or `run --target web` with them.
 
@@ -37,8 +37,8 @@ The same with tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>
 | `cargo test -p mosaic_interp` | 270 pass, 1 is ignored | `4df639f84`, 18:46, and `tool_runs` again at `d60bac620` after a correction in it |
 | `cargo test -p mosaic_interp --features check --test pages --test themes --test blocks --test words` | **not run**, though `runtime/page.rs` has changed | |
 | `cargo test -p mosaic_preview` | 33 pass, `how_long_answers_take` is ignored. `a_tool_uses_every_window` ran 30 times more, because it found two mistakes that didn't show each time | `c30dedafe`, 17:47 |
-| `cargo test -p mosaic_cli --test program` | 110 pass, 2 ignored | `7526d980f`, 17:35, so **not run** with `--test` in it |
-| `cargo test -p mosaic_cli --test terminal` | 35 pass, 1 ignored, and `gallery::rows` failed, which the shared branch has corrected since | `aefd931d8`, 16:54 |
+| `cargo test -p mosaic_cli --test program` | all of it: 110 pass, 2 ignored. Only `seeing`: 8 pass | all at `7526d980f`, 17:35; `seeing` at `3a2d95c57`, 18:53 |
+| `cargo test -p mosaic_cli --test terminal` | all of it: 35 pass, 1 ignored, and `gallery::rows` failed, which the shared branch has corrected since. Only `running`: 12 pass, with `an_app_with_several_windows` | all at `aefd931d8`, 16:54; `running` at `3a2d95c57`, 18:54 |
 | `cargo test -p mosaic_tools --lib` | 233 pass, and `what_is_asked_for_comes_after_the_end` failed: the test expected a wrong word. It is corrected since, and **not run** again | `d60bac620`, 18:52 |
 | `cargo test -p mosaic_mcp` | passes; **not run** since `--test` came in | `aefd931d8`, 16:54 |
 | `cargo clippy -p mosaic_interp -p mosaic_preview -p mosaic_cli --all-targets --no-deps -- -D warnings` | passes | before `aefd931d8`; **not run** since the tools came in |
