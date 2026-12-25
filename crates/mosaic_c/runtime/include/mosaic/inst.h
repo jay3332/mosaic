@@ -38,7 +38,7 @@ typedef struct mos_kind {
   void (*disappear)(mos_frame *f);  // `on disappear` of its nodes, last to first, after the tasks were cancelled. Not before the first layout
   // Only for instances.
   bool (*watch)(mos_inst *i);  // calls mos_due and starts, for each `watch` whose value differs; true when one started
-  bool (*fetch)(mos_inst *i);  // the same for each `async computed` whose inputs differ or that has to reload
+  bool (*fetch)(mos_inst *i);  // the same with mos_due_load for each `async computed` whose inputs differ or that has to reload
   bool (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: gives what mos_source_changed gives
   void (*tell)(mos_inst *i, uint32_t cells); // these may have changed: mos_source_stale
   void (*resized)(mos_inst *i, mos_size size);

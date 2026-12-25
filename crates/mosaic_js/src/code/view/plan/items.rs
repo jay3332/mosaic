@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use mosaic_ir::{
-    BlockId, CellId, CellKind, CompId, CompUse, Conversion, Expr, ExprKind, FuncBody, FuncId, View,
+    BlockId, CellId, CellKind, Code, CompId, Conversion, Expr, ExprKind, FuncBody, FuncId, View,
 };
 
 use super::{Plan, What, address};
@@ -85,19 +85,18 @@ impl<'p> Search<'_, 'p> {
     fn finish(self) -> Vec<Item> {
         let again = self.again;
         let item = |(what, count, way): (What, Count, Vec<Step>)| {
-            let known = |step: &Step| again.get(&step.choice.0);
-            let common = way.iter().filter(|step| step.is_common);
+            let known = |step: &Step| again.get(&step.choice.0).copied();
+            let found: Vec<bool> = way.iter().filter_map(known).collect();
+            // The other way to it wasn't followed, so nothing is known about its choices.
+            let common = way.iter().filter(|step| step.is_common && found.is_empty());
             Item {
                 what,
-                count: match way.iter().filter_map(known).any(|is_there_twice| *is_there_twice) {
-                    true => Count::Many,
-                    false => count,
+                count: if found.contains(&true) {
+                    Count::Many
+                } else {
+                    count
                 },
-                // The other way to it wasn't followed.
-                choices: match way.iter().any(|step| known(step).is_some()) {
-                    true => Vec::new(),
-                    false => common.map(|step| step.choice).collect(),
-                },
+                choices: common.map(|step| step.choice).collect(),
             }
         };
         self.out.into_iter().map(item).collect()
@@ -139,12 +138,15 @@ impl<'p> Search<'_, 'p> {
 
     fn views(&mut self, comp: CompId, views: &'p [View], count: Count) {
         let waiting = |waits: bool| if waits { count.maybe() } else { count };
-        let waits = |usage: &CompUse| usage.props.iter().any(|(_, code)| code.needs_size);
+        let waits = |props: &[(CellId, Code)]| props.iter().any(|(_, code)| code.needs_size);
         for view in views {
             match view {
                 View::Node(node) => self.add(What::Node(self.plan.node_at(node)), count),
                 View::Comp(usage) => {
-                    self.add(What::Use(self.plan.use_at(usage)), waiting(waits(usage)));
+                    self.add(
+                        What::Use(self.plan.use_at(usage)),
+                        waiting(waits(&usage.props)),
+                    );
                 }
                 View::If { then, or_else, .. } => {
                     self.each([Some(*then), *or_else].into_iter().flatten(), |s, id| {
@@ -163,7 +165,7 @@ impl<'p> Search<'_, 'p> {
                     self.block(comp, *body, waiting(value.needs_size));
                 }
                 View::ProvideService { value, body, .. } => {
-                    self.block(comp, *body, waiting(waits(value)));
+                    self.block(comp, *body, waiting(waits(&value.props)));
                 }
                 View::Slot { value, .. } => self.value(comp, &value.expr, count.maybe()),
             }
@@ -206,8 +208,10 @@ impl<'p> Search<'_, 'p> {
         let plan = self.plan;
         let of = &plan.program.comps[comp].cells[id].kind;
         let bound = plan.bound.get(&(comp, id));
-        if !matches!(of, CellKind::Prop | CellKind::Computed(_) | CellKind::Let(_))
-            && !(matches!(of, CellKind::Bound) && bound.is_some())
+        if !matches!(
+            of,
+            CellKind::Prop | CellKind::Computed(_) | CellKind::Let(_)
+        ) && !(matches!(of, CellKind::Bound) && bound.is_some())
         {
             return self.add_loose();
         }

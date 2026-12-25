@@ -665,7 +665,10 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         let font = named(&|n| n.name == "font");
-        let base = font.map_or("font.body", |(_, text)| text);
+        // `font: bold` and `font: "Inter"` aren't fonts.
+        let base = font.map(|(_, text)| text);
+        let base = base.filter(|text| text.contains('.') && !text.contains('"'));
+        let base = base.unwrap_or("font.body");
         let shown = format!("font: {base}.{}", made.as_deref().unwrap_or("bold"));
         let diagnostic = diagnostic
             .clone()

@@ -337,8 +337,7 @@ theme A { font { body = "Inter"; code = 12px } }
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
 >>   fix (likely): write `font.body.with(weight: 700)`: 1:92 `700` -> `font.body.with(weight: 700)`
 >> type.mismatch 1:114 `"bold"`: this is a `string`, and a `Font` is expected
->>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
->>   fix (likely): write `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
+>>   fix (likely): use `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
 >> type.mismatch 1:139 `"14px Inter"`: this is a `string`, and a `Font` is expected
 >> type.mismatch 2:25 `"Inter"`: this is a `string`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`

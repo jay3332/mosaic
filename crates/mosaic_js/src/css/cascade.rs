@@ -364,7 +364,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         // Later ones win, so more conditions come after fewer.
         rows.sort_by_key(|set| set.on.len());
         let usual = place(&|_| false);
-        let (apart, has_theme) = (self.web.apart(parent, node), self.web.has_theme(node));
+        let (beside, has_theme) = (self.web.beside(parent, node), self.web.has_theme(node));
         let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
         let mut changes = Vec::new();
         for Set { on, from } in rows {
@@ -380,7 +380,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
             let from = from.iter();
             let when = from.fold(When::always(), |when, i| when.and(&whens[*i]));
-            let seen = when.seen_inside(parent.marker(), &apart, has_theme);
+            let when = self.web.possible(parent, &when);
+            let seen = when.seen_inside(parent.marker(), &beside, has_theme);
             if seen.is_never() {
                 continue;
             }
@@ -496,7 +497,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     // Most sets change nothing, and to write down when they hold can take long.
                     let when = when.get_or_insert_with(|| {
                         let from = from.iter().map(|i| blocks[*i].when());
-                        from.fold(When::always(), |all, when| all.and(&when))
+                        let when = from.fold(When::always(), |all, when| all.and(&when));
+                        web.possible(view, &when)
                     });
                     for (numbers, values) in groups {
                         rules.push(Rule {

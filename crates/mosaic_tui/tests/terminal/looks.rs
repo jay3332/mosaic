@@ -771,7 +771,8 @@ fn squares_in_few_colors() {
             .fill(look.accent)
             .border(1.0, look.accent)
             .with([text("x").color(0xffff_ffff)]);
-        let page = look.window().with([square.clone(), square.off(true)]);
+        let faded = square.clone().f(PropId::Opacity, 0.5);
+        let page = look.window().with([square, faded]);
         world.add(&page);
         world.check();
         for y in 0..2 {
@@ -786,7 +787,7 @@ fn squares_in_few_colors() {
             );
         }
         let behind = |y| world.terminal.cell(1, y).pen.bg;
-        assert_ne!(behind(0), behind(1), "the second one is disabled");
+        assert_ne!(behind(0), behind(1), "one that is faded");
     }
 }
 

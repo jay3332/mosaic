@@ -9,9 +9,9 @@ use mosaic_ir::{
 
 use super::labels::roots;
 use super::sizes::{Axis, Layer, call_layer, cond_needs_size, fills, leads_to, needs_size};
-use super::walk::{Look, blocks_of, parts};
+use super::walk::{Look, Steps, blocks_of, parts};
 use crate::checker::Checker;
-use crate::hash::Set;
+use crate::hash::{Map, Set};
 
 /// What makes the content of a view wider, besides its children and its limits.
 const WIDENS: [PropId; 9] = [
@@ -245,7 +245,11 @@ struct Rows<'p> {
     program: &'p Program,
     found: Vec<(&'p Component, &'p CompUse)>,
     slots: Set<(CompId, CellId)>,
+    /// The calls of each component, with the one that they are in, if somebody has asked.
+    calls: Option<Map<CompId, Calls<'p>>>,
 }
+
+type Calls<'p> = Vec<(CompId, &'p CompUse)>;
 
 impl<'p> Rows<'p> {
     fn children(&mut self, id: CompId, views: &'p [View]) {
@@ -270,22 +274,30 @@ impl<'p> Rows<'p> {
     /// The views that calls of a component pass for one of its properties.
     fn given(&mut self, id: CompId, cell: CellId) {
         let program = self.program;
-        for (user, comp) in program.comps.iter_enumerated() {
-            let blocks: Vec<_> = comp.blocks.indices().collect();
-            for usage in parts(comp, &blocks).comps {
-                let of_cell = |(of, _): &&(CellId, Code)| usage.comp == id && *of == cell;
-                for (_, code) in usage.props.iter().filter(of_cell) {
-                    let mut look = Look::new(program);
-                    look.view(&code.expr);
-                    for block in look.blocks {
-                        if let Some(block) = comp.blocks.get(block) {
-                            self.children(user, &block.views);
-                        }
+        let calls = self.calls.get_or_insert_with(|| calls_of_each(program));
+        for (user, usage) in calls.get(&id).cloned().unwrap_or_default() {
+            for (_, code) in usage.props.iter().filter(|(of, _)| *of == cell) {
+                let mut look = Look::new(program);
+                look.view(&code.expr);
+                for block in look.blocks {
+                    if let Some(block) = program.comps[user].blocks.get(block) {
+                        self.children(user, &block.views);
                     }
                 }
             }
         }
     }
+}
+
+fn calls_of_each(program: &Program) -> Map<CompId, Calls<'_>> {
+    let mut calls: Map<CompId, Calls<'_>> = Map::default();
+    for (user, comp) in program.comps.iter_enumerated() {
+        let blocks: Vec<_> = comp.blocks.indices().collect();
+        for usage in parts(comp, &blocks).comps {
+            calls.entry(usage.comp).or_default().push((user, usage));
+        }
+    }
+    calls
 }
 
 /// Whether a call shares the space of its row without saying how narrow it can get, and shows `of`. `layers` are the calls that lead to
@@ -296,11 +308,12 @@ fn is_open<'p>(
     of: CompId,
     is_shown: bool,
     layers: &mut Vec<Layer<'p>>,
+    steps: &Steps,
 ) -> bool {
     let comp = &program.comps[id];
     let is_shown = is_shown || id == of;
     // One that shows itself without end has another message.
-    if layers.len() > program.comps.len() + 1 {
+    if layers.len() > program.comps.len() + 1 || !steps.next() {
         return false;
     }
     roots(comp).into_iter().any(|view| {
@@ -316,7 +329,7 @@ fn is_open<'p>(
             }
             View::Comp(usage) => {
                 layers.push(call_layer(comp, usage));
-                is_open(program, usage.comp, of, is_shown, layers)
+                is_open(program, usage.comp, of, is_shown, layers, steps)
             }
             _ => return false,
         };
@@ -385,6 +398,7 @@ impl Checker<'_> {
             program,
             found: Vec::new(),
             slots: Set::default(),
+            calls: None,
         };
         for (id, comp) in program.comps.iter_enumerated() {
             let blocks: Vec<_> = comp.blocks.indices().collect();
@@ -399,8 +413,8 @@ impl Checker<'_> {
             let mut calls = rows.found.iter();
             let call = calls.find(|(comp, usage)| {
                 let mut layers = vec![call_layer(comp, usage)];
-                leads_to(program, usage.comp, of, 0)
-                    && is_open(program, usage.comp, of, false, &mut layers)
+                leads_to(program, usage.comp, of)
+                    && is_open(program, usage.comp, of, false, &mut layers, &Steps::new())
             });
             if let Some((_, usage)) = call {
                 found.push(self.widens(of, at, &needs, usage.span));

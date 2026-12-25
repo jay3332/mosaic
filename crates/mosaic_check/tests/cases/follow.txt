@@ -124,3 +124,7 @@ func size<P, S: Puzzle<P>, A: Missing9<S>>(of: A) -> int = 0
 func b() -> int = size(Net(1))
 component Frame { property children: Missing9; Box { children } }
 component Page { Frame() }
+>> name.unknown 5:21 `Missing9`: there is no type `Missing9` here
+>> name.unknown 6:25 `Missing9`: there is no type `Missing9` here
+>> name.unknown 8:31 `Missing9`: there is no trait `Missing9` here
+>> name.unknown 10:38 `Missing9`: there is no type `Missing9` here

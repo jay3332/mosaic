@@ -100,27 +100,6 @@ impl Library<'_> {
                 return Some(Example { place: None, text });
             }
         }
-        if let Some((_, part)) = self.part(topic)
-            && part.kind == PartKind::Field
-        {
-            // `Font("serif", size: 19px)` says more about a field than `ink.font.size * 0.36`.
-            let made = Wanted {
-                pattern: Pattern::Argument(vec![&part.name], vec![&page.name]),
-                ..self.wanted(topic, page)
-            };
-            let found = self.use_of(&made);
-            let found = found.or_else(|| self.use_of(&self.wanted(topic, page)));
-            // Fields are often given by their place alone, as in `Border(1px, color.border)`.
-            return found.or_else(|| {
-                let of_type = Wanted {
-                    pattern: Pattern::Type(&page.name, false),
-                    declared: page.declarations.iter().map(|d| d.span).collect(),
-                    ..self.wanted(topic, page)
-                };
-                let is_made = |found: &Example| found.text.contains(&format!("{}(", page.name));
-                self.use_of(&of_type).filter(is_made)
-            });
-        }
         let found = self.use_of(&self.wanted(topic, page));
         if found.is_some() {
             return found;

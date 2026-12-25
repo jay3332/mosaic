@@ -889,3 +889,36 @@ component Card {
 >>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
 >> type.operator 6:18 `100px + 20`: `+` doesn't work between a `px` and a number
 >>   fix (likely): give the number the unit `px`: 6:28 `` -> `px`
+
+## fonts by the name of their weight
+component Page {
+  Column {
+    Text("a", font: bold)
+    Text("a", font: .bold)
+    Text("a", font: light)
+    Text("a", font: bold, weight: 700)
+    Text("a", font: font.title, weight: 700)
+    Text("a", font: title)
+  }
+}
+>> name.unknown 3:21 `bold`: there is no name `bold` here
+>>   fix (likely): use `font.body.bold`: 3:21 `bold` -> `font.body.bold`, 6:21 `bold` -> `font.body.bold`
+>> type.unknown_implied 4:22 `bold`: `Font` has nothing named `.bold`
+>>   fix (likely): use `font.body.bold`: 4:21 `.bold` -> `font.body.bold`
+>> name.unknown 5:21 `light`: there is no name `light` here
+>>   fix (likely): use `font.body.with(weight: 300)`: 5:21 `light` -> `font.body.with(weight: 300)`
+>> component.unknown_argument 6:27 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.with(weight: 700)`
+>> component.unknown_argument 7:33 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.title.with(weight: 700)`
+>> name.unknown 8:21 `title`: there is no name `title` here
+>>   fix (certain): use `font.title`: 8:21 `title` -> `font.title`
+
+## tokens made from themselves
+theme A { color { accent = accent; line = color.lin; danger = color.danger; link = color.accent } }
+theme B { color { accent: Color = if look.dark { accent } else { #112233 } } }
+>> name.unknown 1:28 `accent`: there is no name `accent` here
+>> token.unknown 1:49 `lin`: there is no token `lin` in the group `color`
+>>   fix (likely): use `link`: 1:49 `lin` -> `link`
+>> theme.cycle 1:69 `danger`: the token `color.danger` can't be made from itself
+>> name.unknown 2:50 `accent`: there is no name `accent` here
