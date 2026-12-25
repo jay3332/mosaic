@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-25 19:20 UTC
 Paths: `crates/mosaic_check` for `asset` and for what is computed while a program is built, `mosaic_data`, `mosaic_tools`, `mosaic_lsp`, `std/core/{assets,test}.mos`, `std/markdown`, and `page` in `mosaic_js`, `mosaic_c`, `mosaic_interp`
 
-On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on [`library-4`](library-4.md), and has `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it with all that they have: nobody needs those any more, this one is the one to join. The sixth machine is switched off, and the seventh goes on here.
+On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on `local/library-4-joined`, which is [`library-4`](library-4.md) with the shared branch of 20:00 (`9cfcf4c7b`), and has `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it with all that they have: nobody needs those any more, this one is the one to join. The sixth machine is switched off, and the seventh goes on here.
 
 ## Done
 
@@ -76,4 +76,6 @@ All ten are answered on the board. What is left of them stands in *To go on*.
 - A message of `panic` with a line break in it is cut there in C.
 - `pixels::glass_looks_the_same` can hang in a browser, and then the whole job ends without a result.
 - The language server offers no paths inside of the text of an `asset`.
+- `state_stays_where_it_has_a_place` in `mosaic_js/tests/again.rs` fails by chance on a busy computer: 3 of 10 times here, and as often in `library-4` without any of this. `again.js` asks for the focus while the page loads for the second time.
+- A name that is twice in the runtime for browsers ends the build of a page only with `debug_assert`. A finished `mosaic` writes the page without a word, and the second function wins. `Whole` finds it, a test with `--release` doesn't: `CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true` does.
 - What `mosaic build` keeps in its cache has names that come from the content, so two programs with one name don't meet there. An earlier version of this report said so by mistake: it was the folder for what a program stores.
