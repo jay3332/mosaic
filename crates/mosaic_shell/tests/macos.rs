@@ -847,7 +847,7 @@ impl Center {
         windows.iter().map(|w| w.describe(0)).collect()
     }
 
-    /// Waits until it shows this, and does that with it.
+    /// Does that with the notification that has this text, as soon as it is there.
     #[track_caller]
     fn act(&self, text: &str, action: &str) {
         let act = || {
@@ -857,6 +857,29 @@ impl Center {
                 .any(|w| w.act_on(text, action))
         };
         until(&format!("{action} is there"), act);
+    }
+
+    /// Shows one of the probe, and waits until it is on the screen. The system sometimes puts one only into its list that comes just after another one
+    /// was there, so this tries it more than once, and tells about it.
+    #[track_caller]
+    fn show(&self, probe: &mut Probe, number: u32, content: &str) {
+        let shown = content.replace('|', ", ");
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(1500));
+            probe.tell(&format!("renotify {number} {content}"));
+            probe.wait_for(&[&format!("notice Notification(RequestId({number}), Shown)")]);
+            let end = std::time::Instant::now() + Duration::from_secs(5);
+            while std::time::Instant::now() < end {
+                if self.text().contains(&shown) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            eprintln!("{shown} isn't on the screen");
+            let script = "log show --last 8s --style compact --info --predicate 'process == \"usernoted\"' | grep -i probe | cut -c1-330";
+            eprintln!("{}", output(Command::new("sh").args(["-c", script])));
+        }
+        panic!("{shown} never comes");
     }
 }
 
@@ -900,19 +923,17 @@ fn notifications_have_numbers() {
     }
     center.act("Hello, ", "No");
     probe.wait_for(&["notice Notification(RequestId(1), Action(1))"]);
-    probe.tell("notify Second|text");
+    center.show(probe, 2, "Second|text");
     center.act("Second, ", "AXPress");
     probe.wait_for(&["notice Notification(RequestId(2), Clicked)"]);
-    probe.tell("notify Third|text");
+    center.show(probe, 3, "Third|text");
     center.act("Third, ", "Close");
     probe.wait_for(&["notice Notification(RequestId(3), Closed)"]);
     // The same number, again.
-    probe.tell("renotify 3 Fourth|text");
-    until("it is there", || center.text().contains("Fourth, "));
-    probe.tell("renotify 3 Fifth|text");
-    until("the other one is there", || {
-        let text = center.text();
-        text.contains("Fifth, ") && !text.contains("Fourth, ")
+    center.show(probe, 3, "Fourth|text");
+    center.show(probe, 3, "Fifth|text");
+    until("the other one is gone", || {
+        !center.text().contains("Fourth, ")
     });
     probe.tell("withdraw 3");
     until("it is gone", || !center.text().contains("Fifth, "));

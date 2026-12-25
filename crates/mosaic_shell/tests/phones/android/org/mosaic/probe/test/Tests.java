@@ -1008,7 +1008,8 @@ public final class Tests extends Instrumentation {
             tapOnFirst("Clear all");
         }
         waitFor("notice Notification(RequestId(" + number + "), Closed)");
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        // The list may have gone by itself, so the key for that could be for the program.
+        shell("cmd statusbar collapse");
         tell("renotify+" + number + "+Gone%7Ctext");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
         tell("withdraw+" + number);
