@@ -116,7 +116,8 @@ component One {
       when style.ink == none { set color = color.text_muted },
     )
     // On a ground with a color, those of the code couldn't be read.
-    case code(language, text) => Code(text, block: true, language: if style.ink == none { language } else { "" })
+    case code(language, text) =>
+      Code(text, block: true, language: if style.ink == none { language } else { "" })
     case table(columns, head, rows) => Cells(columns, head: head, rows: rows, style: style)
     case picture(picture, label) => Image(
       picture,

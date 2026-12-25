@@ -1269,7 +1269,7 @@ func f() {
 (module (func f (block (let a (< b (+ (await c) d))))))
 
 === what a component says of its page
-component A { page(title: "x", also: [])  save() }
+component A { page(title: "x", also: []); save() }
 ---
 (module (component A (page (: title "x") (: also (list))) (view (call save ()))))
 
