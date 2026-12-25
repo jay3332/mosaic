@@ -61,7 +61,7 @@ test "a list goes through a folder" {
   expect photos == [asset("photos/cat.png"), asset("photos/dog.png")]
   expect pairs[1].0 == "dog.png" && pairs[1].1 == asset("photos/dog.png")
   expect texts == ["texts/a.md", "texts/b.md"]
-  expect bytes == texts.map(text => text.bytes)
+  expect bytes == texts.map(text => text.to_bytes())
   expect names.filter(name => name.starts_with("d")).map(name => asset("photos/$name")) == [asset("photos/dog.png")]
 }
 
