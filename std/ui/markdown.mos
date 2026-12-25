@@ -317,7 +317,8 @@ func escaped(address: string, is_in_angles: bool) -> string {
 // Tests
 
 /// Blocks as a short text, so that a test shows what it expects.
-func drawn(text: string, pictures: Pictures = .all) -> string = parse(text, pictures: pictures).map(drawn_block).join(" ")
+func drawn(text: string, pictures: Pictures = .all) -> string =
+  parse(text, pictures: pictures).map(drawn_block).join(" ")
 
 func drawn_block(block: Block) -> string = match block {
   case heading(level, id, text) => "h$level#$id(${drawn_pieces(text)})"
@@ -425,8 +426,17 @@ test "pictures that aren't loaded" {
   }
   // What a browser would load from somewhere else, however it is written.
   for foreign in [
-    "HTTP://a.example/b.png", "//a.example/b.png", "/\\\\a.example/b.png", "\\\\\\\\a.example/b.png", "&#9;//a.example/b.png",
-    "/&#10;/a.example/b.png", "ht&#13;tps://a.example/b.png", "&#1;https:a.example/b.png", "data:image/png,a", "blob:a", "file:///b.png",
+    "HTTP://a.example/b.png",
+    "//a.example/b.png",
+    "/\\\\a.example/b.png",
+    "\\\\\\\\a.example/b.png",
+    "&#9;//a.example/b.png",
+    "/&#10;/a.example/b.png",
+    "ht&#13;tps://a.example/b.png",
+    "&#1;https:a.example/b.png",
+    "data:image/png,a",
+    "blob:a",
+    "file:///b.png",
   ] {
     for block in parse("![a]($foreign)", pictures: .own) {
       expect if let .paragraph(text) = block { text[0].text == "a" && text[0].href != none } else { false }

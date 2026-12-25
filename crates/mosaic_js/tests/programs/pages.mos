@@ -36,7 +36,7 @@ component About {
 component Main {
   Column(width: .fill, height: .fill) {
     if self.width < 600px { Text("On a small screen") } else { Text("On a wide screen") }
-    Row(gap: 8px) { Link("Birds", to: "/")  Link("About", to: "/about") }
+    Row(gap: 8px) { Link("Birds", href: "/")  Link("About", href: "/about") }
     Router()
   }
 }
