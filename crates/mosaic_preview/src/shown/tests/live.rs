@@ -167,12 +167,12 @@ fn the_window_shows_what_a_tool_did() {
         open.screen.pass(300.0);
     }
     assert!(open.screen.has("It is 6"));
-    let (width, height) = open.with_tool(|mut program| {
+    let picture = open.with_tool(|mut program| {
         let mut shots = Shots::running(&mut program, None).expect("it answers");
-        let sheet = shots.sheet(None);
-        (sheet.pixels.width(), sheet.pixels.height())
+        shots.sheet(Some(2.0)).pixels
     });
-    assert!(width >= 1200 && height > 0, "{width}x{height}");
+    // As many pixels as the window has, and the same ones.
+    assert!(picture == open.screen.pixels);
 }
 
 #[test]

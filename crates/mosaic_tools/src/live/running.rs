@@ -50,7 +50,7 @@ pub fn open(what: Option<&str>, is_running: bool) -> Result<Meant, Failure> {
     let called: Vec<_> = called.filter(|app| is_called(app.hello(), name)).collect();
     match called.is_empty() {
         true => Err(failure),
-        false => the_only(called, name).map(running),
+        false => the_only(called, &format!("`{name}`")).map(running),
     }
 }
 
@@ -73,17 +73,21 @@ fn find(what: Option<&str>) -> Result<Connection, Failure> {
     let apps = apps(&places);
     let what = what.unwrap_or(".");
     let place = fs::canonicalize(what).ok();
-    let fits = |app: &Connection| match &place {
-        Some(place) => is_from(app.hello(), place) || is_called(app.hello(), what),
-        None => is_called(app.hello(), what),
-    };
     let named = match what {
         "." => "from here".to_owned(),
         what => format!("`{what}`"),
     };
-    let (found, others): (Vec<_>, Vec<_>) = apps.found.into_iter().partition(fits);
-    if !found.is_empty() {
-        return the_only(found, &named);
+    let mut others = apps.found;
+    for is_in in [is_from, has] {
+        let fits = |app: &Connection| {
+            let is_there = |place| is_in(app.hello(), place);
+            is_called(app.hello(), what) || place.as_deref().is_some_and(is_there)
+        };
+        let (found, rest): (Vec<_>, Vec<_>) = others.into_iter().partition(fits);
+        if !found.is_empty() {
+            return the_only(found, &named);
+        }
+        others = rest;
     }
     let failure = Failure::usage(match what {
         "." => "nothing that is running was started from here".to_owned(),
@@ -103,9 +107,18 @@ fn is_from(app: &Hello, place: &Path) -> bool {
         let file = app.what.split(':').next().unwrap_or_default();
         return !file.is_empty() && folder.join(file) == *place;
     }
+    folder.starts_with(place) || package_of(place) == Some(folder)
+}
+
+/// Whether a file is in the package that a program shows, and not only a component of it.
+fn has(app: &Hello, file: &Path) -> bool {
+    app.what.is_empty() && package_of(file) == Some(Path::new(&app.folder))
+}
+
+/// The folder of the package that a file or a folder is in.
+fn package_of(place: &Path) -> Option<&Path> {
     let mut around = place.ancestors();
-    let package = around.find(|folder| folder.join("mosaic.toml").is_file());
-    folder.starts_with(place) || package.is_some_and(|package| package == folder)
+    around.find(|folder| folder.join("mosaic.toml").is_file())
 }
 
 /// The one of these programs, unless there are several.
@@ -122,8 +135,11 @@ fn the_only(mut found: Vec<Connection>, named: &str) -> Result<Connection, Failu
 fn list(apps: &[Connection]) -> String {
     let app = |app: &Connection| {
         let hello = app.hello();
-        let from = place_of(hello);
-        format!("{} is {} from {}", hello.number, hello.name, shown(&from))
+        let from = match shown(&place_of(hello)) {
+            from if from == "." => "here".to_owned(),
+            from => from,
+        };
+        format!("{} is {} from {from}", hello.number, hello.name)
     };
     apps.iter().map(app).collect::<Vec<_>>().join(", ")
 }
@@ -366,11 +382,15 @@ mod tests {
             // Somewhere in the package.
             (inside, [true, false]),
             (folder.join("a.mos"), [false, true]),
+            (folder.join("b.mos"), [false, false]),
             (folder.join("board/mosaic.toml"), [false, false]),
         ] {
             let is = [&board, &a].map(|app| is_from(app, &place));
             assert_eq!(is, expected, "{place:?}");
         }
+        // A file of the package means the program of the package, if nothing was started from the file itself.
+        assert!(has(&board, &folder.join("board/mosaic.toml")));
+        assert!(!has(&board, &folder.join("a.mos")) && !has(&a, &folder.join("a.mos")));
         fs::remove_dir_all(folder).expect("it is gone");
     }
 
