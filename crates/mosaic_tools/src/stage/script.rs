@@ -310,7 +310,11 @@ fn take(
 ) -> Result<(Program, Option<String>), Failure> {
     let mut program = program.clone();
     use_theme(&mut program, around);
-    let mut options = MonoOptions::app();
+    let mut options = MonoOptions {
+        // The state of the program before may lack what is new.
+        defaults: true,
+        ..MonoOptions::app()
+    };
     let mut component = None;
     let mut routes = Vec::new();
     match subject {

@@ -115,7 +115,7 @@ def in_design(known):
     for path in sorted((ROOT / "docs/design").glob("*.md")):
         text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
         for code in re.findall(rf"`({CODE})`", text):
-            if code not in MEMBERS and code.split(".")[1] not in ("md", "mos") and (code.split(".")[0] in groups or f"(`{code}`)" in text or f"error `{code}`" in text):
+            if code not in MEMBERS and code.split(".")[1] not in ("md", "mos", "rs") and (code.split(".")[0] in groups or f"(`{code}`)" in text or f"error `{code}`" in text):
                 found.setdefault(code, set()).add(path.name)
     return found
 

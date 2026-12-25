@@ -316,6 +316,55 @@ fn a_changed_program_goes_on() {
     assert!(screen.has("Now it is 3"));
 }
 
+const NOTES: &str = "struct Note { title: string }
+enum Kind { case plain  case big(size: int) }
+export component App {
+  state notes: List<Note> = []
+  state kind = Kind.plain
+  Column {
+    Button(on click => { notes.push(Note(title: \"n${notes.count}\")); kind = .big(4) }) { \"Add\" }
+    for note in notes key note.title { Text(\"It is ${note.title}\") }
+    match kind {
+      case .plain => Text(\"plain\")
+      case .big(size) => Text(\"big $size\")
+    }
+  }
+}
+";
+
+#[test]
+fn what_is_new_in_a_type_has_its_default() {
+    let folder = Folder::new("defaults", NOTES);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    screen.click(Role::Button, "Add");
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("It is n1") && screen.has("big 4"));
+    let more = NOTES
+        .replace("title: string }", "title: string  stars: int = 5 }")
+        .replace("size: int)", "size: int, more: int = 6)")
+        .replace(
+            ".big(size) => Text(\"big $size\")",
+            ".big(size, more) => Text(\"big $size $more\")",
+        )
+        .replace(
+            "Text(\"It is ${note.title}\")",
+            "Text(\"It is ${note.title} with ${note.stars}\")",
+        );
+    folder.write(&more);
+    screen.read();
+    assert!(screen.has("It is n1 with 5"));
+    assert!(screen.has("big 4 6"));
+    // Without a default nobody knows what it is, so this state starts again, and the other one stays.
+    folder.write(
+        &more
+            .replace("stars: int = 5", "stars: int = 5  size: int")
+            .replace("title: \"n", "size: 1, title: \"n"),
+    );
+    screen.read();
+    assert!(!screen.has("It is n1 with 5"));
+    assert!(screen.has("big 4 6"));
+}
+
 #[test]
 fn mistakes_lie_over_the_program_until_they_are_corrected() {
     let folder = Folder::new("mistakes", LIST);

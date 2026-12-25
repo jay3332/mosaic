@@ -1,0 +1,136 @@
+// Kernels with loops in loops, each once for a number of rounds that nobody knows when translating.
+
+const table: List<int> = [3, 17, 8, 30, 1, 22, 9, 14, 27, 5, 19, 12, 25, 6, 31, 11]
+
+func hash(x: int, y: int) -> float {
+  var h = x.wrapping_mul(374761393) ^ y.wrapping_mul(668265263)
+  h = (h ^ (h >> 13)).wrapping_mul(1274126177)
+  return float(h & 65535) / 65535
+}
+func noise(x: float, y: float) -> float {
+  let (ix, iy) = (x.floor(), y.floor())
+  let (a, b) = (x - float(ix), y - float(iy))
+  let (u, v) = (a * a * (3 - 2 * a), b * b * (3 - 2 * b))
+  let low = hash(ix, iy) * (1 - u) + hash(ix + 1, iy) * u
+  let high = hash(ix, iy + 1) * (1 - u) + hash(ix + 1, iy + 1) * u
+  return low * (1 - v) + high * v
+}
+func clouds(x: float, y: float) -> float {
+  var (sum, size, f) = (0.0, 0.5, 1.0)
+  for _ in 0..<5 {
+    sum += noise(x * f, y * f) * size
+    size *= 0.5
+    f *= 2
+  }
+  return sum
+}
+func far(x: float, y: float, z: float) -> float {
+  let (a, b, c) = (x - x.floored() - 0.5, y - y.floored() - 0.5, z - z.floored() - 0.5)
+  return (a * a + b * b + c * c).sqrt() - 0.3
+}
+func hit(t: float) -> float {
+  var a = 0.05
+  for _ in 0..<40 {
+    let d = far(t + a, t * 0.7, a * 1.3)
+    if d < 0.02 { break }
+    a += d
+  }
+  return a
+}
+
+export func octaves(i: int, most: int) -> float {
+  var t = float(i) * 0.001
+  for _ in 0..<most { t += 0.05 + clouds(t + 1.5, t * 0.7) * 0.1 }
+  return t
+}
+export func rays(i: int, most: int) -> float {
+  var (t, sum) = (float(i) * 0.001, 0.0)
+  for _ in 0..<most {
+    sum += hit(t)
+    t += 0.37
+  }
+  return sum
+}
+export func search(i: int, most: int) -> float {
+  var (x, found) = (i, 0)
+  for _ in 0..<most {
+    x = x.wrapping_mul(1103515245).wrapping_add(12345)
+    let wanted = (x >> 16) & 31
+    for k in 0..<16 {
+      if table[k] == wanted {
+        found = found ^ k
+        break
+      }
+    }
+  }
+  return float(found)
+}
+export func blur(i: int, most: int) -> float {
+  var sum = 0.0
+  for r in 0..<most {
+    for dx in -2..2 {
+      for dy in -2..2 { sum += hash((i & 255) + dx + r, (i >> 8) + dy) * (0.1 - 0.02 * float(dx * dx + dy * dy) * 0.5) }
+    }
+  }
+  return sum
+}
+export func matrices(i: int, most: int) -> float {
+  var m = [0.1, 0.2, 0.3, 0.4, 0.5, 0.1, 0.2, 0.3, 0.4, 0.5, 0.1, 0.2, 0.3, 0.4, 0.5, 0.1]
+  m[i & 15] = 0.7
+  for _ in 0..<most {
+    let a = m
+    for x in 0..<4 {
+      for y in 0..<4 {
+        var s = 0.0
+        for k in 0..<4 { s += a[x * 4 + k] * a[k * 4 + y] }
+        m[x * 4 + y] = s * 0.9 + 0.01
+      }
+    }
+  }
+  return m[(i >> 4) & 15]
+}
+export func mandelbrot(i: int, most: int) -> float {
+  var sum = 0
+  for sx in 0..<2 {
+    for sy in 0..<2 {
+      let (a, b) = (float((i & 255) * 2 + sx) / 170 - 2.2, float((i >> 8) * 2 + sy) / 200 - 1.28)
+      var (x, y) = (0.0, 0.0)
+      for _ in 0..<most {
+        if x * x + y * y > 4 { break }
+        let next = x * x - y * y + a
+        y = 2 * x * y + b
+        x = next
+        sum += 1
+      }
+    }
+  }
+  return float(sum)
+}
+export func pairs(i: int, most: int) -> float {
+  var (sum, x) = (0.0, float(i) * 0.01)
+  for a in 0..<most {
+    for b in 0..<most { sum += 1 / (1 + (x - float(b)) * (x - float(b)) + float(a & b)) }
+    x = x * 0.9 + sum * 0.0001
+  }
+  return sum
+}
+// These have no loop whose number of rounds isn't known.
+export func known_nest(i: int, most: int) -> float {
+  var sum = 0.0
+  for x in 0..<200 {
+    for y in 0..<200 { sum += hash(i + x, y) }
+  }
+  return sum + float(most)
+}
+export func known_long(i: int, most: int) -> float {
+  var x = i
+  for r in 0..<60000 { x = x.wrapping_mul(1103515245).wrapping_add(r) }
+  return float(x & 65535) + float(most)
+}
+export func known_short(i: int, most: int) -> float {
+  var sum = 0.0
+  for x in 0..<16 {
+    for y in 0..<32 { sum += noise(float(i) * 0.01 + float(x) * 0.3, float(y) * 0.2) }
+  }
+  return sum + float(most)
+}

@@ -12,9 +12,10 @@ use common::chrome::{Reply, serve};
 use common::entries;
 use common::pictures::{HEIGHT, WIDTH, pictures};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
 use mosaic_ir::Program;
-use mosaic_shader::{Language, translate};
+use mosaic_shader::Language;
 
 const PAGE: &str = include_str!("browser.html");
 
@@ -100,6 +101,16 @@ fn random_functions_do_the_same() {
     }
 }
 
+#[test]
+#[ignore = "needs a browser"]
+fn loops_stop_after_so_many_rounds() {
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_loops(seed, 60);
+        compare(&program, &cases);
+    }
+}
+
 fn compare(program: &Program, cases: &[Case]) {
     let pictures = pictures();
     let draws = || {
@@ -109,7 +120,7 @@ fn compare(program: &Program, cases: &[Case]) {
     };
     let mut jobs = Vec::new();
     let modules = |language| {
-        let of = |case: &Case| translate(program, &[case.func], language).expect("it could be");
+        let of = |case| translated(program, std::slice::from_ref(case), language);
         cases.iter().map(of).collect::<Vec<_>>()
     };
     let (glsl, wgsl) = (modules(Language::Glsl), modules(Language::Wgsl));

@@ -105,6 +105,7 @@ pub struct Runtime {
     speech: locale::Speech,
     shaders: pixels::Shaders,
     shader_runner: Option<&'static (dyn Any + Send + Sync)>,
+    spirv: Option<Translate>,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -218,6 +219,9 @@ pub struct Runtime {
     recorder: Option<Box<trace::Recorder>>,
 }
 
+/// Makes words for Vulkan of both texts for OpenGL.
+pub type Translate = fn([&str; 2]) -> Result<[Vec<u32>; 2], String>;
+
 /// Settings of a [`Runtime`].
 #[derive(Clone)]
 pub struct Options {
@@ -235,6 +239,8 @@ pub struct Options {
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// Makes their words for Vulkan: `mosaic_spirv::pixel`. Only those who paint with it need this.
+    pub spirv: Option<Translate>,
     /// How a place in the source is written, `app.mos:12:3`, for `on stop` of the app. Without it, no place is known there.
     pub places: Option<Rc<dyn Fn(Span) -> String>>,
 }
@@ -250,6 +256,7 @@ impl Default for Options {
             stack_limit: 1 << 20,
             look: Look::default(),
             shaders: None,
+            spirv: None,
         }
     }
 }
@@ -332,6 +339,7 @@ impl Runtime {
             speech: locale::Speech::default(),
             shaders: pixels::Shaders::default(),
             shader_runner: options.shaders,
+            spirv: options.spirv,
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),

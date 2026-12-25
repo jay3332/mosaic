@@ -15,6 +15,7 @@ use crate::{
     unicode::{Props, Script},
 };
 use read_fonts::model;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -72,6 +73,28 @@ impl std::fmt::Display for FontError {
 }
 
 impl std::error::Error for FontError {}
+
+/// Describes the fonts in a file, for tools. Those that [`FontDb::register`] refuses are refused here too.
+pub fn faces(data: &FontData) -> Result<Vec<FaceInfo>, FontError> {
+    open(data).map(|(found, _)| found)
+}
+
+/// The fonts in a file, described and ready.
+fn open(data: &FontData) -> Result<(Vec<FaceInfo>, Vec<model::Font>), FontError> {
+    if !READS_FILES {
+        return Err(FontError::Format);
+    }
+    let found = info::faces(&mut data.0.as_ref()).map_err(|_| FontError::Format)?;
+    if found.is_empty() {
+        return Err(FontError::Format);
+    }
+    let bases = found.iter().map(|info| {
+        let base = model::Font::new(data.0.clone(), info.index);
+        base.ok_or(FontError::Damaged)
+    });
+    let bases = bases.collect::<Result<_, _>>()?;
+    Ok((found, bases))
+}
 
 /// Where a font's data comes from.
 struct File {
@@ -153,6 +176,8 @@ pub struct FontDb {
     generics: [Option<Box<str>>; 4],
     directories: Vec<PathBuf>,
     files: Vec<File>,
+    /// Those that come with Mosaic.
+    bundled: Range<u32>,
     faces: Vec<Face>,
     families: Vec<FamilyEntry>,
     fonts: Vec<Font>,
@@ -188,6 +213,7 @@ impl FontDb {
             generics: [const { None }; 4],
             directories: Vec::new(),
             files: Vec::new(),
+            bundled: 0..0,
             faces: Vec::new(),
             families: Generic::ALL
                 .iter()
@@ -251,6 +277,7 @@ impl FontDb {
 
     /// Registers the fonts that come with Mosaic, and makes `system` and `system_mono` stand for them.
     pub fn add_bundled(&mut self) {
+        let start = self.files.len() as u32;
         for data in [
             assets::INTER,
             assets::INTER_ITALIC,
@@ -260,6 +287,7 @@ impl FontDb {
             // They are tested to load.
             let _ = self.register(FontData::from_static(data));
         }
+        self.bundled = start..self.files.len() as u32;
         for generic in Generic::ALL {
             let family = if generic == Generic::Mono {
                 "JetBrains Mono"
@@ -271,19 +299,12 @@ impl FontDb {
     }
 
     /// Adds the fonts in a file. They are used before those of the machine. Returns the name of the first family.
+    ///
+    /// Of fonts that fit equally well, the one that was added first is used, and those of [`add_bundled`](Self::add_bundled) last: a program can
+    /// bring its own Inter.
     pub fn register(&mut self, data: impl Into<FontData>) -> Result<Family, FontError> {
         let data = data.into();
-        if !READS_FILES {
-            return Err(FontError::Format);
-        }
-        let mut found = info::faces(&mut data.0.as_ref()).map_err(|_| FontError::Format)?;
-        if found.is_empty() {
-            return Err(FontError::Format);
-        }
-        let mut bases = Vec::new();
-        for info in &found {
-            bases.push(model::Font::new(data.0.clone(), info.index).ok_or(FontError::Damaged)?);
-        }
+        let (mut found, bases) = open(&data)?;
         let family = self.family(&found[0].families[0].clone());
         let file = self.files.len() as u32;
         self.files.push(File {
@@ -619,17 +640,22 @@ impl FontDb {
     /// only faces with that character count.
     fn best(&mut self, faces: &[u32], look: Look, must_have: Option<char>) -> Option<FontId> {
         let stands_in = must_have.is_some();
-        let mut order: Vec<(u32, u32)> = faces
+        let mut order: Vec<(u32, bool, u32)> = faces
             .iter()
             .map(|f| {
                 let face = &self.faces[*f as usize];
                 let path = self.files[face.file as usize].path.as_ref();
                 let apple = path.is_some_and(|p| system::is_apple(p));
-                (mismatch(&face.info, look, apple && stands_in), *f)
+                let is_bundled = self.bundled.contains(&face.file);
+                (
+                    mismatch(&face.info, look, apple && stands_in),
+                    is_bundled,
+                    *f,
+                )
             })
             .collect();
         order.sort_unstable();
-        for (_, f) in order {
+        for (.., f) in order {
             if must_have.is_some_and(|c| !self.covers(f, c)) {
                 continue;
             }

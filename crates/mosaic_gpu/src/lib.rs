@@ -31,6 +31,11 @@ mod renderer;
 mod sheet;
 mod slots;
 mod tiles;
+#[cfg(all(
+    feature = "vulkan",
+    not(any(target_arch = "wasm32", target_vendor = "apple"))
+))]
+mod vulkan;
 pub mod window;
 
 pub use canvas::Canvas;
