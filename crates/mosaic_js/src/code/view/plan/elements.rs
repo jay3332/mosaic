@@ -1,0 +1,165 @@
+//! Which element of HTML each view is.
+
+use std::collections::HashSet;
+
+use mosaic_abi::{EventId, PropId, Role};
+use mosaic_base::{Idx, IndexVec};
+use mosaic_ir::CompId;
+use mosaic_ir::style::{Layer, Style};
+
+use super::super::element::{self, Element};
+use super::{NodeIx, Plan, What};
+
+impl<'p> Plan<'p> {
+    /// Whether a view has something wherever its component is used: by itself, or because each of the calls gives it to it.
+    fn always(&self, id: NodeIx, has: &dyn Fn(&Layer<'p>, &Style) -> bool) -> bool {
+        let of = &self.nodes[id];
+        if has(&of.layer, &of.style) {
+            return true;
+        }
+        if !of.calls.iter().any(|id| {
+            self.uses[*id]
+                .outer
+                .as_ref()
+                .is_some_and(|(l, s)| has(l, s))
+        }) {
+            return false;
+        }
+        self.is_root(of.comp, What::Node(id)) && self.always_given(of.comp, has, &mut vec![of.comp])
+    }
+
+    /// The same for the root of a component.
+    fn always_given(
+        &self,
+        comp: CompId,
+        has: &dyn Fn(&Layer<'p>, &Style) -> bool,
+        seen: &mut Vec<CompId>,
+    ) -> bool {
+        if self.starts.contains(&comp) {
+            return false;
+        }
+        let mut uses = self
+            .uses
+            .iter_enumerated()
+            .filter(|(_, of)| of.usage.comp == comp);
+        uses.all(|(id, of)| {
+            if of
+                .outer
+                .as_ref()
+                .is_some_and(|(layer, style)| has(layer, style))
+            {
+                return true;
+            }
+            if !self.is_root(of.comp, What::Use(id)) || seen.contains(&of.comp) {
+                return false;
+            }
+            seen.push(of.comp);
+            self.always_given(of.comp, has, seen)
+        })
+    }
+
+    pub(super) fn decide_elements(&mut self) {
+        let mut facts = IndexVec::new();
+        for (id, of) in self.nodes.iter_enumerated() {
+            let calls = of
+                .calls
+                .iter()
+                .filter_map(|id| self.uses[*id].outer.as_ref());
+            let calls: Vec<_> = calls.map(|(layer, style)| (layer, style)).collect();
+            let sure = element::Sure {
+                role: self.always(id, &|_, style| element::has(style, PropId::Role)),
+                click: self.always(id, &|layer, _| layer.events.contains(EventId::Click)),
+                focusable: self.always(id, &|_, style| element::has(style, PropId::Focusable)),
+            };
+            facts.push(element::Facts::new(
+                self.program,
+                of.node,
+                &of.layer,
+                &of.style,
+                &calls,
+                sure,
+            ));
+        }
+        let children: IndexVec<NodeIx, Vec<NodeIx>> = self
+            .nodes
+            .iter()
+            .map(|of| self.flat(&of.children))
+            .collect();
+        // What is anywhere in it.
+        let mut has_focus = vec![false; self.nodes.len()];
+        let mut has_layer = vec![false; self.nodes.len()];
+        let mut goes_on = true;
+        while goes_on {
+            goes_on = false;
+            for id in self.nodes.indices() {
+                let i = id.index();
+                let focus = (children[id].iter())
+                    .any(|child| facts[*child].takes_focus || has_focus[child.index()]);
+                let layer = (children[id].iter())
+                    .any(|child| facts[*child].is_layer || has_layer[child.index()]);
+                goes_on |= focus != has_focus[i] || layer != has_layer[i];
+                has_focus[i] = focus;
+                has_layer[i] = layer;
+            }
+        }
+        let is_role = |id: &NodeIx, role: Role| facts[*id].role == Some(role);
+        for id in self.nodes.indices() {
+            let is_list = is_role(&id, Role::List)
+                && !children[id].is_empty()
+                && children[id]
+                    .iter()
+                    .all(|child| is_role(child, Role::ListItem));
+            let inside = element::Inside {
+                has_focus: has_focus[id.index()],
+                has_layer: has_layer[id.index()],
+                is_list,
+            };
+            self.nodes[id].element = Element::new(&facts[id], &inside);
+        }
+        // Items of a list are `<li>` only where every list around them is one.
+        let mut elsewhere = HashSet::new();
+        for id in self.nodes.indices() {
+            if self.nodes[id].element.tag != "ul" {
+                elsewhere.extend(children[id].iter().copied());
+            }
+        }
+        for id in self.nodes.indices() {
+            let is_item = is_role(&id, Role::ListItem)
+                && !elsewhere.contains(&id)
+                && self
+                    .nodes
+                    .indices()
+                    .any(|list| children[list].contains(&id));
+            if is_item && self.nodes[id].element.can_be_item {
+                self.nodes[id].element.make_item();
+            }
+        }
+        // In a paragraph, a button or a heading there is only text for HTML.
+        let mut waiting: Vec<NodeIx> = (self.nodes.indices())
+            .filter(|id| self.nodes[*id].element.is_phrasing())
+            .flat_map(|id| children[id].iter().copied())
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some(id) = waiting.pop() {
+            if seen.insert(id) {
+                self.nodes[id].element.make_phrasing();
+                waiting.extend(children[id].iter().copied());
+            }
+        }
+        // Views that can't be used because something around them can't.
+        let mut disabled: Vec<NodeIx> = (self.nodes.indices())
+            .filter(|id| facts[*id].can_be_disabled)
+            .flat_map(|id| children[id].iter().copied())
+            .collect();
+        while let Some(id) = disabled.pop() {
+            if !std::mem::replace(&mut self.nodes[id].element.disabled_around, true) {
+                disabled.extend(children[id].iter().copied());
+            }
+        }
+        for id in self.nodes.indices() {
+            let element = &mut self.nodes[id].element;
+            element.focus_inside = has_focus[id.index()];
+            element.has_leaving = (children[id].iter()).any(|child| facts[*child].has_exit);
+        }
+    }
+}

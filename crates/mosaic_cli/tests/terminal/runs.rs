@@ -129,7 +129,10 @@ fn code_without_an_end_is_stopped() {
     play.wait_for("It is 0");
     play.click("Add", 0);
     play.wait_for("The program has stopped");
+    play.sees("still running after 10 seconds");
     play.sees("src/main.mos:15:");
+    play.press("r");
+    play.wait_without("The program has stopped");
     play.quit();
 }
 

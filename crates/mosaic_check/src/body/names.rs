@@ -682,6 +682,17 @@ impl<'a> Body<'_, 'a> {
         // Not once more for each function that is called.
         self.needs_wrong = true;
         if let Some(func) = self.func
+            && let Some(ast) = self.c.funcs[func].source.func()
+            && ast.is_mutating
+        {
+            let why = "a `mutating` function only changes its value, so it can't have `needs`";
+            self.report(diagnostic.note(why).note(format!(
+                "ask `{}` where `{}` is called, and give it what comes out as a parameter",
+                name.name, ast.name.name
+            )));
+            return;
+        }
+        if let Some(func) = self.func
             && self.default_of.is_none()
             && !self.c.is_in_drawing(func)
             && let Some(edit) = self.c.needs_edit(func, &[name.name])
@@ -903,6 +914,14 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Whether `()` is enough to call a component.
+    pub(super) fn needs_no_arguments(&mut self, view: OtherId) -> bool {
+        let sig = self.c.view_sig(view);
+        sig.is_some_and(|sig| {
+            sig.sig.params.iter().all(|p| p.has_default) && sig.events.iter().all(|e| e.optional)
+        })
+    }
+
     /// Something with a name that isn't a value.
     pub(super) fn not_a_value(&mut self, def: Def, span: Span) {
         let what = self.c.what(def);
@@ -927,12 +946,7 @@ impl<'a> Body<'_, 'a> {
                 if (self.c.others[id].is_view() || self.c.others[id].is_service())
                     && !self.is_constant =>
             {
-                let sig = self.c.view_sig(id);
-                let is_enough = sig.is_some_and(|sig| {
-                    sig.sig.params.iter().all(|p| p.has_default)
-                        && sig.events.iter().all(|e| e.optional)
-                });
-                diagnostic = match is_enough {
+                diagnostic = match self.needs_no_arguments(id) {
                     true => diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()"),
                     false => diagnostic.note(format!("`{text}(…)` makes one")),
                 };

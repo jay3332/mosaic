@@ -150,6 +150,38 @@ impl<'a> Checker<'a> {
         Some(self.enum_type(id))
     }
 
+    /// For `id = com.example.notes` and `icon = asset("icon.png")`, which are texts.
+    fn meant_setting(&self, name: &str, value: &ast::Expr) -> Option<Diagnostic> {
+        let text = self.text(value.span);
+        let (message, title, new) = match name {
+            "id" => {
+                let mut parts = text.split('.');
+                let is_word = |part: &str| {
+                    !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                };
+                if !text.contains('.') || !parts.all(is_word) {
+                    return None;
+                }
+                (
+                    "the `id` is a text",
+                    "put it in quotes",
+                    format!("\"{text}\""),
+                )
+            }
+            "icon" => {
+                let path = text.strip_prefix("asset(")?.strip_suffix(')')?;
+                (
+                    "the icon is given by its path",
+                    "write the path alone",
+                    path.into(),
+                )
+            }
+            _ => return None,
+        };
+        let diagnostic = Diagnostic::error("type.mismatch", value.span, message);
+        Some(diagnostic.fix(FixStatus::Certain, title, value.span, new))
+    }
+
     fn settings_of_app(&mut self, module: ModuleId, ast: &'a ast::App) {
         let mut once = Once::default();
         for (name, value) in &ast.settings {
@@ -159,7 +191,10 @@ impl<'a> Checker<'a> {
             let text = name.name.as_str();
             let is_known = SETTINGS.contains(&text);
             if !is_known {
-                let known = OTHER_SETTINGS.iter().find(|(other, _)| *other == text);
+                let is_free = |name: &str| !ast.settings.iter().any(|(n, _)| n.name == name);
+                let free = SETTINGS.iter().copied().filter(|name| is_free(name));
+                let mut known = OTHER_SETTINGS.iter();
+                let known = known.find(|(other, better)| *other == text && is_free(better));
                 let diagnostic = Diagnostic::error(
                     "app.setting",
                     name.span,
@@ -184,7 +219,7 @@ impl<'a> Checker<'a> {
                         name.span,
                         *better,
                     ),
-                    None => or_similar(diagnostic, *name, SETTINGS),
+                    None => or_similar(diagnostic, *name, free),
                 };
                 self.report(diagnostic.note(format!(
                     "the settings are {}",
@@ -203,6 +238,9 @@ impl<'a> Checker<'a> {
             if !is_known {
                 // Nobody knows what belongs there.
                 self.diagnostics.truncate(reported);
+            } else if let Some(meant) = self.meant_setting(text, value) {
+                self.diagnostics.truncate(reported);
+                self.report(meant);
             }
             // The themes are found with all themes that the program uses.
             let is_theme = text.ends_with("theme");

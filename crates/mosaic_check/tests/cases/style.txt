@@ -198,8 +198,9 @@ func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
->> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
->>   note: constants are evaluated while compiling
+>> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
+>>   4:28 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## rules
 component A {
@@ -368,6 +369,8 @@ component A {
 >> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
 >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
 >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## what nobody can use needs no label
 component A {
@@ -378,8 +381,6 @@ component A {
     Box(on click => print("x"), inert: is_out)
   }
 }
->> access.no_label 5:24 `Box`: this can be used, and has no name for people who only hear the program
->>   note: put a text inside, or say what it is with `label: "…"`
 >> access.no_label 6:5 `Box`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 
@@ -529,13 +530,11 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `.off`: 8:39 `0px` -> `.off`
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
->>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
->>   fix (likely): write `radius.full`: 8:52 `"full"` -> `radius.full`
+>>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
->>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
+>>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`
 
@@ -584,11 +583,9 @@ component A {
   }
 }
 >> type.mismatch 4:10 `"trash"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.trash`: 4:10 `"trash"` -> `.trash`
+>>   fix (certain): use `.trash`: 4:10 `"trash"` -> `.trash`
 >> type.mismatch 5:10 `"arrow-left"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
+>>   fix (certain): use `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
 >> type.mismatch 6:10 `"trahs"`: this is a `string`, and an `IconData` is expected
 >>   note: an icon isn't a text, and has a name after a dot, such as `.check`
 >>   fix (likely): use the icon `.trash`: 6:10 `"trahs"` -> `.trash`
@@ -604,11 +601,9 @@ component A {
 >> type.mismatch 11:11 `name`: this is a `string`, and an `image` is expected
 >>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
 >> type.mismatch 12:22 `"x"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 12:22 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 12:22 `"x"` -> `.x`
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 13:18 `"x"` -> `.x`
 
 ## comparisons with a condition of the view
 component A {

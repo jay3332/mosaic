@@ -156,7 +156,7 @@ static void Frame_show(Frame *self, uint32_t dirty) {
       mos_node before = mos_node_after(f, 3);
       self->text_again = text_new(f->parent, before);
       text_set(self->text_again, MOS_STR(s_again));
-      mos_slot_show(&self->slot_2, self->children, f, 5, f->parent, before);
+      mos_slot_change(&self->slot_2, self->children, f, 5, f->parent); // as generated code does the first time and later
       return;
     }
     if (!self->twice && self->text_again) {

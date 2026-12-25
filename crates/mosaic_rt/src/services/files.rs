@@ -42,13 +42,15 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
         })
 }
 
-/// A name for a file that takes the place of another, in the same folder.
+/// What the names of unfinished files begin and end with.
+const UNFINISHED: (&str, &str) = (".mosaic-", ".new");
+
+/// A name for a file that takes the place of another, in the same folder. It says nothing of the other, whose name may be as long as names can be.
 fn beside(path: &Path) -> PathBuf {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}-{number}.new", std::process::id()));
-    path.with_file_name(name)
+    let (start, end) = UNFINISHED;
+    path.with_file_name(format!("{start}{}-{number}{end}", std::process::id()))
 }
 
 /// Writes a file that isn't there yet, also in one step. Of several programs that try it at the same time, one succeeds.
@@ -123,6 +125,8 @@ fn list(path: &Path, is_root: bool) -> Result<Vec<String>, FileProblem> {
     for entry in entries {
         names.push(entry?.file_name().to_string_lossy().into_owned());
     }
+    // A program that was stopped in the middle leaves them behind.
+    names.retain(|name| !(name.starts_with(UNFINISHED.0) && name.ends_with(UNFINISHED.1)));
     names.sort();
     Ok(names)
 }
@@ -305,6 +309,17 @@ mod tests {
         assert_eq!(list(path.parent().unwrap(), false).unwrap(), ["note.txt"]);
         // It can't take the place of a folder, and leaves nothing behind.
         assert!(write(&folder.join("deep"), b"x", true).is_err());
+        let count = || fs::read_dir(&folder).unwrap().count();
+        let before = count();
+        // The longest name that there is.
+        let long = "я".repeat(127);
+        write(&folder.join(&long), b"x", true).unwrap();
+        fs::remove_file(folder.join(&long)).unwrap();
+        write(&folder.join(&long), b"x", false).unwrap();
+        fs::remove_file(folder.join(&long)).unwrap();
+        assert_eq!(count(), before);
+        // What a program has left behind that was stopped in the middle is no file of the app.
+        fs::write(beside(&folder.join("deep/er")), b"x").unwrap();
         assert_eq!(list(&folder.join("deep"), false).unwrap(), ["er"]);
         fs::remove_dir_all(folder).unwrap();
     }

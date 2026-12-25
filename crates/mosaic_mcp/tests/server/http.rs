@@ -4,25 +4,36 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::LazyLock;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
+use mosaic_mcp::Key;
 
 use crate::common::{Folder, call, code, old, request, said};
 
+/// The word in its address.
+const KEY: &str = "a-word_4711";
+
 /// One server for all tests, as there would be for all agents. It ends with them.
-static PORT: LazyLock<u16> = LazyLock::new(|| {
+static PORT: LazyLock<u16> = LazyLock::new(start);
+
+fn start() -> u16 {
     static FOLDER: LazyLock<Folder> = LazyLock::new(Folder::package);
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
     let port = listener.local_addr().expect("an address").port();
     let project = FOLDER.project();
-    thread::spawn(move || mosaic_mcp::serve_http(&listener, project));
+    let key = Key::new(KEY).expect("a word");
+    thread::spawn(move || mosaic_mcp::serve_http(&listener, &key, project));
     port
-});
+}
 
 fn connect() -> TcpStream {
-    let stream = TcpStream::connect(("127.0.0.1", *PORT)).expect("it listens");
+    connect_to(*PORT)
+}
+
+fn connect_to(port: u16) -> TcpStream {
+    let stream = TcpStream::connect(("127.0.0.1", port)).expect("it listens");
     let wait = Some(Duration::from_secs(20));
     stream.set_read_timeout(wait).expect("a time");
     stream
@@ -59,7 +70,7 @@ fn bytes(headers: &[(&str, String)], body: &str) -> String {
         .map(|(name, value)| format!("{name}: {value}\r\n"))
         .collect();
     format!(
-        "POST /mcp HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+        "POST /{KEY} HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
     )
 }
@@ -182,7 +193,7 @@ fn only_this_computer() {
     // What a page can send without asking first.
     assert_eq!(with(&message, &[("Content-Type", "text/plain")]).0, 415);
     let options = format!(
-        "OPTIONS /mcp HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: https://evil.example\r\n\r\n"
+        "OPTIONS /{KEY} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: https://evil.example\r\n\r\n"
     );
     assert_eq!(send(options).0, 403);
 }
@@ -191,7 +202,9 @@ fn only_this_computer() {
 fn never_on_other_addresses() {
     let listener = TcpListener::bind(("0.0.0.0", 0)).expect("a port");
     let folder = Folder::package();
-    let error = mosaic_mcp::serve_http(&listener, folder.project()).expect_err("it doesn't start");
+    let key = Key::random().expect("the system has random numbers");
+    let error =
+        mosaic_mcp::serve_http(&listener, &key, folder.project()).expect_err("it doesn't start");
     assert_eq!(error.kind(), ErrorKind::InvalidInput);
 }
 
@@ -231,14 +244,45 @@ fn statuses() {
     assert_eq!((status, code(&answer)), (200, Some(-32601)));
     let host = format!("Host: 127.0.0.1:{}\r\n", *PORT);
     for method in ["GET", "DELETE", "PUT"] {
-        assert_eq!(send(format!("{method} /mcp HTTP/1.1\r\n{host}\r\n")).0, 405);
-    }
-    for path in ["/", "/mcp/", "/../mcp", "/etc/passwd"] {
         assert_eq!(
-            send(format!("POST {path} HTTP/1.1\r\n{host}\r\n")).0,
-            404,
-            "{path}"
+            send(format!("{method} /{KEY} HTTP/1.1\r\n{host}\r\n")).0,
+            405
         );
+    }
+}
+
+/// Whoever doesn't know the word gets the same answer to everything.
+#[test]
+fn only_with_the_key() {
+    let message = call(1, "check", obj! {});
+    let text = bytes(&headers(&message), &message.to_string());
+    let expected = send(text.replace(KEY, "mcp"));
+    assert_eq!(expected.0, 404);
+    assert!(!expected.1.to_string().contains(KEY));
+    let start = &KEY[..KEY.len() - 1];
+    for path in [
+        "/",
+        "/mcp",
+        &format!("/{start}"),
+        &format!("/{start}2"),
+        &format!("/{KEY}/"),
+        &format!("/{KEY}{KEY}"),
+        &format!("//{KEY}"),
+        &format!("/../{KEY}"),
+        &format!("/?{KEY}"),
+        &format!("/{}", KEY.to_uppercase()),
+    ] {
+        let sent = text.replacen(&format!("/{KEY}"), path, 1);
+        assert_eq!(send(&sent), expected, "{path}");
+        // Nor does anybody learn what else would be wrong.
+        for (from, to) in [
+            ("Host: 127.0.0.1", "Host: evil.example"),
+            ("Host:", "Origin: https://evil.example\r\nHost:"),
+            ("POST", "GET"),
+            ("Content-Type", "Kind"),
+        ] {
+            assert_eq!(send(sent.replacen(from, to, 1)), expected, "{path}, {to}");
+        }
     }
 }
 
@@ -266,7 +310,7 @@ fn damaged_requests() {
         ("Content-Length: 0\r\n\r\n", 400),
         ("no colon\r\n\r\n", 400),
     ] {
-        let sent = format!("POST /mcp HTTP/1.1\r\n{host}{rest}");
+        let sent = format!("POST /{KEY} HTTP/1.1\r\n{host}{rest}");
         assert_eq!(send(&sent).0, status, "{rest}");
     }
     for start in [
@@ -277,7 +321,7 @@ fn damaged_requests() {
         assert_eq!(send(start).0, 400, "{start}");
     }
     let long = format!(
-        "POST /mcp HTTP/1.1\r\n{host}X: {}\r\n\r\n",
+        "POST /{KEY} HTTP/1.1\r\n{host}X: {}\r\n\r\n",
         "x".repeat(100_000)
     );
     assert_eq!(send(long).0, 431);
@@ -358,12 +402,14 @@ fn many_at_once() {
 
 #[test]
 fn clients_that_wait_or_leave() {
+    // A server of its own, because others get no place in it as long as those who have left aren't noticed.
+    let port = start();
     let listen = request(
         "a",
         "subscriptions/listen",
         obj! { "notifications" => obj! {} },
     );
-    let mut stream = connect();
+    let mut stream = connect_to(port);
     stream
         .write_all(bytes(&headers(&listen), &listen.to_string()).as_bytes())
         .expect("it reads");
@@ -382,12 +428,19 @@ fn clients_that_wait_or_leave() {
     drop(stream);
     // Those who go without their answer don't take anything with them.
     let message = call(1, "check", obj! {});
-    for _ in 0..100 {
-        let mut stream = connect();
+    let ask = || {
+        let mut stream = connect_to(port);
         stream
             .write_all(bytes(&headers(&message), &message.to_string()).as_bytes())
             .expect("it reads");
+        stream
+    };
+    for _ in 0..100 {
+        ask();
     }
-    thread::sleep(Duration::from_millis(500));
-    assert_eq!(with(&message, &[]).0, 200);
+    let until = Instant::now() + Duration::from_secs(20);
+    while read(&mut ask()).0 != 200 {
+        assert!(Instant::now() < until, "there is no place for others");
+        thread::sleep(Duration::from_millis(100));
+    }
 }

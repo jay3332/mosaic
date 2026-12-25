@@ -130,7 +130,11 @@ impl<'a> Checker<'a> {
         let name = path.replace('/', ".");
         let is_std = entry.package == STD_PACKAGE;
         let start = Span::new(file, 0, 0);
-        for part in path.split('/') {
+        // Nobody imports a file that is alone, such as `1.mos` for trying something.
+        let same_package = |f: &&crate::project::File| f.package == entry.package;
+        let is_alone =
+            !path.contains('/') && self.project.files.iter().filter(same_package).count() == 1;
+        for part in path.split('/').filter(|_| !is_alone) {
             let good = part.starts_with(|c: char| c.is_ascii_lowercase())
                 && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && TokenKind::of_word(part).is_name();
@@ -396,6 +400,10 @@ impl<'a> Checker<'a> {
             }
             return;
         }
+        // `app.duplicate` says it.
+        if self.is_app(def) && self.is_app(old.def) {
+            return;
+        }
         self.report(
             Diagnostic::error(
                 "name.duplicate",
@@ -407,6 +415,13 @@ impl<'a> Checker<'a> {
             )
             .label(old.span, "the first one is here"),
         );
+    }
+
+    fn is_app(&self, def: Def) -> bool {
+        match def {
+            Def::Other(id) => matches!(self.others[id].item.kind, ItemKind::App(_)),
+            _ => false,
+        }
     }
 
     fn is_template(&self, def: Def) -> bool {

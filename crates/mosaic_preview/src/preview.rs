@@ -1,7 +1,7 @@
 //! A running program that is replaced when it is saved, without anything of the window around it.
 
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_abi::Cursor;
 use mosaic_base::json::Json;
@@ -78,6 +78,8 @@ pub struct Preview {
     unpainted: Vec<IRect>,
     /// What the program calls its window, once it has another name than at the start.
     title: Option<String>,
+    /// How the clocks here differ from UTC, now and in half a year, and when to look again.
+    offsets: Option<([f64; 2], f64)>,
     /// The pointer and the field that has the focus, as the window was told last.
     cursor: Cursor,
     field: Option<TextInputState>,
@@ -134,6 +136,7 @@ impl Preview {
             next: None,
             unpainted: Vec::new(),
             title: None,
+            offsets: None,
             cursor: Cursor::Auto,
             field: None,
         };
@@ -148,20 +151,32 @@ impl Preview {
         Ok(preview)
     }
 
-    /// Goes on with a changed program, with the state that still has a place. A program that has stopped starts anew.
+    fn start_anew(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
+        self.end();
+        let resize = self.resize.take();
+        *self = Self::start(loaded, self.around.clone(), now)?;
+        tell::event("loaded", obj! { "again" => true }, |style| {
+            format!("{}\n", style.dim("Started anew."))
+        });
+        if let Some(resize) = resize {
+            self.input(resize);
+        }
+        Ok(())
+    }
+
+    /// Goes on with a changed program, with the state that still has a place. If that state is what stops the program again, it starts anew.
     pub fn load(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
         let is_same = self.session.setup().component == loaded.component;
-        if !is_same || self.session.stopped().is_some() {
-            self.end();
-            let resize = self.resize.take();
-            *self = Self::start(loaded, self.around.clone(), now)?;
-            tell::event("loaded", obj! { "again" => true }, |style| {
-                format!("{}\n", style.dim("Started anew."))
-            });
-            if let Some(resize) = resize {
-                self.input(resize);
+        if !is_same {
+            return self.start_anew(loaded, now);
+        }
+        let had_stopped = self.session.stopped().is_some();
+        let again = had_stopped.then(|| loaded.clone());
+        if had_stopped {
+            if let Some(dog) = &self.around.dog {
+                dog.forgive();
             }
-            return Ok(());
+            (self.stop, self.is_told) = (None, false);
         }
         if let Some(Input::Resize { size, .. }) = &self.resize {
             // The changed program is laid out for this size from the start.
@@ -169,6 +184,9 @@ impl Preview {
         }
         self.desk.go_on(loaded.assets);
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
+        if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
+            return self.start_anew(loaded, now);
+        }
         tell_kept(restored.kept, restored.lost.len());
         self.sources = loaded.sources;
         self.missing = loaded.missing;
@@ -304,7 +322,25 @@ impl Preview {
     pub fn pass(&mut self, now: f64) {
         let now = now - self.start;
         self.run(|session| session.runtime().wake(now));
+        self.follow_clocks(now);
         self.settle();
+    }
+
+    /// Tells the program when the computer has got to another time zone. Nothing says so by itself, so it is looked for once a second, but only
+    /// when something else happens too.
+    fn follow_clocks(&mut self, now: f64) {
+        const HALF_A_YEAR: f64 = 182.0 * 86_400_000.0;
+        if self.offsets.is_some_and(|(_, next)| now < next) {
+            return;
+        }
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let at = since_1970.unwrap_or_default().as_secs_f64() * 1000.0;
+        // Both, because two places can have the same time in one half of the year only.
+        let offsets = [at, at + HALF_A_YEAR].map(mosaic_tui::utc_offset);
+        let before = self.offsets.replace((offsets, now + 1000.0));
+        if before.is_some_and(|(before, _)| before != offsets) {
+            self.run(Session::travelled);
+        }
     }
 
     /// Gives the program what is there already, tells what it has printed, and says why it has stopped, if it has.

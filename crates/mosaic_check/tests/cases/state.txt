@@ -826,6 +826,25 @@ service store {
 >>   note: it is a copy, so `first` stays as it is if it changes
 >>   fix (likely): make `second` a `var`: 17:5 `let` -> `var`
 
+## adding to a list with `+=`
+component Names {
+  state names = ["Ana"]
+  Column {
+    Button("Add", on click => names += ["Ben"])
+    Button("Add both", on click => names += ["Ben", "Cleo"])
+    Button("Twice", on click => names += names)
+    Button("Wrong", on click => names += [1])
+    "${names.count}"
+  }
+}
+>> type.operator 4:31 `names += ["Ben"]`: `+` doesn't work on a `List<string>`
+>>   fix (certain): use `push`: 4:31 `names += ["Ben"]` -> `names.push("Ben")`
+>> type.operator 5:36 `names += ["Ben", "Cleo"]`: `+` doesn't work on a `List<string>`
+>>   fix (certain): use `append`: 5:36 `names += ["Ben", "Cleo"]` -> `names.append(["Ben", "Cleo"])`
+>> type.operator 6:33 `names += names`: `+` doesn't work on a `List<string>`
+>>   fix (certain): use `append`: 6:33 `names += names` -> `names.append(names)`
+>> type.operator 7:33 `names += [1]`: `+` doesn't work between a `List<string>` and a `List<int>`
+
 ## the last item of a copy
 
 func last(names: List<string>, more: List<string>?) -> string? {
@@ -875,3 +894,14 @@ component Page {
 }
 >> name.unknown 3:32 `setCount`: there is no name `setCount` here
 >>   note: a `state` is assigned like a variable: `count = …`
+
+## a circle through a function
+component App {
+  state n = 1
+  computed a = twice() + 1
+  computed b = a * 2
+  func twice() -> int = b * 2
+  Button("$a $b $n", on click => n += 1)
+}
+>> computed.cycle 3:16 `twice()`: `a` needs its own value
+>>   note: `a` uses `b` through `twice`, which uses `a`

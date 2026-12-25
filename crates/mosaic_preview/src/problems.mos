@@ -44,7 +44,11 @@ export component Problems {
     "There are $count mistakes"
   }
   computed next = if stopped {
-    "It starts again when you save a change."
+    if cells {
+      "It starts again when you save a change, or press `r`."
+    } else {
+      "It starts again when you save a change."
+    }
   } else if behind {
     "The last version that worked is behind this. It goes on when you save the corrected file."
   } else {
@@ -61,6 +65,10 @@ export component Problems {
     on key(key) {
       if key.is(.escape) && behind {
         print("hide")
+        return true
+      }
+      if stopped && key.text == "r" {
+        print("again")
         return true
       }
       return false

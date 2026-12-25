@@ -1,0 +1,7 @@
+{
+  "name": "lens",
+  "version": "3.1.0",
+  "description": "Shapes of packages whose first file only names another one, and that have two names for one thing",
+  "main": "index.js",
+  "types": "index.d.ts"
+}

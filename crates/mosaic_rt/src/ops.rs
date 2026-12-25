@@ -82,13 +82,18 @@ pub(crate) enum Arrival {
     Picture(u32, Option<mosaic_paint::Pixmap>),
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
-    Drop(mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),
+    Drop(
+        usize,
+        mosaic_scene::Point,
+        Vec<(String, Vec<u8>)>,
+        Option<String>,
+    ),
 }
 
 struct Inbox {
     arrivals: Vec<Arrival>,
     /// Makes the main thread look here.
-    wake: Option<Box<dyn Fn() + Send>>,
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// For tests that look at what arrives, which is the same for all of them.
@@ -105,18 +110,24 @@ fn inbox() -> MutexGuard<'static, Inbox> {
 }
 
 /// What wakes the main thread when something arrives.
-#[cfg(any(feature = "desktop", feature = "terminal"))]
-pub(crate) fn set_waker(wake: impl Fn() + Send + 'static) {
-    inbox().wake = Some(Box::new(wake));
+#[cfg(any(feature = "desktop", feature = "terminal", feature = "embed"))]
+pub(crate) fn set_waker(wake: impl Fn() + Send + Sync + 'static) {
+    inbox().wake = Some(Arc::new(wake));
+}
+
+/// Makes the main thread look whether there is something to do.
+pub(crate) fn wake() {
+    // Nobody has the inbox while others are told.
+    let wake = inbox().wake.clone();
+    if let Some(wake) = wake {
+        wake();
+    }
 }
 
 /// Gives something to the main thread. For all threads.
 pub(crate) fn arrive(arrival: Arrival) {
-    let mut inbox = inbox();
-    inbox.arrivals.push(arrival);
-    if let Some(wake) = &inbox.wake {
-        wake();
-    }
+    inbox().arrivals.push(arrival);
+    wake();
 }
 
 /// Whether something has arrived.
@@ -233,10 +244,22 @@ impl Ops {
         self.last
     }
 
-    /// Whether the program waits for something that needs no time of the clock.
+    /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        self.waiting.len() > self.frames.len()
+        self.waiting.len() > self.frames.len() + crate::services::watch::waiting()
+    }
+
+    /// The tickets of everything that the program waits for, in no order.
+    #[cfg(feature = "test")]
+    pub fn all(&self) -> impl Iterator<Item = Ticket> {
+        self.waiting.keys().copied()
+    }
+
+    /// Whether the program still waits for this.
+    #[cfg(feature = "test")]
+    pub fn waits(&self, ticket: Ticket) -> bool {
+        self.waiting.contains_key(&ticket)
     }
 
     pub fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {

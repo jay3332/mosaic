@@ -124,6 +124,7 @@ const e = pick(true, "a", 1)
 const f = pick(true, none, none)
 >> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
 >>   note: `int?` is the type of an `int` or `none`
+>>   fix (likely): write the type: `pick<int?>(…)`: 4:21 `` -> `<int?>`
 >> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:27 `1` -> `"1"`
 >> type.unknown 7:22 `none`: nothing here says which type `none` has
@@ -210,3 +211,16 @@ func c<T>(x: T) -> T = larger(x, x)
 >>   note: `extend Dot: Shape { … }` gives it
 >> generic.bound 8:24 `larger`: `larger` needs a type with the trait `Shape` for `T`, and `T` doesn't have it
 >>   fix (likely): ask for it with the bound `T: Shape`: 8:9 `` -> `: Shape`
+
+## an extension of a generic type without its parameters
+struct Stack<T> { items: List<T> = [] }
+extend Stack { func size() -> int = items.count }
+extend Stack: Describable { func describe() -> string = "stack" }
+extend Map { func size() -> int = count }
+func main() { print("${Stack(items: [1]).items.count}") }
+>> type.arguments 2:8 `Stack`: `Stack` is generic, and an `extend` names its type parameters
+>>   fix (certain): write `extend<T> Stack<T>`: 2:7 `` -> `<T>`, 2:13 `` -> `<T>`
+>> type.arguments 3:8 `Stack`: `Stack` is generic, and an `extend` names its type parameters
+>>   fix (certain): write `extend<T> Stack<T>`: 3:7 `` -> `<T>`, 3:13 `` -> `<T>`
+>> type.arguments 4:8 `Map`: `Map` is generic, and an `extend` names its type parameters
+>>   fix (certain): write `extend<K, V> Map<K, V>`: 4:7 `` -> `<K, V>`, 4:11 `` -> `<K, V>`

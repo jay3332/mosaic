@@ -150,7 +150,7 @@ typedef struct mos_prop {
   uint8_t prop; // MOS_P_…
   uint8_t from; // MOS_CONST, …
   uint8_t tag;  // for extents: MOS_EXTENT_…
-  uint8_t unused;
+  uint8_t more; // for ids, with `tag` as the lower part: the number of the component whose code gives it, or 0
   union { float f32; int32_t i32; uint32_t u32; } as; // `bool`, enums and colors are u32, extents f32
 } mos_prop;
 enum {
@@ -168,6 +168,9 @@ enum {
 #define MOS_PROP_TOKEN(prop, token) {prop, MOS_TOKEN, 0, 0, {.u32 = (token)}}
 #define MOS_PROP_LENGTH_TOKEN(prop, token) {prop, MOS_TOKEN, MOS_EXTENT_LENGTH, 0, {.u32 = (token)}}
 #define MOS_PROP_SLOT(prop, slot) {prop, MOS_SLOT, 0, 0, {.u32 = (slot)}}
+// An `id` in the code of a component that uses `focus.to`: only there, it can be found by it.
+#define MOS_PROP_ID(constant, component) {MOS_P_ID, MOS_LARGE, (component)&255, (component) >> 8, {.u32 = (constant)}}
+#define MOS_PROP_ID_SLOT(slot, component) {MOS_P_ID, MOS_SLOT, (component)&255, (component) >> 8, {.u32 = (slot)}}
 
 // Conditions, each followed by its parts: MOS_WHEN_ALL with count 2 is followed by two conditions.
 typedef struct mos_cond {
@@ -315,10 +318,13 @@ void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
-void mos_window_set_title(mos_str title);
-void mos_window_close(void);
+// These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
+void mos_window_set_title(mos_node inside, mos_str title);
+void mos_window_close(mos_node inside);
 void mos_window_open_url(mos_str url);
-void mos_focus_to(mos_node inside, mos_str id); // looks inside this node, the root of the calling component; 0 is the whole window
+// Looks inside this node, the root of the calling component, for an id from the code of the component with this number. 0 is the whole window, or any
+// code.
+void mos_focus_to(mos_node inside, uint32_t component, mos_str id);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
@@ -435,7 +441,7 @@ typedef struct mos_app {
   const char *const *files;     // names of source files, by the number in a mos_at
   const void *const *constants; // what MOS_LARGE refers to
   const mos_theme *themes;
-  const mos_window *windows;    // the first one opens at the start
+  const mos_window *windows;    // all open at the start where a program can have several, otherwise the first one
   uint16_t constant_count, theme_count, token_count, window_count;
   uint8_t light_theme, dark_theme;
   uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background

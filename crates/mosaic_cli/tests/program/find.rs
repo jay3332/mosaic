@@ -9,10 +9,10 @@ fn documentation_with_and_without_a_package() {
     let folder = Folder::new(&[]);
     let page = folder.run(&["docs", "Button"]).ended(0);
     assert!(
-        page.starts_with("component Button\nDoes something when pressed."),
+        page.starts_with("component Button\nDoes something when pressed"),
         "{page}"
     );
-    assert!(page.contains("\n  on click()\n"), "{page}");
+    assert!(page.contains("\n  on click()"), "{page}");
     let found = folder.run(&["docs", "pick", "a", "date"]).ended(0);
     assert!(
         found.lines().take(3).any(|line| line.contains("DateField")),

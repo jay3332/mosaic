@@ -23,9 +23,17 @@ pub(crate) enum Use {
 /// What is known of a style after its first use.
 #[derive(Debug)]
 struct Style {
-    at: *const abi::Style,
+    at: *mut abi::Style,
     /// What each slot is for; nothing for conditions.
     slots: Box<[Option<PropId>]>,
+}
+
+impl Drop for Style {
+    fn drop(&mut self) {
+        // The program can start again, with another list of styles.
+        // SAFETY: the program lends its styles for good.
+        unsafe { (*self.at).id = 0 };
+    }
 }
 
 /// The styles, themes and constants of the program, for all windows.
@@ -211,15 +219,34 @@ impl Sheet {
     /// `style` is a style of the program.
     pub unsafe fn style(&mut self, style: *mut abi::Style) -> u32 {
         // SAFETY: the program lends its style, and only this library changes `id`.
-        let (id, style) = unsafe { (&mut (*style).id, &*style.cast_const()) };
-        if *id == 0 {
-            self.styles.push(Style {
-                at: style,
-                slots: slots(style),
-            });
-            *id = self.styles.len() as u32;
+        unsafe {
+            if (*style).id == 0 {
+                let slots = slots(&*style);
+                self.styles.push(Style { at: style, slots });
+                (*style).id = self.styles.len() as u32;
+            }
+            (*style).id
         }
-        *id
+    }
+
+    /// The component whose code gives nodes with this style their id, if it does: 0 when nobody asks.
+    pub fn giver_of_id(&self, style: u32) -> Option<u16> {
+        let style = self.styles.get((style as usize).checked_sub(1)?)?;
+        // SAFETY: the program lent it for good, and it has as many of each as it says.
+        let (props, rules) = unsafe {
+            let style = &*style.at;
+            (
+                abi::slice(style.props, usize::from(style.prop_count)),
+                abi::slice(style.rules, usize::from(style.rule_count)),
+            )
+        };
+        // SAFETY: the same.
+        let in_rules = rules
+            .iter()
+            .map(|rule| unsafe { abi::slice(rule.props, usize::from(rule.count)) });
+        let mut all = std::iter::once(props).chain(in_rules).flatten();
+        let id = all.find(|prop| prop_id(prop.prop) == Some(PropId::Id))?;
+        Some(u16::from_le_bytes([id.tag, id.more]))
     }
 
     /// What a slot is for. The root of a window has no style, which is number 0.

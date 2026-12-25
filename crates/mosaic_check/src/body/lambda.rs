@@ -1,23 +1,20 @@
 //! Lambdas, and functions that are used as values.
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
 use mosaic_ir::{
     BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
+use super::attempt::DEEP;
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
-use crate::again::{Before, keep};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
-use crate::decl::{FuncInfo, Owner};
+use crate::decl::{Def, FuncInfo, Owner, TypeDef};
 use crate::effects::{EffectKind, Passed};
 use crate::hash::Set;
-use crate::text::{count_of, is_inside};
-
-/// How often lambdas with an unknown result can be inside of each other. Each of them may have to be checked twice.
-const DEEP: u32 = 6;
+use crate::text::count_of;
 
 /// Why a lambda can't wait in some places.
 pub(super) const ONLY_ASYNC: &str = "only a function that takes an `async` one waits for it, as `map_async` does for the items of a list";
@@ -34,16 +31,6 @@ struct Shape {
     is_wrong: bool,
     /// A function that isn't `async` is expected.
     sync_wanted: bool,
-}
-
-/// What was there before a lambda was checked for the first time.
-struct Mark {
-    found: Before,
-    unknown: Set<Symbol>,
-    needs_wrong: bool,
-    comps: usize,
-    /// In the component around the lambda: blocks, codes, loops and uses of its size.
-    around: [usize; 4],
 }
 
 impl<'a> Body<'_, 'a> {
@@ -73,7 +60,7 @@ impl<'a> Body<'_, 'a> {
                     }
                 };
                 if again && self.reruns < DEEP {
-                    self.undo(mark, span, &frame);
+                    self.undo(mark, span, &frame.closures);
                     self.reruns += 1;
                     (frame, code) = self.lambda_code(l, &shape, Some(found), span);
                     self.reruns -= 1;
@@ -245,7 +232,7 @@ impl<'a> Body<'_, 'a> {
                 (None, Some(closed)) => closed,
                 (None, None) => {
                     if !shape.is_wrong {
-                        self.unknown_param(param, wanted.is_some());
+                        self.unknown_param(l, param, wanted.is_some());
                     }
                     shape.is_wrong = true;
                     TypeTable::ERROR
@@ -256,19 +243,88 @@ impl<'a> Body<'_, 'a> {
         shape
     }
 
-    fn unknown_param(&mut self, param: &ast::Param, in_call: bool) {
+    fn unknown_param(&mut self, l: &ast::Lambda, param: &ast::Param, in_call: bool) {
         let name = param.name.name;
         let mut diagnostic = Diagnostic::error(
             "type.unknown",
             param.name.span,
             format!("nothing here says which type `{name}` has"),
         );
+        if let Some(meant) = self.type_with_what_is_read(l, name) {
+            let mut edits = Vec::new();
+            for param in l.params.iter().filter(|param| param.ty.is_none()) {
+                let name = param.name.name;
+                let Some(meant) = self.type_with_what_is_read(l, name) else {
+                    edits.clear();
+                    break;
+                };
+                let after = &self.c.project.sources.file(param.name.span.file).text
+                    [param.name.span.end as usize..];
+                edits.push(Edit {
+                    span: param.name.span,
+                    // `p => …` has no parentheses.
+                    text: match after.trim_start().starts_with("=>") {
+                        true => format!("({name}: {meant})"),
+                        false => format!("{name}: {meant}"),
+                    },
+                });
+            }
+            diagnostic = diagnostic.note(format!(
+                "`{meant}` has everything that is read from it here"
+            ));
+            if !edits.is_empty() {
+                let new: Vec<&str> = edits.iter().map(|edit| &edit.text[..]).collect();
+                let title = format!("write `{}`", new.join(", "));
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+            }
+            self.report(diagnostic);
+            return;
+        }
         diagnostic = diagnostic.note(if in_call {
             format!("nothing else in this call says it, so write it: `({name}: int) => …`")
         } else {
             format!("write it: `({name}: int) => …`")
         });
         self.report(diagnostic);
+    }
+
+    /// The only struct that the module knows and that has all fields that a lambda reads from its parameter.
+    fn type_with_what_is_read(&mut self, l: &ast::Lambda, param: Symbol) -> Option<Symbol> {
+        let text = self.c.text(l.body.span);
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut read = Vec::new();
+        for (at, found) in text.match_indices(param.as_str()) {
+            let after = text[at + found.len()..].strip_prefix('.');
+            let Some(after) = after.filter(|_| !text[..at].ends_with(|c| is_word(c) || c == '.'))
+            else {
+                continue;
+            };
+            let end = after.find(|c| !is_word(c)).unwrap_or(after.len());
+            // What a function gives isn't looked up.
+            if end > 0 && !after[end..].starts_with('(') {
+                read.push(Symbol::new(&after[..end]));
+            }
+        }
+        if read.is_empty() {
+            return None;
+        }
+        let names = self.c.modules[self.env.module].names.iter();
+        let structs = names.filter_map(|(name, entry)| match entry.def {
+            Def::Type(TypeDef::Struct(id)) => Some((*name, id)),
+            _ => None,
+        });
+        let structs: Vec<_> = structs.collect();
+        let mut fits = structs.into_iter().filter(|(_, id)| {
+            let sig = self.c.struct_sig(*id);
+            sig.generics.is_empty()
+                && read
+                    .iter()
+                    .all(|name| sig.params.iter().any(|field| field.name == *name))
+        });
+        match (fits.next(), fits.next()) {
+            (Some((name, _)), None) => Some(name),
+            _ => None,
+        }
     }
 
     fn not_async(&mut self, span: Span) {
@@ -505,70 +561,6 @@ impl<'a> Body<'_, 'a> {
                 || !matches!(r.part.ty, t if t == ty || t == TypeTable::NEVER)
         });
         (ty, again)
-    }
-
-    fn mark(&self) -> Mark {
-        let around = self.comp().map(|comp| {
-            let info = &self.c.comps[comp];
-            let blocks = self.c.program.comps[comp].blocks.len();
-            [blocks, info.codes.len(), info.loops.len(), info.sizes.len()]
-        });
-        Mark {
-            comps: self.c.comps.len(),
-            around: around.unwrap_or_default(),
-            found: self.c.before(),
-            unknown: self.unknown.clone(),
-            needs_wrong: self.needs_wrong,
-        }
-    }
-
-    /// Takes back everything that was found in a lambda. What was found elsewhere meanwhile, in constants that it mentions,
-    /// stays.
-    fn undo(&mut self, mark: Mark, span: Span, frame: &Frame) {
-        let c = &mut *self.c;
-        c.take_back(mark.found, span);
-        let inside = |s: Span| is_inside(s, span);
-        if let Some((comp, _)) = self.inside {
-            let [blocks, codes, loops, sizes] = mark.around;
-            for block in &mut c.program.comps[comp].blocks.raw[blocks..] {
-                block.views.clear();
-            }
-            let info = &mut c.comps[comp];
-            keep(&mut info.codes, codes, |n| !inside(n.span));
-            keep(&mut info.loops, loops, |l| !inside(l.head));
-            keep(&mut info.sizes, sizes, |(_, s)| !inside(*s));
-        }
-        for i in mark.comps..c.comps.len() {
-            let info = &mut c.comps[mosaic_ir::CompId(i as u32)];
-            info.codes.clear();
-            info.loops.clear();
-        }
-        self.unknown = mark.unknown;
-        self.needs_wrong = mark.needs_wrong;
-        for func in &frame.closures {
-            self.forget_closure(*func);
-        }
-    }
-
-    /// Empties a function that nothing refers to.
-    fn forget_closure(&mut self, id: FuncId) {
-        let info = &mut self.c.funcs[id];
-        info.effects.clear();
-        info.uses.clear();
-        let inner = std::mem::take(&mut info.closures);
-        let span = self.c.program.funcs[id].span;
-        let nothing = self.void(span);
-        let func = &mut self.c.program.funcs[id];
-        func.locals = IndexVec::new();
-        func.captures = 0;
-        func.params = 0;
-        func.defaults.clear();
-        func.ret = TypeTable::VOID;
-        func.is_async = false;
-        func.body = FuncBody::Expr(nothing);
-        for id in inner {
-            self.forget_closure(id);
-        }
     }
 
     // Making functions

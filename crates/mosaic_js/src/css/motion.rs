@@ -1,9 +1,21 @@
 //! Motions as easings of CSS, transitions, and animations that repeat.
 
-use mosaic_ir::Expr;
+use mosaic_ir::{Const, Expr, ExprKind};
 
+use super::slot::each_result;
 use super::text::{number, px, seconds};
-use super::value::{boolean, case, float, parts};
+use super::value::{bare, boolean, case, float, parts};
+
+/// Whether a transition that a program computes can run together with what is around the view.
+pub fn may_go_with_parent(e: &Expr) -> bool {
+    let is_alone = |e: &Expr| {
+        let with_parent = parts(e).last().map(|part| &bare(part).kind);
+        matches!(with_parent, Some(ExprKind::Const(Const::Bool(false))))
+    };
+    let mut may = false;
+    each_result(e, &mut |e| may |= !is_alone(e));
+    may
+}
 
 /// A `Motion` in the terms of CSS and of the runtime, which has the same calculation for those that a program computes.
 #[derive(Clone, Debug, PartialEq)]

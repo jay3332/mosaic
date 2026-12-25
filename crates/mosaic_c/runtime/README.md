@@ -331,9 +331,9 @@ A `mos_style` is static data: properties in order of their number, then rules wi
 
 Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row_12_click}};` and `mos_node_on(node, Row_12_on, 1, cx)`, where `cx` is the innermost frame whose variables they read. `block.self` of an item is the frame around it. They give true, except key handlers, whose result says whether the key was used.
 
-Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. `color_token`, `font_token` and `focus_token` name `color.text`, `font.body` and `color.focus`, for everything in a window that says nothing else. All of them are the number of the token plus 1, so that 0 is none.
+Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. `color_token`, `font_token` and `focus_token` name `color.text`, `font.body` and `color.focus`, for everything in a window that says nothing else. All of them are the number of the token plus 1, so that 0 is none.
 
-`draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. Both do nothing after removing.
+`draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. It finds only the ids that stand in the code of this component, so in a program with it, ids are `MOS_PROP_ID(constant, component)`, and the kind of the component has this `number`. Both do nothing after removing.
 
 Code that reads a token, not a style, depends on the theme: it needs the cell `MOS_AROUND_THEME` of `mos_around_of`.
 
@@ -423,8 +423,13 @@ Calls with the same handle run one after the other. A function that isn't async,
 
 **Function values** go to Rust and JavaScript as a `mos_callback *`. The library can keep it, call it on every thread with packed arguments, and must end it. During the call that it was given to and on the thread of the program, it runs at once. Otherwise `mos_work_post` brings the arguments to the program, and it runs in a turn of its own; then it can't give a result, and the program stops with `extern.callback` if it should. `T_called` takes the arguments out of their bytes, checks them, and calls the function.
 
-## 16. Not here
+## 16. Tests and libraries
+
+**`test` blocks.** With `MOS_TESTS` the program has a table of tests instead of windows. `mosaic/test.h` and `src/test.c` run them, and the library built with the feature `test` finds nodes, presses, types and moves the time. Generated code only fills the table.
+
+**Libraries.** With `MOS_LIBRARY` there is no `main`. `mosaic/library.h` has what generated code needs for a component that C holds, a `mos_guest`: a bit for each property that was set, a bit for each that is still needed, and functions that make, update and drop its frame. `mos_guests_do` does what waits, before anything else happens. `mosaic/view.h` is copied into the header of each library, so it includes nothing of the core. `tests/library/use.c` of the generator uses all of it.
+
+## 17. Not here
 
 - An engine for JavaScript.
-- `test` blocks and what `std/core/test.mos` offers (`render`, the clock of tests). The interpreter runs them; `tests/order.c` and `tests/fake_scene.c` show what a build that runs them natively would need.
 - Text that isn't ASCII in `upper`, `lower`, `graphemes` and `is_letter`, colors as people see them, and everything of the scene and platform: the library provides them. `tests/fake_scene.c` has simple ones that aren't right for all languages.

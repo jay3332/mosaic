@@ -43,5 +43,10 @@ A command that waits for something else to exist isn't in the table until it doe
 cargo test -p mosaic_cli
 ```
 
+`tests/terminal` runs programs with `mosaic run` in a pseudo-terminal, whose other end is the emulator of `mosaic_tui`: every example that makes sense in
+a terminal is started, looked at and ended (`everything.rs`), every component of `std/ui` is used with keys and the mouse (`gallery.rs`, with the program
+`gallery.mos`), and files change while a program runs (`running.rs`). For looking at a program while working on it there is `stage.rs`, which plays a script and
+writes pictures; how to start it is at its beginning. It also takes compiled programs.
+
 Tests of completion run in the shells that are installed and pass without those that aren't. Tests of missing permissions pass without a check
 for administrators, who may read and write everything.

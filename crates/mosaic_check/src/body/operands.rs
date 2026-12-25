@@ -158,6 +158,10 @@ impl<'a> Body<'_, 'a> {
                 (_, Ty::Enum(id, _)) if self.c.is_load(*id) => {
                     diagnostic = diagnostic.note(self.how_to_read(b.span));
                 }
+                _ if x == TypeTable::COLOR && y == TypeTable::RATIO => {
+                    let how = "`.faded(50%)` makes a color see-through, and `.mix(other, 50%)` puts it together with another one";
+                    diagnostic = diagnostic.note(how);
+                }
                 (_, Ty::Dim(_)) if matches!(op, Op::Div | Op::Rem) => {
                     diagnostic =
                         diagnostic.note(format!("only a `{to}` can be divided by a `{to}`"));
@@ -194,7 +198,7 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fixes.push(fix);
             return diagnostic;
         }
-        if let Some(id) = self.vector(x) {
+        if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
             return self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
         }
         let place = self.c.text(a.span);
@@ -211,12 +215,16 @@ impl<'a> Body<'_, 'a> {
                     _ => format!("\"${{{value}}}\""),
                 },
             ),
-            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y && twice => diagnostic.fix(
-                FixStatus::Likely,
-                "use `concat`",
-                span,
-                format!("{place} = {place}.concat({value})"),
-            ),
+            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y => match &b.kind {
+                ast::ExprKind::List(items) if let [one] = &items[..] => {
+                    let new = format!("{place}.push({})", self.c.text(one.span));
+                    diagnostic.fix(FixStatus::Certain, "use `push`", span, new)
+                }
+                _ => {
+                    let new = format!("{place}.append({value})");
+                    diagnostic.fix(FixStatus::Certain, "use `append`", span, new)
+                }
+            },
             (Ty::List(item), _) if op == Op::Add && self.fits(y, item) => diagnostic.fix(
                 FixStatus::Likely,
                 "use `push`",
@@ -311,7 +319,11 @@ impl<'a> Body<'_, 'a> {
         };
         let literal = self.c.text(literal.span);
         let value = self.c.text(value.span);
-        if value.contains(['"', '\n']) || literal.starts_with("\"\"\"") {
+        // `n += "a"` assigns, so a text in its place would be lost.
+        let sign = self
+            .c
+            .text(Span::new(a.span.file, a.span.end, b.span.start));
+        if value.contains(['"', '\n']) || literal.starts_with("\"\"\"") || sign.contains('=') {
             return None;
         }
         let inner = literal.strip_prefix('"')?.strip_suffix('"')?;

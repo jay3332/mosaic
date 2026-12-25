@@ -200,8 +200,9 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             eval.go_through(a.len() + b.len())?;
             Ok(Value::list(a.iter().chain(b.iter()).cloned().collect()))
         }
-        ("list.filled", [Int(count), value]) if (0..=LONGEST as i128).contains(count) => {
-            let count = *count as usize;
+        // There are none if the number is negative.
+        ("list.filled", [Int(count), value]) if *count <= LONGEST as i128 => {
+            let count = (*count).max(0) as usize;
             eval.go_through(count)?;
             Ok(Value::list(vec![value.clone(); count]))
         }

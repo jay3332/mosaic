@@ -1,9 +1,7 @@
 //! Operators.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::{
-    BinaryOp, BlockId, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
-};
+use mosaic_ir::{BinaryOp, BlockId, Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
@@ -11,8 +9,6 @@ use super::expr::dimension;
 use super::flexible::is_float_literal;
 use super::infer::is_inert;
 use super::{Body, VarKind, Want};
-use crate::decl::Structural;
-use crate::text::is_inside;
 
 /// Whether an operator compares its sides, or looks for one in the other.
 pub(super) fn is_test(op: Op) -> bool {
@@ -305,7 +301,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         match op {
             Op::And | Op::Or => self.logic(op, a, b, span),
-            Op::Coalesce => self.or_else(a, b, span, want),
+            Op::Coalesce => self.coalesce(a, b, span, want),
             Op::In => self.contained_in(a, b, span),
             Op::Eq | Op::Ne => self.equality(op, a, b, span),
             Op::Lt | Op::Le | Op::Gt | Op::Ge => self.comparison(op, a, b, span),
@@ -560,7 +556,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// An operator with a side that never gives a value.
-    fn never_both(&mut self, left: Expr, right: Expr, span: Span) -> Expr {
+    pub(super) fn never_both(&mut self, left: Expr, right: Expr, span: Span) -> Expr {
         let stmt = |value: Expr| Stmt {
             span: value.span,
             kind: StmtKind::Expr(value),
@@ -607,368 +603,6 @@ impl<'a> Body<'_, 'a> {
             span,
         )
     }
-
-    // Comparing
-
-    /// Both sides of a comparison, with a type in common, or `None` after a report.
-    fn alike(&mut self, op: Op, a: &'a ast::Expr, b: &'a ast::Expr) -> Option<(Expr, Expr)> {
-        let (left, right) = match (self.is_flexible(a), self.is_flexible(b)) {
-            (true, false) => {
-                let right = self.value(b, None);
-                let left = self.beside(a, right.ty);
-                (left, right)
-            }
-            (false, true) => {
-                let left = self.value(a, None);
-                let right = self.beside(b, left.ty);
-                (left, right)
-            }
-            (true, true) => {
-                let (mut values, ty) = self.joined(&[a, b], None);
-                if ty == TypeTable::ERROR {
-                    return None;
-                }
-                let right = values.pop()?;
-                return Some((values.pop()?, right));
-            }
-            (false, false) => {
-                let left = self.value(a, None);
-                let is_narrow =
-                    is_float_literal(b) && self.c.underlying(left.ty) == TypeTable::FLOAT32;
-                let right = self.value(b, is_narrow.then_some(TypeTable::FLOAT32));
-                (left, right)
-            }
-        };
-        if self.c.has_error(left.ty) || self.c.has_error(right.ty) {
-            return None;
-        }
-        if left.ty == TypeTable::NEVER || right.ty == TypeTable::NEVER {
-            return Some((left, right));
-        }
-        let ratio = |s: &Self, ty: TyId| s.c.underlying(ty) == TypeTable::RATIO;
-        let float = |s: &Self, ty: TyId| s.c.underlying(ty) == TypeTable::FLOAT;
-        let joined = if ratio(self, left.ty) && float(self, right.ty)
-            || float(self, left.ty) && ratio(self, right.ty)
-        {
-            Some(TypeTable::FLOAT)
-        } else {
-            self.join_two(left.ty, right.ty)
-        };
-        let Some(ty) = joined else {
-            self.not_alike(op, &left, &right, a, b);
-            return None;
-        };
-        let left = self.below_optional(left, ty);
-        let left = self.convert(left, ty, a.span);
-        let right = self.below_optional(right, ty);
-        Some((left, self.convert(right, ty, b.span)))
-    }
-
-    /// A flexible side of a comparison, beside a value of a type.
-    fn beside(&mut self, e: &'a ast::Expr, ty: TyId) -> Expr {
-        if self.c.has_error(ty) {
-            return self.value(e, Some(TypeTable::ERROR));
-        }
-        if super::expr::can_be_none(e) && !matches!(self.c.kind(ty), Ty::Optional(_)) {
-            let shown = self.show(ty);
-            self.report(Diagnostic::error(
-                "type.not_optional",
-                e.span,
-                format!("the other side is a `{shown}`, which is never `none`"),
-            ));
-            return self.error(e.span);
-        }
-        // Integer literals beside a dimension stay numbers, so that the message is about the comparison.
-        let base = self.c.underlying(ty);
-        if matches!(e.kind, ast::ExprKind::Number(_)) && matches!(self.c.kind(base), Ty::Dim(_)) {
-            let want = (base == TypeTable::RATIO).then_some(TypeTable::FLOAT);
-            return self.value(e, want);
-        }
-        self.value(e, Some(ty))
-    }
-
-    fn not_alike(&mut self, op: Op, left: &Expr, right: &Expr, a: &ast::Expr, b: &ast::Expr) {
-        let (x, y) = (self.show(left.ty), self.show(right.ty));
-        let span = a.span.to(b.span);
-        let mut diagnostic = Diagnostic::error(
-            "type.operator",
-            span,
-            format!("`{}` can't compare a `{x}` with a `{y}`", op.text()),
-        );
-        for (value, e) in [(left, a), (right, b)] {
-            if self.loaded_type(value.ty).is_some() {
-                self.report(diagnostic.note(self.how_to_read(e.span)));
-                return;
-            }
-        }
-        if let Some((at, new)) = self.compares_case_with_text((left, a), (right, b)) {
-            let title = format!("use `{new}`");
-            self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
-            return;
-        }
-        // One side converts to the other.
-        for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
-            let is_number = matches!(
-                self.c.kind(self.c.underlying(ty)),
-                Ty::Int(_) | Ty::Float | Ty::Float32
-            );
-            if is_number && self.fits(value.ty, ty) {
-                let text = self.c.text(e.span);
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("make it a `{name}`"),
-                    e.span,
-                    format!("{name}({text})"),
-                );
-                break;
-            }
-            if let ast::ExprKind::Number(_) = e.kind
-                && let Ty::Dim(_) = self.c.kind(self.c.underlying(ty))
-            {
-                let unit = super::call::unit_word(self.c.underlying(ty)).trim_start_matches('1');
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("give the number the unit `{unit}`"),
-                    e.span.at_end(),
-                    unit,
-                );
-                break;
-            }
-        }
-        self.report(diagnostic);
-    }
-
-    fn equality(&mut self, op: Op, a: &'a ast::Expr, b: &'a ast::Expr, span: Span) -> Expr {
-        // `x == none` works for every optional.
-        for (value, none) in [(a, b), (b, a)] {
-            if !is_none(none) || is_none(value) {
-                continue;
-            }
-            let found = self.value(value, None);
-            if self.c.has_error(found.ty) {
-                return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-            }
-            if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
-                let shown = self.show(found.ty);
-                let message = format!("this is a `{shown}`, which is never `none`");
-                let diagnostic = Diagnostic::error("type.not_optional", value.span, message);
-                self.report(self.is_never_none(diagnostic, &found, |d| d));
-                return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-            }
-            self.c.index.types.push((none.span, found.ty));
-            let test = Expr::new(
-                ExprKind::Is(Box::new(found), Box::new(Pattern::None)),
-                TypeTable::BOOL,
-                span,
-            );
-            return if op == Op::Eq { test } else { not(test) };
-        }
-        let Some((left, right)) = self.alike(op, a, b) else {
-            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-        };
-        if left.ty == TypeTable::NEVER || right.ty == TypeTable::NEVER {
-            return self.never_both(left, right, span);
-        }
-        if !self.c.has(left.ty, Structural::Equatable, &self.env) {
-            let shown = self.show(left.ty);
-            let mut diagnostic = Diagnostic::error(
-                "type.not_equatable",
-                span,
-                format!(
-                    "two values of type `{shown}` can't be compared with `{}`",
-                    op.text()
-                ),
-            );
-            let part = self.c.culprit(left.ty, Structural::Equatable, &self.env);
-            if let Some(part) = part {
-                diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
-            }
-            let part = part.unwrap_or(left.ty);
-            diagnostic = self.c.with_bound(diagnostic, part, "Equatable", span);
-            self.report(diagnostic);
-            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-        }
-        let ir = if op == Op::Eq {
-            BinaryOp::Eq
-        } else {
-            BinaryOp::Ne
-        };
-        Expr::new(
-            ExprKind::Binary(ir, Box::new(left), Box::new(right)),
-            TypeTable::BOOL,
-            span,
-        )
-    }
-
-    fn comparison(&mut self, op: Op, a: &'a ast::Expr, b: &'a ast::Expr, span: Span) -> Expr {
-        let Some((left, right)) = self.alike(op, a, b) else {
-            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-        };
-        if left.ty == TypeTable::NEVER || right.ty == TypeTable::NEVER {
-            return self.never_both(left, right, span);
-        }
-        let reported = self.c.diagnostics.len();
-        if !self.must_be_comparable(left.ty, span) {
-            for side in [a.span, b.span] {
-                let ty = self.type_at(side).unwrap_or(TypeTable::ERROR);
-                if let Ty::Optional(_) = self.c.kind(ty)
-                    && let Some(diagnostic) = self.c.diagnostics.get_mut(reported)
-                {
-                    let new = diagnostic.clone().label(side, "this can be `none`");
-                    *diagnostic = new;
-                }
-            }
-            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-        }
-        self.compare(op, left, right, span)
-    }
-
-    pub(super) fn must_be_comparable(&mut self, ty: TyId, span: Span) -> bool {
-        if self.c.is_comparable(ty, &self.env) {
-            return true;
-        }
-        let shown = self.show(ty);
-        let mut diagnostic = Diagnostic::error(
-            "type.not_comparable",
-            span,
-            format!("values of type `{shown}` have no order, because it isn't `Comparable`"),
-        );
-        diagnostic = match self.c.kind(ty) {
-            Ty::Param(..) => self.c.with_bound(diagnostic, ty, "Comparable", span),
-            Ty::Optional(_) => diagnostic.note("`??` or `if let` take care of `none` first"),
-            Ty::Struct(..) | Ty::Enum(..) => diagnostic.note(format!(
-                "`extend {shown}: Comparable {{ func compare(other: {shown}) -> Order … }}` gives them one"
-            )),
-            _ => diagnostic,
-        };
-        self.report(diagnostic);
-        false
-    }
-
-    /// `<` and the others, for two values of the same type that has an order.
-    pub(super) fn compare(&mut self, op: Op, left: Expr, right: Expr, span: Span) -> Expr {
-        // A refinement type is ordered like its base.
-        let (left, right) = (
-            self.without_refinement(left),
-            self.without_refinement(right),
-        );
-        let ty = left.ty;
-        let is_primitive = matches!(
-            self.c.kind(ty),
-            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Char | Ty::Str | Ty::Bool
-        );
-        if is_primitive {
-            let ir = match op {
-                Op::Lt => BinaryOp::Lt,
-                Op::Le => BinaryOp::Le,
-                Op::Gt => BinaryOp::Gt,
-                _ => BinaryOp::Ge,
-            };
-            return Expr::new(
-                ExprKind::Binary(ir, Box::new(left), Box::new(right)),
-                TypeTable::BOOL,
-                span,
-            );
-        }
-        let (Some(of), Some(order)) = (self.c.lang.comparable, self.c.lang.order) else {
-            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
-        };
-        let func = self.c.program.traits[of].methods[0];
-        self.effect(crate::effects::EffectKind::Call(func), span);
-        let order_ty = self.c.ty(Ty::Enum(order, Vec::new()));
-        let compared = Expr::new(
-            ExprKind::CallTrait {
-                of,
-                args: Vec::new(),
-                method: 0,
-                self_ty: ty,
-                type_args: Vec::new(),
-                values: vec![left, right],
-            },
-            order_ty,
-            span,
-        );
-        // `<=` is `!(… is .greater)`.
-        let (case, holds) = match op {
-            Op::Lt => ("less", true),
-            Op::Gt => ("greater", true),
-            Op::Le => ("greater", false),
-            _ => ("less", false),
-        };
-        let cases = &self.c.program.enums[order].cases;
-        let case = cases.iter().position(|c| c.name == case).unwrap_or(0) as u32;
-        let test = Expr::new(
-            ExprKind::Is(
-                Box::new(compared),
-                Box::new(Pattern::Variant(case, Vec::new())),
-            ),
-            TypeTable::BOOL,
-            span,
-        );
-        if holds { test } else { not(test) }
-    }
-
-    // Indexes
-
-    /// `a[i]`
-    pub(super) fn index(&mut self, of: Expr, index: &'a ast::Expr, span: Span) -> Expr {
-        let of = self.without_refinement(of);
-        match *self.c.kind(of.ty) {
-            Ty::List(item) => {
-                let index = self.position(index);
-                let Some(func) = self.c.lang.list_at else {
-                    return self.error(span);
-                };
-                Expr::new(
-                    ExprKind::Call(func, vec![item], vec![of, index]),
-                    item,
-                    span,
-                )
-            }
-            Ty::Map(k, v) => {
-                let key = self.check(index, k);
-                let ty = self.c.optional(v);
-                let Some(func) = self.c.lang.map_get else {
-                    return self.error(span);
-                };
-                Expr::new(ExprKind::Call(func, vec![k, v], vec![of, key]), ty, span)
-            }
-            Ty::Error | Ty::Never => {
-                self.value(index, Some(TypeTable::ERROR));
-                self.error(span)
-            }
-            Ty::Optional(_)
-                if self.is_entry(&of) && self.assigning.is_some_and(|a| is_inside(span, a)) =>
-            {
-                self.value(index, None);
-                self.change_in_entry(of.span, index.span);
-                self.error(span)
-            }
-            _ => {
-                self.value(index, None);
-                let shown = self.show(of.ty);
-                let mut diagnostic = Diagnostic::error(
-                    "type.operator",
-                    span,
-                    format!("`[ ]` gives an item of a list or map, and this is a `{shown}`"),
-                );
-                diagnostic = match self.c.kind(of.ty) {
-                    Ty::Str => diagnostic.note(
-                        "`chars()` gives the characters, and `slice(a, b)` a part of the text",
-                    ),
-                    Ty::Optional(_) => {
-                        diagnostic.note("`?.` or `if let` take care of `none` first")
-                    }
-                    Ty::Tuple(_) => {
-                        diagnostic.note("the parts of a tuple are `.0`, `.1` and so on")
-                    }
-                    _ => diagnostic,
-                };
-                self.report(diagnostic);
-                self.error(span)
-            }
-        }
-    }
 }
 
 /// `!e`
@@ -979,12 +613,4 @@ pub(super) fn not(e: Expr) -> Expr {
         TypeTable::BOOL,
         span,
     )
-}
-
-fn is_none(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::None => true,
-        ast::ExprKind::Paren(inner) => is_none(inner),
-        _ => false,
-    }
 }

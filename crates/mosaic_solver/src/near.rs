@@ -1,0 +1,222 @@
+//! Questions about a few of the facts.
+//!
+//! Facts are mostly written down when a variable is made, and say how it follows from older ones. So whatever a goal is about, most of the
+//! facts that matter for it are found by going back from its variables: those that say something about a variable and only mention older
+//! ones besides, and then those about the older ones. A proof that needs no others is a proof.
+
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
+use crate::engine::{Engine, Status};
+use crate::formula::Formula;
+use crate::proof::{Fact, Proof};
+use crate::solver::Solver;
+use crate::term::{BoolVar, Term, Var};
+use crate::vars::{Definition, Vars};
+use crate::verify::verify;
+
+/// A variable of either kind.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Any {
+    Number(Var),
+    Bool(BoolVar),
+}
+
+/// The facts by the newest variable in them.
+#[derive(Default)]
+pub(crate) struct ByNewest {
+    facts: HashMap<Any, Vec<u32>>,
+    /// The newest variable of each fact. `None` for those without any.
+    newest: Vec<Option<Any>>,
+}
+
+impl ByNewest {
+    /// Forgets all facts but the first ones.
+    pub fn truncate(&mut self, count: usize) {
+        for newest in self.newest.drain(count.min(self.newest.len())..).rev() {
+            if let Some(facts) = newest.and_then(|var| self.facts.get_mut(&var)) {
+                facts.pop();
+            }
+        }
+    }
+
+    fn update(&mut self, vars: &Vars, facts: &[Formula]) {
+        for (index, fact) in facts.iter().enumerate().skip(self.newest.len()) {
+            let mut newest = None;
+            each_var(fact, &mut |var| {
+                if newest
+                    .is_none_or(|known| age(vars, known).cmp(&age(vars, var)) == Ordering::Less)
+                {
+                    newest = Some(var);
+                }
+            });
+            if let Some(var) = newest {
+                self.facts.entry(var).or_default().push(index as u32);
+            }
+            self.newest.push(newest);
+        }
+    }
+}
+
+/// Later variables have greater ones.
+fn age(vars: &Vars, var: Any) -> (u32, u32) {
+    match var {
+        Any::Number(var) => (var.0 * 2 + 1, 0),
+        Any::Bool(var) => (vars.numbers_before(var) * 2, var.0),
+    }
+}
+
+fn each_var(formula: &Formula, see: &mut impl FnMut(Any)) {
+    match formula {
+        Formula::Const(_) => {}
+        Formula::Bool(var) => see(Any::Bool(*var)),
+        Formula::Linear(linear) => each_number(&linear.term, see),
+        Formula::Not(inner) => each_var(inner, see),
+        Formula::And(parts) | Formula::Or(parts) => {
+            parts.iter().for_each(|part| each_var(part, see));
+        }
+        Formula::Iff(parts) => parts.iter().for_each(|part| each_var(part, see)),
+        Formula::Ite(parts) => parts.iter().for_each(|part| each_var(part, see)),
+    }
+}
+
+fn each_number(term: &Term, see: &mut impl FnMut(Any)) {
+    let numbers = term.parts().iter();
+    numbers.for_each(|(var, _)| see(Any::Number(*var)));
+}
+
+/// Variables that matter for a goal.
+struct Needed {
+    numbers: Vec<bool>,
+    bools: Vec<bool>,
+    /// Those that weren't looked at yet.
+    open: Vec<Any>,
+}
+
+impl Needed {
+    fn need(&mut self, var: Any) {
+        let seen = match var {
+            Any::Number(var) => &mut self.numbers[var.index()],
+            Any::Bool(var) => &mut self.bools[var.index()],
+        };
+        if !std::mem::replace(seen, true) {
+            self.open.push(var);
+        }
+    }
+}
+
+impl Solver {
+    /// Looks for a proof of `goal` that only needs facts about what the goal is about, and about what that was made from. That is much
+    /// faster than [`prove`](Self::prove) if there are many others. `None` says nothing: there may be such a proof, or one with other facts.
+    ///
+    /// The proof refers to the negated goal as one more fact, after the others.
+    pub fn prove_near(&mut self, goal: &Formula, steps: u64) -> Option<Proof> {
+        self.near.update(&self.vars, &self.facts);
+        let mut needed = Needed {
+            numbers: vec![false; self.vars.numbers().len()],
+            bools: vec![false; self.vars.bools().len()],
+            open: Vec::new(),
+        };
+        each_var(goal, &mut |var| needed.need(var));
+        let mut chosen = Vec::new();
+        while let Some(var) = needed.open.pop() {
+            if let Any::Number(var) = var {
+                let mut need = |var| needed.need(var);
+                match &self.vars.info(var).definition {
+                    Some(Definition::Ite(when, terms)) => {
+                        each_var(when, &mut need);
+                        terms.iter().for_each(|term| each_number(term, &mut need));
+                    }
+                    Some(Definition::Max(terms) | Definition::Min(terms)) => {
+                        terms.iter().for_each(|term| each_number(term, &mut need));
+                    }
+                    None => {}
+                }
+            }
+            for &fact in self.near.facts.get(&var).into_iter().flatten() {
+                chosen.push(fact);
+                each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+            }
+        }
+        chosen.sort_unstable();
+        let count = chosen.len() as u64;
+        let mut engine = Engine::default();
+        for fact in chosen {
+            engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
+        }
+        let opposite = !goal;
+        engine.assert(&self.vars, Fact(self.facts.len() as u32), &opposite);
+        let status = engine.solve(&self.vars, engine.work() + steps);
+        self.steps_taken += engine.work() + count;
+        let Status::Unsat(step) = status else {
+            return None;
+        };
+        let proof = engine.proof(step);
+        if self.checks_proofs || cfg!(debug_assertions) {
+            self.facts.push(opposite);
+            let is_right = verify(&self.vars, &self.facts, &proof);
+            self.facts.pop();
+            debug_assert!(is_right, "a proof doesn't hold: {proof:?}");
+            if !is_right {
+                return None;
+            }
+        }
+        Some(proof)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Outcome, verify};
+
+    /// Boxes in a line, each one made from those before it, and facts about something else.
+    #[test]
+    fn a_proof_needs_no_other_facts() {
+        let mut solver = Solver::new();
+        let width = solver.real("width");
+        solver.assert(width.ge(100));
+        let mut end = Term::zero();
+        let mut ends = Vec::new();
+        for _ in 0..5 {
+            let other = solver.real("other");
+            solver.assert(other.ge(width));
+            let size = solver.real("size");
+            solver.assert(size.ge(0) & size.le(width / 5));
+            let size = solver.max([size.into(), Term::from(3)]);
+            end += size;
+            ends.push(end.clone());
+        }
+        for end in &ends {
+            let goal = end.le(width);
+            let proof = solver.prove_near(&goal, 100_000).expect("it follows");
+            let mut facts = solver.facts().to_vec();
+            let count = facts.len();
+            facts.push(!&goal);
+            assert!(verify(solver.vars(), &facts, &proof));
+            assert!(proof.facts().iter().all(|fact| fact.index() <= count));
+        }
+        assert!(solver.prove_near(&ends[4].le(width - 1), 100_000).is_none());
+    }
+
+    #[test]
+    fn facts_of_a_scope_end_with_it() {
+        let mut solver = Solver::new();
+        let (a, b) = (solver.real("a"), solver.real("b"));
+        let is_so = solver.boolean("is_so");
+        let first = solver.real("first");
+        solver.assert(b.ge(a));
+        let goal = first.le(b);
+        for _ in 0..2 {
+            assert!(solver.prove_near(&goal, 1000).is_none());
+            solver.push();
+            solver.assert(first.le(a) | is_so);
+            solver.assert(!Formula::from(is_so));
+            assert!(solver.prove_near(&goal, 1000).is_some());
+            solver.pop();
+        }
+        solver.assert(first.le(a) | is_so);
+        assert!(solver.prove_near(&goal, 1000).is_none());
+        assert!(matches!(solver.prove(&goal), Outcome::Sat(_)));
+    }
+}

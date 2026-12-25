@@ -26,6 +26,7 @@ std::process::exit(report.exit().code().into());
 | `watch` | Waiting for changes |
 | `stage` | `Stage`: a component or a whole app that runs without a window, and what `tree`, `render`, `try` and `state` say about one or about a program that is running |
 | `live` | What a program that the interpreter runs answers to tools, and finding the program that somebody means |
+| `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
 | `fix` | Making the fixes that are certain, until none is left |
 | `format` | Formatting files and texts |
 | `declarations` | What a file declares, with signatures and doc comments |
@@ -35,6 +36,7 @@ std::process::exit(report.exit().code().into());
 | `explain` | What codes of messages mean |
 | `doctor` | What is installed, and how to get what is missing |
 | `new` | Making packages, from `templates/` |
+| `run` | Running a program with the interpreter and following its files. `run/terminal.rs` is the host in a terminal, `run/system/` the services of the system for a program that isn't compiled, `run/sheet.rs` the message over a program that has problems, `run/watchdog.rs` stops one that never ends |
 
 ## How it works
 
@@ -47,6 +49,11 @@ Files of packages from repositories are never changed.
 
 **Watching** compares times and sizes of files a few times per second. That works on every system, in containers and on network folders. A
 change counts when nothing else has changed for a moment, so saving many files at once gives one answer.
+
+**Running.** `run::in_terminal` shows a program with `mosaic_tui`: its `terminal_theme`, or `terminal_dark_theme` in a dark terminal, and the color of its
+surface behind everything. When a file changes and the program can still be checked, it goes on with the state that it has. Otherwise it stays as it
+is, under a sheet with the first problem, which Escape closes. What a program prints is shown after it has ended, since the screen is in use. Its data
+is in a folder of its own, or in that of `MOSAIC_DATA`.
 
 **Docs.** Examples come from the programs in `examples/`, then from the package that is open, then from the library itself. Components have
 theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each new component: another test fails without it.

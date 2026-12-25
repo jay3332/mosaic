@@ -184,7 +184,7 @@ In words: a call has the result type of the function if every argument fits its 
 
 *Evaluation.* First the value before the `.`, or the function value that is called. Then the arguments, in the order in which they are written, whatever the order of the parameters. Then the defaults that are needed, in the order of the parameters. Then the body.
 
-*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure.
+*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure. Like the body of a function it can use tokens, which then have the values that they have for the caller.
 
 #error-rule("call.default")[A default uses a parameter, a field or `self`.]
 
@@ -630,7 +630,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   [structs and enums with `Describable`], [what `describe()` gives],
 )
 
-*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
+*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$, and of two that are as near, the one whose last digit is even. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
 
 #table(
   columns: (auto, 1fr, auto),

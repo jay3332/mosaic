@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 use mosaic_abi::EventId;
 use mosaic_ir::{CompKind, Expr, FuncId, Handler, HandlerEvent, LocalId, Ty};
 
+use super::Views;
 use super::frame::Writer;
 use super::nodes::{Given, event_name};
 use super::reads;
 use super::site::Site;
 use super::text::Text;
-use super::{Views, flag_of};
 use crate::code::Fun;
 use crate::code::args::Want;
 use crate::code::value::{Fx, Own, Stops, Val};
@@ -257,22 +257,15 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
+        if site.is_some()
+            && let Some(done) = of_instance("&self->inst", fun, name, args, e)
+        {
+            return Some(done);
+        }
         match name {
             "claim" if site.is_some() => {
                 fun.stmt("mos_claim(&self->inst)", DRAWS);
                 return Some(Val::constant("0", Own::Plain));
-            }
-            "focus.to" if site.is_some() => {
-                let id = fun.wanted(args.first()?, Want::Lent);
-                let fx = id.fx.and(Fx {
-                    stops: Stops::Any,
-                    ..DRAWS
-                });
-                return Some(fun.called(
-                    format!("mos_focus_in(&self->inst, {})", id.text),
-                    e.ty,
-                    fx,
-                ));
             }
             "router.view" => {
                 let path = fun.wanted(args.first()?, Want::Lent);
@@ -283,6 +276,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 ));
             }
             _ => {}
+        }
+        if name.starts_with("testview.") || name.starts_with("found.") {
+            return self.on_test(fun, name, args, e);
         }
         if let Some(name) = name.strip_prefix("canvas.") {
             let at = CANVAS.binary_search_by_key(&name, |entry| entry.0).ok()?;
@@ -369,4 +365,31 @@ impl<'c, 'p> Views<'c, 'p> {
 /// A `px?` as the library takes it.
 fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
+}
+
+/// What depends on the instance that calls it: `focus.to`, `window.close` and `window.set_title`.
+pub(super) fn of_instance<'p>(
+    of: &str,
+    fun: &mut Fun<'_, 'p>,
+    name: &str,
+    args: &'p [Expr],
+    e: &'p Expr,
+) -> Option<Val> {
+    if !["focus.to", "window.close", "window.set_title"].contains(&name) {
+        return None;
+    }
+    let text = args.first().map(|text| fun.wanted(text, Want::Lent));
+    let call = match (name, &text) {
+        ("focus.to", Some(id)) => format!("mos_focus_in({of}, {})", id.text),
+        ("window.set_title", Some(title)) => {
+            format!("mos_window_set_title(mos_window_in({of}), {})", title.text)
+        }
+        ("window.close", _) => format!("mos_window_close(mos_window_in({of}))"),
+        _ => return None,
+    };
+    let fx = Fx {
+        stops: Stops::Any,
+        ..DRAWS
+    };
+    Some(fun.called(call, e.ty, text.map_or(Fx::NONE, |text| text.fx).and(fx)))
 }

@@ -1,6 +1,6 @@
 // Nodes and blocks: templates, `if`, `match`, `for`, slots.
-import { owner, adopt, kill, flag, now, upTo, top, turn, VIEWS } from './tree.js';
-import { leave, stages, beforeChange, enter, freshNodes } from './motion.js';
+import { owner, adopt, kill, flag, now, upTo, top, turn, run, VIEWS } from './tree.js';
+import { lastExit, leave, stages, beforeChange, enter, freshNodes } from './motion.js';
 
 /** Gives a function that makes the node in `html`, or with `many` a fragment with all of them. */
 export const template = (html, many) => {
@@ -18,29 +18,51 @@ export const parse = (html, many) => {
   return many ? nodes : nodes.firstChild;
 };
 
-// The first screen, which is in the HTML already. In the order in which the program makes them, the first node of each template has an attribute `_`, or is a
-// comment that begins with `_`. Its value is how many nodes further the last one is.
+// The first screen, which is in the HTML already. The first node of each template has an attribute `_`, or is a comment that begins with `_`. Its value is the
+// number of the template in the order in which the program makes them, and for one with several nodes `+` and how many nodes further the last one is.
 export const adopting = { _nodes: null, _i: 0 };
+export const markOf = n => n.nodeType === 8 ? n.data[0] === '_' ? n.data.slice(1) : null : n.nodeType === 1 ? n.getAttribute('_') : null;
+export const nodeAfter = (n, count) => {
+  while (count--) n = n.nextSibling;
+  return n;
+};
+export const moreOf = mark => +mark.split('+')[1] || 0;
 export const nextAdopted = html => {
-  let n = adopting._nodes.snapshotItem(adopting._i++), last = n;
-  const count = n.nodeType === 8 ? n.data.slice(1) : n.getAttribute('_');
+  const n = adopting._nodes[adopting._i++], more = moreOf(markOf(n));
   if (!html.startsWith(n.nodeType === 8 ? '<!' : '<' + n.localName)) throw n;
-  for (let i = +count; i--;) last = last.nextSibling;
-  return count ? { firstChild: n, lastChild: last } : n;
+  return more ? { firstChild: n, lastChild: nodeAfter(n, more) } : n;
+};
+/** The `i`-th node of a template in `parent`, where blocks and components can be before it, which the page has already. */
+export const nodeAt = (parent, i) => {
+  // What a template with several nodes gives begins with its own first one, which has a mark too.
+  let n = parent.firstChild, own = !parent.nodeType;
+  for (; ; own = false) {
+    const mark = own || !adopting._nodes ? null : markOf(n);
+    if (mark !== null) n = nodeAfter(n, moreOf(mark) + 1);
+    else if (i--) n = n.nextSibling;
+    else return n;
+  }
+};
+export const findAdopted = into => {
+  const found = document.evaluate('.//*[@_]|.//comment()[starts-with(.,"_")]', into, null, 7), nodes = adopting._nodes = [];
+  adopting._i = 0;
+  for (let i = 0; i < found.snapshotLength; i++) {
+    const n = found.snapshotItem(i), number = parseInt(markOf(n));
+    nodes[number >= 0 ? number : i] = n;
+  }
 };
 /** In `make`, templates give the nodes of `into`. All of them have to be used. */
 export const withAdopted = (make, into) => {
-  adopting._i = 0;
-  adopting._nodes = document.evaluate('.//*[@_]|.//comment()[starts-with(.,"_")]', into, null, 7);
+  findAdopted(into);
   try {
     make();
-    if (adopting._i < adopting._nodes.snapshotLength) throw into;
+    if (adopting._i < adopting._nodes.length) throw into;
   } finally {
     adopting._nodes = null;
   }
 };
 /** Starts the program with the nodes that are in `into`. If they aren't those that it makes, because something has changed the page, it begins again with an empty one. */
-export const runAdopted = (make, into) => turn(() => {
+export const runAdopted = (make, into) => into.firstChild ? turn(() => {
   freshNodes().add(into);                                      //?ENTER
   try {
     withAdopted(() => top._root = make(top), into);
@@ -51,7 +73,7 @@ export const runAdopted = (make, into) => turn(() => {
     into.textContent = '';
     placeNodes(top._root = make(top), into, null);
   }
-});
+}) : run(make, into);
 /** Runs `make` for something that depends on the visitor, and is not in the page. */
 export const withoutAdopted = make => {
   const nodes = adopting._nodes;
@@ -83,6 +105,7 @@ export const removeNodes = b => {
 };
 /** Removes a block: effects first, then its nodes, which may stay a while for an exit transition. */
 export const drop = b => {
+  lastExit(b);                                                 //?EXIT
   kill(b);
   if (leave(b)) return;                                        //?EXIT
   removeNodes(b);

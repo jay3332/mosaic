@@ -1,4 +1,4 @@
-//! Writes the declarations of a library, as `mosaic bind` will:
+//! Writes the declarations of a library, as `mosaic bind` does, but without the rest of Mosaic:
 //!
 //! ```sh
 //! cargo run -p mosaic_bind --example bind -- zlib.h --link z --only 'crc32,gz*'

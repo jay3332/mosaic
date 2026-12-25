@@ -57,6 +57,8 @@ impl Runtime {
         let done = self
             .provide_around(test)
             .and_then(|()| self.run_body(test.func))
+            // What its last lines have changed is followed as well.
+            .and_then(|()| self.leave_test())
             .map_err(|trap| trap.at(test.span));
         if let Err(trap) = done {
             self.stop(trap);

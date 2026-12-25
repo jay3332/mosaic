@@ -5,6 +5,7 @@
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
 mod call;
+mod calls;
 mod constants;
 mod equal;
 mod expr;
@@ -21,7 +22,7 @@ mod stmt;
 mod tasks;
 mod testing;
 mod types;
-mod view;
+pub(crate) mod view;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -136,18 +137,24 @@ pub struct Gen<'p> {
     /// How the JSON that is made or read now has its names.
     names: JsonNames,
     todo: VecDeque<Todo>,
+    /// The next block waits at its end for the removal of the instance.
+    parks: bool,
     /// Finished items, sorted later.
     items: Vec<(Order, Item)>,
     /// Packages that foreign functions come from.
     packages: HashMap<Symbol, Var>,
     tasks: tasks::Facts,
     members: members::Facts,
+    /// What is read of services.
+    services: calls::Calls,
     /// The implementation of each service where nothing else is provided.
     defaults: Defaults,
     /// The languages of the program, if something needs them.
     speech: Option<locale::Speech>,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
+    /// Functions that make them with the default values of their properties.
+    default_makers: HashMap<CompId, Var>,
     /// What is known about views.
     views: view::Views<'p>,
     /// What the program needs and nobody generates yet.
@@ -297,12 +304,15 @@ impl<'p> Gen<'p> {
             json_forms: JsonForms::of(program),
             names: JsonNames::Same,
             todo: VecDeque::new(),
+            parks: false,
             items: Vec::new(),
             packages: HashMap::new(),
             tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
+            services: calls::Calls::of(program),
             speech: None,
             makers: HashMap::new(),
+            default_makers: HashMap::new(),
             views: view::Views::default(),
             defaults,
             missing: Vec::new(),
@@ -318,7 +328,17 @@ impl<'p> Gen<'p> {
     ///
     /// # Errors
     /// When something can't be generated.
-    pub fn script(mut self) -> Result<Script, Vec<Missing>> {
+    pub fn script(self) -> Result<Script, Vec<Missing>> {
+        let is_release = self.options.is_release();
+        let mut script = self.linked()?;
+        if is_release {
+            crate::small::make_small(&mut script);
+        }
+        Ok(script)
+    }
+
+    /// The same, before it was made small.
+    pub(crate) fn linked(mut self) -> Result<Script, Vec<Missing>> {
         self.finish();
         if !self.missing.is_empty() {
             return Err(self.missing);
@@ -327,9 +347,6 @@ impl<'p> Gen<'p> {
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
         self.runtime.link(&mut self.script);
-        if self.options.is_release() {
-            crate::small::make_small(&mut self.script);
-        }
         Ok(self.script)
     }
 

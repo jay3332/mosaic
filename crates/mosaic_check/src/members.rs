@@ -9,7 +9,7 @@ use mosaic_syntax::ast::Ident;
 use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
-use crate::suggest::{Foreign, Use, foreign};
+use crate::suggest::{Foreign, OWN_THEME, Use, foreign};
 use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 
@@ -555,7 +555,13 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        let used = if values { Use::Member } else { Use::Constant };
+        let is_tested =
+            shown.starts_with("TestView<") || matches!(shown.as_str(), "Found" | "TestClock");
+        let used = match values {
+            true if is_tested => Use::Tested,
+            true => Use::Member,
+            false => Use::Constant,
+        };
         if let Some(foreign) = foreign(name.name.as_str(), used)
             && has_what_is_written(foreign, &names)
         {
@@ -563,12 +569,9 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note(foreign.hint);
             }
             if let Some(status) = foreign.fix {
-                diagnostic = diagnostic.fix(
-                    status,
-                    format!("use `{}`", foreign.write),
-                    name.span,
-                    foreign.write,
-                );
+                let title = format!("use `{}`", foreign.write);
+                let edits = self.renamed(name.span, foreign.write);
+                diagnostic = diagnostic.fix_edits(status, title, edits);
             } else if !foreign.write.is_empty() && foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(format!("in Mosaic, this is `{}`", foreign.write));
             }
@@ -591,12 +594,21 @@ impl<'a> Checker<'a> {
         {
             let (least, greatest) = int.range();
             diagnostic = diagnostic.note(format!("`{shown}` goes from {least} to {greatest}"));
+        } else if shown.starts_with("TestView<") {
+            let how = "a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, \"Add\").click()`";
+            diagnostic = diagnostic.note(how);
+        } else if shown == "Theme" {
+            diagnostic = diagnostic.note(OWN_THEME);
         } else if names.is_empty() {
             diagnostic = diagnostic.note(match self.kind(ty) {
                 Ty::Param(_, p) => {
                     format!(
                         "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
                     )
+                }
+                _ if shown == "View" => {
+                    "a view is only shown; in a `test`, `render` makes one that can be looked at"
+                        .to_owned()
                 }
                 _ => format!(
                     "`{shown}` has no members{}",

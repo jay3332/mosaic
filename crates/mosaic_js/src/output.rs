@@ -3,7 +3,9 @@
 use mosaic_base::{SourceMap, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
+use crate::code::view::start::Page;
 use crate::code::{Facts, Gen, Missing};
+use crate::first;
 use crate::js::Script;
 use crate::js::write::{self, Style};
 
@@ -36,9 +38,9 @@ pub struct Options {
     pub is_dev: bool,
     /// What matters more: the size of the output or its speed.
     pub optimize: Optimize,
-    /// How exact the picture is.
+    /// How exact the picture is. Only [`Fidelity::Normal`] can be generated so far: exact pictures need the canvas of native programs.
     pub fidelity: Fidelity,
-    /// Puts what the program shows at first into the HTML.
+    /// Puts what the program shows at first into the HTML, if that doesn't depend on the visitor. Then each route without parameters has a page of its own.
     pub prerender: bool,
     /// The path that the program lives at, such as `/` or `/shop/`.
     pub base_path: String,
@@ -96,6 +98,8 @@ pub struct Output {
     /// Packages and files of others that the script imports, by `import * as x from "source"`. They aren't part of the files. Their versions stand in
     /// the `externs` of the program.
     pub packages: Vec<Symbol>,
+    /// Places whose first screen isn't in the HTML, although it was wanted, and what the program asks for before it: `/`, "`localStorage`".
+    pub empty: Vec<(String, String)>,
 }
 
 impl Output {
@@ -103,6 +107,11 @@ impl Output {
     pub fn manifest(&self) -> Vec<(&str, usize)> {
         let files = self.files.iter();
         files.map(|file| (&*file.path, file.text.len())).collect()
+    }
+
+    fn add(&mut self, path: &str, text: String) {
+        let path = path.to_owned();
+        self.files.push(File { path, text });
     }
 
     /// The text of a file.
@@ -127,6 +136,38 @@ pub fn generate(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
+    if options.fidelity == Fidelity::Exact {
+        return Err(vec![Missing {
+            what:
+                "exact pictures, which are painted into a canvas by the runtime of native programs"
+                    .to_owned(),
+            at: mosaic_base::Span::default(),
+        }]);
+    }
+    if options.prerender && options.entry == Entry::App {
+        return with_screens(program, sources, options);
+    }
+    let (mut script, page) = script(program, options)?;
+    make_small(&mut script, options);
+    let mut output = files(&script, sources, options);
+    if let Some(page) = page {
+        let start = match options.entry {
+            Entry::Tests => TESTS_START,
+            _ => START,
+        };
+        output.add("index.html", page.head + start + &page.body);
+        output.add("app.css", page.css);
+    }
+    Ok(output)
+}
+
+/// Loads the program.
+const START: &str = "<script type=module src=app.js></script>";
+/// Whoever runs the tests chooses one: `program.runTest(program.tests[0][1], program.tests[0][2])`.
+const TESTS_START: &str = "<script type=module>import * as program from './app.js'; globalThis.program = program</script>";
+
+/// The script, which isn't small yet, and what all pages have.
+fn script(program: &Program, options: &Options) -> Result<(Script, Option<Page>), Vec<Missing>> {
     let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
     match &options.entry {
@@ -140,16 +181,87 @@ pub fn generate(
         }
     }
     g.finish();
-    // Tests show views too.
-    let page = (options.entry == Entry::App || g.has_views()).then(|| g.page());
-    let mut output = files(&g.script()?, sources, options);
-    if let Some(page) = page {
-        for (path, text) in [("app.css", page.css), ("index.html", page.html)] {
-            output.files.push(File {
-                path: path.to_owned(),
-                text,
-            });
+    // Tests show views too, and all of them can run in a browser.
+    let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
+    let page = is_page.then(|| g.page());
+    Ok((g.linked()?, page))
+}
+
+fn make_small(script: &mut Script, options: &Options) {
+    if options.is_release() {
+        crate::small::make_small(script);
+    }
+}
+
+/// Generates an app with what it shows at first in its pages.
+fn with_screens(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    options: &Options,
+) -> Result<Output, Vec<Missing>> {
+    let (mut script, page) = script(program, options)?;
+    let page = page.expect("an app has pages");
+    let routes = program.app.iter().flat_map(|app| &app.routes);
+    let has_names = |route: &str| route.contains(['*', ':']);
+    let (open, fixed): (Vec<&str>, Vec<&str>) = routes
+        .map(|(route, _)| &**route)
+        .partition(|route| has_names(route));
+    let mut places = vec!["/"];
+    places.extend(fixed.into_iter().filter(|route| *route != "/"));
+    let home = options.base_path.trim_end_matches('/');
+    let screens: Vec<_> = (places.iter())
+        .map(|place| first::show(&script, &format!("{home}{place}")))
+        .collect();
+    let mut empty = Vec::new();
+    for (place, screen) in places.iter().zip(&screens) {
+        if let Err(what) = screen {
+            empty.push(((*place).to_owned(), what.clone()));
         }
+    }
+    if empty.len() == places.len() {
+        // Then it doesn't need what finds its nodes in a page.
+        let options = Options {
+            prerender: false,
+            ..options.clone()
+        };
+        let mut output = generate(program, sources, &options)?;
+        output.empty = empty;
+        return Ok(output);
+    }
+    let mut output = Output {
+        empty,
+        ..Output::default()
+    };
+    let mut needs_script = false;
+    for (place, screen) in places.into_iter().zip(screens) {
+        // A server without a file for a place gives the first page.
+        let is_shared = place == "/" && !open.is_empty();
+        let mut html = page.head.clone();
+        let needs = is_shared || screen.as_ref().map_or(true, |screen| screen.needs_script);
+        needs_script |= needs;
+        if needs {
+            html.push_str(START);
+        }
+        html.push_str(&page.body);
+        if let Ok(screen) = screen {
+            html.push_str(&screen.html);
+            if is_shared {
+                let home = mosaic_base::json::Json::Str(format!("{home}/")).to_string();
+                html.push_str(&format!(
+                    "<script>location.pathname=={home}?document.currentScript.remove():document.body.textContent=''</script>"
+                ));
+            }
+        }
+        let folder = place.trim_matches('/');
+        let slash = if folder.is_empty() { "" } else { "/" };
+        output.add(&format!("{folder}{slash}index.html"), html);
+    }
+    output.add("app.css", page.css);
+    if needs_script {
+        make_small(&mut script, options);
+        let script = files(&script, sources, options);
+        output.files.splice(0..0, script.files);
+        output.packages = script.packages;
     }
     Ok(output)
 }
@@ -176,6 +288,7 @@ fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Out
     Output {
         files,
         packages: script.imports.iter().map(|(_, source)| *source).collect(),
+        empty: Vec::new(),
     }
 }
 
