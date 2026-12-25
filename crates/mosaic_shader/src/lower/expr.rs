@@ -29,7 +29,7 @@ pub(super) fn float(value: f32) -> Val {
     }
 }
 
-/// The same with all digits of 64 bits, for a function that has a use for them in CUDA.
+/// The same with all digits of 64 bits, for a helper of CUDA that has a use for them.
 pub(super) fn with_all_digits(value: f64) -> Val {
     let short = float(value as f32);
     if !(value as f32).is_normal() || f64::from(value as f32) == value {
