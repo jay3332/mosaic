@@ -1,0 +1,14 @@
+// Chapter 5, "The text of a value": of the shortest texts for a number, two can be equally near. All parts take the one whose last
+// digit is even, as JavaScript does.
+
+func main() {
+  let half: float32 = 3.14453125
+  print("$half ${-half} ${half * 2.0}")
+  print("${1125899906842624.25} ${1125899906842624.75}")
+  print("${json.encode([half])}")
+}
+
+// prints "3.1445312 -3.1445312 6.2890625"
+// prints "1125899906842624.2 1125899906842624.8"
+// prints "[3.1445312]"
+// ends

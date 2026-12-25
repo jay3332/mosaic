@@ -281,6 +281,24 @@ fn the_whole_height_of_the_window() {
     assert_eq!(world.at(world.child(node, 0))[3], 100.0);
 }
 
+/// It stays the height of the window if there is more in it.
+#[test]
+fn the_height_of_the_window_with_too_much_in_it() {
+    let mut world = World::new(300.0, 200.0);
+    let whole = Value::Extent(Extent::Ratio(1.0));
+    let node = world.add(
+        column().p(PropId::Height, whole).with([
+            column()
+                .p(PropId::Clip, Value::Bool(true))
+                .with([block(10.0, 900.0, RED)]),
+            block(10.0, 30.0, GREEN),
+        ]),
+    );
+    world.check();
+    assert_eq!(world.at(node)[3], 200.0);
+    assert_eq!(world.at(world.child(node, 0))[3], 170.0);
+}
+
 /// `size` is that of the drawing, and `pad` comes on top.
 #[test]
 fn the_size_of_an_icon_is_that_of_the_drawing() {

@@ -1,0 +1,12 @@
+// Chapter 4, "JSON": `null` for an entry of a `Map<string, int?>` is `none`, which is an entry like others.
+
+func main() {
+  let map = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1, \"a\": null}").or([:])
+  print("${map.count} ${map["a"] is none} ${json.encode(map)}")
+  let deep = json.decode<Map<int, string??>>("{\"1\": null, \"2\": \"x\"}").or([:])
+  print("${json.encode(deep.values)}")
+}
+
+// prints "2 false {\"a\":null,\"b\":1}"
+// prints "[null,\"x\"]"
+// ends

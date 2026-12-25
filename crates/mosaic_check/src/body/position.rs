@@ -1,6 +1,6 @@
 //! Positions in lists and texts: any whole number is one.
 
-use mosaic_base::Span;
+use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{
     BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Stmt, StmtKind, Ty, TyId, TypeTable,
 };
@@ -9,8 +9,120 @@ use mosaic_syntax::ast;
 use super::Body;
 use super::call::after;
 use crate::decl::Sig;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
+    /// `a[i]`
+    pub(super) fn index(&mut self, of: Expr, index: &'a ast::Expr, span: Span) -> Expr {
+        let of = self.without_refinement(of);
+        if let ast::ExprKind::Range { .. } = index.kind
+            && matches!(self.c.kind(of.ty), Ty::List(_) | Ty::Str)
+        {
+            self.part_by_range(of.span, index, span);
+            return self.error(span);
+        }
+        match *self.c.kind(of.ty) {
+            Ty::List(item) => {
+                let index = self.position(index);
+                let Some(func) = self.c.lang.list_at else {
+                    return self.error(span);
+                };
+                Expr::new(
+                    ExprKind::Call(func, vec![item], vec![of, index]),
+                    item,
+                    span,
+                )
+            }
+            Ty::Map(k, v) => {
+                let key = self.check(index, k);
+                let ty = self.c.optional(v);
+                let Some(func) = self.c.lang.map_get else {
+                    return self.error(span);
+                };
+                Expr::new(ExprKind::Call(func, vec![k, v], vec![of, key]), ty, span)
+            }
+            Ty::Error | Ty::Never => {
+                self.value(index, Some(TypeTable::ERROR));
+                self.error(span)
+            }
+            Ty::Optional(_)
+                if self.is_entry(&of) && self.assigning.is_some_and(|a| is_inside(span, a)) =>
+            {
+                self.value(index, None);
+                self.change_in_entry(of.span, index.span);
+                self.error(span)
+            }
+            Ty::Str if self.assigning.is_some_and(|a| is_inside(span, a)) => {
+                self.value(index, None);
+                self.report(
+                    Diagnostic::error(
+                        "assign.target",
+                        span,
+                        "a part of a text isn't a place, so nothing can be assigned to it",
+                    )
+                    .note("a new text can be made of the parts that `slice(a, b)` gives, and assigned to all of it"),
+                );
+                self.error(span)
+            }
+            _ => {
+                self.value(index, None);
+                let shown = self.show(of.ty);
+                let mut diagnostic = Diagnostic::error(
+                    "type.operator",
+                    span,
+                    format!("`[ ]` gives an item of a list or map, and this is a `{shown}`"),
+                );
+                diagnostic = match self.c.kind(of.ty) {
+                    Ty::Str => diagnostic.note(
+                        "`chars()` gives the characters, and `slice(a, b)` a part of the text",
+                    ),
+                    Ty::Optional(_) => {
+                        diagnostic.note("`?.` or `if let` take care of `none` first")
+                    }
+                    Ty::Tuple(_) => {
+                        diagnostic.note("the parts of a tuple are `.0`, `.1` and so on")
+                    }
+                    _ => diagnostic,
+                };
+                self.report(diagnostic);
+                self.error(span)
+            }
+        }
+    }
+
+    /// `xs[1..3]`
+    fn part_by_range(&mut self, of: Span, index: &'a ast::Expr, span: Span) {
+        self.value(index, None);
+        let mut diagnostic = Diagnostic::error(
+            "type.operator",
+            index.span,
+            "`[ ]` takes one position, not a range",
+        );
+        if let ast::ExprKind::Range {
+            exclusive,
+            start,
+            end,
+        } = &index.kind
+        {
+            let (start, end) = (self.c.text(start.span), self.c.text(end.span));
+            let end = match (exclusive, end.parse::<u32>()) {
+                (true, _) => end.to_owned(),
+                (false, Ok(end)) => (u64::from(end) + 1).to_string(),
+                (false, Err(_)) => format!("{end} + 1"),
+            };
+            let place = Span::new(span.file, of.end, span.end);
+            diagnostic = diagnostic
+                .note("`slice(a, b)` gives the part from `a` up to but not including `b`")
+                .fix(
+                    FixStatus::Certain,
+                    "take the part with `slice`",
+                    place,
+                    format!(".slice({start}, {end})"),
+                );
+        }
+        self.report(diagnostic);
+    }
+
     /// Checks a position, and gives it as an `int`. One that no `int` holds becomes the nearest `int`, which is outside of
     /// every list as well.
     pub(super) fn position(&mut self, e: &'a ast::Expr) -> Expr {

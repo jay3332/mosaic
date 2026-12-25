@@ -28,6 +28,20 @@ pub enum System {
     Wasm,
 }
 
+impl System {
+    /// What `target.os` is in a program, and what `mosaic.toml` calls it, as in `[link.sqlite3.windows]`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Linux { .. } => "linux",
+            Self::MacOs => "macos",
+            Self::Ios { .. } => "ios",
+            Self::Android => "android",
+            Self::Windows { .. } => "windows",
+            Self::Wasm => "web",
+        }
+    }
+}
+
 /// A family of processors.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Arch {
