@@ -1,0 +1,204 @@
+//! SQLite itself, called through its interface for C.
+
+import bytes.{from_hex, lenient}
+import sqlite.{Cell, Content, Rows, sqlite}
+
+extern c "sqlite3.h" link "sqlite3" {
+  // The `v2` of closing waits for statements that are still there, so it doesn't matter which handle goes away first.
+  type Connection = "sqlite3*" close: shut
+  type Statement = "sqlite3_stmt*" close: finish
+  type Backup = "sqlite3_backup*" close: finish_backup
+  type Value = "sqlite3_value*"
+  type Memory = "unsigned char*"
+  /// A place in a text that SQLite keeps.
+  type Place = "const char*"
+  type Destructor = "sqlite3_destructor_type"
+
+  const SQLITE_OK: int
+  const SQLITE_ROW: int
+  const SQLITE_DONE: int
+  const SQLITE_INTEGER: int
+  const SQLITE_FLOAT: int
+  const SQLITE_TEXT: int
+  const SQLITE_BLOB: int
+  const SQLITE_DESERIALIZE_READONLY: uint32
+  /// Says that SQLite has to make a copy, since Mosaic lends what it gives only for the call.
+  const SQLITE_TRANSIENT: Destructor
+
+  pure func libversion() -> string = "sqlite3_libversion"
+
+  func connect(path: string, out db: Connection?) -> int = "sqlite3_open"
+  func shut(db: Connection) -> int = "sqlite3_close_v2"
+  func errmsg(db: Connection) -> Place = "sqlite3_errmsg"
+
+  // One function of SQLite under two names: for a text of the program, and for one that SQLite keeps.
+  func prepare(db: Connection, sql: string, length: int, out statement: Statement?, out rest: Place?) -> int =
+    "sqlite3_prepare_v2"
+  func prepare_at(
+    db: Connection,
+    sql: Place,
+    length: int,
+    out statement: Statement?,
+    out rest: Place?,
+  ) -> int = "sqlite3_prepare_v2"
+  func finish(statement: Statement) -> int = "sqlite3_finalize"
+  func reset(statement: Statement) -> int = "sqlite3_reset"
+  func step(statement: Statement) -> int = "sqlite3_step"
+  /// The first step does all the sorting and counting, and can take long. On another thread the window goes on.
+  async func first_step(statement: Statement) -> int = "sqlite3_step"
+
+  func bind_blob(statement: Statement, i: int, data: Bytes, after: Destructor) -> int = "sqlite3_bind_blob"
+  func bind_text(statement: Statement, i: int, text: Place, length: int, after: Destructor) -> int =
+    "sqlite3_bind_text"
+  func bind_value(statement: Statement, i: int, value: Value) -> int = "sqlite3_bind_value"
+
+  func column_count(statement: Statement) -> int = "sqlite3_column_count"
+  func column_name(statement: Statement, i: int) -> Place = "sqlite3_column_name"
+  func column_type(statement: Statement, i: int) -> int = "sqlite3_column_type"
+  func column_int64(statement: Statement, i: int) -> int64 = "sqlite3_column_int64"
+  func column_double(statement: Statement, i: int) -> float = "sqlite3_column_double"
+  func column_value(statement: Statement, i: int) -> Value = "sqlite3_column_value"
+  func column_text(statement: Statement, i: int) -> string? = "sqlite3_column_text"
+  func column_place(statement: Statement, i: int) -> Place? = "sqlite3_column_text"
+  func column_blob(statement: Statement, i: int) -> Memory? = "sqlite3_column_blob"
+
+  func deserialize(
+    db: Connection,
+    schema: string,
+    data: Memory,
+    size: int64,
+    room: int64,
+    flags: uint32,
+  ) -> int = "sqlite3_deserialize"
+  func begin_backup(to: Connection, to_schema: string, from: Connection, from_schema: string) -> Backup? =
+    "sqlite3_backup_init"
+  func step_backup(backup: Backup, pages: int) -> int = "sqlite3_backup_step"
+  func finish_backup(backup: Backup) -> int = "sqlite3_backup_finish"
+}
+
+/// The database of the person, and a second one of our own. The first can have any encoding, and settings
+/// that somebody typed; the second is always as new.
+struct Opened {
+  db: Connection
+  own: Connection
+  /// `select hex(?1)` in the second one.
+  hex: Statement
+}
+
+export service SqliteLibrary for sqlite {
+  state opened = new_opened()
+
+  func version() -> string = "sqlite ${libversion()}"
+
+  async func open(content: Content) -> Result<void, string> {
+    let next = new_opened()
+    match content {
+      case empty {}
+      case file(data) => load(next, data)?
+      case script(sql) => await run_in(next, sql)?
+    }
+    opened = next
+    return .ok
+  }
+
+  async func run(sql: string) -> Result<Rows, string> = await run_in(opened, sql)
+
+  func new_opened() -> Opened {
+    let own = new_database()
+    return Opened(db: new_database(), own: own, hex: ready(own, "select hex(?1)"))
+  }
+
+  func new_database() -> Connection {
+    let (code, db) = connect(":memory:")
+    return db ?? panic("SQLite can't make a database in memory (code $code)")
+  }
+
+  /// A statement of our own, which is known to be right.
+  func ready(db: Connection, sql: string) -> Statement {
+    let (code, statement, _) = prepare(db, sql, -1)
+    return statement ?? panic("SQLite can't prepare `$sql` (code $code)")
+  }
+
+  /// A copy of the data in memory of SQLite, which is there until the statement goes away.
+  func held(next: Opened, data: Bytes) -> Statement {
+    let holder = ready(next.own, "select ?1")
+    bind_blob(holder, 1, data, SQLITE_TRANSIENT)
+    step(holder)
+    return holder
+  }
+
+  async func run_in(target: Opened, sql: string) -> Result<Rows, string> {
+    let holder = held(target, sql.to_bytes())
+    defer finish(holder)
+    var rows: Rows? = none
+    var place = column_place(holder, 0)
+    while let from = place {
+      let made = prepare_at(target.db, from, -1)
+      if made.0 != SQLITE_OK { return .error(problem(target, target.db)) }
+      // Only spaces and comments are left.
+      let statement = made.1 else { break }
+      defer finish(statement)
+      place = made.2
+      var result = await first_step(statement)
+      if rows == none && column_count(statement) > 0 {
+        let count = column_count(statement)
+        var values: List<List<Cell>> = []
+        while result == SQLITE_ROW {
+          values.push((0..<count).map(i => cell(target, statement, i)))
+          result = step(statement)
+        }
+        rows = Rows((0..<count).map(i => text_at(target, column_name(statement, i))), values)
+      }
+      if result != SQLITE_ROW && result != SQLITE_DONE { return .error(problem(target, target.db)) }
+    }
+    return .ok(rows ?? Rows())
+  }
+
+  func cell(target: Opened, statement: Statement, i: int) -> Cell {
+    let kind = column_type(statement, i)
+    if kind == SQLITE_INTEGER { return .integer(column_int64(statement, i)) }
+    if kind == SQLITE_FLOAT { return .real(column_double(statement, i)) }
+    if kind != SQLITE_TEXT && kind != SQLITE_BLOB { return .empty }
+    bind_value(target.hex, 1, column_value(statement, i))
+    let bytes = read_hex(target)
+    return if kind == SQLITE_TEXT { .text(lenient(bytes)) } else { .blob(bytes) }
+  }
+
+  func problem(target: Opened, db: Connection) -> string = text_at(target, errmsg(db))
+
+  func text_at(target: Opened, place: Place) -> string {
+    bind_text(target.hex, 1, place, -1, SQLITE_TRANSIENT)
+    return lenient(read_hex(target))
+  }
+
+  /// Bytes come from C only as digits: a result can't be `Bytes`, and a `string` that isn't valid UTF-8 would end the program.
+  func read_hex(target: Opened) -> Bytes {
+    step(target.hex)
+    defer reset(target.hex)
+    return from_hex(column_text(target.hex, 0) ?? "") ?? []
+  }
+
+  /// Reads a file of SQLite. It is opened where it is, and then copied into a database that can grow.
+  func load(target: Opened, data: Bytes) -> Result<void, string> {
+    // Without a file next to it there is no log of writes, so the two bytes that ask for one say "none".
+    var file = data
+    for at in [18, 19] {
+      if file.get(at) == 2 { file[at] = 1 }
+    }
+    let holder = held(target, file)
+    defer finish(holder)
+    let memory = column_blob(holder, 0) else { return .ok }
+    let source = new_database()
+    defer shut(source)
+    let size = int64(file.count)
+    if deserialize(source, "main", memory, size, size, SQLITE_DESERIALIZE_READONLY) != SQLITE_OK {
+      return .error(problem(target, source))
+    }
+    let backup = begin_backup(target.db, "main", source, "main") else {
+      return .error(problem(target, target.db))
+    }
+    step_backup(backup, -1)
+    if finish_backup(backup) != SQLITE_OK { return .error(problem(target, target.db)) }
+    return .ok
+  }
+}
