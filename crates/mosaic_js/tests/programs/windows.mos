@@ -1,4 +1,4 @@
-//! Several windows in one test. Tests run this in the interpreter and as JavaScript, and compare.
+//! Several windows in one test, and functions that say something else later. Tests run this in the interpreter and as JavaScript, and compare.
 
 component Counter {
   property name: string
@@ -39,4 +39,67 @@ test "views of two windows" {
   print("${b.text}, ${b.find(.text_field, "Name b").value}")
   a.press(.escape)
   expect !a.has(.dialog)
+}
+
+component Says {
+  property word: () -> string
+  Text(word())
+}
+
+component Asks {
+  state count = 0
+  state other = 0
+  computed twice = count * 2
+  computed saying: () -> string = () => "computed $twice"
+  computed sayings: List<() -> string> = [() => "one $count", () => "two $other"]
+  func own() -> string = "own $count"
+  Column {
+    let here: () -> string = () => "here $count"
+    Says(word: here)
+    Says(word: saying)
+    Says(word: () => "of a computed $twice")
+    Says(word: () => own())
+    Says(word: own)
+    Says(word: () => {
+      let inner = () => "inner $count"
+      return inner()
+    })
+    Says(word: if other > 1 { () => "many $count" } else { () => "few $count" })
+    for say in sayings { Says(word: say) }
+    for i in 0..<2 { Says(word: () => "loop $i of $count") }
+    if let say = sayings.first { Text(say()) }
+    Button(on click => count += 1) { "Count" }
+    Button(on click => other += 1) { "Other" }
+  }
+}
+
+test "functions that read a state" {
+  let view = render Asks()
+  print(view.text)
+  view.find(.button, "Count").click()
+  print(view.text)
+  view.find(.button, "Other").click()
+  view.find(.button, "Other").click()
+  print(view.text)
+}
+
+service talk {
+  state count = 0
+  func say() -> string = "service $count"
+  func more() { count += 1 }
+}
+
+component Hears {
+  consume talk
+  Column {
+    Says(word: () => talk.say())
+    Says(word: () => "state ${talk.count}")
+    Button(on click => talk.more()) { "More" }
+  }
+}
+
+test "functions that read a service" {
+  let view = render Hears()
+  view.find(.button, "More").click()
+  print(view.text)
 }

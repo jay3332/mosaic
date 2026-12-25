@@ -119,8 +119,10 @@ impl<'p> Gen<'p> {
             let owner = Some(self.owner());
             return self.function(id, &slots, owner).into();
         }
+        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
         if captures.is_empty() {
-            if !needs_owner && matches!(func.body, FuncBody::Expr(_)) {
+            let is_written = matches!(func.body, FuncBody::Expr(_));
+            if is_written && !needs_owner && !(outlives && self.reads_changing(id)) {
                 return self.func_var(id).into();
             }
             if matches!(func.body, FuncBody::Extern(..)) {
@@ -130,7 +132,6 @@ impl<'p> Gen<'p> {
                 return self.wrapper(id).into();
             }
         }
-        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
         let mut slots = Vec::with_capacity(captures.len());
         for (i, capture) in captures.iter().enumerate() {
             let is_own = matches!(capture.kind, ExprKind::Local(id)
@@ -163,6 +164,16 @@ impl<'p> Gen<'p> {
             let mut read = func.reads.iter();
             Some(owner) == comp && read.any(|i| cells[mosaic_base::Idx::new(i)].block.is_some())
         })
+    }
+
+    /// Whether a function of the current instance reads cells that can change. Whoever keeps such a function has to get another one then,
+    /// or nobody would see that it says something else.
+    fn reads_changing(&self, id: FuncId) -> bool {
+        let func = &self.program.funcs[id];
+        let cells = &self.body.cells;
+        func.owner
+            .is_some_and(|(owner, _)| Some(owner) == cells.comp())
+            && (func.reads.iter()).any(|i| cells.bits(mosaic_base::Idx::new(i)).is_some())
     }
 
     /// The type `Theme`, if the program has it.
