@@ -182,13 +182,15 @@ layout ChoiceParts(room: px) {
     let (box, rest) = (children[0], children[1])
     let two_lines = font.label.line + space.xxs + font.small.line + space.row * 2
     let width = if limits.width == px.unlimited { room + rest.natural_width } else { limits.width }
+    let box_height = box.measure(width: box.natural_width).height
     rest.place(x: room, y: 0px, width: width - room)
+    let height = max(rest.height, box_height)
     box.place(
       x: room - choice_box - (box.natural_width - choice_box) / 2,
-      y: (min(rest.height, two_lines) - box.measure(width: box.natural_width).height) / 2,
+      y: (min(height, two_lines) - box_height) / 2,
     )
-    if children.count > 2 { children[2].place(x: 0px, y: 0px, height: rest.height) }
-    return Size(width, rest.height)
+    if children.count > 2 { children[2].place(x: 0px, y: 0px, height: height) }
+    return Size(width, height)
   }
 }
 
@@ -476,6 +478,7 @@ component Tile {
   Box(
     role: .option,
     checked: if let on = chosen { on } else { .unset },
+    min_height: control.target,
     focus_group: .horizontal,
     align: .stretch,
     radius: radius.lg,
@@ -1595,7 +1598,7 @@ component Album {
       key: n => n,
       name: n => n,
       least: 100px,
-      gap: 10px,
+      gap: space.sm,
       tile: n => Box(height: 100px, align: .center) { n },
       selectable: opens,
       chosen: bind picked,

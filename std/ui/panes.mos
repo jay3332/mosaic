@@ -610,7 +610,7 @@ export component Countdown {
   computed run: Instant? = if ready { goal } else { none }
   computed name = if label == "" { "" } else { "$label: " }
 
-  Box(align: .start, font: font.body.numeric) {
+  Column(align: .start, font: font.body.numeric) {
     if tiles {
       Row(role: .text, label: "$name${words_left(left)}", gap: space.sm) {
         if left >= 24h { TimeTile(number: days(left), unit: "day") }
@@ -672,9 +672,9 @@ component TimeTile {
     hidden: true,
     align: .center,
     fill: true,
-    min_width: 64px,
+    min_width: 56px,
     max_width: 96px,
-    pad_x: space.sm,
+    pad_x: space.xs,
     pad_y: space.md,
     radius: radius.lg,
     background: color.fill,
@@ -1170,7 +1170,7 @@ component PhotoTab {
     role: .tab,
     label: photo.label,
     selected: chosen,
-    pad: 2px,
+    pad: space.xxs,
     radius: radius.md,
     border: Border(if chosen { color.line_strong } else { .clear }, width: 2px),
     // Who comes with the keyboard sees it at the frame.
