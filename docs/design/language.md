@@ -84,7 +84,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `float` | IEEE 754 binary64 |
 | `px fr deg Duration Ratio ByteSize` | dimensions; each is its own type |
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
-| `T?` | optional: `none` or a value |
+| `T?` | optional: `none` or a value. `x.map(f)` with an `f` that gives a `U?` is a `U?`, not a `U??` |
 | `Result<T, E>` | `.ok(T)` or `.error(E)` |
 | `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order, which `==` ignores |
 | `(A, B)` | tuple; `.0`, `.1` |
