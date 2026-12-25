@@ -99,6 +99,9 @@ export template Outline(
   when disabled { set opacity = 50%  set cursor = .not_allowed }
 }
 
+/// The field is a `SearchField` that shows its cross.
+context has_cross: bool = false
+
 /// One line of text. `input: .password` and `.new_password` bring a button that shows what is typed.
 ///
 /// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
@@ -126,6 +129,7 @@ export component TextField {
   /// Enter was pressed.
   event submit?()
   consume focus
+  consume has_cross
   /// What is typed into a field for a password can be read.
   state shown = false
   state typing = false
@@ -143,8 +147,8 @@ export component TextField {
       use Outline(wrong: error != "", typing: typing),
       height: control.height,
       pad_start: space.md,
-      // The cross of a `SearchField` ends as far from the outline as the magnifier begins, and not the ground around it.
-      pad_end: if secret { space.xs } else if input is .search && value != "" { space.sm } else { space.md },
+      // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
+      pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
       on pointer_down => focus.to("input"),
     ) {
@@ -269,34 +273,36 @@ export component SearchField {
   event submit?()
   consume focus
 
-  TextField(
-    id: "field",
-    label: label,
-    value: bind value,
-    placeholder: label,
-    icon: .search,
-    input: .search,
-    hide_label: true,
-    on submit => submit(),
-  ) {
-    if value != "" {
-      Box(
-        role: .button,
-        label: "Clear",
-        size: control.target,
-        align: .center,
-        cursor: .pointer,
-        radius: radius.xl,
-        animate: motion.quick,
-        when hovered && !disabled { set background = color.hover  set color = color.text },
-        when pressed { set background = color.press },
-        focus_ring: color.focus_edge,
-        when focus_visible { set shadow = shadow.focus },
-        on click {
-          change("")
-          focus.to("field")
-        },
-      ) { Icon(.x, size: control.icon) }
+  provide has_cross = value != "" {
+    TextField(
+      id: "field",
+      label: label,
+      value: bind value,
+      placeholder: label,
+      icon: .search,
+      input: .search,
+      hide_label: true,
+      on submit => submit(),
+    ) {
+      if value != "" {
+        Box(
+          role: .button,
+          label: "Clear",
+          size: control.target,
+          align: .center,
+          cursor: .pointer,
+          radius: radius.xl,
+          animate: motion.quick,
+          when hovered && !disabled { set background = color.hover  set color = color.text },
+          when pressed { set background = color.press },
+          focus_ring: color.focus_edge,
+          when focus_visible { set shadow = shadow.focus },
+          on click {
+            change("")
+            focus.to("field")
+          },
+        ) { Icon(.x, size: control.icon) }
+      }
     }
   }
 }
@@ -759,9 +765,16 @@ extend Duration: Steppable {
   func slider_text() -> string = clock_text()
 }
 
-/// How wide the longest word of a text is.
-func longest_word(text: string, font: Font) -> px =
-  text.split(" ").map(word => font.measure(word).width).max()
+/// How wide the longest word of a text is. A line also breaks after a hyphen and a slash that a letter follows, and beside each sign of
+/// Chinese, Japanese and Korean, which begin at U+2E80.
+func longest_word(text: string, font: Font) -> px {
+  let signs = text.chars()
+  let is_end = (i: int) =>
+    signs[i].code >= 0x2e80
+    || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+  let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+  return apart.split(" ").map(word => font.measure(word).width).max()
+}
 
 /// A number chosen by position: a `float`, an `int`, a `px`, or a `Duration`, which is counted in seconds.
 ///
@@ -809,7 +822,7 @@ export component Slider<T: Steppable> {
     if !hide_label {
       Row(hidden: true, gap: space.md, align: .baseline) {
         // Words break only when they are longer than this, so that both have room in a narrow window.
-        Text(label, font: font.label, fill: true, min_width: min(longest_word(label, font.label), 120px))
+        Text(label, font: font.label, fill: true, min_width: min(longest_word(label, font.label), 150px))
         Text(
           name(value),
           font: font.small.numeric,
@@ -1161,4 +1174,12 @@ test "a word that is wider than a phone breaks beside a box and a circle" {
   let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
   circles.resize(width: 320px, height: 200px)
   expect circles.find(.radio, word).bounds.width <= 320px
+}
+
+test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {
+  for label in ["接收关于新产品和特别优惠的电子邮件通知", "kubernetes-cluster-production-europe-west"] {
+    let box = render Checkbox(label: label, value: false)
+    box.resize(width: 150px, height: 200px)
+    expect box.find(.checkbox, label).bounds.width <= 150px
+  }
 }

@@ -1490,8 +1490,8 @@ export component Tree {
   computed rows: List<TreeRow> = visible(items, "", level: 1)
   /// Without anything to open, titles begin at the edge.
   computed has_folders = items.any(i => !i.children.is_empty)
-  /// How far the place of an arrow goes beyond the 16px of a level, at both sides.
-  computed reach = if has_folders { (control.target - 16px) / 2 } else { 0px }
+  /// How far the place of an arrow goes beyond the 16px of a level, at both sides. There is so much room at the edge of a row.
+  computed reach = if has_folders { ((control.target - 16px) / 2).clamp(0px, space.sm) } else { 0px }
   computed after_arrow = if has_folders { max(space.xs - reach, 0px) } else { 0px }
 
   func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
@@ -1591,7 +1591,7 @@ export component Tree {
               )
             }
           }
-          Box(width: control.target, height: .fill, align: .center) {
+          Box(width: 16px + reach * 2, height: .fill, align: .center) {
             if is_folder {
               Box(
                 size: control.target,

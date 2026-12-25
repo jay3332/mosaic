@@ -773,7 +773,7 @@ component TimeTile {
     hidden: true,
     align: .center,
     fill: true,
-    // Thousands of days are in one line too.
+    // A number of days with four digits is in one line too.
     min_width: if number < 1000 { 56px } else { 88px },
     max_width: 96px,
     pad_x: space.xs,
@@ -801,6 +801,8 @@ export component Rating {
   /// This many stars were chosen, with a press or an arrow key.
   event change?(value: int)
   consume focus
+  /// Up to ten stars stay in one line, also beside a long text. A phone has room for so many.
+  computed in_line = control.target * min(high, 10)
 
   func give(stars: int) {
     change(stars)
@@ -809,7 +811,11 @@ export component Rating {
 
   if read_only || average != none {
     let stars = average ?? float(value)
-    Flow(role: .image, label: "$label: ${if average == none { "$value" } else { stars.fixed(1) }} of $high") {
+    Flow(
+      role: .image,
+      label: "$label: ${if average == none { "$value" } else { stars.fixed(1) }} of $high",
+      min_width: in_line,
+    ) {
       // As large as those that can be pressed, so that both stand in line below each other.
       for n in 1..high {
         Box(size: control.target, align: .center, color: color.line_strong) {
@@ -822,6 +828,7 @@ export component Rating {
       role: .radio_group,
       label: "$label: $value of $high",
       focus_group: .horizontal,
+      min_width: in_line,
       when disabled { set opacity = 50% },
       on key(k) {
         if k.is(.up) && value < high {
@@ -856,6 +863,20 @@ export component Rating {
       }
     }
   }
+}
+
+component RatingInRow {
+  Row(gap: space.md) {
+    Text("Handmade ceramic pour-over coffee dripper with a wooden stand", overflow: .ellipsis)
+    Rating(average: 4.3, id: "stars")
+    Text("4.3 (1,204 people)")
+  }
+}
+
+test "stars beside a long text stay in one line" {
+  let view = render RatingInRow()
+  view.resize(width: 320px, height: 200px)
+  expect view.by_id("stars").bounds.height == control.target
 }
 
 /// A star that is filled from its start. Empty, it has the color around it.
@@ -1356,7 +1377,7 @@ export component DropZone {
     on drop(items) => files(items),
   ) {
     // The button below fades by itself.
-    Column(align: .center, width: .fill, gap: space.xs, when disabled { set opacity = 50% }) {
+    Column(align: .center, align_self: .stretch, gap: space.xs, when disabled { set opacity = 50% }) {
       Box(pad_bottom: space.xs) { Icon(.upload, size: 20px, color: color.text_muted) }
       Text(title, font: font.label, text_align: .center)
       if text != "" {
@@ -1371,6 +1392,16 @@ export component DropZone {
       }
     }
   }
+}
+
+component DropZoneInRow {
+  Row { DropZone(title: "Drop files here", on files {}, id: "zone") }
+}
+
+test "a drop zone is as wide as its words where it may be" {
+  let view = render DropZoneInRow()
+  view.resize(width: 800px, height: 400px)
+  expect view.by_id("zone").bounds.width < 400px
 }
 
 component ChooseFiles {

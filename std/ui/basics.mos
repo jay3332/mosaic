@@ -528,6 +528,17 @@ export component ErrorNote {
   }
 }
 
+/// How wide the longest word of a text is. A line also breaks after a hyphen and a slash that a letter follows, and beside each sign of
+/// Chinese, Japanese and Korean, which begin at U+2E80.
+func longest_word(text: string, font: Font) -> px {
+  let signs = text.chars()
+  let is_end = (i: int) =>
+    signs[i].code >= 0x2e80
+    || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+  let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+  return apart.split(" ").map(word => font.measure(word).width).max()
+}
+
 /// A number that matters, with its name and how it changed.
 export component Stat {
   /// What the number counts.
@@ -541,7 +552,7 @@ export component Stat {
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
   property note: Words = ""
   /// A number is hard to read in two lines, so only a word that is too long for a phone breaks.
-  computed longest = value.split(" ").map(word => font.title.numeric.measure(word).width).max()
+  computed longest = longest_word(value, font.title.numeric)
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(align_self: .stretch, gap: space.sm, line_gap: 0px, align: .baseline) {
@@ -549,7 +560,7 @@ export component Stat {
       if change != "" {
         Text(
           change,
-          min_width: 0px,
+          min_width: min(longest_word(change, font.label.numeric), 120px),
           font: font.label.numeric,
           color: match tone {
             case neutral => color.text_muted

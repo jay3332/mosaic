@@ -320,9 +320,11 @@ export component MenuItem {
     if keys != "" {
       Text(
         keys,
+        // As many as an entry is high.
+        max_lines: max((control.entry / font.caption.line).floor(), 1),
         overflow: .ellipsis,
-        // Long words get shorter before a shortcut does.
-        min_width: min(space.sm + font.caption.measure(keys).width, 160px),
+        // Only a shortcut that is longer than this gets shorter than its longest word.
+        min_width: min(space.sm + longest_word(keys, font.caption), 160px),
         pad_start: space.sm,
         font: font.caption,
         color: color.text_muted,
@@ -384,6 +386,17 @@ export component MenuLine {
   Box(pad_y: space.xs, pad_x: space.sm) { Divider() }
 }
 
+/// How wide the longest word of a text is. A line also breaks after a hyphen and a slash that a letter follows, and beside each sign of
+/// Chinese, Japanese and Korean, which begin at U+2E80.
+func longest_word(text: string, font: Font) -> px {
+  let signs = text.chars()
+  let is_end = (i: int) =>
+    signs[i].code >= 0x2e80
+    || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+  let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+  return apart.split(" ").map(word => font.measure(word).width).max()
+}
+
 /// A `Button` that opens a menu with its children. It takes the looks of a `Button`, but for `Danger`.
 ///
 /// `MenuButton(icon: .ellipsis, label: "More", hide_label: true) { MenuItem("Rename", on click => rename()) }`
@@ -408,7 +421,6 @@ export component MenuButton {
   state width = 0px
   /// Neither lower than a line of its words nor too large for a narrow window.
   computed high = height.clamp(control.small, 64px)
-  computed longest_word = label.split(" ").map(word => font.label.measure(word).width).max()
 
   func open_by_key(k: Key) -> bool {
     if open || !k.is(.down) { return false }
@@ -448,9 +460,9 @@ export component MenuButton {
     ) {
       if let view = shows {
         view
-      } else if longest_word > 160px {
+      } else if longest_word(label, font.label) > 200px {
         // The button would be wider than a phone if this didn't break.
-        Text(label, min_width: 160px, overflow: .ellipsis, max_lines: 3)
+        Text(label, min_width: 200px, overflow: .ellipsis, max_lines: 0)
       } else {
         label
       }
@@ -816,11 +828,13 @@ component ToastCard {
       if toast.action != "" {
         Button(
           use Small,
+          // Only a word that is longer than the line breaks.
+          min_width: 0px,
           on click {
             toasts.close(toast.id)
             toast.run()
           },
-        ) { Text(toast.action, overflow: .ellipsis) }
+        ) { Text(toast.action, min_width: 0px) }
       }
     }
     if toast.stays {
@@ -855,4 +869,14 @@ test "a message with the same key takes the place of the one before" {
   expect view.text.contains("2 in the cart")
   clock.advance(3s)
   expect !view.text.contains("in the cart")
+}
+
+test "a long action of a message goes to a second line" {
+  let view = render ToastCard(toast: Toast(
+    id: 1,
+    text: "Couldn't reach the server",
+    action: "Open the settings of the network",
+  ))
+  view.resize(width: 240px, height: 200px)
+  expect view.find(.button, "Open the settings of the network").bounds.height > control.small
 }
