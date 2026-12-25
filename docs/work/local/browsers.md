@@ -1,6 +1,6 @@
 # Every example in Firefox and Safari
-Status: working
-Updated: 2026-12-25 18:52 UTC
+Status: ready
+Updated: 2026-12-25 19:23 UTC
 Paths: this report and its folder; `crates/mosaic_js/tests` where they start a browser; small corrections in `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code/view/plan.rs`, `element.rs` and `crates/mosaic_js/runtime`; `docs/design/css-mapping.md`
 
 On [the fourth machine](machine-4.md), which hands over. This is the first half: the tests run in three engines, and what they and the comparison of all examples have found so far is corrected. It can be joined as it is. The second half stands under *What is left*.
@@ -40,7 +40,11 @@ The larger ones have a few rules more, because what is around a component that i
 
 ## How it was tested
 
-TESTED
+On the fourth machine (4 cores, Linux, other builds beside it), with the shared branch of 18:32 UTC and `attack-fix-layout` taken in:
+
+- `cargo test -p mosaic_js --no-fail-fast` in Chromium: all green but `rules_between_the_parts`, whose page with pictures isn't ready after 30 s. It is red on the shared branch too (`Whole` 51827584302, job *Web*). `states_look_as_if_written_down` was red in that run and ran again after its correction: green.
+- `cargo clippy` with `-D warnings` for `mosaic_js`, `mosaic_interp` and `mosaic_layout`, and `cargo fmt --check`: green.
+- **Not run after the last corrections:** Firefox and WebKit, and `MOSAIC_ALL=1`.
 
 Before the last corrections, all examples were also walked through in Firefox 162 and WebKitGTK 2.52 with the same fonts and compared element by element with Chromium, at both sizes. One difference was left that isn't about fonts, see 2 below.
 
@@ -67,5 +71,5 @@ In this order. The tools are in [`browsers/`](browsers): `engines.mjs` writes wh
 
 ## For others
 
-- **`attack-fix-layout`** changes `css/web.rs`, `look.rs`, `state.rs`, `views.rs` and `css-mapping.md` in other places. Both sides are right.
+- **`attack-fix-layout` is in this branch**, up to its last commit, because both change what `css-mapping.md` says about `self.width`. Whoever joins this one has that one too, and nothing is left to solve between them.
 - **`race-web`** collides in `css/mod.rs` and `css/setting.rs`, and changes `plan.rs` beside `write_styles`. What to keep: `Setting::moves` is a list of names now (`would_move` is gone), and `write_styles` puts each view of a call into its parent with the count and the choices of `Plan::shown`.
