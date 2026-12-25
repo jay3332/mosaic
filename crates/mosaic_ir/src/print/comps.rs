@@ -167,6 +167,7 @@ impl<'a> Printer<'a> {
             CellKind::SlotParam => ("slot", None),
             CellKind::SelfWidth => ("self.width", None),
             CellKind::SelfHeight => ("self.height", None),
+            CellKind::SelfIs(_) => ("interaction", None),
             CellKind::Environment(_) => ("environment", None),
         };
         put!(self, "{kind} ");
@@ -331,6 +332,7 @@ impl<'a> Printer<'a> {
             StyleCond::Interaction(i) => put!(self, "{}", i.name()),
             StyleCond::Dark => self.out.push_str("dark"),
             StyleCond::ReducedMotion => self.out.push_str("reduced_motion"),
+            StyleCond::CanHover => self.out.push_str("can_hover"),
             StyleCond::SelfWidth(low, high) => sides("self.width", low, high),
             StyleCond::WindowWidth(low, high) => sides("window.width", low, high),
             StyleCond::Code(code) => self.code(code),

@@ -171,7 +171,7 @@ static void step(const char *what) {
 int main(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1};
-  static const mos_surroundings around = {800, 600, false, false, false, 0};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_start(&app);
   window_root = fake_window();
   mos_frame *window = mos_window_open(0, window_root, &around);

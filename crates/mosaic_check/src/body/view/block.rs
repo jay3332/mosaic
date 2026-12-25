@@ -561,9 +561,9 @@ impl<'a> Body<'_, 'a> {
         let blocks: Vec<BlockId> = m.arms.iter().map(|_| self.inner_block()).collect();
         self.enter(Ret::Nothing, false);
         let (value, heads, is_complete, before) = self.apart(|b| {
-            let value = b.value(&m.value, None);
+            let mut value = b.value(&m.value, None);
             let before = b.flow.fork();
-            let (heads, is_complete) = b.heads(m, &value, span, Some(&blocks));
+            let (heads, is_complete) = b.heads(m, &mut value, span, Some(&blocks));
             (value, heads, is_complete, before)
         });
         let is_right = is_complete && value.ty != TypeTable::ERROR && value.ty != TypeTable::NEVER;
