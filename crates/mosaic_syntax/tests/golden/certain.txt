@@ -1596,3 +1596,27 @@ service Fake for http{func get(){}}
 component A{provide a=1 { provide b=2{"x"} }}
 component B{spec{given a in 1..5; given b>1{prove{a>0}}}}
 12:44 error syntax.expected at `{`: expected `given`, `assert`, `budget` or `}`, but found `{`
+
+=== words in front of a case of an enum
+enum Tree {
+  case leaf
+  indirect case node(Tree)
+}
+enum Side { val inward
+  indirect
+}
+---
+3:3 error syntax.modifier at `indirect`: there is no `indirect`; every enum can hold itself
+    fix (Certain): remove `indirect`
+5:13 error syntax.expected at `val`: expected `case`, a function or `}`, but found `val`
+6:3 error syntax.case at `indirect`: each case of an enum starts with `case`
+    fix (Certain): add `case`
+---
+enum Tree {
+  case leaf
+  case node(Tree)
+}
+enum Side { val inward
+  case indirect
+}
+5:13 error syntax.expected at `val`: expected `case`, a function or `}`, but found `val`

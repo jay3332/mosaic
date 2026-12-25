@@ -39,6 +39,19 @@ impl Parser<'_> {
         self.bump();
     }
 
+    /// `indirect case node(Tree)`, from Swift.
+    #[cold]
+    pub(in super::super) fn indirect_case(&mut self) {
+        let message = "there is no `indirect`; every enum can hold itself".to_owned();
+        self.drop_word("syntax.modifier", message, None);
+    }
+
+    /// At a name in an enum: false for `size: int` and `final int size`, which declare something else.
+    pub(in super::super) fn ends_case_name(&self) -> bool {
+        let next = self.nth_token(1);
+        !matches!(next.kind, T::Colon | T::Dot) && (next.newline_before || !next.kind.is_word())
+    }
+
     /// `red` instead of `case red`.
     #[cold]
     pub(in super::super) fn missing_case_word(&mut self, group: usize) {

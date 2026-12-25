@@ -237,6 +237,9 @@ impl Parser<'_> {
         let mut members = Vec::new();
         self.members("`case`, a function or `}`", |p, open| {
             let docs = p.docs();
+            if p.word() == "indirect" && p.nth(1) == T::Case && !p.nth_token(1).newline_before {
+                p.indirect_case();
+            }
             if p.at(T::Case) {
                 p.bump();
                 let name = p.name("`case`", Case::Snake, "case");
@@ -257,7 +260,7 @@ impl Parser<'_> {
             }
             if let Some(member) = p.type_member(docs.clone(), hiding) {
                 members.push(member);
-            } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
+            } else if p.tok.kind.is_name() && p.ends_case_name() {
                 p.missing_case_word(open);
                 let name = p.ident();
                 p.declare(name, Case::Snake, "case");
