@@ -302,14 +302,20 @@ fn clear_things_in_a_row() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
-/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`.
+/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`. Without these, there are two more, of very large and very small things, whose
+/// normals need `direction` in `scene.vert` and `unit` in `shade.glsl`.
 #[test]
 fn random_scenes_are_the_same() {
-    let number = |name, other| std::env::var(name).map_or(other, |v| v.parse().unwrap());
-    let (first, count) = (number("SEED", 0), number("SCENES", 40));
+    let number = |name| std::env::var(name).ok().map(|v| v.parse().unwrap());
+    let (seed, scenes): (Option<u64>, Option<u64>) = (number("SEED"), number("SCENES"));
+    let more: &[u64] = match (seed, scenes) {
+        (None, None) => &[148, 645],
+        _ => &[],
+    };
+    let first = seed.unwrap_or(0);
     let Some(gpu) = gpu() else { return };
     let mut wrong = Vec::new();
-    for seed in first..first + count {
+    for seed in (first..first + scenes.unwrap_or(40)).chain(more.iter().copied()) {
         let (mut scene, view) = random::scene(seed);
         wrong.extend(check(
             &gpu,
