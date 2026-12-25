@@ -1,6 +1,6 @@
 //! Moving around an app.
 
-/// Parts of a page, one shown at a time.
+/// Parts of a page, one shown at a time. Tabs that don't fit scroll sideways.
 export component Tabs<T: Equatable> {
   property label: string
   property options: List<T>
@@ -12,31 +12,39 @@ export component Tabs<T: Equatable> {
   event change(value: T)
 
   Column(gap: space.lg) {
-    Scroll(axis: .horizontal, border_bottom: if look.ruled { Border(color.line) } else { .off }) {
-      Row(role: .tab_list, label: label, gap: space.lg, focus_group: .horizontal) {
-        for option in options key option {
-          let chosen = option == value
-          Column(
-            role: .tab,
-            label: name(option),
-            selected: chosen,
-            min_height: control.line,
-            justify: .between,
-            cursor: .pointer,
-            radius: radius.xs,
-            font: font.label,
-            color: if chosen { color.text } else { color.text_muted },
-            animate: motion.quick,
-            when hovered { set color = color.text },
-            on click => change(option),
-          ) {
-            // It has the same room above it as below, and none where lines are cells.
-            Box(height: 0px)
-            Text(name(option), overflow: .clip)
-            if chosen {
-              Box(height: 2px, background: color.accent, shared: "tab-line")
-            } else {
-              Box(height: 2px)
+    Box(align: .bottom_start) {
+      if look.ruled { Box(height: 1px, width: .fill, background: color.line) }
+      // The words begin where the content below begins, and the room beside them, for the ring, reaches out of it.
+      Scroll(axis: .horizontal, offset_x: -space.sm) {
+        Row(role: .tab_list, label: label, gap: space.sm, focus_group: .horizontal) {
+          for option in options key option {
+            let chosen = option == value
+            Column(
+              role: .tab,
+              label: name(option),
+              selected: chosen,
+              min_height: control.line,
+              pad_x: space.sm,
+              justify: .between,
+              cursor: .pointer,
+              radius: radius.sm,
+              focus_ring: color.focus_edge,
+              font: font.label,
+              color: if chosen { color.text } else { color.text_muted },
+              animate: motion.quick,
+              when hovered && !disabled { set color = color.text },
+              when disabled { set opacity = 50%  set cursor = .not_allowed },
+              when focus_visible { set shadow = shadow.focus },
+              on click => change(option),
+            ) {
+              // It has the same room above it as below, and none where lines are cells.
+              Box(height: 0px)
+              Text(name(option), overflow: .clip)
+              if chosen {
+                Box(height: 2px, background: color.accent, shared: "tab-line")
+              } else {
+                Box(height: 2px)
+              }
             }
           }
         }
@@ -45,6 +53,9 @@ export component Tabs<T: Equatable> {
     Box(role: .tab_panel, label: name(value)) { children }
   }
 }
+
+/// Whether what is drawn is in the side panel of a `SidebarLayout`.
+context in_side_panel: bool = false
 
 /// An entry of a `SidebarLayout`. Highlighted while the app is at `to` or below it.
 export component NavItem {
@@ -62,21 +73,32 @@ export component NavItem {
     href: to,
     selected: here,
     height: control.height,
-    pad_x: space.md,
+    pad_x: space.lg,
     gap: space.md,
     radius: radius.md,
+    focus_ring: color.focus_edge,
     font: font.label,
     cursor: .pointer,
     color: if here { color.text } else { color.text_muted },
-    background: if here { color.hover } else { .clear },
+    background: if here { color.press } else { .clear },
     animate: motion.quick,
-    when hovered { set background = color.hover  set color = color.text },
+    when window.width < 800px { set height = control.large },
+    when hovered && !here && !disabled { set background = color.hover  set color = color.text },
+    when pressed && !here && !disabled { set background = color.press  set color = color.text },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when focus_visible { set shadow = shadow.focus },
     on click => router.push(to),
   ) {
-    if let mark = icon { Icon(mark, size: 18px) }
-    Text(text, fill: true, overflow: .ellipsis)
+    if let mark = icon { Icon(mark, size: control.icon) }
+    Text(text, overflow: .ellipsis)
     if count > 0 {
-      Badge(if count > 99 { "99+" } else { "$count" })
+      Text(
+        if count > 99 { "99+" } else { "$count" },
+        fill: true,
+        text_align: .end,
+        font: font.caption.medium.numeric,
+        color: color.text_muted,
+      )
     }
   }
 }
@@ -84,7 +106,7 @@ export component NavItem {
 /// A column of places beside the content. On narrow screens it turns into a bar with a button that opens it.
 export component SidebarLayout {
   property title: string
-  /// `NavItem`s, and headings between them.
+  /// `NavItem`s. A `Section(title: "Projects") { … }` around some of them puts a small title above them.
   property navigation: View
   /// Below the places, such as the signed-in person.
   property footer: View? = none
@@ -94,34 +116,46 @@ export component SidebarLayout {
 
   if self.width >= 800px {
     Row(width: .fill, height: .fill, align: .stretch) {
-      Column(
-        role: .navigation,
-        label: title,
+      SidePanel(
+        title: title,
+        navigation: navigation,
+        footer: footer,
         width: 248px,
-        pad: space.md,
-        gap: space.sm,
         background: color.surface_sunken,
         border_end: color.line,
-      ) {
-        Row(height: control.large, pad_x: space.md) { Text(title, font: font.heading, overflow: .ellipsis) }
-        Scroll(fill: true) {
-          Column(gap: space.xxs) { navigation }
-        }
-        if let end = footer { end }
-      }
+      )
       Scroll(fill: true, role: .main) { children }
     }
   } else {
     Column(width: .fill, height: .fill) {
-      Row(role: .banner, height: control.bar, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
-        IconButton(icon: .menu, label: "Menu", on click => open = true)
-        Text(title, font: font.heading, overflow: .ellipsis, fill: true)
+      Row(role: .banner, height: control.bar, pad_x: space.xs, gap: space.xs, border_bottom: color.line) {
+        IconButton(use Large, icon: .menu, label: "Menu", on click => open = true)
+        Text(title, font: font.subheading, overflow: .ellipsis)
       }
       Scroll(fill: true, role: .main) { children }
       if open {
-        Sheet(title: title, edge: .window_start, width: 288px, on close => open = false) {
-          Column(gap: space.xxs) { navigation }
-          if let end = footer { end }
+        Layer(
+          role: .dialog,
+          label: title,
+          anchor: .window_start,
+          modal: true,
+          scrim: color.scrim,
+          width: 288px,
+          height: 100%,
+          enter: Transition(offset_x: -288px, motion: motion.settle),
+          exit: Transition(offset_x: -288px, motion: motion.exit),
+          on dismiss => open = false,
+        ) {
+          SidePanel(
+            title: title,
+            navigation: navigation,
+            footer: footer,
+            closable: true,
+            height: .fill,
+            background: color.surface_raised,
+            shadow: shadow.lg,
+            on close => open = false,
+          )
         }
       }
     }
@@ -130,17 +164,55 @@ export component SidebarLayout {
   watch router.path { open = false }
 }
 
+component SidePanel {
+  property title: string
+  property navigation: View
+  property footer: View?
+  property closable: bool = false
+  event close?()
+  Column(role: .navigation, label: title) {
+    Row(height: control.bar, pad_start: space.sm + space.lg, pad_end: space.xs, gap: space.xs) {
+      Text(title, font: font.subheading, overflow: .ellipsis)
+      if closable {
+        Spacer()
+        IconButton(use Large, icon: .x, label: "Close", on click => close())
+      }
+    }
+    Scroll(fill: true, pad_x: space.sm, pad_y: space.xs) {
+      Column(gap: space.xxs) {
+        provide in_side_panel = true { navigation }
+      }
+    }
+    if let end = footer {
+      Column(pad: space.sm) { end }
+    }
+  }
+}
+
 /// The way from the start of the app to here. The last one is where the person is.
 export component Breadcrumbs {
   /// Words and places, in order.
   property items: List<(string, string)>
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
-      if i > 0 { Icon(.chevron_right, size: 14px) }
-      if i == items.count - 1 {
-        Text(item.0, color: color.text)
-      } else {
-        Link(item.0, to: item.1, color: color.text_muted)
+      Row(gap: space.xs) {
+        if i > 0 { Icon(.chevron_right, size: 14px, color: color.line_strong) }
+        if i == items.count - 1 {
+          Text(item.0, color: color.text, overflow: .ellipsis)
+        } else {
+          // Not a `Link`, which is underlined where the accent is gray. Here the place says what it is.
+          Text(
+            item.0,
+            role: .link,
+            href: item.1,
+            overflow: .ellipsis,
+            pad_y: space.xxs,
+            radius: radius.xs,
+            cursor: .pointer,
+            when hovered { set color = color.text  set underline = true },
+            when pressed { set opacity = 70% },
+          )
+        }
       }
     }
   }
@@ -150,26 +222,48 @@ export component Breadcrumbs {
 export component Page {
   property title: string
   property subtitle: string = ""
+  /// Shows an arrow before the title, and says what it does, such as `back: () => router.push("/albums")`.
+  property back: (() -> void)? = none
   /// Buttons beside the title.
   property actions: View? = none
+  /// Of the page, which stays in the middle. Forms and text are easier to read in a narrower one, such as `720px`.
+  property max_width: px = 960px
   property children: View
+
+  // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
+  computed drop = min((font.title.line - control.height) / 2.0, 4px)
 
   Column(align: .center, width: .fill) {
     Column(
       width: 100%,
-      max_width: 960px,
+      max_width: max_width,
       pad_x: space.xl,
       pad_y: space.xxl,
       gap: space.xl,
       when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl },
     ) {
-      Flow(gap: space.lg, justify: .between, align: .end) {
-        Column(gap: space.xs) {
-          Heading(title, level: 1)
-          if subtitle != "" { Text(subtitle, color: color.text_muted) }
+      Flow(gap: space.lg, justify: .between, align: .start) {
+        Row(
+          fill: true,
+          // Buttons that leave less than this go below.
+          min_width: if back == none { 120px } else { 256px },
+          gap: space.sm,
+          align: .start,
+          // The arrow itself begins where the content begins, and the room around it reaches out.
+          offset_x: if back == none { 0px } else { -space.md },
+        ) {
+          if let go = back {
+            Box(pad_top: max(drop, 0px)) {
+              IconButton(icon: .arrow_left, label: "Back", on click => go())
+            }
+          }
+          Column(fill: true, gap: space.xs, pad_top: max(-drop, 0px)) {
+            Heading(title, level: 1)
+            if subtitle != "" { Text(subtitle, color: color.text_muted) }
+          }
         }
         if let buttons = actions {
-          Row(gap: space.sm) { buttons }
+          Row(width: .hug, pad_top: max(drop, 0px), gap: space.sm) { buttons }
         }
       }
       children
@@ -181,13 +275,34 @@ export component Page {
 export component Section {
   property title: string
   property text: string = ""
+  /// 2 for a part of a page, 3 for a part of that, or of a `Dialog` or a `Sheet`.
+  property level: int = 2
   property children: View
-  Column(gap: space.md) {
-    Column(gap: space.xxs) {
-      Heading(title, level: 2)
-      if text != "" { Text(text, font: font.small, color: color.text_muted) }
+  consume in_side_panel
+
+  if in_side_panel {
+    Column(gap: space.xxs, pad_top: space.lg) {
+      Text(
+        title,
+        role: .heading,
+        level: level,
+        pad_x: space.lg,
+        pad_bottom: space.xs,
+        overflow: .ellipsis,
+        font: font.caption.medium,
+        color: color.text_muted,
+      )
+      children
     }
-    children
+  } else {
+    // Further from what is before it than things within it are from each other.
+    Column(gap: if level < 3 { space.md } else { space.sm }, pad_top: space.sm) {
+      Column(gap: space.xxs) {
+        Heading(title, level: level)
+        if text != "" { Text(text, font: font.small, color: color.text_muted) }
+      }
+      Column(gap: space.lg) { children }
+    }
   }
 }
 
@@ -199,27 +314,56 @@ export component Disclosure {
   property start_open: bool = false
   state open = start_open
   Column {
-    Row(
-      role: .button,
-      label: title,
-      expanded: open,
-      height: control.large,
-      gap: space.sm,
-      cursor: .pointer,
-      radius: radius.sm,
-      on click => open = !open,
-    ) {
-      Icon(
-        .chevron_right,
-        size: control.icon,
-        color: color.text_muted,
-        rotate: if open { 90deg } else { 0deg },
-        animate: motion.settle,
-      )
-      Text(title, font: font.label, fill: true)
+    DisclosureLine(by: space.sm) {
+      Row(
+        role: .button,
+        label: title,
+        expanded: open,
+        gap: space.sm,
+        pad_x: space.sm,
+        pad_y: space.row,
+        align: .start,
+        cursor: .pointer,
+        radius: radius.md,
+        focus_ring: color.focus_edge,
+        animate: motion.quick,
+        when hovered && !disabled { set background = color.hover },
+        when pressed && !disabled { set background = color.press },
+        when disabled { set opacity = 50%  set cursor = .not_allowed },
+        when focus_visible { set shadow = shadow.focus },
+        on click => open = !open,
+      ) {
+        // In the middle of the first line.
+        Box(pad_top: space.xxs) {
+          Icon(
+            .chevron_right,
+            size: control.icon,
+            color: color.text_muted,
+            rotate: if open { 90deg } else { 0deg },
+            animate: motion.settle,
+          )
+        }
+        Text(title, font: font.label)
+      }
     }
     if open {
-      Box(pad_start: space.xl, pad_bottom: space.md, enter: .expand, exit: .expand) { children }
+      Column(
+        gap: space.md,
+        pad_start: control.icon + space.sm,
+        pad_bottom: space.lg,
+        font: font.small,
+        enter: .expand,
+        exit: .expand,
+      ) { children }
     }
+  }
+}
+
+/// The line begins where the content around it begins, and the room beside it, for its ground and the ring, reaches out of it.
+layout DisclosureLine(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = if limits.width == px.unlimited { children[0].natural_width } else { limits.width + by * 2 }
+    children[0].place(x: -by, y: 0px, width: width)
+    return Size(width - by * 2, children[0].height)
   }
 }

@@ -11,32 +11,79 @@ export component Calendar {
   /// Marks days, for example those with events.
   property marked: (Date) -> bool = _ => false
   event change(value: Date)
+
+  MonthView(
+    label: label,
+    value: value,
+    earliest: earliest,
+    latest: latest,
+    week_starts: week_starts,
+    marked: marked,
+    on change(day) => change(day),
+  )
+}
+
+/// A day has room for two digits, also where controls are low. With its gap it is four cells of a terminal.
+const least_day = 28px
+
+/// The month itself. `takes_focus` is for one that opens: the keyboard goes to its day.
+component MonthView {
+  property label: string
+  property value: Date?
+  property earliest: Date?
+  property latest: Date?
+  property week_starts: Weekday = .monday
+  property marked: (Date) -> bool = _ => false
+  property takes_focus: bool = false
+  event change(value: Date)
+  /// Tab goes on to what comes after the days.
+  event leave?()
   consume clock, focus
 
   state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
-  state month: Date = (value ?? today).first_of_month
-  /// The day the arrow keys start from.
-  state cursor: Date = value ?? today
+  /// The day the arrow keys start from. Tab reaches it, so it is always one that can be chosen.
+  state cursor: Date = nearest(value ?? today)
+  state month: Date = cursor.first_of_month
   computed first_shown = month.plus_days(-(month.weekday.number - week_starts.number).modulo(7))
 
-  func possible(day: Date) -> bool =
-    (earliest == none || day >= (earliest ?? day)) && (latest == none || day <= (latest ?? day))
+  func nearest(day: Date) -> Date {
+    if let first = earliest {
+      if day < first { return first }
+    }
+    if let last = latest {
+      if day > last { return last }
+    }
+    return day
+  }
   func turn(months: int) {
+    cursor = nearest(cursor.plus_months(months))
     month = month.plus_months(months)
-    cursor = cursor.plus_months(months)
   }
   func go(day: Date) {
+    cursor = nearest(day)
+    month = cursor.first_of_month
+    focus.to(cursor.iso)
+  }
+  func choose(day: Date) {
     cursor = day
     month = day.first_of_month
-    focus.to(day.iso)
+    change(day)
+  }
+
+  watch value {
+    if let day = value {
+      cursor = nearest(day)
+      month = cursor.first_of_month
+    }
   }
 
   Column(
     role: .group,
     label: label,
-    width: 280px,
+    width: (max(control.height, least_day) + space.xs) * 7,
     gap: space.sm,
     on key(k) {
+      let months = if k.modifiers.shift { 12 } else { 1 }
       if k.is(.left) {
         go(cursor.plus_days(-1))
       } else if k.is(.right) {
@@ -45,54 +92,72 @@ export component Calendar {
         go(cursor.plus_days(-7))
       } else if k.is(.down) {
         go(cursor.plus_days(7))
+      } else if k.is(.home) {
+        go(cursor.plus_days(-(cursor.weekday.number - week_starts.number).modulo(7)))
+      } else if k.is(.end) {
+        go(cursor.plus_days(6 - (cursor.weekday.number - week_starts.number).modulo(7)))
       } else if k.is(.page_up) {
-        go(cursor.plus_months(-1))
+        go(cursor.plus_months(-months))
       } else if k.is(.page_down) {
-        go(cursor.plus_months(1))
+        go(cursor.plus_months(months))
       } else {
         return false
       }
       return true
     },
   ) {
-    Row(gap: space.xs) {
+    // The arrows stand above the last two days of a week.
+    Row(gap: space.xs, pad_end: space.xxs) {
       Text(
         "${month.month_name} ${month.year}",
         font: font.label.semibold,
         fill: true,
         pad_start: space.sm,
+        overflow: .ellipsis,
         live: .polite,
       )
-      IconButton(icon: .chevron_left, label: "Previous month", on click => turn(-1))
-      IconButton(icon: .chevron_right, label: "Next month", on click => turn(1))
+      IconButton(
+        icon: .chevron_left,
+        label: "Previous month",
+        disabled: month <= (earliest ?? month.plus_days(-1)),
+        on click => turn(-1),
+      )
+      IconButton(
+        icon: .chevron_right,
+        label: "Next month",
+        disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
+        on click => turn(1),
+      )
     }
-    Grid(columns: 7, gap: 0px, line_gap: space.xxs) {
+    Grid(
+      columns: 7,
+      gap: 0px,
+      line_gap: space.xs,
+      align: .center,
+      on key(k) {
+        if k.is(.tab) && !k.modifiers.shift { leave() }
+        return false
+      },
+    ) {
       for i in 0..<7 {
         let name = Weekday.cases[(week_starts.number + i) % 7].title
-        Text(
-          name.slice(0, 2),
-          label: name,
-          font: font.caption,
-          color: color.text_muted,
-          text_align: .center,
-          pad_y: space.xs,
-        )
+        Text(name.slice(0, 2), label: name, font: font.caption, color: color.text_muted, pad_y: space.xxs)
       }
-      for i in 0..<42 {
-        let day = first_shown.plus_days(i)
-        DayCell(
-          day: day,
-          chosen: value == day,
-          today: today == day,
-          current: cursor == day,
-          outside: day.month != month.month,
-          marked: marked(day),
-          disabled: !possible(day),
-          on choose {
-            cursor = day
-            change(day)
-          },
-        )
+      for day in (0..<42).map(i => first_shown.plus_days(i)) key day.iso {
+        // Its name is written here, because the focus finds only what belongs to the calendar itself.
+        Box(id: day.iso, width: 100%, max_width: max(control.height, least_day)) {
+          DayCell(
+            day: day,
+            chosen: value == day,
+            today: today == day,
+            current: cursor == day,
+            takes_focus: takes_focus && cursor == day,
+            outside: day.month != month.month,
+            marked: marked(day),
+            disabled: day != nearest(day),
+            on choose => choose(day),
+          )
+        }
       }
     }
   }
@@ -104,12 +169,12 @@ component DayCell {
   property today: bool
   /// The one that Tab reaches.
   property current: bool
+  property takes_focus: bool
   /// Belongs to the month before or after.
   property outside: bool
   property marked: bool
   event choose()
   Box(
-    id: day.iso,
     role: .button,
     label: day.long,
     selected: chosen,
@@ -119,19 +184,22 @@ component DayCell {
     cursor: .pointer,
     tab_index: if current { 0 } else { -1 },
     focusable: true,
-    font: if today || chosen { font.small.semibold } else { font.small },
+    autofocus: takes_focus,
+    font: if today || chosen { font.small.semibold.numeric } else { font.small.numeric },
     background: if chosen { color.accent } else { .clear },
+    border: if today && !chosen { Border(color.line_strong) } else { .off },
     color: if chosen {
       color.on_accent
-    } else if outside {
-      color.text_muted
     } else if today {
       color.text_accent
+    } else if outside {
+      color.text_muted
     } else {
       color.text
     },
-    when hovered && !chosen { set background = color.hover },
-    when disabled { set opacity = 35%  set cursor = .not_allowed },
+    when hovered && !disabled { set background = if chosen { color.accent_strong } else { color.hover } },
+    when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
   ) {
     Text("${day.day}")
@@ -139,8 +207,9 @@ component DayCell {
       Box(
         size: 4px,
         radius: radius.full,
-        align_self: .bottom,
-        offset_y: -4px,
+        // Where a day is one line high, as in a terminal, it stands beside the number.
+        align_self: if control.height < least_day { .end } else { .bottom },
+        offset_y: if control.height < least_day { 0px } else { -4px },
         background: if chosen { color.on_accent } else { color.accent },
       )
     }
@@ -153,40 +222,59 @@ export component DateField {
   property value: Date?
   property earliest: Date? = none
   property latest: Date? = none
+  property week_starts: Weekday = .monday
+  property placeholder: string = "Choose a date"
   property hint: string = ""
   property error: string = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
   event change(value: Date)
+  consume focus
   state open = false
 
-  Field(label: label, hint: hint, error: error) {
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("choice"),
+  ) {
     Row(
-      role: .button,
-      label: label,
-      value_text: value.map(d => d.long) ?? "No date",
-      expanded: open,
+      id: "choice",
+      use Outline(wrong: error != "", opens: true, open: open),
       height: control.height,
       pad_x: space.md,
       gap: space.sm,
-      cursor: .pointer,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
-      radius: radius.md,
+      role: .button,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      value_text: value.map(d => d.long) ?? "No date",
+      expanded: open,
       on click => open = !open,
+      on key(k) {
+        if !k.is(.down) || open { return false }
+        open = true
+        return true
+      },
     ) {
       Text(
-        value.map(d => d.long) ?? "Choose a date",
+        value.map(d => "${d.short} ${d.year}") ?? placeholder,
         fill: true,
-        font: font.small,
+        min_width: 0px,
+        overflow: .ellipsis,
         color: if value == none { color.text_muted } else { color.text },
       )
       Icon(.calendar, size: control.icon, color: color.text_muted)
       if open {
         Popover(on close => open = false) {
-          Calendar(
+          MonthView(
             label: label,
             value: value,
             earliest: earliest,
             latest: latest,
+            week_starts: week_starts,
+            takes_focus: true,
+            on leave => open = false,
             on change(day) {
               change(day)
               open = false
@@ -207,9 +295,13 @@ export component TimeField {
   property latest: Time? = none
   /// How far the minutes to choose from are apart.
   property step: Duration = 5min
+  property placeholder: string = "Choose a time"
   property hint: string = ""
   property error: string = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
   event change(value: Time)
+  consume focus
   state open = false
   computed every = max((step / 1min).round(), 1)
 
@@ -219,31 +311,50 @@ export component TimeField {
   func in_hour(hour: int) -> Time =
     clamp(Time(hour, value?.minute ?? 0), earliest ?? Time(0), latest ?? Time(23, 59, 59))
 
-  Field(label: label, hint: hint, error: error) {
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("choice"),
+  ) {
     Row(
-      role: .button,
-      label: label,
-      value_text: value.map(t => t.text) ?? "No time",
-      expanded: open,
+      id: "choice",
+      use Outline(wrong: error != "", opens: true, open: open),
       height: control.height,
       pad_x: space.md,
       gap: space.sm,
-      cursor: .pointer,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
-      radius: radius.md,
+      role: .button,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      value_text: value.map(t => t.text) ?? "No time",
+      expanded: open,
       on click => open = !open,
+      on key(k) {
+        if !k.is(.down) || open { return false }
+        open = true
+        return true
+      },
     ) {
       Text(
-        value.map(t => t.text) ?? "Choose a time",
+        value.map(t => t.text) ?? placeholder,
         fill: true,
-        font: font.small,
+        min_width: 0px,
+        overflow: .ellipsis,
+        font: font.small.numeric,
         color: if value == none { color.text_muted } else { color.text },
       )
       Icon(.clock, size: control.icon, color: color.text_muted)
       if open {
         Popover(on close => open = false) {
-          TimeCells(label: "Hour") {
+          TimeCells(
+            label: "Hour",
+            // Without an hour there are no minutes to go to.
+            on key(k) {
+              if k.is(.tab) && !k.modifiers.shift && value == none { open = false }
+              return false
+            },
+          ) {
             for hour in 0..<24 {
               TimeCell(
                 text: hour.padded(2),
@@ -254,7 +365,13 @@ export component TimeField {
               )
             }
           }
-          TimeCells(label: "Minutes") {
+          TimeCells(
+            label: "Minutes",
+            on key(k) {
+              if k.is(.tab) && !k.modifiers.shift { open = false }
+              return false
+            },
+          ) {
             for i in 0..(59 / every) {
               let time = Time(value?.hour ?? 0, i * every)
               TimeCell(
@@ -278,8 +395,11 @@ export component TimeField {
 component TimeCells {
   property label: string
   property children: View
-  Grid(role: .radio_group, label: label, columns: 6, gap: space.xxs, width: 264px, focus_group: .both) {
-    children
+  Column(gap: space.xs) {
+    Text(label, font: font.caption, color: color.text_muted, pad_start: space.md, hidden: true)
+    Grid(role: .radio_group, label: label, columns: 6, gap: space.xs, width: 264px, focus_group: .both) {
+      children
+    }
   }
 }
 
@@ -291,15 +411,16 @@ component TimeCell {
     role: .radio,
     label: text,
     checked: chosen,
-    height: control.height,
+    height: control.entry,
     align: .center,
     radius: radius.md,
     cursor: .pointer,
-    font: if chosen { font.small.semibold } else { font.small },
+    font: if chosen { font.small.semibold.numeric } else { font.small.numeric },
     background: if chosen { color.accent } else { .clear },
     color: if chosen { color.on_accent } else { color.text },
-    when hovered && !chosen { set background = color.hover },
-    when disabled { set opacity = 35%  set cursor = .not_allowed },
+    when hovered && !disabled { set background = if chosen { color.accent_strong } else { color.hover } },
+    when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
   ) { text }
 }
@@ -312,6 +433,18 @@ test "keys and buttons move through the calendar" {
   expect view.text.contains("February 2026")
   view.find(.button, "28 February 2026").click()
   expect view.events == [.change(Date(2026, 2, 28))]
+}
+
+test "the arrow keys go through the days, but not beyond the latest" {
+  let clock = TestClock(at: Date(2026, 1, 31).start())
+  let view = render Calendar(value: Date(2026, 1, 30), latest: Date(2026, 2, 3)) with { clock }
+  view.find(.button, "30 January 2026").focus()
+  view.press(.right)
+  view.press(.down)
+  expect view.text.contains("February 2026") && view.find(.button, "3 February 2026").focused
+  expect view.find(.button, "Next month").disabled
+  view.press(.enter)
+  expect view.events == [.change(Date(2026, 2, 3))]
 }
 
 test "a time has an hour first, and then minutes" {
