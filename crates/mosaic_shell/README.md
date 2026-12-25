@@ -54,13 +54,13 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,728 | 818,176 | 5.6 ms | | 6.6 MB, 3.0 |
-| Windows Server 2025 (msvc) | 103,936 | 178,176 | 361,984 | 58 ms | 77 ms | 23.3 MB, 5.4 |
-| macOS 26, arm64 | 285,904 | 389,104 | 527,840 | 302 ms | 267 ms | 82.0 MB, 17.6 |
-| iOS, arm64 | | 403,992 | 556,168 | | | |
-| Android, arm64 (`.so`) | | 438,184 | 578,568 | | | |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 731,472 | 909,864 | 5.6 ms | | 6.6 MB, 3.0 |
+| Windows Server 2025 (msvc) | 103,936 | 179,712 | 363,008 | 58 ms | 77 ms | 23.3 MB, 5.4 |
+| macOS 26, arm64 | 285,904 | 423,920 | 579,120 | 302 ms | 267 ms | 82.0 MB, 17.6 |
+| iOS, arm64 | | 404,136 | 556,312 | | | |
+| Android, arm64 (`.so`) | | 439,192 | 579,640 | | | |
 
-The sizes for Ubuntu there are older than what GNOME and KDE needed, which is 75 kB for both systems together. The start is the median of 20, with
+What nobody calls isn't in a program: one that shows notifications and hears of sleep is 28 kB larger on Linux. The start is the median of 20, with
 accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
 An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.1 to 1.9

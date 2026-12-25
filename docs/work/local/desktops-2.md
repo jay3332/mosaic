@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 13:27 UTC
+Updated: 2026-12-25 13:43 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
@@ -62,8 +62,9 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 | Sleep and the end, on Linux | The tests play logind, the session managers and the portal: sleep waits until the program has saved, and only the real services are believed. By hand: the real logind 255 (its list shows our inhibitor, suspending waits for it, switching off says `Ending`) and the real gnome-session 46 (logging out says `Ending`, the program saves, and its answer is accepted) |
 | Sleep and the end, on Windows and macOS | Messages of the system that the tests send, and on Windows also the real Restart Manager of installers. On macOS the notices of the system and the event of a logout, both sent by the program itself |
 | Notifications on Linux | GNOME 46 and 50.1, dunst 1.9 and 1.12, mako 1.8 and 1.10, and a portal that the tests play. In GNOME the click brings the window to the front, and buttons work. By hand: the notifications of Plasma 5.27, with click, button and withdrawing; and the real portal 1.18 with the part of GTK 1.15, with click, replacing and withdrawing, for a program that says that it is in a Flatpak |
+| Notifications on Windows Server 2025 | Showing, replacing and withdrawing, with pictures, and a click in the list of the system. The user of these machines doesn't want to be disturbed, so no toast was on the screen, and nobody has clicked a button |
 | Notifications on iOS 26 | The question comes at the first one. Click, button, replacing and withdrawing |
-| A program that uses none of it | It connects to nothing and starts nothing (`nothing_happens_when_nobody_asks`). `hello` has 906,496 bytes instead of 902,176, and 934,608 when all of it was linked: the code stays out if nobody calls it |
+| A program that uses none of it | It connects to nothing and starts nothing (`nothing_happens_when_nobody_asks`). `hello` has 906,496 bytes instead of 902,176, and 934,608 when all of it was linked: the code stays out if nobody calls it. On Windows and macOS it has as many bytes as before, 363,008 and 579,120, on iOS and Android at most about 1,000 more |
 | Notifications on Android 7 | Click, button, replacing, swiping away and withdrawing, in the real list of the system |
 
 | | |
