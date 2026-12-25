@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use mosaic_check::{Project, check};
 use mosaic_fuzz::command::on_large_stack;
-use mosaic_fuzz::facts::judge::{Judge, TOGETHER, shrunk};
+use mosaic_fuzz::facts::judge::{Count, Judge, TOGETHER, shrunk};
 use mosaic_fuzz::facts::{Ways, Written, program};
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime};
@@ -21,7 +21,7 @@ use mosaic_interp::{Options, Runtime};
 const ENOUGH: u64 = 1024;
 
 /// How many programs are named for each kind of finding.
-const SHOWN: usize = 60;
+const SHOWN: usize = 12;
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/facts")
@@ -67,13 +67,14 @@ fn random_programs_have_no_wrong_value() {
         let ways = ways();
         let mut judge = Judge::default();
         let seeds: Vec<u64> = (0..1024).collect();
-        let mut accepted = 0;
+        let mut count = Count::default();
         // The programs with each kind of finding.
         let mut found: BTreeMap<String, Vec<(u64, String)>> = BTreeMap::new();
         for seeds in seeds.chunks(TOGETHER) {
             let programs: Vec<Written> = seeds.iter().map(|seed| program(*seed, ways)).collect();
-            for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
-                accepted += usize::from(judged.is_accepted);
+            let judged = judge.judge(&programs);
+            for ((seed, written), judged) in seeds.iter().zip(&programs).zip(judged) {
+                count.add(written, &judged);
                 for finding in judged.findings {
                     // The same mistake can also refuse what is right.
                     if !ways.arguments && finding.kind.ends_with("known: arguments") {
@@ -84,22 +85,18 @@ fn random_programs_have_no_wrong_value() {
                 }
             }
         }
-        let count = seeds.len();
         let mut wrong = String::new();
         for (kind, programs) in found {
-            wrong += &format!("{} times in {count} programs: {kind}\n", programs.len());
+            wrong += &format!("{} times: {kind}\n", programs.len());
             for (seed, detail) in programs.iter().take(SHOWN) {
                 wrong += &format!("program {seed}: {detail}\n");
+                let whole = program(*seed, ways).text;
+                wrong += &format!("{}\n", shrunk(&whole).unwrap_or(whole));
             }
-            let small = shrunk(&program(programs[0].0, ways).text);
-            wrong += &format!("{}\n", small.unwrap_or_default());
         }
-        assert!(wrong.is_empty(), "\n{wrong}");
-        // What is refused tests nothing.
-        assert!(
-            accepted * 5 >= count,
-            "only {accepted} of {count} programs are accepted"
-        );
+        assert!(wrong.is_empty(), "{count}\n{wrong}");
+        // What is refused tests little.
+        assert!(count.accepted * 5 >= count.programs, "{count}");
     });
 }
 
@@ -130,6 +127,7 @@ fn random_programs_find_what_is_open() {
         let mut ways: BTreeSet<String> = open().into_iter().filter_map(|open| open.way).collect();
         let mut judge = Judge::default();
         let mut found = String::new();
+        let mut count = Count::default();
         let seeds: Vec<u64> = (0..ENOUGH).collect();
         for seeds in seeds.chunks(TOGETHER) {
             if ways.is_empty() {
@@ -137,7 +135,9 @@ fn random_programs_find_what_is_open() {
             }
             let programs: Vec<Written> =
                 (seeds.iter().map(|seed| program(*seed, Ways::ALL))).collect();
-            for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
+            let judged = judge.judge(&programs);
+            for ((seed, written), judged) in seeds.iter().zip(&programs).zip(judged) {
+                count.add(written, &judged);
                 for finding in judged.findings {
                     let way = finding.kind.strip_prefix("wrong value: ");
                     if way.is_some_and(|way| ways.remove(way)) {
@@ -148,7 +148,7 @@ fn random_programs_find_what_is_open() {
         }
         assert!(
             ways.is_empty(),
-            "{ENOUGH} programs don't find {ways:?}, only these:\n{found}"
+            "random programs don't find {ways:?}, only these:\n{found}{count}"
         );
     });
 }

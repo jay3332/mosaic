@@ -133,9 +133,8 @@ impl Writer {
                 self.facts[focus] = Known::Perhaps(Doubt::default());
             }
         }
-        let around = self.outermost(self.expression);
         for ask in &mut self.asks {
-            ask.is_early |= ask.around == around && is_changed(&ask.vars);
+            ask.is_early |= ask.whole == self.whole && is_changed(&ask.vars);
         }
     }
 
@@ -179,14 +178,6 @@ impl Writer {
         inner == outer
     }
 
-    /// The whole expression of which this one is a part.
-    pub fn outermost(&self, mut expression: u32) -> u32 {
-        while self.parents[expression as usize] != 0 {
-            expression = self.parents[expression as usize];
-        }
-        expression
-    }
-
     /// Writes a part of the expression around it whose facts are its own, such as a branch.
     pub fn part<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         let around = self.expression;
@@ -199,6 +190,12 @@ impl Writer {
 
     /// Writes something that belongs to no expression around it, such as the statement of a block.
     pub fn apart<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.whole += 1;
+        self.alone(write)
+    }
+
+    /// Writes a part of an expression that runs at another time, such as the body of a lambda.
+    pub fn alone<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         let around = std::mem::take(&mut self.expression);
         let conditions = std::mem::take(&mut self.conditions);
         let written = self.part(write);

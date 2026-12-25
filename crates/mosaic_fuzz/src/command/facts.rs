@@ -1,11 +1,10 @@
 //! Programs about what is known.
 
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::run::{Tally, quietly};
 use super::{Options, chosen};
-use crate::facts::judge::{Judge, TOGETHER, shrunk};
+use crate::facts::judge::{Count, Judge, TOGETHER, shrunk};
 use crate::facts::{Written, program};
 
 /// Writes many programs, checks them and runs them. Says whether all is well.
@@ -13,34 +12,19 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let start = Instant::now();
     let mut judge = Judge::default();
     let mut tally = Tally::default();
-    let (mut accepted, mut known) = (0, 0);
-    // How many values are asked for after something may have changed them, for each of the ways.
-    let mut doubtful: BTreeMap<String, u64> = BTreeMap::new();
+    let mut count = Count::default();
     let seeds: Vec<u64> = (o.from..o.from + o.count).collect();
     quietly(|| {
         for seeds in seeds.chunks(TOGETHER) {
             let programs: Vec<Written> = seeds.iter().map(|s| program(*s, o.ways)).collect();
-            for ask in programs.iter().flat_map(|written| &written.asks) {
-                match ask.doubt {
-                    None => known += 1,
-                    Some(ways) => *doubtful.entry(ways.to_string()).or_default() += 1,
-                }
-            }
-            for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
-                accepted += u64::from(judged.is_accepted);
+            let judged = judge.judge(&programs);
+            for ((seed, written), judged) in seeds.iter().zip(&programs).zip(judged) {
+                count.add(written, &judged);
                 (judged.findings.into_iter()).for_each(|finding| tally.add(*seed, finding));
             }
         }
     });
-    println!(
-        "{} programs in {:.1?}: {accepted} accepted; {known} values are asked for that are known, and these after a change:",
-        o.count,
-        start.elapsed()
-    );
-    for (ways, count) in doubtful {
-        println!("{count:8} {ways}");
-    }
-    println!();
+    println!("{count}in {:.1?}\n", start.elapsed());
     tally.show(o, |_, seed| {
         if o.shrink {
             println!("{}", small(seed, o));

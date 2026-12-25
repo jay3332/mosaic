@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::expr::{Flag, Gives};
+use super::expr::{Flag, Gives, Route};
 use super::known::{Doubt, Facts, Known};
 use super::places::{Base, Home, Kind, Place, Refined, Var, read};
 use super::{Ask, Ways, Written};
@@ -23,8 +23,8 @@ pub(super) struct Focus {
 pub(super) struct Here {
     /// In a loop: the only variable that may change, or none.
     pub may_change: Option<Option<usize>>,
-    /// Whether changes must be made by lambdas and functions of the component, or must not.
-    pub hiding: Option<bool>,
+    /// The only way in which something may change, if a loop or a `defer` around this has chosen one.
+    pub route: Option<Route>,
     /// Whether nothing can change, because this is in a lambda without effects.
     pub is_pure: bool,
     /// Whether this is in a lambda, which can't change the variables of the function.
@@ -41,9 +41,9 @@ pub(super) struct Here {
 #[derive(Clone, Debug)]
 pub(super) struct Asked {
     doubt: Option<Ways>,
-    /// The variables that it depends on, and the whole expression around it.
+    /// The variables that it depends on, and the number of the whole expression around it.
     pub vars: Vec<usize>,
-    pub around: u32,
+    pub whole: u32,
     pub is_early: bool,
 }
 
@@ -68,6 +68,8 @@ pub(super) struct Writer {
     /// The expression around each expression, and the one that is written now.
     pub parents: Vec<u32>,
     pub expression: u32,
+    /// How many expressions that aren't a part of another there are so far.
+    pub whole: u32,
     /// How many conditions are around what is written now.
     pub conditions: u32,
     /// How many values may still be asked for that are doubtful, and how many statements may come.
@@ -149,7 +151,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
     let mut writer = Writer {
         here: Here {
             may_change: None,
-            hiding: None,
+            route: None,
             is_pure: false,
             is_lambda: false,
             is_async,
@@ -170,6 +172,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         tests: 0,
         parents: vec![0],
         expression: 0,
+        whole: 0,
         conditions: 0,
         doubts: rng.weighted([25, 60, 15]) as u32,
         left: rng.range(3, 12) as u32,
@@ -390,7 +393,7 @@ impl Writer {
         self.asks.push(Asked {
             doubt,
             vars,
-            around: self.outermost(self.expression),
+            whole: self.whole,
             is_early: false,
         });
         format!("{mark}{text}{BEHIND}")
@@ -402,15 +405,9 @@ impl Writer {
         format!("{}_{kind}{}", gives.function().0, self.seed)
     }
 
-    /// The function that runs a lambda.
-    pub fn runner(&mut self, gives: Gives) -> String {
-        let name = match gives {
-            Gives::Int => "run",
-            Gives::Bool => "runs",
-            Gives::Maybe => "ran",
-        };
-        let of = if self.rng.chance(50) { "shop." } else { "" };
-        format!("{of}{name}")
+    /// Whether the text must not show what changes.
+    pub fn is_hiding(&self) -> bool {
+        self.here.route.is_some_and(|route| route != Route::Direct)
     }
 
     /// Whether a variable may be changed here.
@@ -419,7 +416,7 @@ impl Writer {
         !self.here.is_pure
             && !self.shadows.contains(&var)
             && self.here.may_change.is_none_or(|may| may == Some(var))
-            && (home == Home::State || (!self.here.is_lambda && self.here.hiding != Some(true)))
+            && (home == Home::State || (!self.here.is_lambda && !self.is_hiding()))
     }
 
     /// A variable to change, most often one about which something is known.

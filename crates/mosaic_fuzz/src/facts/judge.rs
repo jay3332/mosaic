@@ -1,5 +1,8 @@
 //! Checking programs with facts, and running them with a look at everything that the checker has proved.
 
+use std::collections::BTreeMap;
+use std::fmt;
+use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -23,8 +26,47 @@ pub const TOGETHER: usize = 64;
 pub struct Judged {
     /// Whether the checker accepts it.
     pub is_accepted: bool,
+    /// The values in its text that the checker doesn't take for ones of their types.
+    pub refused: Vec<Range<usize>>,
     /// What is wrong with the checker, or with the program.
     pub findings: Vec<Finding>,
+}
+
+/// What programs have asked for.
+#[derive(Clone, Debug, Default)]
+pub struct Count {
+    pub programs: u64,
+    pub accepted: u64,
+    /// How many values there were for each of the ways in which they may have changed, and how many of these were refused.
+    values: BTreeMap<String, [u64; 2]>,
+}
+
+impl Count {
+    pub fn add(&mut self, written: &Written, judged: &Judged) {
+        self.programs += 1;
+        self.accepted += u64::from(judged.is_accepted);
+        for Ask { at, doubt, .. } in &written.asks {
+            let ways = doubt.map_or("known".to_string(), |ways| ways.to_string());
+            let [all, refused] = self.values.entry(ways).or_default();
+            let is_in = |span: &Range<usize>| span.start <= at.start && at.end <= span.end;
+            *all += 1;
+            *refused += u64::from(judged.refused.iter().any(is_in));
+        }
+    }
+}
+
+impl fmt::Display for Count {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            programs, accepted, ..
+        } = self;
+        writeln!(f, "{accepted} of {programs} programs are accepted")?;
+        writeln!(f, "  values  refused  in which ways they may have changed")?;
+        for (ways, [all, refused]) in &self.values {
+            writeln!(f, "{all:8} {refused:8}  {ways}")?;
+        }
+        Ok(())
+    }
 }
 
 /// Checks and runs programs: they are modules of one package that don't import each other, so that the standard library is checked only
@@ -55,8 +97,8 @@ impl Judge {
             if programs.len() == 1 {
                 let findings = vec![panicked(&*panic)];
                 return vec![Judged {
-                    is_accepted: false,
                     findings,
+                    ..Judged::default()
                 }];
             }
             let (some, others) = programs.split_at(programs.len() / 2);
@@ -114,6 +156,8 @@ impl Judge {
             let refused = refused.iter().filter(|span| span.file == *file);
             let refused: Vec<Span> = refused.copied().collect();
             judged.is_accepted = refused.is_empty();
+            let range = |span: &Span| span.start as usize..span.end as usize;
+            judged.refused = refused.iter().map(range).collect();
             for span in &refused {
                 if let Some(ask) = written.at(*span)
                     && ask.doubt.is_none()

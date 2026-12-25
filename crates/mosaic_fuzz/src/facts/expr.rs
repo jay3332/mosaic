@@ -71,6 +71,32 @@ impl Gives {
             Self::Maybe => ("taken", "int?", "return none"),
         }
     }
+
+    /// The function that runs a lambda and gives this type.
+    pub fn runner(self) -> &'static str {
+        match self {
+            Self::Int => "run",
+            Self::Bool => "runs",
+            Self::Maybe => "ran",
+        }
+    }
+}
+
+/// How an expression changes a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Route {
+    /// A function of its type is called on it, so the text names the variable that changes.
+    Direct,
+    /// A function of the component or struct assigns it.
+    Member,
+    /// A function of the module runs a lambda that assigns it.
+    Lambda,
+    /// A service runs such a lambda.
+    Service,
+    /// A function of the library runs a lambda that calls a function of the component.
+    Library,
+    /// A function of the component waits, and assigns it then.
+    Later,
 }
 
 impl Writer {
@@ -175,7 +201,7 @@ impl Writer {
         let flag = if self.flags.is_empty() { 0 } else { 3 };
         match self
             .rng
-            .weighted([7, 2, 2, flag, 5 * whole, 3 * whole, whole])
+            .weighted([7, 3, 2, flag, 5 * whole, 3 * whole, whole])
         {
             0 => {
                 let focus = self.rng.below(self.foci.len());
@@ -398,7 +424,7 @@ impl Writer {
         let (facts, here) = (self.facts.clone(), self.here.clone());
         self.forget_states();
         self.here.is_pure = true;
-        let written = self.apart(write);
+        let written = self.alone(write);
         self.here = here;
         self.facts = facts;
         self.may_call();
@@ -505,43 +531,57 @@ impl Writer {
         let Var {
             name, kind, home, ..
         } = self.vars[var].clone();
-        let is_state = home == Home::State;
-        let (direct, hidden) = match self.here.hiding {
-            Some(true) => (0, 1),
-            Some(false) => (1, 0),
-            None => (1, u32::from(is_state)),
+        let route = match self.here.route {
+            Some(Route::Later) if !self.here.is_async => Route::Member,
+            Some(route) => route,
+            None if home == Home::State && self.rng.chance(60) => self.hidden_route(),
+            None if home == Home::Field && self.rng.chance(35) => Route::Member,
+            None => Route::Direct,
         };
-        let own = if is_state { 3 * hidden } else { 0 };
-        let field = if home == Home::Field { 3 } else { 0 };
-        let later = if self.here.is_async { 2 * hidden } else { 0 };
         let function = gives.function().0;
-        let text = match self
-            .rng
-            .weighted([6 * direct, own + field, 5 * hidden, later])
-        {
-            0 if gives == Gives::Maybe && kind == Kind::List => format!("{name}.pop()"),
-            0 if gives == Gives::Maybe && kind == Kind::Map => format!("{name}.remove(\"a\")"),
-            0 => {
+        let member = format!("{function}_{name}()");
+        if matches!(route, Route::Member | Route::Library | Route::Later) {
+            self.setters.insert((var, gives, route == Route::Later));
+        }
+        let text = match route {
+            Route::Direct if gives == Gives::Maybe && kind == Kind::List => {
+                format!("{name}.pop()")
+            }
+            Route::Direct if gives == Gives::Maybe && kind == Kind::Map => {
+                format!("{name}.remove(\"a\")")
+            }
+            Route::Direct => {
                 let (part, kind) = *self.rng.pick(kind.parts());
                 self.changers.insert((kind, gives));
                 format!("{name}{part}.{}()", self.changer(kind, gives))
             }
-            1 => {
-                self.setters.insert((var, gives, false));
-                format!("{function}_{name}()")
-            }
-            2 => {
+            Route::Member => member,
+            Route::Lambda | Route::Service => {
                 let value = self.spoil(kind);
-                let run = self.runner(gives);
-                format!("{run}(() => {{ {name} = {value} }})")
+                let of = if route == Route::Service { "shop." } else { "" };
+                format!("{of}{}(() => {{ {name} = {value} }})", gives.runner())
             }
-            _ => {
-                self.setters.insert((var, gives, true));
-                format!("(await {function}_{name}_later())")
-            }
+            Route::Library => match gives {
+                Gives::Int => format!("[1].map(_ => {member}).count"),
+                Gives::Bool => format!("[1].all(_ => {member})"),
+                Gives::Maybe => format!("[1].map(_ => {member} ?? 1).first"),
+            },
+            Route::Later => format!("(await {function}_{name}_later())"),
         };
         self.effect(var, Ways::NONE);
         Some(text)
+    }
+
+    /// A way to change a state whose text assigns nothing.
+    pub fn hidden_route(&mut self) -> Route {
+        let later = if self.here.is_async { 2 } else { 0 };
+        match self.rng.weighted([3, 1, 3, 2, later]) {
+            0 => Route::Member,
+            1 => Route::Lambda,
+            2 => Route::Service,
+            3 => Route::Library,
+            _ => Route::Later,
+        }
     }
 
     /// A call has changed a variable. If it isn't one of the function, the call may have changed all others of its home too.
