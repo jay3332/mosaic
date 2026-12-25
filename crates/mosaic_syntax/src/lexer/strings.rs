@@ -318,10 +318,11 @@ impl Lexer<'_> {
         )
         .note("Every string interpolates `$name` and `${expression}`.");
         if !broken {
-            let quote = if self.bytes[start..end].contains(&b'\n') {
-                "\"\"\""
+            // `"""` takes away the indentation that the lines have in common, and the other quotes keep it.
+            let (quote, status) = if self.bytes[start..end].contains(&b'\n') {
+                ("\"\"\"", FixStatus::Likely)
             } else {
-                "\""
+                ("\"", FixStatus::Certain)
             };
             let mut edits = vec![Edit {
                 span: self.span(start, start + 1),
@@ -332,7 +333,7 @@ impl Lexer<'_> {
                 span: self.span(end - 1, end),
                 text: quote.to_owned(),
             });
-            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "use double quotes", edits);
+            diagnostic = diagnostic.fix_edits(status, "use double quotes", edits);
         }
         self.report(diagnostic);
     }

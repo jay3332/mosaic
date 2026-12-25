@@ -1654,3 +1654,22 @@ func f(a: int?, b: bool) -> bool {
     fix (Likely): write `(… ?? …)`
 4:18 error syntax.operator at `?:`: what stands in for `none` follows `??`
     fix (Likely): write `(… ?? …)`
+
+=== backticks around several lines, whose indentation counts in JavaScript
+const a = `one
+    two`
+const b = `one`
+---
+1:11 error syntax.quotes at ```: strings are written with `"`, not a backtick
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Likely): use double quotes
+3:11 error syntax.quotes at ```: strings are written with `"`, not a backtick
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Certain): use double quotes
+---
+const a = `one
+    two`
+const b = "one"
+1:11 error syntax.quotes at ```: strings are written with `"`, not a backtick
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Likely): use double quotes
