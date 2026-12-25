@@ -15,9 +15,9 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
 | `mosaic remove <name>…` | Removes dependencies |
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
-| `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
+| `mosaic run [path] [--target native\|web\|terminal] [--port …]` | Runs with hot reload: edits appear while state stays. A page keeps it when only styles have changed, and begins again otherwise |
 | `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
-| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server |
+| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--offline] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server. `--lib` makes a library of what the package exports, for programs that can call C: a shared one, a static one and the header. Web and React components aren't there yet. `ios` and `android` are built when the app or the command names them, because few have the tools |
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
