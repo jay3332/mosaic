@@ -830,6 +830,6 @@ fn much_work() {
         }
     };
     // One of them is the call.
-    gives("9999999", rounds(9_999_999));
-    assert_eq!(outcome(rounds(10_000_000)), Outcome::Unknown);
+    gives("1999999", rounds(1_999_999));
+    assert_eq!(outcome(rounds(2_000_000)), Outcome::TooMuch);
 }
