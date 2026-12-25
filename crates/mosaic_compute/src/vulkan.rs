@@ -1122,17 +1122,17 @@ mod tests {
     #[test]
     fn one_thread_makes_kernels_while_another_starts_them() {
         let shader = double();
-        for card in Found::all().unwrap_or_default() {
-            let same = card.clone();
+        for i in 0..Found::all().map_or(0, |cards| cards.len()) {
+            let open = move || Vulkan::new(open(&Found::all().unwrap()[i]).unwrap());
             let maker = std::thread::spawn(move || {
-                let mut card = Vulkan::new(open(&same).unwrap());
+                let mut card = open();
                 for by in 0..200 {
                     let other = DOUBLE.replace("* 2u", &format!("* {by}u"));
                     let spirv = mosaic_spirv::kernel(&other).unwrap().into();
                     card.program(&Shader { spirv, ..double() }).unwrap();
                 }
             });
-            let mut card = Vulkan::new(open(&card).unwrap());
+            let mut card = open();
             let program = card.program(&shader).unwrap();
             let both = lists(&mut card, &[1; 64]);
             while !maker.is_finished() {
