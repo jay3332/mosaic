@@ -431,29 +431,37 @@ fn what_is_exact_with_cuda_stays_so_when_optimized() {
     }
 }
 
-/// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there.
+/// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there,
+/// also in release builds: the optimizer doesn't put the library's small functions in the place of their calls when a program has a kernel.
 #[test]
 fn cuda_has_some_functions_of_its_own() {
     let source = "const gamma: float = 2.4
 export func it(a: float32) -> (float32, float32, float32) = (a.pow(1.0 / gamma), a.pow(-0.1), a.pow(0.5))
-export func angle(a: float) -> deg = a.asin()";
+export func angles(a: float, b: float) -> (deg, deg, deg, deg) = (a.asin(), a.acos(), a.atan(), a.atan2(b))
+export kernel turned(at: int, angles: List<float>) -> float { reference = angles[at].atan().radians() }";
     let program = compile(source);
-    let funcs = ["it", "angle"].map(|name| find(&program, name));
-    let text = |language| {
-        let module = translate(&program, &funcs, language);
-        module.expect("both only compute").text
+    let options = OptOptions {
+        keep_unused: true,
+        ..OptOptions::release(Optimize::Speed)
     };
-    let (cuda, metal) = (text(Language::Cuda), text(Language::Metal));
-    for exponent in ["0.4166666666666667", "(-0.1)", "0.5f"] {
-        let call = format!("mo_pow_float32(a_l0, {exponent})");
-        assert!(cuda.contains(&call), "{call} isn't in\n{cuda}");
+    for program in [program.clone(), opt(program, &options)] {
+        let funcs = ["it", "angles"].map(|name| find(&program, name));
+        let text = |language| {
+            let module = translate(&program, &funcs, language);
+            module.expect("both only compute").text
+        };
+        let (cuda, metal) = (text(Language::Cuda), text(Language::Metal));
+        for exponent in ["0.4166666666666667", "(-0.1)", "0.5f"] {
+            let call = format!("mo_pow_float32(a_l0, {exponent})");
+            assert!(cuda.contains(&call), "{call} isn't in\n{cuda}");
+        }
+        for call in ["mo_asin(a_", "mo_acos(a_", "mo_atan(a_", "mo_atan2(a_"] {
+            assert!(cuda.contains(call), "{call} isn't in\n{cuda}");
+            assert!(!metal.contains(call), "{call} is in\n{metal}");
+        }
+        assert!(metal.contains("mo_pow(a_l0, 0.5f)"), "{metal}");
+        assert!(!metal.contains("_float32"), "{metal}");
     }
-    assert!(cuda.contains("return mo_asin(a_l0);"), "{cuda}");
-    assert!(metal.contains("mo_pow(a_l0, 0.5f)"), "{metal}");
-    assert!(
-        !metal.contains("_float32") && !metal.contains("mo_asin"),
-        "{metal}"
-    );
 }
 
 /// `mosaic_c` makes C of the text for CUDA of a pixel. It knows these words, and none else that C doesn't have.

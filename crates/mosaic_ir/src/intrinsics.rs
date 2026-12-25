@@ -18,12 +18,16 @@
 
 use crate::{FuncBody, Program};
 
-/// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
-/// functions, because a shader is made from what the optimizer leaves.
-pub const ON_CARDS: [&str; 15] = [
+/// Functions of the standard library with a body for which graphics cards have their own, `asin` to `atan2` only with CUDA. In a program with
+/// shaders or kernels they stay functions, because a shader is made from what the optimizer leaves.
+pub const ON_CARDS: [&str; 19] = [
     "float.sin",
     "float.cos",
     "float.tan",
+    "float.asin",
+    "float.acos",
+    "float.atan",
+    "float.atan2",
     "float.exp",
     "float.ln",
     "float.log2",

@@ -235,15 +235,16 @@ impl<'a> Body<'a, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NATIVE, intrinsics};
+    use std::collections::BTreeSet;
+
+    use super::{NATIVE, NATIVE_CUDA, intrinsics};
 
     #[test]
     fn the_optimizer_knows_the_same_functions() {
-        assert!(
-            NATIVE
-                .iter()
-                .map(|(name, _)| name)
-                .eq(&intrinsics::ON_CARDS)
+        let here = NATIVE.iter().chain(NATIVE_CUDA).map(|(name, _)| *name);
+        assert_eq!(
+            here.collect::<BTreeSet<_>>(),
+            BTreeSet::from(intrinsics::ON_CARDS)
         );
     }
 }
