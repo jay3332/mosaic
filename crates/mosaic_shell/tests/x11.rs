@@ -406,10 +406,9 @@ fn what_is_selected_goes_both_ways() {
         let mut command = x.command("xclip");
         command.args(["-o", "-selection", selection, "-t", "UTF8_STRING"]);
         let result = command.output().unwrap();
-        result
-            .status
-            .success()
-            .then(|| String::from_utf8(result.stdout).unwrap())
+        // When nobody has any at first, xclip asks once more for the old type in Latin 1. Somebody may have some by then.
+        let text = String::from_utf8(result.stdout).ok();
+        text.filter(|_| result.status.success())
     };
     // Only programs that have said so take part in it.
     let mut other = x.probe(&[("PROBE_TOLD", "1")]);
