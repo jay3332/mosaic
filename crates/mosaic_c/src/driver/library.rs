@@ -40,11 +40,14 @@ impl Archiver {
             path.push("ar".into());
             return Self::Ar(path);
         }
-        let own = path[0]
-            .strip_suffix("gcc")
-            .or_else(|| path[0].strip_suffix("clang"));
+        // That of GNU, which may be there for another compiler, spoils what Clang makes for Windows.
+        let of_llvm = path[0].strip_suffix("clang");
+        let of_gnu = path[0].strip_suffix("gcc");
         let is_there = |name: &str| Command::new(name).arg("--version").output().is_ok();
-        let names = own.map(|start| format!("{start}ar")).into_iter();
+        let names = of_llvm.map(|start| format!("{start}llvm-ar"));
+        let names = names
+            .into_iter()
+            .chain(of_gnu.map(|start| format!("{start}ar")));
         let mut names = names.chain(["llvm-ar".to_owned(), "ar".to_owned()]);
         Self::Ar(vec![
             names
