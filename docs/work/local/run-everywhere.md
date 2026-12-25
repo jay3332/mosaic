@@ -1,7 +1,7 @@
 # `mosaic run` in a window on macOS and Windows
 
-Status: working
-Updated: 2026-12-25 16:52 UTC
+Status: ready
+Updated: 2026-12-25 18:11 UTC
 Paths: `crates/mosaic_preview`, `.github/workflows/shell.yml`, this report
 
 On [the third machine](machine-3.md). From `next-3`, part 3. The machine has Linux without a display, so the other two systems are tried on GitHub's machines.
@@ -43,7 +43,7 @@ gh workflow run shell.yml --ref <branch> -f part='mosaic run'
 | The command ends after the window | under 0.1 | 0.2 | under 0.1 |
 
   Linux is this machine (4 cores), the others are GitHub's. The build is the one of `cargo build`, not a release. Each number has the time in it that it takes to ask for all views, which is up to 0.4 s on GitHub's Macs. They are for finding out whether something hangs, not for comparing systems.
-- `cargo test -p mosaic_preview`: 16 pass. New is `screen_readers_hear_of_what_lies_on_top`: a press that comes from a screen reader, what is told after it, a mistake over the program, and the program again.
+- `cargo test -p mosaic_preview` with the shared branch of 17:57: 29 pass, and the one that needs a display is left out. New is `screen_readers_hear_of_what_lies_on_top`: a press that comes from a screen reader, what is told after it, a mistake over the program, and the program again.
 - `cargo clippy -p mosaic_preview --all-targets --no-deps -- -D warnings` and `cargo fmt`: nothing. `cargo check -p mosaic_shell --target aarch64-apple-darwin`: nothing.
 - **Size of the command**, a release for Linux: 41.92 MB before, 42.25 MB now, which is 0.8 % more. It is AccessKit's tree of the scene, and what speaks AT-SPI. Programs that `mosaic build` makes don't change.
 
