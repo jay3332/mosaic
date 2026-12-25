@@ -140,6 +140,8 @@ impl<I: Copy + Eq> Layout<I> {
         for &child in ids.iter() {
             tree.cache(child).set(Flags::HIDDEN);
         }
+        tree.cache(id)
+            .put(Flags::RAN_FOR_HEIGHT, height < UNLIMITED);
         let style = tree.style(id);
         let mut size = Size::default();
         self.trying += 1;

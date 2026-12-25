@@ -352,6 +352,8 @@ impl Flags {
     pub const FOLDED: Self = Self(1 << 28);
     /// A child on its line has `FOLDED`.
     pub const FOLDS: Self = Self(1 << 29);
+    /// A `layout` that last ran for a height, and not to find its own.
+    pub const RAN_FOR_HEIGHT: Self = Self(1 << 30);
     /// Scrolls sideways, so its content doesn't keep it wide.
     pub const HIDES_X: Self = Self(1 << 26);
     /// Pictures, and whatever has a ratio.
