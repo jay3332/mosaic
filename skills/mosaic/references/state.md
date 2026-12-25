@@ -46,7 +46,7 @@ export service cart {
   func add(item: Product) { items.push(item) }
 }
 
-component CartButton {
+export component CartButton {
   consume cart
   property product: Product
   Button(on click => cart.add(product)) { "Add (${cart.items.count})" }

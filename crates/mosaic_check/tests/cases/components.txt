@@ -1053,7 +1053,8 @@ component Page {
     TextInput(label: "h", value: bind name, focus_ring: .clear)
     Shows { Box(width: 40px, height: 40px, label: "i", focus_ring: .clear, on click => n += 1) }
     Hides { Box(width: 40px, height: 40px, label: "j", on click => n += 1) }
-    Box(focusable: true, label: "k", focus_ring: if n > 0 { .clear } else { color.focus }) { "$n $name" }
+    Box(focusable: true, label: "k", focus_ring: .clear)
+    Box(on click => n += 1, label: "l", focus_ring: if n > 0 { .clear } else { color.focus }) { "$n $name" }
   }
 }
 >> warning access.focus_ring 7:61 `clear`: with this, nothing shows that it has the keyboard focus

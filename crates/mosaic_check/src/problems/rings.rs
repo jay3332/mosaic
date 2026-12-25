@@ -19,17 +19,12 @@ const DECIDES: [PropId; 5] = [
 ];
 
 impl Look<'_> {
-    /// A view of the program's own that can have the focus.
+    /// A view of the program's own that can be pressed. One that is only `focusable`, such as an editor or a board of a game,
+    /// often shows where the keys go by what is in it, and nobody can tell from here.
     pub(super) fn no_ring(&mut self, node: &Node, around: &[Step<'_>]) {
         // A `TextInput` has a caret.
         let is_control = listens(&node.handlers, EventId::Click)
-            || node.attrs.iter().any(|attr| match attr.prop {
-                PropId::Href => true,
-                PropId::Focusable => {
-                    matches!(attr.value.expr.kind, ExprKind::Const(Const::Bool(true)))
-                }
-                _ => false,
-            });
+            || node.attrs.iter().any(|attr| attr.prop == PropId::Href);
         if !is_control
             || has_any(&node.attrs, &node.rules, &DECIDES)
             || self.facts.is_given(self.of, node, &DECIDES)
