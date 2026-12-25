@@ -7,8 +7,10 @@ mod read;
 use std::fmt::Write;
 
 use super::value::Value;
-use crate::const_intrinsics::{color_hex, float_to_string, float32_to_string};
-use crate::json::JsonForms;
+use crate::const_intrinsics::{
+    color_hex, date_iso, float_to_string, float32_to_string, instant_iso, time_iso,
+};
+use crate::json::{JsonForm, JsonForms};
 use crate::{Program, Ty, TyId};
 pub(super) use read::decode;
 
@@ -79,11 +81,41 @@ impl Writer<'_> {
             (Ty::Char, Value::Char(value)) => self.string(value.encode_utf8(&mut [0; 4])),
             (Ty::Str, Value::Str(value)) => self.string(value),
             (Ty::Color, Value::Color(value)) => self.string(&color_hex(*value)),
+            (of, _) if self.forms.form(of) != JsonForm::Parts => return self.special(of, value),
             (Ty::Enum(id, _), Value::Variant(case, parts)) if parts.is_empty() => {
                 self.string(self.program.enums[*id].cases[*case as usize].name.as_str())
             }
             _ => return self.nested(ty, value),
         }
+        Ok(())
+    }
+
+    /// A type that isn't written by its parts.
+    fn special(&mut self, ty: &Ty, value: &Value) -> Done {
+        let text = match (self.forms.form(ty), ty, value) {
+            (JsonForm::Any, Ty::Enum(id, _), Value::Variant(case, payload)) => {
+                let case = &self.program.enums[*id].cases[*case as usize];
+                return match (&*case.payload, &payload[..]) {
+                    ([(_, ty)], [value]) => self.value(*ty, value),
+                    _ => {
+                        self.out.push_str("null");
+                        Ok(())
+                    }
+                };
+            }
+            (form, _, Value::Parts(parts)) => match (form, &parts[..]) {
+                (JsonForm::Instant, [Value::Float(ms)]) => instant_iso(*ms),
+                (JsonForm::Date, [Value::Int(year), Value::Int(month), Value::Int(day)]) => {
+                    date_iso(*year as i32, *month as i32, *day as i32)
+                }
+                (JsonForm::Time, [Value::Int(hour), Value::Int(minute), Value::Int(second)]) => {
+                    time_iso(*hour as i32, *minute as i32, *second as i32)
+                }
+                _ => return Err(Failure::Unknown),
+            },
+            _ => return Err(Failure::Unknown),
+        };
+        self.string(&text);
         Ok(())
     }
 
