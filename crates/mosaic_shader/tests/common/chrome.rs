@@ -1,4 +1,5 @@
 //! Chrome for tests in browsers. It gets an empty profile of its own, shows no window, and loads nothing but the pages of a test.
+//! `MOSAIC_CHROME` is the program if it isn't where it usually is, and `MOSAIC_CHROME_ARGS` has more arguments for it, such as those that choose a driver.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -37,6 +38,7 @@ fn browser(address: &str) -> Browser {
     let program = program.expect("there is no Chrome; MOSAIC_CHROME can say where it is");
     let profile = std::env::temp_dir().join(format!("mosaic-browser-{}", std::process::id()));
     std::fs::create_dir_all(&profile).expect("a folder for the profile");
+    let more = std::env::var("MOSAIC_CHROME_ARGS").unwrap_or_default();
     let child = Command::new(program)
         .arg("--headless=new")
         .arg(format!("--user-data-dir={}", profile.display()))
@@ -50,6 +52,7 @@ fn browser(address: &str) -> Browser {
             "--use-mock-keychain",
             "--enable-unsafe-webgpu",
         ])
+        .args(more.split_whitespace())
         .arg(address)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
