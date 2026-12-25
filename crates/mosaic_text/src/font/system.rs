@@ -492,34 +492,46 @@ pub(crate) fn directories() -> Vec<PathBuf> {
 /// Lists the font files below the directories, sorted so that the result is the same every time.
 pub(crate) fn font_files(directories: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
+    let mut seen = Vec::new();
     for dir in directories {
         let first = out.len();
-        walk(dir, 0, &mut out);
+        walk(dir, 0, &mut seen, &mut out);
         out[first..].sort_unstable();
     }
     out
 }
 
-fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
-    // Directory links can form a loop.
-    if depth > 8 {
+fn walk(dir: &Path, depth: u32, seen: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>) {
+    // Links lead back to where they are, and `.fonts` is often one to the other directory of the user.
+    let Ok(real) = dir.canonicalize() else {
+        return;
+    };
+    if depth > 8 || seen.contains(&real) {
         return;
     }
+    seen.push(real);
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    for entry in entries.flatten() {
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_unstable_by_key(|e| e.file_name());
+    for entry in entries {
         let path = entry.path();
+        let kind = match entry.file_type() {
+            // Only what a link leads to takes another question to the system.
+            Ok(kind) if kind.is_symlink() => path.metadata().map(|m| m.file_type()),
+            kind => kind,
+        };
+        let Ok(kind) = kind else { continue };
         let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if ["ttf", "otf", "ttc", "otc"]
-            .iter()
-            .any(|e| extension.eq_ignore_ascii_case(e))
+        if kind.is_dir() {
+            walk(&path, depth + 1, seen, out);
+        } else if kind.is_file()
+            && ["ttf", "otf", "ttc", "otc"]
+                .iter()
+                .any(|e| extension.eq_ignore_ascii_case(e))
         {
             out.push(path);
-        } else if entry.file_type().is_ok_and(|t| t.is_dir())
-            || entry.file_type().is_ok_and(|t| t.is_symlink()) && path.is_dir()
-        {
-            walk(&path, depth + 1, out);
         }
     }
 }

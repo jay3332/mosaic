@@ -16,6 +16,7 @@ use crate::{
 };
 use read_fonts::model;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// A family name known to a [`FontDb`]. Get one from [`FontDb::family`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -41,6 +42,12 @@ impl From<Generic> for Family {
 /// Reads a font file. The default reads all of it into memory; a shell can map it instead, which matters for
 /// Chinese, Japanese, Korean and emoji fonts of tens of megabytes.
 pub type Loader = fn(&Path) -> Option<FontData>;
+
+/// A number that no database had before.
+fn next_generation() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 fn read_file(path: &Path) -> Option<FontData> {
     std::fs::read(path).ok().map(FontData::from)
@@ -195,7 +202,7 @@ impl FontDb {
             fallbacks: Map::default(),
             candidates: Map::default(),
             halves: Map::default(),
-            generation: 0,
+            generation: next_generation(),
             cells: None,
             shaper: Shaper::default(),
             scratch: Scratch::default(),
@@ -345,13 +352,14 @@ impl FontDb {
     }
 
     /// Changes whenever text could look different than before, because a font was added for example. Paragraphs check
-    /// it by themselves; caches of whole layouts should too. Fonts that were handed out stay valid.
+    /// it by themselves; caches of whole layouts should too. Fonts that were handed out stay valid. Two databases never
+    /// have the same number, so a paragraph can go from one to another.
     pub fn generation(&self) -> u32 {
         self.generation
     }
 
     fn changed(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+        self.generation = next_generation();
         for family in &mut self.families {
             family.faces = None;
         }
@@ -860,7 +868,9 @@ impl FontDb {
         if self.use_system {
             directories.extend(system::directories());
         }
-        let mut known = Map::default();
+        // This happens again when a directory is added.
+        let paths = self.files.iter().filter_map(|f| f.path.clone());
+        let mut known: Map<_, _> = paths.map(|path| (path, ())).collect();
         for path in system::font_files(&directories) {
             // Directories may contain each other.
             if known.insert(path.clone(), ()).is_none() {
