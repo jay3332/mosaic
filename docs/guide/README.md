@@ -6,7 +6,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 >
 > Every program here is checked with `mosaic check` and `mosaic fmt`. The pictures come as soon as `mosaic render` exists; until then, you read what they show.
 
-**Do you come from somewhere else?** Read the first two chapters, then [from React](from-react.md) or [from SwiftUI](from-swiftui.md).
+**Do you come from somewhere else?** Read the first two chapters, then [from React](from-react.md), [from SwiftUI](from-swiftui.md), [from Flutter and Jetpack Compose](from-flutter-and-compose.md), or [from Vue and Svelte](from-vue-and-svelte.md).
 
 ## Begin
 
