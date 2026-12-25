@@ -6,9 +6,9 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 
 use crate::answer::Answer;
-use crate::declarations::{Declaration, Kind, Part, PartKind, first_sentence};
+use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
 use crate::outline::head;
-use crate::style::{Style, prose, table};
+use crate::style::{Style, printable, prose, table};
 
 use super::{Entry, Example, Library, Page, Topic};
 
@@ -240,7 +240,7 @@ impl<'a> Docs<'a> {
             style.name(&entry.names.join(", ")),
             style.dim("built into the language")
         );
-        paragraphs(entry.docs, style, &mut out);
+        paragraphs(entry.docs, 0, style, &mut out);
         if let Some(example) = entry.example {
             quote("for example", example, style, &mut out);
         }
@@ -265,7 +265,7 @@ impl<'a> Docs<'a> {
                     style.name(&part.text),
                     style.dim(&owner)
                 ));
-                paragraphs(&part.docs, style, &mut out);
+                paragraphs(&part.docs, 0, style, &mut out);
                 if part.kind == PartKind::Token {
                     self.versions(&part.name, style, &mut out);
                 }
@@ -285,7 +285,13 @@ impl<'a> Docs<'a> {
                 self.templates(page, style, &mut out);
             }
         }
+        let docs = match self.library.part(topic) {
+            Some((_, part)) => &part.docs,
+            None => &page.declarations[0].docs,
+        };
+        // Whoever described it has often given one already.
         if let Some(quoted) = quoted
+            && !docs.contains(FENCE)
             && let Some(example) = self.library.example(topic)
             && !quoted.contains(&example)
         {
@@ -305,7 +311,7 @@ impl<'a> Docs<'a> {
             out.push_str(&style.dim(&format!(" in {package}")));
         }
         out.push('\n');
-        paragraphs(&d.docs, style, out);
+        paragraphs(&d.docs, 0, style, out);
         if d.kind == Kind::Theme {
             out.push_str(&format!(
                 "{} lists its tokens\n",
@@ -313,16 +319,30 @@ impl<'a> Docs<'a> {
             ));
             return;
         }
-        let docs = |part: &Part| match page.is_view() {
-            // There are over a hundred.
-            true => first_sentence(&part.docs),
-            false => one_line(&part.docs),
-        };
-        let rows: Vec<_> = d
-            .parts
-            .iter()
-            .map(|part| (part.text.clone(), prose(&docs(part), style)))
-            .collect();
+        let mut rows = Vec::new();
+        let mut is_after_code = d.docs.ends_with(FENCE);
+        for part in &d.parts {
+            let (docs, code) = match page.is_view() {
+                // There are over a hundred.
+                true => (first_sentence(&part.docs), ""),
+                false => {
+                    let code = part.docs.find(FENCE).unwrap_or(part.docs.len());
+                    let (docs, code) = part.docs.split_at(code);
+                    (one_line(docs), code)
+                }
+            };
+            if is_after_code {
+                out.push('\n');
+            }
+            is_after_code = !code.is_empty();
+            rows.push((part.text.clone(), prose(&docs, style)));
+            if is_after_code {
+                // It is a block under the row, and the next ones begin anew.
+                out.push_str(&table(&rows, style, 2));
+                rows.clear();
+                paragraphs(code, 4, style, out);
+            }
+        }
         out.push_str(&table(&rows, style, 2));
         if page.is_view() {
             let more = style.name("mosaic docs width");
@@ -448,8 +468,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
 /// An example, under the place that it is from.
 fn quote(place: &str, text: &str, style: Style, out: &mut String) {
     out.push_str(&format!("\n{}\n", style.dim(place)));
+    code(text, 2, out);
+}
+
+/// Lines of a program, as they are.
+fn code(text: &str, indent: usize, out: &mut String) {
     for line in text.lines() {
-        out.push_str(format!("  {line}").trim_end());
+        out.push_str(format!("{:indent$}{}", "", printable(line)).trim_end());
         out.push('\n');
     }
 }
@@ -468,33 +493,39 @@ fn kind_of(page: &Page) -> &'static str {
     }
 }
 
-/// Documentation as it stands in the source, with paragraphs that fit into the terminal.
-fn paragraphs(docs: &str, style: Style, out: &mut String) {
-    let mut paragraph = String::new();
-    let mut is_code = false;
-    let flush = |paragraph: &mut String, out: &mut String| {
-        if !paragraph.is_empty() {
-            out.push_str(&style.wrap(&prose(paragraph, style), 0, 0));
+/// What stands around blocks of code in documentation.
+const FENCE: &str = "```";
+
+/// Documentation as it stands in the source, with paragraphs that fit into the terminal, and with blocks of code between empty
+/// lines.
+fn paragraphs(docs: &str, indent: usize, style: Style, out: &mut String) {
+    let mut is_after_code = false;
+    for (i, part) in docs.split(FENCE).enumerate() {
+        if i % 2 == 1 {
+            // The first line has only the name of the language.
+            let text = part.split_once('\n').map_or(part, |(_, text)| text);
             out.push('\n');
-            paragraph.clear();
+            code(text.trim_end(), indent + 2, out);
+            is_after_code = true;
+            continue;
         }
-    };
-    for line in docs.lines() {
-        if line.trim_start().starts_with("```") {
-            flush(&mut paragraph, out);
-            is_code = !is_code;
-        } else if is_code {
-            out.push_str(&format!("  {line}\n"));
-        } else {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with("- ") {
-                flush(&mut paragraph, out);
+        let mut paragraph = String::new();
+        for line in part.lines().map(str::trim).chain([""]) {
+            if (line.is_empty() || line.starts_with("- ")) && !paragraph.is_empty() {
+                if std::mem::take(&mut is_after_code) {
+                    out.push('\n');
+                }
+                out.push_str(&" ".repeat(indent));
+                out.push_str(&style.wrap(&prose(&paragraph, style), indent, indent));
+                out.push('\n');
+                paragraph.clear();
             }
-            paragraph.push_str(line);
-            paragraph.push(' ');
+            if !line.is_empty() {
+                paragraph.push_str(line);
+                paragraph.push(' ');
+            }
         }
     }
-    flush(&mut paragraph, out);
 }
 
 impl Answer for Docs<'_> {

@@ -395,6 +395,24 @@ fn what_containers_take_is_found_by_its_name() {
 }
 
 #[test]
+fn code_in_a_description_is_a_block() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let code = "const name: Regex = Regex.of(\"(\\\\w+), (\\\\w+)\")\n";
+    let page = text(&library, "Regex.replace_each");
+    assert!(
+        page.contains(&format!(".\n\n  {code}\n  func turned(")),
+        "{page}"
+    );
+    let page = text(&library, "Regex");
+    assert!(
+        page.contains(&format!(".\n\n      {code}\n      func turned(")),
+        "{page}"
+    );
+    assert!(!page.contains("```") && !page.contains(" \n"), "{page}");
+}
+
+#[test]
 fn a_component_has_everything_about_it() {
     let project = Project::new();
     let library = Library::new(&project);
