@@ -34,7 +34,7 @@ use crate::themes::Themes;
 use crate::tokens::Tokens;
 
 /// What checking a [`Project`] gives.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Checked {
     /// The program, still with type parameters. Without errors among the diagnostics it is valid, and ready for
     /// [`mosaic_ir::mono`].

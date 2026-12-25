@@ -252,9 +252,7 @@ impl Play {
         }
         let mut checked = mosaic_check::Checked {
             program,
-            diagnostics: Vec::new(),
-            index: Default::default(),
-            assets: Vec::new(),
+            ..Default::default()
         };
         // Checking alone finds nothing wrong with it, so it isn't an error here.
         mosaic_check::start(self.workspace.project(), &mut checked).map_err(|why| {
