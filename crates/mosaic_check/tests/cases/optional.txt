@@ -424,6 +424,28 @@ func d(words: List<string>) -> string? = words.get(1).map(int.parse)
 >>   collections.mos `change`: declared here
 >> type.mismatch 4:42 `words.get(1).map(int.parse)`: this is an `int?`, and a `string?` is expected
 
+## variables from outside of a lambda, in code that is checked in several ways
+func made<T>(n: int) -> T? = none
+func filled(xs: List<int>, other: int) -> List<int> = xs.map(x => made(other) ?? x + other)
+
+## views in a lambda, on the right of `??`
+component Noted {
+  property note: ((int) -> View)? = none
+  property n: int?
+  let shown: ((int) -> View)? = note ?? if n == none { none } else { x => {
+    let t = "a$x"
+    Text(t, when hovered { set color = color.danger })
+  } }
+  let second = n ?? 4
+  Column {
+    if let shown = shown { shown(second) }
+    (note ?? if n == none { x => Text("none $x $second") } else { x => {
+      let t = "b$x $second"
+      Text(t)
+    } })(2)
+  }
+}
+
 ## a mistake on the right side of `??` says nothing about the left side
 func a(n: int?, on: bool) -> int = n ?? (if on { 1 })
 func b(n: int?, on: bool) -> int = n ?? (if on {} else {})

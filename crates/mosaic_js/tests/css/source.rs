@@ -203,6 +203,49 @@ impl<'p> Walk<'p> {
     }
 }
 
+/// What fills a box has no say in how wide it is when something beside it has a width of its own, also where one component is in several places.
+#[test]
+fn what_fills_a_box_has_no_say_in_every_place() {
+    const PARTS: &str = "
+component Panel {
+  property has_cross: bool
+  property children: View
+  Box {
+    Column { children }
+    if has_cross { Box(width: 30px, height: 30px) }
+  }
+}
+component Piece {
+  property children: View
+  Column { children }
+}
+app Test { window Main(width: 400px, height: 300px) { Main() } }
+";
+    const IN_TWO: &str = "
+component Main {
+  state on = true
+  Column(align: .start, on click => on = !on) {
+    Panel(has_cross: on, radius: 3px) { Box(width: .fill, height: 9px) }
+    Row { Panel(has_cross: on, pad: 4px) { Text(\"abc\") } }
+  }
+}";
+    const TWICE_IN_ONE: &str = "
+component Main {
+  state on = true
+  Box(on click => on = !on) {
+    Piece(radius: 3px) { if on { Box(width: .fill, height: 9px) } else { Text(\"a\") } }
+    Piece(pad: 4px) { if on { Box(width: .fill, height: 5px) } else { Text(\"b\") } }
+    if on { Box(width: 30px, height: 30px) }
+  }
+}";
+    for main in [IN_TWO, TWICE_IN_ONE] {
+        let program = program(&format!("{PARTS}{main}"));
+        let text = sheet(&program, Options::default()).text;
+        let is_there = text.contains("min-width:min(100%,100%);width:0px");
+        assert!(is_there, "{main}\n{text}");
+    }
+}
+
 /// The style sheets of all examples and of random programs. A browser understands every word of them, and they are the same each time.
 #[test]
 fn every_style_sheet_is_right() {

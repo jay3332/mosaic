@@ -15,7 +15,7 @@ use super::look::needs_helper;
 use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
-use super::when::{When, together};
+use super::when::{Set, When, choices, sets};
 
 /// A view in another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,18 +288,10 @@ impl<'a, 'p> Web<'a, 'p> {
     ) -> (Vec<When>, Vec<Option<T>>) {
         let (blocks, mut whens) = self.conditions(view, props);
         whens.truncate(MOST);
-        // Each row has one condition more than an earlier one.
-        let mut together = vec![When::always()];
-        for when in &whens {
-            let more: Vec<When> = together
-                .iter()
-                .map(|other| other.clone().and(when))
-                .collect();
-            together.extend(more);
-        }
-        let rows = together.iter().enumerate().map(|(row, together)| {
+        let rows = choices(&whens);
+        let rows = rows.into_iter().enumerate().map(|(row, can_be)| {
             let on = |i: usize| row >> i & 1 == 1;
-            if together.is_never() {
+            if !can_be {
                 return None;
             }
             let applies = |block: &&Block| match &block.when {
@@ -321,8 +313,7 @@ impl<'a, 'p> Web<'a, 'p> {
     ) -> bool {
         let (blocks, whens) = self.conditions(view, props);
         // Most views are always the same.
-        let sets = together(&whens, &|_, _| true);
-        sets.iter().any(|(on, _)| {
+        sets(&whens, &|_, _| true).iter().any(|Set { on, .. }| {
             let applies = |block: &&Block| match &block.when {
                 None => true,
                 Some(when) => whens
@@ -433,10 +424,16 @@ impl<'a, 'p> Web<'a, 'p> {
             SIZE
         };
         let (whens, rows) = self.table(view, props, &|state| as_child(kind, state, main));
-        Content(FACTS.map(|(get, _)| {
+        Content(FACTS.map(|(get, says)| {
+            // Whoever asks whether something is cut when it is stretched also asks whether it is cut in any case. To leave it open there makes
+            // the condition much shorter: without that, it says of everything inside that it doesn't fill the height.
+            let is_open = |does: &Inside| says == Change::CutStretched && does.cut_short;
             let rows: Vec<Option<bool>> = rows
                 .iter()
-                .map(|row| row.map(|mut does| *get(&mut does)))
+                .map(|row| {
+                    row.filter(|does| !is_open(does))
+                        .map(|mut does| *get(&mut does))
+                })
                 .collect();
             shortest(&whens, &rows)
         }))
