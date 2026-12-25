@@ -59,7 +59,7 @@ The problem matcher `$mosaic` reads the output of `mosaic check`, `test`, `build
 
 ```sh
 npm install        # in editors/, which holds the packages of all editors
-node ../playground/build.mjs --show    # once, and after changes in Rust: what runs programs in the preview
+node ../playground/build.mjs --show --fast    # once, and after changes in Rust: what runs programs in the preview
 cd vscode
 npm run watch      # then press F5
 npm test
