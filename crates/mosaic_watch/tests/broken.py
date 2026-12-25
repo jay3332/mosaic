@@ -47,7 +47,7 @@ OF = {
         ('links are not followed', OWN, '            self.follow_link(path);\n            return;', '            return;'),
         ('follows again', OWN, 'if must_follow && self.follow_again() {', 'if must_follow && false && self.follow_again() {'),
         ('a stream that stays when its root is gone', OWN, '            self.stream = None;\n            return true;', '            return true;'),
-        ('one file is one file', OWN, '&& own.clone().all(Root::is_same_file);', '&& false && own.clone().all(Root::is_same_file);'),
+        ('one file is one file', OWN, '&& own.iter().all(Root::is_same_file);', '&& false && own.iter().all(Root::is_same_file);'),
         ('a share is not given back', OWN, 'unsafe { Arc::decrement_strong_count(bell.cast::<Arrived>()) };', '_ = bell;'),
         ('a share is given back twice', OWN, 'unsafe { Arc::increment_strong_count(bell.cast::<Arrived>()) };', '_ = bell;'),
         ('the disk spells it', OWN, '            path = found;\n', '            drop(found);\n'),
