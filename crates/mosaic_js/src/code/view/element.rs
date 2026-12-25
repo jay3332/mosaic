@@ -16,7 +16,10 @@ pub(super) struct Facts {
     role_changes: bool,
     level: Option<i64>,
     has_href: bool,
-    is_focusable: bool,
+    /// It can always have the focus.
+    is_stop: bool,
+    /// Pressing it always does something.
+    clicks: bool,
     pub can_be_disabled: bool,
     is_modal: bool,
     is_multiline: bool,
@@ -100,6 +103,14 @@ pub(in crate::code) fn text(e: &Expr) -> Option<&'static str> {
     }
 }
 
+/// What a view has wherever its component is used, and not only where a call adds it.
+#[derive(Clone, Copy)]
+pub(in crate::code) struct Sure {
+    pub role: bool,
+    pub click: bool,
+    pub focusable: bool,
+}
+
 impl Facts {
     pub fn new(
         _: &Program,
@@ -107,6 +118,7 @@ impl Facts {
         layer: &Layer<'_>,
         style: &Style,
         calls: &[(&Layer<'_>, &Style)],
+        sure: Sure,
     ) -> Self {
         let mut events = layer.events;
         for (layer, _) in calls {
@@ -128,9 +140,7 @@ impl Facts {
         } else {
             None
         };
-        // A role that some calls add and others don't.
-        let is_added = calls.iter().any(|(_, style)| has(style, PropId::Role));
-        let role_changes = given > 0 && (role.is_none() || is_added && calls.len() > 1);
+        let role_changes = given > 0 && (role.is_none() || !sure.role);
         let level = || styles().find_map(|style| constant(style, PropId::Level));
         let has_href = styles().any(|style| {
             has(style, PropId::Href)
@@ -144,7 +154,8 @@ impl Facts {
             role_changes,
             level: level().and_then(integer),
             has_href,
-            is_focusable,
+            is_stop: is_focusable && sure.focusable,
+            clicks: sure.click,
             can_be_disabled: is_set(PropId::Disabled),
             is_modal: is_set(PropId::Modal),
             is_multiline: is_set(PropId::Multiline),
@@ -187,9 +198,10 @@ pub(in crate::code) struct Element {
     pub is_stop: bool,
     /// The program sets the role.
     pub sets_role: bool,
+    /// Only some calls of its component give it a handler for clicks, and those make it a button.
+    pub sets_click: bool,
     /// `disabled` is an attribute.
     pub has_disabled: bool,
-    pub is_modal: bool,
     pub is_multiline: bool,
     pub can_be_item: bool,
     pub disabled_around: bool,
@@ -232,21 +244,21 @@ pub(in crate::code) fn aria_words() -> Vec<&'static str> {
 }
 
 impl Element {
-    pub fn new(facts: &Facts, inside: &Inside) -> Self {
+    pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
         use Role as R;
-        let has_click = facts.events.contains(EventId::Click);
+        let has_click = facts.clicks;
         let role = facts.role;
         let mut out = Self {
             plain: "div",
             takes_drops: facts.events.contains(EventId::Drop),
             is_pressed: facts.is_pressed(),
-            is_modal: facts.is_modal,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,
+            sets_click: facts.events.contains(EventId::Click) && !has_click,
             ..Self::default()
         };
         let known = |role: Role| Some(aria(role)).filter(|word| !word.is_empty());
-        let other_stop = has_click || facts.is_focusable;
+        let other_stop = has_click || facts.is_stop;
         if matches!(
             facts.kind,
             NodeKind::TextInput | NodeKind::Canvas | NodeKind::Custom | NodeKind::Platform
@@ -297,7 +309,7 @@ impl Element {
             let word = role.filter(|role| *role != R::Button).and_then(known);
             if inside.has_focus || inside.has_layer || facts.kind == NodeKind::Span {
                 out.role = Some(word.unwrap_or("button"));
-                out.is_stop = has_click || facts.is_focusable;
+                out.is_stop = other_stop;
             } else {
                 out.tag = "button";
                 out.plain = "span";

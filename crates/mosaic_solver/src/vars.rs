@@ -46,7 +46,8 @@ pub struct VarInfo {
 #[derive(Clone, Default)]
 pub struct Vars {
     numbers: Vec<VarInfo>,
-    bools: Vec<Box<str>>,
+    /// Their names, and how many numbers were declared before each.
+    bools: Vec<(Box<str>, u32)>,
     definitions: Index,
 }
 
@@ -67,7 +68,7 @@ impl Vars {
 
     /// The name of a boolean variable, empty if it has none.
     pub fn bool_name(&self, var: BoolVar) -> &str {
-        &self.bools[var.index()]
+        &self.bools[var.index()].0
     }
 
     /// All real and integer variables.
@@ -83,6 +84,11 @@ impl Vars {
         (0..self.bools.len() as u32).map(BoolVar)
     }
 
+    /// How many numbers were declared before a boolean variable.
+    pub(crate) fn numbers_before(&self, var: BoolVar) -> u32 {
+        self.bools[var.index()].1
+    }
+
     pub(crate) fn is_int(&self, var: Var) -> bool {
         self.info(var).sort == Sort::Int
     }
@@ -93,7 +99,8 @@ impl Vars {
     }
 
     pub(crate) fn declare_bool(&mut self, name: &str) -> BoolVar {
-        self.bools.push(name.into());
+        let before = self.numbers.len() as u32;
+        self.bools.push((name.into(), before));
         BoolVar(self.bools.len() as u32 - 1)
     }
 

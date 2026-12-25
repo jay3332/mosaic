@@ -1,0 +1,14 @@
+// Chapter 5, "The value of an `if`": where a value is needed, an `if` without `else` is `type.missing_else`, also in an arm whose type
+// follows from the others.
+
+func f(a: int) -> int {
+  let c = match a {
+    case 1 => 2
+    case _ => if a > 3 { 5 }
+  }
+  return c
+}
+
+func main() { print("${f(1)}") }
+
+// error type.missing_else in line 7

@@ -651,6 +651,94 @@ fn specs_know_their_facts() {
 }
 
 #[test]
+fn lines_go_on_with_the_right_word() {
+    let spec =
+        |clause: &str| format!("component A {{\n  Text(\"a\")\n  spec {{\n    {clause}\n  }}\n}}");
+    first_is_in(
+        spec,
+        &[
+            ("assert forall a ‸", "in"),
+            ("assert forall a, b ‸", "in"),
+            ("assert exists a ‸", "in"),
+            ("assert forall a, b in self.children w‸", "where"),
+            ("assert forall t in self.texts { t.overflow i‸ }", "is"),
+            ("budget ‸", "self.update_time"),
+            ("budget self.m‸", "memory"),
+            ("budget s‸.memory <= 1mb", "self"),
+            ("budget self.memory <= 1mb ‸", "on"),
+            ("budget self.memory <= 1mb on ‸", ".mid_android"),
+            ("budget self.memory <= 1mb on .‸", "mid_android"),
+        ],
+    );
+    let kernel = |clause: &str| {
+        format!(
+            "kernel twice(a: int) -> int {{\n  reference = a + a\n  impl simd {{ return a + a }}\n  {clause}\n}}"
+        )
+    };
+    first_is_in(
+        kernel,
+        &[
+            ("keep ‸", "if"),
+            ("keep if ‸", "self.speedup"),
+            ("keep if self.‸ >= 1.2x", "speedup"),
+        ],
+    );
+    first_is(&[
+        ("type Small = int ‸", "where"),
+        ("type Small = int where ‸", "self"),
+        ("type Small = int where s‸", "self"),
+        (
+            "enum E { case a  case b }\nfunc f(e: E) -> int = match e { case a => 1  ‸ }",
+            "case",
+        ),
+        (
+            "enum E { case a  case b }\nfunc f(e: E) { match e { case a { }  ‸ } }",
+            "case",
+        ),
+        (
+            "component A { Text(\"a\") }\nexplore A { vary dark ‸ }",
+            "in",
+        ),
+        (
+            "component A { Text(\"a\") }\nexplore A { across self.width ‸ }",
+            "in",
+        ),
+        (
+            "component A { Text(\"a\") }\nexplore A { across s‸.width in [320px] }",
+            "self",
+        ),
+        ("enum E { case a }\nfunc f(e: E) { if e ‸ }", "is"),
+        ("enum E { case a }\nfunc f(e: E) -> bool = e ‸", "is"),
+        (
+            "enum E { case a }\nfunc f(e: E) { let all = [e]; if true && all[0] ‸ }",
+            "is",
+        ),
+        (
+            "kernel twice(a: int) -> int { reference = a + a }\nfunc f(all: List<int>) -> List<int> = twice.‸",
+            "over",
+        ),
+    ]);
+    let mut editor = Editor::new();
+    for text in [
+        "func f() -> int = 1 ‸",
+        "func f(a: int ‸) { }",
+        "struct A { b: int ‸ }",
+    ] {
+        let list = editor.complete(text);
+        assert!(list.items.is_empty(), "{text}: {:?}", list.labels());
+    }
+    // Tests need what is made for them.
+    is_among(
+        &editor.complete("test \"a\" {\n  let clock = T‸\n}"),
+        4,
+        "TestClock",
+    );
+    // Nobody wants a list after every space.
+    let list = editor.complete_after("func f(e: bool) { if e ‸ }", Some(" "));
+    assert!(list.items.is_empty(), "{:?}", list.labels());
+}
+
+#[test]
 fn gestures_have_phases() {
     let hold = |phase: &str| {
         format!(

@@ -62,7 +62,10 @@ impl Monkey {
             // Something that does nothing is less interesting.
             let is_plain = matches!(item.role, Role::Text | Role::Heading | Role::Image);
             let many = if is_plain { 1 } else { 5 };
-            places.extend(std::iter::repeat_n(format!("{},{}", x.round(), y.round()), many));
+            places.extend(std::iter::repeat_n(
+                format!("{},{}", x.round(), y.round()),
+                many,
+            ));
         }
         let anywhere = format!(
             "{},{}",
