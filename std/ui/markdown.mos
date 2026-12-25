@@ -2,7 +2,43 @@
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
+import ui.markdown_look.{Blocks, Note, Style}
 import ui.markdown_signs.{entity_name, slug, unescaped}
+
+/// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
+export component Markdown {
+  property text: string
+  /// Where a link leads. It gets the address as it stands in the text.
+  property link: (string) -> string = to => to
+  /// Gets each block and its usual view, and gives the one that is shown.
+  property show: (Block, View) -> View = notes
+  /// Of the paragraphs. Headings, tables and all else are as much larger or smaller as it is.
+  property font: Font = font.body
+  /// Of all words and links, for a ground with a color, such as a bubble of a chat. Without it, words have the color of what is around, and links the accent.
+  property color: Color? = none
+  Blocks(
+    parse(text),
+    style: Style(self.font, ink: self.color, link: link, show: show),
+    when self.color != none { set color = self.color ?? color.text },
+  )
+}
+
+/// Shows the notes of GitHub, `> [!TIP]`, as a `Callout`, and all else as usual.
+export func notes(block: Block, usual: View) -> View {
+  if let .tag(name, values, _) = block, let tone = tone_of(name) {
+    Note(values["title"] ?? name.capitalized(), tone: tone) { usual }
+  } else {
+    usual
+  }
+}
+
+func tone_of(note: string) -> Tone? = match note {
+  case "note" | "important" => .accent
+  case "tip" => .success
+  case "warning" => .warning
+  case "caution" => .danger
+  case _ => none
+}
 
 /// A part of a text in Markdown.
 export enum Block {
