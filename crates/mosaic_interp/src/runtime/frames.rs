@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::EventId;
+use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Scene, Size,
 };
@@ -159,7 +160,11 @@ impl Runtime {
         self.windows[window as usize].is_stale = true;
         let result = f(&mut scene, self);
         self.lent = before;
+        let places = scene.take_places();
         self.spare = Some(std::mem::replace(self.scene_of(window), scene));
+        for place in places {
+            self.call_from_outside(FromOutside::Push, window, &mut [Value::Str(place)]);
+        }
         result
     }
 
@@ -354,12 +359,12 @@ impl Host for Runtime {
         })
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: std::ops::Range<u32>) {
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
-            rt.turn("scrolling", |rt| rt.lazy_range(&view, range, window));
+            rt.turn("scrolling", |rt| rt.lazy_ranges(&view, ranges, window));
         });
     }
 

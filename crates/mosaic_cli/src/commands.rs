@@ -7,6 +7,7 @@ mod check;
 mod dependencies;
 mod lsp;
 mod package;
+mod run;
 mod seeing;
 
 use crate::arguments::{Argument, Command, Opt, Value};
@@ -49,6 +50,32 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic new garden --template app",
         run: package::new,
+    },
+    Command {
+        name: "run",
+        about: "Runs a program, and shows every change of its files at once",
+        details: "The program goes on with the state that it had when a file changes. What is wrong with the files lies over it until it \
+                  is corrected. A program without an `app` shows its component `App`, or \
+                  the only one that it exports.\n\n\
+                  It keeps its files and what it has stored apart from those of the same program when it is installed: in \
+                  `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names. What it prints \
+                  is shown at its end, or goes straight to standard error if that isn't a terminal. When standard output isn't one, only \
+                  the first picture is written, as text.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "target",
+            letter: Some('t'),
+            about: "Where it runs",
+            value: Some(Value::Choice(run::TARGETS)),
+        }],
+        example: "mosaic run examples/files.mos --target terminal",
+        run: run::run,
     },
     Command {
         name: "check",

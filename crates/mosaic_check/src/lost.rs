@@ -236,6 +236,10 @@ struct Walk<'p> {
     restarts: Vec<Restart>,
     /// The functions around, while the code of one is looked at for a call of it.
     funcs: Vec<FuncId>,
+    /// The expression that is a statement here, so that nothing uses its value.
+    dropped: Option<Span>,
+    /// A call such as `xs?.pop()` whose value is used. It stores the rest in a statement of its own.
+    used: Option<Span>,
 }
 
 impl<'p> Walk<'p> {
@@ -254,6 +258,8 @@ impl<'p> Walk<'p> {
             watched: None,
             restarts: Vec::new(),
             funcs: Vec::new(),
+            dropped: None,
+            used: None,
         }
     }
 
@@ -334,9 +340,13 @@ impl<'p> Walk<'p> {
                 if let Some(value) = value {
                     self.expr(value);
                 }
+                let result = value.as_ref().and_then(|_| result_of_change(stmts));
+                let outer = self.used;
+                self.used = result.filter(|call| self.dropped != Some(*call)).or(outer);
                 for stmt in stmts.iter().rev() {
                     self.stmt(stmt);
                 }
+                self.used = outer;
             }
             ExprKind::If(condition, then, or_else) => {
                 let after = self.after.clone();
@@ -476,7 +486,7 @@ impl<'p> Walk<'p> {
                 self.expr(value);
             }
             StmtKind::Assign(place, value) => {
-                self.changed(place, s.span, true);
+                self.changed(place, s.span, self.used != Some(s.span));
                 if let (PlaceRoot::Local(local), []) = (place.root, &place.path[..]) {
                     self.set(local);
                 }
@@ -495,7 +505,11 @@ impl<'p> Walk<'p> {
                     self.all(values);
                     self.steps(place);
                 }
-                _ => self.expr(e),
+                _ => {
+                    let outer = self.dropped.replace(e.span);
+                    self.expr(e);
+                    self.dropped = outer;
+                }
             },
             StmtKind::Expect(e) => self.expr(e),
             StmtKind::Return(value) => {
@@ -622,6 +636,14 @@ impl<'p> Walk<'p> {
             }
         }
     }
+}
+
+/// The call in `let result = copy.pop()`, which starts what `xs?.pop()` does when there is something to change.
+fn result_of_change(stmts: &[Stmt]) -> Option<Span> {
+    stmts.iter().find_map(|stmt| match &stmt.kind {
+        StmtKind::Let(_, value) if matches!(value.kind, ExprKind::CallMut(..)) => Some(value.span),
+        _ => None,
+    })
 }
 
 /// Collects the variables that are read.

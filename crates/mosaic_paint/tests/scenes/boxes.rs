@@ -1,6 +1,6 @@
 //! Rectangles, borders and shadows.
 
-use mosaic_paint::{Border, Gradient, GradientShape, LineStyle, RRect};
+use mosaic_paint::{Border, Gradient, GradientShape, LineStyle, RRect, Side};
 
 use super::{Scene, at, dashes, hex, linear, rect, round, shadow, stops, under};
 
@@ -141,6 +141,50 @@ pub fn scenes() -> Vec<Scene> {
                     &shape,
                     &sides([0.0, 0.0, 4.0, 4.0]),
                     &hex(0x9333eaff).into(),
+                );
+            },
+        },
+        // Every side has a color and a style of its own.
+        Scene {
+            name: "border_colors",
+            html: r#"
+                <b style="left:10px;top:10px;width:60px;height:40px;border:solid;border-width:8px 12px 4px 16px;border-color:#dc2626 #16a34a #2563eb #f59e0b"></b>
+                <b style="left:85px;top:10px;width:60px;height:40px;border:1px solid #94a3b8;border-left:5px solid #7c3aed;border-radius:8px"></b>
+                <b style="left:10px;top:65px;width:60px;height:40px;border:solid;border-width:8px 4px;border-color:#dc262680 #16a34a80;border-radius:20px"></b>
+                <b style="left:85px;top:65px;width:60px;height:40px;border:6px solid #475569;border-bottom:6px dashed #db2777;border-right-color:#0ea5e9"></b>"#,
+            paint: |p| {
+                let side = |width, color| Side {
+                    width,
+                    style: LineStyle::Solid,
+                    color: hex(color),
+                };
+                p.border_sides(
+                    &round(10.0, 10.0, 60.0, 40.0, 0.0),
+                    &[
+                        side(8.0, 0xdc2626ff),
+                        side(12.0, 0x16a34aff),
+                        side(4.0, 0x2563ebff),
+                        side(16.0, 0xf59e0bff),
+                    ],
+                );
+                let gray = side(1.0, 0x94a3b8ff);
+                p.border_sides(
+                    &round(85.0, 10.0, 60.0, 40.0, 8.0),
+                    &[gray, gray, gray, side(5.0, 0x7c3aedff)],
+                );
+                let (red, green) = (side(8.0, 0xdc262680), side(4.0, 0x16a34a80));
+                p.border_sides(
+                    &round(10.0, 65.0, 60.0, 40.0, 20.0),
+                    &[red, green, red, green],
+                );
+                let gray = side(6.0, 0x475569ff);
+                let dashed = Side {
+                    style: LineStyle::Dashed,
+                    ..side(6.0, 0xdb2777ff)
+                };
+                p.border_sides(
+                    &round(85.0, 65.0, 60.0, 40.0, 0.0),
+                    &[gray, side(6.0, 0x0ea5e9ff), dashed, gray],
                 );
             },
         },

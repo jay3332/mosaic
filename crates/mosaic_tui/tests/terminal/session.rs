@@ -31,26 +31,47 @@ pub fn example(name: &str) -> PathBuf {
 pub struct Session {
     pub child: Child,
     pub master: File,
-    /// Keeps the terminal alive when the program is gone, as a shell would, and tells its modes.
+    /// Keeps the terminal alive when the program is gone, as a shell would.
     pub slave: File,
     before: libc::termios,
     pub terminal: Emulator,
-    /// What the terminal answers when it is asked for its attributes.
+    /// Whether the terminal answers when it is asked for something.
     pub answers: bool,
     /// Answers that it didn't give, then.
     pub unsaid: Vec<u8>,
+    /// What it says is behind letters.
+    pub background: &'static str,
     pub received: Vec<u8>,
 }
 
-fn modes(file: &File) -> libc::termios {
+/// The modes of a terminal, asked at the end that the emulator has. At the other one, macOS answers nobody anymore when
+/// the first program of a session has ended, which here is the one that is tested.
+fn modes(master: &File) -> libc::termios {
     unsafe {
         let mut out = std::mem::zeroed();
-        assert_eq!(libc::tcgetattr(file.as_raw_fd(), &mut out), 0);
+        assert_eq!(libc::tcgetattr(master.as_raw_fd(), &mut out), 0);
         out
     }
 }
 
+/// Where the programs are that shells start.
+pub const PROGRAMS: &str = "/usr/bin:/bin";
+
 impl Session {
+    /// A shell with the prompt `%`, if there is one.
+    pub fn shell(size: (u16, u16)) -> Option<Self> {
+        const BASH: &str = "/bin/bash";
+        if !std::path::Path::new(BASH).exists() {
+            return None;
+        }
+        let args = ["--norc", "--noprofile", "-i"];
+        let mut session = Self::start_with(BASH, &args, size, true, |c| {
+            c.env("PS1", "% ").env("PATH", PROGRAMS);
+        });
+        session.wait_for("%");
+        Some(session)
+    }
+
     pub fn start(name: &str, args: &[&str], size: (u16, u16)) -> Self {
         Self::start_with(name, args, size, true, |_| {})
     }
@@ -97,18 +118,25 @@ impl Session {
             .env_clear()
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
-            .env("LANG", "en_US.UTF-8");
-        change(&mut command);
+            .env("LANG", "en_US.UTF-8")
+            // Nothing is found there: on macOS it would write to the clipboard of whoever runs the tests.
+            .env("PATH", "/nowhere");
         unsafe {
+            // Before what a test changes, which may be the same signals.
             command.pre_exec(|| {
                 // It gets this terminal, as if a shell in it had started it.
                 libc::setsid();
                 // The standard input may be something else.
                 libc::ioctl(1, libc::TIOCSCTTY as _, 0);
+                // A test that runs in the background of a script would pass on that they are ignored.
+                for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP] {
+                    libc::signal(signal, libc::SIG_DFL);
+                }
                 Ok(())
             });
         }
-        let before = modes(&slave);
+        change(&mut command);
+        let before = modes(&master);
         let mut terminal = Emulator::new(columns.into(), rows.into());
         terminal.title = "sh".into();
         // What was there before.
@@ -122,6 +150,7 @@ impl Session {
             terminal,
             answers,
             unsaid: Vec::new(),
+            background: "1212/1212/1212",
             received: Vec::new(),
         }
     }
@@ -163,7 +192,7 @@ impl Session {
                 "?2026$p" => "\x1b[?2026;2$y".into(),
                 "?u" => "\x1b[?0u".into(),
                 "5n" => "\x1b[0n".into(),
-                "]11" => "\x1b]11;rgb:1212/1212/1212\x1b\\".into(),
+                "]11" => format!("\x1b]11;rgb:{}\x1b\\", self.background),
                 "]10" => "\x1b]10;rgb:eeee/eeee/eeee\x1b\\".into(),
                 _ => String::new(),
             };
@@ -219,7 +248,7 @@ impl Session {
     /// The system treats the terminal as before.
     #[track_caller]
     pub fn has_system_modes(&self) {
-        let now = modes(&self.slave);
+        let now = modes(&self.master);
         let flags = |m: &libc::termios| (m.c_iflag, m.c_oflag, m.c_cflag, m.c_lflag, m.c_cc);
         assert_eq!(flags(&now), flags(&self.before));
     }

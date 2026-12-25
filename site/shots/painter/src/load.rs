@@ -1,15 +1,7 @@
 //! Programs with the real library: a file, or a package with all of its files and those that it needs, lowered by the real checker.
 //!
-//! What the checker leaves to parts that don't exist yet is done here, by writing it as something that the checker does lower, and by moving
-//! the result to where it belongs:
-//!
-//! - **Themes** and their names as values: see [`crate::themes`].
-//! - **Templates**, as in `use Primary`: see [`crate::templates`].
-//! - **`app`.** The views of a window become a component, and so does the screen of every `route`, with a property for each part of the
-//!   address that has a name. What the app `provide`s stands around an empty box in one more component, and is taken out of it.
-//! - **`Router`** isn't in the library yet. It is added there, as chapter 13 of the specification describes it: it shows the screen for
-//!   `router.path`, which the interpreter finds in the routes of the app.
-//! - **Fakes** are services for the outside world that are provided over those of the app.
+//! What a picture needs beyond the program is written as Mosaic too and lowered with it: another view in place of those of the window, fakes
+//! for the outside world, which are provided over those of the app, and an ear for links that lead to another place in the app.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -20,26 +12,11 @@ use mosaic_check::Project;
 use mosaic_check::package::Loader;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::validate::{Stage, validate};
-use mosaic_ir::{App, CompId, FuncBody, Program, Provided, ServiceId, View, Window};
+use mosaic_ir::{App, CompId, FuncBody, Program, Provided, ServiceId, ThemeId, View, Window};
 use mosaic_syntax::ast::{self, ArgKind, ItemKind};
 
-use crate::source::{self, Edit, Tokens};
-use crate::templates::{self, Templates};
-use crate::themes::{self, Themes};
+use crate::source::{self, Edit};
 use crate::{Result, wrong};
-
-/// What is added to the library as long as it has no `Router`.
-const ROUTER: &str = "
-/// What the `route` of the app for a path shows.
-export intrinsic func shot_screen(path: string) -> View
-
-/// Shows the screen of the current place.
-export component Router {
-  consume router
-  // The box is taken away again when this has been lowered.
-  Box { shot_screen(router.path) }
-}
-";
 
 /// What the `router` reads to learn where a link leads that was clicked: the "file" is there as soon as there is one.
 pub const LINK: &str = "shots://link";
@@ -139,7 +116,7 @@ fn change(project: &mut Project, file: FileId, by: impl FnOnce(&str) -> String) 
     project.set_file(file, text);
 }
 
-/// Adds what the library lacks, and lets the app start somewhere else.
+/// Lets the `router` follow links, and lets the app start somewhere else.
 fn complete_library(project: &mut Project, at: Option<&str>) -> Result<()> {
     let library: Vec<_> = project
         .files()
@@ -153,18 +130,6 @@ fn complete_library(project: &mut Project, at: Option<&str>) -> Result<()> {
             .copied()
             .ok_or_else(|| format!("the library has no {name}"))
     };
-    let style = find(project, "core/style.mos")?;
-    change(project, style, |text| format!("{text}{}", themes::LIBRARY));
-    let has_router = |file: &FileId| {
-        let items = &project.parsed(*file).module.items;
-        items
-            .iter()
-            .any(|item| matches!(&item.kind, ItemKind::Component(of) if of.name.name == "Router"))
-    };
-    if !library.iter().any(has_router) {
-        let navigation = find(project, "ui/navigation.mos")?;
-        change(project, navigation, |text| format!("{text}{ROUTER}"));
-    }
     let services = find(project, "core/services.mos")?;
     let items = &project.parsed(services).module.items;
     let router = items
@@ -295,30 +260,6 @@ fn path_span(path: &ast::Path) -> mosaic_base::Span {
     mosaic_base::Span::new(first.file, first.start, last.end)
 }
 
-/// The names of the parts of an address: `id` in `/notes/:id`, `rest` in `/*rest`.
-fn names_in(pattern: &str) -> Vec<&str> {
-    pattern
-        .split('/')
-        .filter_map(|part| part.strip_prefix(':').or_else(|| part.strip_prefix('*')))
-        .collect()
-}
-
-/// `route.id` as `id`, a property of the component around the screen.
-fn without_route(file: FileId, text: &str) -> String {
-    let tokens = Tokens::of(file, text);
-    let mut edits = Vec::new();
-    for i in 0..tokens.len() {
-        if tokens.word(i) == "route"
-            && tokens.word(i + 1) == "."
-            && (i == 0 || tokens.word(i - 1) != ".")
-        {
-            let span = mosaic_base::Span::new(file, tokens.span(i).start, tokens.span(i + 1).end);
-            edits.push(Edit::replace(span, String::new()));
-        }
-    }
-    source::edited(text, edits)
-}
-
 /// Lowers a program.
 pub fn load(wanted: &Wanted) -> Result<Loaded> {
     // Never the network, and nothing is written.
@@ -369,47 +310,13 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
         return wrong("the package has no `app`: name one of its files, or a view with --view");
     };
     let slice = |span| project.sources().slice(span).to_owned();
-    let setting = |name: &str| {
-        let (_, app) = app.as_ref()?;
-        let (_, value) = app
-            .settings
-            .iter()
-            .find(|(setting, _)| setting.name == name)?;
-        Some(slice(value.span))
-    };
-    let themes = Themes::read(&project)?;
-    let light = wanted
-        .theme
-        .clone()
-        .or_else(|| setting("theme"))
-        .unwrap_or_else(|| "Base".into());
-    let dark = wanted
-        .theme
-        .clone()
-        .or_else(|| setting("dark_theme"))
-        .unwrap_or_else(|| light.clone());
-    let terminal = wanted
-        .theme
-        .clone()
-        .or_else(|| setting("terminal_theme"))
-        .unwrap_or_else(|| "TerminalTheme".into());
-    let (light, dark, terminal) = (
-        themes.number(&light)?,
-        themes.number(&dark)?,
-        themes.number(&terminal)?,
-    );
-
-    // What the app says, as components next to it
+    // The window, and what stands in its place
     let mut added: HashMap<FileId, String> = HashMap::new();
     let mut size = (None, None);
     let targets = app.as_ref().map_or(&[][..], |(_, app)| &app.targets);
     let is_for_terminals =
         !targets.is_empty() && targets.iter().all(|target| target.name == "terminal");
-    let mut routes = Vec::new();
-    let mut root = None;
-    let mut has_provides = false;
-    if let Some((file, app)) = &app {
-        let text = added.entry(*file).or_insert_with(|| String::from("\n"));
+    if let Some((_, app)) = &app {
         let window = match &wanted.window {
             Some(name) => app
                 .windows
@@ -420,75 +327,27 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
         if let (Some(name), None) = (&wanted.window, window) {
             return wrong(format!("the app has no window {name}"));
         }
-        if let Some(window) = window {
-            for arg in &window.args {
-                let ArgKind::Value {
-                    name: Some(name),
-                    value,
-                    ..
-                } = &arg.kind
-                else {
-                    continue;
-                };
-                let px = slice(value.span)
-                    .strip_suffix("px")
-                    .and_then(|number| number.parse().ok());
-                match name.name.as_str() {
-                    "width" => size.0 = px,
-                    "height" => size.1 = px,
-                    _ => {}
-                }
-            }
-        }
-        if wanted.view.is_none() {
-            let views = match window {
-                Some(window) => window
-                    .body
-                    .stmts
-                    .iter()
-                    .map(|stmt| slice(stmt.span))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                // An app without windows has one that shows its current route.
-                None => "Router()".to_owned(),
+        for arg in window.map_or(&[][..], |window| &window.args) {
+            let ArgKind::Value {
+                name: Some(name),
+                value,
+                ..
+            } = &arg.kind
+            else {
+                continue;
             };
-            writeln!(text, "component ShotWindow {{\n{views}\n}}").unwrap();
-            root = Some("ShotWindow".to_owned());
-        }
-        for (n, (pattern, screen)) in app.routes.iter().enumerate() {
-            let props = names_in(&pattern.value)
-                .into_iter()
-                .map(|name| format!("  property {name}: string\n"))
-                .collect::<String>();
-            writeln!(
-                text,
-                "component ShotRoute{n} {{\n{props}{}\n}}",
-                without_route(*file, &slice(screen.span))
-            )
-            .unwrap();
-            routes.push(pattern.value.clone());
-        }
-        if !app.provides.is_empty() {
-            let provides: Vec<_> = app
-                .provides
-                .iter()
-                .map(|(name, value)| (slice(path_span(name)), slice(value.span)))
-                .collect();
-            text.push_str(&provider("ShotProvides", &provides));
-            has_provides = true;
+            let px = slice(value.span)
+                .strip_suffix("px")
+                .and_then(|number| number.parse().ok());
+            match name.name.as_str() {
+                "width" => size.0 = px,
+                "height" => size.1 = px,
+                _ => {}
+            }
         }
     }
     if let Some(view) = &wanted.view {
-        let text = added.entry(home).or_insert_with(|| String::from("\n"));
-        writeln!(text, "component ShotWindow {{\n{view}\n}}").unwrap();
-        root = Some("ShotWindow".to_owned());
-    }
-    let (of_themes, files) = themes.components()?;
-    for (file, text) in of_themes {
-        added
-            .entry(file)
-            .or_insert_with(|| String::from("\n"))
-            .push_str(&text);
+        added.insert(home, format!("\ncomponent ShotWindow {{\n{view}\n}}\n"));
     }
     let fakes = match &wanted.fakes {
         Some(path) => Some((fakes_in(&mut project, package, path)?, path)),
@@ -503,20 +362,6 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
             eprintln!("// {}\n{text}", project.sources().file(file).path);
         }
         change(&mut project, file, |old| format!("{old}{text}"));
-    }
-    for (name, text) in files {
-        project.add_file(package, &name, text);
-    }
-
-    // The names of themes, and templates, wherever they are used
-    let all: Vec<_> = project.files().collect();
-    let mut templates = Templates::read(&project)?;
-    for file in all {
-        if let Some(text) = themes.as_values(&project, file) {
-            project.set_file(file, text);
-        }
-        let text = templates.expand(file, &project.sources().file(file).text)?;
-        project.set_file(file, text);
     }
 
     // The checker
@@ -549,34 +394,9 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
     }
     let mut program = checked.program;
 
-    // Everything to its place
-    templates::settle(&mut program);
-    themes.settle(&mut program)?;
     for func in program.funcs.iter_mut() {
-        match func.name.as_str() {
-            "shot_screen" => func.body = FuncBody::Intrinsic("router.view".into()),
-            "shot_link" => func.body = FuncBody::Intrinsic("files.read".into()),
-            _ => {}
-        }
-    }
-    // The screen stands directly where `Router()` does. The checker wants one root view, but the interpreter doesn't.
-    for comp in program
-        .comps
-        .iter_mut()
-        .filter(|comp| comp.name.as_str() == "Router" && project.is_std(comp.span.file))
-    {
-        if let Some(View::Node(node)) = comp
-            .blocks
-            .raw
-            .first_mut()
-            .and_then(|root| root.views.first_mut())
-        {
-            let screen = std::mem::take(&mut node.children);
-            comp.blocks
-                .raw
-                .first_mut()
-                .expect("it was there a moment ago")
-                .views = screen;
+        if func.name.as_str() == "shot_link" {
+            func.body = FuncBody::Intrinsic("files.read".into());
         }
     }
     let component = |program: &Program, name: &str| {
@@ -586,70 +406,83 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
             .find(|(_, comp)| comp.name.as_str() == name && !project.is_std(comp.span.file));
         found.map(|(id, _)| id)
     };
-    let root = match root {
-        Some(name) => component(&program, &name),
+    let theme = |program: &Program, name: &str| -> Result<ThemeId> {
+        let mut all = program.themes.iter_enumerated();
+        let found = all.find(|(_, theme)| theme.name.as_str() == name);
+        found
+            .map(|(id, _)| id)
+            .ok_or_else(|| format!("there is no theme {name}"))
+    };
+    let main = |comp| Window {
+        name: "Main".into(),
+        comp,
+        args: Vec::new(),
+    };
+    let mut app = match program.app.take() {
+        Some(app) => app,
         None => {
             let mut exported = program
                 .comps
                 .iter_enumerated()
                 .filter(|(_, comp)| comp.exported && comp.span.file == home);
-            component(&program, "App").or_else(|| exported.next_back().map(|(id, _)| id))
-        }
-    };
-    let Some(root) = root else {
-        return wrong(
-            "there is no `app`, no component `App` and nothing exported: say what to show with --view",
-        );
-    };
-    let mut provides: Vec<(ServiceId, Provided)> = Vec::new();
-    for (name, is_there) in [
-        ("ShotFakes", wanted.fakes.is_some()),
-        ("ShotProvides", has_provides),
-    ] {
-        if !is_there {
-            continue;
-        }
-        let comp = component(&program, name).expect("it was just written");
-        for (service, value) in provided_in(&program, comp) {
-            // Fakes come first, and win.
-            if !provides.iter().any(|(known, _)| *known == service) {
-                provides.push((service, value));
+            let root = component(&program, "ShotWindow")
+                .or_else(|| component(&program, "App"))
+                .or_else(|| exported.next_back().map(|(id, _)| id));
+            let Some(root) = root else {
+                return wrong(
+                    "there is no `app`, no component `App` and nothing exported: say what to show with --view",
+                );
+            };
+            let usual = theme(&program, "Base")?;
+            let of_terminals = theme(&program, "TerminalTheme")?;
+            App {
+                name: "Shot".into(),
+                id: "org.example.shot".into(),
+                title: String::new(),
+                version: "1".into(),
+                icon: None,
+                targets: Vec::new(),
+                theme: usual,
+                dark_theme: usual,
+                terminal_theme: of_terminals,
+                terminal_dark_theme: of_terminals,
+                fidelity: Default::default(),
+                optimize: Default::default(),
+                windows: vec![main(root)],
+                routes: Vec::new(),
+                provides: Vec::new(),
+                span: Default::default(),
             }
         }
+    };
+    if let Some(name) = &wanted.theme {
+        let wanted = theme(&program, name)?;
+        (app.theme, app.dark_theme) = (wanted, wanted);
+        (app.terminal_theme, app.terminal_dark_theme) = (wanted, wanted);
     }
-    let routes = routes.into_iter().enumerate();
-    let routes = routes.map(|(n, pattern)| {
-        (
-            pattern,
-            component(&program, &format!("ShotRoute{n}")).expect("it was just written"),
-        )
+    if wanted.view.is_some() {
+        let root = component(&program, "ShotWindow").expect("it was just written");
+        app.windows = vec![main(root)];
+    } else if let Some(name) = &wanted.window {
+        app.windows
+            .retain(|window| window.name.as_str() == name.as_str());
+    }
+    if wanted.fakes.is_some() {
+        let comp = component(&program, "ShotFakes").expect("it was just written");
+        let mut fakes = provided_in(&program, comp);
+        let is_fake = |service: &ServiceId| fakes.iter().any(|(known, _)| known == service);
+        app.provides.retain(|(service, _)| !is_fake(service));
+        fakes.append(&mut app.provides);
+        app.provides = fakes;
+    }
+    // An app without windows shows its current route.
+    let root = app.windows.first().map(|window| window.comp);
+    program.app = Some(app);
+    let needed = root.and_then(|root| {
+        let mut props = program.comps[root].props.iter();
+        Some((root, props.find(|prop| prop.default.is_none())?))
     });
-    program.app = Some(App {
-        name: "Shot".into(),
-        id: "org.example.shot".into(),
-        title: String::new(),
-        version: "1".into(),
-        icon: None,
-        targets: Vec::new(),
-        theme: light,
-        dark_theme: dark,
-        terminal_theme: terminal,
-        fidelity: Default::default(),
-        optimize: Default::default(),
-        windows: vec![Window {
-            name: "Main".into(),
-            comp: root,
-            args: Vec::new(),
-        }],
-        routes: routes.collect(),
-        provides,
-        span: Default::default(),
-    });
-    let needed = program.comps[root]
-        .props
-        .iter()
-        .find(|prop| prop.default.is_none());
-    if let Some(prop) = needed {
+    if let Some((root, prop)) = needed {
         let (comp, name) = (
             &program.comps[root].name,
             &program.comps[root].cells[prop.cell].name,

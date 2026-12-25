@@ -1,0 +1,90 @@
+/// A task belongs to the instance whose function it runs. What a screen calls in a service without waiting for it goes on when the screen is
+/// closed. A call that is awaited belongs to the one that waits, and that of an `async computed` to the screen that has it.
+component App {
+  consume store
+  state open = true
+  Column {
+    if open { Screen(on close => open = false) }
+    Button(on click => open = true) { "open" }
+  }
+}
+
+component Screen {
+  event close()
+  consume store, clock
+  async computed all = store.read()
+  Column {
+    Button(on click => store.add("called")) { "call" }
+    Button(on click { let task = spawn store.add("spawned") }) { "spawn" }
+    Button(on click { await store.add("awaited") }) { "await" }
+    Button(on click => save("by its own function")) { "own" }
+    Button(on click => later("from a module")) { "module" }
+    Button(on click => close()) { "close" }
+  }
+
+  async func save(name: string) { await store.add(name) }
+}
+
+/// It runs for its caller, and what it calls in the store belongs to the store.
+async func later(name: string) needs { store, clock } {
+  defer print("later ends")
+  await clock.sleep(100ms)
+  let task = spawn store.add(name)
+  await clock.sleep(1s)
+}
+
+service store {
+  consume clock
+  state items: List<string> = []
+
+  async func add(name: string) {
+    var end = "cancelled"
+    defer print("$name: $end")
+    await clock.sleep(400ms)
+    items.push(name)
+    end = "saved"
+  }
+
+  async func read() -> int {
+    defer print("reading ends")
+    await clock.sleep(1s)
+    return items.count
+  }
+}
+
+test "tasks of a service" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  for name in ["call", "spawn", "await", "own", "module"] {
+    print("-- $name")
+    view.find(.button, name).click()
+    clock.advance(200ms)
+    view.find(.button, "close").click()
+    clock.advance(400ms)
+    view.find(.button, "open").click()
+  }
+  print("-- the end")
+  view.find(.button, "call").click()
+}
+
+/* log
+-- call
+reading ends
+called: saved
+-- spawn
+reading ends
+spawned: saved
+-- await
+awaited: cancelled
+reading ends
+-- own
+by its own function: cancelled
+reading ends
+-- module
+later ends
+reading ends
+from a module: saved
+-- the end
+reading ends
+called: cancelled
+*/

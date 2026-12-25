@@ -78,3 +78,8 @@ pub use screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 pub fn restore() {
     sys::restore();
 }
+
+/// How far the clocks on this computer are ahead of UTC at a time, both in ms. The time counts from 1970.
+pub fn utc_offset(at: f64) -> f64 {
+    sys::utc_offset(at)
+}

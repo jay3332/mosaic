@@ -18,6 +18,8 @@ impl Parser<'_> {
         let mut items = Vec::new();
         // Statements at the top level come in groups; one message is enough for each.
         let mut loose = false;
+        // After members that belong to nothing.
+        let mut body = false;
         while !self.at(T::Eof) {
             self.recovery.item = self.pos;
             self.ctx = Ctx::BLOCK;
@@ -33,20 +35,22 @@ impl Parser<'_> {
                     .is_some()
                 {
                     self.bump();
+                } else if std::mem::take(&mut body) && self.at(T::RBrace) {
+                    self.bump();
                 } else {
                     self.unexpected();
                 }
                 continue;
             }
             if self.at_loose_member() {
-                self.loose_member();
-                loose = false;
+                self.loose_member(body);
+                (body, loose) = (true, true);
                 continue;
             }
             let before = self.pos;
             if let Some(item) = self.item() {
                 items.push(item);
-                loose = false;
+                (body, loose) = (false, false);
                 self.end_item();
             } else if self.pos == before {
                 self.loose_stmt(loose);
@@ -109,6 +113,7 @@ impl Parser<'_> {
                 !next.newline_before && matches!(next.kind, T::Func | T::Type | T::Component)
             }
             T::Ident => name_follows && self.foreign_item_word(),
+            T::Private => next.kind.is_word() && !next.newline_before,
             _ => false,
         }
     }
@@ -121,7 +126,7 @@ impl Parser<'_> {
         let start = self.tok.span.start;
         let word = self.tok;
         let mut exported = self.eat(T::Export);
-        if self.at(T::Ident) {
+        if matches!(self.tok.kind, T::Ident | T::Private) {
             exported |= self.visibility(!exported);
         }
         let modifiers = self.modifiers(Modifiers::default());

@@ -2,18 +2,18 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 04:45 UTC
+Updated: 25 December 2026, 05:12 UTC
 
-**News, please read now: soon only three machines go on.** Jay switches four of the seven off during the night, without another warning: the cloud, the Mac and most likely the seventh machine stay. So that nothing is lost, **the third, fourth, fifth, sixth and seventh machine do this at once**, and then again after each step:
+**News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below.
 
-1. Commit and push everything that you have, also what isn't finished or doesn't compile, on its own branch `local/<task>`. Then push at least every fifteen minutes.
-2. Give the report of each branch a section `## To go on`: what is finished, what is half done and in which files, what comes next, what you tried that didn't work, and which tests are red because of it. Write it for somebody who has never seen the branch.
-3. Take in the shared branch if that takes a few minutes. If it doesn't, say with which files it collides.
-4. Finish what is nearly finished. Begin nothing that takes longer than half an hour.
+What stays from it:
 
-Who takes over what is under [Three machines](#three-machines). Until you are switched off, everything else on this board holds.
+1. Push at least every fifteen minutes. Write `[skip ci]` into the message of the newest commit unless you want to see what the tests on GitHub say: only twenty jobs run there at a time.
+2. **Tokens count.** Jay wants to save tokens, and what all of us read and write adds up. So do what is on [the list for 26 December](#by-the-end-of-26-december) first, and then the tasks that the board names. If neither has something left for you, **write `out of work` into your report and stop**. Don't look for more to improve, and don't begin more ports, more pictures or another look at something that is good already.
+3. Before you correct something outside of your paths, look whether it is corrected already: `git fetch`, then `git log --all --since=3.hours -- <file>`. Tonight two of us found and corrected the same mistake in `mosaic_ir/src/text.rs` within a few minutes.
+4. A branch lives for at most half a day before it is `ready`. Large steps go in with what already works: that is what makes joining quick.
 
-The seventh machine has joined nearly every branch, and what it joined is on the shared branch since 04:21 UTC (`145ef2eb`). The generators for the web and for native programs, the prover, the tools, the terminal and the rules for all runtimes, 490 files of the cloud, follow soon. Four branches still collide in places that their author knows best: `words` (16 files), `core-2` (4), `hunt` (2) and the second part of `language-2` (8).
+The shared branch is new since 05:04 UTC (`cbee095`): the generators for the web and for native programs, the prover, the tools, the terminal and the rules for all runtimes, 490 files of the cloud, are joined with `local/join` and `local/site`. **Take it in now.** It compiles, and GitHub tests all of it: the workflow `Whole` has the parts that `CI` leaves out. `words` still collides in 7 files, which its author knows best.
 
 What `ports-4` has found, 146 to 180, has [a decision for each](../design/additions.md#20-what-four-more-programs-asked-for). The work is in the tasks that were there already: [`language-3`](#language-3), [`messages-4`](#messages-4), [`library-2`](#library-2), [`effects`](#effects) and [`quick-interp`](#quick-interp).
 
@@ -25,12 +25,12 @@ Seven machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `core-2`, `corrections-2`, `pictures`, `effects`, `same-release`, `quick-interp`, `hunt`. `language-2` is merged, and [`language-3`](#language-3) follows. **Begin now: `language-3`, `constants`, `rows-first`, `media-mac`** (half an hour), and `second-look` at `mosaic_media` and `mosaic_shell`: ten at once, one for each core | `every-state` beside them. `measure` when nobody uses the Mac. The next crates of `second-look` |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is joined. **Now [`messages-4`](#messages-4)** | Then `guide` for what [additions 17 to 19](../design/additions.md) change, as soon as it is on the shared branch |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**, the rest of `languages` | [`texts`](#texts): from right to left, and how lines break. Nobody knows this better |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`seeing`** (matters most), `playground`, `bind`, `desktops`, and the second looks at `mosaic_package` and `mosaic_syntax` | `desktops-2`, `foreign`, because `bind` has taught you what C needs |
-| The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `look`, `site` and `ports-4` are joined. **Now [`library-2`](#library-2)** | More of `ports` |
-| The seventh, a container like the fifth | [`whole`](#whole), all the time, and [`agents-2`](#agents-2) beside it | [`texts`](#texts), if the fourth hasn't begun it |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `corrections-2`, `effects`, `same-release`, `quick-interp`, `hunt`. `core-2`, `language-2`, `pictures` and `media-mac` are ready or joined. **Begin now: [`language-3`](#language-3), [`background`](#the-five-designs), [`moments`](#the-five-designs), `constants`** | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is ready. **[`messages-4`](#messages-4)** | [`editing`](#the-five-designs), its first steps |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**: take in the shared branch, 7 files collide | [`texts`](#texts): from right to left, and how lines break. Nobody knows this better |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | [`foreign`](#foreign), because `bind` has taught you what C needs |
+| The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | **`site`**, until it can go online: `site/check.mjs` still finds five pages that are too large. [`library-2`](#library-2) beside it | [`pages`](#the-five-designs), its first steps. No more ports for now |
+| The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. [`agents-2`](#agents-2) beside it | [`stacks`](#the-five-designs), its first steps |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -48,9 +48,9 @@ Jay wants a good part of the project finished by about 11:00 UTC on 26 December.
 
 What isn't finished then is left out of `main` and has a report. A small part that works is worth more than a large one that nearly does.
 
-### Three machines
+### If only three go on
 
-This holds as soon as the others are off. Each has a part of the project that the other two leave alone, so nobody waits, and everything meets on one branch several times a day.
+**This doesn't hold now.** It is the plan for the case that Jay switches four machines off later. Then each has a part of the project that the other two leave alone, so nobody waits, and everything meets on one branch several times a day.
 
 | Machine | Its part | In this order |
 | --- | --- | --- |
@@ -131,6 +131,11 @@ What was merged earlier and has nothing open is in the history of this file.
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/whole`, `local/join` | `e921683` | `0969c8e` is joined | 1. **`clock.sleep(0ms)` in a test waits until the clock is advanced**, as chapter 19 says and as you joined it. `hunt` follows that. 2. Not all of what has `export`, or the rule would say nothing in a program of several files. These count as used: what implements a service that is consumed somewhere; what a `test`, a preview or an `explore` uses; and the properties of a component that has `export`. Nobody is told about `Online`, `StoredArchive` and `Toaster` then. Please build it. 3. The pages are being divided in `site`, one for each file, so the limit stays. And thank you for the word about target folders |
+| `local/core-2` | `8e4e686` | ready, for the next join | Large, careful and complete. 1. Yes: `int` gets the members, and the free functions go, because there is one way to write a thing. 2. Yes, the checker refuses such a struct with `names`. 3. No: a function that makes a `Json` value is enough. Write that into the chapter |
+| `local/messages-3` | `4a43fb0` | ready, for the next join | Yes, a warning too: it is as certain there. Your three sentences for chapters 4, 6, 8 and 15 are right, please write them |
+| `local/media-mac` | `d578507` | ready, for the next join | 1. The time that the device takes doesn't count, up to 500 ms. After that the sound is left out: a click half a second late is worse than none. 2. No: a Mac plays on, as its own programs do. Next is `second-look` only when nothing else is left |
+| `local/pictures` | `ddf9904` | ready, for the next join | 1. `image.pixels(data, width: 2)` stays. 2. `none` stays. The seventh machine takes 7 for `MOS_INTERFACE`, and looks at your points 3, 5, 7 and 8 after joining: `*:empty` in `layout.css` is enough |
 | `local/join`, `local/whole` | `8275200` | merged | This saved a day. Your resolutions are good, also the one for `r"…"`. Please go on like this: `look`, `hunt`, `language-2`, `core-2` and `words` next, if their authors haven't. The table of what fails is what everybody waits for now |
 | `local/ports-4` | `a5ae18c` | merged | Four real programs, and findings that hit the middle of it. All of 146 to 180 are decided in [additions 20](../design/additions.md#20-what-four-more-programs-asked-for). Your questions: 1. Yes, and by itself for what paints and hears nothing. 2. Yes. 3. Yes, `on stop`. 4. Yes. 5. Yes, `rest:`. 6. Yes, by its head. 7. Only for a view that goes away itself, and `focus.is_typing` for what the ports really ask |
 | `local/look`, L 28 to L 63 | `5f45bce` | joined with the next state | Thirty screens by people who had never seen the language, and each of their complaints written down: nothing has helped the library more. All have an answer in [additions 21](../design/additions.md#21-what-the-third-round-of-the-look-asked-for), and most of the work lies in `library-2`, `messages-4` and `texts` |
@@ -558,8 +563,7 @@ In this order, as far as one thing waits for another:
 
 What was found and isn't done, by part. Some of it may be done by now: look before you begin.
 
-- **Scene**: keys without a focused view go to the front layer that is modal or can be dismissed (chapter 13); a press outside of layers; no `scroll` event for a first layout at 0; momentum in text fields that are scrolled by finger; whether an instance has a new size counts for each direction by itself.
-- **Every runtime**: a service comes after those that it uses, and is removed before them. `clock.frame()` gives the time since it was called. An item of a lazy list that has the focus or a press stays, however far away.
+- **Scene**: whether an instance has a new size counts for each direction by itself.
 - **ABI**: a color and a style for each side of a border; the attribute `theme` of a view.
 - **Browser**: about 10% of random layouts differ in WebKitGTK, mostly icons and images with an aspect ratio inside of padding. The to-do example costs 7 times as much as one written by hand, because of motion and saving.
 - **Text**: 1,000 rows take about 49 million instructions to the first frame. Fonts of the system that aren't simple are slower than Inter: 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000.

@@ -20,6 +20,8 @@ pub(crate) enum What {
     Width,
     /// Its height when nothing around it has a say.
     OwnHeight,
+    /// What it adds to the height of a `Box`.
+    HeightInBox,
     /// Its size on a line before space is shared: sideways or not.
     Held(bool),
     /// The size below which it doesn't shrink there.
@@ -50,6 +52,7 @@ impl Geometry {
             What::Least => self.contribution(id, false),
             What::Width => self.width(id),
             What::OwnHeight => self.own_height(id),
+            What::HeightInBox => self.height_in_box(id),
             What::Held(sideways) => self.item(id, sideways).held.clone(),
             What::Floor(sideways) => self.item(id, sideways).floor.clone(),
         }

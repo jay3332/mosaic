@@ -17,7 +17,7 @@ pub(super) struct Focus {
     pub visible: bool,
     /// The program has moved the focus since somebody set this to false.
     pub asked: bool,
-    /// New views with `autofocus`.
+    /// New views with `autofocus`. They or something in them get the focus.
     pub wanted: Vec<NodeId>,
     /// Where Tab goes on when nothing has the focus.
     pub place: Option<Place>,
@@ -225,10 +225,10 @@ impl Scene {
         }
     }
 
-    /// Whether a view is shown and isn't a hint, whatever is around it.
+    /// Whether a view is shown and isn't a hint or `inert`, whatever is around it.
     pub(super) fn lets_focus_in(&self, ix: u32) -> bool {
         let node = &self.nodes[ix];
-        if node.has(Flags::LEAVING) {
+        if node.has(Flags::LEAVING) || self.is_inert(ix) {
             return false;
         }
         // Where new views are isn't known before the next layout.
@@ -266,7 +266,7 @@ impl Scene {
 
     pub(super) fn is_shown_layer(&self, ix: u32) -> bool {
         self.nodes[ix].layer().is_some_and(|layer| layer.open)
-            && !self.is_in_hint(ix)
+            && !self.is_only_seen(ix)
             && !self.nodes[ix].has(Flags::LEAVING)
     }
 
@@ -358,15 +358,15 @@ impl Scene {
         }
     }
 
-    /// Gives the focus to the first of some views that is in another one and can have it, or has a view inside that can,
-    /// unless it is in one of the layers in `except`.
+    /// Gives the focus to the first of some views that is in another one, unless it is in one of the layers in `except`.
+    /// As with [`focus`](Self::focus), it goes to the first view inside that can have it.
     fn focus_wanted(&mut self, around: u32, wanted: &[NodeId], except: &[u32]) -> bool {
         let candidates: Vec<u32> = wanted
             .iter()
             .filter_map(|&id| self.there(id))
+            .filter_map(|ix| self.first_that_can_focus(ix))
             .filter(|&ix| ix == around || self.contains(around, ix))
             .filter(|&ix| !except.iter().any(|&layer| self.contains(layer, ix)))
-            .filter_map(|ix| self.first_that_can_focus(ix))
             .collect();
         let first = match candidates[..] {
             [] => return false,

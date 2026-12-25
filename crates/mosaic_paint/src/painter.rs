@@ -5,8 +5,9 @@ use crate::computed::Computed;
 use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::glyph::PlacedGlyph;
 use crate::image::Image;
-use crate::paint::{Border, ImagePaint, Layer, Paint, Shadow, Stroke};
+use crate::paint::{Border, ImagePaint, Layer, Paint, Shadow, Side, Stroke};
 use crate::path::{FillRule, Path};
+use crate::sides;
 
 /// Paints shapes one over the other.
 ///
@@ -48,6 +49,12 @@ pub trait Painter {
     /// Under an opaque border, fill only [`RRect::inset`] by half of the border's width: otherwise a little of the
     /// background shows at rounded corners.
     fn border(&mut self, shape: &RRect, border: &Border, paint: &Paint);
+
+    /// Draws a border whose sides, from the top one clockwise, may look different from each other. Where two of them meet, the corner is divided
+    /// along the line from the outer to the inner corner.
+    fn border_sides(&mut self, shape: &RRect, sides: &[Side; 4]) {
+        sides::paint(self, shape, sides);
+    }
 
     /// Draws the shadow of a rounded rectangle, but not under it.
     fn shadow(&mut self, shape: &RRect, shadow: &Shadow);

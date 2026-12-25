@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{CLOSE, File, Finder, Mistake, OPEN};
 use crate::ast::*;
+use crate::change::{closed_values, new_name};
 use crate::make::Case;
 use crate::print;
 use crate::rng::Rng;
@@ -42,10 +43,12 @@ pub enum Break {
     Argument,
     /// Two items with one name.
     Twice,
+    /// A constant that stops, depending on the value of a part of the program.
+    Constant,
 }
 
 /// All of them.
-pub const BREAKS: [Break; 14] = [
+pub const BREAKS: [Break; 15] = [
     Break::Name,
     Break::Type,
     Break::Operand,
@@ -60,6 +63,7 @@ pub const BREAKS: [Break; 14] = [
     Break::Handler,
     Break::Argument,
     Break::Twice,
+    Break::Constant,
 ];
 
 impl Break {
@@ -79,11 +83,15 @@ impl Break {
             Self::Handler => "event.unhandled",
             Self::Argument => "component.unknown_argument",
             Self::Twice => "name.duplicate",
+            Self::Constant => "const.stops",
         }
     }
 
     /// Breaks a right program somewhere, if it has a place for that.
     pub fn change(self, case: &Case, rng: &mut Rng) -> Option<Mistake> {
+        if self == Self::Constant {
+            return constant(case, rng);
+        }
         let old = &case.program;
         let mut breaker = Breaker {
             old,
@@ -122,6 +130,61 @@ impl Break {
             wrong: vec![wrong],
         })
     }
+}
+
+/// A constant that is computed from what an expression of the program gives, and stops only if it
+/// is computed right or only if it isn't.
+fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
+    let is_plain = |ty: &Type| {
+        matches!(
+            ty,
+            Type::Bool | Type::Int(_) | Type::Float | Type::Float32 | Type::Dim(_)
+        ) || matches!(ty, Type::Bytes | Type::Char | Type::Str | Type::Color)
+    };
+    let has_literal = |value: &Value| match value {
+        Value::Float(_) | Value::Float32(_) | Value::Dim(..) => value.as_float().is_finite(),
+        _ => true,
+    };
+    let found = (0..4).flat_map(|_| closed_values(&case.program, rng));
+    let found: Vec<_> = found
+        .filter(|(_, e, value)| is_plain(&e.ty) && has_literal(value))
+        .take(1)
+        .collect();
+    let (_, e, value) = found.into_iter().next()?;
+    let divides = matches!(e.ty, Type::Int(_)) && rng.chance(50);
+    let form = |is_wrong: bool| {
+        let mut new = case.clone();
+        let program = &mut new.program;
+        let (known, sure) = (new_name(program, "known"), new_name(program, "sure"));
+        let ty = e.ty.clone();
+        let literal = print::expression(program, &Expr::lit(value.clone(), ty.clone()));
+        let (known_name, name) = (program.name(known), program.name(sure));
+        let text = if divides {
+            let one = if is_wrong { "" } else { " + 1" };
+            format!(
+                "{} = 1 / ({known_name} - ({literal}){one})",
+                print::ty(program, &ty)
+            )
+        } else {
+            let compare = if is_wrong { "==" } else { "!=" };
+            format!(
+                "int = if {known_name} {compare} ({literal}) {{ panic(\"it stops\") }} else {{ 1 }}"
+            )
+        };
+        let text = marked(&format!("const {name}: {text}"));
+        program.items.push(Item::Const(known, Some(ty), e.clone()));
+        program.items.push(Item::Raw(text.into()));
+        vec![File::new("main.mos", &new.source())]
+    };
+    let (right, wrong) = (form(false), form(true));
+    Some(Mistake {
+        code: Break::Constant.code(),
+        is_warning: false,
+        is_free: false,
+        finder: Finder::Checker,
+        right,
+        wrong,
+    })
 }
 
 /// How often each local name is declared with `var`, and written.
