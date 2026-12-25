@@ -415,3 +415,54 @@ func g(q: Q) -> bool = q.at == (1.5, 2, 3)
 func h(name: string) -> bool = name == ["a"]
 func i(q: Q) -> bool = q.tags == ["a": "b"]
 func j(q: Q, x: float) -> bool = q.at == (x, x)
+
+## a name behind the arm for `none`
+enum Value {
+  case text(string)
+  case number(float)
+  func words() -> string = "…"
+}
+func title(value: Value?) -> string = match value {
+  case none => "nothing"
+  case text(t) => t + value.words()
+  case _ => value.words()
+}
+func guarded(value: string?) -> int = match value {
+  case none => 0
+  case _ if value.is_empty => 1
+  case value if value == "a" => 2
+  case _ => value.len
+}
+func several(value: int?) -> int {
+  let one = value
+  return match one { case none | 0 => 0  case _ => one + 1 }
+}
+component Shown {
+  property value: Value?
+  computed longer: string? = value?.words()
+  Column {
+    match value { case none => "-"  case _ => Text(value.words()) }
+    match longer { case none => "-"  case _ => Button(on click { print(longer.upper()) }) { longer } }
+  }
+}
+
+## where a name can still be none
+func after(value: string?) -> int = match value {
+  case "" => value.len
+  case none => 0
+  case _ => value.len
+}
+func with_guard(value: string?, is_open: bool) -> int = match value {
+  case none if is_open => 0
+  case _ => value.len
+}
+func changed(first: string?) -> int {
+  var value = first
+  return match value { case none => 0  case _ => value.len }
+}
+component Shown {
+  state value: string? = none
+  Column {
+    match value { case none => Button(on click => value = "a") { "a" }  case _ => Text(value.upper()) }
+  }
+}

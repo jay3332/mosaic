@@ -565,6 +565,52 @@ impl<'c, 'a> Body<'c, 'a> {
         (var, local)
     }
 
+    /// Introduces a name again that is there already, for a value that it has in an arm. It is the same thing for editors, and
+    /// needn't be used.
+    fn bind_again(&mut self, name: Symbol, span: Span, ty: TyId, def: DefinitionId) -> PatternVar {
+        let (cell, frame) = match self.binding {
+            Some(block) => (
+                Some(self.new_bound(block, ast::Ident { name, span }, ty)),
+                self.frames.len().wrapping_sub(1),
+            ),
+            None => (None, self.frames.len() - 1),
+        };
+        let var = self.vars.next_id();
+        let local = match cell {
+            Some(_) => LocalId(u32::MAX),
+            None => {
+                let into = &mut self.frames[frame];
+                into.vars.push(Some(var));
+                into.locals.push(Local {
+                    name,
+                    ty,
+                    mutable: false,
+                    span,
+                })
+            }
+        };
+        self.vars.push(Variable {
+            name,
+            span,
+            def,
+            frame,
+            local,
+            cell,
+            ty,
+            kind: VarKind::Param,
+            used: true,
+            mentions: Vec::new(),
+            instead: None,
+            like_case: false,
+            item_of: None,
+            start: None,
+            copy_of: None,
+        });
+        self.names.push((name, LocalName::Var(var)));
+        self.track(var);
+        cell.map_or(PatternVar::Local(local), PatternVar::Cell)
+    }
+
     fn check_duplicate(&mut self, name: ast::Ident, note: &str) {
         let same = self.names[self.block..]
             .iter()

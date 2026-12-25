@@ -388,6 +388,11 @@ fn written_beside_equals() {
 }
 
 #[test]
+fn names_behind_none() {
+    check("arms.mos", include_str!("library/arms.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");

@@ -507,6 +507,7 @@ The names of the pattern can be used in the guard and the body. The type of a `m
 After `=>`, an expression is the value. A block gives the value of its last expression, not that of a `return`.
 
 If the type of `e` is an optional $T#code("?")$, the match _opens_ it: `none` matches `none`, `_` matches everything, and every other pattern is for the value inside, with the type $T$. This is only so for the pattern of the arm as a whole and the alternatives in it, not for patterns inside of it.
+If `e` is just a name, and nothing can be assigned to it, then behind an arm for `none` without a guard the same name stands for the value inside, with the type $T$, in guards and bodies. This holds for parameters, names of `let` and of patterns, a `computed`, and a property that has no event for its changes, but not for a `var` or `state`.
 
 #example[
 ```mosaic
@@ -516,6 +517,11 @@ func label(count: int?) -> string = match count {
   case 1..9 => "A few"
   case n if n < 0 => "Impossible"
   case n => "$n"
+}
+func title(name: string?) -> string = match name {
+  case none => "No name"
+  case "" => "Empty"
+  case _ => name.upper()                // `name` is a `string` here
 }
 ```
 `n` is an `int`.]
