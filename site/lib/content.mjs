@@ -72,6 +72,9 @@ export async function content({ root, command, cache }) {
   const document = (source, page) => {
     const { matter, body } = frontMatter(read(source));
     const parsed = parse(body);
+    // A chapter ends with links to the ones beside it, for those who read it on GitHub. Here buttons lead there.
+    const last = parsed.blocks.at(-1);
+    if (last?.type === 'paragraph' && last.inline.some(i => i.type === 'link' && plain(i.children) === 'Contents')) parsed.blocks.splice(parsed.blocks.at(-2)?.type === 'rule' ? -2 : -1);
     const name = plain(parsed.title ?? []);
     const [, number, title] = /^(?:(\d+) )?(.*)$/.exec(name);
     return add({ source, title, number: number && Number(number), blocks: parsed.blocks, description: matter.description, ...page });
@@ -82,7 +85,7 @@ export async function content({ root, command, cache }) {
   const status = document('site/pages/status.md', { path: 'status', base: 'README.md' });
   const readme = parse(read('README.md')).blocks;
   const from = readme.findIndex(b => b.id === 'where-things-stand');
-  status.blocks.push(...readme.slice(from + 1, from + 1 + readme.slice(from + 1).findIndex(b => b.type === 'heading')));
+  status.blocks.push(...readme.slice(from + 1, from + 1 + readme.slice(from + 1).findIndex(b => b.type === 'heading')).flatMap(states));
   for (const section of site.sections) {
     const all = section.groups.flatMap(g => g.pages);
     all.forEach((page, i) => Object.assign(page, { section, before: all[i - 1], after: all[i + 1] }));
@@ -90,6 +93,19 @@ export async function content({ root, command, cache }) {
   const { commands } = site.pages.get('reference/command');
   for (const page of site.pages.values()) if (/^(guide|tutorials|agents)\//.test(page.path)) admit(page.blocks, commands.map(c => c.name));
   return site;
+
+  /** The table with the state of each part, which its second cell begins with in bold, as one part of the page for each state. */
+  function states(block) {
+    if (block.type !== 'table') return [block];
+    const found = new Map();
+    for (const [name, [state, ...rest]] of block.rows) {
+      if (state?.type !== 'strong') throw new Error(`README.md doesn't say first how far ${plain(name)} is`);
+      const word = plain(state.children).replace(/\W+$/, '');
+      const says = rest.map((i, n) => (n === 0 && i.type === 'text' ? { ...i, text: i.text.replace(/^[,\s]+/, '').replace(/^./, c => c.toUpperCase()) } : i));
+      found.set(word, [...(found.get(word) ?? []), { type: 'paragraph', inline: [{ type: 'strong', children: name }, { type: 'break' }, ...says] }]);
+    }
+    return [...found].flatMap(([word, list]) => [{ type: 'heading', level: 2, id: word.toLowerCase().replace(/ /g, '-'), inline: [{ type: 'text', text: word }] }, ...list]);
+  }
 
   // --- The guide and the tutorials
 
@@ -334,6 +350,12 @@ export async function content({ root, command, cache }) {
     return { id: 'examples', title: 'Examples', groups: [{ title: '', pages: [intro] }, ...groups.filter(g => g.pages.length)] };
   }
 
+  /** The beginning of a program without what it says about itself, for one that has no picture. */
+  function peek(text) {
+    const lines = text.split('\n').filter(line => !/^\s*\/\//.test(line));
+    return lines.slice(lines.findIndex(line => line && !/^import\b/.test(line))).slice(0, 14).join('\n');
+  }
+
   /** A program with its files, read from the first line to the last. A large one begins with its first file, and the others have their own pages. */
   function listing(files, path, folder) {
     const sources = files.map(file => ({ file, text: read(file) }));
@@ -367,7 +389,7 @@ export async function content({ root, command, cache }) {
       }
       blocks.push(code(source));
     }
-    const page = { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: existsSync(join(root, `site/files/shots/${shot}-card.webp`)) ? shot : undefined, files: together.map((s, i) => ({ file: s.file, lines: lines[i] })), count: sources.length, lines: total, description: describe(blocks) };
+    const page = { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', peek: peek(sources[0].text), shot: existsSync(join(root, `site/files/shots/${shot}-card.webp`)) ? shot : undefined, files: together.map((s, i) => ({ file: s.file, lines: lines[i] })), count: sources.length, lines: total, description: describe(blocks) };
     const own = alone.map((part, i) => {
       const [source, words] = [sources[i + 1], about[i + 1]];
       const list = { type: 'files', files: parts, at: part.path };

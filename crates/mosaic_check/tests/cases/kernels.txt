@@ -32,6 +32,34 @@ func other_order(row: List<uint8>, t: List<Weight>) -> List<uint8> = fade.over(t
 
 func apply(change: (uint8, uint8, Weight) -> uint8) -> uint8 = change(1, 2, 3)
 func as_value() -> uint8 = apply(fade)
+>> warning name.unused 24:6 `use`: nothing in this module uses the function `use`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 24:1 `func use() -> uint8 = fade(1, 2, 3)…` -> ``
+>>   fix (likely): export it: 24:1 `` -> `export `
+>> warning name.unused 25:6 `by_name`: nothing in this module uses the function `by_name`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 25:1 `func by_name() -> uint8 = fade(b: 1, a: 2)…` -> ``
+>>   fix (likely): export it: 25:1 `` -> `export `
+>> warning name.unused 27:6 `many`: nothing in this module uses the function `many`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 27:1 `func many(row: List<uint8>, below: List<uint8>) -> List<uint8> = fade.over(row, below, 128)…` -> ``
+>>   fix (likely): export it: 27:1 `` -> `export `
+>> warning name.unused 28:6 `with_default`: nothing in this module uses the function `with_default`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 28:1 `func with_default(row: List<uint8>) -> List<uint8> = fade.over(row, b: 0)…` -> ``
+>>   fix (likely): export it: 28:1 `` -> `export `
+>> warning name.unused 29:6 `literals`: nothing in this module uses the function `literals`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 29:1 `func literals() -> List<uint8> = fade.over([0, 100, 255], [255, 200, 0], [0, 128, 256])…` -> ``
+>>   fix (likely): export it: 29:1 `` -> `export `
+>> warning name.unused 30:6 `other_order`: nothing in this module uses the function `other_order`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 30:1 `func other_order(row: List<uint8>, t: List<Weight>) -> List<uint8> = fade.over(t: t, b: row, a: 4)…` -> ``
+>>   fix (likely): export it: 30:1 `` -> `export `
+>> warning name.unused 33:6 `as_value`: nothing in this module uses the function `as_value`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 33:1 `func as_value() -> uint8 = apply(fade)…` -> ``
+>>   fix (likely): export it: 33:1 `` -> `export `
 
 ## a kernel with only a reference
 
