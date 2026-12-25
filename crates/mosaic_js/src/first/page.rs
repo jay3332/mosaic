@@ -626,6 +626,7 @@ impl<'a> Browser<'a> {
                 }
                 Ok(V::Str(text))
             }
+            "Error" | "TypeError" | "RangeError" => self.make(name, args),
             name => self.convert(name, &args),
         }
     }

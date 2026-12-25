@@ -1,0 +1,6 @@
+pillow
+pyte
+pyobjc-framework-ApplicationServices; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pywinpty; sys_platform == "win32"
+uiautomation; sys_platform == "win32"

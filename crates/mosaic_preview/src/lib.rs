@@ -14,6 +14,7 @@
 //! | [`interrupt`] | Ctrl+C in the terminal ends what is in a window |
 //! | [`tell`] | Tells whoever started it what happens |
 
+mod access;
 mod browser;
 mod hidden;
 mod interrupt;
