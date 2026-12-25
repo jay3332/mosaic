@@ -210,7 +210,9 @@ impl<'a, 'p> Walk<'a, 'p> {
         let before = Moment::default();
         let mut contexts = Vec::new();
         for (id, cell) in program.comps[comp].cells.iter_enumerated() {
-            if let CellKind::Context(context) = cell.kind {
+            if let CellKind::Context(context) = cell.kind
+                && !program.is_direction(context)
+            {
                 let value = m.at_moment(&before, |m| m.cell(&scope, id));
                 m.look_into(&value, DEEPEST);
                 contexts.push((context, value));

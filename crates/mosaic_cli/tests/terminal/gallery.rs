@@ -448,6 +448,36 @@ fn layers() {
     assert_eq!(play.quit(), "");
 }
 
+/// The entry where the arrow keys are is another color than the rest in every kind of terminal, without a hole behind its
+/// shortcut. What a slider looks like with the focus stays in its line.
+#[test]
+fn marked_things() {
+    for kind in KINDS {
+        let mut play = open(kind, SIZE, "Y", "Said: nothing");
+        play.click("Commands", 0);
+        play.wait_for("Open a trip");
+        play.rest(200);
+        let marked = behind(&play, "New trip");
+        assert_ne!(marked, behind(&play, "Open a trip"), "{kind:?}");
+        assert_eq!(marked, behind(&play, "Ctrl+N"), "{kind:?}");
+        play.press("Escape Ctrl+O");
+        play.wait_for("Volume");
+        play.rest(200);
+        let (left, y) = at(play.screen(), "Volume");
+        let thumb = |play: &Play| (left..120).find(|x| play.screen().cell(*x, y + 1).text == "●");
+        play.click_at((thumb(&play).expect("a thumb"), y + 1));
+        play.press("Right Right");
+        play.rest(300);
+        let x = thumb(&play).expect("a thumb");
+        let page = behind(&play, "Volume");
+        assert_ne!(play.screen().cell(x, y + 1).pen.bg, page.0, "{kind:?}");
+        for x in x - 2..x + 3 {
+            assert_eq!(play.screen().cell(x, y).pen.bg, page.0, "{kind:?}");
+        }
+        assert_eq!(play.quit(), "");
+    }
+}
+
 /// Whether a character is part of a spinner.
 fn is_turning(c: char) -> bool {
     ('\u{2800}'..'\u{2900}').contains(&c)

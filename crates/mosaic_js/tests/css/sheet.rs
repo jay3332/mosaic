@@ -1,6 +1,6 @@
 //! What is written for a few small pages, word for word.
 
-use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
+use mosaic_abi::{Align, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
 use mosaic_ir::builder::{boolean, color, float, int, make, string};
 use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
@@ -485,4 +485,26 @@ fn a_ring_can_be_clear_in_one_theme_only() {
     // The first rule is for light pages only.
     let rules = ".a{--ring:red}}@media(prefers-color-scheme:dark){.a{outline-color:#0000}}";
     assert!(own(&text).ends_with(rules), "{}", own(&text));
+}
+
+/// The value of a token can be all in a page that depends on the direction.
+#[test]
+fn a_token_can_depend_on_the_direction() {
+    let origins = [Align::TopStart, Align::TopEnd].map(|align| variant(align as u32, Vec::new()));
+    let program = program(&[("origin", origins)]);
+    let origin = vec![(PropId::TransformOrigin, StyleValue::Token(TokenId(0)))];
+    let style = Style {
+        base: origin,
+        rules: Vec::new(),
+    };
+    let views = [(NodeKind::Column, style)];
+    let mirrored = Options {
+        can_mirror: true,
+        ..Options::default()
+    };
+    let text = sheet(&program, mirrored, &views);
+    let rule = "[dir=rtl]{--dir:-1;";
+    assert!(own(&text).contains(rule), "{}", own(&text));
+    let text = sheet(&program, Options::default(), &views);
+    assert!(!own(&text).contains("--dir"), "{}", own(&text));
 }

@@ -75,12 +75,26 @@ pub fn doctor(system: &System) -> Doctor {
     targets.extend(examine.desktop());
     targets.push(examine.android());
     targets.push(examine.ios());
+    if !system.has_source {
+        // An installed command brings along what programs for its own system are linked with.
+        let own = system.os.target();
+        let others = targets.iter_mut().filter(|need| {
+            let is_possible = need.missing.iter().all(|missing| missing.install.is_some());
+            need.name != "web" && need.name != own && is_possible
+        });
+        for need in others {
+            need.lacks(SOURCE, crate::build::FROM_SOURCE.to_owned());
+        }
+    }
     Doctor {
         system: system.describe(),
         targets,
         others: vec![examine.repositories(), examine.rust()],
     }
 }
+
+/// What an installed command doesn't have.
+const SOURCE: &str = "Mosaic from its source, with Rust";
 
 struct Examine<'a> {
     system: &'a System,

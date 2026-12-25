@@ -49,7 +49,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | --- | --- |
 | Checking and formatting | **Works.** `mosaic check` finds mistakes, `mosaic fix` corrects what is certain, `mosaic fmt` formats. The whole library and all examples pass |
 | Running | **Works.** `mosaic run` shows a program in a window, with `--target web` in a browser, or with `--target terminal` in the terminal, and every change of the files at once. Windows were tried on Linux only |
-| Seeing without a window | **Works.** `mosaic render` makes a picture, `mosaic tree` writes what is on the screen as text, and `mosaic try` uses the program and says what changed |
+| Seeing without a window | **Works.** `mosaic render` makes a picture, `mosaic tree` writes what is on the screen as text, and `mosaic try` uses the program and says what changed. All of them also take a program that runs in a window or in a terminal, which `mosaic apps` lists with its number |
 | Tests | **Works.** `mosaic test` runs the tests of a program, on a screen that nobody sees and with a clock that waits for nothing |
 | Looking things up | **Works.** `mosaic docs`, `outline`, `icons` and `explain` |
 | Editors | **Works.** Colors for VS Code, Neovim, Helix, Zed and Sublime Text, and a language server, `mosaic lsp` |

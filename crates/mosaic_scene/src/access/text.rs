@@ -67,7 +67,7 @@ fn selection(scene: &Scene, ix: u32) -> Option<(u32, u32)> {
 /// Splits the text of a node into runs. Nothing if it isn't laid out.
 pub(super) fn runs(scene: &Scene, ix: u32) -> Option<Rc<[AccessRun]>> {
     let node = &scene.nodes[ix];
-    let [_, right, _, left] = scene.geometry().insets(&node.layout);
+    let [_, right, _, left] = scene.geometry().insets(node);
     let (block, text) = match &node.content {
         Content::Input(field) => (&field.block, shown_text(field)),
         Content::Text(text) => (&text.block, paragraph(scene, node)),
@@ -275,7 +275,7 @@ fn joins(before: &Letter, after: &Letter) -> bool {
 /// The text of a node whose top left corner is at a point of the window.
 pub(super) fn text(scene: &Scene, ix: u32, runs: &Rc<[AccessRun]>, corner: Point) -> AccessText {
     let node = &scene.nodes[ix];
-    let [top, right, bottom, left] = scene.geometry().insets(&node.layout);
+    let [top, right, bottom, left] = scene.geometry().insets(node);
     let offset = match &node.content {
         Content::Input(field) => {
             let rect = node.rect();

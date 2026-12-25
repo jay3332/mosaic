@@ -5,7 +5,10 @@
 //! `MOSAIC_SOFTWARE` says that the browser has no real graphics card.
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::process::{Command, Stdio};
 
 use common::orders::{Tasks, shaders};
@@ -86,4 +89,15 @@ fn webgpu() {
 #[ignore = "needs a browser"]
 fn webgl2() {
     run("webgl2");
+}
+
+/// What `web/compute.js` does if there is no memory left. No browser says that when a test wants it, so this needs none: a script for Node pretends to
+/// be WebGL 2.
+#[test]
+fn no_memory_in_webgl2() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/memory.mjs");
+    match Command::new("node").arg(script).status() {
+        Ok(status) => assert!(status.success()),
+        Err(reason) => left_out(format_args!("there is no Node: {reason}")),
+    }
 }

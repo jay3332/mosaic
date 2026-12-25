@@ -1,7 +1,9 @@
 # Corrections for chapters 12 and 13: carets in wrapped lines, keys in gestures, passwords, and the sentences
 Status: working
-Updated: 2026-12-25 15:40 UTC
+Updated: 2026-12-25 18:15 UTC
 Paths: `crates/mosaic_text/src/paragraph` and `src/style.rs`, `crates/mosaic_check/src/body` (`gesture.rs`, `assigned.rs`, `async_.rs`, `view/answer.rs`, `view/handler.rs`, `view/sheet.rs`, one line in `view/call.rs`), `crates/mosaic_scene/src/edit/texts.rs`, their tests, `spec/src/chapters/12-text.typ` and `13-input.typ`, sentences in `docs/design/language.md`, `std/core/style.mos` and `std/ui/views.mos`, and this report
+
+*Taken over by the fourth machine on 25 December, 18:05 UTC.*
 
 The findings are those of [`attack-12-13.md`](attack-12-13.md). Here are the seven that the board wants first (12-13.1, 3, 8, 59, 60, 62, 65), the rest of `mosaic_text`, and all findings of which only the specification was wrong. The shared branch `dd9724077` is taken in.
 

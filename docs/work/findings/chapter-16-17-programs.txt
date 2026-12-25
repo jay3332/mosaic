@@ -1,0 +1,1689 @@
+Programs that chapter-16-17.md names, each below its name.
+To unpack them into an empty folder: awk '/^=== /{close(f); f=$2; d=f; sub("[^/]*$","",d); system("mkdir -p " d); next} f{print >f}' chapter-16-17-programs.txt
+
+=== c/accent.mos
+export component C {
+  Column { Text("a", color: color.text_accent) }
+  spec { assert forall t in self.texts { t.left >= 0px } }
+}
+
+=== c/always_stops.mos
+export kernel always(a: int16) -> int {
+  reference { let n = 70 + int(a) - int(a); return 1 << n }
+  impl simd { let n = 70; return a.to_int().shift_left(n) }
+  verify exhaustive
+}
+
+=== c/appears.mos
+export component Appears {
+  state a = 0
+  Text("$a", on appear => a = 1)
+  spec {
+    assert forall t in self.transitions { t.event == "appear" }
+    assert forall t in self.transitions { t.event != "appear" }
+  }
+}
+
+=== c/bars.mos
+export component Bars {
+  property n: int
+  Row(width: 2000px) { for i in 0..<32 { if n >= i { Box(width: 10px, height: 1px) } } }
+  spec { assert forall a, b in self.children where b.index == a.index + 1 { a.right <= b.left } }
+}
+
+=== c/bars28.mos
+export component Bars {
+  property n: int
+  Row(width: 2000px) { for i in 0..<28 { if n >= i { Box(width: 10px, height: 1px) } } }
+  spec { assert forall a, b in self.children where b.index == a.index + 1 { a.right <= b.left } }
+}
+
+=== c/bars29.mos
+export component Bars {
+  property n: int
+  Row(width: 2000px) { for i in 0..<29 { if n >= i { Box(width: 10px, height: 1px) } } }
+  spec { assert forall a, b in self.children where b.index == a.index + 1 { a.right <= b.left } }
+}
+
+=== c/bars30.mos
+export component Bars {
+  property n: int
+  Row(width: 2000px) { for i in 0..<30 { if n >= i { Box(width: 10px, height: 1px) } } }
+  spec { assert forall a, b in self.children where b.index == a.index + 1 { a.right <= b.left } }
+}
+
+=== c/bools32.mos
+export component Bars {
+  property b0: bool
+  property b1: bool
+  property b2: bool
+  property b3: bool
+  property b4: bool
+  property b5: bool
+  property b6: bool
+  property b7: bool
+  property b8: bool
+  property b9: bool
+  property b10: bool
+  property b11: bool
+  property b12: bool
+  property b13: bool
+  property b14: bool
+  property b15: bool
+  property b16: bool
+  property b17: bool
+  property b18: bool
+  property b19: bool
+  property b20: bool
+  property b21: bool
+  property b22: bool
+  property b23: bool
+  property b24: bool
+  property b25: bool
+  property b26: bool
+  property b27: bool
+  property b28: bool
+  property b29: bool
+  property b30: bool
+  property b31: bool
+  Row(width: 2000px) { if b0 { Box(width: 10px, height: 1px) }
+ if b1 { Box(width: 10px, height: 1px) }
+ if b2 { Box(width: 10px, height: 1px) }
+ if b3 { Box(width: 10px, height: 1px) }
+ if b4 { Box(width: 10px, height: 1px) }
+ if b5 { Box(width: 10px, height: 1px) }
+ if b6 { Box(width: 10px, height: 1px) }
+ if b7 { Box(width: 10px, height: 1px) }
+ if b8 { Box(width: 10px, height: 1px) }
+ if b9 { Box(width: 10px, height: 1px) }
+ if b10 { Box(width: 10px, height: 1px) }
+ if b11 { Box(width: 10px, height: 1px) }
+ if b12 { Box(width: 10px, height: 1px) }
+ if b13 { Box(width: 10px, height: 1px) }
+ if b14 { Box(width: 10px, height: 1px) }
+ if b15 { Box(width: 10px, height: 1px) }
+ if b16 { Box(width: 10px, height: 1px) }
+ if b17 { Box(width: 10px, height: 1px) }
+ if b18 { Box(width: 10px, height: 1px) }
+ if b19 { Box(width: 10px, height: 1px) }
+ if b20 { Box(width: 10px, height: 1px) }
+ if b21 { Box(width: 10px, height: 1px) }
+ if b22 { Box(width: 10px, height: 1px) }
+ if b23 { Box(width: 10px, height: 1px) }
+ if b24 { Box(width: 10px, height: 1px) }
+ if b25 { Box(width: 10px, height: 1px) }
+ if b26 { Box(width: 10px, height: 1px) }
+ if b27 { Box(width: 10px, height: 1px) }
+ if b28 { Box(width: 10px, height: 1px) }
+ if b29 { Box(width: 10px, height: 1px) }
+ if b30 { Box(width: 10px, height: 1px) }
+ if b31 { Box(width: 10px, height: 1px) }
+ }
+  spec { assert forall a, b in self.children where b.index == a.index + 1 { a.right <= b.left } }
+}
+
+=== c/border_behind.mos
+export component Unreadable {
+  Box(width: 100px, height: 100px, background: #ffffff) {
+    Box(width: 100px, height: 100px, border: Border(width: 50px, color: #000000))
+    Text("under", color: #000000)
+  }
+  spec { assert self.texts[0].contrast >= 4.5 }
+}
+
+=== c/budget_range.mos
+export component Bud {
+  Text("a")
+  spec { budget self.update_time in 0ms..2ms }
+}
+
+=== c/calls.mos
+service log {
+  state n: int = 0
+  func write() { n += 1 }
+}
+service shop {
+  consume log
+  func buy() { log.write() }
+}
+export component Order {
+  consume shop
+  consume log
+  Column {
+    Button("order", on click => shop.buy())
+    Text("${log.n}")
+  }
+  spec { assert forall t in self.transitions { !t.calls(log.write) } }
+}
+
+=== c/calls_later.mos
+service log {
+  state n: int = 0
+  func write() { n += 1 }
+}
+service shop {
+  consume log
+  consume clock
+  async func buy() {
+    await clock.sleep(1s)
+    log.write()
+  }
+}
+export component Order {
+  consume shop
+  consume log
+  Column {
+    Button("order", on click => shop.buy())
+    Text("${log.n}")
+  }
+  spec {
+    assert forall t in self.transitions { !t.calls(log.write) }
+    assert forall t in self.transitions { t.event != "timer" }
+  }
+}
+test "a second later" {
+  let clock = TestClock()
+  let view = render Order() with { clock }
+  view.find(.button, "order").click()
+  clock.advance(1s)
+  expect view.text == "order\n1"
+}
+
+=== c/calls_own.mos
+service log {
+  state n: int = 0
+  func write() { n += 1 }
+}
+export component Order {
+  consume log
+  Column {
+    Button("order", on click => log.write())
+    Text("${log.n}")
+  }
+  spec { assert forall t in self.transitions { !t.calls(log.write) } }
+}
+
+=== c/case_names.mos
+enum Step { case open  case two(x: int, y: int) }
+export component C {
+  state s: Step = .open
+  Button("a", on click => s = .two(1, 2))
+  spec { assert forall t in self.states { t.reaches(.two(foo: 1, bar: 2)) } }
+}
+
+=== c/case_order.mos
+enum Step { case open  case two(x: bool, y: bool) }
+export component C {
+  state s: Step = .open
+  Button("a", on click => s = .two(x: true, y: false))
+  spec {
+    assert forall t in self.states { t.reaches(.two(x: true, y: false)) }
+    assert forall t in self.states { t.reaches(.two(y: false, x: true)) }
+  }
+}
+
+=== c/cells.mos
+export component App {
+  Column(width: 100px, height: 20px) { Text("${self.width} ${self.height}") }
+  spec {
+    assert self.width == 100px
+    assert self.height == 20px
+  }
+}
+app Demo {
+  id = "demo.mosaic.example"
+  title = "Demo"
+  targets { terminal }
+  window Main { App() }
+}
+
+=== c/circle.mos
+component A {
+  Box(width: .fill, min_width: 0px, height: if self.width > 200px { 100px } else { 50px })
+}
+component B {
+  property on: bool
+  Box(height: 100%) { Box(width: if on && self.height > 60px { 150px } else { 10px }, height: 1px) }
+}
+export component C {
+  property on: bool
+  Row(width: 300px) { A()  B(on: on) }
+  spec { assert !on }
+}
+test "it is on" {
+  let view = render C(on: true) at (400px, 300px)
+  expect view.text == ""
+}
+
+=== c/circle2.mos
+component A {
+  Box(width: .fill, min_width: 0px, height: if self.width > 200px { 100px } else { 50px })
+}
+component B {
+  Box(height: 100%) {
+    if self.height > 60px { Box(width: 150px, height: 1px) } else { Box(width: 10px, height: 1px) }
+  }
+}
+export component C {
+  Row(width: 300px, align: .stretch) { A()  B() }
+  spec { assert self.width == 300px }
+}
+
+=== c/circle_tall.mos
+component Tall {
+  property on: bool
+  Box(height: .fill) {
+    Box(width: 10px, height: if on && self.height > 100px { 50px } else { 200px })
+  }
+}
+export component App {
+  property on: bool
+  Column(height: .fill) { Tall(on: on) }
+  spec {
+    given window.height == 80px
+    assert !on
+  }
+}
+
+=== c/comma_forall.mos
+export component C {
+  Column { Text("a")  Text("b") }
+  spec {
+    assert forall a in self.children, b in self.texts { a.width >= b.width }
+  }
+}
+
+=== c/comma_impl.mos
+export kernel k(a: uint8) -> uint8 {
+  reference = a
+  impl avx2, sse4 = a
+  verify exhaustive
+}
+
+=== c/comma_verify.mos
+export kernel k(a: uint8) -> uint8 {
+  reference = a
+  impl simd = a
+  verify solver, exhaustive
+}
+
+=== c/contrasts.mos
+export component One {
+  Column(background: raw #ffffff) { Text("a", color: raw #bbbbbb) }
+}
+export component Two {
+  Column(background: raw #ffffff) { Text("a", color: raw #bbbbbb)  Text("b", color: raw #000000) }
+}
+export component Either {
+  property on: bool
+  Column(background: raw #ffffff) { Text("a", color: if on { raw #eeeeee } else { raw #dddddd }) }
+}
+
+=== c/covered.mos
+export component C {
+  Column {
+    Button("a", when focused { set width = 200px }, width: 100px, on click => print("a"))
+    Layer(modal: true) { Button("b", on click => print("b")) }
+  }
+  spec { assert self.children[0].width <= 100px }
+}
+
+=== c/cut_root.mos
+export component CutText {
+  Text("a long text that is cut", max_lines: 1, overflow: .clip, width: 40px)
+  spec { assert fits(self) }
+}
+export component Pale {
+  Text("nobody can read this", color: raw #fefefe, background: raw #ffffff)
+  spec { assert accessible(self) }
+}
+export component NoKey {
+  event click()
+  Button("a", tab_index: -1, on click => click())
+  spec { assert accessible(self) }
+}
+
+=== c/decor.mos
+export component Decor {
+  Column { Text("x", hidden: true); Button("in", hidden: true, on click => print("in")) }
+  spec {
+    assert self.children[0].role == .text
+    assert self.children[1].role == .button && self.children[1].label == "in"
+  }
+}
+test "what assistive technology is told" {
+  let view = render Decor()
+  expect view.has(.button, "in")
+}
+
+=== c/dialog.mos
+export component Page {
+  state open = false
+  Column {
+    Button("open", on click => open = true)
+    if open {
+      Layer(modal: true, on dismiss => open = false) { Button("close", on click => open = false) }
+    }
+  }
+  spec {
+    assert forall x in self.controls { x.reachable_by_keyboard }
+    assert accessible(self)
+  }
+}
+
+=== c/digits.mos
+export kernel digits(a: uint8, b: uint8, c: bool) -> int {
+  reference { return "$a$b".count }
+  impl portable = "$a".count + "$b".count
+  verify exhaustive
+}
+export kernel quiet_one(a: uint8) -> uint8 {
+  reference { return a }
+  impl portable { print("portable ran"); return a }
+  verify exhaustive
+}
+
+=== c/digits_sampled.mos
+export kernel digits(a: uint8, b: uint8, c: bool) -> int {
+  reference { return "$a$b".count }
+  impl portable = "$a".count + "$b".count
+  verify sampled(1000)
+}
+
+=== c/dividers.mos
+export component Line {
+  Column { Text("a")  Divider(align_self: .center)  Text("b") }
+}
+export component Aligned {
+  Column(align: .center) { Text("a")  Divider()  Text("b") }
+}
+
+=== c/eleven.mos
+export kernel eleven(a: bool?, b: bool?, c: bool?, d: bool?, e: bool?, f: bool?, g: bool?, h: bool?, i: bool?, j: bool?, k: bool?) -> bool {
+  reference { return a ?? false }
+  impl portable = a ?? false
+  verify exhaustive
+}
+
+=== c/endless_kernel.mos
+export kernel count(n: int) -> int {
+  reference {
+    var i = 0
+    while i != n { i += 1 }
+    return i
+  }
+  impl portable = n
+  verify solver
+}
+
+=== c/enlarged.mos
+export component Enlarged {
+  Box(width: 100px, height: 100px, clip: true) {
+    Box(width: 20px, height: 20px, offset_x: 105px, scale: 3.0, background: #ff0000)
+  }
+  spec { assert !self.children[0].visible }
+}
+
+=== c/events_fact.mos
+export component C {
+  Button("a", on click => print("a"))
+  spec { assert self.events.count == 0 }
+}
+
+=== c/exhaustive_string.mos
+export kernel k(s: string) -> int {
+  reference = s.count
+  impl portable = s.count
+  verify exhaustive
+}
+
+=== c/faded_layer.mos
+export component C {
+  Column(opacity: 0%) { Layer { Box(size: 40px, background: raw #ff0000) } }
+  spec { assert forall v in self.descendants { !v.visible } }
+}
+
+=== c/filled.mos
+export component C {
+  Row(width: 100px) { Box(width: 100px, height: 20px)  Box(fill: true, height: 20px) }
+  spec { assert self.children[1].width > 0px }
+}
+
+=== c/first_generic.mos
+export kernel first<T>(a: T, b: T) -> T {
+  reference { return a }
+}
+
+=== c/first_mount.mos
+enum Step { case first  case second }
+export component Mounts {
+  state a: Step = .first
+  Text(a.name)
+  mount { a = .second }
+  spec {
+    assert forall s in self.states { s is second }
+    assert forall t in self.transitions { !(t.from is .first) }
+    assert forall t in self.transitions { t.event != "mount" }
+  }
+}
+export component Appears {
+  state a: Step = .first
+  Text(a.name, on appear => a = .second)
+  spec {
+    assert forall s in self.states { s is second }
+    assert forall t in self.transitions { !(t.from is .first) }
+    assert forall t in self.transitions { t.event != "appear" }
+  }
+}
+
+=== c/fix_circle.mos
+export component Reads {
+  Column(height: 100px) {
+    if self.height > 50px { Box(height: 120px) }
+  }
+  spec { assert fits(self) }
+}
+
+=== c/fix_circle_after.mos
+export component Reads {
+  Column(min_height: 100px) {
+    if self.height > 50px { Box(height: 120px) }
+  }
+  spec { assert fits(self) }
+}
+
+=== c/fix_scroll.mos
+export component Names {
+  property names: List<string>
+  Column {
+    for name in names { Row(gap: 4px) { Text(name); Text("- $name") } }
+  }
+  spec { assert fits(self) }
+}
+
+=== c/fix_scroll_after.mos
+export component Names {
+  property names: List<string>
+  Column {
+    for name in names { Scroll(axis: .horizontal) { Row(gap: 4px) { Text(name); Text("- $name") } } }
+  }
+  spec { assert fits(self) }
+}
+
+=== c/fix_wraps.mos
+export component C {
+  property xs: List<int>
+  Row { for x in xs { Box(width: 10px, height: 10px) } }
+  spec {
+    given xs.count <= 3
+    assert self.children.count <= 1
+  }
+}
+
+=== c/fix_wraps_after.mos
+export component C {
+  property xs: List<int>
+  Scroll(axis: .horizontal) { Row { for x in xs { Box(width: 10px, height: 10px) } } }
+  spec {
+    given xs.count <= 3
+    assert self.children.count <= 1
+  }
+}
+
+=== c/float_sum.mos
+export component Sum {
+  property a: float
+  property b: float
+  Row {
+    Text("a")
+    if a + b - b != a { Text("b") }
+  }
+  spec { assert self.texts.count == 1 }
+}
+
+=== c/focused.mos
+export component C {
+  Column { Box(width: 10px, height: 10px, when focused { set width = 20px }) }
+  spec { assert self.children[0].width <= 10px }
+}
+
+=== c/forever.mos
+func f(n: int) -> int {
+  var i = 0
+  while true {
+    if i == n { return i }
+    i += 1
+  }
+  return i
+}
+export component C {
+  property n: int
+  Text("${f(n)}")
+  spec {
+    given n in 0..10
+    assert f(n) <= 10
+  }
+}
+
+=== c/generic.mos
+export component Pair<T: Describable> {
+  property a: T
+  property b: T
+  Row { Text("$a"); Text("$b") }
+  spec { assert self.texts.count == 3 }
+}
+
+=== c/half.mos
+export component C {
+  property x: float
+  Column { if int.from(x) == none { Text("a") } }
+  spec {
+    given x in 0.0..10.0
+    assert self.texts.count == 0
+  }
+}
+
+=== c/half_int64.mos
+export component C {
+  property x: float
+  Column { if int64.from(x) == none { Text("a") } }
+  spec {
+    given x in 0.0..10.0
+    assert self.texts.count == 0
+  }
+}
+
+=== c/handles_around.mos
+export component C {
+  property off: bool
+  Column(disabled: off) { Button("a", on click => print("a")) }
+  spec {
+    given off
+    assert forall v in self.controls { !v.handles(click) }
+  }
+}
+
+=== c/hovers.mos
+export component Hovers {
+  state a = 0
+  Box(width: 40px, height: 40px, label: "x", on hover(h) => a = 1)
+  spec { assert a == 0 }
+}
+
+=== c/inner_state.mos
+component D {
+  state n = 0
+  Button("a $n", on click => n += 1)
+}
+export component C {
+  Column { D() }
+  spec { assert forall t in self.transitions where t.event == "click" { t.from == t.to } }
+}
+
+=== c/itself.mos
+func apply(f: (int) -> int, a: int) -> int = f(a)
+export kernel round_and_round(a: int) -> int {
+  reference { return apply(round_and_round, a) }
+}
+export component App { Text("${round_and_round(1)}") }
+
+=== c/itself3.mos
+struct P { x: int }
+extend P: Comparable {
+  func compare(other: P) -> Order = if less(self, other) { .less } else { .greater }
+}
+kernel less(a: P, b: P) -> bool {
+  reference { return a < b }
+}
+export component App { Text("${less(P(x: 1), P(x: 2))}") }
+
+=== c/itself4.mos
+export kernel plain(n: int) -> int {
+  reference { return plain(n) }
+}
+export component App { Text("${plain(1)}") }
+
+=== c/keep_self.mos
+export kernel mean(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped((int(a) + int(b) + 1) >> 1)
+  impl simd = a.average(b)
+  verify exhaustive
+  keep if self >= 1.2x
+}
+
+=== c/label.mos
+export component NoLabel {
+  Column { Column(label: "", on click => print("a")) { Text("words") } }
+}
+test "what a button without a name is called" {
+  let view = render NoLabel()
+  expect view.has(.button, "words")
+}
+
+=== c/lanes_all.mos
+export kernel three(a: uint8) -> uint8 {
+  reference = 3
+  impl simd { return Lanes<uint8>.all(3) }
+  verify exhaustive
+}
+
+=== c/layer_moved.mos
+export component Menu {
+  state open = true
+  Column(width: 100px, height: 100px) {
+    Text("a")
+    if open { Layer(anchor: .below, offset_x: 200px, on dismiss => open = false) { Box(width: 20px, height: 20px) } }
+  }
+  spec {
+    given window.width == 150px
+    given window.height == 150px
+    assert !open || self.children[1].inside(self)
+    assert !open || self.children[1].left == 0px
+    assert fits(self)
+  }
+}
+
+=== c/left_out.mos
+export component Left {
+  property p: px
+  property q: px
+  property xs: List<int>
+  Row {
+    Text("a")
+    if window.height == 77px { Text("b") }
+  }
+  spec {
+    assert p + q >= 10px
+    assert exists i in 0..3 { xs[i] == xs[i] }
+    assert self.texts.count == 1
+  }
+}
+
+=== c/letters.mos
+export component C {
+  Row { Text("OK", max_lines: 1) }
+  spec {
+    assert self.texts[0].natural_width <= 100px
+    assert self.texts[0].natural_width > 0px
+  }
+}
+
+=== c/loop200.mos
+export kernel count(n: int) -> int {
+  reference {
+    var i = 0
+    while i != n && i < 200 { i += 1 }
+    return i
+  }
+  impl portable = if n < 0 || n > 200 { 200 } else { n }
+  verify solver
+}
+
+=== c/loop400.mos
+export kernel count(n: int) -> int {
+  reference {
+    var i = 0
+    while i != n && i < 400 { i += 1 }
+    return i
+  }
+  impl portable = if n < 0 || n > 400 { 400 } else { n }
+  verify solver
+}
+
+=== c/loop50.mos
+export kernel count(n: int) -> int {
+  reference {
+    var i = 0
+    while i != n && i < 50 { i += 1 }
+    return i
+  }
+  impl portable = if n < 0 || n > 50 { 50 } else { n }
+  verify solver
+}
+
+=== c/map_order.mos
+export component C {
+  Column { if ["a": 1, "b": 2] == ["b": 2, "a": 1] { Text("a") } }
+  spec { assert self.texts.count == 0 }
+}
+
+=== c/maps.mos
+export component C {
+  property a: Set<int>
+  property b: Set<int>
+  Column { if a == b { Text("${a.to_list() == b.to_list()}") } }
+  spec {
+    given a.contains(1) && a.contains(2) && a.count == 2
+    given b.contains(1) && b.contains(2) && b.count == 2
+    assert self.texts.count == 1
+    assert a != b || a.to_list() == b.to_list()
+  }
+}
+
+=== c/me_self.mos
+export component C {
+  computed me = self
+  Text("a")
+}
+
+=== c/min_of_two.mos
+export kernel mean(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped((int(a) + int(b) + 1) >> 1)
+  impl simd = a.min(b, a)
+  verify exhaustive
+}
+
+=== c/min_wins.mos
+export component Wide {
+  Column {
+    Button("d", width: 10px, min_width: 44px, on click => print("a"))
+    Button("e", height: 10px, min_height: 44px, on click => print("a"))
+  }
+}
+
+=== c/motion.mos
+component Shows { Box(width: .fill, height: 10px) { Text("${self.width}") } }
+component Grows {
+  state open = false
+  Column {
+    Button("a", on click => open = !open)
+    Box(width: if open { 200px } else { 100px }, height: 20px, animate: .curve(1s, 0.0, 0.0, 1.0, 1.0, 0s)) { Shows() }
+  }
+  spec { assert self.children[1].width == 100px || self.children[1].width == 200px }
+}
+test "in the middle" {
+  let clock = TestClock()
+  let view = render Grows() with { clock, motion: true }
+  view.find(.button, "a").click()
+  clock.advance(500ms)
+  expect view.text == "a\n100px" || view.text == "a\n200px"
+}
+
+=== c/motion_if.mos
+component Part {
+  property w: px
+  Box(width: w, height: 40px, animate: .curve(1s, 0.0, 0.0, 1.0, 1.0, 0s)) {
+    if self.width != 100px && self.width != 200px { Text("between") }
+  }
+}
+export component C {
+  state open = false
+  Column {
+    Button("b", on click => open = !open)
+    Part(w: if open { 200px } else { 100px })
+  }
+  spec { assert self.texts.count == 1 }
+}
+test "in the middle" {
+  let clock = TestClock()
+  let view = render C() with { clock, motion: true }
+  view.find(.button, "b").click()
+  clock.advance(500ms)
+  expect view.text == "b"
+}
+
+=== c/mounted.mos
+export component Greeting {
+  state name = ""
+  mount { name = "you" }
+  Text("Hello $name")
+  spec { assert name != "" }
+}
+
+=== c/mounted_enum.mos
+enum Step { case a  case b }
+export component C {
+  state step: Step = .a
+  mount { step = .b }
+  Text("x")
+  spec { assert step is .b }
+}
+
+=== c/moved_text.mos
+export component Moved {
+  Row(background: #000000) {
+    Box(width: 100px, height: 40px, background: #ffffff) { Text("out", color: #000000, offset_x: 200px) }
+  }
+  spec { assert self.texts[0].contrast >= 4.5 }
+}
+
+=== c/moves.mos
+export component Plain {
+  state w = 0px
+  Column {
+    Box(width: 10px, height: 10px)
+    Button("wider", on click => w += 0.01px)
+    Text("$w ${10px <= 9.97px}")
+  }
+  spec {
+    assert self.children[0].width == 9.97px
+    assert self.children[0].width == 9.99px
+    assert self.children[0].width * 0.001 <= 0px
+    assert forall t in self.transitions { t.to.w == t.from.w }
+  }
+}
+
+=== c/narrow.mos
+export component C {
+  Column(width: 100%) { if self.width < 600px { Text("narrow") } else { Row { Text("wide")  Text("wide") } } }
+  spec {
+    given self.width < 600px
+    assert self.texts.count == 1
+  }
+}
+
+=== c/nine.mos
+export component Nine {
+  property a: px
+  Row { Box(width: a * 9.0, height: 1px) }
+  spec {
+    given a in 0px..10px
+    assert self.children[0].width <= 90px
+  }
+}
+
+=== c/no_label.mos
+export component NoLabel {
+  Column { Column(label: "", on click => print("a")) { Text("words") } }
+  spec { assert forall x in self.controls { x.label != "" } }
+}
+
+=== c/no_way_on.mos
+component D {
+  state n = 0
+  Button("a $n", on click => n += 1)
+}
+export component C {
+  Column { D() }
+  spec { assert no_dead_ends(self) }
+}
+
+=== c/none.mos
+export component NoneBreaks {
+  property o: px?
+  Row(width: 100%) { if let x = o { Box(width: 10px, height: 1px) } }
+  spec {
+    assert self.children.count == 1
+    assert o != none
+  }
+}
+
+=== c/none_left.mos
+export component C {
+  property w: px
+  Row { Box(width: w, height: 10px) }
+  spec {
+    given w > 5px && w < 5px
+    assert self.children.count == 0
+  }
+}
+
+=== c/not_uint8.mos
+export kernel flip(a: uint8) -> uint8 {
+  reference = !a
+  impl simd = !a
+  verify exhaustive
+}
+
+=== c/numbers.mos
+export component Numbers {
+  property x: float
+  property xs: List<int>
+  Text("${x == x} ${x < 1.0 || x >= 1.0} ${x < 1e200}")
+  spec {
+    assert x == x
+    assert x < 1.0 || x >= 1.0
+    assert x < 1e200
+    assert xs.count <= 20000000
+    assert self.width <= 16384px
+  }
+}
+export component App {
+  state zero = 0.0
+  Numbers(x: zero / zero, xs: [])
+}
+
+=== c/one_digit.mos
+export component One {
+  property n: int
+  property s: string
+  Column { Text("$n") Text(s) }
+  spec {
+    given n in 0..9
+    given s.count <= 3
+    assert self.children[0].height == 24px
+    assert self.children[1].height <= 72px
+  }
+}
+
+=== c/one_letter.mos
+export component One {
+  Column { Text("a") }
+  spec { assert self.children[0].height == 24px }
+}
+
+=== c/opened.mos
+export component Opened {
+  state open = true
+  Column(width: 100px, height: 100px) {
+    Text("a")
+    if open { Layer(on dismiss => open = false) { Box(width: 200px, height: 200px) } }
+  }
+  spec {
+    given window.width >= 300px
+    given window.height >= 300px
+    assert forall v in self.descendants { v.inside(self) }
+  }
+}
+
+=== c/over_none.mos
+kernel k(xs: List<int>?) -> int { reference = if let x = xs { x.count } else { -1 } }
+export component App { Text("${k.over([[1], none]).count}") }
+
+=== c/over_none2.mos
+kernel k(xs: List<int>?) -> int { reference = if let x = xs { x.count } else { -1 } }
+export component App {
+  property all: List<List<int>?>
+  Text("${k.over(all).count}")
+}
+
+=== c/pictures.mos
+export component Pictures {
+  state on = false
+  Box(role: .image, label: "x") { Checkbox(label: "a", value: on, on change(to) => on = to) }
+}
+export component Pressed {
+  Box(role: .image, label: "x") { Button("a", on click => print("a")) }
+}
+export component Other {
+  Button("a", on click => print("a"))
+}
+export component Through {
+  Box(role: .image, label: "x") { Other() }
+}
+
+=== c/print_impl.mos
+kernel quiet(a: uint8) -> uint8 {
+  reference { return a }
+  impl portable { print("portable ran"); return a }
+  verify sampled(100)
+}
+kernel loud(a: uint8) -> uint8 {
+  reference { print("reference ran"); return a }
+  impl portable { return a }
+  verify sampled(100)
+}
+export component App {
+  Text("${quiet(1)} ${loud(2)}")
+}
+
+=== c/reach_group.mos
+export component C {
+  state v = ""
+  Row(focus_group: .horizontal) {
+    TextInput(value: bind v, label: "x")
+    Button("b", on click => print("x"))
+  }
+  spec { assert forall c in self.controls { c.reachable_by_keyboard } }
+}
+
+=== c/refined_px.mos
+export type Small = px where self >= 0px && self <= 10px
+export component Nine {
+  property a: Small
+  Row { Box(width: a * 9.0, height: 1px) }
+  spec { assert self.children[0].width <= 90px }
+}
+
+=== c/ring.mos
+export draw Ring(part: float) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(x: 0px, y: 0px, width: size.width * part, height: size.height), color.accent)
+  }
+  spec {
+    given part >= 0.0 && part <= 1.0
+    assert part <= 1.0
+  }
+}
+export layout Pile(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    return Size(0px, 0px)
+  }
+  spec {
+    given gap >= 0px
+    assert gap > -1px
+  }
+}
+
+=== c/ring_around.mos
+export component Around {
+  Column(focus_ring: .clear) {
+    Box(width: 40px, height: 40px, label: "a", on click => print("a"))
+  }
+}
+
+=== c/rings.mos
+export component Rings {
+  state v = false
+  state s = "a"
+  Column {
+    Checkbox(label: "first", value: v, focus_ring: .clear, on change(on) => v = on)
+    Switch(label: "second", value: v, focus_ring: .clear, on change(on) => v = on)
+    ListRow("third", focus_ring: .clear, on click => print("a"))
+    MenuButton("fourth", focus_ring: .clear) { MenuItem("b", on click => print("b")) }
+    Button("fifth", focus_ring: .clear, on click => print("b"))
+    Link("sixth", href: "https://example.com", focus_ring: .clear)
+  }
+}
+
+=== c/rounding.mos
+export component Sum {
+  property a: px
+  property b: px
+  Row {
+    Text("a")
+    if a + b - b != a { Text("b") }
+  }
+  spec { assert self.texts.count == 1 }
+}
+
+=== c/sample_word.mos
+export kernel mean(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped((int(a) + int(b) + 1) >> 1)
+  impl simd = a.average(b)
+  verify sample(100)
+}
+
+=== c/services.mos
+service counter {
+  state n = 0
+  func up() { n += 1 }
+}
+export component C {
+  consume counter
+  Button("a", on click => counter.up())
+  spec {
+    given counter.n >= 0
+    assert counter.n >= 0
+  }
+}
+
+=== c/services2.mos
+service counter {
+  state n = 0
+  func up() { n += 1 }
+}
+export component C {
+  consume counter
+  Column { Button("a", on click => counter.up())  if counter.n > 3 { Text("many") } }
+  spec { assert counter.n < 0 || self.texts.count <= 1 }
+}
+
+=== c/sets.mos
+export component C {
+  Column { if Set.from([1, 2]) == Set.from([2, 1]) { Text("a") } }
+  spec { assert self.texts.count == 0 }
+}
+
+=== c/sets_of_bool.mos
+export component C {
+  property s: Set<bool>
+  Column { Text("a") }
+  spec {
+    assert s.count <= 2
+    assert s.count != 2 || s.to_list()[0] != s.to_list()[1]
+  }
+}
+
+=== c/seven.mos
+component Part { property whole: px
+  Box(width: .fill, height: 10px, min_width: 0px) { if self.width * 7 >= whole { Text("a") } } }
+export component C {
+  Row(width: 100%) {
+    Part(whole: self.width)
+    Part(whole: self.width)
+    Part(whole: self.width)
+    Part(whole: self.width)
+    Part(whole: self.width)
+    Part(whole: self.width)
+    Part(whole: self.width)
+  }
+  spec { given self.width in 320px..7680px
+    assert self.texts.count == 7 }
+}
+
+=== c/sevenths.mos
+export component C {
+  property w: px
+  Column { if w / 49 * 49 == w { Text("a") } else { Box(width: 1px, height: 1px) } }
+  spec {
+    given w in 0px..1000px
+    assert self.texts.count == 1
+  }
+}
+
+=== c/shadow_behind.mos
+export component Shaded {
+  Box(width: 100px, height: 100px, background: #ffffff) {
+    Box(width: 100px, height: 20px, background: #ffffff, shadow: raw Shadow([ShadowLayer(0px, 0px, 0px, 200px, #000000)]))
+    Column { Box(height: 40px) Text("under", color: #000000) }
+  }
+  spec { assert self.texts[0].contrast >= 4.5 }
+}
+
+=== c/shift_uint8.mos
+export kernel mean(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped((int(a) + int(b) + 1) >> 1)
+  impl simd = a.saturating_add(b).shift_right(1)
+  verify exhaustive
+}
+
+=== c/slot_modal.mos
+export component Beside {
+  property content: View
+  Column { Button("a", on click => print("a")); content }
+  spec { assert self.children[0].reachable_by_keyboard }
+}
+export component App {
+  Beside(content: Layer(modal: true, on dismiss => print("x")) { Button("c", on click => print("c")) })
+}
+
+=== c/slot_name.mos
+export component Card {
+  property children: View
+  Column(pad: 10px) { children }
+  spec { assert forall v in self.children { v.left >= 10px } }
+}
+
+=== c/small_checkbox.mos
+export component Tiny {
+  state on = false
+  Column {
+    Checkbox(value: bind on, label: "b", height: 10px)
+    Switch(value: bind on, label: "c", height: 10px)
+    MenuButton("m", height: 16px) { MenuItem("n", on click => print("n")) }
+  }
+}
+
+=== c/small_controls.mos
+export component Small {
+  state v = false
+  state x = 0.5
+  state s = "a"
+  Column {
+    Button("a", height: 10px, on click => print("a"))
+    Checkbox(label: "a", value: v, height: 10px, on change(on) => v = on)
+    Switch(label: "a", value: v, height: 10px, on change(on) => v = on)
+    MenuButton("a", height: 16px) { MenuItem("b", on click => print("b")) }
+    Slider(label: "a", value: x, height: 10px, on change(to) => x = to)
+    TextInput(label: "a", value: s, height: 10px, on change(to) => s = to)
+    ListRow("a", height: 10px, on click => print("a"))
+    Disclosure("a", height: 10px) { Text("b") }
+    Link("a", href: "https://example.com", height: 10px)
+  }
+}
+
+=== c/small_inside.mos
+export component Inside {
+  Box(width: 60px, height: 60px, label: "outer", on click => print("outer")) {
+    Box(width: 10px, height: 10px, label: "inner", on click => print("inner"))
+  }
+}
+
+=== c/small_view.mos
+export component Views {
+  property b: bool
+  Column {
+    Box(width: if b { 10px } else { 12px }, height: 40px, label: "a", on click => print("a"))
+    Box(width: 40px, height: 40px, scale: 0.5, label: "b", on click => print("b"))
+    Box(width: 10px, height: 40px, label: "c", on click => print("c"))
+  }
+}
+
+=== c/square.mos
+export component Square {
+  property n: int
+  Text("$n")
+  spec {
+    given n * n == 2
+    assert false
+  }
+}
+
+=== c/strict.mos
+export component NeverWide {
+  property wide: bool
+  Row { Box(width: if wide { 500px } else { 10px }, height: 10px) }
+  spec { given !wide }
+}
+
+=== c/strict_cut.mos
+export component Cut {
+  Column { Text("some words in a line", max_lines: 1, overflow: .clip) }
+}
+
+=== c/sums.mos
+export func cancel(x: float32, y: float32) -> float32 = (x + y) - x
+export func to_sixteenths(x: float32, y: float32) -> float32 = (x + float32(1000000.0)) - float32(1000000.0)
+
+=== c/targets.mos
+app Tiny {
+  targets = [.linux, .terminal]
+  window Main { Text("a") }
+}
+
+=== c/targets2.mos
+app Tiny {
+  targets { .linux, .terminal }
+  window Main { Text("a") }
+}
+
+=== c/targets3.mos
+app Tiny {
+  targets { linux, terminal }
+  window Main { Text("a") }
+}
+
+=== c/ten.mos
+export kernel ten(a: bool?, b: bool?, c: bool?, d: bool?, e: bool?, f: bool?, g: bool?, h: bool?, i: bool?, j: bool?) -> bool {
+  reference { return a ?? false }
+  impl portable = a ?? false
+  verify exhaustive
+}
+
+=== c/tenth.mos
+export component Late {
+  property d: Duration = 1ms
+  property r: Ratio = 100%
+  Text("${d * 0.1 * 10.0 == d} ${r * 0.1 * 10.0 == r} ${0.1px + 0.2px == 0.3px} ${0.1s + 0.2s == 0.3s}")
+  spec {
+    given d == 1ms
+    given r == 100%
+    assert d * 0.1 * 10.0 == d
+    assert r * 0.1 * 10.0 == r
+    assert 0.1px + 0.2px == 0.3px
+    assert 0.1s + 0.2s == 0.3s
+  }
+}
+
+=== c/terminal.mos
+export component App {
+  Column {
+    Box(width: space.md, height: control.height, background: color.accent)
+    Text("${space.md} ${control.height} ${space.md >= 10px}")
+  }
+  spec {
+    assert self.children[0].width == 12px
+    assert self.children[0].height >= 24px
+    assert space.md >= 10px
+  }
+}
+app Demo {
+  id = "demo.mosaic.example"
+  title = "Demo"
+  targets { terminal }
+  window Main { App() }
+}
+
+=== c/theme_arg.mos
+theme Big { space { md = 40px } }
+export component Card {
+  Column { Box(width: space.md, height: 10px, background: color.accent) }
+  spec { assert self.children[0].width <= 20px }
+}
+export component App { Box(theme: Big) { Card() } }
+app Demo {
+  id = "demo.mosaic.example"
+  title = "Demo"
+  window Main { App() }
+}
+
+=== c/theme_lib.mos
+theme Big { space { md = 40px } }
+export component Card {
+  Column { Box(width: space.md, height: 10px, background: color.accent) }
+  spec { assert self.children[0].width <= 20px }
+}
+export component App { Box(theme: Big) { Card() } }
+
+=== c/thirds.mos
+type Half = float32 where self >= 0.0 && self <= 1.0
+kernel n_half(x: Half, y: int64) -> bool {
+  reference { return x > 0.5 && y > 3 }
+  impl portable = y > 3 && x > 0.5
+  verify exhaustive
+}
+export component App { Text("${n_half(0.2, 3)}") }
+
+=== c/three.mos
+export component Three {
+  property a: px
+  Row { Box(width: a * 3.0, height: 1px) }
+  spec {
+    given a in 0px..10px
+    assert self.children[0].width <= 30px
+  }
+}
+export component Tenth {
+  Column { Box(width: 10.1px, height: 1px) }
+  spec {
+    assert self.children[0].width == 10.1px
+    assert self.children[0].width != 10.1px
+  }
+}
+export component Gaps {
+  property gap: px
+  Row(gap: gap) { for i in 0..<4 { Box(width: 10px, height: 1px) } }
+  spec {
+    given gap in 0px..8px
+    assert forall v in self.children { v.right <= 64px }
+  }
+}
+
+=== c/tolerance.mos
+export component Plain {
+  Text("${10px <= 9.97px} ${5px < 5px}")
+  spec {
+    assert 10px <= 9.97px
+    assert 5px < 5px
+    assert self.left > 0px
+    assert self.width < self.width
+  }
+}
+
+=== c/touching.mos
+export component C {
+  Column { Text("a")  Text("b") }
+  spec {
+    assert self.texts[0].bottom < self.texts[1].top
+    assert self.texts[0].bottom > self.texts[1].top
+  }
+}
+
+=== c/twice.mos
+export component Twice {
+  state n = 0
+  Column {
+    Box(width: 40px, height: 40px, label: "x", role: .group, on double_click => n = 1)
+    Box(width: 40px, height: 40px, label: "y", role: .group, on context_menu => n = 2)
+  }
+  spec {
+    assert n != 1
+    assert n != 2
+  }
+}
+
+=== c/twice_name.mos
+export component C {
+  Column { Text("a")  Text("b") }
+  spec {
+    assert forall a, a in self.children { a.width >= 0px }
+  }
+}
+
+=== c/two_lines.mos
+export component C {
+  Column { Text("a", max_lines: 1)  Text("b", max_lines: 1) }
+  spec { assert self.height == 48px }
+}
+
+=== c/two_modals.mos
+export component C {
+  Column {
+    Layer(modal: true) { Text("b") }
+    Layer(modal: true) { Button("a", on click => print("a")) }
+  }
+  spec { assert forall s in self.states { s.handles(click) } }
+}
+
+=== c/two_modals_not.mos
+export component C {
+  Column {
+    Layer(modal: true) { Text("b") }
+    Layer(modal: true) { Button("a", on click => print("a")) }
+  }
+  spec { assert forall s in self.states { !s.handles(click) } }
+}
+
+=== c/two_specs.mos
+export component A {
+  property w: px
+  Box(width: w, height: 10px)
+  spec { given w >= 100px }
+  spec { assert self.width >= 100px }
+}
+export component B {
+  property w: px
+  Box(width: w, height: 10px)
+  spec { given w >= 100px  assert self.width >= 100px }
+  spec { given w < 50px  assert self.width < 50px }
+}
+
+=== c/units.mos
+export component C {
+  property a: Duration
+  Text("a")
+  spec {
+    assert 1ms <= 0.999ms
+    assert 100% <= 99.9%
+    assert 1.0 <= 0.999
+    assert 1deg <= 0.999deg
+    assert 1px <= 0.98px
+  }
+}
+
+=== c/unusual_budget.mos
+export component Bud {
+  Text("a")
+  spec {
+    budget self.memory <= 1mb / 0
+    budget self.memory <= -1mb
+    budget self.update_time <= 1ms / 0.0
+    budget self.update_time <= -1ms
+    budget self.update_time <= 0ms
+  }
+}
+
+=== c/versions/moved.mos
+export component Less {
+  property x: float
+  Text("${x + 0.4 + 0.3 <= 0.9} ${x <= 0.2}")
+}
+
+=== c/versions/new/const.mos
+const least = 2px
+export component Line {
+  Column { Box(height: least) }
+  spec { assert self.height >= least }
+}
+
+=== c/versions/new/dark.mos
+export component Dims {
+  property dark: bool = false
+  Text("a")
+  spec { assert !dark || self.width >= 0px }
+}
+
+=== c/versions/new/list.mos
+export type Positive = int where self > 0
+export component Sums {
+  property xs: List<Positive>
+  Text("${xs.count}")
+  spec { assert xs.count < 5 || xs[0] < xs[0] + 1 }
+}
+
+=== c/versions/new/moved.mos
+export component Less {
+  property x: float
+  Text("$x")
+  spec { assert x <= 0.2 }
+}
+
+=== c/versions/new/plain.mos
+export type Positive = int where self > 0
+export component Sums {
+  property x: Positive
+  Text("$x")
+  spec { assert x < 5 || x + 1 > 0 }
+}
+
+=== c/versions/new/small.mos
+export type Positive = int where self > 0
+export component Sums {
+  property x: uint8
+  Text("$x")
+  spec { assert x < 5 || x + 1 > 0 }
+}
+
+=== c/versions/new/token.mos
+theme Mine { space { md = 2px } }
+export component Line {
+  Column { Box(height: space.md) }
+  spec { assert self.height >= space.md }
+}
+
+=== c/versions/new/trait.mos
+trait Weighted { func weight() -> int }
+struct Stone { size: int }
+extend Stone: Weighted { func weight() -> int = self.size / 100 }
+func is_light<T: Weighted>(x: T) -> bool = x.weight() < 100
+export component Line {
+  property n: int
+  Text("$n")
+  spec {
+    given n in 0..50
+    assert is_light(Stone(size: n))
+  }
+}
+
+=== c/versions/old/const.mos
+const least = 20px
+export component Line {
+  Column { Box(height: least) }
+  spec { assert self.height >= least }
+}
+
+=== c/versions/old/dark.mos
+export component Dims {
+  Text("a")
+  spec { assert !dark || self.width >= 0px }
+}
+
+=== c/versions/old/list.mos
+export type Positive = int where self > 0
+export component Sums {
+  property xs: List<int>
+  Text("${xs.count}")
+  spec { assert xs.count < 5 || xs[0] < xs[0] + 1 }
+}
+
+=== c/versions/old/moved.mos
+export component Less {
+  property x: float
+  Text("$x")
+  spec { assert x + 0.4 + 0.3 <= 0.9 }
+}
+
+=== c/versions/old/plain.mos
+export type Positive = int where self > 0
+export component Sums {
+  property x: int
+  Text("$x")
+  spec { assert x < 5 || x + 1 > 0 }
+}
+
+=== c/versions/old/small.mos
+export type Positive = int where self > 0
+export component Sums {
+  property x: int
+  Text("$x")
+  spec { assert x < 5 || x + 1 > 0 }
+}
+
+=== c/versions/old/token.mos
+theme Mine { space { md = 20px } }
+export component Line {
+  Column { Box(height: space.md) }
+  spec { assert self.height >= space.md }
+}
+
+=== c/versions/old/trait.mos
+trait Weighted { func weight() -> int }
+struct Stone { size: int }
+extend Stone: Weighted { func weight() -> int = self.size }
+func is_light<T: Weighted>(x: T) -> bool = x.weight() < 100
+export component Line {
+  property n: int
+  Text("$n")
+  spec {
+    given n in 0..50
+    assert is_light(Stone(size: n))
+  }
+}
+
+=== c/versions/two_new/mosaic.toml
+[package]
+name = "two"
+version = "0.1.0"
+
+=== c/versions/two_new/src/main.mos
+import other
+export kernel fade(a: uint8) -> uint8 {
+  reference { return a }
+  impl portable = a
+  verify exhaustive
+}
+export func both(a: uint8) -> uint8 = other.fade(fade(a))
+
+=== c/versions/two_new/src/other.mos
+export kernel fade(a: uint8) -> uint8 {
+  reference { return a }
+  impl portable = a
+  verify sampled(10)
+}
+
+=== c/versions/two_old/mosaic.toml
+[package]
+name = "two"
+version = "0.1.0"
+
+=== c/versions/two_old/src/main.mos
+import other
+export kernel fade(a: uint8) -> uint8 {
+  reference { return a }
+  impl portable = a
+  verify exhaustive
+}
+export func both(a: uint8) -> uint8 = other.fade(fade(a))
+
+=== c/versions/two_old/src/other.mos
+export kernel fade(a: uint8) -> uint8 {
+  reference { return a }
+  impl portable = a
+  verify exhaustive
+}
+
+=== c/wide_only.mos
+export component C {
+  property n: int
+  Column(width: 100%) { if self.width > 700px && n > 3 { Text("wide") } }
+  spec { assert self.texts.count == 0 }
+}
+
+=== c/width_name.mos
+export component Card {
+  property width: px
+  Row(width: 100%) { Box(width: 600px, height: 10px) }
+  spec {
+    given self.width >= 600px
+    assert fits(self)
+  }
+}
+
+=== c/zeros.mos
+export component C {
+  property a: int
+  property b: int
+  Column { if a * b == 0 && a >= 0 { Text("a") } }
+  spec { assert self.texts.count == 0 }
+}
