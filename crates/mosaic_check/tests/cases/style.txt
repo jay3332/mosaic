@@ -334,6 +334,7 @@ component A {
 template Free for Text { set max_lines = none }
 template Short for Text { set max_lines = 1 }
 template Untitled for Named { set title = none }
+theme Tight { use Short for Text }
 component Named {
   property title: string? = "x"
   Text(title ?? "")
@@ -352,19 +353,20 @@ export component App {
       Button("g", on click => { open = !open; most = 1 })
     }
     Named(use Untitled)
+    Column(theme: Tight) { Text("h", max_lines: none) }
   }
 }
 >> warning style.none 1:30 `max_lines`: this never has an effect: a value that is `none` counts as not given
 >>   note: for `none` in some cases, write the condition where the value is given: `max_lines: if … { none } else { … }`
 >>   fix (likely): leave it out: 1:25 ` set max_lines = none` -> ``
->> warning style.none 12:45 `max_lines`: this never has an effect: a value that is `none` counts as not given
+>> warning style.none 13:45 `max_lines`: this never has an effect: a value that is `none` counts as not given
 >>   note: for `none` in some cases, write the condition where the value is given: `max_lines: if … { none } else { … }`
->>   fix (likely): leave it out: 12:40 ` set max_lines = none` -> ``
->> warning style.none 14:37 `none`: this never has an effect: a value that is `none` counts as not given
->>   note: a template gives `max_lines` a value here, and that one counts
->> warning style.none 18:51 `focus_group`: this never has an effect: a value that is `none` counts as not given
+>>   fix (likely): leave it out: 13:40 ` set max_lines = none` -> ``
+>> warning style.none 15:37 `none`: this never has an effect: a value that is `none` counts as not given
+>>   15:19 `Short`: this gives `max_lines` a value, which counts
+>> warning style.none 19:51 `focus_group`: this never has an effect: a value that is `none` counts as not given
 >>   note: for `none` in some cases, write the condition where the value is given: `focus_group: if … { none } else { … }`
->>   fix (likely): leave it out: 18:46 ` set focus_group = none;` -> ``
+>>   fix (likely): leave it out: 19:46 ` set focus_group = none;` -> ``
 
 ## what only rules know
 component A {

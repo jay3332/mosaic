@@ -179,19 +179,24 @@ impl Body<'_, '_> {
         self.report(diagnostic.fix(FixStatus::Likely, "leave it out", whole, ""));
     }
 
-    /// Reports arguments that are `none` although a template of the same call gives them a value.
-    pub(super) fn none_over_templates(&mut self, templates: &Sheet, arguments: &Sheet) {
-        for attr in &arguments.attrs {
-            let gives = |a: &Attr| a.prop == attr.prop && !is_none(a);
-            if is_none(attr) && templates.all().any(gives) {
-                let diagnostic =
-                    Diagnostic::warning("style.none", attr.value.expr.span, GIVES_NOTHING);
-                self.report(diagnostic.note(format!(
-                    "a template gives `{}` a value here, and that one counts",
-                    attr.prop.name()
-                )));
+    /// Reports those of the [`nones`] of a call that one of its templates gives a value, and takes them out. `at` is where the
+    /// template is named. A template of a theme isn't meant, because the theme may not be around the call.
+    pub(super) fn none_over_template(
+        &mut self,
+        nones: &mut Vec<&Attr>,
+        template: &Sheet,
+        at: Span,
+    ) {
+        nones.retain(|none| {
+            let gives = |a: &Attr| a.prop == none.prop && !is_none(a);
+            let is_given = template.all().any(gives);
+            if is_given {
+                let span = none.value.expr.span;
+                let why = format!("this gives `{}` a value, which counts", none.prop.name());
+                self.report(Diagnostic::warning("style.none", span, GIVES_NOTHING).label(at, why));
             }
-        }
+            !is_given
+        });
     }
 
     /// Reports each `set` that others always win over.
@@ -277,7 +282,12 @@ impl Body<'_, '_> {
 
 const GIVES_NOTHING: &str = "this never has an effect: a value that is `none` counts as not given";
 
-/// Whether a value is a `none` that is written out.
+/// The arguments whose value is a `none` that is written out.
+pub(super) fn nones(arguments: &Sheet) -> Vec<&Attr> {
+    let all = arguments.attrs.iter();
+    all.filter(|attr| is_none(attr)).collect()
+}
+
 fn is_none(attr: &Attr) -> bool {
     matches!(attr.value.expr.kind, ExprKind::None)
 }
