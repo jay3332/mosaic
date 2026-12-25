@@ -14,7 +14,7 @@ use mosaic_check::Project;
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
-use crate::search::{Index, words};
+use crate::search::{Index, has_word_of, words};
 use crate::workspace::Workspace;
 
 pub use examples::Example;
@@ -191,7 +191,7 @@ impl<'a> Library<'a> {
             self.topics.push(Topic::Language(i));
             let index = &mut self.index;
             for name in &entry.names {
-                index.add(number, name, 8.0);
+                index.add_name(number, name, 8.0);
                 index.add(number, words::for_name(name), 4.0);
             }
             index.add(number, &first_sentence(entry.docs), 2.0);
@@ -206,8 +206,10 @@ impl<'a> Library<'a> {
                 Kind::Template => 0.8,
                 _ => 0.7,
             };
+            let reach = if self.is_for_tests(page) { 0.5 } else { 1.0 };
+            let importance = importance * reach;
             let index = &mut self.index;
-            index.add(number, &page.name, 10.0 * importance);
+            index.add_name(number, &page.name, 10.0 * importance);
             // `text field` is found by `textfield`, too.
             index.add(number, &page.name.to_lowercase(), 10.0 * importance);
             if page.package.is_none() {
@@ -237,15 +239,19 @@ impl<'a> Library<'a> {
                     let full = part_name(page, part);
                     // `pad` and `gap` are asked for by themselves, and `web view` means something else.
                     if page.is_built_in {
-                        index.add(number, &part.name, 9.0);
+                        index.add_name(number, &part.name, 9.0);
                     } else {
-                        index.add(number, &part.name, 8.0);
-                        index.add(number, &full.to_lowercase(), 4.0);
+                        index.add_name(number, &part.name, 8.0 * reach);
+                        index.add(number, &full.to_lowercase(), 4.0 * reach);
                     }
-                    index.add(number, &first_sentence(&part.docs), 4.0);
-                    index.add(number, &part.docs, 2.0);
+                    index.add(number, &first_sentence(&part.docs), 4.0 * reach);
+                    index.add(number, &part.docs, 2.0 * reach);
                     if page.package.is_none() {
-                        index.add(number, words::for_name(&full), 6.0);
+                        index.add(number, words::for_name(&full), 6.0 * reach);
+                        // Who wants to sort an array looks for `List.sorted`.
+                        if !page.is_built_in {
+                            index.add(number, words::for_name(&page.name), 2.0 * reach);
+                        }
                     }
                 }
             }
@@ -309,16 +315,43 @@ impl<'a> Library<'a> {
         if !whole.is_empty() {
             found.retain(|(_, topic)| self.is_built_in(*topic));
         }
-        // `width` is an argument of every view before it is something of one type in the library.
+        // `width` is an argument of every view before it is something of one type in the library, and what tests see of a view
+        // comes last.
         found.sort_by_key(|(_, topic)| match self.page(*topic) {
-            Some(page) if page.package.is_none() && !page.is_view() => {
-                1 + u8::from(!page.is_built_in)
-            }
+            Some(page) if page.package.is_none() && !page.is_view() => match page.is_built_in {
+                true => 1,
+                false => 2 + u8::from(self.is_for_tests(page)),
+            },
             _ => 0,
         });
         let mut found: Vec<_> = found.into_iter().map(|(_, topic)| topic).collect();
+        // Several themes can have a token. All of their values are shown with it.
+        let is_token = |topic: &Topic| {
+            let part = self.part(*topic);
+            part.is_some_and(|(_, part)| part.kind == PartKind::Token)
+        };
+        if found.iter().all(is_token) {
+            found.sort_by_key(|topic| self.part(*topic).is_none_or(|(_, p)| p.docs.is_empty()));
+            found.truncate(1);
+        }
         found.append(&mut whole);
         found
+    }
+
+    /// Whether a page is about something that only tests use.
+    fn is_for_tests(&self, page: &Page) -> bool {
+        let file = page.declarations[0].file;
+        self.sources().file(file).path == "std/core/test.mos"
+    }
+
+    /// Whether two topics have the same name or, as the children of several containers, the same description.
+    fn says_same(&self, a: Topic, b: Topic) -> bool {
+        let package = |topic| self.page(topic).and_then(|page| page.package.as_ref());
+        let has_same_docs = || {
+            let (a, b) = (self.part(a)?.1, self.part(b)?.1);
+            Some(!a.docs.is_empty() && (&a.name, &a.docs) == (&b.name, &b.docs))
+        };
+        package(a) == package(b) && (self.name(a) == self.name(b) || has_same_docs() == Some(true))
     }
 
     /// Whether a topic is an argument or an event of a view that each target implements.
@@ -331,11 +364,26 @@ impl<'a> Library<'a> {
     pub fn search(&self, question: &str) -> Vec<Topic> {
         let hits = self.index.search(question);
         let best = hits.first().map_or(0.0, |hit| hit.score);
-        let is_complete = hits.iter().any(|hit| hit.complete);
+        // What has all the words is meant, unless they stand somewhere in a text and something else says much more.
+        let complete = hits.iter().find(|hit| hit.complete);
+        let enough = complete.map_or(0.0, |hit| hit.score * 2.0);
         let good = hits
             .iter()
-            .filter(|hit| hit.score > best * 0.2 && (hit.complete || !is_complete));
-        good.map(|hit| self.topics[hit.thing]).collect()
+            .filter(|hit| hit.score > best * 0.2 && (hit.complete || hit.score > enough));
+        let mut found: Vec<_> = good.map(|hit| self.topics[hit.thing]).collect();
+        // A page stands for all of its functions, unless one of them says something about the question itself.
+        let pages: Vec<_> = found.iter().copied().filter(|t| *t == t.whole()).collect();
+        found.retain(|topic| {
+            let Some((_, part)) = self.part(*topic) else {
+                return true;
+            };
+            let others = words::for_name(&self.name(*topic));
+            !pages.contains(&topic.whole())
+                || [part.name.as_str(), part.docs.as_str(), others]
+                    .iter()
+                    .any(|text| has_word_of(text, question))
+        });
+        found
     }
 
     /// What a name means that other toolkits have: `useState`, `justify-content`, `v-if`, `@Binding`, `Expanded`. A plain

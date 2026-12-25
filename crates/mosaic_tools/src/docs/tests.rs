@@ -99,6 +99,104 @@ fn questions_find_what_they_mean() {
         ("cleanup", "defer"),
         ("percentage", "Ratio"),
         ("serializable", "Codable"),
+        // Layout and looks
+        ("center a div", "Box"),
+        ("center text", "View.text_align"),
+        ("absolute position", "View.align_self"),
+        ("flexbox", "Row"),
+        ("two columns", "Grid.columns"),
+        ("equal width columns", "Grid"),
+        ("space between items", "Row.gap"),
+        ("full width", "View.width"),
+        ("100vh", "View.height"),
+        ("sticky header", "View.sticky"),
+        ("media query", "self.width"),
+        ("responsive layout", "self.width"),
+        ("infinite scroll", "Column.lazy"),
+        ("virtualized list", "Column.lazy"),
+        ("dark mode", "look.dark"),
+        ("rounded corners", "View.radius"),
+        ("drop shadow", "View.shadow"),
+        ("gradient background", "gradient"),
+        ("hover effect", "when"),
+        ("fade out", "Transition.fade"),
+        ("spring animation", "spring"),
+        ("bold text", "Font.bold"),
+        ("rich text", "Span"),
+        ("truncate text", "Text.overflow"),
+        ("line clamp", "Text.max_lines"),
+        // What people see and do
+        ("toast", "toasts"),
+        ("tooltip", "Tooltip"),
+        ("bottom sheet", "Sheet"),
+        ("sidebar", "SidebarLayout"),
+        ("navbar", "Bar"),
+        ("tab bar", "Tabs"),
+        ("skeleton loading", "Skeleton"),
+        ("table with sorting", "Table"),
+        ("svg icon", "Icon"),
+        ("icon button", "IconButton"),
+        ("radio buttons", "RadioGroup"),
+        ("toggle switch", "Switch"),
+        ("number input", "NumberField"),
+        ("password field", "TextField"),
+        ("search with suggestions", "Combobox"),
+        ("form validation", "Field"),
+        ("focus an input", "focus"),
+        ("focus trap", "Layer.modal"),
+        ("tab order", "View.tab_index"),
+        ("hotkey", "Key.shortcut"),
+        ("close on escape", "Layer.dismiss"),
+        ("click outside", "Layer.dismiss"),
+        ("right click", "Menu"),
+        ("swipe to delete", "gesture"),
+        ("drag and drop", "DropZone"),
+        ("upload a file", "DropZone"),
+        ("download a file", "files.save_as"),
+        ("screen reader", "View.label"),
+        ("aria-label", "View.label"),
+        ("aria-live", "View.live"),
+        // How a program works
+        ("debounce", "watch"),
+        ("timer", "clock"),
+        ("countdown", "clock"),
+        ("fetch json", "json.decode"),
+        ("post request", "http"),
+        ("loading state", "Load"),
+        ("error boundary", "ErrorNote"),
+        ("local storage", "storage"),
+        ("global state", "service"),
+        ("conditional rendering", "if"),
+        ("list rendering", "for"),
+        ("route parameters", "app"),
+        ("navigate to a page", "router"),
+        ("go back", "router.back"),
+        ("open a link in a new tab", "window.open_url"),
+        ("unit test", "test"),
+        ("mock fetch", "test"),
+        ("snapshot test", "TestView.matches_picture"),
+        ("console log", "log"),
+        // Values
+        ("try catch", "Result"),
+        ("throw error", "Result"),
+        ("null check", "optional"),
+        ("generics", "trait"),
+        ("interface", "trait"),
+        ("deep copy", "let"),
+        ("merge two objects", ".with"),
+        ("string interpolation", "string"),
+        ("split a string", "string.split"),
+        ("regular expression", "Regex"),
+        ("round a number", "float.round"),
+        ("parse int", "int.parse"),
+        ("format currency", "float.money"),
+        ("format a date", "Date.text"),
+        ("date difference", "Date.days_since"),
+        ("time zone", "clock.utc_offset"),
+        ("uuid", "random"),
+        ("filter a list", "List.filter"),
+        ("sort an array", "List.sorted"),
+        ("group by", "List.grouped"),
     ] {
         let found = names(&library, question);
         if !found.iter().take(3).any(|name| name == expected) {
@@ -182,7 +280,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("Padding", &["View.pad"]),
     ("Center", &["Box.align"]),
     ("Scaffold", &["Page", "SidebarLayout"]),
-    ("AppBar", &["SidebarLayout"]),
+    ("AppBar", &["Bar", "SidebarLayout"]),
     ("ListView", &["Column", "RowList"]),
     ("ListView.builder", &["Column"]),
     ("GestureDetector", &["gesture"]),
@@ -392,6 +490,34 @@ fn what_containers_take_is_found_by_its_name() {
     for question in ["center a view", "open a link", "grid with three columns"] {
         assert_ne!(names(&library, question)[0], "View", "{question}");
     }
+}
+
+/// What tests see of a view, and what one type has, are noise behind what is meant.
+#[test]
+fn common_words_have_a_short_answer() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for name in [
+        "value", "text", "width", "label", "color", "size", "open", "selected", "checked",
+        "disabled", "items", "children", "icon", "title",
+    ] {
+        let page = text(&library, name);
+        assert!(!page.contains(" in extend Found\n"), "{page}");
+        let found = names(&library, name);
+        for (i, name) in found.iter().enumerate() {
+            assert!(!found[..i].contains(name), "{page}");
+        }
+    }
+    let page = text(&library, "disabled");
+    assert!(
+        page.starts_with("disabled: bool = false in component View\n"),
+        "{page}"
+    );
+    assert_eq!(page.matches(" in component ").count(), 1, "{page}");
+    // Two themes have it, and each has a value for it.
+    let page = text(&library, "space.md");
+    assert_eq!(page.matches("\n  Base: ").count(), 1, "{page}");
+    assert_eq!(names(&library, "title")[0], "Heading");
 }
 
 #[test]
@@ -699,6 +825,8 @@ fn a_package_comes_before_the_library() {
         "{page}"
     );
     assert!(page.contains("Does something when pressed"), "{page}");
+    // The looks of the library are for its own button.
+    assert_eq!(page.matches("\n  use Primary  ").count(), 1, "{page}");
     assert_eq!(names(&library, "whale")[0], "Whale");
     assert_eq!(names(&library, "size of a whale")[0], "Button");
     assert!(library.named("Hidden").is_empty());

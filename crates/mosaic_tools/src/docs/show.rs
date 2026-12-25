@@ -58,40 +58,30 @@ impl<'a> Docs<'a> {
         found: Vec<Topic>,
     ) -> Self {
         let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
-        let mut arguments = named.iter().filter(|topic| library.is_built_in(**topic));
-        let argument = |topic: &Topic| library.part(*topic).map(|(_, part)| part.name.as_str());
-        // Many containers have a `gap`. The first one shows what it is, and the others get a line.
-        let is_shared = arguments.next().is_some_and(|first| {
-            let mut others = arguments.map(argument).peekable();
-            others.peek().is_some() && others.all(|other| other == argument(first))
-        });
-        let is_clear = !named.is_empty() && (named.iter().any(is_whole) || named.len() <= 3);
-        let (shown, mut others) = if is_shared {
-            let first = named[0];
-            let is_shown = |topic: &Topic| *topic == first || is_whole(topic);
-            let (shown, mut others): (Vec<_>, Vec<_>) = named.into_iter().partition(is_shown);
-            for topic in found {
-                if !shown.contains(&topic) && !others.contains(&topic) {
-                    others.push(topic);
-                }
-            }
-            (shown, others)
-        } else if is_clear {
-            let is_new = |topic: &Topic| {
-                let whole = topic.whole();
-                !named.iter().any(|known| known.whole() == whole)
+        let mut shown = named;
+        let mut others = Vec::new();
+        if let Some(first) = shown.first().copied() {
+            let is_built_in = library.is_built_in(first);
+            let is_for_tests = |topic: &Topic| {
+                let page = library.page(*topic);
+                page.is_some_and(|page| library.is_for_tests(page))
             };
-            let others = found.into_iter().filter(is_new).collect();
-            (named, others)
-        } else {
-            let mut others = named;
-            for topic in found {
-                if !others.contains(&topic) {
-                    others.push(topic);
-                }
+            let is_shown = |topic: &Topic| {
+                *topic == first || is_whole(topic) || !is_built_in && !is_for_tests(topic)
+            };
+            // Many containers have a `gap`, and many types something with the name of an argument. The first one shows what it
+            // is, and the others get a line.
+            (shown, others) = shown.into_iter().partition(is_shown);
+            if shown.len() > 3 && !shown.iter().any(is_whole) {
+                others.splice(..0, shown.drain(..));
             }
-            (Vec::new(), others)
-        };
+        }
+        for topic in found {
+            let is_known = |known: &Topic| library.says_same(*known, topic);
+            if !shown.contains(&topic.whole()) && !shown.iter().chain(&others).any(is_known) {
+                others.push(topic);
+            }
+        }
         let found = others.len();
         others.truncate(if shown.is_empty() {
             RESULTS
@@ -357,6 +347,12 @@ impl<'a> Docs<'a> {
     fn templates(&self, page: &Page, style: Style, out: &mut String) {
         let mut rows = Vec::new();
         for other in &self.library.pages {
+            // A package that has a `Button` of its own means that one.
+            let same = self.library.pages.iter().filter(|p| p.name == page.name);
+            let mut packages = same.map(|page| &page.package);
+            if page.package != other.package && packages.any(|package| *package == other.package) {
+                continue;
+            }
             for template in &other.declarations {
                 if template.kind == Kind::Template && template.of.as_deref() == Some(&page.name) {
                     let name = format!("use {}", style.name(&template.name));
