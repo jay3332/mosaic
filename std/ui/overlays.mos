@@ -875,3 +875,11 @@ test "a long action of a message goes to a second line" {
   view.resize(width: 240px, height: 200px)
   expect view.find(.button, "Open the settings of the network").bounds.height > control.small
 }
+
+test "the label of a menu button is never cut" {
+  let words = "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant "
+  let short = render MenuButton(label: words.repeated(2)) {}
+  let long = render MenuButton(label: words.repeated(4)) {}
+  for view in [short, long] { view.resize(width: 320px, height: 400px) }
+  expect long.find(.button).bounds.height > short.find(.button).bounds.height
+}
