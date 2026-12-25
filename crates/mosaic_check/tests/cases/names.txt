@@ -633,13 +633,13 @@ const count = icons.count
 >> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
 >>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
 >> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> import.unknown_module 5:8 `std`: there is no module `std`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> name.unknown 6:15 `icons`: there is no name `icons` here
 
 ## a module of the program with the name `std`
@@ -731,13 +731,13 @@ const count = icons.count
 >> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
 >>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
 >> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> import.unknown_module 5:8 `std`: there is no module `std`
->>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>>   note: of the standard library only `code`, `markdown`, `scene3d` and `std.icons.all` are imported; everything else is known without an import
 >> name.unknown 6:15 `icons`: there is no name `icons` here
 
 ## a module of the program with the name `std`

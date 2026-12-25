@@ -228,11 +228,11 @@ impl<'a> Body<'_, 'a> {
                 ast::ArgKind::Use(_) => {}
             }
         }
-        if let Some(children) = given.children {
-            let marks = self.c.diagnostics.len();
+        if let Some(block) = given.children {
             let holds = self.holds;
-            self.view_value(children.span, holds, |b, out| b.views(children, out));
-            self.c.diagnostics.truncate(marks);
+            self.only_names(block.span, |b| {
+                b.view_value(block.span, holds, |b, out| b.views(block, out))
+            });
         }
     }
 
