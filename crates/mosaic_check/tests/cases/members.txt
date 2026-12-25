@@ -415,7 +415,7 @@ func c(text: string) {
 >>   note: `value` is what it holds, or `none` after a failure
 >>   fix (likely): use `value`: 3:61 `ok` -> `value`
 >> type.not_describable 6:43 `reason`: a `JsonError` has no text
->>   note: `extend JsonError: Describable { … }` gives it
+>>   note: `reason.message` and `reason.path` give one
 >> type.unknown_member 7:18 `error`: `Result<Colors, JsonError>` has no member `error`
 >>   note: `if let .error(reason) = … { … }` takes the error out of it
 >> type.unknown_member 7:33 `err`: `Result<Colors, JsonError>` has no member `err`
@@ -592,3 +592,88 @@ component Page {
 >>   note: `mosaic icons garbage` looks for icons by what they show or mean
 >> type.unknown_implied 5:11 `picture`: `IconData` has nothing named `.picture`
 >>   note: for this there is `.image`, `.images`, `.image_down` or `.image_minus`; `mosaic icons picture` shows them all
+
+## what a function takes, instead of its name
+component Keys {
+  Box(focusable: true, label: "k", on key(k) {
+    if k.key == .enter { print("a") }
+    if k.key != "Escape" { print("a") }
+    if k.key == "Plus" { print("a") }
+    match k.key { case .enter => print("a")  case _ => {} }
+    if k.keyCode == 13 { print("a") }
+    return false
+  }) { "x" }
+}
+func a(names: List<string>) -> bool = names.item == "a"
+func b(name: string) -> bool = name.prefix("a")
+>> type.unknown_member 3:10 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `k.is(.enter)`: 3:8 `k.key == .enter` -> `k.is(.enter)`
+>> type.unknown_member 4:10 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `!k.is(.escape)`: 4:8 `k.key != "Escape"` -> `!k.is(.escape)`
+>> type.unknown_member 5:10 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>> type.unknown_member 6:13 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): use `named`: 6:13 `key` -> `named`
+>> type.unknown_member 7:10 `keyCode`: `Key` has no member `keyCode`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>> type.unknown_member 11:45 `item`: `List<string>` has no member `item`
+>>   note: `contains(…)` takes an `item`
+>> type.unknown_member 12:37 `prefix`: `string` has no member `prefix`
+>>   note: a `string` has `trim_prefix`
+
+## the label is a part of the name
+func a(day: Date) -> Date = day.plus(days: 3)
+func b(day: Date) -> Date = day.plus(month: 3)
+func c(day: Date) -> Date = day.minus(days: 3)
+func d(day: Date) -> Date = day.plus(days: 3, months: 4)
+func e(day: Date) -> Date = day.plus(3)
+func f(day: Date, other: Date) -> int = day.since(other)
+struct Timer { left: int  func wait_seconds(seconds: int) -> Timer = self.with(left: seconds) }
+func g(timer: Timer) -> Timer = timer.wait(seconds: 3)
+func h(day: Date) -> Date = day.plus(days: max(3, 4))
+>> type.unknown_member 1:33 `plus`: `Date` has no member `plus`
+>>   fix (certain): use `plus_days`: 1:33 `plus(days: ` -> `plus_days(`
+>> type.unknown_member 2:33 `plus`: `Date` has no member `plus`
+>>   fix (likely): use `plus_months`: 2:33 `plus(month: ` -> `plus_months(`
+>> type.unknown_member 3:33 `minus`: `Date` has no member `minus`
+>>   note: `plus_days` takes `days`
+>> type.unknown_member 4:33 `plus`: `Date` has no member `plus`
+>>   note: `plus_days` takes `days`
+>> type.unknown_member 5:33 `plus`: `Date` has no member `plus`
+>>   note: a `Date` has `plus_days` and `plus_months`
+>> type.unknown_member 6:45 `since`: `Date` has no member `since`
+>>   note: a `Date` has `days_since`
+>> type.unknown_member 8:39 `wait`: `Timer` has no member `wait`
+>>   fix (likely): use `wait_seconds`: 8:39 `wait(seconds: ` -> `wait_seconds(`
+>> type.unknown_member 9:33 `plus`: `Date` has no member `plus`
+>>   fix (certain): use `plus_days`: 9:33 `plus(days: ` -> `plus_days(`
+
+## a name that a type doesn't have, and the nearest ones that it has
+enum Animal { case ant  case bear  case cat  case dog  case eagle  case fox  case goat  case horse  case ibex  case jaguar  case koala  case lion  case sea_lion  case zebra }
+struct Seen { animal: Animal, at: Date }
+func a() -> Animal = .lion_cub
+func b() -> Animal = .zeal
+func c(seen: Seen) -> bool = seen == .bear
+func d(seen: Seen) -> bool = seen == .bee
+component App {
+  Column {
+    Text("a", role: .foo)
+    Box(focusable: true, label: "b", on key(k) { return k == .enter }) { "x" }
+  }
+}
+>> type.unknown_implied 3:23 `lion_cub`: `Animal` has nothing named `.lion_cub`
+>>   note: some of what it has: `.lion`, `.sea_lion`, `.ant`, `.bear`, `.cat`, `.dog`, `.eagle`, `.fox`, `.goat`, `.horse`, `.ibex` and `.jaguar`
+>> type.unknown_implied 4:23 `zeal`: `Animal` has nothing named `.zeal`
+>>   note: some of what it has: `.zebra`, `.sea_lion`, `.bear`, `.eagle`, `.koala`, `.ant`, `.cat`, `.dog`, `.fox`, `.goat`, `.horse` and `.ibex`
+>> type.unknown_implied 5:39 `bear`: `Seen` has nothing named `.bear`
+>>   note: the `animal` of a `Seen` can be `.bear`
+>> type.unknown_implied 6:39 `bee`: `Seen` has nothing named `.bee`
+>>   note: a `Seen` has no cases or constants
+>> type.unknown_implied 9:22 `foo`: `Role` has nothing named `.foo`
+>>   note: some of what it has: `.footer`, `.form`, `.toolbar`, `.tooltip`, `.alert`, `.alert_dialog`, `.article`, `.aside`, `.banner`, `.button`, `.cell` and `.checkbox`
+>> type.unknown_implied 10:63 `enter`: `Key` has nothing named `.enter`
+>>   note: `.enter` is the name of a key, and a `Key` also has what is held with it
+>>   fix (likely): write `k.is(.enter)`: 10:57 `k == .enter` -> `k.is(.enter)`

@@ -38,8 +38,8 @@ jobs:
           - { name: Command, packages: zsh fish, crates: -p mosaic_cli }
           - { name: Random programs, crates: -p mosaic_fuzz }
           - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
-          # The packages are the libraries whose headers `mosaic bind` reads.
-          - { name: Previews, packages: libsqlite3-dev libcurl4-openssl-dev libsdl2-dev liblua5.4-dev libpng-dev, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
+          # The packages are the libraries whose headers `mosaic bind` reads, and the compilers of other systems.
+          - { name: Previews, packages: libsqlite3-dev libcurl4-openssl-dev libsdl2-dev liblua5.4-dev libpng-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross gcc-mingw-w64-x86-64, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -61,6 +61,12 @@ jobs:
           npm install --prefix "$HOME/browser" playwright
           npx --prefix "$HOME/browser" playwright install --with-deps chromium
           echo "NODE_PATH=$HOME/browser/node_modules" >> "$GITHUB_ENV"
+      # Real packages, whose declarations `mosaic bind` writes and compares with what they do.
+      - if: matrix.name == 'Previews'
+        run: |
+          npm install --no-audit --no-fund
+          echo "MOSAIC_BIND_PROJECT=$PWD" >> "$GITHUB_ENV"
+        working-directory: crates/mosaic_bind/tests/packages
       - shell: bash
         run: |
           cargo test ${{ matrix.crates }} --no-fail-fast -- ${{ matrix.but }} 2>&1 | tee said.txt

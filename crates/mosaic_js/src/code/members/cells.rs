@@ -1,7 +1,7 @@
 //! What is known about the cells of the component or service whose code is generated.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use mosaic_base::Idx;
@@ -42,6 +42,8 @@ pub(super) struct Scope {
     pub(super) services: RefCell<HashMap<ServiceId, Var>>,
     /// The bits that stand for them.
     pub(super) followed: RefCell<HashMap<ServiceId, u32>>,
+    /// See `take_seen`.
+    pub(super) seen: RefCell<BTreeSet<CellId>>,
 }
 
 #[derive(Clone)]
@@ -83,7 +85,17 @@ impl Cells {
             is_used.set(true);
             return read.clone();
         }
+        self.scope().seen.borrow_mut().insert(id);
         self.read(id)
+    }
+
+    /// The cells that code has read since this was asked last, except code that runs at any time.
+    pub(in crate::code) fn take_seen(&self) -> BTreeSet<CellId> {
+        self.scope().seen.take()
+    }
+
+    pub(in crate::code) fn add_seen(&self, seen: BTreeSet<CellId>) {
+        self.scope().seen.borrow_mut().extend(seen);
     }
 
     /// Says how code reads a cell that runs at any time.
