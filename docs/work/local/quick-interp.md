@@ -39,9 +39,36 @@ What a row costs is spread out. Of the part that is the interpreter's, making th
 
 **`float32`** has `sin`, `exp` and `pow`. It had none before, so `float(x).pow(…)` was the only way. They are written in Mosaic like the rest of `math.mos`, with a port in Rust that gives the same bits.
 
+The example `library` times all of this (`cargo run --release -p mosaic_interp --features check --example library -- --plain` for programs as `mosaic run` optimizes them).
+
+| ms, while the computer was busy | before | now |
+|---|---|---|
+| 5,000 structs sorted by a tuple of two `int`, 20 times | 2127 | 18 |
+| the same by one `int` | 1795 | 11 |
+| the same with `sorted_with` | 1430 | 406 |
+| `==` for two names of a list of 5,000 structs, 1,000 times | 289 | 0.3 |
+| 1,000 clicks on `pair = pair`, on which a `computed` with a loop over 5,000 items depends | 252 | 4 to 40 |
+| `pow` of 100,000 `float32` | 1739 | 352 |
+| `sin` | 706 | 140 |
+| `exp` | 238 | 95 |
+
 ## How it was tested
+On a Mac with an M1 Max, with some ten others building beside it (a load of 200 to 260). All with `nice` and at most four jobs.
+
+- `cargo test -p mosaic_interp`: all pass but the two in `tests/incremental`. Their random programs are refused by the validator of `mosaic_ir` before the interpreter sees them, see below.
+- `cargo test -p mosaic_interp --features check --test library`: all pass but `numbers`, whose source has an `expect` that the test can't change, see below.
+- 1,000,000 random programs of statements that change fields of items, against the reference (`SEEDS=1000000 cargo test --release -p mosaic_interp --lib items_change`): no difference. They had found one mistake before: a product that belonged to a field was taken into the sum that used it, and the field was never written.
+- `MATH_ROUNDS=40000000 cargo test --release -p mosaic_ir --test math float32 -- --nocapture` compares the functions of `float32` with the more precise ones, rounded: no wrong result in 120 million for `sin` and in 80 million for `exp`, and one in 160 million for `pow`, which was the number beside the right one.
+- New tests: `the_same_again_is_no_change` in `tests/rules/turns.rs`, `sharing_memory` in `value/compare.rs`, `sorting` and `a_key_that_stops` in `tests/library.rs`.
+
 ## Questions
 1. `sin`, `exp` and `pow` of a `float32` give a `float32`, and `pow` takes a `float` as its exponent, so `x.pow(0.41666667)` has all digits of the exponent. The design doesn't say so. Done like this meanwhile.
 2. The other functions (`cos`, `ln`, `sqrt`, `abs`) aren't there for `float32`. Section 18 of the additions wants `sqrt`, `abs` "and the others". Should they come with the same change as `sin`, or with those? Not done meanwhile.
 
 ## For others
+1. `mosaic_scene/src/input/hit.rs`, line 145: the hit test looks at every new row of a long list, about 3,500 instructions for each. `geometry.visible` can leave out children only after a layout, and `update_hover` (`hover.rs`, line 25) runs in the turn of the click, when the new rows have none yet. That is a quarter of what 1,000 new rows cost without a frame. To see it: `views again 100` under a profiler. Nodes without a layout can't be hit, so they should be left out.
+2. `mosaic_interp/tests/incremental` fails since 45b4f0fe: "component `Main`: `@is_small` needs the size but is recorded as not needing it", from `mosaic_ir/src/validate/text.rs`, line 90. The generator of the test makes programs without what that commit writes down.
+3. `mosaic_interp/tests/library/numbers.mos`, line 94, has an `expect` inside a `for` on one line. `check_functions` in `tests/library.rs` only changes lines that begin with `expect`, so the test `numbers` doesn't compile. Three lines instead of one would do.
+
+## To go on
+Finished: all parts of the task. Still to do: the numbers on a quiet computer, the comparison of the failing tests with the shared branch alone, and what depends on `mosaic_interp`.
