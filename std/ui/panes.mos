@@ -79,6 +79,7 @@ export component SplitPane {
     PaneParts(
       kept: kept,
       keep: keep,
+      least: least,
       across: across,
       width: .fill,
       height: .fill,
@@ -204,21 +205,30 @@ test "a split pane isn't higher than its room, so what is in it can scroll" {
   expect view.by_id("first").bounds.height == 350px
 }
 
+test "the line of a split pane stays inside where there is no room for both parts" {
+  let view = render TwoParts(keep: .first)
+  view.resize(width: 100px, height: 400px)
+  let line = view.find(.separator).bounds
+  expect line.x + line.width / 2 <= 100px
+}
+
 /// The line takes 1px, and lies in the middle of a wider part that can be grabbed.
-layout PaneParts(kept: px, keep: SplitKeep, across: bool) {
+layout PaneParts(kept: px, keep: SplitKeep, least: px, across: bool) {
   func arrange(children: Children, limits: Limits) -> Size {
     let (first, second) = (children[0], children[2])
     let grip = 11px
 
-    // Without a limit, such as in a `Scroll`, all is as large as what is in it.
+    // Without a limit, such as in a `Scroll`, there is room for all that is in it.
     let whole = (first: px, second: px) =>
       1px
       + match keep {
-        case first => kept + second
-        case second => first + kept
-        case share => first + second
+        case first => kept + max(second, least)
+        case second => max(first, least) + kept
+        case share => 2 * max(max(first, second), least)
       }
-    let line_in = (whole: px) => if keep is .second { max(whole - 1px - kept, 0px) } else { kept }
+    // The line stays inside where there is no room for `least`.
+    let line_in = (whole: px) =>
+      (if keep is .second { whole - 1px - kept } else { kept }).clamp(0px, max(whole - 1px, 0px))
     let width = if limits.width != px.unlimited {
       limits.width
     } else if across {
