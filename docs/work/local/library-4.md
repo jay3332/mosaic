@@ -1,10 +1,10 @@
 # The fourth part of the library
 
-Status: ready
-Updated: 2026-12-25 20:36 UTC
+Status: handed over
+Updated: 2026-12-25 20:40 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
-**This is `local/library-4-joined`**: `local/library-4` at `626663d96` with the shared branch of 20:20 (`004da028f`) taken in, [as described below](#with-the-shared-branch-of-2020). Whoever joins this one has no collisions.
+**This is `local/library-4-joined`**: `local/library-4` at `626663d96` with the shared branch of 20:20 (`004da028f`) taken in, [as described below](#with-the-shared-branch-of-2020). Whoever joins this one has no collisions with that state. It is finished and compiles, and the next step is to join it. What is left for later stands under [*To go on*](#to-go-on).
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
 
@@ -81,7 +81,7 @@ The others fail on the shared branch in the same way: 20 previews that find no f
 | `mosaic_tools/src/why/value.rs` | `why` writes `.fit(min: 200px, most: 3)` and `.fill(…)` |
 | `mosaic_c/src/driver/core.rs` | Not a collision: why `Native` fails with `'mosaic/program.h' file not found`. The cache of the job loses files, but not the folder, and the driver only looked for the folder. It asks for each file now, with the test `files_that_are_gone_from_the_cache_come_back` |
 
-Tested here in that state: `mosaic_layout`, `mosaic_scene`, `mosaic_interp`, `mosaic_lsp`, `mosaic_tools --lib`, `mosaic_c --lib` and `driver`, and of `mosaic_check` the library, `golden`, `documents`, `spec`, `certain` and `words` pass, apart from `what_nobody_uses_may_be_impossible`, which is the shared branch's. On GitHub all jobs ran [with `pages-2` on top](pages-2.md#how-it-was-tested). Two things are red in them that neither side has alone:
+Tested here in that state: `mosaic_layout`, `mosaic_scene`, `mosaic_interp`, `mosaic_lsp`, `mosaic_tools --lib`, `mosaic_c --lib` and `driver`, and of `mosaic_check` the library, `golden`, `documents`, `spec`, `certain` and `words` pass, apart from `what_nobody_uses_may_be_impossible`, which is the shared branch's. On GitHub all jobs ran [with `pages-2` on top](pages-2.md#how-it-was-tested). Of `mosaic_js`, `--lib` and `golden` pass here, and `css` but for `states_look_as_if_written_down` and `a_rule_can_ask_for_the_widths_of_two_components`, which is the shared branch's. `views` and `leaving` didn't run here any more, because all work was stopped. Two things are red on GitHub that neither side has alone:
 
 - **`states_look_as_if_written_down`** in `Web`, page 23 of 60. The pages are others because they use the new parts of `Grid`, and one of them has a text with a background of its own in a column without any width. The rule `.es:not(:has(>:not(:empty)))::before` in `css/finish.rs`, new on the shared branch, puts a character without width before such a text, whether it is empty or not, because CSS can't see the letters. In a column that is narrower than one letter this character has a line of its own, and the text is 18px too high. Nobody will see it, but the rule is wrong there. The runtime knows whether the text is empty, so it could give the class only then.
 - **`everything_in_the_library_fits`** refutes 7 components, and 35 on the shared branch. With the prover of 18:49 there were none, but it has become stricter since: `Cells` and `Done` in `markdown_look.mos` (16px and 0.38px), `Tabs` (8px at the start), `Dialog` and `Sheet` with a long text in a window of 320 × 256px, `PhotoViewer` and its test `Walk` (16px).
