@@ -230,3 +230,27 @@ fn the_arrow_keys_and_enter_run_a_command() {
     view.act("press down\npress enter");
     view.shows("ran close save");
 }
+
+/// `the way through a program` in `tests/library/services.mos`.
+#[test]
+fn goes_back_to_a_place() {
+    let source = include_str!("../library/services.mos");
+    let source = &source[source.find("component Places").expect("it is there")..];
+    let source = &source[..source.find("\n}\n").expect("its end") + 3];
+    let mut view = start("places.mos", source, "Places", &[]);
+    for (names, shown) in [
+        (&["to /", "to /"][..], "/ false"),
+        (&["to /a", "to /a", "to /b"], "/ /a /b true"),
+        (&["back to /b"], "/ /a /b true"),
+        (&["to /a", "to /b", "back to /a"], "/ /a /b /a true"),
+        (&["back to /"], "/ false"),
+        (&["to /a", "back"], "/ false"),
+        (&["to /a", "back to /b"], "/b false"),
+        (&["back"], "/b false"),
+    ] {
+        for name in names {
+            view.act(&format!("click button \"{name}\""));
+        }
+        view.shows(&format!("\"{shown}\""));
+    }
+}

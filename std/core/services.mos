@@ -145,15 +145,26 @@ export service router {
   computed path: string = history.last ?? "/"
   /// True when there is somewhere to go back to.
   computed can_go_back: bool = history.count > 1
-  /// Goes to a place.
-  func push(path: string) { history.push(path) }
+  /// Goes to a place. Nothing happens when it is the current one.
+  func push(path: string) {
+    if path != self.path { history.push(path) }
+  }
   /// Goes to a place without remembering the current one.
   func replace(path: string) {
     history = history.slice(0, history.count - 1).concat([path])
   }
   /// Goes back, when possible.
-  func back() {
-    if can_go_back { history.pop() }
+  ///
+  /// With `to`, it goes back to the last time that place was shown, and forgets everything after it. When it wasn't shown, this is
+  /// the only place there is afterwards: `router.back(to: "/")` always ends at the start, with nothing to go back to.
+  func back(to: string? = none) {
+    if let place = to {
+      var i = history.count - 1
+      while i >= 0 && history[i] != place { i -= 1 }
+      history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
+    } else if can_go_back {
+      history.pop()
+    }
   }
 }
 
