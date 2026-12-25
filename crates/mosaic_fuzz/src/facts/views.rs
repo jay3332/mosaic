@@ -142,7 +142,7 @@ impl Writer {
         }
         self.members.push_str(&state);
         let uses = format!(
-            "component Need{ty} {{\n  property it: T{ty}\n  Text(\"\")\n}}\nfunc leave{ty}(it: T{ty}) -> Transition = .fade\n"
+            "component Need{ty} {{\n  property it: T{ty}\n  Text(\"$it\")\n}}\nfunc leave{ty}(it: T{ty}) -> Transition = .fade\n"
         );
         if !self.declared.contains(&uses) {
             self.declare(uses);
