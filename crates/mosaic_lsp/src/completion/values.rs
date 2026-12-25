@@ -41,8 +41,17 @@ impl List<'_> {
         let choices = &here.choices;
         let look = Look::of(&self.probe.project);
         let before = self.before_dot();
+        let owner = self.probe.owner();
         for choice in choices {
-            if self.is_wrong(&analysis, choice) {
+            let is_own = owner == Some(choice.name)
+                && matches!(
+                    choice.kind,
+                    ChoiceKind::Property
+                        | ChoiceKind::State
+                        | ChoiceKind::Computed
+                        | ChoiceKind::Const
+                );
+            if is_own && self.place != &Place::Dot || self.is_wrong(&analysis, choice) {
                 continue;
             }
             let kind = Kind::of(choice.kind, choice.origin);

@@ -281,6 +281,21 @@ impl Probe {
         })
     }
 
+    /// What gets the value that the name is a part of. `state a = a` can't mean itself.
+    pub fn owner(&self) -> Option<Symbol> {
+        let path = path_to(&self.parsed().module, self.name)?;
+        path.iter().rev().find_map(|node| {
+            let (name, value) = match node {
+                Node::Const(it) => (it.name, &it.value),
+                Node::Param(it) => (it.name, it.default.as_ref()?),
+                _ => return None,
+            };
+            let is_in_value =
+                value.span.start <= self.name.start && self.name.end <= value.span.end;
+            is_in_value.then_some(name.name)
+        })
+    }
+
     /// The item around the name.
     pub fn item_around(&self) -> Option<&ItemKind> {
         let mut items = self.parsed().module.items.iter();
@@ -786,8 +801,10 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
     let mut found = empty;
     // Where a number ends to which a dot was just added: a decimal is more likely than a member.
     let mut number = None;
+    let mut last: Option<Token> = None;
     for token in &question.parsed().tokens {
         let span = token.span;
+        let before = last.replace(*token);
         if span.start > offset {
             break;
         }
@@ -804,6 +821,14 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             TokenKind::StrName if span.start < offset => {
                 found = Span::new(span.file, span.start + 1, span.end);
             }
+            // The text goes on after `$name`, and one without a quote ends after `${name`.
+            TokenKind::StrText | TokenKind::StrEnd
+                if span.start == offset
+                    && before.is_some_and(|before| match before.kind {
+                        TokenKind::StrName => true,
+                        TokenKind::StrClose => before.span.is_empty(),
+                        _ => false,
+                    }) => {}
             TokenKind::Str | TokenKind::StrStart | TokenKind::StrText | TokenKind::StrEnd
                 if is_inside
                     || (token.broken && span.end == offset)

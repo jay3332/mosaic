@@ -62,7 +62,12 @@ impl<'a> Body<'_, 'a> {
                 self.not_in_views(stmt);
                 self.view(value, out);
             }
-            _ => self.not_in_views(stmt),
+            _ => {
+                self.not_in_views(stmt);
+                self.quietly_code(|b| {
+                    b.statements(std::slice::from_ref(stmt), &mut Vec::new());
+                });
+            }
         }
     }
 
