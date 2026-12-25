@@ -196,6 +196,65 @@ impl Parser<'_> {
         self.tok.kind = T::Arrow;
     }
 
+    /// Whether a type is here and the body behind it: `func f() int {`, from Go.
+    pub(in super::super) fn at_bare_result(&self) -> bool {
+        self.same_line()
+            && self.scan_type(self.pos, 0).is_some_and(|end| {
+                let body = self.tokens[end];
+                matches!(body.kind, T::LBrace | T::Eq | T::Needs) && !body.newline_before
+            })
+    }
+
+    /// Reports the arrow that is missing in front of the type.
+    #[cold]
+    pub(in super::super) fn bare_result(&mut self) {
+        let span = self.tok.span;
+        // `noexcept` and the like aren't types.
+        let status = match self.at(T::LParen) || is_type_name(self.word()) {
+            true => FixStatus::Certain,
+            false => FixStatus::Likely,
+        };
+        self.report(
+            Diagnostic::error("syntax.operator", span, "the result type follows `->`").fix(
+                status,
+                "add `->`",
+                span.at_start(),
+                "-> ",
+            ),
+        );
+    }
+
+    /// `<T extends A>`, from TypeScript and Java, at the word, which becomes a `:`.
+    #[cold]
+    pub(in super::super) fn bounds_word(&mut self) {
+        let span = self.tok.span;
+        let edit = self.edit(self.prev.span.end, span.end, ":");
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                "what a type parameter must be able to do follows `:`",
+            )
+            .fix_edits(FixStatus::Certain, "write `:`", vec![edit]),
+        );
+        self.tok.kind = T::Colon;
+    }
+
+    /// `T: A & B`, from TypeScript and Java, at the `&`.
+    #[cold]
+    pub(in super::super) fn and_between_bounds(&mut self) -> bool {
+        let span = self.tok.span;
+        self.bump();
+        let message = "traits that a type parameter must have are joined with `+`";
+        self.report(Diagnostic::error("syntax.operator", span, message).fix(
+            FixStatus::Certain,
+            "write `+`",
+            span,
+            "+",
+        ));
+        true
+    }
+
     /// `func f() = {`, after `=`.
     #[cold]
     pub(in super::super) fn equals_before_block(&mut self) {
@@ -314,6 +373,7 @@ impl Parser<'_> {
             self.receiver_param(skip);
             return true;
         }
+
         while (matches!(self.tok.kind, T::Var | T::Let | T::Const | T::Underscore)
             || self.word_in(&["mut", "val", "inout", "ref", "final"]))
             && self.nth(1).is_name()
@@ -329,6 +389,32 @@ impl Parser<'_> {
             }
         }
         false
+    }
+
+    pub(in super::super) fn at_three_dots(&self) -> bool {
+        self.at(T::DotDot) && self.same_line() && self.word() == "..."
+    }
+
+    /// `numbers: int...`, from Swift, at the dots after `ty`, and `numbers ...int`, from Go, at those before the type.
+    #[cold]
+    pub(in super::super) fn any_number(&mut self, ty: Option<Type>) -> Type {
+        let dots = self.tok.span;
+        let before = self.prev.span.end;
+        self.drop_lexed(dots.start, dots.end, Some("syntax.operator"));
+        self.bump();
+        let (from, colon, ty) = match ty {
+            Some(ty) => (ty.span.start, "", ty),
+            None => (before, ": ", self.beside(|p| p.ty_after("`...`"))),
+        };
+        let text = format!("List<{}>", self.slice(ty.span));
+        let end = self.prev.span.end;
+        self.report(crate::lexer::any_number(dots).fix_edits(
+            FixStatus::Likely,
+            format!("write `{text}`"),
+            vec![self.edit(from, end, format!("{colon}{text}"))],
+        ));
+        let start = ty.span.start.min(dots.start);
+        self.generic_type("List", vec![ty], start)
     }
 
     #[cold]

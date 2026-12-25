@@ -3,10 +3,11 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::super::expr::starts_operand;
-use super::super::recover::is_closer;
+use super::super::recover::{indentation, is_closer};
 use super::super::{Ctx, Parser};
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Stmt, StmtKind,
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Pattern, PatternKind,
+    Stmt, StmtKind,
 };
 use crate::token::TokenKind as T;
 
@@ -218,6 +219,245 @@ impl Parser<'_> {
             span,
             kind: ExprKind::Tuple(names),
         })
+    }
+
+    /// `let { id, name: other } = p`, from JavaScript, at the `{`: one declaration for each field.
+    #[cold]
+    pub(in super::super) fn fields_apart(
+        &mut self,
+        start: u32,
+        word: &str,
+        mutable: bool,
+    ) -> Option<Stmt> {
+        let between = match self.prev.newline_before {
+            true => format!("\n{}", indentation(self.indent(start))),
+            // Something else is on the line of the `let`.
+            false => "; ".to_owned(),
+        };
+        let close = self.pair(self.pos)?;
+        if !self.nth(1).is_name() || self.tokens[close + 1].kind != T::Eq {
+            return None;
+        }
+        let (braces, names, only_names) = self.names_of_fields(close);
+        self.bump();
+        let value = self.beside(|p| p.expr_after("`=`"));
+        let is_path = self.report_fields_apart(
+            word.trim_matches('`'),
+            braces,
+            &names,
+            only_names.then_some(between),
+            &value,
+        );
+        let (pattern, value) = self.fields_as_tuple(braces, &names, value, is_path);
+        Some(Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::Let {
+                mutable,
+                pattern,
+                ty: None,
+                value,
+                or_else: None,
+            },
+        })
+    }
+
+    /// `{ id, name: other }`, which ends at the token `close`: where it is, each field with its new name, and whether
+    /// nothing else is in it.
+    fn names_of_fields(&mut self, close: usize) -> (Span, Vec<(Ident, Ident)>, bool) {
+        let open = self.tok.span;
+        self.bump();
+        let mut names = Vec::new();
+        let mut only_names = true;
+        while self.pos < close {
+            if self.tok.kind.is_name() {
+                let field = self.ident();
+                let mut name = field;
+                if self.at(T::Colon) && self.nth(1).is_name() {
+                    self.bump();
+                    name = self.ident();
+                }
+                names.push((field, name));
+            }
+            only_names &= matches!(self.tok.kind, T::Comma | T::RBrace);
+            if self.pos < close {
+                self.skip_one();
+            }
+        }
+        let braces = open.to(self.tok.span);
+        self.bump();
+        (braces, names, only_names)
+    }
+
+    /// Gives whether the value is only a name or a field, so that it can be written several times.
+    #[inline(never)]
+    fn report_fields_apart(
+        &mut self,
+        word: &str,
+        braces: Span,
+        names: &[(Ident, Ident)],
+        between: Option<String>,
+        value: &Expr,
+    ) -> bool {
+        let mut path = value;
+        while let ExprKind::Member {
+            object,
+            optional: false,
+            ..
+        } = &path.kind
+        {
+            path = object;
+        }
+        let is_path = matches!(path.kind, ExprKind::Name(_) | ExprKind::SelfValue);
+        let from = match is_path {
+            true => self.slice(value.span),
+            false => "value",
+        };
+        let lines: Vec<String> = names
+            .iter()
+            .map(|(field, name)| format!("{word} {} = {from}.{}", name.name, field.name))
+            .collect();
+        let message = format!("each `{word}` declares one name: `{}`", lines[0]);
+        let mut diagnostic = Diagnostic::error("syntax.declaration", braces, message);
+        if !is_path {
+            diagnostic = diagnostic.note("The value gets a name of its own first.");
+        } else if let Some(between) = between {
+            let text = lines.join(&between);
+            diagnostic = diagnostic.fix(
+                FixStatus::Certain,
+                "declare each by itself",
+                braces.to(value.span),
+                // The first word is there already.
+                &text[word.len() + 1..],
+            );
+        }
+        self.report(diagnostic);
+        is_path
+    }
+
+    /// The declarations of all fields in one, as a tuple.
+    fn fields_as_tuple(
+        &self,
+        braces: Span,
+        names: &[(Ident, Ident)],
+        value: Expr,
+        is_path: bool,
+    ) -> (Pattern, Expr) {
+        let span = value.span;
+        let of = |object: Expr, field: Ident| Expr {
+            span,
+            kind: ExprKind::Member {
+                object: Box::new(object),
+                name: Ident {
+                    name: field.name,
+                    span: span.at_end(),
+                },
+                optional: false,
+            },
+        };
+        let mut patterns = names.iter().map(|(_, name)| Pattern {
+            span: name.span,
+            kind: PatternKind::Name(name.name),
+        });
+        let path = is_path.then(|| value.clone());
+        let first = of(value, names[0].0);
+        if let (Some(pattern), 1) = (patterns.next(), names.len()) {
+            return (pattern, first);
+        }
+        // A copy of a longer value could have copies in it.
+        let others = names[1..].iter().map(|(field, _)| match &path {
+            Some(path) => of(path.clone(), *field),
+            None => self.missing_expr(),
+        });
+        let values = std::iter::once(first).chain(others).collect();
+        let patterns = names.iter().map(|(_, name)| Pattern {
+            span: name.span,
+            kind: PatternKind::Name(name.name),
+        });
+        let pattern = Pattern {
+            span: braces,
+            kind: PatternKind::Tuple(patterns.collect()),
+        };
+        let kind = ExprKind::Tuple(values);
+        (pattern, Expr { span, kind })
+    }
+
+    /// `{ x in x + 1 }` and `{ x -> x + 1 }`, from Swift and Kotlin, as a value.
+    #[cold]
+    pub(in super::super) fn closure_value(&mut self) -> Option<Expr> {
+        let Some(ClosureNames::Named(count)) = self.at_trailing_closure() else {
+            return None;
+        };
+        let (open, brace) = (self.pos, self.tok.span);
+        let sign = open + count;
+        let mut params = Vec::new();
+        self.bump();
+        while self.pos < sign {
+            if let Some(name) = self.binding_name() {
+                params.push(plain_param(name));
+            }
+            self.eat(T::Comma);
+        }
+        self.bump();
+        let start = self.tok.span.start;
+        let one_line = self.pair(open).is_some_and(|close| {
+            let body = self.tokens.get(self.pos..=close).unwrap_or_default();
+            body.len() > 1 && !body.iter().any(|t| t.newline_before || t.kind == T::Semi)
+        });
+        let body = if one_line {
+            self.beside(Self::lambda_body_deeper)
+        } else {
+            let stmts = self.deeper(|p| p.stmts(open)).unwrap_or_default();
+            let span = brace.to(self.prev.span);
+            Expr {
+                span,
+                kind: ExprKind::Block(Block { span, stmts }),
+            }
+        };
+        self.report_closure_value(open, sign, &params, one_line.then_some(start));
+        Some(self.make_lambda(brace.start, params, body))
+    }
+
+    /// Reports the closure between the braces that begin at the token `open`. `one_line` is where its body starts if
+    /// that is one expression, before the `}`.
+    #[inline(never)]
+    fn report_closure_value(
+        &mut self,
+        open: usize,
+        sign: usize,
+        params: &[Param],
+        one_line: Option<u32>,
+    ) {
+        let brace = self.tokens[open].span;
+        let last = self.prev.span.end;
+        let is_whole = match one_line {
+            Some(_) => self.eat(T::RBrace),
+            None => self.prev.kind == T::RBrace,
+        };
+        let head = lambda_head(params);
+        let message = format!("a function without a name is written `{head} => …`");
+        let mut diagnostic = Diagnostic::error("syntax.lambda", brace, message);
+        if is_whole {
+            // `{ x in xs }` can also ask whether `x` is one of `xs`.
+            let mut body = self.tokens[sign + 1..self.pos].iter();
+            let names = body.any(|t| {
+                let word = self.slice(t.span);
+                params.iter().any(|p| p.name.name == word)
+            });
+            let sign = self.tokens[sign];
+            let status = match sign.kind == T::In && !names {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
+            };
+            let edits = match one_line {
+                Some(start) => vec![
+                    self.edit(brace.start, start, format!("{head} => ")),
+                    self.edit(last, self.prev.span.end, ""),
+                ],
+                None => vec![self.edit(brace.start, sign.span.end, format!("{head} => {{"))],
+            };
+            diagnostic = diagnostic.fix_edits(status, "write `=>`", edits);
+        }
+        self.report(diagnostic);
     }
 
     /// At an identifier in an operand's place: reads words that mean something in other languages.

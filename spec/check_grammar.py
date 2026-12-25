@@ -782,6 +782,8 @@ WRONG = [
     (None, "component A { private state b = 1 }"),
     (None, "service a { private consume b }"),
     (None, "private func f() {}"),
+    (None, "const a = 0xff%16"),
+    (None, "const a = b.c(.failed(_))"),
 ]
 
 # Right programs that are easy to get wrong.
@@ -839,6 +841,10 @@ RIGHT = [
     "func f(a: int = 1)\n  -> int\n  needs { b }\n{ return await await c()?.d()? }",
     "component A { state b = 1 property c: int func d() { } D() }",
     "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
+    "component A { watch a => B { }\n  watch c needs { d } { } }",
+    "test \"a\" { let b = render C() with { } at (1px, 2px,) }",
+    "const a = s.reaches(.failed(_)) || s.reaches(b, c + 1) || s.reaches(b + 1)",
+    "component A { B(raw \"b\" + c, d: raw \"${e}\" + f, g: raw h + 1px) }",
 ]
 
 

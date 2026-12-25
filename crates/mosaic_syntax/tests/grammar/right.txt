@@ -301,3 +301,28 @@ func f(val: int, auto: int?, private: int, a: List<int>) -> bool {
 theme A { b { c: List<int>= [1, 2] d: Map<int, List<int>>= e } }
 ---
 func f(x: (int, int)?) -> int? = x ? .0
+---
+service both { computed a = exists computed b = 1 }
+---
+component A {
+  if
+    app { Text("a") }
+}
+---
+func f(app: bool, xs: List<int>) {
+  while
+    app { g() }
+  for x in
+    app { g() }
+  if
+    app && a { g() }
+}
+---
+func f(a: int, xs: List<int>) -> bool = !(a in xs) && !(a is 1) && a != 1
+---
+func f(then: int, unless: bool, step: int, until: int, rows: int) {
+  if unless { g(then: then, step: step) }
+  for i in 0..<until { g(rows: i) }
+  break
+  rows = 1
+}

@@ -3,7 +3,8 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
-use crate::ast::{Expr, ExprKind, Number, Type, TypeKind};
+use super::loops::POSTFIX;
+use crate::ast::{Expr, ExprKind, Number, Type, TypeKind, UnaryOp};
 use crate::lexer::unit;
 use crate::token::TokenKind as T;
 
@@ -159,8 +160,75 @@ impl Parser<'_> {
         true
     }
 
+    /// `${x:.2f}`, from Python and C#, at the `:`.
+    #[cold]
+    pub(in super::super) fn format_of_value(&mut self, value: &Expr) {
+        let colon = self.tok.span;
+        self.bump();
+        while !matches!(self.tok.kind, T::StrClose | T::Eof) {
+            self.skip_one();
+        }
+        let span = colon.to(self.prev.span);
+        let format = self.slice(span);
+        self.drop_lexed(span.start, span.end, None);
+        let mut diagnostic = Diagnostic::error(
+            "syntax.interpolation",
+            span,
+            "a value has no format after `:`",
+        )
+        .note("Functions make the text, as in `${x.fixed(2)}`.");
+        let digits = format.rsplit_once('.').map_or("", |(_, digits)| digits);
+        let digits = digits.strip_suffix('f').unwrap_or(digits);
+        if matches!(digits.as_bytes(), [b'0'..=b'9']) {
+            let text = format!("{}.fixed({digits})", self.operand(value, POSTFIX));
+            let title = format!("write `{text}`");
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, value.span.to(span), text);
+        }
+        self.report(diagnostic);
+    }
+
+    /// `1,000`, at the comma, where no list can go on.
+    #[cold]
+    pub(in super::super) fn thousands(&mut self) -> bool {
+        let first = self.prev;
+        let digits = self.slice(first.span);
+        if digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let mut edits = Vec::new();
+        while self.at(T::Comma) && self.touching() && self.second_touches(T::Number) {
+            let group = self.slice(self.nth_token(1).span).as_bytes();
+            let count = group.iter().take_while(|b| b.is_ascii_digit()).count();
+            if count != 3 || group.get(3) == Some(&b'_') {
+                break;
+            }
+            edits.push(self.edit(self.tok.span.start, self.tok.span.end, "_"));
+            self.bump();
+            self.bump();
+        }
+        if edits.is_empty() {
+            return false;
+        }
+        let span = first.span.to(self.prev.span);
+        let text = self.slice(span).replace(',', "_");
+        self.report(
+            Diagnostic::error(
+                "syntax.number",
+                span,
+                "a number has no commas; `_` can stand between its digits",
+            )
+            .fix_edits(FixStatus::Certain, format!("write `{text}`"), edits),
+        );
+        true
+    }
+
     /// `8 px`
     fn unit_apart(&mut self, left: &mut Expr) -> bool {
+        if let ExprKind::Unary(UnaryOp::Neg, number) = &mut left.kind {
+            let found = self.unit_apart(number);
+            left.span.end = left.span.end.max(number.span.end);
+            return found;
+        }
         let word = self.tok.span;
         let ExprKind::Number(Number {
             unit: none @ None, ..
@@ -196,10 +264,83 @@ impl Parser<'_> {
         true
     }
 
+    /// `a: impl A`, from Rust and Swift, at the word in front of the trait: a type parameter of the function.
+    #[cold]
+    pub(in super::super) fn type_with_trait(&mut self) -> Option<Type> {
+        // `some View` is how Swift writes what is called `View` here.
+        if !matches!(self.word(), "impl" | "some" | "any" | "dyn")
+            || !self.same_line_name(1)
+            || self.nth_word(1) == "View"
+        {
+            return None;
+        }
+        // The parenthesis of the parameters.
+        let mut depth = 0;
+        let mut before = (0..self.pos).rev().take(256);
+        let open = before.find(|i| match self.tokens[*i].kind {
+            T::RParen | T::RBracket | T::RBrace => {
+                depth += 1;
+                false
+            }
+            T::LParen | T::LBracket | T::LBrace if depth > 0 => {
+                depth -= 1;
+                false
+            }
+            kind => matches!(kind, T::LParen | T::LBracket | T::LBrace),
+        })?;
+        let func = (0..open)
+            .rev()
+            .take(64)
+            .find(|i| self.tokens[*i].kind == T::Func)?;
+        let (name, last) = (self.tokens[func + 1], self.tokens[open - 1]);
+        let has_others = last.kind == T::Gt && self.tokens[func + 2].kind == T::Lt;
+        if self.tokens[open].kind != T::LParen || !(has_others || func + 2 == open) {
+            return None;
+        }
+        let word = self.tok.span;
+        self.bump();
+        let from = self.tok.span.start;
+        self.path_with_args();
+        while self.at(T::Amp) || self.at(T::Plus) {
+            self.bump();
+            self.path_with_args();
+        }
+        let end = self.prev.span.end;
+        let bound = self.text[from as usize..end as usize].replace('&', "+");
+        let head = &self.text[name.span.start as usize..last.span.end as usize];
+        let param = ["T", "U", "V", "W"]
+            .into_iter()
+            .find(|p| !head.contains(p))?;
+        let (at, text) = match has_others {
+            true => (last.span.start, format!(", {param}: {bound}")),
+            false => (last.span.end, format!("<{param}: {bound}>")),
+        };
+        let edits = vec![self.edit(at, at, text), self.edit(word.start, end, param)];
+        let message =
+            format!("a type that a trait describes is a type parameter: `<{param}: {bound}>`");
+        self.report(Diagnostic::error("syntax.type", word, message).fix_edits(
+            FixStatus::Likely,
+            "add a type parameter",
+            edits,
+        ));
+        Some(Type {
+            span: self.span_from(word.start),
+            kind: TypeKind::Error,
+        })
+    }
+
+    /// `A` or `A<int>`, where nothing is made of it.
+    fn path_with_args(&mut self) {
+        self.path();
+        if self.at(T::Lt) && self.same_line() {
+            self.type_args();
+        }
+    }
+
     /// `inout T`, `some T` and the like, at the word.
     #[cold]
     pub(in super::super) fn type_words(&mut self) {
-        while self.word_in(TYPE_WORDS) && self.same_line_name(1) {
+        while (self.at(T::Impl) || self.word_in(TYPE_WORDS)) && self.same_line_name(1) {
             let word = self.word();
             let span = self.tok.span;
             let edit = self.edit(span.start, self.nth_token(1).span.start, "");

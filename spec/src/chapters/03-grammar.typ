@@ -235,7 +235,7 @@ Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
 Computed    = ("async" <same-line>)? "computed" <same-line> name TypeNote? "=" Expr
 Consume     = "consume" <same-line> name ("," name)*
-Watch       = "watch" <value-follows> <head> Guard Needs?
+Watch       = "watch" <value-follows> (<head> Guard) Needs?
                 (Arrow | Block)
 Mount       = "mount" Needs? Block
 Semantics   = "semantics" <same-line> Args
@@ -319,7 +319,7 @@ Verify      = "verify" Expr
 Keep        = "keep" "if" Expr
 ```
 
-A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name.
+A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name. An `explore` has at most one `judge`.
 
 #error-rule("syntax.duplicate")[A part that a declaration has at most once is given twice.]
 #error-rule("syntax.extern")[A foreign function has a body other than its foreign name in quotes, or a foreign constant has a value.]
@@ -374,7 +374,7 @@ func check(x: int, strict: bool) -> Result<void, string> = if strict {
 ```
 ]
 
-#note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
+#note[For the same reason, a statement that begins with `.` must be written differently after one that a `.` can continue, such as a call or an assignment: for example with `return`, or with the name of the type in front.]
 
 An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler, a match arm or `watch`; the formatter writes the second.
 A block after `=>` is never a children block or a map.
@@ -462,7 +462,8 @@ A `?` that is followed by another suffix stays inside, so `await a()?[0]` waits 
 Postfix     = Operand Suffix*
 Operand     = WithChildren | If | Match | Render | Literal | String | RawText
             | Collection | Grouped | Implied | name
-Suffix      = ("." | "?.") <same-line> (word | index)
+Suffix      = "." <same-line> "reaches" <same-line> "(" Pattern ")"
+            | ("." | "?.") <same-line> (word | index)
             | CallTypes? <same-line> Args
             | <same-line> "[" Expr "]"
             | <same-line> "?"
@@ -483,7 +484,7 @@ RawText     = "raw" <value-follows> String
 Render      = "render" <same-line> &name Postfix With? At?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
-At          = <same-line> "at" "(" Expr "," Expr ")"
+At          = <same-line> "at" "(" Expr "," Expr ","? ")"
 ```
 
 `(e)` is `e`, and `(a, b)` is a tuple. There is no tuple with one part and none without parts.
@@ -503,7 +504,7 @@ f(b<c, d>(e))
 
 #error-rule("syntax.type_args")[Type arguments are followed by something other than `(` or `{`, as in `List<int>.empty`.]
 #error-rule("syntax.lambda")[A lambda follows an operator without parentheses, as in `a ?? x => b`, or its parameters aren't names.]
-#error-rule("syntax.map")[A collection in `[ ]` has both plain values and `key: value` pairs.]
+#error-rule("syntax.map")[A collection in `[ ]` has both plain values and `key: value` pairs, or a list, a set or a map stands in `{ }`.]
 #error-rule("syntax.none")[A word that other languages use for `none` is used without being declared: `null`, `nil`, `undefined`.]
 
 === If and match <grammar-if>
@@ -550,7 +551,7 @@ At the start of a statement, `expect(a)` is an #nt("Expect") too, with or withou
 Args        = "(" (Arg ("," Arg)* ","?)? ")"
 Arg         = (name ":")? (Bind | Raw) | name ":" Expr | Handler | Use | ArgWhen | Expr
 Bind        = "bind" <value-follows> Postfix
-Raw         = "raw" <value-follows> Expr
+Raw         = "raw" <value-follows> !(string | string-start) Expr
 Handler     = "on" <same-line> name
                 (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
                 (Arrow | Block)
@@ -593,11 +594,12 @@ Where a file doesn't match the grammar and no other rule in this chapter applies
 #error-rule("syntax.unexpected")[A token has no place where it stands.]
 #error-rule("syntax.unclosed")[The file, or the bracket around it, ends before a `(`, `[` or `{` is closed.]
 
-#choice[A file with several mistakes gives at least one error. How many more are found, their messages, and which of the codes in this chapter is given where more than one fits, may differ. That the file is an error may not.]
+#choice[A file with several mistakes gives at least one error. How many more are found, their messages, and which of the codes in this chapter is given where more than one fits, may differ. In place of `syntax.expected`, `syntax.unexpected` and `syntax.unclosed`, an implementation may give the code of a rule that is about something similar, such as `syntax.number` for `.5`. That the file is an error may not differ.]
 
 == Limits <grammar-limits>
 
-The #term[nesting depth] of a place is the number of these around it: brackets of every kind, unary operators, lambdas, quantifiers, `if`s in an `else`, and `?` in types.
+The #term[nesting depth] of a place is the number of these around it: brackets of every kind, operators, calls, members, indexes, lambdas, quantifiers, statements, arms of a `match`, `if`s in an `else`, and `?` and `->` in types.
+An operator, a call, a member or an index in front of the place in the same expression counts as one around it. So `a + b + c` has a depth of 2 at `c`, and `a.b(c)` one of 3.
 
-#limit("Nesting of expressions, blocks, types and patterns", "256")[An implementation accepts every file with a nesting depth of at most 256, and rejects any other.]
-#error-rule("syntax.too_deep")[Something is nested more than 256 levels deep.]
+#limit("Nesting of expressions, blocks, types and patterns", "250")[An implementation accepts every file with a nesting depth of at most 250. It may reject any other.]
+#error-rule("syntax.too_deep")[Something is nested more than 250 levels deep, and the implementation has no room for it.]
