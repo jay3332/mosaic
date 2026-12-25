@@ -31,8 +31,8 @@ use windows::core::{PCSTR, s};
 const ALWAYS: u32 = D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
 
 /// What the compiler warns about where nothing is wrong: a loop that does nothing or ends at once, `pow` of what could be negative if there were no
-/// comparison before it, a result that is given inside of a branch or a loop, the shortest digits of a number, which mean the nearest number with 32
-/// bits, and hundreds of items for each of 64 runs, which may be slow.
+/// comparison before it, a result that is given inside of a branch or a loop, `float(2147483647)`, which becomes the nearest number as it has to,
+/// and hundreds of items for each of 64 runs, which may be slow.
 const FALSE_ALARMS: [&str; 5] = ["X3557", "X3571", "X4000", "X4123", "X4714"];
 
 /// The bytes of a program for shader model 5.0, or what the compiler says about the text.
