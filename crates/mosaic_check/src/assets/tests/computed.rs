@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// The texts that the program looks up by their paths.
+fn looked_up(checked: &Checked) -> Vec<&'static str> {
+    assert_eq!(problems(checked), Vec::<String>::new());
+    let mut globals = checked.program.globals.iter();
+    let table = globals.find(|global| global.name == "files");
+    let ExprKind::Map(entries) = &table.expect("it is there").value.expr.kind else {
+        panic!("it isn't a table");
+    };
+    let texts = entries.iter().map(|(_, text)| match &text.kind {
+        ExprKind::Const(Const::Str(text)) => text.as_str(),
+        other => panic!("{other:?}"),
+    });
+    texts.collect()
+}
+
 /// The paths of the files that come with the program.
 fn shipped(checked: &Checked) -> Vec<&str> {
     let mut paths: Vec<&str> = checked.assets.iter().map(|a| a.path.as_str()).collect();
@@ -25,8 +40,7 @@ export const photos: List<image> = names.map(name => asset("photos/$name"))
         package.write(&format!("texts/{name}.md"), name);
     }
     let checked = package.check();
-    assert_eq!(problems(&checked), Vec::<String>::new());
-    assert_eq!(texts(&checked, "texts"), ["cat.png", "dog.png"]);
+    assert_eq!(looked_up(&checked), ["cat.png", "dog.png"]);
     assert_eq!(shipped(&checked), ["photos/cat.png", "photos/dog.png"]);
     // The folder and each file once.
     assert_eq!(checked.seen.len(), 5);
@@ -73,7 +87,7 @@ fn a_function_opens_the_files_of_its_package() {
     ] {
         package.write(path, text);
     }
-    assert_eq!(texts(&package.check(), "other"), ["Cards", "Two"]);
+    assert_eq!(looked_up(&package.check()), ["Cards", "Two"]);
     std::fs::remove_file(package.at("cards/one.txt")).unwrap();
     assert_eq!(
         problems(&package.check()),

@@ -32,6 +32,8 @@ pub(crate) struct Computed {
     pub ty: TyId,
     /// Where the path is.
     pub path: Span,
+    /// The path is written as an `if` or a `match`.
+    pub is_choice: bool,
 }
 
 /// Opens files whose path is computed, and remembers what each call opened.

@@ -11,7 +11,8 @@ use crate::checker::Checker;
 impl Checker<'_> {
     /// Nothing if it is wrong for another reason.
     pub(super) fn unknown_path(&self, unknown: &Unknown) -> Option<Diagnostic> {
-        let wanted = self.opener.calls.get(&unknown.call)?.wanted;
+        let computed = self.opener.calls.get(&unknown.call)?;
+        let wanted = computed.wanted;
         let is_own = |place: &Span| !self.project.is_std(place.file);
         let calls = unknown.way.iter().map(|(_, call)| *call);
         let mut places = [unknown.at].into_iter().chain(calls);
@@ -39,7 +40,8 @@ impl Checker<'_> {
             };
             diagnostic = diagnostic.label(unknown.call, opens);
         }
-        Some(diagnostic.note(self.instead(&unknown.what, wanted)))
+        let is_choice = computed.is_choice && is_around(computed.path, unknown.at);
+        Some(diagnostic.note(self.instead(&unknown.what, wanted, is_choice)))
     }
 
     fn why_unknown(&self, what: &What) -> Option<String> {
@@ -85,22 +87,30 @@ impl Checker<'_> {
     }
 
     /// What to write instead.
-    fn instead(&self, what: &What, wanted: Wanted) -> String {
+    fn instead(&self, what: &What, wanted: Wanted, is_choice: bool) -> String {
         let (call, given) = match wanted {
             Wanted::Picture | Wanted::Icon => ("asset", "picture"),
             Wanted::Text => ("asset.text", "text"),
             Wanted::Names => ("asset.names", "list of names"),
         };
+        let (one, other) = match wanted {
+            Wanted::Picture | Wanted::Icon => ("night.png", "day.png"),
+            Wanted::Text => ("long.md", "short.md"),
+            Wanted::Names => ("new", "old"),
+        };
         match what {
+            What::Constant(_) | What::Work | What::Many => {
+                "a constant with nothing but the names is little work; keep it apart from what is made of the files".to_owned()
+            }
+            _ if is_choice => format!(
+                "files are read when the program is built; to choose between several, write each: `if … {{ {call}(\"{one}\") }} else {{ {call}(\"{other}\") }}`"
+            ),
             What::Cell(comp, cell)
                 if matches!(self.program.comps[*comp].cells[*cell].kind, CellKind::Prop) =>
             {
                 format!(
                     "files are read when the program is built; give the component the {given} itself, with `{call}(…)` where it is used"
                 )
-            }
-            What::Constant(_) | What::Work | What::Many => {
-                "a constant with nothing but the names is little work; keep it apart from what is made of the files".to_owned()
             }
             _ => format!(
                 "files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, {call}(name)))`"
