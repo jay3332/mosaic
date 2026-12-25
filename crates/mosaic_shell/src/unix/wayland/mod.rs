@@ -68,6 +68,8 @@ pub(super) struct Wayland {
     registry: Proxy,
     outputs: Vec<Output>,
     seat: Option<input::Seat>,
+    /// Names and versions of seats that wait until ours is gone.
+    other_seats: Vec<(u32, u32)>,
     text: text::Text,
     data: data::Data,
     cursors: cursor::Cursors,
@@ -140,6 +142,7 @@ impl Wayland {
             registry,
             outputs: Vec::new(),
             seat: None,
+            other_seats: Vec::new(),
             text: text::Text::default(),
             data: data::Data::default(),
             cursors: cursor::Cursors::default(),
@@ -173,7 +176,8 @@ impl Wayland {
                     period: 1000.0 / 60.0,
                 });
             }
-            "wl_seat" if self.seat.is_none() => {
+            "wl_seat" if self.seat.is_some() => self.other_seats.push((name, version)),
+            "wl_seat" => {
                 let proxy = self.c.bind(self.registry, name, &WL_SEAT, version);
                 self.seat = Some(input::Seat::new(proxy, name));
                 if let Some(manager) = self.globals.data {
@@ -200,6 +204,7 @@ impl Wayland {
                 self.c.destroy(output.proxy);
             }
         }
+        self.other_seats.retain(|s| s.0 != name);
         if self.seat.as_ref().is_some_and(|s| s.name == name) {
             self.devices_lost(true, true, true);
         }
@@ -207,6 +212,9 @@ impl Wayland {
             self.data.destroy(&self.c);
             self.text.destroy(&self.c);
             seat.destroy(&self.c);
+            if let Some((name, version)) = self.other_seats.pop() {
+                self.global_added(name, "wl_seat", version);
+            }
         }
         self.update_focus();
     }

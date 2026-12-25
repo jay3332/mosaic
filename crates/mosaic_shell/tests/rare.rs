@@ -11,6 +11,8 @@ use support::*;
 const A: u32 = 30;
 
 // Numbers of requests.
+/// `wl_seat.get_keyboard`
+const KEYBOARD: u16 = 1;
 /// `xdg_toplevel.set_max_size`
 const MAX: u16 = 7;
 /// `xdg_toplevel.set_min_size`
@@ -65,4 +67,21 @@ fn a_window_may_have_less_space_than_its_title_bar() {
     probe.wait_for(&["Resized", "width: 300.0, height: 1.0"]);
     let words = server.wait_for("xdg_surface", GEOMETRY).words;
     assert_eq!(words, [0, -36i32 as u32, 300, 37]);
+}
+
+/// Some servers name a new seat before they take the old one away, as when a person logs in at another place.
+#[test]
+fn another_seat_takes_the_place_of_the_first() {
+    let _alone = alone();
+    let mut server = Server::start("rare-seat");
+    let mut probe = server.probe(&[]);
+    server.announce("wl_seat", 5);
+    server.wait_for("wl_seat", KEYBOARD);
+    // The first one is the last that was offered at first.
+    server.withdraw(6);
+    server.wait_for("wl_seat", KEYBOARD);
+    let keyboard = server.keyboard_enters();
+    probe.wait_for(&["Focus(true)"]);
+    server.press(keyboard, A, true, 0);
+    probe.wait_for(&["physical: KeyA", "pressed: true"]);
 }
