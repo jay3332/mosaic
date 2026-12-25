@@ -156,7 +156,13 @@ impl<'p> Turns<'p> {
         }
         let m = self.m();
         let after = m.moment();
-        let issues = std::mem::take(&mut m.issues);
+        let mut issues = std::mem::take(&mut m.issues);
+        // Nobody follows when a work arrives that no code waits for.
+        let forgotten = std::mem::take(&mut m.wrong_works).into_iter();
+        issues.extend(forgotten.map(|issue| Issue {
+            kind: IssueKind::Outside("work in the background that may stop the program".into()),
+            ..issue
+        }));
         m.forget_written();
         let (stops, outside): (Vec<_>, Vec<_>) = issues
             .into_iter()

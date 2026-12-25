@@ -9,7 +9,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
-use super::{Frame, Machine, State, Waits};
+use super::{Frame, IssueKind, Machine, State, Waits};
 use crate::math::{is_false, is_true};
 use crate::text::Text;
 use crate::value::{Fragment, Function, Made, Time, Value};
@@ -243,8 +243,17 @@ impl Machine<'_> {
                 if is_false(&self.path) {
                     return Value::Void;
                 }
-                // It has the values of now, so it gives the same as if it ran here. It stops for the same values, too.
+                // It has the values of now, so it gives the same as if it ran here. It stops for the same values, too, but only on arrival.
+                let (path, issues) = (self.path.clone(), self.issues.len());
                 let value = self.call_with(*func, &captures, Vec::new(), None).0;
+                if self.follows {
+                    self.path = path;
+                    let all = self.issues.split_off(issues).into_iter();
+                    let (stops, others): (Vec<_>, Vec<_>) =
+                        all.partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+                    self.issues.extend(others);
+                    self.wrong_works.extend(stops);
+                }
                 self.waits = Some(Waits::Work);
                 value
             }

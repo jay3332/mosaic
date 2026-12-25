@@ -12,7 +12,7 @@ component Counted {
   async func count() {
     if step is busy { return }
     step = .busy
-    shown = await in_background(() => min(n, 5) * 2)
+    shown = await in_background(() => (n % 6) * 2)
     step = .idle
   }
   Column {
@@ -30,13 +30,14 @@ component Counted {
 // While `twice` loads, a run that began before the last change can still give its value.
 component Follows {
   state n = 4
-  async computed twice = in_background(() => min(n, 5) * 2)
+  async computed twice = in_background(() => (n % 6) * 2)
   Column {
     Text("${twice.value ?? 0}")
     Button(on click => n = if n < 5 { n + 1 } else { 1 }) { "Next" }
   }
   spec {
-    assert (twice.value ?? 0) <= 10  // proved
+    // Right, but the greatest number in an optional isn't found out, also in a `state`.
+    assert (twice.value ?? 0) <= 10  // unknown
     assert (twice.value ?? 0) <= 8  // refuted
     assert forall s in self.states { s is ready || s.reaches(.ready) }  // proved
     assert twice is ready || twice.value is none  // refuted
@@ -76,5 +77,36 @@ component Endless {
   Text("$from")
   spec {
     assert forall s in self.states { s is idle || s.reaches(.idle) }  // unknown
+  }
+}
+
+// A work that stops does that when it arrives. Until then the component is there and waits, but it never goes on.
+component Stops {
+  state step: Step = .idle
+  state by = 1
+  async func share() {
+    if step is busy { return }
+    step = .busy
+    let part = await in_background(() => 10 / by)
+    step = if part > 100 { .idle } else { .idle }
+  }
+  Column {
+    Button(on click => share()) { "Share" }
+    Button(on click => by = 0) { "By nobody" }
+  }
+  spec {
+    assert forall s in self.states { s is idle || s.reaches(.idle) }  // unknown
+  }
+}
+
+component StopsLoading {
+  state by = 1
+  async computed part = in_background(() => 10 / by)
+  Column {
+    Text("${part.value ?? 0}")
+    Button(on click => by = 0) { "By nobody" }
+  }
+  spec {
+    assert forall s in self.states { s is ready || s.reaches(.ready) }  // unknown
   }
 }

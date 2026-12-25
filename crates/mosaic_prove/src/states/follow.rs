@@ -10,7 +10,7 @@ use mosaic_ir::{
 use mosaic_solver::Formula;
 
 use super::ends::endless;
-use crate::exec::{Effects, IssueKind, Machine, Moment, Started, Waits};
+use crate::exec::{Effects, Issue, IssueKind, Machine, Moment, Started, Waits};
 use crate::math::is_false;
 use crate::scope::Scope;
 use crate::value::Value;
@@ -568,9 +568,12 @@ impl Effects for Follow {
                 log.points.len() - 1
             })
         };
+        // The works that this waits for arrive here.
+        let wrong = std::mem::take(&mut m.wrong_works);
         let phase = self.0.borrow().phase.clone();
         if let Some(Phase::Past(target, now, outer)) = phase {
             if point != target {
+                m.issues.extend(wrong);
                 self.time_passes(m);
                 return m.any("what a task got before", ret);
             }
@@ -580,6 +583,11 @@ impl Effects for Follow {
                 log.arrived = Some((path, m.issues.len()));
                 log.phase = Some(Phase::Now);
             }
+            let path = m.path.clone();
+            m.issues.extend(wrong.into_iter().map(|issue| Issue {
+                when: issue.when & &path,
+                ..issue
+            }));
             m.arrive(&now);
             return match waits {
                 Waits::Tasks => m.any("what a task gives", ret),

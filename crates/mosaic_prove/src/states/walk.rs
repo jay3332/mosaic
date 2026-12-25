@@ -15,9 +15,11 @@ use super::follow::Act;
 use super::graph::{Edge, Explored};
 use super::plan::{DEEPEST, Own, World, cells_of, seen};
 use super::stage::{Done, Failed, Given, Planned, Real, Stage};
+use super::turns::Cause;
 use super::values::Fixed;
 use crate::answer::Input;
 use crate::exec::Moment;
+use crate::exec::Waits;
 use crate::math::is_false;
 use crate::value::Value;
 
@@ -75,6 +77,8 @@ pub(super) enum Lost {
 pub(super) type Check<'a, 'p> =
     &'a mut dyn FnMut(&mut Explored<'p>, &Found, &[Own]) -> Result<(), Option<String>>;
 
+type Works = Vec<(usize, Vec<Fixed>)>;
+
 /// A state with known values.
 #[derive(Clone)]
 struct Place {
@@ -82,6 +86,9 @@ struct Place {
     /// How many tasks wait at each point. The class only says so up to two.
     waits: Vec<u32>,
     cells: Vec<Fixed>,
+    /// The works in the background that haven't arrived, by where a task waits for them, and the cells when each was started: it has the
+    /// values of then.
+    works: Works,
     parent: Option<usize>,
     step: Planned,
     depth: usize,
@@ -94,6 +101,7 @@ struct Place {
 /// Something that a run showed: what the cells are after a step for which the model can only guess.
 struct Learned {
     before: Vec<Fixed>,
+    works: Works,
     does: String,
     expected: Vec<Fixed>,
     real: Vec<Fixed>,
@@ -109,7 +117,7 @@ struct Trip<'s> {
     distances: Vec<Option<usize>>,
     places: Vec<Place>,
     /// Where it has looked.
-    seen: HashSet<(usize, Vec<u32>, Vec<Fixed>)>,
+    seen: HashSet<(usize, Vec<u32>, Vec<Fixed>, Works)>,
     /// Where to look next: the cheapest first, then the oldest.
     queue: BinaryHeap<Reverse<(usize, usize)>>,
 }
@@ -118,6 +126,12 @@ impl Trip<'_> {
     /// The cells that a step to a place starts with. Nothing if that is the first step.
     fn cells_before(&self, place: &Place) -> Vec<Fixed> {
         let parent = place.parent.map(|parent| self.places[parent].cells.clone());
+        parent.unwrap_or_default()
+    }
+
+    /// The works that a step to a place starts with.
+    fn works_before(&self, place: &Place) -> Works {
+        let parent = place.parent.map(|parent| self.places[parent].works.clone());
         parent.unwrap_or_default()
     }
 
@@ -131,8 +145,9 @@ impl Trip<'_> {
         self.places.push(place);
     }
 
-    fn state(place: &Place) -> (usize, Vec<u32>, Vec<Fixed>) {
-        (place.class, place.waits.clone(), place.cells.clone())
+    fn state(place: &Place) -> (usize, Vec<u32>, Vec<Fixed>, Works) {
+        let (waits, cells) = (place.waits.clone(), place.cells.clone());
+        (place.class, waits, cells, place.works.clone())
     }
 
     /// The places on the way to one, and that one.
@@ -412,6 +427,7 @@ impl<'a, 'p> Walk<'a, 'p> {
     fn steps_from(&mut self, from: Option<usize>, trip: &mut Trip<'_>) {
         let points = self.explored.turns.follow.0.borrow().points.len();
         let mut waits = vec![0; points];
+        let works = from.map_or_else(Vec::new, |at| trip.places[at].works.clone());
         let (edges, mut facts, depth): (Vec<Edge>, _, _) = match from {
             None => (self.explored.first.clone(), Vec::new(), 0),
             Some(at) => {
@@ -429,9 +445,10 @@ impl<'a, 'p> Walk<'a, 'p> {
             if trip.distances[edge.to].is_none() {
                 continue;
             }
+            let before = &waits;
             let Some(waits) = self
                 .explored
-                .really_waiting(&waits, edge.turn, edge.outcome)
+                .really_waiting(before, edge.turn, edge.outcome)
             else {
                 continue;
             };
@@ -454,9 +471,12 @@ impl<'a, 'p> Walk<'a, 'p> {
             };
             let at_once = step.calls.iter().filter(|call| call.is_early).count();
             let depth = depth + TURN + at_once * AT_ONCE;
+            let mut works = works.clone();
+            self.count_works(&mut works, before, &waits, &edge, &step.cells);
             let place = Place {
                 class: edge.to,
                 waits,
+                works,
                 cells: step.cells.clone(),
                 parent: from,
                 step,
@@ -466,6 +486,40 @@ impl<'a, 'p> Walk<'a, 'p> {
             };
             let place = self.as_learned(trip, place);
             trip.add(place);
+        }
+    }
+
+    /// Which works are on their way after a turn. The one that was started first arrives first.
+    fn count_works(
+        &self,
+        works: &mut Works,
+        before: &[u32],
+        after: &[u32],
+        edge: &Edge,
+        cells: &[Fixed],
+    ) {
+        let arrives = match self.explored.turns.all[edge.turn].cause {
+            Cause::GoOn(point) => Some(point),
+            _ => None,
+        };
+        let log = self.explored.turns.follow.0.borrow();
+        for (point, (before, after)) in before.iter().zip(after).enumerate() {
+            if log.points[point].waits != Waits::Work {
+                continue;
+            }
+            let mut left = *before;
+            if arrives == Some(point) {
+                let first = works.iter().position(|(of, _)| *of == point);
+                first.map(|first| works.remove(first));
+                left = left.saturating_sub(1);
+            }
+            for _ in *after..left {
+                let first = works.iter().position(|(of, _)| *of == point);
+                first.map(|first| works.remove(first));
+            }
+            for _ in left..*after {
+                works.push((point, cells.to_vec()));
+            }
         }
     }
 
@@ -685,6 +739,7 @@ impl<'a, 'p> Walk<'a, 'p> {
         if self.learned(trip, place).is_none() {
             self.learned.push(Learned {
                 before: trip.cells_before(place),
+                works: trip.works_before(place),
                 does: format!("{:?}", place.step.does),
                 expected: place.cells.clone(),
                 real,
@@ -730,9 +785,16 @@ impl<'a, 'p> Walk<'a, 'p> {
             cells: cells.clone(),
             ..place.step.clone()
         };
+        let mut works = place.works.clone();
+        for (_, given) in &mut works {
+            if *given == place.cells {
+                given.clone_from(&cells);
+            }
+        }
         Some(Place {
             class,
             cells,
+            works,
             step,
             is_guess: false,
             ..place.clone()
@@ -745,9 +807,13 @@ impl<'a, 'p> Walk<'a, 'p> {
             return None;
         }
         let before = trip.cells_before(place);
+        let works = trip.works_before(place);
         let does = format!("{:?}", place.step.does);
         let known = self.learned.iter().find(|known| {
-            known.expected == place.cells && known.before == before && known.does == does
+            known.expected == place.cells
+                && known.before == before
+                && known.works == works
+                && known.does == does
         });
         known.map(|known| known.real.clone())
     }
