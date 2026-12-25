@@ -250,6 +250,8 @@ fn appearance(
         language: string(env, &language)?
             .filter(|l| l != "und")
             .unwrap_or_else(|| "en".into()),
+        // TODO: `accent`, from `system_accent1_500`, and `text_scale`, from `fontScale` in the configuration.
+        ..Appearance::default()
     };
     if APPEARANCE.replace(new.clone()) != new && state().is_some() {
         reactor::post(Item::Notice(Notice::Appearance));

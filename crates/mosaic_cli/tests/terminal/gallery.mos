@@ -75,7 +75,7 @@ component Basics {
       ", not at ten."
     }
     Flow(gap: space.sm) {
-      Link("The timetable", to: "https://example.com/times")
+      Link("The timetable", href: "https://example.com/times")
       "says so, and"
       Code("mosaic run")
       "shows it. Press"

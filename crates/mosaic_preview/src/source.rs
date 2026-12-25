@@ -338,7 +338,12 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
         // The one that programs without an `app` begin with.
         Subject::Component { name, .. } if name == "App" && !package.is_empty() => package,
         Subject::App(Some(address)) => format!("{address} of {package}"),
-        Subject::Component { name, .. } if package.is_empty() => name.clone(),
+        // A file is often called like what is in it.
+        Subject::Component { name, .. }
+            if package.is_empty() || package.replace('_', "").eq_ignore_ascii_case(name) =>
+        {
+            name.clone()
+        }
         Subject::Component { name, .. } => format!("{name} of {package}"),
     }
 }

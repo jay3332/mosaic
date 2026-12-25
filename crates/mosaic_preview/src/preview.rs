@@ -139,20 +139,32 @@ impl Preview {
         Ok(preview)
     }
 
-    /// Goes on with a changed program, with the state that still has a place. A program that has stopped starts anew.
+    fn start_anew(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
+        self.end();
+        let resize = self.resize.take();
+        *self = Self::start(loaded, self.around.clone(), now)?;
+        tell::event("loaded", obj! { "again" => true }, |style| {
+            format!("{}\n", style.dim("Started anew."))
+        });
+        if let Some(resize) = resize {
+            self.input(resize);
+        }
+        Ok(())
+    }
+
+    /// Goes on with a changed program, with the state that still has a place. If that state is what stops the program again, it starts anew.
     pub fn load(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
         let is_same = self.session.setup().component == loaded.component;
-        if !is_same || self.session.stopped().is_some() {
-            self.end();
-            let resize = self.resize.take();
-            *self = Self::start(loaded, self.around.clone(), now)?;
-            tell::event("loaded", obj! { "again" => true }, |style| {
-                format!("{}\n", style.dim("Started anew."))
-            });
-            if let Some(resize) = resize {
-                self.input(resize);
+        if !is_same {
+            return self.start_anew(loaded, now);
+        }
+        let had_stopped = self.session.stopped().is_some();
+        let again = had_stopped.then(|| loaded.clone());
+        if had_stopped {
+            if let Some(dog) = &self.around.dog {
+                dog.forgive();
             }
-            return Ok(());
+            (self.stop, self.is_told) = (None, false);
         }
         if let Some(Input::Resize { size, .. }) = &self.resize {
             // The changed program is laid out for this size from the start.
@@ -160,6 +172,9 @@ impl Preview {
         }
         self.desk.go_on(loaded.assets);
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
+        if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
+            return self.start_anew(loaded, now);
+        }
         tell_kept(restored.kept, restored.lost.len());
         self.sources = loaded.sources;
         self.missing = loaded.missing;

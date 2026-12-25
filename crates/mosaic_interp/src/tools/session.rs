@@ -629,6 +629,10 @@ impl testing::Window for Session {
         );
         self.runtime.settle_now()
     }
+
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.runtime.pass(by)
+    }
 }
 
 /// A component by its name or path.
