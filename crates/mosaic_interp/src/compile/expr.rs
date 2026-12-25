@@ -348,7 +348,12 @@ impl<'p> Compiler<'p> {
                 });
             }
             ExprKind::Reload(cell) => self.emit(Op::Reload { cell: *cell }),
+            ExprKind::Known(cell) => {
+                let d = self.value(d);
+                self.emit(Op::Known { d, cell: *cell });
+            }
             ExprKind::Closure(..)
+            | ExprKind::Background(..)
             | ExprKind::ViewBlock(_)
             | ExprKind::MakeView(_)
             | ExprKind::MakeService(..)

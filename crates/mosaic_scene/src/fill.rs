@@ -13,6 +13,8 @@ use crate::{ImageRef, Paint, ShadowLayer, Stop};
 #[derive(Clone, Copy)]
 pub(crate) struct Filler<'a> {
     pub pictures: &'a Pictures,
+    /// The node that is painted.
+    pub node: u32,
     /// Device pixels per px.
     pub scale: f32,
     /// Times every color's opacity.
@@ -42,7 +44,7 @@ impl Filler<'_> {
                 }
             }
             Paint::Picture(image) => {
-                if let Some(picture) = self.pictures.get(*image) {
+                if let Some((_, picture)) = self.pictures.shown(self.node, *image) {
                     self.picture(painter, picture, shape, area, mosaic_abi::Fit::Cover);
                 }
             }
@@ -102,8 +104,9 @@ impl Filler<'_> {
             && rect.top <= shape.rect.top
             && rect.right >= shape.rect.right
             && rect.bottom >= shape.rect.bottom;
+        let zoom = painter.current_transform().max_scale();
         let paint = ImagePaint {
-            image: &picture.image,
+            image: picture.for_width(rect.width() * zoom),
             rect,
             opacity: self.opacity,
         };

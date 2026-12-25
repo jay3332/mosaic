@@ -5,14 +5,14 @@ use std::rc::Rc;
 use mosaic_ir::{CompId, FuncBody, FuncId, JsonOp, ServiceId};
 
 use super::{Next, Runtime, too_deep};
-use crate::code::{Chunk, Op, Pc, Register, Repr};
+use crate::code::{Chunk, Op, Pc, Register, Repr, bits};
 use crate::context::{Cx, Outside};
 use crate::foreign;
 use crate::instance::Scope;
 use crate::intrinsics::{Intrinsic, Wait};
 use crate::proofs;
 use crate::stack::Frame;
-use crate::task::{Body, Pending, State, Task};
+use crate::task::{Body, Pending, State, Task, Told};
 use crate::value::{Block, Callee, Closure, View};
 use crate::views::Made;
 use crate::{Code, Fields, Trap, Value};
@@ -47,6 +47,10 @@ impl Runtime {
         match op {
             Op::ReadCell { d, cell } => {
                 let value = self.read_cell(here(), cell)?;
+                set(self, d, value)
+            }
+            Op::Known { d, cell } => {
+                let value = Value::option(self.known_cell(here(), cell));
                 set(self, d, value)
             }
             Op::Global { d, id } => {
@@ -117,6 +121,7 @@ impl Runtime {
                         };
                         set(self, v, Value::View(Rc::new(View::Block(view))))
                     }
+                    Callee::Once => self.call_once(&closure, window(n, v)),
                 }
             }
             Op::CallService {
@@ -209,6 +214,19 @@ impl Runtime {
                         scope,
                     })),
                 )
+            }
+            Op::Background {
+                d,
+                func,
+                at,
+                n,
+                awaited,
+            } => {
+                let at = vb + at as usize;
+                let captures = Fields::take(&mut self.stack.values[at..at + n as usize]);
+                let task = self.new_task(scope, awaited);
+                self.begin_work(&task, func, captures, scope)?;
+                set(self, d, Value::Task(task))
             }
             Op::Block {
                 d,
@@ -460,24 +478,10 @@ impl Runtime {
         if self.stack.frames.len() >= self.most_calls {
             return Err(too_deep());
         }
-        // One that is awaited belongs to the task that waits, any other to the instance whose function it is. What an `async computed`
-        // calls is awaited too, though by no task: it belongs to the instance that has the cell. A function outside of any instance runs
-        // for its caller.
-        let caller = self
-            .stack
-            .frames
-            .last()
-            .and_then(|frame| frame.task.clone())
-            .filter(|_| awaited);
-        let task = match &caller {
-            Some(caller) => Task::call_of(caller),
-            None => {
-                let owner = if awaited { from } else { to.as_ref().or(from) };
-                let task = Task::new(owner.map(|scope| scope.instance().clone()));
-                self.give_owner(&task);
-                task
-            }
-        };
+        // One that isn't awaited belongs to the instance whose function it is. What an `async computed` calls is awaited too, though by no
+        // task: it belongs to the instance that has the cell. A function outside of any instance runs for its caller.
+        let owner = if awaited { from } else { to.as_ref().or(from) };
+        let task = self.new_task(owner, awaited);
         self.stack.reserve(at.n, at.v, &callee);
         self.capture(&callee, captures, (at.n, at.v));
         self.stack.frames.push(Frame {
@@ -492,6 +496,61 @@ impl Runtime {
         Ok(Next::Frame)
     }
 
+    /// A task for what the last frame calls. If it is awaited, it belongs to the task that waits, if there is one, and otherwise to an
+    /// instance.
+    fn new_task(&mut self, owner: Option<&Rc<Scope>>, awaited: bool) -> Rc<Task> {
+        let caller = self.stack.frames.last();
+        let caller = caller.and_then(|frame| frame.task.as_ref());
+        if let Some(caller) = caller.filter(|_| awaited) {
+            return Task::call_of(caller);
+        }
+        let task = Task::new(owner.map(|scope| scope.instance().clone()));
+        self.give_owner(&task);
+        task
+    }
+
+    /// Calls a function that is worked out at most once. A frame that does so ends in [`end_task`](Self::end_task), which keeps the value.
+    fn call_once(&mut self, closure: &Closure, at: Window) -> Result<Next, Trap> {
+        let (inner, known) = closure.as_once();
+        let Callee::Func(func) = inner.callee else {
+            return Err(Trap::new(
+                Code::Unsupported,
+                "only a lambda has a result to keep",
+            ));
+        };
+        let callee = self.compiled(func)?;
+        if known.is_done() {
+            let value = known.value.borrow().clone();
+            self.put_result(&callee, at, value);
+            return Ok(Next::Same);
+        }
+        if self.stack.frames.len() >= self.most_calls {
+            return Err(too_deep());
+        }
+        self.stack.reserve(at.n, at.v, &callee);
+        self.capture(&callee, &inner.captures, (at.n, at.v));
+        self.stack.frames.push(Frame {
+            chunk: callee,
+            pc: 0,
+            n: at.n,
+            v: at.v,
+            scope: inner.scope.clone(),
+            task: Some(known.clone()),
+            is_last: false,
+        });
+        Ok(Next::Frame)
+    }
+
+    /// Puts the result of a function to where its caller expects it.
+    fn put_result(&mut self, callee: &Chunk, at: Window, value: Value) {
+        let result = callee.result_at as usize;
+        match callee.result {
+            Repr::Void => {}
+            Repr::Number(_) => self.stack.numbers[at.n as usize + result] = bits(&value),
+            Repr::Value => self.stack.values[at.v as usize + result] = value,
+        }
+    }
+
     /// The call that ran is gone from the stack, because it has ended or waits. Gives its task to the caller.
     fn hand_over(&mut self, frame: &Frame, task: &Rc<Task>) -> Result<Next, Trap> {
         if frame.is_last {
@@ -502,7 +561,7 @@ impl Runtime {
         Ok(Next::Frame)
     }
 
-    /// The end of an `async` function.
+    /// The end of an `async` function, or of one that is [called once](Self::call_once).
     pub(super) fn end_task(&mut self, op: Op) -> Result<Next, Trap> {
         let depth = self.stack.frames.len() - 1;
         let frame = &self.stack.frames[depth];
@@ -521,6 +580,16 @@ impl Runtime {
             .task
             .take()
             .expect("an `async` function runs as a task");
+        if task.told.get() == Told::Once {
+            task.value.replace(value.clone());
+            task.state.set(State::Done);
+            let at = Window {
+                n: frame.n,
+                v: frame.v,
+            };
+            self.put_result(&frame.chunk, at, value);
+            return Ok(Next::Frame);
+        }
         self.finish(&task, value)?;
         self.hand_over(&frame, &task)
     }
@@ -707,6 +776,16 @@ impl Runtime {
                     scope,
                     args: Fields::take(args),
                 }))))
+            }
+            Callee::Once => {
+                let (inner, known) = closure.as_once();
+                if !known.is_done() {
+                    let value = self.call_closure(inner, args, outside)?;
+                    known.value.replace(value);
+                    known.state.set(State::Done);
+                }
+                let value = known.value.borrow().clone();
+                Ok(value)
             }
         }
     }

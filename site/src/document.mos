@@ -5,10 +5,12 @@ import catalog.{Section, catalog, page_of}
 import content.{Page, Part}
 import floor.{Floor, Tile, desk, laptop}
 import frame.{Frame}
+import go.{Go}
 import load.{load}
 import pieces.{PagePiece}
 import sidebar.{Choice, SideBar}
 import sizes.{sizes}
+import theme.{title_theme}
 import turn.{Turn}
 
 export component Document {
@@ -43,14 +45,20 @@ component Opened {
   state offset = 0px
   state above = 0px
   state heights: Map<int, px> = [:]
+  /// Whether the list of all pages is open, where there is no room for it beside the text.
+  state is_listed = false
   computed now = part_at(
     heights: all.indices.map(i => heights[i] ?? 0px),
-    joint: sizes.joint,
+    joint: sizes.gap,
     line: offset + window.height * 30% - sizes.bar - above,
   )
 
   Frame(path: page.path, source: page.source, on scroll(position) => offset = position.offset.y) {
-    if let section = section, !is_large { Menu(section: section, page: page) }
+    if let section = section, is_listed && !is_large {
+      Sheet(title: section.title, on close => is_listed = false) {
+        SideBar(section: section, page: page)
+      }
+    }
     Floor(fill: true) {
       if let section = section, is_large {
         Stays(column_span: 2) { SideBar(section: section, page: page) }
@@ -59,17 +67,19 @@ component Opened {
         Top(
           page: page,
           number: section?.number(page.path) ?? page.piece,
+          has_list: section != none && !is_large,
+          on list => is_listed = true,
           on resize(size) => above = size.height,
         )
         Floor(columns: 10, fill: true) {
-          Column(gap: sizes.joint, column_span: if is_large && !page.is_wide { 7 } else { 10 }) {
+          Column(gap: sizes.gap, column_span: if is_large && !page.is_wide { 7 } else { 10 }) {
             for (i, part) in all.enumerated() key i {
-              // The last one gets what is left of a large window. A table or a program doesn't grow, so the color of a tile is below it.
+              // The last one gets what is left of a large window.
               Column(
                 background: color.surface,
                 fill: i == all.count - 1,
                 on resize(size) => heights[i] = size.height,
-              ) { PartView(part, fill: part.is_text && i == all.count - 1) }
+              ) { PartView(part) }
             }
           }
           if is_large && !page.is_wide {
@@ -112,32 +122,40 @@ component Stays {
   }
 }
 
-/// The title of a page, and its piece.
+/// The title of a page on the color of its section, and its piece.
 component Top {
   property page: Page
   property number: int
+  /// Whether there is a list of all pages that isn't beside the text.
+  property has_list: bool = false
+  event list?()
   consume sizes
+  computed is_wide = window.width >= laptop
   computed size = if page.title.count > 22 { sizes.long_title_font } else { sizes.title_font }
 
   Floor(columns: 10) {
-    if window.width < laptop { PagePiece(number: number, is_flat: true, column_span: 10) }
     Column(
-      justify: .end,
-      gap: raw 6px,
-      pad_x: sizes.tile,
-      pad_top: raw 28px,
-      pad_bottom: raw 20px,
+      theme: title_theme(page.path, is_dark: look.dark),
       background: color.surface,
-      column_span: 10,
-      when window.width >= laptop { set column_span = 7  set min_height = 200px },
+      justify: .end,
+      gap: raw 4px,
+      pad_x: sizes.tile,
+      pad_top: raw 12px,
+      pad_bottom: raw 22px,
+      column_span: if is_wide { 7 } else { 10 },
+      min_height: if is_wide { 200px } else { 0px },
     ) {
-      if page.above != "" {
-        Text(page.above, font: sizes.body_font, color: color.text_muted)
+      Row(gap: raw 12px, min_height: 44px) {
+        Text(page.above, font: sizes.body_font.medium, color: color.text, fill: true)
+        if has_list {
+          Go("All pages", quiet: true, size: .small, on click => list())
+        }
       }
       Text(
         page.title,
         role: .heading,
         level: 1,
+        wrap: .balance,
         font: if page.is_code {
           Font(
             look.code_font,
@@ -152,7 +170,7 @@ component Top {
         color: color.text,
       )
     }
-    if window.width >= laptop { PagePiece(number: number, column_span: 3) }
+    if is_wide { PagePiece(number: number, column_span: 3) }
   }
 }
 
@@ -185,45 +203,26 @@ component Contents {
   }
 }
 
-/// Opens the list of all pages where there is no room for it beside the text.
-component Menu {
-  property section: Section
-  property page: Page
-  consume sizes
-  state is_open = false
-
-  Row(
-    role: .button,
-    height: 48px,
-    pad_x: sizes.tile,
-    justify: .between,
-    background: color.surface,
-    on click => is_open = true,
-  ) {
-    Text(section.title, font: font.label, color: color.text)
-    Text("All pages", font: font.small, color: color.text_muted)
-    if is_open {
-      Sheet(title: section.title, width: min(340px, window.width * 86%), on close => is_open = false) {
-        SideBar(section: section, page: page)
-      }
-    }
-  }
-}
-
 /// The page before this one, and the one after it.
 component Neighbors {
   property section: Section
   property path: string
+  consume sizes
   computed around = section.neighbors(path)
-  computed span = if window.width >= laptop && around.0 != none && around.1 != none { 5 } else { 10 }
 
-  Floor(columns: 10) {
+  Grid(
+    role: .navigation,
+    label: "Before and next",
+    columns: .fit(min: 260px),
+    gap: raw 12px,
+    pad_x: sizes.tile,
+    pad_y: raw 24px,
+    background: color.surface,
+  ) {
     if let before = around.0 {
-      Turn("Before", name: before.title, to: before.path, is_code: before.is_code, column_span: span)
+      Turn(before.title, to: before.path, is_code: before.is_code, is_back: true)
     }
-    if let after = around.1 {
-      Turn("Next", name: after.title, to: after.path, is_code: after.is_code, column_span: span)
-    }
+    if let after = around.1 { Turn(after.title, to: after.path, is_code: after.is_code) }
   }
 }
 

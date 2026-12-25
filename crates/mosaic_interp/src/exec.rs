@@ -11,7 +11,7 @@ mod tests;
 
 use std::rc::Rc;
 
-use mosaic_ir::BinaryOp;
+use mosaic_ir::{BinaryOp, FuncId};
 
 use self::arithmetic::{bytes_op, int_op, overflow};
 pub(crate) use self::parts::to_text;
@@ -142,7 +142,10 @@ impl Runtime {
                         if $cond {
                             self.ticks -= 1;
                             if self.ticks == 0 {
-                                check!(self.tick());
+                                if check!(self.tick()) {
+                                    self.stack.frames.last_mut().expect("a frame runs").pc = $to;
+                                    return Ok(());
+                                }
                                 go!($to);
                                 continue 'window;
                             }
@@ -701,8 +704,11 @@ impl Runtime {
                             v: av,
                         } => {
                             self.ticks -= 1;
-                            if self.ticks == 0 {
-                                check!(self.tick());
+                            if self.ticks == 0 && check!(self.tick()) {
+                                // It goes on with this call.
+                                self.stack.frames.last_mut().expect("a frame runs").pc =
+                                    pc!() as Pc - 1;
+                                return Ok(());
                             }
                             let callee = match self.code.get(func) {
                                 Some(chunk) => chunk,
@@ -776,6 +782,7 @@ impl Runtime {
                         }
                         // Each has its name here: then no instruction is left over, and none has to be looked for.
                         Op::ReadCell { .. }
+                        | Op::Known { .. }
                         | Op::Reload { .. }
                         | Op::Global { .. }
                         | Op::Token { .. }
@@ -790,6 +797,7 @@ impl Runtime {
                         | Op::MapAsync { .. }
                         | Op::Emit { .. }
                         | Op::Closure { .. }
+                        | Op::Background { .. }
                         | Op::Block { .. }
                         | Op::MakeView { .. }
                         | Op::MakeService { .. }
@@ -811,10 +819,10 @@ impl Runtime {
         }
     }
 
-    /// Takes stock: has the program run for too long?
+    /// Takes stock: has the program run for too long? True if it is a work in the background that has to make room for a picture now.
     #[cold]
     #[inline(never)]
-    fn tick(&mut self) -> Result<(), Trap> {
+    fn tick(&mut self) -> Result<bool, Trap> {
         self.ticks = TICKS;
         self.steps = self.steps.saturating_add(u64::from(TICKS));
         if self.step_limit.is_some_and(|most| self.steps > most) {
@@ -826,7 +834,28 @@ impl Runtime {
         if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(Trap::new(Code::Interrupted, "the program was interrupted"));
         }
-        Ok(())
+        // A library function that calls code of the program can't be left in the middle.
+        Ok(self.slice.as_mut().is_some_and(|slice| slice.is_over())
+            && !self.stack.frames[1..].iter().any(|frame| frame.is_last))
+    }
+
+    /// Begins a work in the background, or goes on with it: its frames are the only ones on the stack. Gives the result, or nothing if the
+    /// time is over. After a stop, the stack is empty.
+    pub(crate) fn run_work(
+        &mut self,
+        begins: Option<(FuncId, Fields)>,
+    ) -> Result<Option<Value>, Trap> {
+        if let Some((func, captures)) = begins {
+            let chunk = self.compiled(func)?;
+            self.push(chunk, None, &captures, &mut [], (0, 0));
+        }
+        let chunk = self.stack.frames[0].chunk.clone();
+        if let Err(trap) = self.run_frames(&mut Outside::Nothing) {
+            self.stack.unwind(0);
+            return Err(trap);
+        }
+        let has_ended = self.stack.frames.is_empty();
+        Ok(has_ended.then(|| self.result(&chunk, 0, 0)))
     }
 
     /// Stops the program when calls outside of the interpreter's own stack have used up what they may, since the runtime was entered.

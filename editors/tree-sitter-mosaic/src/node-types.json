@@ -256,6 +256,10 @@
         "named": true
       },
       {
+        "type": "page_declaration",
+        "named": true
+      },
+      {
         "type": "platform_impl",
         "named": true
       },
@@ -3651,6 +3655,22 @@
     }
   },
   {
+    "type": "page_declaration",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arguments",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "parameter",
     "named": true,
     "fields": {
@@ -6036,6 +6056,10 @@
   },
   {
     "type": "out",
+    "named": false
+  },
+  {
+    "type": "page",
     "named": false
   },
   {
