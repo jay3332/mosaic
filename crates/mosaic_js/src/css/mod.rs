@@ -29,7 +29,8 @@
 //! # Limits
 //!
 //! - What the runtime plays (`enter`, `exit`, and `animate` for a new place among siblings) is that without conditions around it.
-//! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states.
+//! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states, and it isn't an icon that is
+//!   turned and mirrored.
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
 //! - A style can have so many conditions that depend on each other and on nothing else that no rules can be written for it. [`Sheet::too_much`] says for
 //!   which views that is so.
@@ -142,7 +143,7 @@ impl<'p> Css<'p> {
         let themes = Themes::new(program, &options.themes, options.sets_dark);
         Self {
             program,
-            read: Reader::new(themes, options.address.clone()),
+            read: Reader::new(themes, options.address.clone(), options.can_mirror),
             options,
             views: IndexVec::new(),
             children: HashMap::new(),

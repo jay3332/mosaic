@@ -621,3 +621,34 @@ func g(b: Block) -> bool = b is .heading("a")
 >>   5:22 `int`: declared here
 >> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
 >>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
+
+## a type that does not fit the value, and uses that are right
+struct Note { text: string, weight: float = "heavy" }
+const limit: string = 10
+func title(done: bool) -> int {
+  if done { return "Done" }
+  return "Open"
+}
+component Timer {
+  property step: bool = 1
+  state left: float = 25min
+  computed shown: List<int> = ["a", "b"]
+  watch left { left = left - 1s }
+  Column {
+    Text(left.clock_text())
+    Text(title(left <= 0ms))
+    Text(shown.join(", "))
+    if limit > 3 { Timer(step: 2) }
+  }
+}
+func weigh(note: Note) -> float {
+  let factor: string = 1.5
+  return note.weight + factor
+}
+
+## a wrong value that nothing else follows from
+component Timer {
+  state left: Duration = "25min"
+  computed twice: Duration = left * 2.0
+  Text(if left > 3 { left } else { twice.clock_text() })
+}

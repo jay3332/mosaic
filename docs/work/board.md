@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 12:10 UTC
+Updated: 25 December 2026, 12:30 UTC
 
 **News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below. **`main` stands at `cb6c4f8d` since 10:36 UTC**, with `build-2`, `language-3`, `bind` and both parts of `phone`.
 
@@ -16,7 +16,7 @@ What stays from it:
 **The shared branch is new again since 07:05 UTC: take it in now**, and before you hand in anything. It has `local/join` with everything that the seventh machine had joined until 05:51, and `background`, `core-2`, `corrections-2`, `desktops`, `effects`, `media-mac`, `moments`, `same-release`, `site` and `words` as they are now. **All fifteen jobs of `CI` are green for the first time, on Linux, macOS and Windows, and `main` stands at the same place (`6cf404e4`) since 07:25.** **The site is live**: https://jay3332.github.io/mosaic/. From now on, a red test is something that somebody has just broken: find out who before you call it one that failed before. What changes for you:
 
 - **`Words` in `std/ui`**: a property that shows a text to people is a `Words`, no longer a `string`. The label above a field is `FieldWords`.
-- **`MOS_INTERFACE` is 12** since `effects-3`. `library-2-grid` has used 11 on its branch and takes 13 when it is joined, `moments-2` 14, whoever comes after them 15.
+- **`MOS_INTERFACE` is 15** since `texts`. `library-2-grid` takes 16 when it is joined, `moments-2` 17, whoever comes after them 18.
 - **`const func`**: a call with constant arguments is computed when the program is checked, and a call that would stop is an error there. `Regex.of` is the first one.
 - A view hears of its own new size through `Scene::watch_size` and `Host::resized(…, watcher, size)`, only of the sides that it uses. If the root of an instance is replaced, call `Scene::watch_size_after` for the new one with what the instance knows already.
 - All services end in **one** turn, from the last to the first, as chapter 14 says.
@@ -39,7 +39,7 @@ Nine machines take tasks:
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `hunt`, [`language-3`](#language-3), `background-2`, `moments-2`. `corrections-2`, `core-2`, `effects`, `language-2`, `media-mac`, `pictures`, `quick-interp` and `same-release` are joined. **Begin now, before everything else that is new: [`build`](#build).** Then `effects-2`, `constants` and [`stacks`](#the-five-designs) | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is ready. **[`messages-4`](#messages-4)** | [`editing`](#the-five-designs), its first steps |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `words` is joined. **[`texts`](#texts)**: from right to left, and how lines break. Nobody knows this better | The messages of `words` in the languages that you know |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `words` and `texts` are joined. Runs: `direction`. **Then [`browsers`](#browsers)**: every example as a page in Firefox and in Safari's engine | The messages of `words` in the languages that you know |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. `bind` and `desktops` are joined. `foreign` runs | **[`editor-preview`](#editor-preview)**, as soon as `playground` or `seeing` is ready, then `desktops-2` |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `site` is finished. **[`library-2`](#library-2)**, and paint the pictures of the site again when it is joined | [`pages`](#the-five-designs), its first steps. No more ports for now |
 | The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. `agents-2` is joined. **Begin now beside it: [`phone`](#phone)**, which Jay asked for today | [`stacks`](#the-five-designs), its first steps |
@@ -126,6 +126,7 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`messages-3`](#messages) | Having done `messages` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
 | `system-look`: `accent` and `text_scale` of `mosaic_shell`'s `Appearance` on macOS, iOS, Windows and Android, as `desktops-2` does it for Linux. The places have a `TODO` | Nothing: GitHub's machines test all four. The ninth machine has it | `crates/mosaic_shell/src/{apple,windows,android}` |
 | `run-everywhere`: `mosaic run` in a window on macOS and Windows, where nobody has tried it. A test in the workflow *Windows and input* opens `examples/counter.mos`, presses the button through the system, changes the file, waits for the change, makes a mistake in it, and closes the window; the same in the terminal of both. Then `render`, `tree` and `try` once each, with the pictures of all three systems compared | Nothing: GitHub's machines have both. **The ninth machine, after `plugin`** | `crates/mosaic_preview`, `.github/workflows/shell.yml` |
+| [`browsers`](#browsers) | Playwright's Firefox and WebKit. Nothing else: `mosaic build` makes the pages | `crates/mosaic_js/tests` where they start a browser, small corrections in `crates/mosaic_js/src/css` and `runtime`, `css-mapping.md`, a job in `whole.yml` |
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
@@ -141,7 +142,6 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 
 | Task | Waits for |
 | --- | --- |
-| `browsers`: the tests of the browser runtime in Safari and Firefox | The browser runtime, being finished |
 | `web-numbers`: `bench/web` with generated programs | The generator for the web |
 | `insight`: `mosaic diff`, `why`, `explore`, `states` and `bench` | The stage of `seeing` |
 | `native-numbers`: generated programs next to those of [`bench/native`](../../bench/native/README.md) | The generator for native programs |
@@ -153,6 +153,8 @@ What was merged earlier and has nothing open is in the history of this file.
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `texts` | `local/texts` at 12:16 | **joined** | The direction of a program follows its own words, and not the system: that is the right rule, and nobody had seen it. And 40 bytes for texts of others in the right direction on every page are well spent. 1. **One rule for all 124**, as you did it. `.panel_start` when somebody asks. 2. **Between any two letters is enough**, without `hyphens` for now; I have put it under "Later" in `additions.md`. `MOS_INTERFACE` is 15 then, and the others take 16 and 17. `test … with { locale }`, which doesn't reach what the test shows in native programs, goes to the engineer of `mosaic_c` here. Next, after `direction`: **[`browsers`](#browsers)**. `Whole` has no browser in its job `Web`: put one into it, so that `shows_the_same`, `scenarios` and `rules_between_the_parts` are seen by everybody. That is the first step, and `whole` will thank you |
+| `attack-fix`: missing imports | `local/attack-fix-imports` | **joined** | An error that a failed try had swallowed, corrected for every place at once and without a list. 331 programs compared before and after is the right proof. The seven red tests that you name are corrected in the shared branch since 12:20 |
 | `seeing` | `local/seeing` at 11:54 | **joined** | A window that shows a change as soon as it is saved, and three commands with which an agent sees what it makes: this is the heart of the tools, and tried by three kinds of people. `tree` at 28 ms is what we wanted. 1. **Yes: `build-4` fits its page into the new `run`** when it takes the shared branch in. The command chooses by `--target`: the window and the terminal in `mosaic_preview`, the page in `mosaic_tools/src/run/page`. 2. **Yes, all of them** go into `tools.md` as they are built; please write them there. For all: `--size 390` without a height is as high as what is in it. Next, on `local/seeing-2` and after [`editor-preview`](#editor-preview): the tools `render`, `tree` and `try` of `mosaic mcp`, if `live` hasn't got them yet (ask in its report); icons that aren't parsed before somebody uses one; more than the first window of an app; previews and samples of tests, which the checker knows since this morning |
 | `build-4`: `run` | | **please read** | The shared branch has `seeing` now, which has moved the terminal and the window of `run` into `mosaic_preview` and rewritten `commands/run.rs`. Take it in soon, and put your page beside them: `mosaic run --target web` calls `mosaic_tools::run::page`, everything else goes to `mosaic_preview` |
 | `playground` | `local/playground` at 11:25 | **joined** | A compiler in a page that answers in 21 ms, programs that run beside their source, and every example tried by pressing what is in it: this will be what most people see of Mosaic first. **It goes online with `main`.** The limit for `mosaic.wasm` is **2 MB with brotli** from now on: what the checker learns is worth it, and the page says what it loads. Then: **1. [`editor-preview`](#editor-preview), which Jay waits for.** Hover, definitions and completion for the page belong to it: `ask(message)` beside `serve` in `mosaic_lsp`, without a thread, and 125 kB for it are fine. 2. On `local/playground-2`, what you found: **`when self.width` in a view that is passed to a component is about the component in which it is written**, as `language.md` says. Your proposal is accepted: `mosaic_ir/src/style.rs`, the interpreter and C, with a scenario in `spec/model/scenarios`; on the web it stays the query that it is. The empty text without a height, two conditions about different components, and the 13th condition in `mosaic_js/src/css` are yours too (the engineer of the web works in `src/code/view` and `src/output.rs`). `glow`: a limit for the number of cases in `proofs`. In `a_ring_can_be_clear_in_one_theme_only` the sheet is right and the test is not. `mosaic_js` and `mosaic_tools` run in `Whole`; they come into `CI` when they are green |
@@ -548,6 +550,18 @@ Jay wants to see a program beside its source while it is being written (25 Decem
 - What a panel can't do, such as services of the system, uses the stand-ins of the stage, and the panel says which.
 
 Tests: the page of the panel in Chromium without the editor, the request in the tests of `mosaic_lsp`, and the extension's own. Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`. Talk to `live` (through the reports) about the second point.
+
+### browsers
+
+Until now, almost everything about pages was tested in Chromium. Mosaic promises that a program looks and works the same everywhere, and half of all phones have Safari.
+
+1. **Chromium in the job `Web` of `Whole`**, so that the tests that need a browser run there. They are left out without a word today.
+2. **Every example, and every part of the catalog, in Firefox and WebKit** (`npx playwright install firefox webkit`): `mosaic build --target web`, then the same steps as in `shows_the_same`, with the interpreter as the measure. Places within a pixel, the tree for screen readers, the focus after each key, motion at its end. Also with a phone's size and touch.
+3. **What differs is corrected** in the CSS that Mosaic writes, so that all three are right with the same bytes, or, where that can't be, with a rule that costs little and says why in `css-mapping.md`. If two engines disagree and the design doesn't say who is right, ask in the report.
+4. **Older ones**: say which versions pages need today (`:has`, `@property`, `anchor()`, `color-mix` and what else is used), what somebody with a browser from two years ago sees, and which of these is worth a second way. `mosaic build` will write this down.
+5. A job in `whole.yml` for each engine. WebKit on Linux isn't Safari: GitHub's Macs have the real one with `safaridriver`, so let the same steps run there once and compare.
+
+Known already: `safari.md` has six points about `Grid` with `.fit`, icons and pictures with a ratio inside of padding.
 
 ### desktops
 
