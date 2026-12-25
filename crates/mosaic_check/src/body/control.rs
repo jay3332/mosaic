@@ -92,12 +92,7 @@ impl<'a> Body<'_, 'a> {
             && self.vars[*var].span == pattern.span
         {
             // `_` would also match `none`.
-            let text = self.c.text(value.span);
-            let test = if text.contains(' ') {
-                format!("({text}) != none")
-            } else {
-                format!("{text} != none")
-            };
+            let test = self.with_test(value.span, "!= none");
             let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
             let word = before.trim_end().strip_suffix("let");
             let whole = Span::new(
@@ -399,6 +394,7 @@ impl<'a> Body<'_, 'a> {
         let Some(or_else) = &i.or_else else {
             return self.if_statement(i, span);
         };
+        let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
         let otherwise = Branch {
             block: or_else,
@@ -406,6 +402,7 @@ impl<'a> Body<'_, 'a> {
             facts: otherwise,
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
+        self.after_test(i, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }
@@ -418,8 +415,10 @@ impl<'a> Body<'_, 'a> {
 
     /// An `if` whose value nobody uses.
     pub(super) fn if_statement(&mut self, i: &'a ast::If, span: Span) -> Expr {
+        let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
         let (then, then_end) = self.branch(&then, Self::steps);
+        self.after_test(i, reported);
         let Some(or_else) = &i.or_else else {
             self.meet(before, vec![then_end, Some(otherwise)]);
             let then = Box::new(to_type(then, TypeTable::VOID));

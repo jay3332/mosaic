@@ -66,6 +66,28 @@ test('links inside the app do not load a page', async () => {
   m.setLink(a, 'https://a.b/'), same(a.href, 'https://a.b/'), m.setLink(a, 'javascript:x'), same(a.hasAttribute('href'), false);
   await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
 });
+test('a program below the root of its site', async () => {
+  const from = m.currentPlace(), out = [];
+  m.site._path = '/shop';
+  try {
+    history.replaceState(null, '', '/shop'), same(m.currentPlace(), '/');
+    history.replaceState(null, '', '/shop/books/3?a=1#b'), same(m.currentPlace(), '/books/3?a=1#b');
+    const { list, go } = routed('/books/3?a=1#b');
+    go(['/books/3?a=1#b', '/']), same([location.pathname, history.state], ['/shop/', ['/books/3?a=1#b', '/']]);
+    go(['/books/3?a=1#b', '/']), history.back(), await until(() => list().length === 1), same([list(), location.pathname], [['/books/3?a=1#b'], '/shop/books/3']);
+    listen();
+    page('<div><a>in</a></div>', (o, find) => { find('a')._go = place => log.push(place) });
+    const a = document.querySelector('main a, body a'), stop = e => { out.push(e.defaultPrevented), e.preventDefault() };
+    addEventListener('click', stop);
+    m.setLink(a, ' /books/4 '), same(a.getAttribute('href'), '/shop/books/4'), a.click(), same(taken(), ['/books/4']);
+    // A link whose address changes can lead out of the program, too.
+    m.setLink(a, 'https://example.com/'), a.click(), same([taken(), out], [[], [true, false]]);
+    removeEventListener('click', stop);
+  } finally {
+    m.site._path = '';
+    history.replaceState(null, '', from);
+  }
+});
 
 const color = hex => m.parseColor(hex);
 /** A canvas of 100 by 100, and the color at a place in it. */
@@ -146,8 +168,14 @@ test('layout: how wide it is among others, and how high', () => {
   same([at('width:500px;align-items:start', '', rows), runs], [[200, 20], [[all, all], [200, all]]]);
   same([at('width:250px;align-items:start', '', rows), runs], [[150, 20], [[all, all], [150, all]]]);
   same(at('width:120px;align-items:start', '', rows), [60, 20]);
+  // But one that is cut can be.
+  same(at('width:120px;align-items:start', 'overflow:clip', rows), [20, 20]);
   // What takes all the room that there is: as wide as the widest child.
   same(at('width:500px;align-items:start', '', (children, l) => ({ $width: l.$width, $height: 20 })), [60, 20]);
+  // And all the height: as high as the highest child, which is told that height in a last run.
+  const high = (children, l) => { children[1].$place(0, 0, 60); children[0].$place(0, 0, 40); return { $width: 60, $height: l.$height } };
+  const [, line] = at('width:500px;align-items:start', '', high);
+  same([line > 0 && line < 100, runs], [true, [[all, all], [60, all], [60, line]]]);
   // A height from outside: once more with that.
   same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
 });

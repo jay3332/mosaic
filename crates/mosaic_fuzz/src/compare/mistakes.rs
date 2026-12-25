@@ -54,15 +54,29 @@ fn is_there(file: &File, at: &std::ops::Range<usize>) -> bool {
 
 fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let code = mistake.code;
-    // The programs around a mistake have names that nothing uses, and changes that nothing reads.
-    let without_unused = |all: &[Said]| -> Vec<Said> {
-        let unused = ["name.unused", "needs.unused", "statement.lost_change"];
-        all.iter()
-            .filter(|s| s.code == code || !unused.contains(&s.code))
-            .cloned()
-            .collect()
+    // The programs around a mistake have names that nothing uses, changes that nothing reads, and
+    // the like, and a mistake can make more of them.
+    let is_usual = |said: &Said| {
+        let usual = [
+            "name.unused",
+            "needs.unused",
+            "statement.lost_change",
+            "statement.lost_error",
+            "statement.unused",
+            "statement.unreachable",
+            "syntax.parens",
+        ];
+        said.is_warning && usual.contains(&said.code)
     };
-    let (right, wrong) = (&without_unused(right)[..], &without_unused(wrong)[..]);
+    let is_meant = |said: &Said| {
+        said.code == code && is_there(&mistake.wrong[said.at.0], &said.at.1)
+    };
+    let without_usual = |all: &[Said], is_meant: &dyn Fn(&Said) -> bool| -> Vec<Said> {
+        let rest = all.iter().filter(|s| !is_usual(s) || is_meant(s));
+        rest.cloned().collect()
+    };
+    let right = &without_usual(right, &|_| false)[..];
+    let wrong = &without_usual(wrong, &is_meant)[..];
     let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
     let source = |files: &[File]| {
         files

@@ -4,12 +4,17 @@
 //! what code needs to know of instances, as the [`Host`] of the code generator.
 
 mod app;
+mod build;
 mod calls;
+mod cells;
+mod choice;
 mod codes;
+mod facts;
 mod frame;
 mod gesture;
 mod inst;
 mod lists;
+mod loads;
 mod made;
 mod nodes;
 mod pieces;
@@ -18,8 +23,10 @@ mod reach;
 mod reads;
 mod remove;
 mod site;
+mod structs;
 mod style;
 mod text;
+mod themed;
 
 use std::sync::{Mutex, OnceLock};
 
@@ -76,7 +83,7 @@ impl<'c, 'p> Views<'c, 'p> {
             names.reserve(name);
         }
         let mut styles = Styles::new(program);
-        let facts = plan::facts(cx);
+        let facts = facts::facts(cx);
         let mut comp_names: Vec<Option<String>> = vec![None; program.comps.len()];
         for (id, comp) in program.comps.iter_enumerated() {
             if reached.contains(&id) {
@@ -87,10 +94,14 @@ impl<'c, 'p> Views<'c, 'p> {
         let plans: Vec<Option<Plan<'p>>> = (comp_names.into_iter().enumerate())
             .map(|(i, name)| {
                 let id = CompId::new(i);
-                Some(plan::plan(cx, &mut styles, &mut names, id, name?, &facts))
+                Some(build::plan(cx, &mut styles, &mut names, id, name?, &facts))
             })
             .collect();
-        let sheet = Sheet::new(program, &styles, &app::tokens(program));
+        let sheet = {
+            let mut extra = app::tokens(program);
+            extra.extend(codes::chosen_tokens(program, &reached));
+            Sheet::new(program, &styles, &extra)
+        };
         let mut style_names: IndexVec<StyleId, String> =
             (0..styles.list().len()).map(|_| String::new()).collect();
         for plan in plans.iter().flatten() {
@@ -303,17 +314,28 @@ impl Host for Views<'_, '_> {
     }
 
     fn for_function(&self, func: FuncId) -> Option<Box<dyn Host + '_>> {
+        if self.cx.services.is_themed(func) {
+            return Some(Box::new(themed::Themed(self)));
+        }
         let (comp, block) = self.cx.program.funcs[func].owner?;
         let plan = self.plan_of(comp)?;
-        let frame = plan.frame_of[block];
+        let frame = plan.frame_with(block);
         Some(Box::new(Site::new(self, plan, frame)))
     }
 
     fn instance_of(&self, needs: &mut Needs, func: FuncId) -> Option<Instance> {
+        if self.cx.services.is_themed(func) {
+            return Some(Instance {
+                ty: "const mos_around".into(),
+                name: "around".into(),
+                frame: String::new(),
+                is_block: false,
+            });
+        }
         let (comp, block) = self.cx.program.funcs[func].owner?;
         let plan = self.plan_of(comp)?;
         needs.add(Item::InstName(comp));
-        let frame = plan.frame_of[block];
+        let frame = plan.frame_with(block);
         let of = &plan.frames[frame];
         Some(Instance {
             ty: of.name.clone(),
@@ -362,7 +384,12 @@ impl Host for Views<'_, '_> {
         let cx = self.cx;
         match item {
             Item::InstName(comp) => self.define_names(out, comp),
-            Item::Inst(comp) => self.define_structs(out, comp),
+            Item::Inst(comp) => {
+                if let Some(plan) = self.plan_of(comp) {
+                    out.problems.extend(plan.problems.iter().cloned());
+                }
+                self.define_structs(out, comp);
+            }
             Item::Frame(comp, frame) => {
                 let Some(plan) = self.plan_of(comp) else {
                     return;
@@ -425,15 +452,6 @@ impl Host for Views<'_, '_> {
         if let Some(text) = text {
             out.push(&text);
         }
-    }
-}
-
-/// What a cell of a component means for a C text around it.
-fn own_of(cx: &Cx, ty: TyId) -> Own {
-    if cx.layouts.get(ty).counted {
-        Own::Lent
-    } else {
-        Own::Plain
     }
 }
 

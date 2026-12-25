@@ -7,7 +7,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind};
 use super::assigned::Assigned;
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
-use super::{Body, Part, Ret, VarKind};
+use super::{Body, LocalName, Part, Ret, VarKind};
 use crate::effects::EffectKind;
 use crate::refine::Facts;
 
@@ -51,6 +51,8 @@ impl<'a> Body<'_, 'a> {
         stmts: &'a [ast::Stmt],
         out: &mut Vec<Stmt>,
     ) -> Option<usize> {
+        let reported = self.c.diagnostics.len();
+        let mut leaves = None;
         for (i, stmt) in stmts.iter().enumerate() {
             if !self.statement(stmt, out) {
                 continue;
@@ -59,9 +61,11 @@ impl<'a> Body<'_, 'a> {
                 self.unreachable(next.span);
                 stmts[i + 1..].iter().for_each(|s| self.not_reached(s));
             }
-            return Some(i);
+            leaves = Some(i);
+            break;
         }
-        None
+        self.after_guards(stmts, reported);
+        leaves
     }
 
     pub(super) fn unreachable(&mut self, span: Span) {
@@ -308,6 +312,16 @@ impl<'a> Body<'_, 'a> {
             let rest = Span::new(span.file, value_span.end, block.span.end);
             self.report(diagnostic.fix(FixStatus::Certain, "remove the `else`", rest, ""));
         }
+        if let PatternKind::Name(_) = pattern.kind
+            && matches!(self.c.kind(found), Ty::Optional(_))
+            && let Some((_, LocalName::Var(var))) = self.names.last()
+            && self.vars[*var].span == pattern.span
+        {
+            // `_` would also match `none`.
+            let test = self.with_test(value_span, "== none");
+            let head = Span::new(span.file, span.start, block.span.start);
+            self.vars[*var].instead = Some((head, format!("if {test} ")));
+        }
         self.matched(&value, &ir, true);
         let otherwise = if otherwise.ty == TypeTable::NEVER {
             otherwise
@@ -316,6 +330,15 @@ impl<'a> Body<'_, 'a> {
         };
         let kind = StmtKind::LetPattern(ir, value, Some(otherwise));
         (Stmt { kind, span }, false)
+    }
+
+    /// `x == none` or `(await f()) != none` for the value at a place.
+    pub(super) fn with_test(&self, value: Span, with: &str) -> String {
+        let text = self.c.text(value);
+        match text.contains(' ') {
+            true => format!("({text}) {with}"),
+            false => format!("{text} {with}"),
+        }
     }
 
     /// The block of a `let … else` whose end can be reached.

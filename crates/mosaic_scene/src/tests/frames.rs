@@ -90,7 +90,7 @@ fn sizes_are_told_in_one_turn() {
         Call::Event(node, EventId::Resize, EventData::Size(size(world, node)))
     };
     let mut expected: Vec<Call> = [node, children[0], children[1]]
-        .map(|n| Call::Resized(n, size(&world, n)))
+        .map(|n| Call::Resized(n, 0, size(&world, n)))
         .to_vec();
     expected.extend([node, children[0], children[1], children[2]].map(|n| event(&world, n)));
     expected.extend([Call::Settle, Call::Mounted]);
@@ -98,12 +98,89 @@ fn sizes_are_told_in_one_turn() {
     world.set(children[0], 0, px(30.0));
     world.check();
     let expected = [
-        Call::Resized(children[0], Size::new(30.0, 10.0)),
+        Call::Resized(children[0], 0, Size::new(30.0, 10.0)),
         event(&world, children[0]),
         Call::Settle,
         Call::Mounted,
     ];
     assert_eq!(world.host.take(), expected);
+}
+
+/// Each instance hears only of what it uses: a change of the other side alone is no new size for it. Handlers hear of
+/// both.
+#[test]
+fn a_new_size_is_one_that_matters() {
+    let mut world = World::new(200.0, 100.0);
+    let spec = block(10.0, 10.0, RED)
+        .slot(PropId::Width, 0)
+        .slot(PropId::Height, 1)
+        .watch_sides(true, false)
+        .watch_sides(false, true)
+        .on(EventId::Resize);
+    let node = world.add(spec);
+    let mut step = |width: f32, height: f32| {
+        world.set(node, 0, px(width));
+        world.set(node, 1, px(height));
+        world.host.take();
+        world.check();
+        let mut calls = world.host.take();
+        calls.retain(|call| !matches!(call, Call::Settle | Call::Mounted));
+        calls
+    };
+    let heard = |watchers: &[usize], width: f32, height: f32| {
+        let size = Size::new(width, height);
+        let mut calls: Vec<Call> = watchers
+            .iter()
+            .map(|&watcher| Call::Resized(node, watcher, size))
+            .collect();
+        calls.push(Call::Event(node, EventId::Resize, EventData::Size(size)));
+        calls
+    };
+    assert_eq!(step(20.0, 20.0), heard(&[0, 1], 20.0, 20.0));
+    assert_eq!(step(30.0, 20.0), heard(&[0], 30.0, 20.0));
+    assert_eq!(step(30.0, 40.0), heard(&[1], 30.0, 40.0));
+    assert_eq!(step(30.0, 40.0), []);
+    assert_eq!(step(10.0, 10.0), heard(&[0, 1], 10.0, 10.0));
+}
+
+/// The height changes in the same frame, after the width did. That is the first new size of the one that uses the
+/// height, so it doesn't wait for the next frame.
+#[test]
+fn each_hears_of_one_size_in_a_frame() {
+    let mut world = World::new(200.0, 100.0);
+    let spec = block(10.0, 10.0, RED)
+        .slot(PropId::Width, 0)
+        .slot(PropId::Height, 1);
+    let node = world.add(spec.watch_sides(true, false).watch_sides(false, true));
+    world.set(node, 0, px(10.0));
+    world.set(node, 1, px(10.0));
+    world.check();
+    world.host.take();
+    let mut turns = 0;
+    world.host.settle = Some(Box::new(move |scene| {
+        turns += 1;
+        match turns {
+            1 => scene.set(node, 0, 1, px(30.0)),
+            2 => scene.set(node, 0, 0, px(40.0)),
+            _ => {}
+        }
+    }));
+    world.set(node, 0, px(20.0));
+    world.frame();
+    let resized = |world: &mut World| {
+        let mut calls = world.host.take();
+        calls.retain(|call| matches!(call, Call::Resized(..)));
+        calls
+    };
+    let expected = [
+        Call::Resized(node, 0, Size::new(20.0, 10.0)),
+        Call::Resized(node, 1, Size::new(20.0, 30.0)),
+    ];
+    assert_eq!(resized(&mut world), expected);
+    // The width changed a second time.
+    world.frame();
+    let expected = [Call::Resized(node, 0, Size::new(40.0, 30.0))];
+    assert_eq!(resized(&mut world), expected);
 }
 
 /// Views without a size have been laid out too, which code that waits for it has to know.
@@ -115,7 +192,7 @@ fn no_size_is_told_as_well() {
     assert!(world.host.take().is_empty());
     world.check();
     let zero = Size::default();
-    assert_eq!(world.host.take()[0], Call::Resized(node, zero));
+    assert_eq!(world.host.take()[0], Call::Resized(node, 0, zero));
     world.check();
     assert_eq!(world.host.take(), [Call::Mounted]);
 }

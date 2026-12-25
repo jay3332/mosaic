@@ -126,13 +126,12 @@ impl<'p> Gen<'p> {
         let asks_dark = has_parts && of.cells.iter().any(is_dark);
         let mut reads = asks_dark;
         mosaic_ir::visit::each_code(of, &mut |_, code| {
-            reads = reads || super::values::reads_tokens(program, &code.expr);
+            reads = reads || self.reads_tokens(&code.expr);
         });
         if !reads || (!asks_dark && self.has_one_look()) {
             return;
         }
         let o = self.owner();
-        self.uses(Of::THEME);
         let from = if has_parts {
             self.call("themeOf", vec![o.clone()], Span::default())
         } else {
@@ -141,9 +140,11 @@ impl<'p> Gen<'p> {
         let bit = take_bit(next_bit);
         let args = vec![o, from, js::Expr::int(1), js::Expr::int(bit.into())];
         let follow = self.call("follow", args, Span::default());
-        let theme = self.save("theme", follow);
+        let theme = self.var("theme");
+        self.out.push(Stmt::constant(theme, follow));
         let cells = self.cells();
-        cells.set_theme_bits(bit);
+        cells.set_theme(theme, bit);
+        let theme = js::Expr::from(theme);
         if has_parts {
             for (id, cell) in of.cells.iter_enumerated() {
                 if is_dark(cell) {
@@ -151,6 +152,18 @@ impl<'p> Gen<'p> {
                     cells.set_bits(id, bit);
                 }
             }
+        }
+    }
+
+    /// Leaves out what follows the theme if nothing has needed it: most tokens are only in the style sheet.
+    pub(super) fn finish_theme(&mut self) {
+        match self.body.cells.theme() {
+            Some((var, false)) if !super::events::uses(&self.out, var) => self.out.retain(|stmt| {
+                !matches!(&stmt.kind, js::tree::StmtKind::Let(_, parts)
+                    if matches!(parts[..], [(js::tree::Binding::Var(v), _)] if v == var))
+            }),
+            Some(_) => self.uses(Of::THEME),
+            None => {}
         }
     }
 
@@ -193,7 +206,8 @@ impl<'p> Gen<'p> {
         let plan = self.plan();
         let comp = self.current_comp();
         let mut element = Element::new("div");
-        element.set("class", plan.stand_ins.get(&comp).map_or("m", String::as_str));
+        let css = &plan.views[plan.stand_ins[&comp]];
+        element.set("class", &css.classes.concat());
         let node = NodeRef::default();
         element.node = node.clone();
         let mut text = String::new();
@@ -269,8 +283,9 @@ impl<'p> Gen<'p> {
         let theme = self.body.cells.theme_bits();
         if theme != 0
             && let FuncBody::Expr(body) = &self.program.funcs[id].body
-            && super::values::reads_tokens(self.program, body)
+            && self.reads_tokens(body)
         {
+            self.body.cells.ask_theme();
             bits |= theme;
         }
         bits

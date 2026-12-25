@@ -231,7 +231,7 @@ impl Scene {
         say(node.is(Interaction::Hovered) && node.events != 0, "hovered");
         say(node.is(Interaction::Pressed) && node.events != 0, "pressed");
         say(node.layer().is_some_and(|layer| layer.modal), "modal");
-        say(node.look.clip, "clip");
+        say(node.layout.clip, "clip");
         say(crate::look::yes(&self.value(ix, PropId::Hidden)), "hidden");
         say(node.is_inert(), "inert");
         say(node.has(Flags::LEAVING), "leaving");

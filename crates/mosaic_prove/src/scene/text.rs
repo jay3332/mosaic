@@ -40,12 +40,12 @@ struct Piece {
 type Fonts = Vec<(Formula, Rc<str>)>;
 
 impl Machine<'_> {
-    /// What the outermost view inherits.
+    /// What the outermost view inherits, and that of a part with a theme of its own.
     pub(super) fn window_look(&mut self) -> Inherited {
         let token = |m: &mut Self, name: &str| {
             let tokens = m.program.tokens.iter_enumerated();
             let id = tokens.into_iter().find(|(_, t)| t.name == name)?.0;
-            Some(m.token(id))
+            Some(m.token_at(None, id))
         };
         let color = token(self, "color.text").unwrap_or(Value::Num(0xff.into()));
         let font = token(self, "font.body").unwrap_or_else(|| {
@@ -199,7 +199,9 @@ impl Machine<'_> {
             line += more;
         }
         let overflow = self.choice_of(s, PropId::Overflow, Overflow::from_u8, Overflow::Wrap);
-        let most = self.number_of(s, PropId::MaxLines, Term::zero());
+        // Without `max_lines`, only `.ellipsis` has a limit, which is one line.
+        let is_one = matches!(overflow.only(), Some(Overflow::Ellipsis));
+        let most = self.number_of(s, PropId::MaxLines, i64::from(is_one).into());
         let most = self.g.cx.positive(most);
         let hard = self.texts.hard_lines(&mut self.g.cx, &text);
         let unlimited = self.g.cx.le(&most, &Term::zero());
@@ -247,17 +249,16 @@ impl Machine<'_> {
                 (widths, Lines::Wrap { most, hard })
             }
             Overflow::Ellipsis => {
-                let most = most.unwrap_or(1.into());
-                let mut widths = self.widths_in(text, fonts, &format!("{most:?}…"));
+                let mut widths = self.widths_in(text, fonts, &format!("{}…", shown(&most)));
                 widths.least = Term::zero();
-                let one = self.g.cx.le(&most, &1.into());
+                let one = match &most {
+                    Some(most) => self.g.cx.le(most, &1.into()),
+                    None => Formula::FALSE,
+                };
                 let lines = if is_true(&one) {
                     Lines::One
                 } else {
-                    Lines::Wrap {
-                        most: Some(most),
-                        hard,
-                    }
+                    Lines::Wrap { most, hard }
                 };
                 (widths, lines)
             }

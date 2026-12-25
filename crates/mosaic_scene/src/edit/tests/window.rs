@@ -324,9 +324,11 @@ fn a_field_glides_on() {
     for system in [System::Apple, System::Other] {
         let mut window = Window::new(column().with([area().size(100.0, 60.0)]));
         window.world.scene.set_system(system);
-        window.world.set(window.node(0), 0, string(&lines.join("\n")));
+        window
+            .world
+            .set(window.node(0), 0, string(&lines.join("\n")));
         window.wait(16.0);
-        // 10 px in 10 ms, five times.
+        // Five steps with two frames after each, so about 600 px per second.
         let throw = |window: &mut Window, by: f32| {
             window.pointer(PointerAction::Down, touch, (20.0, 55.0));
             for step in 1..=5 {
@@ -335,13 +337,13 @@ fn a_field_glides_on() {
             }
             window.pointer(PointerAction::Up, touch, (20.0, 55.0 + by * 5.0));
         };
-        throw(&mut window, -10.0);
+        throw(&mut window, -25.0);
         let lifted = window.offset(0).y;
-        for _ in 0..10 {
+        for _ in 0..5 {
             window.wait(10.0);
         }
         let later = window.offset(0).y;
-        assert!(later > lifted + 40.0, "{lifted} {later}");
+        assert!(later > lifted + 30.0, "{lifted} {later}");
         // A finger stops it, and that is no press on the text.
         let before = window.state(0);
         window.pointer(PointerAction::Down, touch, (20.0, 20.0));
@@ -352,7 +354,7 @@ fn a_field_glides_on() {
         assert_eq!((window.offset(0).y, window.state(0)), (held, before));
         assert!(window.world.scene.focused().is_none());
         // At the end it just stops.
-        throw(&mut window, 10.0);
+        throw(&mut window, 40.0);
         for _ in 0..300 {
             window.wait(10.0);
             assert!(window.offset(0).y >= 0.0);
@@ -362,7 +364,7 @@ fn a_field_glides_on() {
         window.world.scene.focus(Some(window.node(0)), false);
         window.key("Control-Home");
         window.key("Command-Up");
-        throw(&mut window, -10.0);
+        throw(&mut window, -25.0);
         window.wait(50.0);
         assert!(window.offset(0).y > 60.0);
         window.key("x");

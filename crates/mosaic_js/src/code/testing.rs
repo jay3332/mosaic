@@ -29,6 +29,13 @@ impl<'p> Gen<'p> {
         for (var, name) in [(var, "tests"), (run, "runTest")] {
             self.script.exports.push((var, Symbol::new(name)));
         }
+        // What the views need, which are known when everything is there.
+        self.finish();
+        let themes = self.start_themes();
+        self.finish();
+        let listeners = self.listeners();
+        self.script.start.extend(themes);
+        self.script.start.extend(listeners);
     }
 
     /// What stands after `with`: a function that puts it in the scope of the owner that it gets. All values are computed at once, but services

@@ -146,7 +146,6 @@ pub(crate) fn add(
     copy(PropId::Z, "z-index", Format::Whole);
     copy(PropId::Color, "color", Format::Color);
     copy(PropId::TextAlign, "text-align", Format::Word(TEXT_ALIGNS));
-    copy(PropId::FocusRing, "--ring", Format::Color);
     copy(PropId::CaretColor, "--caret", Format::Color);
     copy(PropId::SelectionColor, "--picked", Format::Color);
     copy(PropId::PlaceholderColor, "--hint", Format::Color);
@@ -176,6 +175,11 @@ pub(crate) fn add(
     }
     if kind == NodeKind::Layer {
         copy(PropId::Scrim, "--scrim", Format::Paint(Longer::Asked));
+    }
+    if let Some(ring) = state.text(PropId::FocusRing, Format::Color) {
+        // One that can't be seen isn't for what is inside.
+        let is_clear = state.test(PropId::FocusRing) == Some(Test::Clear);
+        look.set(if is_clear { "outline-color" } else { "--ring" }, ring);
     }
     let sticks = [
         Classes::KT,

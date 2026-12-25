@@ -21,6 +21,7 @@
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
+.cl { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
@@ -81,8 +82,17 @@ img.ratio { width: fit-content; }
 .Sy > .Y > .fy, .Sy > .Y > .fl { flex-basis: 0px; }
 .B > .fl { width: 100% !important; height: 100% !important; }
 
-/* Scrolls, and what holds them, shrink. */
-.C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: 0; }
+/* In a box, views that fill have no say in how large it is where others don't fill: --nx to --xy are their limits. */
+.ox > .m { --nx: 0px; --xx: 100%; }
+.oy > .m { --ny: 0px; --xy: 100%; }
+.ox > :is(.fx, .fl):not(.cover) { width: var(--nx) !important; min-width: min(100%, var(--xx)) !important; max-width: none !important; }
+.oy > :is(.fy, .fl):not(img) { height: var(--ny) !important; min-height: min(100%, var(--xy)) !important; max-height: none !important; }
+
+/* A word that is longer than its place breaks. */
+.C > .tx, .B > .tx { max-width: 100%; }
+
+/* What cuts or scrolls something shrinks, and what holds such a view. A field with several lines keeps one. */
+.C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: var(--line, 0px); }
 .Y > .s:not(.h, .ratio), .Y > .s.fl { flex-shrink: 0; min-height: auto; }
 
 /* Content of scrolls is never narrower than it wants to be along the axis. */

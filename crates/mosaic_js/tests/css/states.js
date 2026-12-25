@@ -18,7 +18,7 @@ border-top-left-radius border-top-right-radius border-bottom-right-radius border
 box-shadow opacity filter backdrop-filter overflow-x overflow-y cursor mix-blend-mode isolation
 translate rotate scale transform transform-origin z-index top right bottom left
 color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric text-align text-decoration-line white-space word-break
--webkit-line-clamp user-select pointer-events transition-duration transition-timing-function transition-delay animation-name contain --ring`.split(/\s+/);
+-webkit-line-clamp user-select pointer-events transition-duration transition-timing-function transition-delay animation-name contain --ring outline-color`.split(/\s+/);
 // What an element needs around another one that has the gradient.
 const HOLDER = 'position isolation top right bottom left'.split(' ');
 // What a view has when others of its elements do the rest.
@@ -39,7 +39,7 @@ function look(properties) {
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' && css.outlineStyle === 'none' ? '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {

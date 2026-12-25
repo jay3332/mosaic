@@ -425,6 +425,7 @@ impl<'a> Body<'_, 'a> {
 
     fn view_if(&mut self, i: &'a ast::If, span: Span, out: &mut Vec<View>) {
         let then = self.inner_block();
+        let reported = self.c.diagnostics.len();
         self.enter(Ret::Nothing, false);
         let (cond, branch, otherwise, before) = self.apart(|b| {
             b.binding = Some(then);
@@ -432,6 +433,7 @@ impl<'a> Body<'_, 'a> {
         });
         let cond = self.end_code(cond);
         let mut ends = vec![self.view_branch(&branch, then)];
+        self.after_test(i, reported);
         let or_else = match &i.or_else {
             Some(block) => {
                 let id = self.inner_block();

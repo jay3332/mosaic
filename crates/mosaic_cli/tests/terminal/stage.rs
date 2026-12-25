@@ -14,6 +14,9 @@
 //! wait Some words
 //! press Down Down Enter "text" Ctrl+S
 //! click Some words
+//! point Some words
+//! drag 10 5 20 5              from a column and line to another
+//! paste some text
 //! wheel 10 5 3
 //! resize 60 20
 //! rest 500
@@ -79,6 +82,10 @@ fn perform(script: &str, kind: super::play::Kind) {
             "wheel" => {
                 let numbers = numbers(words);
                 play.wheel((numbers[0] as usize, numbers[1] as usize), numbers[2]);
+            }
+            "drag" => {
+                let n: Vec<usize> = numbers(words).iter().map(|n| *n as usize).collect();
+                play.drag((n[0], n[1]), (n[2], n[3]));
             }
             "resize" => {
                 let numbers = numbers(words);

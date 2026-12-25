@@ -728,9 +728,13 @@ fn asks_height(arena: &Arena, id: u32, main: char, direct: bool) -> bool {
         }
     }
     let given = !filled && (matches!(style.height, Extent::Px(_)) || has_ratio(node));
-    if given {
-        return false;
-    }
+    !given && asks_inside(arena, id)
+}
+
+/// Whether the same holds for something in a row, column or flow, which has no height of its own.
+fn asks_inside(arena: &Arena, id: u32) -> bool {
+    let node = &arena.nodes[id as usize];
+    let children = || node.children.iter().copied();
     match node.kind {
         Some(NodeKind::Column) => {
             // Shares of what is left differ from shares of everything, unless one view gets all of it.
@@ -914,6 +918,7 @@ fn is_plain_column(arena: &Arena, children: &[u32]) -> bool {
             _ => true,
         }
         && !filled
+        && !style.clip
         && style.aspect <= 0.0
         && style.align_self.is_none()
         && style.sticky == Sticky::Off
@@ -1262,15 +1267,11 @@ fn tree(seed: u64) -> Arena {
     }
     for id in 0..arena.nodes.len() as u32 {
         // Where a height in % or a weight depends on it, a view that cuts is one element, and views further out count the least width of its content.
-        let depends = arena.nodes[id as usize]
-            .children
-            .iter()
-            .any(|&c| asks_height(&arena, c, main_axis(&arena.nodes[id as usize]), false));
+        let depends = asks_inside(&arena, id);
         let node = &mut arena.nodes[id as usize];
-        let is_line = matches!(node.kind, Some(NodeKind::Row | NodeKind::Column | NodeKind::Flow));
         // Without children it would stand on the inner edge of its padding, and it has nothing to cut.
         let is_empty = node.children.is_empty() && node.kind != Some(NodeKind::Text);
-        if (is_line && depends) || is_empty {
+        if depends || is_empty {
             node.style.clip = false;
         }
         // Lines that end where the text says so, because its letters have no width here.
@@ -1299,6 +1300,24 @@ fn word_sticks_out(arena: &Arena) -> bool {
             })
             && node.words.widths().least + frame > arena.rect(id as u32).width + 0.5
     })
+}
+
+/// The size of an `Icon` in px is that of its drawing. In a page it is that of the whole box, like for everything else.
+fn with_frames(arena: &Arena) -> Arena {
+    let mut arena = arena.clone();
+    for node in &mut arena.nodes {
+        if node.kind == Some(NodeKind::Icon) {
+            let style = &mut node.style;
+            let (pad, border) = (style.pad, style.border);
+            if let Extent::Px(width) = &mut style.width {
+                *width += pad.start + pad.end + border.start + border.end;
+            }
+            if let Extent::Px(height) = &mut style.height {
+                *height += pad.top + pad.bottom + border.top + border.bottom;
+            }
+        }
+    }
+    arena
 }
 
 fn main() {
@@ -1345,7 +1364,7 @@ fn main() {
                 },
                 if rtl { " dir=rtl" } else { "" }
             );
-            element(&arena, 0, gaps, &mut html);
+            element(&with_frames(&arena), 0, gaps, &mut html);
             html += "</div>\n";
             let _ = write!(expected, "{{\"seed\":{seed},\"windows\":[");
             let mut layout = Layout::new();

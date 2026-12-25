@@ -81,7 +81,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
         }
         if plan.uses_size {
-            t.line("mos_node_watch_size(f->parent, self);");
+            let (width, height) = plan.sides;
+            t.line(&format!("mos_node_watch_size(f->parent, self, {width}, {height});"));
         }
     }
 
@@ -359,9 +360,4 @@ impl<'c, 'p> Views<'c, 'p> {
 /// A `px?` as the library takes it.
 fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
-}
-
-/// The field that says whether a cell has a value, for code outside of this module.
-pub(super) fn has(plan: &super::plan::Plan, cell: mosaic_ir::CellId) -> String {
-    flag_of(plan, cell)
 }

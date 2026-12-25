@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx};
+use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
@@ -25,6 +26,8 @@ pub(in crate::code) struct Facts {
     pub themes: Vec<ThemeId>,
     /// Those that code uses as values, for a view or for the page.
     pub given: Vec<ThemeId>,
+    /// Tokens that aren't the same constant in all of [`Facts::themes`], so that code has to ask the theme for them.
+    pub varying: BitSet,
     /// Views are looked for by their `id`.
     pub asks_focus: bool,
 }
@@ -77,12 +80,21 @@ impl Facts {
                 themes.push(*id);
             }
         }
+        let mut varying = BitSet::new();
+        for token in program.tokens.indices() {
+            let mut values = themes.iter().map(|theme| &program.themes[*theme].values[token]);
+            let first = values.next().and_then(Constant::new);
+            if first.is_none() || !values.all(|value| Constant::new(value) == first) {
+                varying.insert(token.index());
+            }
+        }
         Self {
             moving,
             is_ordered: is_ordered(program),
             has_parts: looks.has_parts,
             themes,
             given: looks.themes,
+            varying,
             asks_focus: looks.asks_focus,
         }
     }

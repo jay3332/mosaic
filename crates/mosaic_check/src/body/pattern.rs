@@ -355,25 +355,8 @@ impl<'a> Body<'_, 'a> {
 
     /// `value is pattern` in a condition, as `let pattern = value`.
     fn as_binding(&self, value: Span, pattern: Span) -> Option<(Span, String)> {
-        let text = &self.c.project.sources.file(value.file).text;
-        let mut whole = value.to(pattern);
-        let mut new = format!("let {} = {}", self.c.text(pattern), self.c.text(value));
-        // A `let` stands by itself between commas.
-        let before = text[..value.start as usize].trim_end();
-        if let Some(before) = before.strip_suffix("&&") {
-            whole.start = before.trim_end().len() as u32;
-            new.insert_str(0, ", ");
-        } else if !before.ends_with("if") {
-            return None;
-        }
-        let after = text[pattern.end as usize..].trim_start();
-        if after.starts_with("&&") {
-            whole.end = (text.len() - after.len() + 2) as u32;
-            new.push(',');
-        } else if !after.starts_with('{') {
-            return None;
-        }
-        Some((whole, new))
+        let new = format!("let {} = {}", self.c.text(pattern), self.c.text(value));
+        self.as_let(value.to(pattern), new)
     }
 
     fn bind(&mut self, name: Ident, ty: TyId, top: bool, names: &mut Names) -> Option<PatternVar> {

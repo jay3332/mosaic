@@ -97,6 +97,7 @@ impl<'p> Gen<'p> {
         }
         self.declare_functions();
         self.declare_watches(comp);
+        self.finish_theme();
         self.out.push(Stmt::new(Js::Return(Some(o.into()))));
         let stmts = self.close(outer);
         js::Func::arrow(params, stmts)

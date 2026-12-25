@@ -57,6 +57,11 @@ impl<'p> Gen<'p> {
         self.finish();
         let top = self.of_runtime("top");
         let mut start = Vec::new();
+        let home = self.options.base_path.trim_end_matches('/').to_owned();
+        if !home.is_empty() && (self.runtime.parts.has(Of::LINK) || self.has_places()) {
+            let path = self.of_runtime("site").member("_path");
+            start.push(Stmt::expr(js::Expr::assign(path, js::Expr::str(&home))));
+        }
         // Services of the app are there for all of its windows.
         let program = self.program;
         let provides = program.app.iter().flat_map(|app| &app.provides);
@@ -115,7 +120,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `startThemes(Day, Night)`, if code reads values of the theme.
-    pub(super) fn start_themes(&mut self) -> Option<Stmt> {
+    pub(in crate::code) fn start_themes(&mut self) -> Option<Stmt> {
         if !self.runtime.parts.has(Of::THEME) {
             return None;
         }
@@ -127,7 +132,7 @@ impl<'p> Gen<'p> {
     }
 
     /// What the page listens to.
-    pub(super) fn listeners(&mut self) -> Vec<Stmt> {
+    pub(in crate::code) fn listeners(&mut self) -> Vec<Stmt> {
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {
@@ -170,8 +175,8 @@ impl<'p> Gen<'p> {
         let mut html = String::from(
             "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
         );
-        // Pages for routes are deeper than the files.
-        if self.has_routes() {
+        // Pages for places are deeper than the files.
+        if self.has_places() {
             html.push_str("<base");
             super::html::attribute(&mut html, "href", base);
             html.push('>');
@@ -184,7 +189,13 @@ impl<'p> Gen<'p> {
             super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
             html.push('>');
         }
-        html.push_str("<link rel=stylesheet href=app.css><script type=module src=app.js></script>\n<body class=");
+        html.push_str("<link rel=stylesheet href=app.css><script type=module");
+        html.push_str(match self.options.entry {
+            // Whoever runs the tests chooses one: `program.runTest(program.tests[0][1], program.tests[0][2])`.
+            Entry::Tests => ">import * as program from './app.js'; globalThis.program = program",
+            _ => " src=app.js>",
+        });
+        html.push_str("</script>\n<body class=");
         html.push_str(crate::css::WINDOW_CLASS);
         html.push('>');
         Page {

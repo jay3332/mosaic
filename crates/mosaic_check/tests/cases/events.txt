@@ -613,3 +613,16 @@ async func known(key: Key) -> bool needs {} = key.text == "a"
 component Page {
   Box(on key(k) => await known(k)) { "" }
 }
+>> async.no_wait 4:20 `await `: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+
+## events that are given like properties
+component Page {
+  state n = 0
+  Column {
+    Button("a", click: () => n += 1)
+    Button("a", click: () => { n += 1; n += 2 })
+    TextField("b", value: "a", change: text => n = text.count)
+    Text("$n")
+  }
+}

@@ -227,6 +227,10 @@ pub enum Test {
     Case(u8),
     /// It is there, whatever it is.
     Some,
+    /// It is a color that can be seen.
+    Seen,
+    /// It is one that can't.
+    Clear,
     /// `Tracks`: a list of columns none of which takes what is free. `.fit` is `Tag(1)`.
     Fixed,
     /// Anything else, but `.fit`.
@@ -250,6 +254,7 @@ impl Test {
                 is_pair(Self::True, Self::False)
                     || is_pair(Self::Positive, Self::Zero)
                     || is_pair(Self::Many, Self::One)
+                    || is_pair(Self::Seen, Self::Clear)
                     || is_pair(Self::Stroked, Self::Filled)
                     || is_pair(Self::Fixed, Self::Shared)
                     || is_pair(Self::Fixed, Self::Tag(1))
@@ -275,6 +280,8 @@ impl Test {
             Self::Zero => float(e).is_nan() || float(e) <= 0.0,
             Self::Many => value::int(e) > 1,
             Self::One => value::int(e) <= 1,
+            Self::Seen => value::rgba(e) & 0xff != 0,
+            Self::Clear => value::rgba(e) & 0xff == 0,
             Self::Tag(tag) | Self::Case(tag) => case(e)?.0 == u32::from(tag),
             Self::Fixed => !value::columns_fill(e),
             Self::Shared => value::columns_fill(e) && !matches!(case(e), Some((1, _))),
@@ -294,6 +301,9 @@ impl Test {
             Self::Zero => format!("!({value}>0)"),
             Self::Many => format!("{value}>1"),
             Self::One => format!("{value}<=1"),
+            // Neither of them is true for `undefined`.
+            Self::Seen => format!("{value}%256>0"),
+            Self::Clear => format!("{value}%256===0"),
             Self::Tag(tag) => format!("{value}?._tag==={tag}"),
             Self::Case(case) => format!("{value}==={case}"),
             Self::Fixed => {
@@ -324,6 +334,8 @@ pub(crate) enum Kinds {
     Many,
     /// Limits, which can be missing.
     Optional,
+    /// Colors, which can be missing, or leave nothing on the screen.
+    Color,
     Stroke,
 }
 
@@ -353,7 +365,7 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         P::ColumnSpan => Kinds::Many,
         P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight | P::LineGap => Kinds::Optional,
         // Without one it is that of the view around, which a custom property that isn't valid wouldn't be.
-        P::FocusRing => Kinds::Optional,
+        P::FocusRing => Kinds::Color,
         P::Data => Kinds::Stroke,
         _ => return None,
     })
@@ -440,6 +452,8 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
         Kinds::Many => Test::One,
         Kinds::Optional if is_number(inner) && float(inner).is_nan() => Test::None,
         Kinds::Optional => Test::Some,
+        Kinds::Color if value::rgba(inner) & 0xff == 0 => Test::Clear,
+        Kinds::Color => Test::Seen,
         Kinds::Stroke => {
             if float(Part::IconStroke.of(inner)) > 0.0 {
                 Test::Stroked
@@ -477,6 +491,7 @@ fn any(program: &Program, prop: PropId, kinds: Kinds, ty: TyId, out: &mut BTreeS
         Kinds::Optional => {
             out.insert(Test::Some);
         }
+        Kinds::Color => out.extend([Test::Seen, Test::Clear]),
         Kinds::Stroke => out.extend([Test::Stroked, Test::Filled]),
     }
 }

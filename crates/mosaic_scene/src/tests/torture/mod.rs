@@ -715,7 +715,7 @@ impl crate::Host for Quiet<'_> {
         made::draw(self.variant(node), canvas, size);
     }
 
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

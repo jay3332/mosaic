@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncBody, FuncId, Program, ServiceId};
+use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncBody, FuncId, Program, ServiceId, TokenId};
 
 use super::plan::{LayerPiece, On, Piece, Plan, Provides, UsePiece};
 use super::reads::{self, Reads};
@@ -15,6 +15,27 @@ use crate::maps::HashSet;
 pub(crate) struct Used {
     pub services: BTreeSet<ServiceId>,
     pub theme: bool,
+}
+
+/// Something in the views of a component that has to be looked at again when it changes.
+#[derive(Clone, Copy)]
+pub(crate) enum Look<'a> {
+    Code(&'a Code),
+    /// The value of a slot, and whether it can be missing.
+    Slot(&'a Expr, bool),
+    /// The width of the instance.
+    Width,
+}
+
+impl Look<'_> {
+    /// What it reads.
+    pub fn reads(self, program: &Program, comp: CompId) -> Reads {
+        match self {
+            Self::Code(code) => reads::of(program, comp, &code.expr),
+            Self::Slot(expr, may_miss) => reads::of_slot(program, comp, expr, may_miss),
+            Self::Width => Reads::width(),
+        }
+    }
 }
 
 /// What an instance of a component needs to have at hand.
@@ -60,6 +81,28 @@ impl Visitor for FindUses<'_, '_> {
         }
         read::walk_expr(self, e);
     }
+    fn attr(&mut self, attr: &mosaic_ir::Attr) {
+        let e = super::style::bare(&attr.value.expr);
+        let may_miss = matches!(self.cx.program.types.get(e.ty), mosaic_ir::Ty::Optional(_));
+        reads::each_computed(e, may_miss, &mut |_| {}, &mut |e| self.expr(e));
+    }
+}
+
+/// The tokens that these components choose for slots.
+pub(crate) fn chosen_tokens(program: &Program, comps: &HashSet<CompId>) -> BTreeSet<TokenId> {
+    struct Find(BTreeSet<TokenId>);
+    impl Visitor for Find {
+        fn attr(&mut self, attr: &mosaic_ir::Attr) {
+            let e = super::style::bare(&attr.value.expr);
+            reads::each_computed(e, false, &mut |token| _ = self.0.insert(token), &mut |_| {});
+            read::walk_code(self, &attr.value);
+        }
+    }
+    let mut find = Find(BTreeSet::new());
+    for comp in comps {
+        find.component(&program.comps[*comp]);
+    }
+    find.0
 }
 
 /// Calls `look` with what each code reads whose result the views of a component show.
@@ -85,12 +128,7 @@ pub(crate) fn in_frame(
     views: &[Piece],
     look: &mut dyn FnMut(&Reads),
 ) {
-    each_piece(views, &mut |code| {
-        look(&match code {
-            Some(code) => reads::of(cx.program, plan.id, &code.expr),
-            None => Reads::width(),
-        });
-    });
+    each_piece(views, &mut |of| look(&of.reads(cx.program, plan.id)));
     for (cell, of) in plan.comp.cells.iter_enumerated() {
         if let mosaic_ir::CellKind::Let(value) = &of.kind
             && frame > 0
@@ -101,28 +139,28 @@ pub(crate) fn in_frame(
     }
 }
 
-fn each_layer(layer: &LayerPiece, look: &mut dyn FnMut(Option<&Code>)) {
+fn each_layer(layer: &LayerPiece, look: &mut dyn FnMut(Look)) {
     for slot in &layer.made.slots {
         look(match slot.source {
-            mosaic_ir::style::Source::Code { code, .. } => Some(code),
-            mosaic_ir::style::Source::SelfWidth(_) => None,
+            mosaic_ir::style::Source::Code { expr, .. } => Look::Slot(expr, slot.some.is_some()),
+            mosaic_ir::style::Source::SelfWidth(_) => Look::Width,
         });
     }
-    layer.theme.into_iter().for_each(|code| look(Some(code)));
+    layer.theme.into_iter().for_each(|code| look(Look::Code(code)));
     for gesture in &layer.gestures {
         each_use(gesture, look);
     }
 }
 
-pub(crate) fn each_use(usage: &UsePiece, look: &mut dyn FnMut(Option<&Code>)) {
-    usage.usage.props.iter().for_each(|(_, code)| look(Some(code)));
+pub(crate) fn each_use(usage: &UsePiece, look: &mut dyn FnMut(Look)) {
+    usage.usage.props.iter().for_each(|(_, code)| look(Look::Code(code)));
     if let Some(outer) = &usage.outer {
         each_layer(outer, look);
     }
 }
 
 /// Calls `look` with every code of these views, but not with those of the items in a `for`, which have a frame of their own.
-pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Option<&Code>)) {
+pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Look)) {
     for piece in pieces {
         match piece {
             Piece::Node(node) => {
@@ -135,41 +173,32 @@ pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Option<&Code>)) 
             Piece::Comp(usage) => each_use(usage, look),
             Piece::Choice(choice) => {
                 match choice.on {
-                    On::If(code) => look(Some(code)),
+                    On::If(code) => look(Look::Code(code)),
                     On::Match(code, arms) => {
-                        look(Some(code));
+                        look(Look::Code(code));
                         arms.iter()
                             .filter_map(|a| a.guard.as_ref())
-                            .for_each(|code| look(Some(code)));
+                            .for_each(|code| look(Look::Code(code)));
                     }
-                    On::Size => look(None),
+                    On::Size => look(Look::Width),
                 }
                 choice.branches.iter().for_each(|b| each_piece(&b.views, look));
             }
             Piece::For(each) => {
-                look(Some(each.iter));
-                each.key.into_iter().for_each(|code| look(Some(code)));
+                look(Look::Code(each.iter));
+                each.key.into_iter().for_each(|code| look(Look::Code(code)));
             }
-            Piece::Slot(slot) => look(Some(slot.value)),
+            Piece::Slot(slot) => look(Look::Code(slot.value)),
             Piece::Provide(provide) => {
                 match provide.what {
-                    Provides::Context(_, code) => look(Some(code)),
+                    Provides::Context(_, code) => look(Look::Code(code)),
                     Provides::Service(_, provided) => {
-                        provided.props.iter().for_each(|(_, code)| look(Some(code)))
+                        provided.props.iter().for_each(|(_, code)| look(Look::Code(code)))
                     }
                 }
                 each_piece(&provide.views, look);
             }
         }
-    }
-}
-
-/// The body of a function that is written in Mosaic.
-pub(crate) fn body_of(program: &Program, func: FuncId) -> Option<&Expr> {
-    match &program.funcs[func].body {
-        FuncBody::Expr(body) => Some(body),
-        FuncBody::Kernel(kernel) => body_of(program, program.kernels[*kernel].reference),
-        _ => None,
     }
 }
 

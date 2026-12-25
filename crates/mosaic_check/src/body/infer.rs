@@ -357,8 +357,17 @@ impl<'a> Body<'_, 'a> {
             };
             *failed = true;
             let mut diagnostic = Diagnostic::error("call.arguments", arg.span, problem);
-            if let ArgKind::Value { mode: ArgMode::Raw, value, .. } = &arg.kind {
-                let word = Span::new(arg.span.file, value.span.start - "raw ".len() as u32, value.span.start);
+            if let ArgKind::Value {
+                mode: ArgMode::Raw,
+                value,
+                ..
+            } = &arg.kind
+            {
+                let word = Span::new(
+                    arg.span.file,
+                    value.span.start - "raw ".len() as u32,
+                    value.span.start,
+                );
                 diagnostic = diagnostic.note("it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`");
                 if self.c.text(word) == "raw " {
                     diagnostic = diagnostic.fix(FixStatus::Likely, "leave it out", word, "");

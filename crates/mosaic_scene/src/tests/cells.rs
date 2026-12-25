@@ -215,7 +215,7 @@ fn parts_of_a_whole_have_no_gaps() {
     let edges: Vec<IRect> = notes.boxes.iter().map(|(b, _)| b.edges).collect();
     assert_eq!(
         edges,
-        [cells(0, 0, 17, 1), cells(17, 0, 27, 1), cells(27, 0, 50, 1)]
+        [cells(0, 0, 16, 1), cells(16, 0, 27, 1), cells(27, 0, 50, 1)]
     );
     let exact = notes.boxes[0].0.exact;
     assert!((exact[2] - 16.5).abs() < 0.01, "{exact:?}");
@@ -447,8 +447,8 @@ fn alignment_in_the_middle_goes_to_a_cell() {
     let word = text("four").p(PropId::Height, px(16.0));
     world.add(bar.with([word]));
     let notes = everything(&mut world);
-    // There is no middle, so it is a little after it.
-    assert_eq!(notes.letters[0].0, 9);
+    // There is no middle, so it is a little before it.
+    assert_eq!(notes.letters[0].0, 8);
 }
 
 /// Programs start before they know what kind of terminal they are in.

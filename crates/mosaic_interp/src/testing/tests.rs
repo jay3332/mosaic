@@ -34,7 +34,7 @@ impl Host for Log {
         cx.place(self, 0, 0.0, 0.0, None, None)
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

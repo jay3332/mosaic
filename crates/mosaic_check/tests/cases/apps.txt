@@ -100,7 +100,7 @@ app Small {
 >> type.mismatch 6:13 `3`: this is an `int`, and a `string` is expected
 >>   fix (certain): write it as a text: 6:13 `3` -> `"3"`
 >> type.unknown_implied 7:15 `perfect`: `Fidelity` has nothing named `.perfect`
->>   note: it has `.balanced`, `.cases`, `.exact` and `.native`
+>>   note: it has `.balanced`, `.exact` and `.native`
 >> app.setting 8:10 `"logo.gif"`: an icon is a PNG or SVG file
 >> name.not_a_value 9:11 `Home`: `Home` is a component, not a value
 

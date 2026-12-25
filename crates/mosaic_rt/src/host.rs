@@ -119,12 +119,13 @@ impl Host for Program {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
-        let watchers = with(|rt| {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size) {
+        let cx = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
-            Some(rt.nodes.get(node)?.more.as_ref()?.watchers.clone())
+            let more = rt.nodes.get(node)?.more.as_ref()?;
+            more.watchers.get(watcher).copied()
         });
-        for cx in watchers.into_iter().flatten() {
+        if let Some(cx) = cx {
             with(|rt| rt.is_sizing = true);
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
             lent(self.window, scene, || unsafe {

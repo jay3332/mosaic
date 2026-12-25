@@ -7,7 +7,7 @@ use mosaic_syntax::ast::{self, Ident, ItemKind};
 use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
-use crate::suggest::{Use, foreign};
+use crate::suggest::{Foreign, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
@@ -126,7 +126,14 @@ impl<'a> Checker<'a> {
             Wanted::Value if text.starts_with(char::is_uppercase) => Use::Component,
             Wanted::Value => Use::Value,
         };
-        if let Some(foreign) = foreign(text, used) {
+        // `div { … }` is meant as a component, and `toggle()` rather not as `Toggle`.
+        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 2));
+        let is_shown = next.trim_start().starts_with(['(', '{']);
+        let is_meant = |foreign: &&Foreign| {
+            let is_component = foreign.write.starts_with(char::is_uppercase);
+            !is_component || text.starts_with(char::is_uppercase) || is_shown && is_tag(text)
+        };
+        if let Some(foreign) = foreign(text, used).filter(is_meant) {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
@@ -390,4 +397,14 @@ impl<'a> Checker<'a> {
             },
         }
     }
+}
+
+/// The elements of HTML that people write out of habit, as far as they have a component here.
+fn is_tag(name: &str) -> bool {
+    const TAGS: [&str; 29] = [
+        "a", "article", "aside", "button", "dialog", "div", "footer", "form", "h1", "h2", "h3",
+        "header", "hr", "img", "input", "kbd", "label", "li", "main", "nav", "ol", "p", "pre",
+        "section", "select", "span", "strong", "textarea", "ul",
+    ];
+    TAGS.contains(&name)
 }

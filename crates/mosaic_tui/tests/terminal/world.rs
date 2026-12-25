@@ -41,7 +41,7 @@ impl Host for Fake {
             draw(node, canvas, size);
         }
     }
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
         if let Some(mut items) = self.items.take() {
             items(scene, node, ranges);

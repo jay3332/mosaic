@@ -1,5 +1,6 @@
 //! Types of TypeScript, Swift, Kotlin, Dart and Rust.
 
+use super::values::CHANNELS;
 use super::{Foreign, gone, near, same};
 
 const OPTIONAL: &str = "A value that may be missing has a `?` after its type: `string?`.";
@@ -246,6 +247,8 @@ pub(super) const TYPES: &[Foreign] = &[
     same("Offset", "Point"),
     same("Vector2", "Point"),
     same("Vec2", "Point"),
+    near("Vec3", "Color", CHANNELS),
+    near("Vec4", "Color", CHANNELS),
     same("CGSize", "Size"),
     same("CGRect", "Rect"),
     same("DOMRect", "Rect"),

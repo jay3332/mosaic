@@ -186,8 +186,13 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         let provided = (app.iter().flat_map(|app| &app.provides)).find(|(s, _)| *s == service);
         let comp = provided.map(|(_, p)| p.comp).or(of.default);
         let Some(plan) = comp.and_then(|comp| self.plan_of(comp)) else {
-            // Only what views provide counts, and the checker saw that there is always one.
-            t.line(&format!("mos_stop(\"service.none\", \"\", 0, {});", cx.at(of.span)));
+            let what = format!("nothing provides the service `{}`", of.name);
+            t.line(&format!(
+                "mos_stop(\"program.unsupported\", {}, {}, {});",
+                crate::code::quoted(&what),
+                what.len(),
+                cx.at(of.span)
+            ));
             out.need_all(cx, &t.needs);
             out.push_function(&format!("static {head} {{\n{}}}\n", t.out));
             return;
@@ -196,7 +201,10 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         t.need(Item::Inst(plan.id));
         t.line(&format!("if ({name}_made) return {name}_made;"));
         t.line("static bool starts;");
-        let what = format!("the service `{}` needs itself", of.name);
+        let what = format!(
+            "the implementation of `{}` needs itself to be made, through the services that it uses",
+            of.name
+        );
         t.line(&format!(
             "if (starts) mos_stop(\"service.cycle\", {}, {}, {});",
             crate::code::quoted(&what),

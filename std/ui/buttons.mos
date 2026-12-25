@@ -88,7 +88,8 @@ export component IconButton {
   Box(
     role: .button,
     label: label,
-    size: control.height,
+    width: control.square,
+    height: control.height,
     radius: radius.md,
     align: .center,
     color: color.text_muted,
@@ -106,5 +107,6 @@ export component IconButton {
 }
 
 export template Small for IconButton {
-  set size = control.small
+  set width = control.small + control.square - control.height
+  set height = control.small
 }

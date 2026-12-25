@@ -227,6 +227,7 @@ Between two sources the order above counts, not how specific a name is: `pad` in
 
 *The window.* The outermost values of the inherited properties are `color: color.text`, `font: font.body`, `text_align: .start` and `focus_ring: color.focus`. Behind all views the window is filled with `color.surface`.
 At a view with a `theme`, the inherited `color`, `font` and `focus_ring` start again with these values, taken from this theme. Its background isn't painted by that alone.
+A `focus_ring` that can't be seen isn't inherited (#sec("input-focus")).
 
 *Borders.* Each edge is painted in the color and style of its own `Border`. Where two edges with different ones meet, the corner is divided along the line from the outer to the inner corner.
 

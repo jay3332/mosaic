@@ -189,6 +189,7 @@ component CellView {
         pad_x: space.xs,
         font: font.small,
         autofocus: true,
+        focus_ring: .clear,
         on change(v) => typing_change(v),
         on submit => finish(text, 0, 1),
         on key(k) {

@@ -53,6 +53,8 @@ pub(crate) struct CompPlan {
     pub environment_readers: Readers,
     /// The scene has to watch the size of its root.
     pub uses_size: bool,
+    /// Those that use their width, and their height.
+    pub uses_sides: (bool, bool),
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
@@ -190,8 +192,11 @@ impl CompPlan {
         }
 
         let (mut states, mut loads) = (Vec::new(), Vec::new());
-        let (mut uses_size, mut contexts) =
-            (source.facts.styles.borrow().uses_size(comp), Vec::new());
+        let mut contexts = Vec::new();
+        let uses_sides = {
+            let styles = source.facts.styles.borrow();
+            (styles.uses_width(comp), styles.uses_height(comp))
+        };
         for (id, cell) in decl.cells.iter_enumerated() {
             match &cell.kind {
                 CellKind::State(code) => states.push((index(id), planner.quick(code, root))),
@@ -222,7 +227,6 @@ impl CompPlan {
                         span: call.expr.span,
                     });
                 }
-                CellKind::SelfWidth | CellKind::SelfHeight => uses_size = true,
                 CellKind::Context(context) if !contexts.contains(context) => {
                     contexts.push(*context)
                 }
@@ -279,7 +283,8 @@ impl CompPlan {
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
             environment_readers: Readers::default(),
-            uses_size,
+            uses_size: uses_sides.0 || uses_sides.1,
+            uses_sides,
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),

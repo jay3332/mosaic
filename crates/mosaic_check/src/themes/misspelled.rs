@@ -20,7 +20,10 @@ impl Checker<'_> {
         if own.is_empty() {
             return;
         }
-        let used: BTreeSet<_> = self.index.references.iter().map(|(_, def)| *def).collect();
+        // Where something is declared, it refers to itself.
+        let uses = self.index.references.iter();
+        let uses = uses.filter(|(at, def)| self.index.definitions[*def].span != *at);
+        let used: BTreeSet<_> = uses.map(|(_, def)| *def).collect();
         for id in own {
             let info = &self.tokens.infos[id];
             let (Some(ast), theme) = (info.ast, info.theme) else {
@@ -42,7 +45,11 @@ impl Checker<'_> {
             });
             let mut others: Vec<&str> = others.map(|(name, _)| name.as_str()).collect();
             others.sort_unstable();
-            let Some(meant) = similar(ast.name.name.as_str(), others) else {
+            let name = ast.name.name.as_str();
+            // `shade_4` isn't meant as `shade_3`.
+            let letters = |name: &str| name.replace(|c: char| c.is_ascii_digit(), "");
+            let meant = similar(name, others).filter(|meant| letters(meant) != letters(name));
+            let Some(meant) = meant else {
                 continue;
             };
             let message = format!("this is a new token, and nothing uses `{whole}`");

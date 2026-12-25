@@ -484,8 +484,9 @@ impl Runtime {
         {
             root.node.set(Some(id));
         }
-        if !view.sized.borrow().is_empty() {
-            self.scene_of(window).watch_size(id);
+        for instance in view.sized.borrow().iter() {
+            let (width, height) = instance.plan.uses_sides;
+            self.scene_of(window).watch_size(id, width, height);
         }
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);
@@ -583,7 +584,7 @@ impl Runtime {
             _ => {}
         }
         let old = std::mem::take(shown);
-        self.remove_items(&[Item::Slot(old)], place.window)?;
+        self.let_go(&[Item::Slot(old)], place.window)?;
         place.moved.set(true);
         *shown = match view.as_deref() {
             None => Shown::Nothing,
@@ -691,7 +692,7 @@ impl Runtime {
             return Ok(());
         }
         let old = Item::Choice(which.take(), shown.take());
-        self.remove_items(&[old], place.window)?;
+        self.let_go(&[old], place.window)?;
         place.moved.set(true);
         if let Some((new, block)) = chosen {
             self.fill(&block, place)?;

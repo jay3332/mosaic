@@ -299,15 +299,15 @@ impl Host for Runtime {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
-            rt.begin_sizes();
-            let instances = view.sized.borrow().clone();
-            for instance in instances.iter().filter(|instance| !instance.gone.get()) {
-                rt.sized(instance, size);
+            let instance = view.sized.borrow().get(watcher).cloned();
+            if let Some(instance) = instance.filter(|instance| !instance.gone.get()) {
+                rt.begin_sizes();
+                rt.sized(&instance, size);
             }
         });
     }

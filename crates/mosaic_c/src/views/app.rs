@@ -158,7 +158,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let app = self.roots.app(program);
         let windows = self.define_windows(out);
         self.define_themes(out, app);
-        out.push(&self.files());
+        out.push(crate::file::FILES);
         let mut text = String::new();
         let main = (self.roots.windows(program).first()).map(|(comp, _)| &program.comps[*comp]);
         let main = main.map_or("app", |comp| comp.name.as_str()).to_owned();
@@ -205,11 +205,18 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|(name, value)| format!(".{name} = {value}"))
             .collect();
         let calls = self.define_library_calls(out);
+        let or_null = |is_there: bool, name: &'static str| if is_there { name } else { "NULL" };
+        let constants = or_null(
+            !self.sheet.constants.is_empty(),
+            "(const void *const *)constants",
+        );
+        let themes = or_null(!program.themes.is_empty(), "themes");
+        let windows = or_null(windows > 0, "windows");
         _ = write!(
             text,
             "static const mos_app app = {{
   .interface = MOS_INTERFACE, .id = {}, .name = {}, .title = {}, .version = {},
-  .files = files, .constants = (const void *const *)constants, .themes = themes, .windows = windows,
+  .files = source_files, .constants = {constants}, .themes = {themes}, .windows = {windows},
   {}{calls}
 }};
 int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
@@ -286,9 +293,7 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
             entries.push(format!("{{{}}}", parts.join(", ")));
         }
         let count = entries.len();
-        if count == 0 {
-            out.push("#define windows NULL\n");
-        } else {
+        if count > 0 {
             out.push(&format!(
                 "static const mos_window windows[] = {{\n  {},\n}};\n",
                 entries.join(",\n  ")
@@ -326,9 +331,7 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
         }
         out.need_all(self.cx, &needs);
         out.need(self.cx, Item::Tokens);
-        if entries.is_empty() {
-            text.push_str("#define themes NULL\n");
-        } else {
+        if !entries.is_empty() {
             _ = writeln!(
                 text,
                 "static const mos_theme themes[] = {{{}}};",
@@ -336,20 +339,6 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
             );
         }
         out.push(&text);
-    }
-
-    /// The names of the source files.
-    fn files(&self) -> String {
-        let names: Vec<String> = (self.cx.sources.iter())
-            .map(|(_, file)| quoted(&file.path))
-            .collect();
-        if names.is_empty() {
-            return "#define files NULL\n".into();
-        }
-        format!(
-            "static const char *const files[] = {{{}}};\n",
-            super::style::wrapped(&names)
-        )
     }
 
     /// The function that gives the view of the first route that fits a path.

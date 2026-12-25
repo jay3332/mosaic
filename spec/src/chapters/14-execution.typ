@@ -210,6 +210,8 @@ Everything that is made is in the tree at once. An event that a child sends whil
   + If it is an instance, run the `defer`s that its ended `mount`s have left (#sec("execution-layout")). The `mount` that ended last comes first, and in each the last `defer`.
 ]
 
+If something is removed by an `if`, a `match`, a `for` or a slot, one thing comes before this: the code of `exit` of each view in it runs once more, in tree order, whether it is out of date or not (#sec("views-motion-enter")). All cells are still there then. An implementation may leave out the `exit` of a view that doesn't show it because what is around it leaves too.
+
 All of this happens within the step of the turn that caused it. For the program, the nodes are gone afterwards. What the screen still shows of them is only a picture (#sec("views-motion-enter")).
 
 No task is ready while something is removed, because views are updated only when the ready queue is empty. A window that is closed is removed in a turn of its own.

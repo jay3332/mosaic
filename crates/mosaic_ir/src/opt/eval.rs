@@ -12,10 +12,11 @@ use std::sync::Arc;
 use mosaic_base::Span;
 
 use super::evaluate::Why;
-use super::intrinsic;
+use super::{intrinsic, json};
 use super::value::{Keyed, Value, from_const, is_set};
 use crate::{
     Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Program, TokenId, TraitId, Ty, TyId,
+    intrinsics::normalized,
     types_util::is_generic,
 };
 use ops::{convert, unary};
@@ -244,7 +245,10 @@ impl<'a> Eval<'a> {
         self.round()?;
         match &func.body {
             FuncBody::Intrinsic(name) => {
-                let result = intrinsic::call(self, name.as_str(), args);
+                let result = match normalized(name.as_str()).as_str() {
+                    "json.encode" => self.json(func, &args),
+                    name => intrinsic::call(self, name, args),
+                };
                 self.explain(name.as_str(), result)
             }
             FuncBody::Kernel(kernel) => self.call(self.program.kernels[*kernel].reference, args),
@@ -255,6 +259,39 @@ impl<'a> Eval<'a> {
                 result
             }
             _ => Err(Stop::Unknown),
+        }
+    }
+
+    /// `json.encode`, which needs to know the type of the value.
+    fn json(&mut self, func: &Func, args: &[Value]) -> Result {
+        let ([value, Value::Bool(pretty)], Some(param)) = (args, func.locals.raw.first()) else {
+            return Err(Stop::Unknown);
+        };
+        let Some(ty) = self.known(param.ty) else {
+            self.generic = true;
+            return Err(Stop::Unknown);
+        };
+        // The writer calls itself, so what is deep needs the larger stack.
+        let has_room = self.most_calls == MOST_CALLS;
+        let deepest = if has_room {
+            json::DEEPEST
+        } else {
+            FEW_CALLS as usize
+        };
+        let longest = intrinsic::LONGEST;
+        match json::encode(self.program, ty, value, *pretty, deepest, longest) {
+            Ok(text) => {
+                self.go_through(text.len() / 16)?;
+                Ok(Value::text(text))
+            }
+            Err(json::Failure::TooDeep) if has_room => {
+                self.why = Some(Why::TooDeep);
+                Err(Stop::Trap)
+            }
+            Err(failure) => {
+                self.is_too_deep |= failure == json::Failure::TooDeep;
+                Err(Stop::Unknown)
+            }
         }
     }
 

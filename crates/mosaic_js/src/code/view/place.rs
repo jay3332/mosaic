@@ -159,6 +159,7 @@ impl<'p> Gen<'p> {
         let is_owner = yes.is_owner || no.as_ref().is_some_and(|no| no.is_owner);
         let mut makes = vec![yes.func];
         makes.extend(no.map(|no| no.func));
+        let nothing = self.while_waiting(waits.is_some(), &mut makes, 2);
         let r = self.spot(place, js::Expr::Array(makes), is_owner, None, None);
         let all = bits | uses;
         let mut before = Vec::new();
@@ -168,7 +169,7 @@ impl<'p> Gen<'p> {
             test => js::Expr::cond(test.clone(), js::Expr::int(0), js::Expr::int(1)),
         };
         let which = match &waits {
-            Some(known) => js::Expr::cond(known.clone(), which, js::Expr::int(NOTHING)),
+            Some(known) => js::Expr::cond(known.clone(), which, js::Expr::int(nothing)),
             None => which,
         };
         let mut args = vec![r.into()];
@@ -184,14 +185,11 @@ impl<'p> Gen<'p> {
             let value = one_or_list(values);
             let set = |w: Var, x| Stmt::expr(js::Expr::assign(w.into(), x));
             let found = vec![set(w, js::Expr::int(0)), set(v, value)];
-            stmts.push(Stmt::new(Js::If(
-                match waits {
-                    Some(known) => js::Expr::binary(Binary::And, known, test),
-                    None => test,
-                },
-                found,
-                vec![set(w, js::Expr::int(1))],
-            )));
+            stmts.push(Stmt::new(Js::If(test, found, vec![set(w, js::Expr::int(1))])));
+            if let Some(known) = waits {
+                let nothing = vec![set(w, js::Expr::int(nothing))];
+                stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
+            }
             self.when_changed(bits, all, stmts, &mut before);
             let d = self.changed_cells();
             args.extend([w.into(), d, v.into()]);
@@ -199,6 +197,17 @@ impl<'p> Gen<'p> {
         let choose = self.call("choose", args, Span::default());
         before.push(Stmt::expr(choose));
         self.loud_piece(all, before);
+    }
+
+    /// The number of what a place shows until the size of the component is known: nothing, or a box if it is where the root will be.
+    fn while_waiting(&mut self, waits: bool, makes: &mut Vec<js::Expr>, number: usize) -> i64 {
+        if !waits || !self.frame().at_root {
+            return NOTHING;
+        }
+        makes.resize(number, js::Expr::Undefined);
+        let stand_in = self.stand_in();
+        makes.push(stand_in);
+        number as i64
     }
 
     /// Statements that are only needed when one of these cells has changed.
@@ -297,11 +306,6 @@ impl<'p> Gen<'p> {
         } else {
             stmts.extend(rest);
         }
-        if let Some(known) = waits {
-            let nothing = vec![set(w, js::Expr::int(-1))];
-            stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
-        }
-
         let mut makes = Vec::with_capacity(arms.len());
         let (mut uses, mut is_owner) = (0, false);
         for (arm, names) in arms.iter().zip(&names) {
@@ -310,6 +314,11 @@ impl<'p> Gen<'p> {
             uses |= made.uses;
             is_owner |= made.is_owner;
             makes.push(made.func);
+        }
+        let nothing = self.while_waiting(waits.is_some(), &mut makes, arms.len());
+        if let Some(known) = waits {
+            let nothing = vec![set(w, js::Expr::int(nothing))];
+            stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
         }
         let r = self.spot(place, js::Expr::Array(makes), is_owner, None, None);
         let all = bits | uses;

@@ -317,7 +317,11 @@ component Row {{
     // New code runs, and it can change again.
     shown.click(0, 50.0, 50.0);
     assert_eq!(shown.labels(0), "a 0; b 1; now 12");
-    shown.change(&source(1, "at last", "").replace("clicks = 0", "clicks = \"none\"").replace("clicks += 1", "clicks = \"one\""));
+    shown.change(
+        &source(1, "at last", "")
+            .replace("clicks = 0", "clicks = \"none\"")
+            .replace("clicks += 1", "clicks = \"one\""),
+    );
     assert_eq!(shown.labels(0), "a none; b none; at last 12");
     // Its time goes on, and what stops it has nothing to do with the next one.
     assert_eq!(shown.stopped(), None);
@@ -333,7 +337,7 @@ component App {{
   state at = 0
   Column {{
     Box(width: 100px, height: 100px, on click => at += 1)
-    Text("${{[10, 20][at.min({last})]}}")
+    Text("${{[10, 20][if at < {last} {{ at }} else {{ {last} }}]}}")
   }}
 }}
 "#

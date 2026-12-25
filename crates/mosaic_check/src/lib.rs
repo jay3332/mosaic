@@ -28,6 +28,7 @@ mod lang;
 mod languages;
 mod look;
 mod lost;
+mod member_hints;
 mod members;
 mod names;
 mod needed;

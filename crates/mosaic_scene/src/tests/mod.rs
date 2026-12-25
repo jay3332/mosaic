@@ -13,6 +13,7 @@ mod interfaces;
 mod kit;
 mod layers;
 mod lists;
+mod looks;
 mod motion;
 mod pictures;
 mod problems;
@@ -41,7 +42,8 @@ use crate::{
 pub(crate) enum Call {
     Event(NodeId, EventId, EventData),
     Draw(NodeId, Size),
-    Resized(NodeId, Size),
+    /// With the number of the one that watches it.
+    Resized(NodeId, usize, Size),
     Items(NodeId, Vec<Range<u32>>),
     Settle,
     Mounted,
@@ -106,8 +108,8 @@ impl Host for Fake {
         }
     }
 
-    fn resized(&mut self, _: &mut Scene, node: NodeId, size: Size) {
-        self.calls.push(Call::Resized(node, size));
+    fn resized(&mut self, _: &mut Scene, node: NodeId, watcher: usize, size: Size) {
+        self.calls.push(Call::Resized(node, watcher, size));
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
@@ -339,7 +341,8 @@ pub(crate) struct Spec {
     pub style: StyleDef,
     pub children: Vec<Spec>,
     pub events: Vec<EventId>,
-    pub watched: bool,
+    /// Those that watch its size: whether they use the width, and the height.
+    pub watchers: Vec<(bool, bool)>,
 }
 
 pub(crate) fn view(kind: NodeKind) -> Spec {
@@ -348,7 +351,7 @@ pub(crate) fn view(kind: NodeKind) -> Spec {
         style: StyleDef::default(),
         children: Vec::new(),
         events: Vec::new(),
-        watched: false,
+        watchers: Vec::new(),
     }
 }
 
@@ -500,8 +503,12 @@ impl Spec {
         self
     }
 
-    pub fn watch(mut self) -> Self {
-        self.watched = true;
+    pub fn watch(self) -> Self {
+        self.watch_sides(true, true)
+    }
+
+    pub fn watch_sides(mut self, width: bool, height: bool) -> Self {
+        self.watchers.push((width, height));
         self
     }
 
@@ -515,8 +522,8 @@ impl Spec {
             for &event in &spec.events {
                 scene.listen(node, event);
             }
-            if spec.watched {
-                scene.watch_size(node);
+            for &(width, height) in &spec.watchers {
+                scene.watch_size(node, width, height);
             }
             if let Some(parent) = parent {
                 scene.insert(parent, node, None);

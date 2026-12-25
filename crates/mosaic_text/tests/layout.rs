@@ -262,16 +262,22 @@ fn ellipsis() {
     );
 
     // Nothing is cut when it fits.
-    let mut p = with(PANGRAM, |s| s.overflow = Overflow::Ellipsis);
+    let one = |s: &mut ParagraphStyle| (s.overflow, s.max_lines) = (Overflow::Ellipsis, 1);
+    let mut p = with(PANGRAM, one);
     p.layout(&mut db, 470.0);
     assert!(!p.is_truncated());
     assert_eq!(p.least_width(&mut db), 0.0);
     // More hard lines than can be shown.
-    let mut p = with("one\ntwo", |s| s.overflow = Overflow::Ellipsis);
+    let mut p = with("one\ntwo", one);
     let natural = p.natural_width(&mut db);
     assert_eq!(p.layout(&mut db, natural).width, natural);
     assert_eq!(lines(&p, "one\ntwo"), ["0.0..41.6 \"one\""]);
     assert!(p.is_truncated());
+    // Without a limit it is broken like any text, but can still get as narrow as it must.
+    let mut p = with(PANGRAM, |s| s.overflow = Overflow::Ellipsis);
+    p.layout(&mut db, 100.0);
+    assert!(p.lines().len() > 4 && !p.is_truncated());
+    assert_eq!(p.least_width(&mut db), 0.0);
 }
 
 fn db_font(p: &Paragraph) -> mosaic_text::FontId {

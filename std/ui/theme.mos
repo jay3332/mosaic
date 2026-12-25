@@ -54,6 +54,8 @@ export theme Base {
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
     /// Outlines that show where a control is.
     line_strong: Color = if look.dark { neutral(0.56, 0.015) } else { neutral(0.635, 0.015) }
+    /// The part of a thin bar that isn't full yet.
+    track: Color = color.surface_sunken
 
     /// The main action, and what is switched on.
     accent: Color = if look.dark { tone(0.55, 0.18) } else { tone(0.545, 0.19) }
@@ -133,8 +135,14 @@ export theme Base {
     small: px = room(28px)
     height: px = room(36px)
     large: px = room(44px)
+    /// Width of a button that is only an icon.
+    square: px = control.height
     /// Icons inside controls.
     icon: px = 16px
+    /// Width of the box of a `Checkbox`.
+    mark: px = 18px
+    /// Size of what is moved on a `Slider`.
+    thumb: px = 18px
     /// The least size of anything that can be pressed, such as the cross in a search field.
     target: px = 24px
     /// Height of a `Switch` and of a `Slider`.
@@ -158,6 +166,8 @@ export theme Base {
     label: Font = Font(look.font, size: 14px, line: 20px, weight: 500)
     /// The first sentence of a page.
     lead: Font = Font(look.font, size: 19px, line: 30px)
+    /// Names of parts of a part.
+    subheading: Font = font.label
     /// Names of parts.
     heading: Font = Font(look.title_font, size: 18px, line: 26px, weight: 600, tracking: -0.1px)
     /// The name of a page.
@@ -235,6 +245,8 @@ export theme TerminalTheme: Base {
   color {
     // Lines have to be seen on the background of the terminal, which is rarely as dark or as light as `surface`.
     line = if look.dark { neutral(0.40, 0.0) } else { neutral(0.80, 0.0) }
+    // A thin bar is a line there.
+    track = color.line
     // Without shadows and the edge of the well, `surface_raised` is lost on a card.
     chosen = color.accent_soft
     on_chosen = color.on_accent_soft
@@ -255,10 +267,16 @@ export theme TerminalTheme: Base {
     small = 16px
     height = 16px
     large = 16px
+    // One character has nothing beside it in two cells, but is in the middle of three.
+    square = 24px
+    mark = 24px
+    thumb = 8px
     target = 16px
     track = 16px
     entry = 16px
     line = 16px
     bar = 32px
   }
+  // Size can't tell a heading from the rest.
+  font { subheading = font.label.semibold }
 }

@@ -289,7 +289,9 @@ impl<'a> Body<'_, 'a> {
                 );
                 let word = name.name.as_str();
                 let elsewhere = match (service.as_str(), word) {
-                    ("router", "go" | "goto" | "go_to" | "navigate" | "open" | "to") => Some("push"),
+                    ("router", "go" | "goto" | "go_to" | "navigate" | "open" | "to") => {
+                        Some("push")
+                    }
                     ("router", "pop" | "go_back" | "goBack") => Some("back"),
                     ("focus", "set" | "request" | "focus") => Some("to"),
                     ("clock", "wait" | "delay") => Some("sleep"),
@@ -384,6 +386,9 @@ impl<'a> Body<'_, 'a> {
             }
             if let Some(loaded) = self.loaded_type(value.ty) {
                 self.member_of_loaded(loaded, value.ty, object.span, name);
+                return Target::Error;
+            }
+            if self.report_box(object, value.ty, name) {
                 return Target::Error;
             }
             let needs_value =

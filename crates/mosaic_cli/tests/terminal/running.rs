@@ -1,0 +1,232 @@
+//! What `mosaic run` does with a program: showing it, following its files, and what happens when it goes wrong.
+
+use std::process::Stdio;
+
+use super::common::{Folder, MOSAIC};
+use super::play::{KINDS, Play, examples};
+
+const SIZE: (u16, u16) = (60, 16);
+/// `SIGTERM`
+const TERM: i32 = 15;
+
+/// A program with a number, a field and a button that breaks it.
+const PROGRAM: &str = r#"
+app Small {
+  title = "Small"
+  window Main(width: 480px, height: 256px) { App() }
+}
+
+component App {
+  state count = 0
+  state name = "Ana"
+  Column(pad: space.lg, gap: space.md) {
+    Text("You have $count trips")
+    TextField(label: "Name", value: bind name)
+    Row(gap: space.md) {
+      Button(on click => count += 1) { "More" }
+      Button(on click => count = 10 / (count - count)) { "Break" }
+      Button(on click {
+        while count >= 0 { count = (count + 1) % 7 }
+      }) { "Hang" }
+      Button(on click => print("count is $count")) { "Say" }
+    }
+  }
+}
+"#;
+
+fn small() -> (Folder, Play) {
+    let folder = Folder::new(&[("small.mos", PROGRAM)]);
+    let mut play = Play::new(&folder.path().join("small.mos"), KINDS[0], SIZE);
+    play.wait_for("You have 0 trips");
+    (folder, play)
+}
+
+#[test]
+fn keys_and_mouse() {
+    let mut play = Play::new(&examples().join("counter.mos"), KINDS[0], SIZE);
+    play.wait_for("More");
+    // The first button is disabled, so the second one gets the focus.
+    play.press("Tab Enter");
+    play.wait_for("1");
+    play.click("More", 0);
+    play.wait_for("2");
+    play.click("Less", 0);
+    play.wait_for("1");
+    play.press("Shift+Tab Space");
+    play.wait_for("0");
+    assert_eq!(play.screen().title, "Counter");
+    assert_eq!(play.quit(), "");
+}
+
+/// A program goes on with its state when its files change. What is wrong with them is shown over it.
+#[test]
+fn changes_while_it_runs() {
+    let (folder, mut play) = small();
+    play.click("More", 0);
+    play.wait_for("You have 1 trips");
+    play.click("Ana", 3);
+    play.press("\" Lima\"");
+    play.wait_for("Ana Lima");
+
+    folder.write("small.mos", PROGRAM.replace("You have $count trips", "Trips so far: $count"));
+    play.wait_for("Trips so far: 1");
+    play.sees("Ana Lima");
+
+    folder.write("small.mos", PROGRAM.replace("$count trips", "$number trips"));
+    play.wait_for("small.mos:11:");
+    play.sees("number");
+    // It still runs under that, and the sheet can be closed.
+    play.press("\"!\"");
+    play.wait_for("Ana Lima!");
+    play.press("Escape");
+    play.wait_without("small.mos:11:");
+    play.sees("Trips so far: 1");
+
+    folder.write("small.mos", PROGRAM);
+    play.wait_for("You have 1 trips");
+    play.sees("Ana Lima!");
+    assert_eq!(play.quit(), "");
+}
+
+/// A program can be wrong from the start.
+#[test]
+fn corrected_before_it_runs() {
+    let folder = Folder::new(&[("small.mos", &PROGRAM.replace("$count trips", "$number trips"))]);
+    let mut play = Play::new(&folder.path().join("small.mos"), KINDS[1], SIZE);
+    play.wait_for("small.mos:11:");
+    folder.write("small.mos", PROGRAM);
+    play.wait_for("You have 0 trips");
+    play.press("Tab Tab Enter");
+    play.wait_for("You have 1 trips");
+    assert_eq!(play.quit(), "");
+}
+
+#[test]
+fn stops_and_starts_again() {
+    let (folder, mut play) = small();
+    play.click("More", 0);
+    play.wait_for("You have 1 trips");
+    play.click("Break", 0);
+    play.wait_for("small.mos:15:");
+    play.sees("You have 1 trips");
+    // Nothing gets through to it.
+    play.click("More", 0);
+    play.press("r");
+    play.wait_for("You have 0 trips");
+    play.wait_without("small.mos:15:");
+
+    // With what is corrected, it goes on by itself.
+    play.click("More", 0);
+    play.wait_for("You have 1 trips");
+    play.click("Break", 0);
+    play.wait_for("small.mos:15:");
+    folder.write("small.mos", PROGRAM.replace("10 / (count - count)", "10"));
+    play.wait_without("small.mos:15:");
+    play.wait_for("You have 1 trips");
+    play.click("Break", 0);
+    play.wait_for("You have 10 trips");
+    assert_eq!(play.quit(), "");
+}
+
+/// Only the program itself could end a loop, and nobody would get out of the terminal.
+#[test]
+fn an_endless_loop_is_stopped() {
+    let (_folder, mut play) = small();
+    play.click("Hang", 0);
+    play.wait_for("still running after 10 seconds");
+    play.press("r");
+    play.wait_for("You have 0 trips");
+    assert_eq!(play.quit(), "");
+}
+
+/// What a program prints would destroy its picture, so it is there when it has ended.
+#[test]
+fn prints_at_the_end() {
+    let (_folder, mut play) = small();
+    play.click("Say", 0);
+    play.click("More", 0);
+    play.wait_for("You have 1 trips");
+    play.click("Say", 0);
+    play.rest(200);
+    assert!(play.screen().find("count is").is_none());
+    assert_eq!(play.quit(), "count is 0\ncount is 1");
+}
+
+/// What a program stores is there when it runs again, and the clipboard is that of the terminal.
+#[test]
+fn storage_and_clipboard() {
+    const KEEPS: &str = r#"
+component App {
+  consume storage
+  consume clipboard
+  state notes = storage.get("notes") ?? ""
+  Column(pad: space.lg, gap: space.md) {
+    TextField(label: "Notes", value: notes, autofocus: true, on change(v) {
+      notes = v
+      storage.set("notes", v)
+    })
+    Button(on click => clipboard.write_text("copied: $notes")) { "Copy" }
+  }
+}
+"#;
+    let folder = Folder::new(&[("keeps.mos", KEEPS)]);
+    let program = folder.path().join("keeps.mos");
+    let mut play = Play::new(&program, KINDS[0], SIZE);
+    play.wait_for("Notes");
+    play.press("\"milk\"");
+    play.paste(" and\nbread");
+    play.wait_for("milk and bread");
+    play.click("Copy", 0);
+    play.rest(200);
+    let copied = String::from_utf8_lossy(&play.screen().clipboard).into_owned();
+    assert_eq!(copied, "copied: milk and bread");
+    let data = play.end();
+    let mut again = Play::with_data(&program, KINDS[0], SIZE, data);
+    again.wait_for("milk and bread");
+    assert_eq!(again.quit(), "");
+}
+
+/// Without a terminal, the first picture is written as text, and nothing else.
+#[test]
+fn without_a_terminal() {
+    let folder = Folder::new(&[("small.mos", PROGRAM)]);
+    let ran = folder.run(&["run", "small.mos"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.err);
+    assert_eq!(ran.err, "");
+    assert!(ran.out.contains("You have 0 trips"), "{}", ran.out);
+    assert!(!ran.out.contains('\x1b'), "{:?}", ran.out);
+
+    folder.write("small.mos", PROGRAM.replace("$count trips", "$number trips"));
+    let ran = folder.run(&["run", "small.mos"]);
+    assert_eq!(ran.code, Some(1));
+    assert_eq!(ran.out, "");
+    assert!(ran.err.contains("small.mos:11:"), "{}", ran.err);
+
+    let ran = folder.run(&["run", "small.mos", "--target", "toaster"]);
+    assert_eq!(ran.code, Some(2));
+    assert!(ran.err.contains("terminal"), "{}", ran.err);
+    let ran = folder.run(&["run", "other.mos"]);
+    assert_ne!(ran.code, Some(0));
+}
+
+/// Somebody can end it from outside, and the terminal is as it was.
+#[test]
+fn ended_from_outside() {
+    let (_folder, mut play) = small();
+    play.session.signal(TERM);
+    play.session.end();
+    play.session.has_system_modes();
+    assert!(!play.screen().is_on_other_page());
+}
+
+/// The command says what it can do.
+#[test]
+fn help() {
+    let output = std::process::Command::new(MOSAIC)
+        .args(["run", "--help"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("the program starts");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("--target") && text.contains("terminal"), "{text}");
+}

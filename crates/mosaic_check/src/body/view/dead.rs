@@ -3,13 +3,15 @@
 //! This looks at what is written in one place: the arguments of a call, or the body of a template. That something there wins
 //! over a template is what templates are for.
 
+use std::rc::Rc;
+
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::visit::each_expr;
-use mosaic_ir::{Const, ExprKind, StyleCond, Ty, UnaryOp, print};
+use mosaic_ir::{StyleCond, Ty};
 
 use super::super::Body;
-use super::sheet::{Own, alone};
+use super::conditions::{Cond, clash, follows, has_error};
+use super::sheet::Own;
 use super::style::Ranked;
 
 /// What was written so far.
@@ -19,19 +21,27 @@ pub(in crate::body) struct Written {
     depth: usize,
     /// Which one of its block each open rule is.
     path: Vec<usize>,
-    /// The conditions around the code, each with its place.
-    conds: Vec<(StyleCond, Span)>,
+    /// The conditions around the code.
+    around: Vec<Around>,
     /// A condition around the code can't hold, which was reported.
     is_never: bool,
     said: Vec<Said>,
     next: usize,
 }
 
+/// A condition that stands around code.
+#[derive(Clone)]
+struct Around {
+    /// All of them have to hold.
+    parts: Rc<[Cond]>,
+    at: Span,
+}
+
 /// One `set`.
 struct Said {
     /// Orders everything by what wins: rules over the `set`s beside them, more specific names, and then later ones.
     strength: Vec<(usize, usize)>,
-    conds: Vec<(StyleCond, Span)>,
+    around: Vec<Around>,
     keys: Vec<Key>,
     name: Symbol,
     at: Span,
@@ -87,10 +97,11 @@ impl Body<'_, '_> {
         self.written.next += 1;
         self.written.path.push(self.written.next);
         let outer = OpenRule(self.written.is_never);
+        let parts = self.parts(cond);
         // What is wrong with the condition was reported.
         self.written.is_never |= has_error(cond);
         if !self.written.is_never
-            && let Some(why) = self.never(cond)
+            && let Some(why) = self.never(&parts)
         {
             let mut diagnostic = Diagnostic::warning(
                 "style.never",
@@ -103,13 +114,14 @@ impl Body<'_, '_> {
             self.report(diagnostic);
             self.written.is_never = true;
         }
-        self.written.conds.push((cond.clone(), at));
+        let parts = parts.into();
+        self.written.around.push(Around { parts, at });
         outer
     }
 
     pub(super) fn close_rule(&mut self, outer: OpenRule) {
         self.written.path.pop();
-        self.written.conds.pop();
+        self.written.around.pop();
         self.written.is_never = outer.0;
     }
 
@@ -142,10 +154,10 @@ impl Body<'_, '_> {
             written.path.iter().map(|rule| (RULES, *rule)).collect();
         strength.push((SETS, rank));
         strength.push((SETS, written.next));
-        let conds = written.conds.clone();
+        let around = written.around.clone();
         written.said.push(Said {
             strength,
-            conds,
+            around,
             keys,
             name,
             at,
@@ -157,6 +169,12 @@ impl Body<'_, '_> {
     /// Reports each `set` that others always win over.
     fn overridden(&mut self, said: Vec<Said>) {
         for (index, one) in said.iter().enumerate() {
+            let parts: Vec<&Cond> = one.around.iter().flat_map(|a| &a.parts[..]).collect();
+            // The innermost conditions are the ones that differ.
+            let holds_too = |by: &Said| {
+                let mut around = by.around.iter().rev();
+                around.all(|cond| cond.parts.iter().all(|part| follows(&parts, part)))
+            };
             let mut winner = None;
             let is_hidden = one.keys.iter().all(|key| {
                 let found = said.iter().enumerate().find(|(other, by)| {
@@ -164,10 +182,7 @@ impl Body<'_, '_> {
                         && by.strength > one.strength
                         && !by.can_be_none
                         && by.keys.contains(key)
-                        && by
-                            .conds
-                            .iter()
-                            .all(|(cond, _)| self.implies(&one.conds, cond))
+                        && holds_too(by)
                 });
                 winner = winner.or(found.map(|(_, by)| by));
                 found.is_some()
@@ -175,8 +190,8 @@ impl Body<'_, '_> {
             let Some(by) = winner.filter(|_| is_hidden) else {
                 continue;
             };
-            let same_place = by.conds.len() == one.conds.len()
-                && by.conds.iter().zip(&one.conds).all(|(a, b)| a.1 == b.1);
+            let places = |said: &Said| said.around.iter().map(|a| a.at).collect::<Vec<_>>();
+            let same_place = places(by) == places(one);
             let mut diagnostic = Diagnostic::warning(
                 "style.overridden",
                 one.at,
@@ -187,7 +202,7 @@ impl Body<'_, '_> {
             );
             diagnostic = diagnostic.label(
                 by.at,
-                match (by.conds.is_empty(), same_place) {
+                match (by.around.is_empty(), same_place) {
                     (_, true) if by.name != one.name => "this is more specific",
                     (_, true) => "this comes later",
                     (true, _) => "this always holds and wins",
@@ -206,97 +221,20 @@ impl Body<'_, '_> {
         }
     }
 
-    /// Whether a condition always holds when all of some others do.
-    fn implies(&self, all: &[(StyleCond, Span)], one: &StyleCond) -> bool {
-        let mut parts = Vec::new();
-        for (cond, _) in all {
-            flat(cond, &mut parts);
-        }
-        self.follows(&parts, one)
-    }
-
-    fn follows(&self, all: &[StyleCond], one: &StyleCond) -> bool {
-        if all.iter().any(|cond| self.same(cond, one)) {
-            return true;
-        }
-        match one {
-            StyleCond::All(parts) => parts.iter().all(|part| self.follows(all, part)),
-            StyleCond::Any(parts) => parts.iter().any(|part| self.follows(all, part)),
-            _ => match range(one) {
-                Some((of, wanted)) => inside(together(all, of), wanted),
-                None => false,
-            },
-        }
-    }
-
     /// Why a condition can't hold together with those around it.
-    fn never(&self, cond: &StyleCond) -> Option<Why> {
-        let mut parts = Vec::new();
-        flat(cond, &mut parts);
-        if self.clash(&parts) {
+    fn never(&self, parts: &[Cond]) -> Option<Why> {
+        let parts: Vec<&Cond> = parts.iter().collect();
+        if clash(&parts) {
             return Some(Why { around: None });
         }
-        let around = self.written.conds.iter().rev().find(|(outer, _)| {
+        let around = self.written.around.iter().rev().find(|outer| {
             let mut with = parts.clone();
-            flat(outer, &mut with);
-            self.clash(&with)
+            with.extend(&outer.parts[..]);
+            clash(&with)
         });
-        around.map(|(_, at)| Why { around: Some(*at) })
-    }
-
-    /// Whether conditions can't hold at the same time.
-    fn clash(&self, all: &[StyleCond]) -> bool {
-        let is_empty = |of| matches!(together(all, of), (Some(from), Some(below)) if from >= below);
-        is_empty(Size::Own)
-            || is_empty(Size::Window)
-            || all.iter().any(|cond| match cond {
-                StyleCond::Any(parts) => {
-                    // Without itself, or this would never end.
-                    let others = all.iter().filter(|other| !std::ptr::eq(*other, cond));
-                    let others: Vec<StyleCond> = others.cloned().collect();
-                    parts.iter().all(|part| {
-                        let mut with = others.clone();
-                        flat(part, &mut with);
-                        self.clash(&with)
-                    })
-                }
-                StyleCond::Not(inner) => self.follows(all, inner),
-                StyleCond::Code(code) => match &code.expr.kind {
-                    ExprKind::Const(Const::Bool(holds)) => !holds,
-                    ExprKind::Unary(UnaryOp::Not, inner) => {
-                        let inner = alone(&code.locals, (**inner).clone());
-                        let inner = StyleCond::Code(inner);
-                        all.iter().any(|cond| self.same(cond, &inner))
-                    }
-                    _ => super::fit::truth(&code.expr) == Some(false),
-                },
-                _ => false,
-            })
-    }
-
-    fn same(&self, a: &StyleCond, b: &StyleCond) -> bool {
-        let all = |xs: &[StyleCond], ys: &[StyleCond]| {
-            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.same(x, y))
-        };
-        match (a, b) {
-            (StyleCond::Interaction(a), StyleCond::Interaction(b)) => a == b,
-            (StyleCond::Dark, StyleCond::Dark)
-            | (StyleCond::ReducedMotion, StyleCond::ReducedMotion) => true,
-            (StyleCond::SelfWidth(a, x), StyleCond::SelfWidth(b, y))
-            | (StyleCond::WindowWidth(a, x), StyleCond::WindowWidth(b, y)) => a == b && x == y,
-            (StyleCond::Code(a), StyleCond::Code(b)) => {
-                let shown = |code: &mosaic_ir::Code| {
-                    let comp = self.inside.map(|(comp, _)| comp);
-                    print::expr(&self.c.program, comp, &code.locals, &code.expr)
-                };
-                shown(a) == shown(b)
-            }
-            (StyleCond::Not(a), StyleCond::Not(b)) => self.same(a, b),
-            (StyleCond::All(a), StyleCond::All(b)) | (StyleCond::Any(a), StyleCond::Any(b)) => {
-                all(a, b)
-            }
-            _ => false,
-        }
+        around.map(|outer| Why {
+            around: Some(outer.at),
+        })
     }
 
     /// A place with the space that separates it from what stands before.
@@ -314,87 +252,4 @@ pub(super) struct OpenRule(bool);
 struct Why {
     /// Where the condition around it is that it goes against, if it isn't itself.
     around: Option<Span>,
-}
-
-fn has_error(cond: &StyleCond) -> bool {
-    match cond {
-        StyleCond::Not(inner) => has_error(inner),
-        StyleCond::All(parts) | StyleCond::Any(parts) => parts.iter().any(has_error),
-        StyleCond::Code(code) => {
-            let mut has_error = false;
-            each_expr(&code.expr, &mut |e| {
-                has_error |= matches!(e.kind, ExprKind::Error)
-            });
-            has_error
-        }
-        _ => false,
-    }
-}
-
-/// The parts that all have to hold.
-fn flat(cond: &StyleCond, out: &mut Vec<StyleCond>) {
-    match cond {
-        StyleCond::All(parts) => parts.iter().for_each(|part| flat(part, out)),
-        StyleCond::Code(code) => match &code.expr.kind {
-            ExprKind::And(a, b) => {
-                for part in [a, b] {
-                    flat(&StyleCond::Code(alone(&code.locals, (**part).clone())), out);
-                }
-            }
-            _ => out.push(cond.clone()),
-        },
-        _ => out.push(cond.clone()),
-    }
-}
-
-// Sizes
-
-/// Whose width a condition is about.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Size {
-    Own,
-    Window,
-}
-
-/// From, and below. `None` is no limit.
-type Range = (Option<f64>, Option<f64>);
-
-fn range(cond: &StyleCond) -> Option<(Size, Range)> {
-    match cond {
-        StyleCond::SelfWidth(from, below) => Some((Size::Own, (*from, *below))),
-        StyleCond::WindowWidth(from, below) => Some((Size::Window, (*from, *below))),
-        StyleCond::Not(inner) => match range(inner)? {
-            (of, (Some(from), None)) => Some((of, (None, Some(from)))),
-            (of, (None, Some(below))) => Some((of, (Some(below), None))),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The widths for which all conditions about them hold.
-fn together(all: &[StyleCond], of: Size) -> Range {
-    let ranges = all.iter().filter_map(range);
-    let ranges = ranges.filter(|(about, _)| *about == of);
-    ranges.fold((None, None), |(from, below), (_, (more, less))| {
-        let from = match (from, more) {
-            (Some(a), Some(b)) => Some(f64::max(a, b)),
-            (a, b) => a.or(b),
-        };
-        let below = match (below, less) {
-            (Some(a), Some(b)) => Some(f64::min(a, b)),
-            (a, b) => a.or(b),
-        };
-        (from, below)
-    })
-}
-
-fn inside(range: Range, wanted: Range) -> bool {
-    let from = wanted
-        .0
-        .is_none_or(|wanted| range.0.is_some_and(|from| from >= wanted));
-    let below = wanted
-        .1
-        .is_none_or(|wanted| range.1.is_some_and(|below| below <= wanted));
-    from && below
 }

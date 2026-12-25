@@ -225,7 +225,8 @@ impl<'a> Body<'_, 'a> {
         if matches!(name.name.as_str(), "params" | "param" | "path_params")
             && after.starts_with(|c| matches!(c, '.' | '['))
         {
-            let mut diagnostic = diagnostic.note("the parts of the address belong to `route` itself");
+            let mut diagnostic =
+                diagnostic.note("the parts of the address belong to `route` itself");
             if after.starts_with('.') {
                 let unneeded = Span::new(name.span.file, object.span.end, name.span.end);
                 let title = format!("leave out `.{}`", name.name);

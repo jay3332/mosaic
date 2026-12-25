@@ -25,9 +25,10 @@ pub trait Host {
     /// [`Scene::redraw`]; until then the scene repeats what was drawn.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
 
-    /// The size of a node changed that [`Scene::watch_size`] was called for: sets `self.width` and `self.height`.
+    /// A node has a new size for someone that [`Scene::watch_size`] was called for: sets `self.width` and `self.height`
+    /// of that instance. `watcher` is its number, which counts the calls for this node from 0.
     /// [`settle`](Self::settle) follows when all are told.
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size);
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
 
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.

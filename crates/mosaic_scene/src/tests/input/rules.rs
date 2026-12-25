@@ -87,9 +87,11 @@ fn a_press_outside_closes_layers() {
     stage.click(200.0, 200.0);
     assert_eq!(stage.log(), ["a click"]);
     // In a menu of a dialog: only the menu, because the dialog is modal.
-    let back = stage.put(dialog().size(100.0, 100.0).with([button().with([layer(Anchor::Below)
-        .on(EventId::Dismiss)
-        .with([button()])])]));
+    let back = stage.put(
+        dialog()
+            .size(100.0, 100.0)
+            .with([button().with([layer(Anchor::Below).on(EventId::Dismiss).with([button()])])]),
+    );
     stage.check();
     stage.log();
     stage.click(5.0, 5.0);

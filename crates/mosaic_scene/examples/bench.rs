@@ -55,7 +55,7 @@ impl Host for Program {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
         let Some(styles) = self.styles else { return };
         let old: Vec<NodeId> = scene.children(node).collect();

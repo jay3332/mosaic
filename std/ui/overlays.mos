@@ -66,7 +66,15 @@ export component Menu {
       radius: radius.md,
       shadow: shadow.lg,
     ) {
-      Column(role: .menu, label: label, pad: space.xs, min_width: 200px, focus_group: .vertical) {
+      // The first command gets the focus, so that arrow keys work at once.
+      Column(
+        role: .menu,
+        label: label,
+        pad: space.xs,
+        min_width: 200px,
+        focus_group: .vertical,
+        autofocus: true,
+      ) {
         provide close_menu = () => close() { children }
       }
     }

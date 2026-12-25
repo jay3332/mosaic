@@ -42,6 +42,14 @@ const FILES: &[(&str, &str)] = files! {
     "src/task.c"
 };
 
+/// What a page needs that no system gives there.
+const WEB: &[(&str, &str)] = &[
+    ("web/math.h", include_str!("../../../mosaic_rt/web/include/math.h")),
+    ("web/stdlib.h", include_str!("../../../mosaic_rt/web/include/stdlib.h")),
+    ("web/string.h", include_str!("../../../mosaic_rt/web/include/string.h")),
+    ("web/link.txt", include_str!("../../../mosaic_rt/web/link.txt")),
+];
+
 /// The C files of the core.
 pub(super) fn sources() -> impl Iterator<Item = &'static str> {
     FILES
@@ -53,8 +61,7 @@ pub(super) fn sources() -> impl Iterator<Item = &'static str> {
 /// Writes the core, if this version of it isn't there, and gives its folder.
 pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
     let key = Hash::new().all(
-        FILES
-            .iter()
+        (FILES.iter().chain(WEB))
             .flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]),
     );
     let folder = cache.path(key, "core");
@@ -62,7 +69,7 @@ pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
         return Ok(folder);
     }
     let made = cache.temporary("core");
-    for (name, text) in FILES {
+    for (name, text) in FILES.iter().chain(WEB) {
         let path = made.join(name);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| Error::file(parent, &e))?;

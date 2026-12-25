@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use mosaic_abi::{EventId, NodeKind};
 
 use crate::canvas::Canvas;
-use crate::node::{Content, Flags, dirty};
+use crate::node::{Content, Flags, Watcher, dirty};
 use crate::scene::Window;
 use crate::tree::View;
-use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, edit, input, motion};
+use crate::{EventData, Frame, Host, Scene, Size, access, edit, input, motion};
 
 /// How often layout may lead to changes that need layout again: items of lazy containers, sizes of layers, conditions
 /// about widths. What isn't settled by then waits for the next frame.
@@ -39,7 +39,7 @@ impl Scene {
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
         }
-        // Nodes that were told a size, which happens once in a frame.
+        // Nodes with someone who was told a size, which happens once in a frame.
         let mut told = Vec::new();
         let mut scrolls_told = false;
         let mut looks = 0;
@@ -75,7 +75,10 @@ impl Scene {
             }
         }
         for ix in told {
-            self.nodes[ix].clear(Flags::TOLD);
+            if let Some(own) = &mut self.nodes[ix].own {
+                let watchers = own.watchers.iter_mut().chain(&mut own.listener);
+                watchers.for_each(|watcher| watcher.told = false);
+            }
         }
         if looks == MOST_LOOKS {
             input::keep_states(self);
@@ -316,7 +319,8 @@ impl Scene {
             self.mark_redraw_if_resized(ix);
         }
         let node = &self.nodes[ix];
-        if node.has(Flags::WATCHED) || node.listens(EventId::Resize) {
+        let is_watched = node.own.as_ref().is_some_and(|own| !own.watchers.is_empty());
+        if is_watched || node.listens(EventId::Resize) {
             self.component_resized(ix);
         }
     }
@@ -325,7 +329,11 @@ impl Scene {
     pub(crate) fn component_resized(&mut self, ix: u32) {
         let size: Size = self.nodes[ix].rect().size().into();
         let node = &mut self.nodes[ix];
-        let new = node.own().reported != Some(size);
+        let listens = node.listens(EventId::Resize);
+        let own = node.own();
+        let has_news = |watcher: &Watcher| watcher.has_news(size);
+        let new = own.watchers.iter().any(has_news)
+            || listens && own.listener.as_ref().is_none_or(has_news);
         if new && node.has(Flags::ATTACHED) && !node.has(Flags::RESIZED) {
             node.set(Flags::RESIZED);
             self.resized.push(ix);
@@ -348,42 +356,50 @@ impl Scene {
         }
     }
 
-    /// Tells the program about sizes that changed, except those of nodes that it heard about in this frame already. The
-    /// first size of a node doesn't count for that. True if it was told something.
+    /// Tells those about a new size that watch it, except who heard about one in this frame already. The first size doesn't
+    /// count for that. True if someone was told something.
     fn tell_sizes(&mut self, told: &mut Vec<u32>, host: &mut dyn Host, now: f64) -> bool {
         let mut list = std::mem::take(&mut self.resized);
-        // They stay in the list for the next frame.
-        let nodes = &self.nodes;
-        list.retain(|&ix| nodes[ix].has(Flags::RESIZED));
-        self.resized
-            .extend(list.iter().filter(|&&ix| nodes[ix].has(Flags::TOLD)));
-        list.retain(|&ix| !nodes[ix].has(Flags::TOLD));
+        list.retain(|&ix| self.nodes[ix].has(Flags::RESIZED));
         self.sort_by_tree(&mut list);
-        list.retain(|&ix| {
+        let (mut watchers, mut listeners) = (Vec::new(), Vec::new());
+        for ix in list {
+            let id = self.nodes.id(ix);
             let node = &mut self.nodes[ix];
-            node.clear(Flags::RESIZED);
             let size: Size = node.rect().size().into();
-            let before = node.own().reported.replace(size);
-            if before.is_some_and(|before| before != size) {
-                node.set(Flags::TOLD);
+            let listens = node.listens(EventId::Resize);
+            let own = node.own();
+            for (number, watcher) in own.watchers.iter_mut().enumerate() {
+                if watcher.hears(size) {
+                    watchers.push((id, number, size));
+                }
             }
-            before != Some(size)
-        });
-        if list.is_empty() {
+            if listens {
+                let listener = own.listener.get_or_insert(Watcher::new(true, true));
+                if listener.hears(size) {
+                    listeners.push((id, size));
+                }
+            }
+            let mut all = own.watchers.iter().chain(&own.listener);
+            if all.clone().any(|watcher| watcher.told) {
+                told.push(ix);
+            }
+            if all.any(|watcher| watcher.has_news(size)) {
+                // They hear about it in the next frame.
+                self.resized.push(ix);
+            } else {
+                node.clear(Flags::RESIZED);
+            }
+        }
+        if watchers.is_empty() && listeners.is_empty() {
             return false;
         }
-        told.extend_from_slice(&list);
-        let ids: Vec<(NodeId, Size)> = list
-            .iter()
-            .filter_map(|&ix| Some((self.nodes.id(ix), self.nodes[ix].own().reported?)))
-            .collect();
-        for &(node, size) in &ids {
-            let watched = |ix| self.nodes[ix].has(Flags::WATCHED);
-            if self.nodes.find(node).is_some_and(watched) {
-                host.resized(self, node, size);
+        for (node, watcher, size) in watchers {
+            if self.nodes.find(node).is_some() {
+                host.resized(self, node, watcher, size);
             }
         }
-        for (node, size) in ids {
+        for (node, size) in listeners {
             if let Some(ix) = self.nodes.find(node) {
                 self.raise(ix, EventId::Resize, EventData::Size(size));
             }
@@ -402,7 +418,7 @@ impl Scene {
         let count = list.len();
         list.clear();
         while let Some(ix) = work.pop() {
-            if self.nodes[ix].has(Flags::RESIZED) && !self.nodes[ix].has(Flags::TOLD) {
+            if self.nodes[ix].has(Flags::RESIZED) {
                 list.push(ix);
                 if list.len() == count {
                     break;

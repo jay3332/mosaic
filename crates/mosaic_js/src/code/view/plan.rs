@@ -95,8 +95,8 @@ pub(in crate::code) struct Plan<'p> {
     pub themes: Vec<ThemeId>,
     /// Components that ask for their own size.
     pub sized: HashSet<CompId>,
-    /// The classes of the box that stands for the root of a component until its size is known.
-    pub stand_ins: HashMap<CompId, String>,
+    /// The boxes that stand for the roots of components until their size is known.
+    pub stand_ins: HashMap<CompId, ViewId>,
 }
 
 /// What is asked for before the plan begins.
@@ -632,6 +632,19 @@ impl<'p> Plan<'p> {
             );
             self.text = Some(view);
         }
+        for comp in &self.comps {
+            if !self.sized.contains(comp) && !asks_size(program, *comp) {
+                continue;
+            }
+            let style = Style {
+                base: self.root_sizes(*comp),
+                ..Style::default()
+            };
+            let name = program.comps[*comp].name.as_str();
+            let view =
+                sheet.view(NodeKind::Box, (&style, &[]), Some(*comp), Meaning::default(), name);
+            self.stand_ins.insert(*comp, view);
+        }
         // Calls add something to what their roots are, from the inside out.
         for id in self.uses.indices() {
             self.view_of_use(id, &mut sheet);
@@ -712,14 +725,64 @@ impl<'p> Plan<'p> {
     fn views_of(&self, what: What) -> Vec<ViewId> {
         match what {
             What::Node(id) => vec![self.nodes[id].view],
-            What::Use(id) => self.uses[id].views.iter().map(|(_, view)| *view).collect(),
+            What::Use(id) => {
+                let mut out: Vec<ViewId> =
+                    self.uses[id].views.iter().map(|(_, view)| *view).collect();
+                self.add_stand_ins(self.uses[id].usage.comp, &mut out);
+                out
+            }
             What::Text => self.text.into_iter().collect(),
         }
     }
 
     fn views_of_comp(&self, comp: CompId) -> Vec<ViewId> {
         let items = self.roots.get(&comp).into_iter().flatten();
-        items.flat_map(|item| self.views_of(item.what)).collect()
+        let mut out: Vec<ViewId> = items.flat_map(|item| self.views_of(item.what)).collect();
+        out.extend(self.stand_ins.get(&comp));
+        out
+    }
+
+    /// The boxes that can be there before the size of a component, or of one that is its root, is known.
+    fn add_stand_ins(&self, comp: CompId, out: &mut Vec<ViewId>) {
+        if let Some(view) = self.stand_ins.get(&comp) {
+            if out.contains(view) {
+                return;
+            }
+            out.push(*view);
+        }
+        for item in self.roots.get(&comp).into_iter().flatten() {
+            if let What::Use(id) = item.what
+                && self.uses[id].usage.comp != comp
+            {
+                self.add_stand_ins(self.uses[id].usage.comp, out);
+            }
+        }
+    }
+
+    /// What all views that can be the root of a component say about their size, if it doesn't depend on the program.
+    fn root_sizes(&self, comp: CompId) -> Vec<(PropId, StyleValue)> {
+        let sizes = |style: &Style| -> Vec<(PropId, StyleValue)> {
+            let known = style.base.iter().filter(|(prop, value)| {
+                SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_))
+            });
+            known.cloned().collect()
+        };
+        let mut found = self.roots(comp).into_iter().map(|(node, calls)| {
+            let mut out = sizes(&self.nodes[node].style);
+            for (_, style) in calls.iter().filter_map(|id| self.uses[*id].outer.as_ref()) {
+                for (prop, value) in sizes(style) {
+                    out.retain(|(other, _)| *other != prop);
+                    out.push((prop, value));
+                }
+            }
+            out
+        });
+        let mut base = found.next().unwrap_or_default();
+        for other in found {
+            base.retain(|entry| other.contains(entry));
+        }
+        base.sort_by_key(|(prop, _)| *prop);
+        base
     }
 
     /// Whether the root of a component is always the same element.
@@ -737,6 +800,24 @@ impl<'p> Plan<'p> {
         }
         false
     }
+}
+
+/// What says how large a view is.
+const SIZES: [PropId; 6] = [
+    PropId::Width,
+    PropId::Height,
+    PropId::MinWidth,
+    PropId::MaxWidth,
+    PropId::MinHeight,
+    PropId::MaxHeight,
+];
+
+/// Whether code of a component reads its size.
+fn asks_size(program: &Program, comp: CompId) -> bool {
+    let is_size = |cell: &mosaic_ir::Cell| {
+        matches!(cell.kind, CellKind::SelfWidth | CellKind::SelfHeight)
+    };
+    program.comps[comp].cells.iter().any(is_size)
 }
 
 enum ViewSource {

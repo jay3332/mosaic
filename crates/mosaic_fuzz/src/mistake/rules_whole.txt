@@ -14,8 +14,8 @@ gesture Alpha { event end(); when idle { on pointer_down => end()‹¦; on point
 gesture Alpha { consume clock; event end(); when idle { on pointer_down => { ‹¦await clock.sleep(1ms); ›end() } } }
 === gesture.go stmt
 ‹print("alpha")¦go idle›
-=== gesture.claim stmt
-‹print("alpha")¦claim()›
+=== gesture.claim
+func alpha() needs { } { ‹print("alpha")¦claim()› }
 === async.no_wait
 async func alpha() -> int { return 1 }
 ‹async ¦›func bravo() -> int needs { } { let a = «await alpha()»; return a }

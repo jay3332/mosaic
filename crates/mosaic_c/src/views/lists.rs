@@ -12,7 +12,7 @@ use super::pieces::Place;
 use super::plan::{ForPiece, Piece, Plan, Source};
 use super::reads;
 use super::site::Site;
-use super::text::Text;
+use super::text::{Text, not};
 use super::{Views, declared};
 use crate::code::Fun;
 use crate::code::value::{Fx, Own, Val};
@@ -427,7 +427,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         );
                     }
                 });
-                f.braces(&format!("if (!{same})"), &body);
+                f.braces(&format!("if ({})", not(&same)), &body);
             }
         });
         t.line("item->dirty |= c->dirty;");

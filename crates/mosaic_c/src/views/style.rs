@@ -3,8 +3,8 @@
 use std::fmt::Write;
 
 use mosaic_abi::{Interaction, PropId, ValueKind};
-use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::style::{Cond, Constant, Style, StyleId, StyleValue, Styles};
+use mosaic_base::IndexVec;
+use mosaic_ir::style::{Cond, Constant, Style, StyleValue, Styles};
 use mosaic_ir::{Const, Conversion, Expr, ExprKind, Program, ThemeId, TokenId, Ty};
 
 use crate::code::constant::float32;
@@ -243,11 +243,6 @@ impl Sheet {
         name.to_owned()
     }
 
-    /// Whether a style can name a token.
-    pub fn has(&self, token: TokenId) -> bool {
-        self.tokens.binary_search(&token).is_ok()
-    }
-
     /// The numbers of the tokens.
     pub fn token_enum(&self) -> String {
         if self.tokens.is_empty() {
@@ -280,7 +275,7 @@ impl Sheet {
     /// The constants, and `constants[]`.
     pub fn define_constants(&self, cx: &Cx, needs: &mut Needs) -> String {
         if self.constants.is_empty() {
-            return "#define constants NULL\n".into();
+            return String::new();
         }
         let mut text = String::new();
         let mut all = Vec::new();
@@ -350,7 +345,7 @@ fn slot_count(style: &Style) -> usize {
 
 /// `MOS_P_GAP`
 pub(crate) fn prop_name(prop: PropId) -> String {
-    format!("MOS_P_{}", prop.name().to_uppercase())
+    format!("MOS_P_{}", super::nodes::constant(prop))
 }
 
 /// Several things with commas between them, in lines that aren't too long.
@@ -409,5 +404,5 @@ fn cond(of: &Cond, out: &mut Vec<String>) {
 }
 
 fn is_name(which: Interaction) -> String {
-    format!("MOS_IS_{}", which.name().to_uppercase())
+    format!("MOS_IS_{}", super::nodes::constant(which))
 }

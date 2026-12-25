@@ -215,7 +215,7 @@ export component Pagination {
     IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
     for n in shown {
       if n == 0 {
-        Text("…", width: control.height, text_align: .center, color: color.text_muted)
+        Text("…", width: control.square, text_align: .center, color: color.text_muted)
       } else {
         Box(
           role: .button,

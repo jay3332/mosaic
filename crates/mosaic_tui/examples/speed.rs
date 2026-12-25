@@ -1,8 +1,7 @@
 //! How long a screen takes, and how many bytes. `cargo run --release -p mosaic_tui --example speed`
 //!
-//! With a word after it, only what has that in its name is measured.
-
-use std::time::Instant;
+//! With a word after it, only what has that in its name is measured. Times are those that this program had a processor for, so other
+//! programs change them little.
 
 use mosaic_abi::{NodeKind, PropId, TextAlign};
 use mosaic_scene::{
@@ -24,7 +23,7 @@ impl Host for Nobody {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
@@ -120,24 +119,44 @@ impl Program {
 
     fn frame(&mut self) -> Took {
         self.now += 16.0;
-        let start = Instant::now();
+        let start = busy();
         let frame = self.scene.frame(self.now, &mut Nobody);
-        let middle = Instant::now();
+        let middle = busy();
         self.bytes.clear();
         self.screen.show(&self.scene, &frame);
         self.screen.flush(&mut self.bytes);
-        let end = Instant::now();
+        let end = busy();
         let cells = |r: &mosaic_paint::IRect| {
             let across = (r.right + 7).div_euclid(8) - r.left.div_euclid(8);
             across * ((r.bottom + 15).div_euclid(16) - r.top.div_euclid(16))
         };
         Took {
-            scene: (middle - start).as_secs_f64() * 1e6,
-            screen: (end - middle).as_secs_f64() * 1e6,
+            scene: middle - start,
+            screen: end - middle,
             painted: frame.damage.iter().map(cells).sum(),
             bytes: self.bytes.len(),
         }
     }
+}
+
+/// For how long this thread had a processor, in microseconds.
+#[cfg(unix)]
+fn busy() -> f64 {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the clock is there on all systems of this kind, and writes into `now`.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+    now.tv_sec as f64 * 1e6 + now.tv_nsec as f64 / 1e3
+}
+
+/// The time since the first call, in microseconds.
+#[cfg(not(unix))]
+fn busy() -> f64 {
+    static START: std::sync::LazyLock<std::time::Instant> =
+        std::sync::LazyLock::new(std::time::Instant::now);
+    START.elapsed().as_secs_f64() * 1e6
 }
 
 /// What a frame took.

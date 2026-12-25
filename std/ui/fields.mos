@@ -49,7 +49,6 @@ export component TextField {
       radius: radius.md,
       cursor: .text,
       animate: motion.quick,
-      focus_ring: .clear,
       when focused {
         set border = Border(color.focus)
         set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
@@ -69,6 +68,7 @@ export component TextField {
         placeholder_color: color.text_muted,
         caret_color: color.accent,
         selection_color: color.selection,
+        focus_ring: .clear,
         font: font.small,
         fill: true,
         on change(v) => change(v),
@@ -100,7 +100,6 @@ export component TextArea {
       border: Border(if error == "" { color.line_strong } else { color.danger }),
       radius: radius.md,
       animate: motion.quick,
-      focus_ring: .clear,
       when focused {
         set border = Border(color.focus)
         set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
@@ -116,6 +115,7 @@ export component TextArea {
         placeholder_color: color.text_muted,
         caret_color: color.accent,
         selection_color: color.selection,
+        focus_ring: .clear,
         on change(v) => change(v),
       )
     }
@@ -173,7 +173,8 @@ export component Checkbox {
     on click => change(!value),
   ) {
     Box(
-      size: 18px,
+      width: control.mark,
+      height: 18px,
       offset_y: 1px,
       radius: radius.xs,
       align: .center,
@@ -456,9 +457,13 @@ export component Slider {
       height: control.track,
       cursor: .pointer,
       radius: radius.sm,
-      // The middle of the thumb travels from 9px after the start to 9px before the end.
+      // The middle of the thumb stays half its size away from the ends.
       on drag(d) => change(snap(
-        low + (high - low) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)).clamp(0.0, 1.0),
+        low
+          + (high - low) * ((d.position.x - control.thumb / 2) / max(
+            d.size.width - control.thumb,
+            1px,
+          )).clamp(0.0, 1.0),
       )),
       on increment => move(1.0),
       on decrement => move(-1.0),
@@ -483,7 +488,7 @@ export component Slider {
     ) {
       Box(fill: 1fr * part, height: 4px, radius: radius.full, background: color.accent)
       Box(
-        size: 18px,
+        size: control.thumb,
         radius: radius.full,
         background: raw #ffffff,
         border: Border(color.accent, 2px),
@@ -540,7 +545,7 @@ component StepButton {
   event click()
   Box(
     role: .button,
-    width: control.height,
+    width: control.square,
     height: 100%,
     align: .center,
     cursor: .pointer,

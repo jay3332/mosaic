@@ -22,8 +22,8 @@ export component Heading {
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
   property overflow: Overflow = .wrap
-  /// 0 is unlimited, except that `.ellipsis` alone means 1.
-  property max_lines: int = 0
+  /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
+  property max_lines: int? = none
   Text(
     text,
     overflow: overflow,
@@ -31,7 +31,7 @@ export component Heading {
     role: .heading,
     level: level,
     color: color.text,
-    font: match level { case 1 => font.title  case 2 => font.heading  case _ => font.label },
+    font: match level { case 1 => font.title  case 2 => font.heading  case _ => font.subheading },
   )
 }
 
@@ -40,8 +40,8 @@ export component Link {
   property text: string
   property to: string
   property overflow: Overflow = .wrap
-  /// 0 is unlimited, except that `.ellipsis` alone means 1.
-  property max_lines: int = 0
+  /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
+  property max_lines: int? = none
   event click?()
   Text(
     text,
@@ -64,7 +64,7 @@ export component Code {
   property block: bool = false
   if block {
     Scroll(axis: .horizontal, background: color.surface_sunken, radius: radius.md, pad: space.lg) {
-      Text(text, font: font.code, selectable: true, overflow: .clip, max_lines: 0)
+      Text(text, font: font.code, selectable: true, overflow: .clip)
     }
   } else {
     Text(
@@ -231,7 +231,7 @@ export component Progress {
   Box(
     height: 6px,
     radius: radius.full,
-    background: color.surface_sunken,
+    background: color.track,
     clip: true,
     role: .progress,
     label: label,

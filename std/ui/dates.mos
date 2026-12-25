@@ -135,8 +135,10 @@ component DayCell {
       Box(
         size: 4px,
         radius: radius.full,
-        align_self: .bottom,
-        offset_y: -4px,
+        // Behind the number where there is only one line.
+        align_self: if control.height < 20px { .end } else { .bottom },
+        offset_x: if control.height < 20px { -8px } else { 0px },
+        offset_y: if control.height < 20px { 0px } else { -4px },
         background: if chosen { color.on_accent } else { color.accent },
       )
     }

@@ -8,25 +8,10 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Mutex;
 
+use common::dice::{Dice, number};
 use common::{apply, project, sound};
 use mosaic_base::Diagnostic;
-use mosaic_check::check;
-
-/// Numbers that only look random.
-struct Dice(u64);
-
-impl Dice {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, end: usize) -> usize {
-        (self.next() % end.max(1) as u64) as usize
-    }
-}
+use mosaic_check::{Look, Project, check, look};
 
 /// Texts to change: the programs in `cases`, the examples and the library.
 fn texts() -> Vec<String> {
@@ -108,9 +93,6 @@ fn changed(text: &str, all: &[&str], dice: &mut Dice) -> String {
 
 #[test]
 fn nothing_makes_it_fail() {
-    let number = |name: &str, default: u64| {
-        std::env::var(name).map_or(default, |v| v.parse().expect("a number"))
-    };
     let rounds = number("ROUNDS", 600);
     let seed = number("SEED", 1);
     let texts = texts();
@@ -127,12 +109,12 @@ fn nothing_makes_it_fail() {
             let (texts, all, failed) = (&texts, &all, &failed);
             scope.spawn(move || {
                 for round in (thread..rounds).step_by(threads as usize) {
-                    let mut dice =
-                        Dice((seed << 32 | round).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-                    dice.next();
+                    let mut dice = Dice::new(seed << 32 | round);
                     let text = &texts[dice.below(texts.len())];
                     let text = changed(text, all, &mut dice);
-                    let result = std::panic::catch_unwind(AssertUnwindSafe(|| examine(&text)));
+                    let whole = round % 8 == 0;
+                    let examine = || examine(&text, whole);
+                    let result = std::panic::catch_unwind(AssertUnwindSafe(examine));
                     let problem = match result {
                         Ok(None) => continue,
                         Ok(Some(problem)) => problem,
@@ -142,10 +124,10 @@ fn nothing_makes_it_fail() {
                                 .unwrap_or_default()
                         }
                     };
-                    failed
-                        .lock()
-                        .unwrap()
-                        .push(format!("== round {round}: {problem}\n{text}"));
+                    let problem = format!("== round {round}: {problem}\n{text}");
+                    // A long run can be stopped before its end.
+                    println!("{problem}");
+                    failed.lock().unwrap().push(problem);
                 }
             });
         }
@@ -160,11 +142,36 @@ fn nothing_makes_it_fail() {
     );
 }
 
-fn examine(text: &str) -> Option<String> {
+/// What the checker does wrong with a text. Most texts have mistakes, and these are found much faster without the library
+/// and the rules for whole programs. `whole` asks for them anyway.
+fn examine(text: &str, whole: bool) -> Option<String> {
     let project = project(text);
+    if !whole {
+        let files: Vec<_> = project.files().filter(|f| !project.is_std(*f)).collect();
+        let only = Look {
+            files: Some(&files),
+            at: None,
+            stop: None,
+        };
+        let found = look(&project, &only)?.checked.diagnostics;
+        let problem = in_place(&project, text, &found);
+        if problem.is_some() || found.iter().any(Diagnostic::is_error) {
+            return problem;
+        }
+    }
     let checked = check(&project);
+    let problem = in_place(&project, text, &checked.diagnostics);
+    if problem.is_some() || checked.diagnostics.iter().any(Diagnostic::is_error) {
+        return problem;
+    }
+    let problems = sound(checked.program);
+    (!problems.is_empty()).then(|| problems.join("\n"))
+}
+
+/// Whether everything that is said is about places that exist.
+fn in_place(project: &Project, text: &str, found: &[Diagnostic]) -> Option<String> {
     let sources = project.sources();
-    for d in &checked.diagnostics {
+    for d in found {
         let spans = std::iter::once(d.span)
             .chain(d.labels.iter().map(|l| l.span))
             .chain(d.fixes.iter().flat_map(|f| &f.edits).map(|e| e.span));
@@ -175,15 +182,14 @@ fn examine(text: &str) -> Option<String> {
             }
         }
         for fix in &d.fixes {
-            if apply(&project, text, fix).is_none() {
-                return Some(format!("the fix `{}` has a place that doesn't exist", fix.title));
+            if apply(project, text, fix).is_none() {
+                return Some(format!(
+                    "the fix `{}` has a place that doesn't exist",
+                    fix.title
+                ));
             }
         }
         mosaic_base::render::text(sources, d, false);
     }
-    if checked.diagnostics.iter().any(Diagnostic::is_error) {
-        return None;
-    }
-    let problems = sound(checked.program);
-    (!problems.is_empty()).then(|| problems.join("\n"))
+    None
 }

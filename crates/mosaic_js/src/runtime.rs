@@ -67,6 +67,7 @@ const NEEDS: &[(&str, Part)] = {
     use Part::*;
     &[
         ("start", TASKS),
+        ("startValue", TASKS),
         ("begin", TASKS),
         ("runTest", TASKS),
         ("watch", WATCH),
@@ -164,8 +165,16 @@ impl Runtime {
     /// # Panics
     /// When the program uses a name that the runtime doesn't have.
     pub fn link(mut self, script: &mut Script) {
+        let mut asked = Asked(vec![false; script.vars.len()]);
+        for item in &script.items {
+            asked.expr(&item.value);
+        }
+        walk::stmts(&mut asked, &script.start);
+        for (var, _) in &script.exports {
+            asked.0[var.0 as usize] = true;
+        }
         for (name, part) in NEEDS {
-            if self.vars.contains_key(name) {
+            if self.vars.get(name).is_some_and(|var| asked.0[var.0 as usize]) {
                 self.parts.add(*part);
             }
         }
@@ -234,6 +243,18 @@ impl Runtime {
         let before = script.items.len();
         script.items.splice(0..0, kept);
         script.of_runtime = script.items.len() - before;
+    }
+}
+
+/// Which variables something mentions.
+struct Asked(Vec<bool>);
+
+impl Visit for Asked {
+    fn expr(&mut self, e: &Expr) {
+        if let Expr::Var(var) = e {
+            self.0[var.0 as usize] = true;
+        }
+        walk::expr(self, e);
     }
 }
 

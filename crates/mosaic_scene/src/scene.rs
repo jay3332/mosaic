@@ -15,7 +15,7 @@ use crate::glyphs::{Glyphs, QuickMap};
 use crate::input::InputState;
 use crate::look::whole;
 use crate::motion::MotionState;
-use crate::node::{Content, Flags, NIL, Nodes, bit, dirty};
+use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
 use crate::picture::Pictures;
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
@@ -319,11 +319,18 @@ impl Scene {
         }
     }
 
-    /// Calls [`crate::Host::resized`] when the size of this node changes, and makes it what `SelfWidth` conditions
-    /// inside it are about. For the root node of a component.
-    pub fn watch_size(&mut self, node: NodeId) {
+    /// Calls [`crate::Host::resized`] when this node has a new size for an instance that uses its width, its height or both.
+    /// A change of the other side alone is none. For the root node of a component, once for each instance that has it
+    /// as its root: their numbers are 0, 1 and so on.
+    ///
+    /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
+    pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
         if let Some(ix) = self.nodes.find(node) {
-            if !self.nodes[ix].has(Flags::WATCHED) {
+            self.nodes[ix]
+                .own()
+                .watchers
+                .push(Watcher::new(width, height));
+            if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
                 self.nodes[ix].set(Flags::WATCHED);
@@ -715,8 +722,8 @@ impl Scene {
         }
     }
 
-    /// Keeps how a node looked when it was last painted. Call it before changing its look, transition, scroll
-    /// position or place as a layer.
+    /// Keeps how a node looked when it was last painted. Call it before changing its look, whether it is cut, its
+    /// transition, scroll position or place as a layer.
     pub(crate) fn remember(&mut self, ix: u32) {
         let scale = self.window.scale;
         let node = &mut self.nodes[ix];
@@ -729,6 +736,7 @@ impl Scene {
         node.set(Flags::OLD);
         let old = Old {
             look: node.look.clone(),
+            clip: node.layout.clip,
             extra: node.extra().copied(),
             stuck: node.stuck(),
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),

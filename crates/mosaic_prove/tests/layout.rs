@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use arena::{Arena, Choices, Words, random_tree};
 use mosaic_abi::{Extent, NodeKind};
-use mosaic_layout::{LayoutStyle, Size};
+use mosaic_layout::{LayoutStyle, Size, Tree};
 use mosaic_prove::boxes::{
     self, Cases, Content, Ext, Geometry, Lines, NodeId, Sides, Style, TextBox,
 };

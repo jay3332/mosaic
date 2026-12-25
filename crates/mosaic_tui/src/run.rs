@@ -264,7 +264,11 @@ impl<A: App> Runner<A> {
     fn await_last(&mut self) {
         let is_ready = self.shell.capabilities.can_be_asked;
         let before = self.pending.take().map_or(0, |all| all.len());
-        let mut left = 1 + if is_ready { before } else { usize::from(!self.has_attributes) };
+        let mut left = 1 + if is_ready {
+            before
+        } else {
+            usize::from(!self.has_attributes)
+        };
         let end = now() + if self.is_far { FAR_LAST } else { LAST };
         while left > 0 && now() < end {
             let Ok(woken) = self.terminal.wait(Some(end - now())) else {

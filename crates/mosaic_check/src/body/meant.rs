@@ -6,14 +6,21 @@ use mosaic_ir::{Expr, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
+use super::names::Root;
 use crate::checker::Checker;
+use crate::comps::{Change, InstanceKind};
 use crate::decl::{MemberKind, Owner};
 use crate::members::{Candidate, TypeOrName};
 use crate::suggest::look_value;
 use crate::text::similar;
 
 /// Where colors come from.
-const COLORS: &str = "colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`";
+pub(crate) const COLORS: &str = "colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`";
+
+/// What the value of a refinement type is called by those who don't know that it is `self`.
+const VALUES: &[&str] = &[
+    "value", "val", "v", "it", "this", "x", "n", "i", "s", "number", "text", "item",
+];
 
 impl<'a> Body<'_, 'a> {
     /// Reports a wrong name if its place says what is meant.
@@ -38,10 +45,12 @@ impl<'a> Body<'_, 'a> {
             return true;
         } else if matches!(word, "screen" | "viewport" | "display")
             && self.has_facts()
-            && [".width", ".height"].iter().any(|part| self.after(name.span).starts_with(part))
+            && [".width", ".height"]
+                .iter()
+                .any(|part| self.after(name.span).starts_with(part))
         {
             "window".to_owned()
-        } else if matches!(word, "value" | "it" | "this" | "x" | "v" | "n") && self.is_condition() {
+        } else if self.is_condition() && VALUES.contains(&word) {
             "self".to_owned()
         } else if word == "speedup" && self.is_keep() {
             "self.speedup".to_owned()
@@ -67,6 +76,74 @@ impl<'a> Body<'_, 'a> {
         true
     }
 
+    /// `setCount(count + 1)` for a `state` called `count`, as in React.
+    pub(super) fn report_setter(&mut self, name: Ident) -> bool {
+        let Some(state) = name.name.as_str().strip_prefix("set") else {
+            return false;
+        };
+        let mut snake = String::new();
+        for c in state.trim_start_matches('_').chars() {
+            if c.is_ascii_uppercase() && !snake.is_empty() {
+                snake.push('_');
+            }
+            snake.push(c.to_ascii_lowercase());
+        }
+        let Root::Instance(member) = self.root(Symbol::new(&snake)) else {
+            return false;
+        };
+        if !matches!(member.kind, InstanceKind::Cell(_, Change::Assigned)) {
+            return false;
+        }
+        let message = format!("there is no name `{}` here", name.name);
+        let mut diagnostic = Diagnostic::error("name.unknown", name.span, message).note(format!(
+            "a `state` is assigned like a variable: `{snake} = …`"
+        ));
+        // The whole statement, with one argument that isn't a function of the old value.
+        let text = &self.c.project.sources.file(name.span.file).text;
+        let before = text[..name.span.start as usize].trim_end_matches(' ');
+        if let Some(rest) = self.after(name.span).strip_prefix('(')
+            && let Some(len) = closing(rest)
+            && !rest[..len].contains("=>")
+            && !rest[..len].trim().is_empty()
+            && before.ends_with(['>', '{', ';', '\n'])
+        {
+            let end = name.span.end + len as u32 + 2;
+            let whole = Span::new(name.span.file, name.span.start, end);
+            let new = format!("{snake} = {}", rest[..len].trim());
+            diagnostic = diagnostic.fix(FixStatus::Likely, format!("assign `{snake}`"), whole, new);
+        }
+        self.report(diagnostic);
+        true
+    }
+
+    /// `count.value` and `count.set(1)` for a `state` that is a value itself, and not a box with one.
+    pub(super) fn report_box(&mut self, object: &ast::Expr, ty: TyId, name: Ident) -> bool {
+        let is_read = matches!(name.name.as_str(), "value" | "current" | "wrappedValue");
+        if !is_read && !matches!(name.name.as_str(), "get" | "set" | "update") {
+            return false;
+        }
+        let ast::ExprKind::Name(state) = object.kind else {
+            return false;
+        };
+        let Root::Instance(member) = self.root(state) else {
+            return false;
+        };
+        if !matches!(member.kind, InstanceKind::Cell(_, Change::Assigned)) {
+            return false;
+        }
+        let message = format!("`{}` has no member `{}`", self.show(ty), name.name);
+        let note = format!("a `state` is read as `{state}`, and assigned with `{state} = …`");
+        let mut diagnostic =
+            Diagnostic::error("type.unknown_member", name.span, message).note(note);
+        if is_read {
+            let end = Span::new(name.span.file, object.span.end, name.span.end);
+            let title = format!("leave out `.{}`", name.name);
+            diagnostic = diagnostic.fix(FixStatus::Certain, title, end, "");
+        }
+        self.report(diagnostic);
+        true
+    }
+
     /// Whether this is the condition of a refinement type.
     fn is_condition(&self) -> bool {
         let owner = self.func.map(|func| self.c.funcs[func].owner);
@@ -82,18 +159,19 @@ impl<'a> Body<'_, 'a> {
         let word = found.name();
         let error = |message: String| Diagnostic::error("style.condition", name.span, message);
         let diagnostic = match (self.in_rule, before) {
-            (true, Some(before)) => {
-                error(format!("`{word}` is about the view with this rule, and not about `self`"))
-                    .fix(FixStatus::Certain, "leave out `self.`", before, "")
-            }
+            (true, Some(before)) => error(format!(
+                "`{word}` is about the view with this rule, and not about `self`"
+            ))
+            .fix(FixStatus::Certain, "leave out `self.`", before, ""),
             (true, None) => error(format!(
                 "`{word}` can only be combined with other conditions here, by `&&`, `||` and `!`"
             )),
-            (false, _) => {
-                error(format!("`{word}` is only known in the condition of a `when`")).note(format!(
-                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
-                ))
-            }
+            (false, _) => error(format!(
+                "`{word}` is only known in the condition of a `when`"
+            ))
+            .note(format!(
+                "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
+            )),
         };
         self.report(diagnostic);
         true
@@ -147,7 +225,9 @@ impl<'a> Body<'_, 'a> {
     /// The same for a text that is compared with such a value, or given in place of it: `"fill"`.
     pub(super) fn constant_in_quotes(&mut self, ty: TyId, text: &str) -> Option<String> {
         let word = text.strip_prefix('"')?.strip_suffix('"')?;
-        let is_name = word.chars().all(|c| c.is_alphanumeric() || "_-".contains(c));
+        let is_name = word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-".contains(c));
         if word.is_empty() || !is_name {
             return None;
         }
@@ -298,11 +378,49 @@ fn interaction_like(word: &str) -> Option<&'static str> {
 }
 
 /// The names of colors that people know from CSS and from other libraries.
-fn is_color_name(word: &str) -> bool {
+pub(crate) fn is_color_name(word: &str) -> bool {
     const NAMES: [&str; 26] = [
-        "red", "green", "blue", "white", "black", "gray", "grey", "yellow", "orange", "purple",
-        "pink", "brown", "cyan", "magenta", "teal", "indigo", "violet", "lime", "navy", "gold",
-        "silver", "maroon", "olive", "beige", "transparent", "primary",
+        "red",
+        "green",
+        "blue",
+        "white",
+        "black",
+        "gray",
+        "grey",
+        "yellow",
+        "orange",
+        "purple",
+        "pink",
+        "brown",
+        "cyan",
+        "magenta",
+        "teal",
+        "indigo",
+        "violet",
+        "lime",
+        "navy",
+        "gold",
+        "silver",
+        "maroon",
+        "olive",
+        "beige",
+        "transparent",
+        "primary",
     ];
     NAMES.contains(&word.to_ascii_lowercase().as_str())
+}
+
+/// Where the parenthesis ends that stands open before this text, if there is nothing in it that could hide another.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(at),
+            ')' => depth -= 1,
+            '"' | '\'' | '\n' => return None,
+            _ => {}
+        }
+    }
+    None
 }

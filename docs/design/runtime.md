@@ -15,7 +15,7 @@ A program at run time is a tree of **instances**. Each has a component from the 
 **Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
 views from first to last, each completely before the next; (6) `watch`es remember their current value. `mount` and `appear` wait until after layout.
 
-**Removing** an instance, or a block instance: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
+**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
 as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
 
 ## 2 Cells
@@ -140,8 +140,9 @@ pub trait Host {
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size;
     /// `paint` of a `draw`.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
-    /// The size of a component root changed. `watch_size` on a node asks for this.
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size);
+    /// A component root has a new size. `watch_size(node, width, height)` asks for this, once for each instance that has the node as its root and
+    /// with what that uses. `watcher` counts these calls from 0. A change of the other side alone is no new size.
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
     /// A lazy container needs these items to exist, and no others. An item that has the focus, a press, a gesture or a drag is always among them.
     /// Those can be anywhere, so there are several ranges, in the order of the list. After that the host names its children with `name_items`.
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]);

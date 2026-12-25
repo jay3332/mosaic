@@ -4,18 +4,18 @@ Typing into views of one's own, and shortcuts of the window. It answers [additio
 
 **Everything here is designed, and nothing is built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
 
-"Checked" means: `mosaic check` of today has no problems with it. "Tried" means: a page of 100 lines that does it by hand ran in Chromium without a window. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
+"Checked" means: the code ran in today's `mosaic check`, with stand-ins for `Key` and `graphemes`, which it doesn't have for constants. "Tried" means: a page that does it by hand ran in Chromium without a window, with composing played through its debugging protocol. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
 
-| | What | [Step](#15-in-which-order-it-is-built) | Size |
-| --- | --- | --- | --- |
-| [2](#2-text-for-a-view) | `on text(more)`: typed, pasted or finished text for any view. `caret`, `input: .code` and `.keys` | 3 | medium |
-| [3](#3-a-caret-in-texts) | `selection: bind s` and `on text(more, over)`: a caret and a selection in the `Text`s of a view, so an editor is a loop over texts | 6 | large |
-| [4](#4-copying-and-pasting) | `copy: value`, `on cut`, `on paste(more)`, `on paste(items: List<DropItem>)` | 4, files 7 | small |
-| [5](#5-the-selection-of-a-textinput) | `TextInput(selection: bind s)`, `Layer(anchor: .caret)` | 5 | medium |
-| [6](#6-commands-and-shortcuts) | `Shortcut` and `Command`, written once. `commands: [save]` on a view, `command: save` on a button | 2 | medium |
-| [7](#7-undo-that-belongs-to-the-program) | `TextRange`, `EditedText`, `History<T>` | 1 | small |
+| | What | [Step](#16-in-which-order-it-is-built) |
+| --- | --- | --- |
+| [2](#2-text-for-a-view) | `on text(more)`: typed, pasted or finished text for any view. `caret`, `input: .code` and `.keys` | 3, 4 |
+| [3](#3-a-caret-in-texts) | `selection: bind s` and `on text(more, over)`: a caret and a selection in the `Text`s of a view, so an editor is a loop over texts | 7, 8 |
+| [4](#4-copying-and-pasting) | `copy: value`, `on cut`, `on paste(more)`, `on paste(items: List<DropItem>)` | 5, 9 |
+| [5](#5-the-selection-of-a-textinput) | `selection: bind s` for `TextInput` and the fields of the library, `Layer(anchor: .caret)` | 6 |
+| [6](#6-commands-and-shortcuts) | `Shortcut` and `Command`, written once. `command: save` on a button, `commands: [save]` on a view | 2 |
+| [7](#7-undo-that-belongs-to-the-program) | `TextRange`, `EditedText`, `History<T>` | 1 |
 
-The new words are few: the events `text`, `paste` and `cut`, the arguments `selection`, `copy`, `caret`, `commands`, and `from` of a `Text`.
+The new words are few: the events `text`, `paste` and `cut`, the arguments `selection`, `copy`, `caret`, `command`, `commands`, and `from` of a `Text`.
 
 The smallest editor, with input methods, words, lines, double clicks, the handles of phones, cut and paste, and a screen reader that can read it:
 
@@ -37,15 +37,19 @@ These are written first. The rules come from them.
 
 ### A code editor
 
-Colors, line numbers, undo, and proposals at the caret.
+Colors, line numbers, undo, and proposals at the caret, also without a mouse.
 
 ```mosaic
 component CodeEditor {
   property name: string
   state code = History(EditedText())
+  /// Which proposal Enter takes.
+  state at = 0
+  /// Escape was pressed: no proposals, and Tab leaves the editor. Until something is written.
+  state is_quiet = false
 
   computed lines = lines_of(code.value.text)
-  computed proposals = proposals_for(code.value)
+  computed proposals = if is_quiet { [] } else { proposals_for(code.value) }
   computed undo = Command("Undo", keys: Shortcut("z"), disabled: !code.can_undo, run: () => code.undo())
   computed redo = Command(
     "Redo",
@@ -58,6 +62,8 @@ component CodeEditor {
   func write(more: string, over: TextRange) {
     code.step(more, over)
     code.value.write(more, over)
+    at = 0
+    is_quiet = false
   }
 
   Scroll(axis: .both, width: .fill, height: .fill, font: font.code) {
@@ -70,7 +76,11 @@ component CodeEditor {
       selection: bind code.value.selection,
       copy: code.value.selected,
       on text(more, over) => write(more, over),
-      on key(k) if k.is(.tab) => write("  ", over: code.value.selection),
+      on key(k) if k.is(.up) && !proposals.is_empty => at = max(at - 1, 0),
+      on key(k) if k.is(.down) && !proposals.is_empty => at = min(at + 1, proposals.count - 1),
+      on key(k) if k.is(.enter), let one = proposals.get(at) => write(one.word, over: one.over),
+      on key(k) if k.is(.escape) && !is_quiet => is_quiet = true,
+      on key(k) if k.is(.tab) && !k.modifiers.shift && !is_quiet => write("  ", over: code.value.selection),
     ) {
       for line in lines key line.number {
         Row {
@@ -81,7 +91,13 @@ component CodeEditor {
         }
       }
       if !proposals.is_empty {
-        Layer(anchor: .caret) { Proposals(proposals, on choose(word, over) => write(word, over)) }
+        Layer(anchor: .caret) {
+          Column(role: .list_box, label: "Proposals", background: color.surface_raised) {
+            for (i, one) in proposals.enumerated() {
+              Row(role: .option, selected: i == at, on click => write(one.word, over: one.over)) { Text(one.word) }
+            }
+          }
+        }
       }
     }
   }
@@ -92,7 +108,8 @@ component CodeEditor {
 - `lazy` makes only the lines that are near. So each `Text` says with which character of the whole text it begins: `from: line.start`.
 - For files of many megabytes, keep a list of lines and write into those that `over` touches. The view stays as it is.
 - The line numbers aren't `selectable`, so the caret never goes there and they aren't copied.
-- Tab goes to the next view, as everywhere, unless the program takes it. Escape should then let Tab go on, as `sqlime` does it.
+- Whoever uses Tab for spaces needs a way out for people without a mouse. Here it is Escape, and Shift+Tab always works.
+- A click on a proposal leaves the focus in the editor ([5](#5-the-selection-of-a-textinput)). A screen reader says which one is `selected`, as it does for `Combobox`.
 
 `sqlime` needs about 380 lines of code for this today, without the tests, and an input method doesn't work in it.
 
@@ -111,13 +128,8 @@ component StoryEditor {
     disabled: body.selection.is_empty,
     run: () => mark(.bold),
   )
-  computed undo = Command(
-    "Undo",
-    icon: .undo,
-    keys: Shortcut("z"),
-    disabled: !story.can_undo,
-    run: () => story.undo(),
-  )
+  computed undo =
+    Command("Undo", icon: .undo, keys: Shortcut("z"), disabled: !story.can_undo, run: () => story.undo())
 
   func mark(look: Look) {
     story.step()
@@ -153,7 +165,7 @@ component StoryEditor {
 ```
 
 - The paragraphs aren't `lazy`, so they need no `from`: the first begins at 0, and each other one behind the one before and a line break.
-- `IconButton(command: bold)` has the icon, the name, the keys in its tooltip, and hears ⌘B or Ctrl+B in the whole window.
+- `IconButton(command: bold)` has the icon, the name, the keys in its tooltip, and hears ⌘B or Ctrl+B in the whole window. A press on it leaves the focus in the text, so one can go on typing.
 
 ### A terminal emulator
 
@@ -191,7 +203,7 @@ component Terminal {
 }
 ```
 
-- `bytes_of(k)` gives `none` for keys that type something, and for the system's own shortcuts. Those keys go on, and what they type arrives as `text`.
+- `bytes_of(k)` gives `none` for keys that type something, and for ⌘ and Ctrl+Shift with C and V. Those keys go on: what they type arrives as `text`, and the others copy and paste. For Ctrl+C alone it gives `"\u{3}"`, so that stops a program, as everywhere in terminals.
 - `日本` arrives as `日本` and not letter by letter. Until it is finished, the runtime shows it at the `caret`.
 - `input: .code` turns corrections, capital letters and suggestions off.
 
@@ -226,7 +238,7 @@ Typing on a chosen cell begins to edit it. This is `CellGrid` of `examples/apps/
   }
 ```
 
-- Today the grid reads `k.text`, so an input method, a dead key or the keyboard of a phone can't begin a cell. Now the cell with the focus shows what is being composed, and what is finished opens the field.
+- Today the grid reads `k.text`, so an input method, a dead key or the keyboard of a phone can't begin a cell. Now the cell with the focus shows what is being composed, and what is finished opens the field. The next letter goes into the field, however fast it comes (rule 6 in [2](#2-text-for-a-view)).
 - A view that takes text can have the focus itself. Here the cells have it, so `tab_index: -1` keeps the grid from being one more stop for Tab.
 - The keys ask whether somebody is typing, because a field in the same component lets its keys be heard first (the edge in [additions 1](additions.md#1-keys)). `text`, `cut` and `paste` needn't ask: a field in between keeps them.
 - Copy, cut and paste need no keys: `copy` is what Copy takes, and `on cut` what Cut does after it.
@@ -241,13 +253,24 @@ component Board {
   state chosen: string? = none
   state writing: string? = none
 
-  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !board.can_undo, run: () => board.undo())
+  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !board.can_undo, run: () => take_back())
   computed bigger = Command("Larger text", keys: Shortcut(">"), disabled: chosen == none, run: () => grow(2.0))
 
+  func take_back() {
+    writing = none
+    board.undo()
+  }
+
+  /// One step for all that is written into a shape in one go.
   func write(id: string, text: string) {
     if writing != id { board.step() }
     writing = id
     board.value.words[id] = text
+  }
+
+  func add(at: Point) {
+    board.step()
+    writing = board.value.add(at)
   }
 
   Box(
@@ -262,7 +285,7 @@ component Board {
     on cut => if let id = chosen { remove(id) },
     on paste(items: List<DropItem>) => place(items),
     on drop(items: List<DropItem>) => place(items),
-    on double_click(p) => write(board.value.add(p.position), ""),
+    on double_click(p) => add(p.position),
   ) {
     Picture(board.value, chosen: chosen)
     if let id = writing, let shape = board.value.shapes[id] {
@@ -302,10 +325,10 @@ component Greeting {
 
 1. `on text(more)` is an event of every view. The view *takes text*. It can have the focus, as with `on click`. Its role is `.text_field`, if it has no other.
 2. `more` is a `string`: typed, pasted, dictated, chosen on a panel, or finished by an input method. Each line break in it is one `\n`. Other control characters are left out, except tabs. It is never empty here.
-3. Text goes the way of keys: to the innermost view around the focus that takes text. A control in between, which has `on click`, `href` or is a `TextInput`, keeps it, and then nothing is typed.
+3. Text goes the way of keys: to the innermost view around the focus that takes text. A control in between, which has `on click`, `command` or `href`, or is a `TextInput`, keeps it, and then nothing is typed.
 4. **Text is told once.** A key that types goes to the handlers for `key` first, up to and with the view that takes text. If none has used it, `text` follows. Handlers further out don't hear of it. So a shortcut `n` of the page doesn't eat an n.
 5. Keys that type nothing stay keys: Backspace, Delete, Enter, Tab, the arrows. The keyboards of phones send them too.
-6. A text may come in pieces. `日本` can be one `text` or two, and so can a long paste in a terminal.
+6. A text may come in pieces: `日本` can be one `text` or two. **What a turn does to the focus is done before the next key or text is handed out.** So `on text(more) => typing = more` is enough to open a field: the second piece goes into it.
 
 **Composing.** An input method shows text that isn't final. The program hears nothing of it until it is finished.
 
@@ -320,7 +343,7 @@ component Greeting {
 12. Without one, the caret is the view with the focus. So the cell of a sheet needs nothing. If there are several, the first in the tree counts.
 13. When a keyboard on the screen comes, or takes more room, the caret is scrolled into sight.
 
-**What a phone needs to know.** `input:` exists for `TextInput`. It holds for every view that takes text, with two new kinds, which `TextInput` gets too.
+**What kind of text.** `input:` exists for `TextInput`. It holds for every view that takes text, with two new kinds, which `TextInput` gets too.
 
 | `input` | Means |
 | --- | --- |
@@ -341,8 +364,7 @@ component Vim {
 }
 ```
 
-- The keyboard on the screen is there while a view that takes text has the focus and `input` isn't `.keys`. A press on the view shows it again, if the person has put it away. `focus.clear()` hides it.
-- There is no way to give the words before and after the caret by hand. Suggestions and corrections need them, and they need to replace them. A view that wants this shows its words as texts ([3](#3-a-caret-in-texts)), and the runtime reads them there.
+**The keyboard on the screen.** A `TextInput` and a view with a caret in its texts ([3](#3-a-caret-in-texts)) bring it with the focus. A view with `text` alone brings it only **when it has the focus already and is asked for again**, by a tap or by `focus.to`. So a tap on a cell of a sheet chooses the cell, and a second tap writes. With `.keys` it never comes. `focus.clear()` hides it.
 
 **Screen readers.** `label` says what the view is, and `value_text` what the caret stands in, such as the row of a terminal. It is read when it changes. For output that comes by itself there is `live: .polite`.
 
@@ -353,6 +375,7 @@ component Vim {
 - A second argument that says how a text came. Only pasting matters, and it has its own event ([4](#4-copying-and-pasting)).
 - An event for what is being composed. Whoever draws letters alone gets it shown in rule 7, and whoever has texts gets it in the line ([3](#3-a-caret-in-texts)). It can be added without changing anything here.
 - `caret: Rect` as a number: it is wrong as soon as something scrolls. A view is always where the layout puts it.
+- Text for the program to give around the caret, for suggestions. A view that wants them shows its words as texts, and the runtime reads them there.
 
 ## 3 A caret in texts
 
@@ -369,25 +392,57 @@ Column(label: "Letter", selection: bind letter.selection, on text(more, over) =>
 **Places.** The texts of a view are read as if they were one, in the order of the tree.
 
 1. They are all `Text`s inside that have `selectable: true`, not in a `Layer`. If the view with `selection` is itself a `Text`, it is the only one.
-2. A place is a number of characters from the start, as `slice` counts, always between two clusters.
+2. A place is a number of characters from the start, as `slice` counts. It is always between two clusters: a cluster is what people see as one letter, such as `é` or an emoji of three people.
 3. The first text begins at 0, and each other one at the end of the one before plus 1, for the line break. `Text(from: n)` says it instead. In a `lazy` column each text must have it, because the others aren't there.
 4. Texts may leave room between them. A picture that counts as one character has a `from` after it that is one higher. Arrows go over the room. A selection covers it.
 5. If the end of one text is the start of the next, as in a line that is made of two `Text`s, the place belongs to the next one.
 
-`TextRange(start, end, caret_first: false)` is what is selected. If both are the same, it is a caret. `start` is never behind `end`: `caret_first` says that somebody selected backward. `TextRange.at(3)` is a caret.
+`TextRange(start, end, caret_first: false)` is what is selected. If both are the same, it is a caret, such as `TextRange.at(3)`. `start` is never behind `end`: `caret_first` says that somebody selected backward. Two ranges are only equal if this is the same too, so compare and keep `range.plain`, which leaves it out.
 
 **Selecting.**
 
 6. `selection: s` shows a caret or a selection, exactly there. `on selection_change(s)` says where a person or the system wants it: with pointer, fingers, keys, the space bar of a phone, a screen reader. `selection: bind s` is both, by the rule for `bind` that is there already. It isn't told when the program changes `selection`, and not for writing.
 7. If a program doesn't take it, the old selection stays, as with `value`.
-8. The view has the focus itself. The caret is shown while it has it, in the color of the text, and blinks as in a `TextInput`. Handles, the magnifier and the menu of a phone are those of a `TextInput`.
-9. Keys, presses, two and three presses do what chapter 12 says for a `TextInput` with `multiline`. At the end of a text, Right goes to the start of the next one. Up and Down go to the nearest line on the screen, also in another column.
-10. The caret comes into sight after each key, each `text`, and each change of `selection` while the view has the focus. If its line isn't made because the column is `lazy`, it is made. The items with both ends of the selection stay made, like an item with the focus. Before a key moves the caret, it is brought into sight.
-11. The start and the end of everything, for Control Home, Control End and "select all", are in the first and the last item. A `lazy` column makes those two for it.
+8. The view has the focus itself. The caret is shown while it has it, and blinks as in a `TextInput`. Handles, the magnifier and the menu of a phone are those of a `TextInput`. `caret_color` and `selection_color` hold here too.
+9. **Without the focus there is no caret, but a selection stays painted**, with half of its color. Setting `selection` never moves the focus. So what a search has found is seen while the focus is in the search field.
+10. Keys, presses, two and three presses do what chapter 12 says for a `TextInput` with `multiline`. At the end of a text, Right goes to the start of the next one. Up and Down go to the nearest line on the screen, also in another column.
+11. The caret comes into sight after each key, each `text`, and each change of `selection`, while the view has the focus. If its line isn't made because the column is `lazy`, it is made. The items with both ends of the selection stay made, like an item with the focus. From elsewhere, `Scroll(position: .item(…))` of [additions 9](additions.md#9-scrolling-to-a-place) brings a line into sight.
+12. The start and the end of everything, for Control Home, Control End and "select all", are in the first and the last item. A `lazy` column makes those two for it.
+
+```mosaic
+/// Goes through what is found, while the focus stays where it is.
+component Finder {
+  state code = EditedText("one\ntwo")
+  state query = ""
+  state position: ScrollPosition = .start
+  computed places = places_of(query, code.text)
+  computed next = Command("Next", keys: Shortcut.key(.f3), disabled: places.is_empty, run: () => go())
+
+  func go() {
+    let place = places.find(p => p.start >= code.selection.end) ?? places.first else { return }
+    code.selection = place
+    position = .item(code.text.slice(0, place.start).split("\n").count)
+  }
+
+  Column {
+    Row {
+      SearchField(label: "Find", value: bind query, on submit => go())
+      Button(command: next)
+    }
+    Scroll(position: bind position, fill: true) {
+      Column(lazy: true, label: "Text", selection: bind code.selection, copy: code.selected) {
+        for line in lines_of(code.text) key line.number {
+          Text(line.text, selectable: true, from: line.start)
+        }
+      }
+    }
+  }
+}
+```
 
 **Writing.**
 
-12. Everything that changes a `TextInput` arrives as **one event: `text(more, over)`**. Write `more` over the characters `over`.
+13. Everything that changes a `TextInput` arrives as **one event: `text(more, over)`**. Write `more` over the characters `over`.
 
 | A person | `more` | `over` |
 | --- | --- | --- |
@@ -400,51 +455,45 @@ Column(label: "Letter", selection: bind letter.selection, on text(more, over) =>
 | cuts, or drags the selection away | `""` | what is selected, or was dragged |
 | lets text go over it | the text | the place under the pointer |
 | takes a correction or an accent | the new word | the old word, wherever it is |
-| finishes composing | the text | what was selected when it began |
+| finishes composing | what is new on the screen | what it replaced |
 
-13. Here an empty `more` is told, but never an empty `more` over nothing.
-14. **The program says where the caret is afterwards**, because only it knows what it wrote. `over.after(more)` is behind the new text, and `EditedText.write` does both. A program that writes `()` for `(` or four spaces after Enter sets something else.
-15. If the text has changed and `selection` points behind its end, it is shown at the end.
-16. Undo and redo aren't handled here. Those keys go on to the program ([7](#7-undo-that-belongs-to-the-program)).
+14. Here an empty `more` is told, but never an empty `more` over nothing.
+15. **The program says where the caret is afterwards**, because only it knows what it wrote. `over.after(more)` is behind the new text, and `EditedText.write` does both. A program that writes `()` for `(` or four spaces after Enter sets something else.
+16. If the text has changed and `selection` points behind its end, it is shown at the end.
+17. Undo and redo aren't handled here. Those keys go on to the program ([7](#7-undo-that-belongs-to-the-program)).
 
-**Composing** stands in the line, as in a `TextInput`: the runtime puts it into the `Text`, and the rest of the line moves. What is selected is hidden meanwhile. When it is finished, one `text` comes. If it is cancelled and something was selected, `text("", over)` comes, because that is what people see everywhere. What the program changes in these texts meanwhile may be shown only afterwards.
+**Composing** stands in the line, as in a `TextInput`: the runtime puts it into the `Text`, and the rest of the line moves. What is selected is hidden meanwhile. Nothing is told until it ends. Then the runtime compares what is on the screen with what was there before, and tells the difference, in one `text`:
 
-**Without `on text`** the selection is only told, for "Comment on this" or "Quote". The view can then have no caret, and gets no focus by it.
+| Before | Then | `text` |
+| --- | --- | --- |
+| a caret in `on` | 日本 is composed | `"日本"`, over nothing |
+| `two` is selected | 日本 is composed | `"日本"`, over `two` |
+| a caret behind `hel` | the phone takes the word in, and it becomes `hello` | `"lo"`, over nothing |
+| a caret behind `teh` | the phone takes it in, and it becomes `the` | `"he"`, over `eh` |
+| a caret behind `hel` | the phone takes it in, and it is deleted with Backspace | `""`, over `hel` |
+| a caret behind `hel` | the phone takes it in, and leaves it | nothing |
+| `two` is selected | it is cancelled | nothing. `two` is selected again |
 
-```mosaic
-component Article {
-  property text: string
-  state chosen = TextRange()
-  Column(selection: bind chosen) {
-    Text(text, selectable: true)
-    if !chosen.is_empty { Quote(text.slice(chosen.start, chosen.end)) }
-  }
-}
-```
+Exactly: what is the same at the start is left out, up to the start of what was selected before. Then what is the same at the end is left out, down to the end of that. The rest is `more` and `over`. If something was selected and nothing stands in its place, it was cancelled.
+
+Keyboards of Android take a word in whenever the caret touches one. If that were told as a word that goes away and comes back, all marks beside the text would lose it.
+
+What the program changes in these texts meanwhile may be shown only afterwards. If it moves `selection` meanwhile, because somebody else wrote above, `over` moves by as much.
+
+**Without `on text`** the selection is only told, for "Comment on this" or "Quote". The view can then have no caret, and gets no focus by it. The `Finder` above is such a view.
 
 **Colored parts in a field** are the same thing. A `TextInput` gets none: a field with colors is a `Text` with `Span`s in a view with `selection`. `Span` gets `background: Color = .clear`, for what was found, for marks and for differences. It changes no widths.
 
 ```mosaic
-/// A line in which @names are blue.
-component MentionField {
-  property message: EditedText
-  event write(more: string, over: TextRange)
-  event select(range: TextRange)
-  event send()
-
-  Text(
-    label: "Message",
-    width: .fill,
-    pad: space.sm,
-    border: color.line_strong,
-    selection: message.selection,
-    on selection_change(range) => select(range),
-    on text(more, over) => write(more.replace("\n", with: " "), over),
-    on key(k) if k.is(.enter) => send(),
-  ) {
-    for part in parts_of(message.text) {
-      Span(part.text, color: if part.is_name { color.text_accent } else { color.text })
-    }
+/// One line, in which @names are blue.
+Text(
+  label: "Message",
+  selection: bind message.selection,
+  on text(more, over) => message.write(more.replace("\n", with: " "), over),
+  on key(k) if k.is(.enter) => send(),
+) {
+  for part in parts_of(message.text) {
+    Span(part.text, color: if part.is_name { color.text_accent } else { color.text })
   }
 }
 ```
@@ -464,12 +513,18 @@ component MentionField {
 Row(copy: "${contact.name}\t${contact.mail}", focusable: true, label: contact.name) { … }
 ```
 
+**Copying.**
+
 1. `copy: value` is an argument of every view: what Copy puts on the clipboard while the focus is in it, a `string?`. `none` and `""` mean nothing now. It has to be pure, like every argument, and is **worked out only when somebody copies**. So `sheet.text(area)` costs nothing while one selects.
 2. Copy asks from the focus outward and takes the first view that has something. What is selected in a `TextInput`, and in texts that people see as selected, comes before.
 3. A view with `selection` copies what is selected in its texts by itself, with a line break where there is room between them. `copy` replaces this. In a `lazy` column it is needed.
-4. Cut copies first. In a view with `selection` it then writes `""` over the selection. Everywhere else `on cut` says what goes away. Without this handler, or with nothing to copy, Cut does nothing. A `TextInput` in between keeps Cut also if nothing is selected in it, or else Cut in a cell would clear the cell.
-5. Pasted text arrives as `text`, or in `on paste(more)`, in a view with `selection` `on paste(more, over)`, if there is one. A terminal needs this, a sheet that splits columns, and an editor that indents only what is typed.
-6. `on paste(items: List<DropItem>)` gets files and pictures too, like `on drop(items: List<DropItem>)` in [additions 12](additions.md#12-carrying-views). It may stand on any view that can have the focus, and on a `TextInput`. A guard decides who takes it:
+4. Copy is ⌘C, or Ctrl+C and Ctrl+Insert. Where the innermost view with `copy` has no `selection`, Ctrl+Shift+C copies too, because the program may need Ctrl+C for itself, as a terminal does. Its handler comes first, as with every key.
+5. Cut copies first. In a view with `selection` it then writes `""` over the selection. Everywhere else `on cut` says what goes away. Without this handler, or with nothing to copy, Cut does nothing. A `TextInput` in between keeps Cut also if nothing is selected in it, or else Cut in a cell would clear the cell.
+
+**Pasting.**
+
+6. Pasted text arrives as `text`, or in `on paste(more)`, in a view with `selection` `on paste(more, over)`, if there is one. A terminal needs this, a sheet that splits columns, and an editor that indents only what is typed.
+7. `on paste(items: List<DropItem>)` gets files and pictures too, like `on drop(items: List<DropItem>)` in [additions 12](additions.md#12-carrying-views). It may stand on any view that can have the focus, and around a field. A condition decides who takes it:
 
 ```mosaic
 TextField(
@@ -479,9 +534,9 @@ TextField(
 )
 ```
 
-7. The first of these that fits gets it: `paste` with items, `paste` with a text, then `text`. From the focus outward, a view with one of them comes before those around it.
-8. Where the system has a second clipboard for what is selected (X11, Wayland), a view with `selection` fills it like a `TextInput`, and a view with `copy` when a press in it ends. The middle button pastes it.
-9. Text that is dropped arrives as `text` only in a view with `selection`. Everywhere else `on drop` is needed, because only the program knows what lies under the pointer.
+8. **Files first, then text, then pictures.** If there are files on the clipboard, or a picture and no text, the first `on paste(items)` that fits is asked, from the focus outward, also around a field. If there is none, or only text is there, the innermost view takes it that is a `TextInput` or has one of the three handlers. On one view, `on paste(items)` comes before `on paste(more)`, and this before `text`. So a text always goes into the field that one writes in, and cells of a spreadsheet, which bring a picture of themselves, arrive as text.
+9. Where the system has a second clipboard for what is selected (X11, Wayland), a view with `selection` fills it like a `TextInput`, and a view with `copy` when a press in it ends. The middle button pastes it.
+10. Text that is dropped arrives as `text` only in a view with `selection`. Everywhere else `on drop` is needed, because only the program knows what lies under the pointer.
 
 `clipboard.read_text()` stays for a button "Paste". Browsers ask the person then. With `on paste` they don't.
 
@@ -489,18 +544,45 @@ TextField(
 
 ## 5 The selection of a TextInput
 
+`TextInput`, `TextField`, `TextArea` and `SearchField` get `selection: TextRange? = none` and `on selection_change(selection)`. A chat in which one can name somebody:
+
 ```mosaic
 component Compose {
+  property people: List<Person>
+  event send(text: string)
   state text = ""
   state selection = TextRange()
+  state at = 0
   computed name = name_before(text, selection)       // `TextRange?`, such as "@an"
+  computed found = if let range = name { people_like(text.slice(range.start + 1, range.end), people) } else { [] }
+
+  func finish(person: Person, over: TextRange) {
+    let more = "@${person.name} "
+    text = "${text.slice(0, over.start)}$more${text.slice(over.end)}"
+    selection = over.after(more)
+    at = 0
+  }
 
   Box {
-    TextInput(label: "Message", value: bind text, multiline: true, selection: bind selection)
+    TextArea(
+      label: "Message",
+      value: bind text,
+      selection: bind selection,
+      enter_submits: true,
+      on submit {
+        send(text)
+        text = ""
+      },
+      on key(k) if k.is(.up) && !found.is_empty => at = max(at - 1, 0),
+      on key(k) if k.is(.down) && !found.is_empty => at = min(at + 1, found.count - 1),
+      on key(k) if k.is(.enter), let person = found.get(at), let range = name => finish(person, over: range),
+    )
     if let range = name {
       Layer(anchor: .caret) {
-        for person in people.filter(p => p.name.starts_with(text.slice(range.start + 1, range.end))) {
-          Entry(person.name, on click => finish(person, over: range))
+        Column(role: .list_box, label: "People") {
+          for (i, person) in found.enumerated() key person.id {
+            Row(role: .option, selected: i == at, on click => finish(person, over: range)) { Text(person.name) }
+          }
         }
       }
     }
@@ -508,13 +590,15 @@ component Compose {
 }
 ```
 
-1. `selection` and `selection_change` mean the same as in [3](#3-a-caret-in-texts), with places in `value`. Without `selection`, the field keeps it itself, as today.
-2. Typing changes both. `selection_change` runs first and then `change`, in one turn. So a handler for `change` that wants the caret elsewhere sets it, and wins.
-3. With `selection`, the caret is always where it says, or at the end if the text is shorter. A program that changes the text in `change`, as with `v.upper()` or spaces in a number, sets `selection` too if its length changes. Without `selection`, the caret stays as far from the end as it was, as chapter 12 says.
-4. While something is composed, `selection` is where the composed text ends. What the program sets then is applied at the end.
-5. A `TextInput` that gets the focus from code has its caret at the end, or its `selection`. Its caret is always in sight (`ports-3.md`).
-6. Undo, redo and copy are own keys of a `TextInput` only if there is something to undo, to redo or to copy. Otherwise they go on to the handlers around it, to `copy` and to the commands. Cut stays in the field.
-7. `Layer(anchor: .caret)` stands under the line with the caret, above it if there is no room. The caret is that of the view with the focus, in the view that the layer is written in: of a `TextInput`, of texts, or a view with `caret`. If there is none, it is `.below`. The focus stays where it is, so Up, Down and Enter come to handlers of the field.
+1. `selection` and `selection_change` mean the same as in [3](#3-a-caret-in-texts), with places in `value`. With `none`, the field keeps it itself, as today. A field without the focus shows no selection.
+2. Typing changes both, in **one turn**: `selection_change` runs first and then `change`. So a handler for `change` that wants the caret elsewhere sets it, and wins.
+3. With `selection`, the caret is always where it says, or at the end if the text is shorter. A program that changes the text in `change`, as with spaces in a number, sets `selection` too if its length changes. Without `selection`, the caret stays as far from the end as it was, as chapter 12 says.
+4. If the program doesn't take the text, the place before it is told again, before anything is shown. So a field that refuses letters needs no code for its caret.
+5. While something is composed, `selection` is where the composed text ends. What the program sets then is applied at the end.
+6. A `TextInput` that gets the focus from code has its caret at the end, or its `selection`. Its caret is always in sight (`ports-3.md`).
+7. Undo, redo and copy are own keys of a `TextInput` only if there is something to undo, to redo or to copy. Otherwise they go on to the handlers around it, to `copy` and to the commands. Cut stays in the field.
+8. **`Layer(anchor: .caret)`** stands under the line with the caret, above it if there is no room. The caret is that of the view with the focus, in the view that the layer is written in: of a `TextInput`, of texts, or a view with `caret`. If there is none, it is `.below`. The focus stays where it is, also when somebody presses something in the layer. So Up, Down and Enter come to handlers of the field.
+9. `enter_submits` becomes an argument of `TextInput` with `multiline`: Enter is then its own key for `submit`, and Shift+Enter begins a new line. Phones show "Send" on that key. Today a handler inside of `TextArea` does it, which comes before those of the call, so Enter would send the message and not choose the name.
 
 With `secure`, places count the dots, and `selection` tells nothing about the text.
 
@@ -525,17 +609,12 @@ With `secure`, places count the dots, and `selection` tells nothing about the te
 ```mosaic
 component Page {
   state doc = Document()
-  computed save = Command(
-    "Save",
-    icon: .save,
-    keys: Shortcut("s"),
-    disabled: !doc.changed,
-    run: () => doc.write(),
-  )
+  computed save =
+    Command("Save", icon: .save, keys: Shortcut("s"), disabled: !doc.changed, run: () => doc.write())
   computed find = Command("Find", icon: .search, keys: Shortcut("f"), run: () => focus.to("find"))
   consume focus
 
-  Column(commands: [save, find]) {
+  Column(commands: [find]) {
     Row {
       IconButton(command: save)
       MenuButton(label: "More") { MenuItem(command: find) }
@@ -554,27 +633,58 @@ component Page {
 | `Shortcut.types("n")`, `Shortcut.types("?")` | N, ? | N, ? |
 | `Shortcut.key(.f5)`, `Shortcut.key(.enter, command: true)` | F5, ⌘↩ | F5, Ctrl+Enter |
 
-- It fits a key as `k.shortcut`, `k.types` and `k.is` of [additions 1](additions.md#1-keys) and 17 say. For a letter and for a named key, Shift has to be as it is written. For a sign it doesn't matter, because on many keyboards one needs Shift to type `?`.
-- `shortcut.fits(k)` asks it. `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(save.keys.label())` shows it.
+- For a letter and for a named key, Shift has to be as it is written. For a sign it doesn't matter, because on many keyboards one needs Shift to type `?`.
+- `shortcut.fits(k)` asks it. `k.shortcut("z", shift: true)` and `k.types("n")` of [additions 1](additions.md#1-keys) are short for it.
+- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `Keys("Esc")` stays for other texts.
 
 **`Command`** exists in `std/ui/pickers.mos`. It moves to `std/core`, and gets `disabled`, `more_keys` and a `Shortcut` in place of the text.
 
-**`commands: list`** is an argument of every view.
+**`command: c`** is an argument of every view, a `Command?`. It makes the view the control for that command:
 
-1. While the view is there, its commands are heard in the whole window, wherever the focus is, and also if nothing has it.
-2. They come after everything that somebody has meant for a key. The order for a key is: the input method; handlers and own keys, from the focus outward; the table of chapter 13 down to `increment` and `decrement`; **commands**; then scrolling, and what the system or the browser does.
-3. So a letter that is typed never runs a command, and neither does Escape while a layer can close.
-4. Views behind a modal layer, that are `disabled` or `inert`, or that are leaving, aren't asked. Those in the modal layer and in front of it are.
-5. If several fit, the first counts: from the focus outward, then the others in the order of the tree. In one list, the first.
-6. If the one that is found is `disabled`, nothing happens. The next one isn't asked, and the browser doesn't open its own window for Ctrl+S.
-7. A key that is held repeats the command, except plain Enter and Space.
-8. `run` may start something that waits.
+1. A click runs it, and then `on click`, if there is one. The view is `disabled` while the command is.
+2. Its keys are heard, as with `commands: [c]`. **So a button that is on the screen hears its own shortcut**, and most programs need no `commands`.
+3. A press on it leaves the focus where it is, if that is in a view that takes text. So "Bold" makes the chosen words bold, and one goes on typing. Tab still reaches it.
+4. Assistive technology says its keys.
 
-**Controls.** `Button`, `IconButton` and `MenuItem` get `property command: Command? = none`. From it they take what isn't given: the text or the `label`, the icon (not `Button`), the keys, `disabled`, and `click`. They also say `commands: [command]` themselves. **A button that is on the screen therefore hears its own shortcut**, and most programs need no `commands`. A command that is only in a closed menu or in the palette needs it.
+`Button`, `IconButton` and `MenuItem` have `property command: Command? = none`, give it to their view, and take from it what isn't given: the text or the `label`, the icon (not `Button`) and the keys to show. `none` is as if it weren't written.
 
-`Tooltip(text, keys: Shortcut?)` and `CommandPalette(commands:)` show the same value. The menu bar of macOS comes later and reads the same list; it needs nothing new in programs.
+**`commands: list`** is an argument of every view, for commands without a button on the screen: those in a closed menu or in the palette.
 
-**Why this way.** SwiftUI has `.keyboardShortcut` on the button, which hears it in the whole window, and also takes the first one in the order of the tree. That is right, but the button doesn't show it. VS Code has a table of keys and conditions apart from the program: conditions are what `if` and `disabled` are here. In Qt, if two actions have the same keys, neither runs.
+**Where they are heard.**
+
+5. While the view is there, in the whole window, wherever the focus is, and also if nothing has it. There is one exception. **If the view is inside of another one that can have the focus, such as a row that one can click, the command belongs to that one, and is heard only while the focus is in it.**
+6. They come after everything that somebody has meant for a key. The order for a key is: the input method; handlers and own keys, from the focus outward; the table of chapter 13 down to `increment` and `decrement`; **commands**; then scrolling, and what the system or the browser does. So a letter that is typed never runs a command, and neither does Escape while a layer can close.
+7. Views behind a modal layer, that are `disabled` or `inert`, or that are leaving, aren't asked. Those in the modal layer and in front of it are.
+8. **If several fit, the nearest one counts**: go from the focus outward, and take the first view that has one, on itself or inside. Inside, the first in the order of the tree counts, and in one list the first.
+9. If the one that is found is `disabled`, nothing happens. The next one isn't asked, and the browser doesn't open its own window for Ctrl+S.
+10. A key that is held repeats the command, except plain Enter and Space.
+11. `run` may start something that waits.
+
+```mosaic
+component Inbox {
+  property mails: List<Mail>
+  event archive(mail: Mail)
+  Column(focus_group: .vertical) {
+    for mail in mails key mail.id {
+      Row(label: mail.subject, on click => router.push("/mail/${mail.id}")) {
+        Text(mail.subject, fill: true)
+        IconButton(command: Command(
+          "Archive",
+          icon: .archive,
+          keys: Shortcut.types("e"),
+          run: () => archive(mail),
+        ))
+      }
+    }
+  }
+}
+```
+
+E archives the mail with the focus. While the focus is in no mail, E does nothing, though there are twenty such buttons on the screen. After a click on a mail, the focus is there. When it is archived, the program says with `focus.to` which one is next.
+
+`Tooltip(text, keys: Shortcut?)`, `MenuItem(keys: Shortcut?)` and `CommandPalette(commands:)` show the same value. The menu bar of macOS comes later and reads the same list; it needs nothing new in programs.
+
+**Why this way.** SwiftUI has `.keyboardShortcut` on the button, which hears it in the whole window, and also takes the first one in the order of the tree. That is right, but the button doesn't show it, and with twenty equal buttons the first mail goes. VS Code has a table of keys and conditions apart from the program: conditions are what `if`, `disabled` and the place in the tree are here. In Qt, if two actions have the same keys, neither runs.
 
 **Rejected.** `on shortcut("s") => save()`: the menu would need the text again. A service `shortcuts.add(…)`: somebody has to take it away again. Commands that come before the fields: then `Shortcut.types("n")` eats letters.
 
@@ -582,29 +692,12 @@ component Page {
 
 Six programs have written a history: `sheet`, `sketch`, `orca`, `sqlime`, `piano_roll`, `drawing_board`. It belongs into the library, with the two other types that every editor needs.
 
-```mosaic
-component Counter {
-  state count = History(0)
-  computed undo = Command("Undo", keys: Shortcut("z"), disabled: !count.can_undo, run: () => count.undo())
-
-  func add() {
-    count.step()
-    count.value += 1
-  }
-
-  Row {
-    Button(on click => add()) { "${count.value}" }
-    Button(command: undo)
-  }
-}
-```
-
 - `step()` remembers what is there now. Changes that follow belong to this step. Moving a caret needs no `step`, and doesn't end what can be redone.
-- `step(more, over)` is for typing: letters one behind the other are one step for each word.
+- `step(more, over)` is for typing. Letters one behind the other are one step for each word, also if the first one replaced a selection. Letters that are deleted one behind the other are one step, so a held Backspace doesn't fill the history.
 - A value in Mosaic is never changed by others, so remembering one is cheap. A large list is copied once at the first change after a `step` (105 in `ports-2.md`).
 - What has to be saved, too, compares: `doc.value != saved`.
 
-This is all of `std/core/editing.mos`, except `Shortcut.fits`, `Shortcut.label` and `Command.takes`, which need `Key.base`. It is checked. The rule of `moved` was compared with a model for 200,000 random edits.
+This is all of `std/core/editing.mos`, except `Shortcut.label`, which is intrinsic, because only the runtime knows the system. It is checked, with 40 questions. The rule of `moved` was compared with a model for 200,000 random edits.
 
 ```mosaic
 /// Characters of a text: from `start` up to `end`, which isn't one of them. If both are the same, it is a caret.
@@ -617,8 +710,12 @@ export struct TextRange {
   computed count: int = end - start
   computed is_empty: bool = start == end
   computed caret: int = if caret_first { start } else { end }
+  /// The same characters, whichever way they were selected. For comparing, and for what is kept.
+  computed plain: TextRange = TextRange(start, end)
 
   static func at(place: int) -> TextRange = TextRange(place, place)
+
+  func contains(other: TextRange) -> bool = start <= other.start && end >= other.end
 
   /// The caret behind `more`, once it is written over these characters.
   func after(more: string) -> TextRange = TextRange.at(start + more.count)
@@ -657,38 +754,46 @@ export struct History<T> {
   value: T
   past: List<T> = []
   future: List<T> = []
-  /// Where the letter ended that was typed last.
-  typed_to: int? = none
-  after_space: bool = false
+  /// Where the last letter was typed or deleted.
+  place: int? = none
+  was_space: bool = false
+  was_deleting: bool = false
 
   computed can_undo: bool = !past.is_empty
   computed can_redo: bool = !future.is_empty
 
-  /// Remembers what is there now. Of letters that are typed one behind the other, each word is one step.
-  mutating func step(typed: string = "", over: TextRange = TextRange()) {
-    let is_letter = typed != "\n" && typed.graphemes().count == 1 && over.is_empty
-    let goes_on = is_letter && typed_to == over.start && (typed == " " || !after_space)
+  /// Remembers what is there now. For typing, tell it what is written over what: then a word is one step, and so are letters
+  /// that are deleted one behind the other.
+  mutating func step(more: string = "", over: TextRange = TextRange()) {
+    let deletes = more == "" && !over.is_empty
+    let is_letter = more != "\n" && more.graphemes().count == 1
+    let goes_on = if deletes {
+      was_deleting && (place == over.end || place == over.start)
+    } else {
+      is_letter && over.is_empty && !was_deleting && place == over.start && (more == " " || !was_space)
+    }
     if !goes_on {
       past.push(value)
       if past.count > 200 { past = past.drop(1) }
     }
     future = []
-    typed_to = if is_letter { over.start + typed.count } else { none }
-    after_space = typed == " "
+    place = if deletes || is_letter { over.start + more.count } else { none }
+    was_space = more == " "
+    was_deleting = deletes
   }
 
   mutating func undo() {
     let last = past.pop() else { return }
     future.push(value)
     value = last
-    typed_to = none
+    place = none
   }
 
   mutating func redo() {
     let next = future.pop() else { return }
     past.push(value)
     value = next
-    typed_to = none
+    place = none
   }
 }
 
@@ -711,6 +816,20 @@ export struct Shortcut {
     shift: bool = false,
     alt: bool = false,
   ) -> Shortcut = Shortcut(command: command, shift: shift, alt: alt, named: named)
+
+  /// Whether a key is this one.
+  func fits(k: Key) -> bool {
+    let held = k.modifiers
+    // Control on Apple's systems, and the Windows key elsewhere, belong to other shortcuts.
+    let others = if command { held.control && held.meta } else { held.control || held.meta }
+    if k.command != command || k.named != named || others { return false }
+    // A sign, whatever has to be held to type it.
+    if named == .character && k.base != text { return k.text == text }
+    return held.shift == shift && held.alt == alt
+  }
+
+  /// As the system writes it: `⇧⌘Z`, or `Ctrl+Shift+Z`.
+  intrinsic func label() -> string
 }
 
 /// Something that a program can do: for buttons, menus, the palette and keys.
@@ -727,6 +846,8 @@ export struct Command {
   words: string = ""
   disabled: bool = false
   run: () -> void
+
+  func fits(k: Key) -> bool = (keys?.fits(k) ?? false) || more_keys.any(s => s.fits(k))
 }
 ```
 
@@ -752,9 +873,17 @@ export struct Story {
     marks = marks.map(m => m.with(range: m.range.moved(more, over))).filter(m => !m.range.is_empty)
   }
 
+  /// Takes a look away if all that is selected has it, and gives it otherwise.
   mutating func toggle(look: Look) {
-    let mark = Mark(body.selection, look)
-    if marks.contains(mark) { marks = marks.filter(m => m != mark) } else { marks.push(mark) }
+    let at = body.selection.plain
+    let had = marks.any(m => m.look == look && m.range.contains(at))
+    marks = marks.flat_map(m => {
+      if m.look != look { return [m] }
+      let before = TextRange(m.range.start, min(m.range.end, at.start))
+      let behind = TextRange(max(m.range.start, at.end), m.range.end)
+      return [before, behind].filter(r => r.count > 0).map(r => Mark(r, look))
+    })
+    if !had { marks.push(Mark(at, look)) }
   }
 
   computed paragraphs: List<Paragraph> = run(() => {
@@ -770,10 +899,15 @@ export struct Story {
   func runs_of(start: int, count: int) -> List<Run> {
     let ends = marks.flat_map(m => [m.range.start, m.range.end])
     let cuts = ends.filter(i => i > start && i < start + count).unique().sorted()
-    return [start].concat(cuts).zip(cuts.concat([start + count])).map(part => Run(
-      body.text.slice(part.0, part.1),
-      marks.filter(m => m.range.start <= part.0 && m.range.end >= part.1).map(m => m.look),
-    ))
+    return [start]
+      .concat(cuts)
+      .zip(cuts.concat([start + count]))
+      .map(
+        part => Run(
+          body.text.slice(part.0, part.1),
+          marks.filter(m => m.range.start <= part.0 && m.range.end >= part.1).map(m => m.look),
+        ),
+      )
   }
 }
 ```
@@ -791,10 +925,12 @@ The grammar gets one thing: the condition of a handler, which `key` and `drop` h
 | `selection` | `TextRange` | a `Text` with `selectable` inside, or the view is a `Text` |
 | `copy` | `string?` | nothing |
 | `caret` | `bool` | a view that takes text around it |
+| `command` | `Command?` | nothing |
 | `commands` | `List<Command>` | nothing |
 | `input` | `InputKind` | the view takes text |
+| `caret_color`, `selection_color` | `Color` | `selection` |
 
-`Text` gets `from: int`, `Span` gets `background: Color`, `TextInput` gets `selection: TextRange`, `Anchor` gets `caret`, `InputKind` gets `code` and `keys`. A component that declares a property with one of these names has its own, as today: `CommandPalette(commands:)`, `TextInput(input:)`.
+`Text` gets `from: int`, `Span` gets `background: Color`, `TextInput` gets `selection: TextRange?` and `enter_submits: bool`, `Anchor` gets `caret`, `InputKind` gets `code` and `keys`. A component that declares a property with one of these names has its own, as today: `Button(command:)`, `CommandPalette(commands:)`, `TextInput(input:)`.
 
 **Events of every view**
 
@@ -815,13 +951,14 @@ The grammar gets one thing: the condition of a handler, which `key` and `drop` h
 
 | What happens | Then |
 | --- | --- |
-| Cut, copy or paste in a field that stands in a view with `copy`, `on cut` or `on paste` | the field cuts and pastes itself. It copies itself if something is selected in it, or else `copy` around it is asked |
+| Cut, copy or paste of text in a field that stands in a view with `copy`, `on cut` or `on paste` | the field cuts and pastes itself. It copies itself if something is selected in it, or else `copy` around it is asked |
 | Two handlers for `text` around each other | the inner one, alone |
 | `on text` and `on click` on one view | Space and letters type. A press clicks. Enter clicks where there is no `selection` |
-| `on text` in a modal layer, the focus behind it | the focus can't be behind it (chapter 13) |
 | Text arrives and nothing has the focus | with keys: as for keys, from where the focus was. With an input method: it isn't on |
+| A `text` opens a field, and the next key was pressed before anything was painted | the key goes to the field, behind what it holds |
 | The view goes away, or is `disabled`, while something is composed | it is finished before the turn that takes the view away, if a person caused the turn. If the program did it by itself, it is cancelled |
 | `input` changes while something is composed | it is finished first |
+| The program changes the text while something is composed, and doesn't move `selection` | `over` counts as before. If it is behind the end, it is cut there |
 | `text` changes `selection`, `focus` or the views | as in every turn. The keyboard sees the state after the turn |
 | Several `text` in one moment, as with a correction and a space | one turn for each, in order. The second one's `over` counts in the text after the first |
 | The program shortens the text, and `selection` is behind its end | it is shown at the end, and `over` counts from there. The program isn't told |
@@ -833,10 +970,13 @@ The grammar gets one thing: the condition of a handler, which `key` and `drop` h
 | A button or a checkbox between the texts | works as always. While it has the focus, nothing is typed |
 | A press with a pointer on empty room in the view | the nearest place, as today for `selectable` |
 | The program refuses `text` | nothing changes on the screen. In a browser too: every change of the page is prevented or taken back |
-| Two runs of `copy` | give the same, because it is pure |
-| Clipboard without text, with `on paste(more)` alone | nothing |
+| A press on a view with `command` while something is composed | it is finished, then the command runs. The focus stays |
+| `command: none` on a view | only `on click` counts. Without one, the view is `disabled` |
+| `command` changes to another one during a press | the one that is there when the press ends runs |
+| Nothing has had the focus yet | commands inside of a view that can have it aren't heard. A board with its tools inside needs `autofocus`, as for its keys |
+| Two views with the same command, such as a button and an entry of a menu | one runs, once |
 | A command whose view is made or goes in the same turn | the next key sees it |
-| `commands` in a view with `if` that is false | aren't heard |
+| Clipboard without text, with `on paste(more)` alone | nothing |
 | Two windows (later) | each hears its own |
 
 ## 10 Messages
@@ -845,31 +985,33 @@ Errors, unless it says warning. `mosaic fix` makes those marked *certain*.
 
 | Code | Text | Fix |
 | --- | --- | --- |
-| `text.over` | "`text` writes over a part of the text here, because the view has a `selection`. To delete is to write `""` over it." | *certain*: `on text(more, over)`; the help shows `text.write(more, over)` |
+| `text.over` | "`text` writes over a part of the text here, because the view has a `selection`. To delete is to write `""` over it." | `on text(more, over) => note.write(more, over)`, if `selection` is that of an `EditedText`. *Certain*, if the handler only did `note.text += more`. Else the help says `on text(more, over)` |
 | `text.no_over` | "There is no `over` here: the view doesn't say what is selected." | `selection: bind …`, if a `TextRange` or an `EditedText` is in sight, or else leave it out |
+| `name.unused` (warning, there today) | for `over`: "Nothing uses `over`. So Backspace does nothing here, and what is selected isn't replaced." | `_`, if it is meant so. Not *certain* here, or `mosaic fix` would hide the mistake |
 | `text.field` | "A `TextInput` writes by itself. `change` gives its whole text." | `on change(text)` |
-| `key.text` (warning) | "`k.text` is what one key types. か, é and what a phone suggests are typed by no key. Take the text with `on text(more) => …`." It comes when `k.text` is added to a string, assigned or passed on, not when it is compared | moves the branch to `on text` where the guard is only about `.character` |
+| `key.text` (warning) | "`k.text` is what one key types. か, é and what a phone suggests are typed by no key. Take the text with `on text(more) => …`." It comes when `k.text` is added to a string, assigned or passed on, not when it is compared | moves the branch to `on text` where the condition is only about `.character` |
 | `text.no_label` (warning) | "This takes text, and nobody who can't see it knows what it is. Give it a `label`." | `label: ""` |
 | `text.inside` (warning) | "This takes text only while it has the focus itself, because it has a `selection`. The `Box` inside takes the focus." For a view with `focusable` or `tab_index` that isn't a control | leave out `focusable` |
 | `selection.nothing` | "Nothing in here can be selected. Say which texts: `Text(line, selectable: true)`." | *certain*, if there is one `Text` in the block |
 | `selection.from` | "A `lazy` column has only the texts that are near, so each has to say where it begins: `from: line.start`." | |
 | `selection.copy` (warning) | "Only the lines that are near can be copied. Say what is copied: `copy: …`." For `lazy` without `copy` | `copy: code.selected`, for an `EditedText` |
+| `command.run` (warning) | "Give the view the command itself. Then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes." For `on click => bold.run()` | *certain*: `command: bold` |
 | `caret.text` (warning) | "Nothing around this takes text, so nobody asks for the caret." If the component isn't exported | |
 | `caret.selection` | "The caret stands in the texts here, where `selection` says." | leave out `caret` |
-| `shortcut.text` | "A shortcut has one letter, digit or sign: `Shortcut("s")`." For constants like `"⌘S"`, `"Ctrl+S"`, `"F5"` | *certain*: what it says, `Shortcut("s")`, `Shortcut.key(.f5)` |
+| `shortcut.text` | "A shortcut has one small letter, digit or sign: `Shortcut("s")`." For constants like `"⌘S"`, `"Ctrl+S"`, `"F5"`, `"S"` | *certain*: what it says, `Shortcut("s")`, `Shortcut.key(.f5)` |
 | `shortcut.twice` | "“Save” has these keys already, and comes first." In one list | |
 | `shortcut.browser` (warning) | "In a browser, Ctrl+W closes the tab before the program hears it." For W, T and N with the shortcut key, if the program has the target `web`. On a Mac Q, H and M are said in the same way | |
 | `command.unheard` (warning) | "“Find” is only in a menu, so its keys do nothing while that is closed. Add `commands: [find]` to the view around." | *certain*, on the root view of the component |
 | `type.mismatch` | for `keys: "⌘S"`: "`keys` is a `Shortcut` now, which shows itself as the system writes it" | *certain*: `Shortcut("s")` |
 | `event.guard` | its text gets `paste` as the third event | |
 
-`event.unknown` knows these names: `input`, `type`, `typed`, `beforeinput`, `textInput`, `compositionend`, `insertText` lead to `text`. `copy` leads to the argument `copy`, `select` and `selectionchange` to `selection_change`, `shortcut` to `commands`.
+`event.unknown` knows these names: `input`, `type`, `typed`, `beforeinput`, `textInput`, `compositionend`, `insertText` lead to `text`. `copy` leads to the argument `copy`, `select` and `selectionchange` to `selection_change`, `shortcut` to `command`.
 
 While a program is developed, the scene reports with its other problems (`ProblemKind`):
 
 - `Places`: "The `Text` “fn main” begins at 12, and the one before it ends at 15."
 - `Caret`: "“h” was written at 3, and the caret still stands in front of it. Set the selection too: `selection = over.after(more)`." When the text before the caret has grown in a turn of `text`, and `selection` hasn't changed. This is the mistake that everybody makes once: `hello` comes out as `olleh`.
-- `Shortcut`: "“Save” and “Send” both have ⌘S here, and the one that comes first counts."
+- `Shortcut`: "“Save” and “Send” both have ⌘S here, and the one that comes first counts." When a key fits both at the same distance, and their titles are different.
 
 ## 11 Targets
 
@@ -879,7 +1021,7 @@ While a program is developed, the scene reports with its other problems (`Proble
 | --- | --- | --- | --- |
 | macOS | `NSTextInputClient` | all of it; the rectangle is that of the caret | nothing. Accents by holding a key come only with `selection`; elsewhere the key repeats |
 | iOS | `UITextInput` on a hidden view | all of it, but the rectangles of a selection are empty | `Purpose::Code`: no capital letters, corrections, spelling, curly quotes and dashes |
-| Android | `InputConnection` | commit, compose, compose what is there, delete around, select | `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
+| Android | `InputConnection` | commit, compose, delete around, select. A word that is taken in is **deleted first** and then composed | the word stays until the end (below). `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
 | Windows | IMM32 | composing, place of the window | later: `WM_IME_REQUEST`, so that a finished word can be converted again and suggestions see the words around |
 | Wayland | `zwp_text_input_v3`, for ibus and fcitx | words around, kind, place, composing, deleting | purpose `terminal` for `Purpose::Code` |
 | X11 | XIM, for ibus and fcitx | composing in place, place of the window | nothing. XIM isn't told the words around |
@@ -887,7 +1029,7 @@ While a program is developed, the scene reports with its other problems (`Proble
 
 **IMM32 and not TSF.** Input methods for TSF work with IMM32 through a layer in Windows. TSF wants a document that it can lock and read at any time: about 2,000 lines, for reconversion, which `WM_IME_REQUEST` gives too. Whether speaking (Windows H) corrects itself has to be tried on a real computer first.
 
-`set_text_input` gets the same `TextInput` as today:
+**The shell.** `Ime::Preedit` gets `replace: Option<Range<usize>>`: the part of the text that is composed again. `mark` in `field.rs` sends it, in place of the `Commit` with an empty text that it sends today. `TextInput` gets `enter_submits`, and a wish for the keyboard on the screen (`keyboard: bool`, see 2). `set_text_input` gets:
 
 - with `selection`: the text in which the caret is, the selection in it, and the rectangle of the caret. If the selection goes over several texts, their joined text, up to 4,000 bytes around the caret.
 - without: an empty text and the rectangle of the `caret`. So the system has nothing to correct or to replace.
@@ -895,20 +1037,23 @@ While a program is developed, the scene reports with its other problems (`Proble
 
 ### The scene (interpreter, C, terminal, WebAssembly)
 
-- `Scene::text_input()` finds the field for the focus: a `TextInput`, a view with `selection` and `text`, or the innermost view around with `text`. `Input::{Text, Paste, Compose, Select}` go there. `rt/front/keys.rs` stays as it is.
+- `Scene::text_input()` finds the field for the focus: a `TextInput`, a view with `selection` and `text`, or the innermost view around with `text`. `Input::{Text, Paste, Compose, Select}` go there. `Input::Compose` gets `over: Option<(u32, u32)>`, from `replace`. `Ime::Commit { replace }` becomes `Input::Replace { from, to, text }`, one `text` and no `selection_change`, in place of `Select` and `Text` today.
+- **Focus before the next key** (rule 6 in 2). `handle` in `input/mod.rs` asks for `Key`, `Text`, `Paste`, `Compose` and `Select` first whether a focus is wanted (`focus.to`, `autofocus`, a layer that has come). If so, it runs what a frame does up to and with `settle_focus`, and paints nothing. In a terminal this matters most: all keys of one read arrive before a frame (`run.rs`).
 - With `selection`: a new `edit/places.rs` (from a number to a text and a place in it, and back) and `edit/writing.rs` (from a command of `edit/keys.rs` to `over`). `edit/texts.rs` has the selection across texts, the search for the nearest text and `Marked`. It learns to have a caret, and its two ends come from the numbers. Composed text becomes a span of the `Text` in which the caret is, as `change.rs` does it for a field. `caret.rs`, `handles.rs`, `paint.rs` and `pointer.rs` take a `Text` too.
-- `Input::Select` followed by `Input::Text`, which the shells send for a correction, becomes one `text` with the selected part as `over`, and no `selection_change`, if both come in the same call. For this `Ime::Commit { replace }` becomes `Input::Replace { from, to, text }`.
-- Without: the composed text is painted by a new `edit/composed.rs` over the view, with the style at the `caret`.
-- `lazy`: `Host::items` is asked for the first or the last item for rule 11.
-- `input/keys.rs`: `plain_key` is split. Between `increment`/`decrement` and scrolling it asks `commands`: a list of nodes with `EventId::Shortcut`, kept when nodes listen, in the order of rule 5. An own key of undo, redo and copy goes on when it has nothing to do.
+- What a finished composition tells is one function with a table as its test, which the browser reads too: `told(before, after, selected) -> Option<(over, more)>`, with the rule in 3.
+- Without `selection`: the composed text is painted by a new `edit/composed.rs` over the view, with the style at the `caret`.
+- A field with `selection` sends `change` with an `Edited { text, selection }`: one event, one turn. If `value` is the old one afterwards, and `selection` is the new one, it sends `selection_change` with the old one, before layout.
+- `lazy`: `Host::items` takes several ranges already. It is asked for both ends of the selection, and for the first or the last item for rule 12.
+- `input/keys.rs`: `plain_key` is split. Between `increment`/`decrement` and scrolling it asks for commands: a list of nodes that listen for `EventId::Shortcut`, kept when nodes listen, in the order of rule 8 in 6. An own key of undo, redo and copy goes on when it has nothing to do. `shortcut()` in `edit/keys.rs` takes Ctrl+Shift+C by rule 4 in 4.
+- `focus_pressed` in `input/press.rs` leaves the focus where it is for a view with `CommandKeys` and in a layer at the caret.
 - `Ask::Copy` gets its text from `Host::copied(node) -> Option<Str>`.
-- Accessibility: with `selection`, the view is a multi-line text field whose text runs are those of all its texts, with `SetTextSelection` and `ReplaceSelectedText` as for a field. Without, a text field with `value_text` as its value.
+- Accessibility: with `selection`, the view is a multi-line text field whose text runs are those of all its texts, with `SetTextSelection` and `ReplaceSelectedText` as for a field. Without, a text field with `value_text` as its value. `access/around.rs` finds the option that is `selected` in the layer at the caret, as it does for `Combobox`.
 
 In the terminal, everything comes from the scene. A finished `日本` arrives as two letters there, so as two `text` (rule 6). Terminals without the keys of kitty can't tell Ctrl+Shift+S from Ctrl+S and Ctrl+I from Tab: the command without Shift runs, and Tab stays Tab.
 
 ### The web
 
-**A view with `selection` and `text`** is edited by the browser, which then gives words, lines, both directions, handles, the magnifier, the menu of a phone, spelling and the screen reader. (Tried: typing, clusters, words, Enter, a selection over several texts, copying, pasting, composing in a text, in an empty one, over a colored part and over three texts, cancelling, leaving in the middle, and a program that refuses everything.)
+**A view with `selection` and `text`** is edited by the browser, which then gives words, lines, both directions, handles, the magnifier, the menu of a phone, spelling and the screen reader. (Tried: typing, clusters, words, Enter, a selection over several texts, copying, pasting, leaving in the middle, a program that refuses everything, and all of the table for composing in 3, also over a colored part, over three texts, and while the program writes above.)
 
 ```html
 <div class="a" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Letter">
@@ -919,27 +1064,29 @@ In the terminal, everything comes from the scene. A finished `日本` arrives as
 
 - The elements of the texts stay as they are. An empty one gets a `<br>`, or no caret goes there. Texts that aren't `selectable`, controls and pictures get `contenteditable="false"`.
 - `.code` gives `spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off"`. `.keys` gives `inputmode="none"`.
-- `beforeinput` is **always** prevented, except while something is composed. Its `inputType` and `getTargetRanges()` give `more` and `over`:
+- `beforeinput` is **always** prevented if it can be. Its `inputType` and `getTargetRanges()` give `more` and `over`:
 
 | `inputType` | Becomes |
 | --- | --- |
 | `insertText`, `insertReplacementText`, `insertFromDrop`, `insertFromYank`, … | `text(data, range)`. The text is in `data` or in `dataTransfer` |
 | `insertParagraph`, `insertLineBreak` | `text("\n", range)` |
-| `insertFromPaste` | `paste`, or else `text` |
+| `insertFromPaste` | `paste`, or else `text`. For files and pictures the event `paste` of the page is asked before |
 | `delete…` | `text("", range)`. For a single step the range is made one whole cluster, because Chromium takes only the accent from some |
 | `historyUndo`, `historyRedo` | the key for it, which finds the command |
 | `format…` | nothing |
 
-- **Composing can't be prevented.** So the browser may write into the page, a `MutationObserver` keeps what it does, and at `compositionend` all of it is taken back, last first. Then `text(data, over)` runs, and the program's own change is shown. No frame lies between. This also holds when the browser joins three paragraphs for it (tried: the page is the same afterwards, element for element). Updates of the texts wait until then.
-- `selectionchange` gives `selection_change`. After a turn, `getSelection().setBaseAndExtent(…)` shows the program's selection if it is another one. If an end is in a line that isn't made, the browser gets the nearest place, and `over` still comes from the numbers.
+- **What can't be prevented happens, is read, and is taken back.** That is all composing, and some deleting on Android. At its start, `compositionstart` or a `beforeinput` that isn't `cancelable`, the runtime notes the characters of all texts and starts a `MutationObserver`. At its end, `compositionend` or `input`, it reads the characters again, takes back every change of the page, last first, and runs one `text` with the difference, by the rule in 3. Then the program's own change is shown. No frame lies between.
+- So the page is asked, and not the events. They differ between browsers, and on Android, Chrome [sends no `beforeinput` for spoken text](https://github.com/w3c/editing/issues/511) and [doesn't let some deleting be prevented](https://github.com/facebook/lexical/pull/5644). This also holds when the browser joins three paragraphs for it: those that it threw away count as gone, with the room before them, and the page is the same afterwards, element for element.
+- Updates of the texts wait until then. A press on a view with `command` prevents `mousedown`, so the focus stays, and ends composing with `blur()` and `focus()`. (Tried.)
+- `selectionchange` gives `selection_change`. After a turn, `getSelection().setBaseAndExtent(…)` shows the program's selection if it is another one, but **only while the view has the focus**: it takes the focus otherwise, and what is typed into a search field lands in the text (tried). Without the focus, the selection is a range in `CSS.highlights`, with `::highlight(mos) { background-color: … }`. Chromium, Safari and since 2025 Firefox [have it](https://developer.mozilla.org/en-US/docs/Web/API/CSS_Custom_Highlight_API); in older ones nothing is painted. If an end is in a line that isn't made, the browser gets the nearest place, and `over` still comes from the numbers.
 - `copy` and `cut` of the document fill the clipboard from the numbers, because the browser puts two line breaks between paragraphs.
-- The code is `runtime/src/write.js`, only in programs with `selection` and `text`. What was tried has 1.6 kB, compressed. The rest of the rules may double it.
+- The code is `runtime/src/write.js`, only in programs with `selection` and `text`. What was tried has 2 kB, compressed. The rest of the rules may double it.
 
 **A view with `text` alone** gets a hidden field, as xterm.js has it, once for the whole page:
 
 ```html
 <div class="cell" role="cell" tabindex="0" aria-label="B4, 120">120
-  <textarea class="type" rows="1" aria-label="B4, 120" spellcheck="false" autocapitalize="none"></textarea>
+  <textarea class="type" rows="1" aria-label="B4, 120" spellcheck="false" autocapitalize="none" inputmode="none"></textarea>
 </div>
 ```
 ```css
@@ -947,14 +1094,17 @@ In the terminal, everything comes from the scene. A finished `日本` arrives as
 ```
 
 - `giveFocus` puts it into the view that gets the focus, and gives it the browser's focus. The runtime counts the view as focused, for `on focus`, `focused` and the ring. Before something is composed it is moved to the `caret`. (Tried in a grid of cells: the size of the cells doesn't change, and the arrows go on to the next cell.)
-- It holds `value_text`, so that a screen reader has a line to read, or else one invisible character, because some keyboards send no Backspace in an empty field. Everything is prevented in `beforeinput`; deletes arrive as keys, as `mosaic.js` does it already.
+- It has `inputmode="none"` until the view is asked for again. Then the runtime takes that away and calls `blur()` and `focus()` in the same press, so that the keyboard comes. (Not tried on a phone.)
+- It holds `value_text`, so that a screen reader has a line to read, or else one invisible character, because some keyboards send no Backspace in an empty field. Everything is prevented in `beforeinput`, or taken back; deletes arrive as keys, as `mosaic.js` does it already.
 - What is composed is shown by an element beside it, with the font and the color at the `caret`, underlined.
 - With `.keys` the view has the focus itself, and the field is away.
 - `runtime/src/type.js`, probably 0.5 kB.
 
-**`TextInput`**: `setSelectionRange` and `selectionchange`. For `Layer(anchor: .caret)` a copy of the field that nobody sees measures where the caret is; it is in the program only with this anchor.
+**`TextInput`**: `setSelectionRange` and `selectionchange`. `input` gives the text and the selection in one turn. For `Layer(anchor: .caret)` a copy of the field that nobody sees measures where the caret is; it is in the program only with this anchor. The field gets `aria-activedescendant` by the rule of `access/around.rs`, which `Combobox` needs too and doesn't have on the web today. `enter_submits` gives `enterkeyhint="send"`.
 
-**Commands**: `n0._shortcut = k => …`, a set of the elements that have one, sorted with `compareDocumentPosition` when a key comes. `onKeyDown` asks after `defaultKey`, and prevents what the browser does. Buttons get `aria-keyshortcuts="Control+S"`, or `Meta+S` on Apple's systems. Probably 0.2 kB.
+Whether a field has something to undo is asked in `keydown`: `document.queryCommandEnabled("undo")`. It is wrong after the program has set `value` (tried: it says yes, and nothing happens). So a field counts as "nothing to undo" from then until the next `input`.
+
+**Commands**: `n0._commands = () => [save]`, and a set of the elements that have one, sorted with `compareDocumentPosition` when a key comes. `onKeyDown` asks after `defaultKey`, and prevents what the browser does. A view with `command` gets `aria-keyshortcuts="Control+S"`, or `Meta+S` on Apple's systems. Probably 0.3 kB. `Shortcut.label` depends on the visitor, so a page that is made while building leaves it out, as [`websites.md`](websites.md) says for all such values.
 
 **What a browser can't do.** Pages can't switch an input method off, so with `.keys` in a view with `selection` it still composes, and finished text arrives. Chrome on Android composes every word, also with `.code`: letters are seen at once and told at the end of the word. Ctrl+W, T and N stay with the browser.
 
@@ -964,55 +1114,47 @@ In the terminal, everything comes from the scene. A finished `日本` arrives as
 
 ```c
 typedef struct mos_text_range { int32_t start, end; bool caret_first; } mos_text_range;
-typedef struct mos_typed { mos_str text; int32_t start, end; } mos_typed;    // for text and paste; start is -1 without a selection
+typedef struct mos_typed { mos_str text; int32_t start, end; } mos_typed;             // text, paste. start is -1 without a selection
+typedef struct mos_edited { mos_str text; mos_text_range selection; } mos_edited;     // change, of a field with a selection
+typedef struct mos_shortcut { mos_key key; int32_t number; bool run, disabled; mos_str title; } mos_shortcut;
 ```
 
-- `mos_handler.call` gets `mos_typed` for `text` and `paste`, `mos_drop_items` for `paste` with items, `mos_text_range` for `selection_change`, `mos_key` for `shortcut`, and for `copy` a `mos_str *` that it fills. True means that a key was used, that a `paste` was taken, or that there is something to copy.
-- The selection is set with `mos_set_i32` and `mos_set_bool`. `MOS_INTERFACE` goes up by one.
+- `mos_handler.call` gets `mos_typed` for `text` and `paste`, `mos_drop_items` for `paste` with items, `mos_text_range` for `selection_change`, `mos_edited` for `change` with a selection, and for `copy` a `mos_str *` that it fills. True means that a `paste` was taken, or that there is something to copy.
+- For `shortcut` it is called twice. With `run` false it looks for the first command that fits `key`, fills `number`, `disabled` and `title`, and gives true if there is one. With `run` true it runs the command `number`. So the scene can compare several views before one runs.
+- The selection is set with `mos_set_i32` and `mos_set_bool`. `MOS_INTERFACE` goes up by one with each step that changes this.
 - Programs in C, Rust or Swift that use a component see nothing of this. `copy`, `commands` and `text` are arguments like others in what `bind` makes.
 
 ### IR
 
-- `view.rs`: `HandlerEvent::Scene` with the new events. `text` and `paste` carry one or three values: the string, `start`, `end`. The generated wrapper makes the `TextRange`.
-- `copy: e` is a `Handler` for `EventId::Copy` whose function gives a `string?`. Like every handler it isn't run again when what it reads changes, so it costs nothing until somebody copies. `commands` is the same.
-- `commands: e` is a `Handler` for `EventId::Shortcut`, a function from a `Key` to a `bool`:
-
-```mosaic
-for c in e {
-  if c.takes(k) {                                    // `keys` or one of `more_keys` fits
-    if !c.disabled { c.run() }
-    return true
-  }
-}
-return false
-```
-
-  If `e` is a list written there, and its parts are names of `computed`, `const` or calls of `Command`, the loop is written out, and `run` is a known function. This is for the prover and for size.
+- `view.rs`: `HandlerEvent::Scene` with the new events. `text` and `paste` carry one or three values: the string, `start`, `end`. The generated wrapper makes the `TextRange`. The wrapper of `change` with a selection runs both handlers.
+- `copy: e` is a `Handler` for `EventId::Copy` whose function gives a `string?`. Like every handler it isn't run again when what it reads changes, so it costs nothing until somebody copies.
+- `commands: e` is a `Handler` for `EventId::Shortcut` with two functions: `(k: Key) -> (int, string, bool)?`, which gives the first `c` in `e` with `c.fits(k)`, and `(number: int)`, which runs it. If `e` is a list written there, and its parts are names of `computed`, `const` or calls of `Command`, both are written out, and `run` is a known function. This is for the prover and for size.
+- `command: c` becomes `commands: [c]`, `on click => { c.run(); … }`, `disabled: … || c.disabled` and the property `CommandKeys`.
 - `KeyEdge` of additions 1 is set as for a `TextInput`: on the root view of the component that writes the view with `text` and `selection`. Without `selection`, the edge is the view itself.
 
 ## 12 What is appended to the ABI
 
 | Kind | New |
 | --- | --- |
-| `PropId` | `SelectionStart`, `SelectionEnd` (I32), `CaretFirst` (Bool), `TextFrom` (I32), `Caret` (Bool), all Meaning. `Input` can stand on every view. `Background` can stand on a `Span` |
+| `PropId` | `SelectionStart`, `SelectionEnd` (I32), `CaretFirst` (Bool), `TextFrom` (I32), `Caret` (Bool), `EnterSubmits` (Bool), `CommandKeys` (Str: what assistive technology says, `""` for a command without keys; not set without `command`), all Meaning. `Input` can stand on every view. `Background` can stand on a `Span` |
 | `EventId` | `Text`, `Paste`, `PasteItems`, `Cut`, `SelectionChange`, `Copy`, `Shortcut`. The last two can't be written with `on` |
 | `InputKind` | `Code`, `Keys` |
 | `Anchor` | `Caret` |
 | `ProblemKind` | `Places`, `Caret`, `Shortcut` |
-| `EventData` | `Typed { text, over: Option<(u32, u32)> }`, `Range { start, end, caret_first }` |
-| `Input` of the scene | `Replace { from, to, text }` |
-| `Host` | `copied(node) -> Option<Str>` |
-| `mosaic_shell` | `Purpose::Code` |
+| `EventData` | `Typed { text, over: Option<(u32, u32)> }`, `Range { start, end, caret_first }`, `Edited { text, start, end, caret_first }`, `Command(u32)` |
+| `Input` of the scene | `Replace { from, to, text }`; `over` in `Compose` |
+| `Host` | `copied(node) -> Option<Str>`, `command_for(node, &Key) -> Option<CommandFound { number, title, disabled }>` |
+| `mosaic_shell` | `Purpose::Code`; `replace` in `Ime::Preedit`; `enter_submits` and `keyboard` in `TextInput` |
 
 There is no new `ValueKind` and no new `NodeKind`.
 
 ## 13 The prover
 
 - `text` can happen when the view is there, isn't `disabled`, isn't behind a modal layer, and something in it can have the focus. `more` is any string, not empty without `over`. For `over`: `0 <= start <= end`, and `end` is at most the end of the last text, if the prover knows its number, or else any number. `slice` cuts at the end, so `EditedText.write` has no case that stops.
-- `selection_change`: the same, for any range.
+- `selection_change`: the same, for any range. `change` of a field with `selection` is one step with both.
 - `paste`: any text. With items: any list with at least one.
 - `cut`: as a click.
-- `commands`: each command that isn't `disabled` can run whenever its view is there and not behind a modal layer. So "nobody can lose the draft without being asked" finds Ctrl+Q too. That another view uses the key first isn't considered, so such a step is possible and not *certain*. A list that isn't known when it is compiled makes the graph open.
+- `command`: as a click, and as below. `commands`: each command that isn't `disabled` can run whenever its view is there and not behind a modal layer. So "nobody can lose the draft without being asked" finds Ctrl+Q too. That another view uses the key first, or that the focus is elsewhere, isn't considered, so such a step is possible and not *certain*. A list that isn't known when it is compiled makes the graph open.
 - `copy` changes nothing, so it is nothing.
 - What is composed, the caret and `input` are looks. No fact follows from them.
 - For `stage.rs`: `text` is played with `Input::Replace`, `commands` with the key.
@@ -1025,7 +1167,7 @@ New in `std/core/test.mos`, on `TestView`, for whatever has the focus:
 | | |
 | --- | --- |
 | `type(text)` | as today: for each letter the key, then the text |
-| `compose(text)`, `finish(text)`, `finish()` | shows it as an input method does, finishes it with another text or as it is |
+| `compose(text)`, `compose(text, over: …)`, `finish(text)`, `finish()`, `cancel()` | shows it as an input method does, also for a word that is there already; finishes it with another text or as it is; cancels it |
 | `paste(text)`, `paste(items: …)`, `copy() -> string?`, `cut() -> string?` | |
 | `select(start, end)`, `correct(start, end, text)` | what the system does |
 | `Found.selection`, `Found.composed` | |
@@ -1044,56 +1186,64 @@ test "a word is finished in the middle of a line" {
 
 **Tests that would find real mistakes**
 
-1. *The same as a field.* Random edits, 100,000: letters, clusters of every kind, words, lines, Enter, selecting with keys and pointer, composing, corrections, pasting. Once on `TextInput(multiline: true)`, once on a loop over `Text`s with `EditedText`. Text and selection have to be the same after each. In the scene, and in the browser.
-2. *`over` tells the truth.* For each `text`: the old text with `more` written over `over` is what a `TextInput` shows.
-3. *The page is what the program says.* After each turn in the browser, the text of the page is the program's, element for element, also if the program refuses, changes other lines, or removes the line in which something is composed.
-4. *Numbers and places.* `lazy` with 1,000,000 lines, both ends of a selection far away, copy, delete, Control End, and back.
-5. *Nothing is typed twice or lost.* Every order of key, text, composing and leaving, for each system: the shells play them in `mosaic_shell/tests` with ibus on X11, the protocol on sway, and the Japanese input methods of Windows and macOS. A new example `examples/typing.mos` has all four kinds of views and prints what arrives.
-6. *Keys find their owner.* For each of 60 keys, each kind of focus, with and without a layer: who hears it, by the order in [6](#6-commands-and-shortcuts). One table that the scene and the browser both read.
-7. *The five programs.* `kilo`, `sqlime`, `sheet`, `cells` and `drawing_board` are changed, and their tests stay the same.
-8. *Languages.* か, 한 (three steps, each replaces the last), `^` and `e`, Thai, Arabic between English, an emoji of three people, a flag, an accent of its own.
+1. *The same as a field.* Random edits, 100,000: letters, clusters of every kind, words, lines, Enter, selecting with keys and pointer, composing, taking words in, corrections, pasting. Once on `TextInput(multiline: true)`, once on a loop over `Text`s with `EditedText`. Text and selection have to be the same after each. In between, a second writer puts text above and moves the selection. In the scene, and in the browser.
+2. *`over` tells the truth.* For each `text`: the old text with `more` written over `over` is what a `TextInput` shows. And the table for composing in 3, line by line, on every target.
+3. *Marks stay.* The words of a text are bold, italic or plain. A phone takes each of them in, and changes a letter or nothing. Each still has its look.
+4. *The page is what the program says.* After each turn in the browser, the text of the page is the program's, element for element, also if the program refuses, changes other lines, or removes the line in which something is composed.
+5. *Numbers and places.* `lazy` with 1,000,000 lines, both ends of a selection far away, copy, delete, Control End, and back.
+6. *Nothing is typed twice or lost.* Every order of key, text, composing and leaving, for each system: the shells play them in `mosaic_shell/tests` with ibus on X11, the protocol on sway, and the Japanese input methods of Windows and macOS. In a sheet, `日`, `本` and Enter come without a frame between them. A new example `examples/typing.mos` has all four kinds of views and prints what arrives.
+7. *Keys find their owner.* For each of 60 keys, each kind of focus, with and without a layer: who hears it, by the order in [6](#6-commands-and-shortcuts). One table that the scene and the browser both read. E in the `Inbox`: with the focus on the second mail, on nothing, and on a button beside the list.
+8. *The focus stays.* "Bold", an entry of a layer at the caret, "Next" of the `Finder`: click, and go on typing. Also while something is composed.
+9. *The five programs.* `kilo`, `sqlime`, `sheet`, `cells` and `drawing_board` are changed, and their tests stay the same.
+10. *Languages.* か, 한 (three steps, each replaces the last), `^` and `e`, Thai, Arabic between English, an emoji of three people, a flag, an accent of its own.
 
-**What a person has to try**, with `examples/typing.mos`: Safari and Firefox with a Japanese input method; an iPhone with Chinese, dictation, a correction, the space bar as a pointer; an Android phone with two keyboards; accents by holding a key on a Mac; the emoji panels of Windows and macOS; speaking on Windows; NVDA, VoiceOver and TalkBack reading a line and a letter; ibus and fcitx in GNOME and KDE.
+**What a person has to try**, with `examples/typing.mos`: Safari and Firefox with a Japanese input method; an iPhone with Chinese, dictation, a correction, the space bar as a pointer; an Android phone with two keyboards, and "Bold" in the middle of a word; the keyboard at the second tap on a cell; accents by holding a key on a Mac; the emoji panels of Windows and macOS; speaking on Windows; NVDA, VoiceOver and TalkBack reading a line, a letter and a proposal; ibus and fcitx in GNOME and KDE.
 
-## 15 In which order it is built
+## 15 Not added
 
-| Step | What | Where | Size | After |
-| --- | --- | --- | --- | --- |
-| 1 | `std/core/editing.mos`: the code above, with tests. `Command` moves | `std` | small | |
-| 2 | `commands`, `Shortcut.fits` and `label`, `command:` for the controls, `keys: Shortcut?` for `Tooltip` and `MenuItem`. `MenuItem` gets `detail: string` for texts such as the numbers in `uptime`. The places with `keys: "…"` (about 45) are changed, most by the fix | checker, IR, scene, both generators, `std/ui` | medium | 1, additions 1 and `Key.base` |
-| 3 | `on text(more)`, `caret`, `input: .code` and `.keys`, painting what is composed, the hidden field. Then `kilo` | all | medium | |
-| 4 | `copy`, `on cut`, `on paste` with a text. Then `sheet` and `cells` | all | small | 3 |
-| 5 | `TextInput(selection:)`, `Layer(anchor: .caret)`, undo and copy that go on | all | medium | 1 |
-| 6 | `selection` in texts, `text` with `over`, `Text(from:)`, `Span(background:)`: first the scene with test 1, then the browser. Then `sqlime` | all | large: about 1,500 lines in the scene, 250 in JavaScript | 3, 4 |
-| 7 | `on paste(items)`. Then `drawing_board` | all | small | 4, the clipboard with types (`desktops`), `drop` with a type (additions 12) |
-| 8 | `lazy` with a selection that is far away | scene, browser | small | 6 |
-| 9 | `WM_IME_REQUEST` on Windows; rectangles of a word on iOS; what people find | shell | small | 6 |
+No program has asked for these, or something else does it.
 
-Steps 1, 3 and 5 can begin at the same time. In step 6, try the page in Safari and Firefox before writing the rest of it: the order of keys, `beforeinput` and `compositionend` isn't the same in all browsers, and it is the part that depends most on others.
-
-With each step: `language.md` 7 and 9, chapters 12 (Editing) and 13 (Keyboard), the skill, `mosaic explain` for the new codes, and the grammars of the editors for `on paste(…) if`.
-
-## 16 Not added
-
-- **An event for what is being composed.** No program has asked for it. It would be `on compose(text, selection)`, and rule 7 would end for views that have it.
+- **An event for what is being composed.** It would be `on compose(text, selection)`, and rule 7 in 2 would end for views that have it.
 - **Colored parts in a `TextInput`**, and marks for spelling. `Text` with `Span`s does it. Browsers don't let a page color a part of a `<textarea>`: `OpaqueRange` is being tried for this in Chromium. A colored copy behind the field breaks lines elsewhere.
 - **A switch for the history of a `TextInput`.** With "nothing to undo goes on" the programs have what they need.
 - **Formatted text on the clipboard** (HTML), and dragging a part of a text to another program. With the clipboard with types.
-- **Shortcuts of two keys** (⌘K, then S), and keys that people choose themselves. The second is already possible: `Shortcut` is a value that `storage` keeps.
-- **Shortcuts of the whole system**: packages, as additions say.
-- **`Shortcut` names in other languages**, such as `Strg`: the task `words`.
+- **Shortcuts of two keys** (⌘K, then S), and shortcuts of the whole system (packages, as additions say). Keys that people choose themselves are possible already: `Shortcut` is a value that `storage` keeps. Names such as `Strg` belong to the task `words`.
 - **Several carets.** The program can paint more of them. `TextRange` stays one range.
 - **Pictures that flow in a line of text.** A picture between paragraphs works with `from`.
 - **`mosaic_c` without a scene**: nothing here needs it.
 
+## 16 In which order it is built
+
+Each step leaves everything working, with its tests, its messages and its words in `mosaic explain`, `language.md` 7 and 9, chapters 12 and 13 of the specification, and the skill. The size is in lines without tests.
+
+| Step | What | Crates and folders | Size | After |
+| --- | --- | --- | --- | --- |
+| 1 | `TextRange`, `EditedText`, `History` in `std/core/editing.mos`, with the 40 questions as tests. `sheet`, `sketch`, `orca`, `sqlime`, `piano_roll` and `drawing_board` use `History` | `std`, `examples` | 150 | |
+| 2a | `Shortcut` and `Command` as values: `label`, `Keys(shortcut:)`, `Tooltip`, `MenuItem`, `CommandPalette`. `MenuItem` gets `detail: string` for texts such as the numbers in `uptime`. The fix changes the 45 places with `keys: "…"` | `std`, `mosaic_check`, `mosaic_interp`, `mosaic_rt`, `mosaic_js` (`label`), `examples`, `skills`, `site` | 300 | additions 1 |
+| 2b | `command` and `commands`: who hears a key, the focus that stays, what assistive technology says. Then `Button`, `IconButton`, `MenuItem` | `mosaic_abi`, `mosaic_check`, `mosaic_ir`, `mosaic_scene` (`input`, `access`), `mosaic_interp`, `mosaic_rt`, `mosaic_c`, `mosaic_js`, `mosaic_prove`, `std` | 900, of them 120 in JavaScript | 2a, additions 1 and 19 |
+| 3 | What arrives: `replace` in `Preedit`, `over` in `Compose`, `Input::Replace`, `told` with its table; the focus before the next key. Programs see one thing: no key is lost after `autofocus` | `mosaic_shell`, `mosaic_rt`, `mosaic_scene` (`edit/change.rs`, `input`), `mosaic_tui` | 250 | |
+| 4 | `on text(more)`, `caret`, `input: .code` and `.keys`, painting what is composed, the hidden field, the keyboard at the second tap. Then `kilo`, and `examples/typing.mos` | those of 2b, `mosaic_shell`, `mosaic_tui` | 900, of them 120 in JavaScript | 3, additions 1 |
+| 5 | `copy`, `on cut`, `on paste` with a text. Then `sheet` and `cells` | those of 2b, `mosaic_syntax` and `editors` (`on paste(…) if`) | 400 | 4 |
+| 6 | `selection` and `enter_submits` for `TextInput` and the fields of the library, `Edited`, `Layer(anchor: .caret)`, undo and copy that go on, `aria-activedescendant` | those of 2b, `mosaic_shell` | 700, of them 100 in JavaScript | 1, 3 |
+| 7 | `selection` in texts, `text` with `over`, `from`, `Span(background:)`, in the scene, so in the interpreter, natively and in the terminal, with tests 1 to 3 and 5. On the web, a program with it gets the error "`selection` in texts isn't there in browsers yet" | those of 2b | 2,000 | 1, 4, 5, [struct states](additions.md#17-what-five-translated-programs-asked-for) |
+| 8 | The same in the browser. The error goes. Then `sqlime` | `mosaic_js` | 350 in JavaScript | 7 |
+| 9 | `on paste(items)`. Then `drawing_board` | those of 2b, `mosaic_shell` | 200 | 5, the clipboard with types (`desktops`), additions 12 |
+| 10 | `WM_IME_REQUEST` on Windows, rectangles of a word on iOS, and what people find | `mosaic_shell` | 200 | 7 |
+
+**Side by side.** 1, 2a and 3 touch different things and can begin at once. 2b and 4 both change `input/keys.rs`, `focus.js` and the end of the lists in `mosaic_abi`, so one person does one after the other, or two agree on `plain_key` first. 6 can go beside 4 and 5. Step 7 and 8 need different people, and 8 can be tried long before 7 is finished: **take the page that was tried to Safari, Firefox and an Android phone before anybody writes 7.** The order of keys, `beforeinput` and `compositionend` isn't the same in all browsers, and this is the part that depends most on others. If a browser can't do it, it gets the hidden field, and only `mosaic_js` changes.
+
+**What has to be there from others.** Conditions, own keys and edges of [additions 1](additions.md#1-keys), before 2b and 4. Keys without a focus begin where it was last, and `self.focused` ([additions 19](additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for)), before 2b and 4. A field of a struct in a state is a dependency of its own (additions 17, "To be designed" 5), before 7: without it everything is right, but each movement of the caret computes again whatever reads the text. `Scroll(position:)` ([additions 9](additions.md#9-scrolling-to-a-place)) is only for programs like the `Finder`.
+
 ## 17 Decisions to look at
 
-1. **Deleting is `text("", over)`.** One function is a whole editor, and nobody can forget a key. The price is a surprise at first: `on text` runs for Backspace. *Recommended*: without it, every program needs 15 events. The error `text.over` explains it where it matters.
+1. **Deleting is `text("", over)`.** One function is a whole editor, and nobody can forget a key. The price is a surprise at first: `on text` runs for Backspace. *Recommended*: without it, every program needs 15 events. The errors `text.over` and `name.unused` explain it where it matters.
 2. **The program sets the caret after `text`.** If the runtime did it, history would remember the wrong place, and `()` or spaces after Enter would need an exception. *Recommended*, with `EditedText.write`, and the report `Caret` for those who forget.
-3. **Browsers edit the texts themselves (`contenteditable`), and every change is taken back.** The other way is a hidden field for everything, as Monaco has it: safer with input methods, but without handles, spelling and a real text for screen readers. *Recommended*, but step 6 begins with Safari, Firefox and an Android phone. If one of them can't do it, that browser gets the hidden field, and programs don't change.
+3. **Browsers edit the texts themselves (`contenteditable`), and every change is prevented or taken back.** The other way is a hidden field for everything, as Monaco has it: safer with input methods, but without handles, spelling and a real text for screen readers. *Recommended*, but only after the page has run in Safari, Firefox and on an Android phone.
 4. **Places are numbers through all texts**, not a name and a number. *Recommended*: `slice`, marks, history and `TextInput` have one type. The price is that whoever writes one string for each paragraph has to add up.
-5. **A button with `command:` hears its shortcut in the whole window.** *Recommended*, as SwiftUI does. Who wants the look alone writes `icon`, `label` and `on click`.
-6. **Commands come after everything else**, so a view that uses Ctrl+B for itself wins over the window. *Recommended*: it is what additions 17 decided. Scrolling is the one exception, or else Space would play a video only if the page happens to fit.
-7. **`TextInput` gets no colors.** *Recommended.* Two ways to a colored field would both have to be right with every input method.
-8. **The names** `over`, `from`, `EditedText`, `step`, `caret: true`. Read the code editor aloud. *Recommended*; `History.step` could also be `remember`.
-9. **On Android, a word arrives when it is finished**, in a browser always, in an app unless `.code` is set. A `TextInput` tells each letter. *Recommended*: a terminal can't take back what it has sent. A counter of letters under a text of one's own is late by a word.
+5. **A command is heard in the whole window, but inside of a row only while the focus is in the row.** So Archive in a list never takes the first mail by surprise. *Recommended*. Say it in the guide with the `Inbox`.
+6. **`command:` is more than a short form of `on click`**: the view hears the keys, and a press leaves the focus in the text. A button with `on click` takes the focus, as today. *Recommended*: the other rule, that no button ever takes the focus out of a field, is that of macOS, but forms that save `on blur` would change.
+7. **Commands come after everything else**, so a view that uses Ctrl+B for itself wins over the window. *Recommended*: additions 17 decided it. Scrolling is the one exception, or else Space would play a video only if the page happens to fit.
+8. **Composing that is cancelled brings back what was selected.** Browsers leave it deleted. *Recommended*: nothing is lost, and `TextInput` does it already.
+9. **On a phone, a view with `text` alone brings the keyboard only when it is tapped again.** *Recommended*: a sheet can't be read with a keyboard over half of it. In a terminal the first tap costs one more, unless it has the focus from the start.
+10. **In a browser on Android, a word arrives when it is finished.** A `TextInput` tells each letter. *Recommended*: a terminal can't take back what it has sent. A counter of letters under a text of one's own is late by a word.
+11. **The names** `over`, `from`, `EditedText`, `step`, `caret: true`, `command`. Read the code editor aloud. *Recommended*; `History.step` could also be `remember`.

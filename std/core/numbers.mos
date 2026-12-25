@@ -222,25 +222,21 @@ extend string: Comparable {
   func compare(other: string) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
+/// A number with a unit is ordered as a `float`, NaN too.
 extend px: Comparable {
-  func compare(other: px) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+  func compare(other: px) -> Order = (self / 1px).compare(other / 1px)
 }
 extend fr: Comparable {
-  func compare(other: fr) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+  func compare(other: fr) -> Order = (self / 1fr).compare(other / 1fr)
 }
 extend deg: Comparable {
-  func compare(other: deg) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+  func compare(other: deg) -> Order = (self / 1deg).compare(other / 1deg)
 }
 extend Duration: Comparable {
-  func compare(other: Duration) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+  func compare(other: Duration) -> Order = (self / 1ms).compare(other / 1ms)
 }
 extend Ratio: Comparable {
-  func compare(other: Ratio) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+  func compare(other: Ratio) -> Order = (self / 100%).compare(other / 100%)
 }
 extend ByteSize: Comparable {
   func compare(other: ByteSize) -> Order =

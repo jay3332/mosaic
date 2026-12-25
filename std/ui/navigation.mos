@@ -218,7 +218,9 @@ export component Disclosure {
       Text(title, font: font.label, fill: true)
     }
     if open {
-      Box(pad_start: space.xl, pad_bottom: space.md, enter: .expand, exit: .expand) { children }
+      Box(pad_start: control.icon + space.sm, pad_bottom: space.md, enter: .expand, exit: .expand) {
+        children
+      }
     }
   }
 }

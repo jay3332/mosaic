@@ -265,10 +265,19 @@ impl Lower {
         // Those for terminals only if somebody says so.
         let themes = &self.b.program.themes;
         let named = |setting: &str, other| {
-            let mut settings = app.settings.iter().filter(|(name, _)| name.name.as_str() == setting);
-            let Some((_, value)) = settings.next() else { return other };
-            let ast::ExprKind::Name(name) = &value.kind else { panic!("the name of a theme") };
-            let mut all = themes.iter_enumerated().filter(|(_, theme)| theme.name == *name);
+            let mut settings = app
+                .settings
+                .iter()
+                .filter(|(name, _)| name.name.as_str() == setting);
+            let Some((_, value)) = settings.next() else {
+                return other;
+            };
+            let ast::ExprKind::Name(name) = &value.kind else {
+                panic!("the name of a theme")
+            };
+            let mut all = themes
+                .iter_enumerated()
+                .filter(|(_, theme)| theme.name == *name);
             all.next().expect("a theme with this name").0
         };
         let terminal_theme = named("terminal_theme", theme);

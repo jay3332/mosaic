@@ -17,6 +17,7 @@ impl<'p> Fun<'_, 'p> {
         }
         match &e.kind {
             ExprKind::Const(value) => self.constant(e.ty, value),
+            _ if self.starts_task(e) => self.spawn(e, e),
             ExprKind::Local(id) => self.read_local(*id, e),
             ExprKind::Global(id) => self.global(*id),
             ExprKind::Unary(op, a) => self.unary(*op, a, e),

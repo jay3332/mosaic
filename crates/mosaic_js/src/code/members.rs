@@ -38,12 +38,17 @@ struct Scope {
     dress: Cell<Option<Var>>,
     /// Views as values that aren't in a view themselves, which are generated when all cells are known.
     blocks: RefCell<Vec<(Var, mosaic_ir::BlockId)>>,
+    /// Defaults of properties that have such views in them.
+    late: RefCell<Vec<Stmt>>,
     /// The size of the instance, if anything asks for it.
     size: Cell<Option<Size>>,
     /// `watch`es that wait for the size.
     watches: RefCell<Vec<Var>>,
     /// The bits that say that the theme is another one.
     theme_bits: Cell<u32>,
+    /// What follows the theme, and whether something needs it.
+    theme: Cell<Option<Var>>,
+    asks_theme: Cell<bool>,
     /// Services that the instance has asked for already.
     services: RefCell<HashMap<ServiceId, Var>>,
 }
@@ -138,8 +143,31 @@ impl Cells {
         self.scope().watches.borrow().clone()
     }
 
-    pub(super) fn set_theme_bits(&self, bits: u32) {
+    /// `var` follows the theme, and `bits` stand for it.
+    pub(super) fn set_theme(&self, var: Var, bits: u32) {
+        self.scope().theme.set(Some(var));
         self.scope().theme_bits.set(bits);
+    }
+
+    /// Notes that something depends on the theme.
+    pub(super) fn ask_theme(&self) {
+        if let Some(scope) = &self.0 {
+            scope.asks_theme.set(true);
+        }
+    }
+
+    /// The variable that follows the theme, and whether anybody wants to know.
+    pub(super) fn theme(&self) -> Option<(Var, bool)> {
+        let scope = self.scope();
+        Some((scope.theme.get()?, scope.asks_theme.get()))
+    }
+
+    pub(super) fn add_late(&self, stmt: Stmt) {
+        self.scope().late.borrow_mut().push(stmt);
+    }
+
+    pub(super) fn late(&self) -> Vec<Stmt> {
+        std::mem::take(&mut self.scope().late.borrow_mut())
     }
 
     /// 0 if the theme can't change, or nobody wants to know.
@@ -262,9 +290,12 @@ impl<'p> Gen<'p> {
             events: RefCell::default(),
             dress: Cell::default(),
             blocks: RefCell::default(),
+            late: RefCell::default(),
             size: Cell::default(),
             watches: RefCell::default(),
             theme_bits: Cell::default(),
+            theme: Cell::default(),
+            asks_theme: Cell::default(),
             services: RefCell::default(),
         };
         let body = Body {
@@ -329,9 +360,25 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// Declares the cells of the instance: first what it gets from around it, which the others can use whatever their order is.
+    pub fn declare_cells(&mut self, comp: CompId) {
+        let program = self.program;
+        for is_first in [true, false] {
+            for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+                let is_around = matches!(
+                    cell.kind,
+                    CellKind::Context(_) | CellKind::Service(..) | CellKind::Environment(_)
+                );
+                if cell.block.is_none() && is_around == is_first {
+                    self.declare_cell(id);
+                }
+            }
+        }
+    }
+
     /// Declares a cell that is a member of the instance: `state`, `computed`, `async computed`, or something that comes from outside.
     /// Properties are parameters, and those about the size of the instance belong to its views.
-    pub fn declare_cell(&mut self, id: CellId) {
+    fn declare_cell(&mut self, id: CellId) {
         let comp = self.body.cells.scope().comp;
         let program = self.program;
         let cell = &program.comps[comp].cells[id];
@@ -339,8 +386,12 @@ impl<'p> Gen<'p> {
         let name = cell.name.as_str();
         match &cell.kind {
             CellKind::State(code) => {
-                let value = self.code(Some(comp), code, Want::Keep);
+                let (stmts, value) = match self.history_of(comp) == Some(id) {
+                    true => (Vec::new(), self.call("visited", Vec::new(), cell.span)),
+                    false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),
+                };
                 self.declare_functions();
+                self.out.extend(stmts);
                 let var = self.changing_var(name);
                 self.out.push(Stmt {
                     kind: Stmt::variable(var, Some(value)).kind,
@@ -724,11 +775,11 @@ impl<'p> Gen<'p> {
         let outer = self.open(comp, o);
         let made = self.call("child", vec![up.into()], Span::default());
         self.out.push(Stmt::constant(o, made));
-        let is_own = |cell: &mosaic_ir::Cell| cell.block.is_none();
-        let mut own = of.cells.iter().filter(|cell| is_own(cell));
+        let mut own = of.cells.iter().filter(|cell| cell.block.is_none());
         // Changes matter where somebody follows them, and for what the instance computes itself.
         let notices = is_followed
             || !of.watches.is_empty()
+            || self.history_of(comp).is_some()
             || own.any(|cell| match &cell.kind {
                 CellKind::Async { .. } => true,
                 CellKind::Computed(code) => !is_cheap(&code.expr, 12),
@@ -755,11 +806,7 @@ impl<'p> Gen<'p> {
                     .push(Stmt::new(Js::If(is_missing, stmts, Vec::new())));
             }
         }
-        for (id, cell) in of.cells.iter_enumerated() {
-            if is_own(cell) {
-                self.declare_cell(id);
-            }
-        }
+        self.declare_cells(comp);
         if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
             let start = self.call("startLoads", vec![o.into()], Span::default());
             self.out.push(Stmt::expr(start));
@@ -781,6 +828,7 @@ impl<'p> Gen<'p> {
         }
         self.declare_effects(comp);
         self.hear_of_journeys(comp);
+        self.follow_history(comp);
         self.declare_functions();
         self.out.push(Stmt::new(Js::Return(Some(o.into()))));
         let stmts = self.close(outer);
@@ -799,8 +847,45 @@ impl<'p> Gen<'p> {
         };
         let func = self.member_func(of.methods[method as usize]);
         let func = func.expect("a function of the instance").into();
+        self.declare_functions();
         let hear = self.call("followClocks", vec![func], Span::default());
         self.out.push(Stmt::expr(hear));
+    }
+
+    /// The places that were visited, if this is the router of a page. The browser has the same list, and the first place is that of the page.
+    /// A router that the program has written itself only hears of links.
+    fn history_of(&self, comp: CompId) -> Option<CellId> {
+        let program = self.program;
+        let (service, _) = FromOutside::Push.find(program)?;
+        if self.options.entry != crate::Entry::App || self.defaults[service] != Some(comp) {
+            return None;
+        }
+        let mut cells = program.comps[comp].cells.iter_enumerated();
+        let is_it = |cell: &mosaic_ir::Cell| {
+            matches!(cell.kind, CellKind::State(_)) && cell.name.as_str() == "history"
+        };
+        cells.find(|(_, cell)| is_it(cell)).map(|(id, _)| id)
+    }
+
+    fn follow_history(&mut self, comp: CompId) {
+        let Some(cell) = self.history_of(comp) else {
+            return;
+        };
+        let cells = self.cells();
+        let list = cells.read(cell);
+        let (owner, bits) = cells.bits(cell).expect("it is followed");
+        let read = js::Func::giving(Vec::new(), list.clone());
+        let new = self.var("list");
+        let mark = vec![owner.clone(), js::Expr::int(bits.into())];
+        let mark = self.call("mark", mark, Span::default());
+        let write = vec![
+            Stmt::expr(js::Expr::assign(list, new.into())),
+            Stmt::expr(mark),
+        ];
+        let write = js::Func::arrow(vec![new], write);
+        let args = vec![owner, read.into(), write.into()];
+        let follow = self.call("followHistory", args, Span::default());
+        self.out.push(Stmt::expr(follow));
     }
 
     /// A function that makes a service without giving it any properties: `up => instance`.
@@ -962,11 +1047,20 @@ fn own_bits(of: &Component) -> Vec<u32> {
     of.cells.iter().map(give).collect()
 }
 
-/// Whether a code uses other cells.
+/// Whether a default has to be computed in the instance, because it uses other cells or has views in it.
 pub(super) fn reads_cells(code: &Code) -> bool {
-    let mut found = false;
+    let mut found = has_views(code);
     mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
         found |= matches!(e.kind, ExprKind::Cell(_));
+    });
+    found
+}
+
+/// Whether there are views in a value.
+pub(super) fn has_views(code: &Code) -> bool {
+    let mut found = false;
+    mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
+        found |= matches!(e.kind, ExprKind::ViewBlock(_) | ExprKind::MakeView(_));
     });
     found
 }

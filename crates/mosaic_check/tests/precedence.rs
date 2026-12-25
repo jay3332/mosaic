@@ -8,28 +8,13 @@ mod common;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use common::dice::{Dice, number};
 use common::{check_all, project};
 use mosaic_abi::{Interaction, PropId};
 use mosaic_base::{Idx, Severity, Symbol};
 use mosaic_ir::{
     BinaryOp, CellId, CellKind, CompKind, CompUse, Const, Expr, ExprKind, Program, StyleCond, View,
 };
-
-/// Numbers that only look random.
-struct Dice(u64);
-
-impl Dice {
-    fn below(&mut self, end: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % end.max(1) as u64) as usize
-    }
-
-    fn one_in(&mut self, n: usize) -> bool {
-        self.below(n) == 0
-    }
-}
 
 /// What can be true while the program runs, each a bit of a number.
 const FACTS: [&str; 5] = ["hovered", "pressed", "focused", "window.width >= 600px", "dark"];
@@ -125,7 +110,7 @@ enum Item {
 }
 
 /// For whom a template is.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum For {
     Comp(usize),
     View,
@@ -162,6 +147,17 @@ struct World {
     last: u32,
 }
 
+/// Calls `change` for each `use` in some settings.
+fn each_use(items: &mut [Item], change: &mut impl FnMut(&mut usize)) {
+    for item in items {
+        match item {
+            Item::Use(template) => change(template),
+            Item::When(_, body) => each_use(body, change),
+            Item::Set(..) | Item::Pass(..) => {}
+        }
+    }
+}
+
 impl World {
     fn make(dice: &mut Dice) -> Self {
         let mut world = Self {
@@ -193,6 +189,14 @@ impl World {
                 world.templates.push(Template { name, target, body });
             }
         }
+        // One for the same component that was made later is nearer than one for every view.
+        let nearer = world.nearer();
+        for template in &mut world.templates {
+            let target = template.target;
+            each_use(&mut template.body, &mut |used| {
+                *used = nearer.get(&(*used, target)).copied().unwrap_or(*used);
+            });
+        }
         for i in 0..dice.below(3) {
             let mut uses = Vec::new();
             for on in 0..world.comps.len() {
@@ -219,6 +223,19 @@ impl World {
             }
         }
         world
+    }
+
+    /// For each template and component, the template with the same name that is made for this component.
+    fn nearer(&self) -> HashMap<(usize, For), usize> {
+        let mut all = HashMap::new();
+        for (i, template) in self.templates.iter().enumerate() {
+            for (j, other) in self.templates.iter().enumerate() {
+                if other.name == template.name && other.target != For::View {
+                    all.insert((i, other.target), j);
+                }
+            }
+        }
+        all
     }
 
     /// A number that is nowhere else.
@@ -616,17 +633,10 @@ fn compare(world: &World) -> bool {
 
 #[test]
 fn the_value_that_the_specification_says() {
-    let number = |name: &str, or: u64| {
-        let value = std::env::var(name).ok();
-        value.map_or(or, |v| v.parse().expect("a number"))
-    };
     let (rounds, seed) = (number("ROUNDS", 150), number("SEED", 1));
     let mut compared = 0;
     for round in 0..rounds {
-        let mut dice = Dice((seed + round).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-        for _ in 0..8 {
-            dice.below(2);
-        }
+        let mut dice = Dice::new(seed + round);
         compared += u64::from(compare(&World::make(&mut dice)));
     }
     assert!(compared * 2 > rounds, "only {compared} of {rounds} could be compared");

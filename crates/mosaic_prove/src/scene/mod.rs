@@ -226,7 +226,9 @@ impl Machine<'_> {
     /// Runs code whose value decides what is on the screen.
     fn on_screen<T>(&mut self, at: &At, f: impl FnOnce(&mut Self) -> T) -> T {
         self.reset_steps();
-        let (value, issues) = self.isolated(|m| m.under(&at.there, f));
+        let theme = at.around.theme.clone();
+        let (value, issues) =
+            self.isolated(|m| m.under(&at.there, |m| m.with_theme(theme, f)));
         for issue in issues {
             match issue.kind {
                 IssueKind::Stop(_) => {
@@ -306,7 +308,7 @@ impl Machine<'_> {
                 let value = self.seen_code(iter, Some(scope), at);
                 let items = self.items_of(value, iter.expr.ty, *range);
                 self.repeat(&items, at, |m, item, at| {
-                    let inner = scope.inside(*body);
+                    let inner = scope.inside(*body, &at.around.theme);
                     m.on_screen(at, |m| {
                         let mut frame = crate::exec::Frame::default();
                         frame.scope = Some(inner.clone());
@@ -334,7 +336,7 @@ impl Machine<'_> {
                     around: Rc::new(around),
                     ..at.clone()
                 };
-                self.show_block(&scope.inside(*body), &at, outer);
+                self.show_block(&scope.inside(*body, &at.around.theme), &at, outer);
             }
             View::ProvideService {
                 service,
@@ -347,7 +349,7 @@ impl Machine<'_> {
                     around: Rc::new(around),
                     ..at.clone()
                 };
-                self.show_block(&scope.inside(*body), &at, outer);
+                self.show_block(&scope.inside(*body, &at.around.theme), &at, outer);
             }
         }
     }
@@ -369,14 +371,14 @@ impl Machine<'_> {
             } => {
                 self.g.cx.at = *span;
                 // Names that the condition binds are cells of the block.
-                let inner = scope.inside(*then);
+                let inner = scope.inside(*then, &at.around.theme);
                 let when = self.on_screen(at, |m| {
                     let value = m.code(cond, Some(&inner));
                     m.truth(&value)
                 });
                 show(self, &inner, &at.only(&when));
                 if let Some(or_else) = or_else {
-                    show(self, &scope.inside(*or_else), &at.only(&!when));
+                    show(self, &scope.inside(*or_else, &at.around.theme), &at.only(&!when));
                 }
             }
             View::Match { value, arms, span } => {
@@ -384,7 +386,7 @@ impl Machine<'_> {
                 let value = self.seen_code(value, Some(scope), at);
                 let mut left = at.clone();
                 for (i, arm) in arms.iter().enumerate() {
-                    let inner = scope.inside(arm.body);
+                    let inner = scope.inside(arm.body, &at.around.theme);
                     let mut when = self.on_screen(&left, |m| {
                         let mut frame = crate::exec::Frame::default();
                         frame.scope = Some(inner.clone());
@@ -418,7 +420,7 @@ impl Machine<'_> {
         match self.settle(value) {
             Value::View(fragment) => match &*fragment {
                 Fragment::Block(block, scope, args) => {
-                    let inner = scope.inside(*block);
+                    let inner = scope.inside(*block, &at.around.theme);
                     let params = &self.program.comps[scope.instance().comp].blocks[*block].params;
                     for (cell, arg) in params.iter().zip(args) {
                         inner.set(*cell, arg.clone());
@@ -487,6 +489,8 @@ impl Machine<'_> {
             self.box_of_any_size(at, "a component that is too deep inside", &path, &layers);
             return;
         }
+        let themed = self.themed(&usage.outer, scope, locals, at);
+        let at = themed.as_ref().unwrap_or(at);
         let inner = self.make_instance(usage, &path, scope, locals, at);
         let at = &At {
             prefix: format!("{path}/").into(),
@@ -502,6 +506,32 @@ impl Machine<'_> {
         self.scene.inside.push(usage.comp);
         self.implementation(usage.comp, &inner, at, &layers);
         self.scene.inside.pop();
+    }
+
+    /// The place of a view or component with an argument `theme`: the other arguments and everything inside use that theme.
+    fn themed(
+        &mut self,
+        attrs: &[Attr],
+        scope: Option<&Scope>,
+        locals: &[Option<Value>],
+        at: &At,
+    ) -> Option<At> {
+        let theme = attrs.iter().find(|attr| attr.prop == PropId::Theme)?;
+        let value = self.seen_with(&theme.value, scope, locals, at);
+        let (theme, none) = self.part_theme(&value, &at.around.theme);
+        let mut around = (*at.around).clone();
+        around.theme = theme;
+        let mut inner = At {
+            around: Rc::new(around),
+            ..at.clone()
+        };
+        let look = self.on_screen(&inner, |m| m.window_look());
+        let before = &at.inherited;
+        inner.inherited = Rc::new(Inherited {
+            color: self.join(&none, before.color.clone(), look.color),
+            font: self.join(&none, before.font.clone(), look.font),
+        });
+        Some(inner)
     }
 
     /// The scope of an instance, with its properties.
@@ -548,6 +578,8 @@ impl Machine<'_> {
     /// A node of the tree, with what is inside.
     fn node(&mut self, node: &Node, scope: &Scope, at: &At, outer: &[Layer<'_>]) {
         self.g.cx.at = node.span;
+        let themed = self.themed(&node.attrs, Some(scope), &[], at);
+        let at = themed.as_ref().unwrap_or(at);
         let mut layers = vec![Layer {
             attrs: &node.attrs,
             rules: &node.rules,
@@ -765,7 +797,7 @@ impl Machine<'_> {
         when: &Formula,
         at: &At,
     ) {
-        if is_false(when) {
+        if is_false(when) || attr.prop == PropId::Theme {
             return;
         }
         let at = at.only(when);
@@ -809,7 +841,7 @@ impl Machine<'_> {
                 look.interactions.push((*what, holds.clone()));
                 holds
             }
-            StyleCond::Dark => self.dark(),
+            StyleCond::Dark => self.on_screen(at, |m| m.dark_at(None)),
             StyleCond::ReducedMotion => {
                 let ty = mosaic_ir::TypeTable::BOOL;
                 let value = self.environment_cell(mosaic_base::Symbol::new("reduced_motion"), ty);

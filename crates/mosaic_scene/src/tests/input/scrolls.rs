@@ -494,9 +494,10 @@ fn keys_scroll_what_is_inside_of_the_focus() {
 
 #[test]
 fn a_scroll_around_the_focus_comes_first() {
-    let inside = column()
-        .p(PropId::Focusable, yes())
-        .with([block(50.0, 90.0, RED), scroll(Axis::Vertical, tall()).size(100.0, 60.0)]);
+    let inside = column().p(PropId::Focusable, yes()).with([
+        block(50.0, 90.0, RED),
+        scroll(Axis::Vertical, tall()).size(100.0, 60.0),
+    ]);
     let mut stage = Stage::new(scroll(Axis::Vertical, inside));
     stage.scene.set_reduced_motion(true);
     let node = stage.node("b");
@@ -620,6 +621,7 @@ fn items_stay_while_they_are_needed() {
     assert_eq!(stage.scene.focused(), Some(item(&stage, 14)));
     assert!((0.0..=180.0).contains(&place(&stage, 14).y));
     stage.shift(NamedKey::Tab);
+    settle(&mut stage, "a");
     assert_eq!(stage.scene.focused(), Some(third));
 
     // Only its own end takes it away, or that of the focus.

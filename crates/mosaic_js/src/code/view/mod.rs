@@ -108,6 +108,8 @@ pub(super) struct Frame {
     is_lazy: bool,
     /// Something that makes components or blocks is done by the function that brings the views up to date, so all of them have to be from now on.
     loud: bool,
+    /// What is generated now belongs to a node that a piece makes.
+    is_late: bool,
     /// The bits of a theme that a view around gives.
     theme_bits: u32,
     /// Its outermost views are those of the component.
@@ -204,6 +206,7 @@ impl<'p> Gen<'p> {
             is_owner: false,
             is_lazy: false,
             loud: false,
+            is_late: false,
             theme_bits,
             is_root,
             at_root: is_root,
@@ -248,7 +251,30 @@ impl<'p> Gen<'p> {
 
     /// The same, for what never changes and may be done before everything that does.
     fn once(&mut self, stmts: Vec<Stmt>) {
-        self.frame().make.extend(stmts);
+        if !self.frame().is_late {
+            self.frame().make.extend(stmts);
+            return;
+        }
+        // The node that this is about is made by a piece, so it has to wait for it.
+        let mut late = Vec::with_capacity(stmts.len());
+        for stmt in stmts {
+            match stmt.kind {
+                Js::Let(_, parts) => {
+                    for (name, value) in parts {
+                        let js::tree::Binding::Var(var) = name else {
+                            unreachable!("only code of the program takes values apart")
+                        };
+                        self.make(Stmt::variable(var, None));
+                        late.extend(value.map(|value| Stmt {
+                            kind: Js::Expr(js::Expr::assign(var.into(), value)),
+                            at: stmt.at,
+                        }));
+                    }
+                }
+                _ => late.push(stmt),
+            }
+        }
+        self.piece(0, late);
     }
 
     /// Something that is done when the views are made, after everything that comes before it.

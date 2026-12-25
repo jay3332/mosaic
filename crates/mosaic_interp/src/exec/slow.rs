@@ -449,11 +449,7 @@ impl Runtime {
         let task = match &caller {
             Some(caller) => Task::call_of(caller),
             None => {
-                let owner = if awaited {
-                    from
-                } else {
-                    to.as_ref().or(from)
-                };
+                let owner = if awaited { from } else { to.as_ref().or(from) };
                 let task = Task::new(owner.map(|scope| scope.instance().clone()));
                 self.give_owner(&task);
                 task
