@@ -97,6 +97,49 @@ kernel tone_map(pixel: Pixel, exposure: float32) -> Pixel {
 - `requires cuda` on an `app` makes a target explicit for software that has no use without it. It is reported at startup in words, never as a crash.
 - Floating-point versions are compared `within` a stated number of units in the last place, because GPUs round differently. Such kernels are reported as tested, not proved.
 
+## 5 Vulkan
+
+A third device beside OpenGL and Metal, behind the same traits, for Linux and Windows. Most of all it gives kernels a card there, which `Compute::new` doesn't find today. OpenGL stays the default: on the card here
+(RTX PRO 6000 Blackwell, driver 580.159.04), Vulkan opens in 170 ms instead of 65, and a program then takes 140 MB of memory instead of 45. So nothing turns on the Cargo feature `vulkan` of `mosaic_gpu` and
+`mosaic_compute`, and `MOSAIC_RENDERER=vulkan` chooses it. If it can't be opened, everything goes on as without it. Nothing changes on Android, where 27 % of the devices have 1.3.
+
+`mosaic_vulkan`, a small crate below both, opens the loader when it is needed, and has the functions, the card, memory, submissions and errors. The card is the first in the loader's order that isn't a processor
+and has the version, because the system and its user decide that order.
+
+| Decision | Why | Not chosen |
+|---|---|---|
+| Kernels need Vulkan 1.1. Painting needs 1.3, where a pass needs no object of its own | 80 % of the reports from Windows and 97 % of those from Linux have such passes (gpuinfo.org). Other cards still have OpenGL | Render passes, or the extension for 1.1, which needs two more |
+| Numbers lie in a uniform buffer. Textures and buffers are in sets from pools | Every version has them. Push constants may have only 128 bytes, and a draw needs 272 | Push descriptors: some 50 lines less, but the Raspberry Pi and 10 % of the reports from Windows lack them |
+| Memory comes in blocks of 4 to 64 MB, for textures and for buffers. Large things get their own | Drivers may allow only 4,096 allocations, as Mesa's for NVIDIA does, and every mesh and pose has buffers | An allocation for each: 60 µs instead of 0.3 |
+| Each buffer in a block is an object of its own, with robust access | A wrong index can't write into another list | One large buffer for all |
+| What is written goes into mapped memory of the submission, and is copied in order | Nobody has to know what the card still reads | Writing into streams directly |
+| Textures rest in the layout for shaders. Passes and copies change it and change it back, with barriers for just the stages that matter | `draw` needs no barrier, and compression stays on every card. A pass takes 1.3 µs of the card, and 3.4 with barriers that wait for everything | One layout for all (`GENERAL`): some 50 lines less, and as fast here, but Mesa promises that neither for Intel nor for AMD before RDNA 3 |
+| Every pass stands alone | One more costs 3 µs in all, and Vulkan itself clears and resolves parts of a target | Joining passes, as with Metal |
+| A submission has commands, a fence, pools and mapped memory, which are used again once it is done. Painting waits for the third last. After 10 s, the device counts as lost | The painter counts in threes already | Timeline semaphores: 1.1 has none, and they only replace the fence |
+| Painting and kernels open a device each, on one `VkInstance` that stays until the program ends | No locks, and a kernel that hangs loses its own device. That of the windows stays, unless the system resets the whole card. On Wayland, drivers of NVIDIA are [reported](https://forums.developer.nvidia.com/t/331981) to crash after an instance that had a window is gone | One device for both: saves 0.1 s on a thread that nobody waits for, and 10 MB |
+| Windows are painted on a texture that is kept, and copied to the image that is shown. `MAILBOX`, else `IMMEDIATE`, else `FIFO` | The copy also turns pixels into the window's format, which the system chooses. The shell paces frames, so showing shouldn't wait | Painting on these images: all pipelines once more for their format |
+
+**Fixed shaders.** `ci/spirv.py` makes 14 modules with `glslang` and `spirv-opt` from the texts for OpenGL, and packs them: 8 kB for the interface, 21 kB more for 3D. They are checked in, because programs are built without
+these tools, and a test compares a hash of the texts and the script. Each variant (`BEHIND`, `HOLES`, `TINT`) is a module. One module with a constant for them would save 1 and 5 kB, but then Vulkan would run a text that OpenGL
+never sees. Numbers with 16 bits arrive as integers and are converted in the shader, because drivers don't have to do that.
+
+**Functions of programs** become SPIR-V in the tools: the crate `mosaic_spirv` uses `naga`, and adds `NoContraction` to sums, differences and products, which are then the processor's bit for bit. Of 14 million results here none was
+different, but a card may take numbers below 2^-126 for 0, as this one does. Without it, 12 % of `a * b + c` differ. Quotients differ in 30 % and roots in 17 % of all cases, so kernels with them stay `nearly`. Kernels that are exact
+in this way also ask for rounding to even, and where a driver doesn't promise that, the processor computes them. Kernels that divide must not ask for it: both together end the compiler of this driver with SIGILL. Kernels with more
+buffers than a card takes go to the processor too: 4 are promised, and the largest have 8.
+
+**`Device`** changes little. `Shader` gets a field for the packed words. `Depth::Ignore` is only for passes without distances, so the background of a scene takes `Test`, which looks the same because it is painted first.
+`write_buffer` is only called outside of passes, as everybody does already.
+
+**Steps.** Each has the same suites as the other devices, here and on lavapipe, without a message of the validation layer. The layer is asked for by name, and one test makes a mistake on purpose, because one that can't be
+loaded may be left out silently.
+
+1. `mosaic_vulkan`, `mosaic_spirv` and kernels: `Compute::new` computes on cards on Linux and Windows, compared with the interpreter.
+2. The script and the painter without windows: the pictures are those of `mosaic_paint`, also with functions of programs.
+3. 3D: the suites of `mosaic_3d` pass.
+4. Windows on Wayland, X11 and Windows: `MOSAIC_RENDERER=vulkan` shows every program.
+5. Time to the first picture and for a frame, memory and size next to OpenGL, and a proposal for the default.
+
 ## Order of work
 
 1. `Painter` GPU implementation with GL ES 3 / WebGL 2, then Vulkan, Metal and Direct3D.
