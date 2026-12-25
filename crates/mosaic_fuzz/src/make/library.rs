@@ -305,7 +305,7 @@ impl Gen {
             ty,
             Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64)
         );
-        if self.chance(6) && (!is_unsigned || self.has.unsigned_minus) {
+        if self.chance(6) && !is_unsigned {
             let e = self.fixed_of(ty, d);
             return Some(Expr::new(Kind::Negate(boxed(e)), ty.clone()));
         }

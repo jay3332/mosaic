@@ -14,13 +14,11 @@ use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without the features in which there are often mistakes that aren't corrected yet. They are in
+/// Without the feature in which there are often mistakes that aren't corrected yet. They are in
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in ["unsigned_minus", "nested_none"] {
-        assert!(set.allowed.set(name, false));
-    }
+    assert!(set.allowed.set("nested_none", false));
     set
 }
 
