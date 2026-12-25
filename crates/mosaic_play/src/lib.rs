@@ -57,7 +57,7 @@
 //! `open`, an address; `title`; and `field`: `false`, or where text is written now: `x`, `y`, `height`, `kind`, `multiline`, `text`, `selection`.
 //!
 //! `event` is `down`, `move`, `up`, `cancel` or `leave` for a pointer, with `x`, `y`, and maybe `kind`, `id`, `button` and `pressure` as browsers have
-//! them; `wheel` with `x`, `y`, `dx`, `dy`, `precise`; `key` with `key` as browsers call it, `repeated`, and `command` if the key for shortcuts is held;
+//! them; `wheel` with `x`, `y`, `dx`, `dy`, `precise`; `key` with `key` as browsers call it, `base`: what it types without Shift and Alt in Latin letters, `repeated`, and `command` if the key for shortcuts is held;
 //! `text`, `compose` and `paste` with `text`; `focus` with `has`; `resize` with `width`, `height`, `scale`. Those of pointers and keys have a `time`, and
 //! `shift`, `control`, `alt` and `meta`.
 //!

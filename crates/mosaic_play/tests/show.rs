@@ -180,6 +180,14 @@ fn text_that_is_typed() {
         strings(&frame(&mut play, 30), "printed").last().unwrap(),
         "hi"
     );
+    // The keys of a Russian keyboard that select everything and copy it.
+    let shortcuts = r#"{"do": "input", "events": [
+        {"event": "key", "key": "ф", "base": "a", "command": true, "control": true, "time": 40},
+        {"event": "key", "key": "с", "base": "c", "command": true, "control": true, "time": 41}
+    ]}"#;
+    ask(&mut play, shortcuts);
+    let answer = frame(&mut play, 50);
+    assert_eq!(answer.get("copy").and_then(Json::as_str), Some("hi"), "{answer}");
 }
 
 #[test]

@@ -316,7 +316,7 @@ fn compiling() {
     // It needs nothing else, and only its own end closes the script.
     assert!(!page.contains("app.js") && !page.contains("app.css"));
     assert_eq!(page.matches("</script").count(), 1);
-    assert!(answer.at("run").is_none_or(Json::is_null), "{answer}");
+    assert!(answer.get("run").is_none_or(|run| *run == Json::Null), "{answer}");
 }
 
 /// A document in a frame has no address, so the first place is said, and no paths begin with one.

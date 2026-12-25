@@ -214,10 +214,12 @@ export class Stage {
       if (key === 'Tab' && isLeaving) return;
       const command = isApple ? metaKey : ctrlKey && !event.getModifierState('AltGraph');
       // These are the browser's: a new tab, the address, loading the page again. And with `v` it gives the text without asking anybody.
-      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(key) || /^F\d+$/.test(key)) return;
+      // Shortcuts are the same with Greek or Cyrillic letters on the keyboard.
+      const base = /^[^\0-\u024f]$/.test(key) ? /^(?:Key|Digit)(.)$/.exec(event.code)?.[1].toLowerCase() ?? key : [...key].length === 1 ? key.toLowerCase() : undefined;
+      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(base ?? key) || /^F\d+$/.test(key)) return;
       this.#lastTouched = performance.now();
       event.preventDefault();
-      this.#send({ event: 'key', key, time: performance.now(), shift: shiftKey, control: ctrlKey, alt: altKey, meta: metaKey, repeated: repeat, command });
+      this.#send({ event: 'key', key, base, time: performance.now(), shift: shiftKey, control: ctrlKey, alt: altKey, meta: metaKey, repeated: repeat, command });
     });
     field.addEventListener('paste', event => {
       event.preventDefault();
