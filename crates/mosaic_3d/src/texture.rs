@@ -283,41 +283,42 @@ fn pack_normal(n: Vec3) -> [u8; 2] {
 }
 
 impl Meaning {
-    /// The average of some pixels.
-    fn average(self, pixels: [[u8; 4]; 4]) -> [u8; 4] {
+    /// The average of some pixels, each with how much it counts, which is 1 together.
+    fn average<const N: usize>(self, pixels: [([u8; 4], f32); N]) -> [u8; 4] {
         let table = linear_bytes();
         let light = |p: [u8; 4], i: usize| table[usize::from(p[i])];
-        let mean = |i: usize| pixels.iter().map(|p| f32::from(p[i])).sum::<f32>() * 0.25;
+        let even = |i: usize| pixels.iter().map(|&(p, k)| light(p, i) * k).sum::<f32>();
+        let mean = |i: usize| pixels.iter().map(|(p, k)| f32::from(p[i]) * k).sum::<f32>();
         match self {
             Self::Color => {
-                if pixels[1..].iter().all(|p| *p == pixels[0]) {
-                    return pixels[0];
+                if pixels[1..].iter().all(|(p, _)| *p == pixels[0].0) {
+                    return pixels[0].0;
                 }
                 // What can't be seen has no say in the color, unless nothing can be seen.
-                let total: f32 = pixels.iter().map(|p| f32::from(p[3])).sum();
+                let total = mean(3);
                 let color = |i: usize| {
-                    let sum: f32 = if total > 0.0 {
-                        pixels.iter().map(|&p| light(p, i) * f32::from(p[3])).sum()
-                    } else {
-                        pixels.iter().map(|&p| light(p, i)).sum()
-                    };
-                    srgb_byte(sum / if total > 0.0 { total } else { 4.0 })
+                    if total == 0.0 {
+                        return srgb_byte(even(i));
+                    }
+                    let seen = pixels
+                        .iter()
+                        .map(|&(p, k)| light(p, i) * (f32::from(p[3]) * k));
+                    srgb_byte(seen.sum::<f32>() / total)
                 };
-                [color(0), color(1), color(2), (total * 0.25 + 0.5) as u8]
+                [color(0), color(1), color(2), (total + 0.5) as u8]
             }
             Self::Glow => {
-                let color =
-                    |i: usize| srgb_byte(pixels.iter().map(|&p| light(p, i)).sum::<f32>() * 0.25);
+                let color = |i: usize| srgb_byte(even(i));
                 [color(0), color(1), color(2), (mean(3) + 0.5) as u8]
             }
             Self::Relief => {
                 let mut normal = Vec3::ZERO;
                 let mut spread = 0.0;
-                for p in pixels {
+                for (p, k) in pixels {
                     let [x, y, rough, _] = p.map(|v| f32::from(v) / 255.0);
-                    normal += unpack_normal(x, y) * 0.25;
+                    normal += unpack_normal(x, y) * k;
                     let a = rough * rough;
-                    spread += a * a * 0.25;
+                    spread += a * a * k;
                 }
                 // Normals that differ within a pixel make it look rougher. Toksvig, "Mipmapping Normal Maps", 2005, with
                 // the width of the lobe that has the same mean.
@@ -346,7 +347,7 @@ impl Texture {
             while let Some(from) = levels.last()
                 && (from.width, from.height) != (1, 1)
             {
-                levels.push(from.half(look.edges, meaning));
+                levels.push(from.half(meaning));
             }
         }
         Arc::new(Self {
@@ -395,6 +396,22 @@ impl Texture {
     }
 }
 
+/// Which pixels of a row come together in one of a row that is half as long, and how much each of them counts. The third one is
+/// for odd sizes, where each new pixel has a bit more than two old ones: otherwise the last one would be left out every time.
+fn merged(size: u32, i: u32) -> [(u32, f32); 3] {
+    let half = size / 2;
+    if half == 0 || size % 2 == 0 {
+        let next = (i * 2 + 1).min(size - 1);
+        return [(i * 2, 0.5), (next, 0.5), (next, 0.0)];
+    }
+    let part = |n: u32| n as f32 / size as f32;
+    [
+        (i * 2, part(half - i)),
+        (i * 2 + 1, part(half)),
+        (i * 2 + 2, part(i + 1)),
+    ]
+}
+
 impl Level {
     fn get(&self, x: i32, y: i32, edges: [Edge; 2]) -> [f32; 4] {
         let x = edges[0].wrap(x, self.width as i32);
@@ -416,22 +433,25 @@ impl Level {
     }
 
     /// Half as large, rounded down, which is what graphics devices expect.
-    fn half(&self, edges: [Edge; 2], meaning: Meaning) -> Self {
+    fn half(&self, meaning: Meaning) -> Self {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let next = |i: u32, size: u32, edge: Edge| edge.wrap(i as i32 + 1, size as i32) as u32;
+        let columns: Vec<_> = (0..width).map(|x| merged(self.width, x)).collect();
+        let is_odd = |size: u32| size > 1 && size % 2 == 1;
+        let three = is_odd(self.width) || is_odd(self.height);
         let mut pixels = Vec::with_capacity((width * height) as usize);
         for y in 0..height {
-            let y0 = (y * 2).min(self.height - 1);
-            let rows = [y0, next(y0, self.height, edges[1])].map(|y| (y * self.width) as usize);
-            for x in 0..width {
-                let x0 = (x * 2).min(self.width - 1);
-                let columns = [x0, next(x0, self.width, edges[0])].map(|x| x as usize);
-                pixels.push(meaning.average([
-                    self.pixels[rows[0] + columns[0]],
-                    self.pixels[rows[0] + columns[1]],
-                    self.pixels[rows[1] + columns[0]],
-                    self.pixels[rows[1] + columns[1]],
-                ]));
+            let rows = merged(self.height, y);
+            for columns in &columns {
+                let at = |x: usize, y: usize| {
+                    let ((x, across), (y, down)) = (columns[x], rows[y]);
+                    let pixel = self.pixels[(y * self.width + x) as usize];
+                    (pixel, across * down)
+                };
+                pixels.push(if three {
+                    meaning.average::<9>(std::array::from_fn(|i| at(i % 3, i / 3)))
+                } else {
+                    meaning.average::<4>(std::array::from_fn(|i| at(i % 2, i / 2)))
+                });
             }
         }
         Self {
