@@ -97,3 +97,27 @@ fn mistakes_elsewhere_are_not_said() {
     project.set_file(size, "export func size() -> int = \"3\"\n");
     assert_eq!(codes(&project, row), ["type.mismatch"]);
 }
+
+/// What a service says about its functions is known, too, where nobody calls them.
+#[test]
+fn services_of_others_have_effects() {
+    let text = "service Fake for router {
+  state history: List<string> = []
+  computed path: string = \"\"
+  computed can_go_back: bool = false
+  func push(path: string) { history.push(path) }
+  func replace(path: string) {}
+  func back(to: string? = none) { let _ = history.pop() }
+}
+";
+    let project = Project::single("fake.mos", text);
+    let file = project.files().find(|file| !project.is_std(*file));
+    let shown = check_shown(&project, &[], file.expect("a file"));
+    for checked in [shown, check_for(&project, &[])] {
+        let errors = checked.diagnostics.iter().filter(|d| d.is_error());
+        let errors: Vec<String> = errors
+            .map(|d| render::text(project.sources(), d, false))
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+}

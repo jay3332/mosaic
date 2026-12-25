@@ -192,7 +192,7 @@ impl Checker<'_> {
                     }
                     self.member_code(id);
                 }
-            } else if !self.uses_defaults() {
+            } else if !self.uses_services() {
                 return;
             }
         }
@@ -232,19 +232,25 @@ impl Checker<'_> {
         }
     }
 
-    /// Notes the implementations that services have by themselves, for all services that checked components consume. Says
-    /// whether there is a new one.
-    fn uses_defaults(&mut self) -> bool {
-        let mut found = Vec::new();
+    /// Notes the implementations that services have by themselves, for all services that checked components consume, and the functions
+    /// of services that others implement: what those say decides what these may do. Says whether there is something new.
+    fn uses_services(&mut self) -> bool {
+        let (mut found, mut funcs) = (Vec::new(), Vec::new());
         for (id, comp) in self.program.comps.iter_enumerated() {
             if self.used.comps.contains(&id) || !self.is_known_right(self.comps[id].module) {
                 let services = comp.consumes.iter();
                 found
                     .extend(services.filter_map(|service| self.program.services[*service].default));
+                if let Some(implements) = &comp.implements {
+                    funcs.extend(&self.program.services[implements.service].methods);
+                }
             }
         }
         found.into_iter().for_each(|comp| self.uses_comp(comp));
-        !self.used.open_comps.is_empty()
+        for func in funcs {
+            self.uses(Mention::Func(func));
+        }
+        !self.used.open_comps.is_empty() || !self.used.open_funcs.is_empty()
     }
 
     fn used_func(&mut self, id: FuncId) {
