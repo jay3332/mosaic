@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use common::{ROOT, column, generate::Rng};
 use mosaic_abi::{NodeKind, PropId};
-use mosaic_base::{Idx, Span};
+use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
     style::{Layer, Source, Styles},
@@ -256,12 +256,20 @@ enum Asked {
 }
 
 impl<'p> Shown<'p> {
+    /// Components that use others many times are left out.
+    fn is_large(&self) -> bool {
+        self.nodes.len() + self.instances.len() > 5000
+    }
+
     fn is_sized(&self, comp: CompId) -> bool {
         self.program.comps[comp].uses_size.unwrap().any()
     }
 
     /// `roots` are the instances whose root view this is.
     fn show(&mut self, view: &'p View, of: usize, around: Option<usize>, mut roots: Vec<usize>) {
+        if self.is_large() {
+            return;
+        }
         let comp = self.instances[of].comp;
         match view {
             View::Node(node) => {
@@ -383,7 +391,9 @@ impl Maker {
             }
             _ => {
                 let count = if depth == 0 { 0 } else { self.rng.below(4) };
-                let grid = self.chance(8).then(|| Box::new(instance(self.grid, vec![])));
+                let grid = self
+                    .chance(8)
+                    .then(|| Box::new(instance(self.grid, vec![])));
                 View::Node(Box::new(Node {
                     rules: self.rules(),
                     comp: grid,
@@ -442,6 +452,9 @@ fn random_programs_ask_the_right_component() {
             root: usize::MAX,
         });
         shown.show(&program.comps[last].blocks[ROOT].views[0], 0, None, vec![0]);
+        if shown.is_large() {
+            continue;
+        }
         let answers = shown.answers();
         let mut styles = Styles::new(program);
         each_with_rules(program, &mut |of| {

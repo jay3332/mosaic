@@ -13,7 +13,7 @@ component Page {
     Half {
       Box(width: 100%, pad: 10px, when self.width < 500px { set pad = 20px }) { Shown(name: "a rule") }
       Box(width: 100%, pad: if self.width < 500px { 20px } else { 10px }) { Shown(name: "code") }
-      Shown(name: "a call", pad_x: 10px, when self.width < 500px { set pad_x = 20px })
+      Shown(name: "a call", pad: 10px, when self.width < 500px { set pad = 20px })
     }
   }
 }
