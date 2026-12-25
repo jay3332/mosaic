@@ -234,8 +234,9 @@ typedef struct {
   listener *listens;
   watcher watcher[5]; // the first is for `resize`
   void *painter, *arranger, *lister;
-  void (*items)(void *cx, uint32_t from, uint32_t to);
-  uint32_t total, from, to; // items
+  void (*items)(void *cx, const mos_range *ranges, uint32_t count);
+  mos_range ranges[FAKE_RANGES]; // of items
+  uint32_t range_count, total;
   void (*paint)(void *cx, mos_canvas *canvas, mos_size size);
   mos_size (*arrange)(void *cx, mos_children children, mos_limits limits);
 } node;
@@ -429,17 +430,18 @@ void mos_node_theme(mos_node n, uint32_t theme) {
   at(n);
   if (fake_log) theme == MOS_NO_THEME ? printf("  %u: the theme around it\n", n) : printf("  %u: theme %s\n", n, mos_program->themes[theme].name);
 }
-void mos_node_lazy(mos_node n, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx) { at(n)->items = items, at(n)->lister = cx; }
+void mos_node_lazy(mos_node n, void (*items)(void *cx, const mos_range *ranges, uint32_t count), void *cx) { at(n)->items = items, at(n)->lister = cx; }
 void mos_node_splice(mos_node n, uint32_t from, uint32_t taken, uint32_t put) {
   node *x = at(n);
   if (from + taken > x->total) wrong("there are not so many items", n);
   x->total = x->total - taken + put;
   if (fake_log) printf("  %u: items at %u: %u taken out, %u put in\n", n, from, taken, put);
 }
-void mos_node_exist(mos_node n, uint32_t from, uint32_t to) {
-  if (from > to || to > at(n)->total) wrong("there are not so many items", n);
+void mos_node_exist(mos_node n, const uint32_t *items, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++)
+    if (items[i] >= at(n)->total || (i && items[i - 1] >= items[i])) wrong("there is no such item, or they aren't in order", n);
 }
-void fake_scroll(mos_node n, uint32_t from, uint32_t to) { at(n)->from = from, at(n)->to = to; }
+void fake_ranges(mos_node n, const mos_range *ranges, uint32_t count) { memcpy(at(n)->ranges, ranges, count * sizeof *ranges), at(n)->range_count = count; }
 uint32_t fake_total(mos_node n) { return at(n)->total; }
 void mos_node_draw(mos_node n, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx) { at(n)->paint = paint, at(n)->painter = cx; }
 void mos_node_redraw(mos_node n) {
@@ -622,6 +624,7 @@ typedef struct waiting {
   mos_op *op;
   enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
   mos_str a, b;
+  double since; // for a frame
   struct waiting *next;
 } waiting;
 static waiting *pending;
@@ -630,7 +633,7 @@ static mos_str clipboard;
 
 static void later(mos_op *op, int what, mos_str a, mos_str b) {
   waiting *w = more(NULL, sizeof *w), **last = &pending;
-  *w = (waiting){op, what, mos_str_keep_some(a), mos_str_keep_some(b), NULL};
+  *w = (waiting){op, what, mos_str_keep_some(a), mos_str_keep_some(b), fake_time, NULL};
   while (*last) last = &(*last)->next;
   *last = w;
 }
@@ -668,7 +671,7 @@ static void finish_one(waiting **p) {
   const mos_str *found = w->a && w->what >= FILE_TEXT ? mos_dict_get(dict(&files), w->a) : NULL;
   switch (w->what) {
     case FRAME: {
-      double ms = 16;
+      double ms = fake_time - w->since;
       finish(p, &ms);
       break;
     }
@@ -737,6 +740,8 @@ static void finish_one(waiting **p) {
 double mos_time(void) { return fake_time; }
 double mos_clock_now(void) { return 1700000000000 + fake_time; }
 double mos_clock_utc_offset(double when) { return MOS_UNUSED(when), 3600000; }
+// A frame comes this long after somebody asks for it, as with a TestClock.
+enum { FRAME_TIME = 16 };
 void mos_clock_frame(mos_op *op) { later(op, FRAME, NULL, NULL); }
 double mos_random_float(void) {
   static uint32_t x = 1;
@@ -765,9 +770,11 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
-void mos_focus_to(mos_node inside, uint32_t component, mos_str id) {
-  MOS_UNUSED(component);
-  printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
+void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
+void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
+  MOS_UNUSED(instance);
+  printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside);
+}
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
@@ -969,8 +976,14 @@ static void draw_frame(void) {
     for (uint32_t i = 1; i < node_count; i++) {
       if (!nodes[i].alive || !nodes[i].items) continue;
       node *x = &nodes[i];
-      uint32_t to = x->to ? x->to : 20;
-      x->items(x->lister, x->from < x->total ? x->from : x->total, to < x->total ? to : x->total);
+      mos_range ranges[FAKE_RANGES] = {{0, 20}};
+      uint32_t count = x->range_count ? x->range_count : 1;
+      if (x->range_count) memcpy(ranges, x->ranges, sizeof ranges);
+      for (uint32_t r = 0; r < count; r++) {
+        if (ranges[r].from > x->total) ranges[r].from = x->total;
+        if (ranges[r].to > x->total) ranges[r].to = x->total;
+      }
+      x->items(x->lister, ranges, count);
       mos_settle();
     }
     found_count = 0, found_later = false;
@@ -1037,12 +1050,15 @@ void fake_wait(double ms) {
   for (int round = 0;; round++) {
     if (round == 100) mos_stop_text("turn.endless", "no time passes", 0);
     waiting **p = &pending;
-    while (*p && (*p)->what == HTTP) p = &(*p)->next;
+    double next = mos_wake_at();
+    for (; *p; p = &(*p)->next) {
+      if ((*p)->what == FRAME && (*p)->since + FRAME_TIME > fake_time) next = fmin(next, (*p)->since + FRAME_TIME);
+      else if ((*p)->what != HTTP) break;
+    }
     if (*p) {
       finish_one(p);
       continue;
     }
-    double next = mos_wake_at();
     if (!(next <= until)) break;
     if (next > fake_time) fake_time = next, round = 0;
     mos_wake(fake_time);

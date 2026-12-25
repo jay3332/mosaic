@@ -212,6 +212,8 @@ export const useFont = (c, f) => {
   c.font = fontOf(f);
   c.letterSpacing = f.$tracking + 'px';
   c.fontVariantCaps = 'normal';
+  // Also between a letter and a space, as in the rest of the page.
+  c.fontKerning = 'normal';
 };
 // A canvas has no setting for ligatures that every browser knows, so what a font could join is drawn piece by piece. Text that
 // is read from right to left stays whole, as its pieces would change places.

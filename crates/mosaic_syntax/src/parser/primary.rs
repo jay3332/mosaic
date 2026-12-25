@@ -120,10 +120,10 @@ impl Parser<'_> {
             Diagnostic::error(
                 "syntax.mode",
                 span,
-                format!("`{word}` goes right after the name of an argument"),
+                format!("`{word}` goes in front of a whole value"),
             )
             .note(if self.at(T::Raw) {
-                "For example `background: raw if dark { #101010 } else { #f0f0f0 }`."
+                "For example `background: raw #101010`, or in a branch `if dark { raw #101010 } else { color.surface }`."
             } else {
                 "For example `value: bind query`."
             }),

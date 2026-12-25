@@ -6,6 +6,7 @@ use std::fs::{self, File, TryLockError};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -98,6 +99,16 @@ impl Folder {
         Ok(())
     }
 
+    /// Where it is until it is finished, for those who write into it themselves. They say with [`Self::has`] what they have made.
+    pub fn path(&self) -> &Path {
+        &self.new
+    }
+
+    /// Something is in it now that was made in another way: a file, or a folder that people see as one thing.
+    pub fn has(&mut self, name: &str, size: u64) {
+        self.files.push((name.to_owned(), size));
+    }
+
     /// Writes a file. Its path has `/` between its parts.
     pub fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), Failure> {
         let place = self.new.join(path);
@@ -113,8 +124,10 @@ impl Folder {
     /// Puts it in its place, and gives the files with their sizes.
     pub fn finish(mut self) -> Result<Vec<(String, u64)>, Failure> {
         let mut list = String::new();
-        for (path, _) in &self.files {
-            list.push_str(path);
+        for path in others(&self.new)? {
+            // With `/` on every system, and what isn't text is no file of a build.
+            let parts = path.iter().map(|part| part.to_string_lossy());
+            list.push_str(&parts.collect::<Vec<_>>().join("/"));
             list.push('\n');
         }
         fs::write(self.new.join(LIST), list).map_err(|e| cannot(&self.place, "written", &e))?;
@@ -206,15 +219,18 @@ fn lock(place: &Path) -> Result<Option<File>, Failure> {
     let Ok(file) = options else {
         return Ok(None);
     };
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Err(Failure::tool(format!(
-            "another build is writing into `{}`",
-            shown(place)
-        ))
-        .hint("Wait until it is done, or give another folder with `--out`.")),
-        Err(TryLockError::Error(_)) => Ok(None),
+    // A program that is just being started holds everything open that this one has, for a moment.
+    for _ in 0..50 {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+            Err(TryLockError::Error(_)) => return Ok(None),
+        }
     }
+    Err(
+        Failure::tool(format!("another build is writing into `{}`", shown(place)))
+            .hint("Wait until it is done, or give another folder with `--out`."),
+    )
 }
 
 fn remove(folder: &Path) -> Result<(), Failure> {

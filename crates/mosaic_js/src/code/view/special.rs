@@ -67,6 +67,7 @@ impl<'p> Gen<'p> {
                 }
             }
             NodeKind::Scroll => {
+                self.views.listeners.insert(Listener::Scrolls);
                 if constant(style, PropId::StickToEnd).and_then(boolean) == Some(true) {
                     let n = self.node_var(&host.scroller);
                     let stick = self.call("stickToEnd", vec![n], node.span);

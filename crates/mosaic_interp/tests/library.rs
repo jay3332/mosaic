@@ -343,7 +343,22 @@ fn services() {
 }
 
 /// What a service says when the program is over, whether it is opened again or not.
-const TESTS: &str = "over after 2\nover after 1\nover after 1";
+const TESTS: &str = "\
+over after 2
+over after 1
+over after 102
+over after 1
+one ends with 3 lines
+3 steps are over
+one ends with 0 lines
+0 steps are over
+one ends with 1 lines
+one ends with 0 lines
+1 steps are over
+one ends with 1 lines
+one ends with 0 lines
+two ends with 0 lines
+1 steps are over";
 
 #[test]
 fn stand_ins_and_restarts() {
@@ -449,6 +464,40 @@ export component App {
     }
 }
 
+/// Views follow a service that follows the window and the theme, also those that look at neither.
+#[test]
+fn services_follow_what_is_around_them() {
+    let mut session = session(
+        r#"
+theme Day { font { body = Font(size: 16px, line: 24px) } }
+theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
+app Main {
+  theme = Day
+  dark_theme = Night
+  window Main() { App() }
+}
+service surroundings {
+  computed is_wide = window.width > 500px
+  computed line = font.body.measure("a").height
+}
+export component App {
+  consume surroundings
+  Text("${surroundings.is_wide} ${surroundings.line}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    assert!(session.tree().contains("false 24px"), "{}", session.tree());
+    session.resize(Size::new(600.0, 100.0));
+    assert!(session.tree().contains("true 24px"), "{}", session.tree());
+    session.set_look(Look {
+        dark: true,
+        ..Look::default()
+    });
+    assert!(session.tree().contains("true 40px"), "{}", session.tree());
+}
+
 /// Views see that nothing can be stored any more, and that it works again.
 #[test]
 fn a_storage_that_is_full() {
@@ -511,7 +560,7 @@ export component App {
   state kinds: List<PointerKind> = []
   Column {
     Box(role: .button, label: "Go", focusable: true, on click(p) => kinds.push(p.kind)) { Text("Go") }
-    Text(kinds.map(kind => "$kind").join(" "))
+    Text(kinds.map(kind => kind.name).join(" "))
   }
 }
 "#,
@@ -581,6 +630,11 @@ const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, chec
 fn optional_views() {
     let source = include_str!("library/optional_views.mos");
     check("optional_views.mos", source, "text\nline\ntext\nline");
+}
+
+#[test]
+fn handled_events() {
+    check("handled.mos", include_str!("library/handled.mos"), "");
 }
 
 #[test]

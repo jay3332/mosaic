@@ -560,6 +560,9 @@ fn mark_environment(scope: &Rc<Scope>, window: u32) {
     if scope.inst().window == window || scope.inst().root.is_none() {
         if scope.inst.is_some() {
             super::changes::mark(scope, &scope.plan.environment_readers);
+            if scope.plan.has_facts {
+                super::changes::touch(scope);
+            }
         }
     } else {
         return;

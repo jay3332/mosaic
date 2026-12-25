@@ -206,7 +206,7 @@ export service TestNotifications for notifications {
   state shown: List<string> = []
 
   async func ask() -> bool = allowed
-  async func show(title: string, text: string = "") -> bool {
+  async func show(title: Words, text: Words = "") -> bool {
     if allowed {
       shown.push(if text == "" { title } else { "$title: $text" })
     }

@@ -2,7 +2,7 @@
 //
 // Besides the blocks of Markdown, pages of the reference have `members`: `{ type: 'members', title?, items: [{ id?, code, docs, colors? }] }`.
 
-import { attribute, escape } from './highlight.mjs';
+import { attribute, escape, lines } from './highlight.mjs';
 import { plain } from './markdown.mjs';
 
 /**
@@ -16,7 +16,8 @@ export function html(blocks, context) {
   const item = i => {
     switch (i.type) {
       case 'text': return escape(i.text);
-      case 'code': return `<code>${context.inlineCode?.(i.text) ?? escape(i.text)}</code>`;
+      // A browser breaks a line after the hyphens of an option, which then looks like two words.
+      case 'code': return `<code>${(context.inlineCode?.(i.text) ?? escape(i.text)).replace(/--[a-z][a-z-]*/g, '<span class=whole>$&</span>')}</code>`;
       case 'strong': return `<strong>${line(i.children)}</strong>`;
       case 'em': return `<em>${line(i.children)}</em>`;
       case 'break': return '<br>';
@@ -62,7 +63,10 @@ export function html(blocks, context) {
   };
   const code = b => {
     const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
-    return `<figure class=code>${name}<pre><code>${context.code(b.text, b.language)}</code></pre></figure>`;
+    const text = context.code(b.text, b.language);
+    // What a terminal shows has columns, and the lines of a long listing are looked at one below the other.
+    const goes_on = !b.numbered && b.language && !['text', 'console'].includes(b.language);
+    return `<figure class=code>${name}<pre${goes_on ? ' class=on' : ''}><code>${goes_on ? lines(text) : text}</code></pre></figure>`;
   };
   return tiles(blocks.map(b => ({ html: block(b), whole: ['html', 'shots', 'icons'].includes(b.type), alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
 }

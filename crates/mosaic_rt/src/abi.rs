@@ -465,7 +465,7 @@ pub struct Prop {
     pub from: u8,
     /// Kind of an extent.
     pub tag: u8,
-    /// For ids, with `tag` as the lower part: the number of the component whose code gives it, or 0.
+    /// 0
     pub more: u8,
     /// A `float`, an `int32_t` or a `uint32_t`.
     pub bits: u32,
@@ -533,8 +533,18 @@ pub struct Handler {
     pub call: unsafe extern "C" fn(cx: *mut c_void, data: *const c_void) -> bool,
 }
 
+/// `mos_range`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Items {
+    /// The first one.
+    pub from: u32,
+    /// The one after the last one.
+    pub to: u32,
+}
+
 /// `items` of `mos_node_lazy`
-pub type ItemsFn = unsafe extern "C" fn(cx: *mut c_void, from: u32, to: u32);
+pub type ItemsFn = unsafe extern "C" fn(cx: *mut c_void, ranges: *const Items, count: u32);
 /// `paint` of `mos_node_draw`
 pub type DrawFn =
     unsafe extern "C" fn(cx: *mut c_void, canvas: *mut crate::canvas::Canvas, size: Size);
@@ -749,7 +759,7 @@ pub struct App {
     pub color_token: u16,
     pub font_token: u16,
     pub focus_token: u16,
-    pub push: Option<unsafe extern "C" fn(TextRef)>,
+    pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
 }
 

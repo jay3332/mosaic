@@ -11,6 +11,7 @@ mod letters;
 mod lines;
 mod picture;
 
+use mosaic_abi::Blend;
 use mosaic_paint::IRect;
 use mosaic_scene::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
@@ -136,8 +137,8 @@ impl CellPainter for Drawer<'_> {
         self.is_new = true;
     }
 
-    fn open(&mut self, area: IRect, opacity: f32) {
-        self.open_group(area, opacity);
+    fn open(&mut self, area: IRect, opacity: f32, blend: Blend) {
+        self.open_group(area, opacity, blend);
     }
 
     fn close(&mut self) {
