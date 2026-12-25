@@ -38,6 +38,7 @@ Settings have the form `name = e`, with a constant expression:
 )
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
+`on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
@@ -56,6 +57,7 @@ A #term[route] is a pattern for places in the app, and the view that is shown th
 
 The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it.
 `push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
+These three are wishes: a watch of the service carries them out, in the order of the calls. So it happens in the turn of the call and after the code that called them, and this code still reads the old place.
 A link whose `href` begins with `/` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
@@ -96,7 +98,7 @@ route "/*rest" => NotFound()
 #table(
   columns: (auto, auto, auto, 1fr),
   table.header[Argument][Type][Without it][Meaning],
-  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. `window.set_title` changes it],
+  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. A component can say another one with `page` (#sec("components-page")), and `window.set_title` changes it],
   [`width` `height`], [`px`], [1280 and 800], [Size of the content when it is opened for the first time. If the screen is smaller, as large as it allows],
   [`min_width` `min_height`], [`px`], [0], [People can't make it smaller than this],
 )
@@ -172,7 +174,7 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 + *Input before that.* What was typed into a text field, chosen or scrolled is kept: after the first turn, it is given to the program as `change` and `scroll`. Links work as links. Other input is lost.
 
 #algorithm("Make the HTML", takes: [a program and a place], gives: [elements])[
-  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion` and the results of all services _unknown_. `system.platform()` is `"web"`.
+  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover` and the results of all services _unknown_. `system.platform()` is `"web"`.
   + No `mount`, `watch` or handler runs. `async computed` values are `loading`, and nothing is called for them.
   + If a block, or a `state` that a block shows, needs an unknown value, leave out this block.
   + Write the rest as HTML, with the styles that it needs.

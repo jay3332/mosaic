@@ -7,6 +7,7 @@ assign.target: make `…` a `…`
 async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
+background.effect: do it here, without `…`
 budget.form: turn it around
 call.arguments: ask a list of them
 call.not_callable: remove the parentheses
@@ -32,7 +33,6 @@ match.always: write a comma
 match.missing_dot: add the dot
 match.pattern_type: leave out the case
 match.payload: leave out the parentheses, which matches any payload
-name.not_a_value: use the member with this name: `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: leave out `…`
@@ -45,6 +45,7 @@ needs.missing: let `…` use `…`
 needs.unused: remove `…`
 shortcut.text: write `…`
 statement.key: remove it
+style.condition: leave out `…`
 style.condition: write `…`
 syntax.argument: move it into the parentheses
 syntax.expected: add `…`
@@ -61,6 +62,7 @@ syntax.parameter: write `…`
 syntax.parens: remove them
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
+syntax.type: remove the name
 syntax.unexpected: write `…`
 template.property: use `…`
 template.unknown: import it from `…`
@@ -93,6 +95,7 @@ type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`
 type.unknown_member: leave out `…`
 type.unknown_member: use `…`
+type.unknown_member: use `…` alone
 type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text

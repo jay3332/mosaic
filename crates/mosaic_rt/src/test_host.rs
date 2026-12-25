@@ -13,6 +13,7 @@ use crate::abi::{self, App, Surroundings, TextRef};
 use crate::core::{mos_settle, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
+use crate::images::Made;
 use crate::nodes::Number;
 use crate::ops::{self, Answer, FrameWait};
 use crate::runtime::{self, Main, Runtime, Window, at_work, with};
@@ -148,6 +149,43 @@ pub(crate) fn begin(state: &mut Option<Runtime>) {
 
 fn windows() -> usize {
     with(|rt| rt.windows.len())
+}
+
+/// How many pictures the library has.
+#[unsafe(no_mangle)]
+extern "C" fn fake_pictures() -> u32 {
+    with(|rt| rt.images.count() as u32)
+}
+
+/// A picture that is being decoded until [`fake_picture_comes`].
+#[unsafe(no_mangle)]
+extern "C" fn fake_picture(number: u32) -> *mut abi::Image {
+    crate::images::coming(number.to_string())
+}
+
+/// Another thread has decoded a picture, which has only this one color and is square. With a side of 0 it can't be shown.
+///
+/// # Safety
+/// `image` is one of the program.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn fake_picture_comes(image: *const abi::Image, side: u32) {
+    let made = match side {
+        0 => Made::Nothing,
+        side => Made::Picture(mosaic_paint::Pixmap::new(side, side), None),
+    };
+    // SAFETY: the caller promises it.
+    crate::images::came(unsafe { (*image).number }, made);
+}
+
+/// How wide the box of a node is.
+#[unsafe(no_mangle)]
+extern "C" fn fake_width(node: Number) -> f32 {
+    with(|rt| {
+        let entry = rt.nodes.get(node)?;
+        let (window, node) = (usize::from(entry.window), entry.node?);
+        Some(rt.windows[window].scene()?.rect(node)?.1.width)
+    })
+    .unwrap_or(-1.0)
 }
 
 /// A root node for a window.

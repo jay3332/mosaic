@@ -23,6 +23,7 @@ use crate::dialect::indented;
 use crate::shape::{Shape, Shapes, plain};
 use crate::{Function, Input, Language, Site, Source, library};
 use body::Body;
+pub(crate) use expr::known_float;
 
 /// Something that becomes a function.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -93,6 +94,8 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
+    /// Whether helpers can be CUDA's own, and more functions those of the card.
+    pub(crate) has_own: bool,
 }
 
 impl<'a> Lower<'a> {
@@ -100,6 +103,7 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
+            has_own: false,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -447,7 +451,7 @@ impl<'a> Lower<'a> {
         for number in 0..self.shapes.buffers.len() {
             types += &format!("uint mo_n{number};\n");
         }
-        let rest = library::needed(&functions, language, rounds) + &functions;
+        let rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
         let spell = |text: &str| language.spell(&indented(text));
         let sight = match sight {
             Some(sight) => sight(&rest, &self.inputs()),
@@ -461,7 +465,15 @@ impl<'a> Lower<'a> {
             Language::Metal => buffers
                 .map(|number| format!("  device const uint* mo_w{number};\n"))
                 .collect(),
+            Language::Cuda => buffers
+                .map(|number| format!("  const uint* mo_w{number};\n"))
+                .collect(),
             _ => String::new(),
+        };
+        let own = if self.has_own {
+            library::own(&rest)
+        } else {
+            String::new()
         };
         [
             language.head(),
@@ -470,6 +482,7 @@ impl<'a> Lower<'a> {
             &buffers,
             end,
             language.run(),
+            &own,
             &sight[1],
             &spell(&rest),
         ]

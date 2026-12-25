@@ -16,7 +16,7 @@ use crate::input::InputState;
 use crate::look::whole;
 use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
-use crate::picture::Pictures;
+use crate::picture::{Pictures, Shows};
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
@@ -62,6 +62,7 @@ pub struct Scene {
     /// The first is that of the window.
     pub(crate) themes: Vec<Theme>,
     pub(crate) reduced_motion: bool,
+    pub(crate) can_hover: bool,
     pub(crate) rtl: bool,
     pub(crate) system: System,
     /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
@@ -110,6 +111,10 @@ pub struct Scene {
     pub(crate) widest_blur: f32,
     /// Events for the program that wait for the next moment when it can run.
     pub(crate) raised: Vec<(NodeId, EventId, EventData)>,
+    /// Nodes with [`Flags::ASKED`] for which something else holds than when the program heard of them last.
+    pub(crate) changed: Vec<NodeId>,
+    /// Such nodes whose states are only right again after the next look at what is under the pointer.
+    pub(crate) unsure: Vec<NodeId>,
     pub(crate) asks: Vec<Ask>,
 
     pub(crate) input: InputState,
@@ -145,6 +150,7 @@ impl Scene {
             sheets: Sheets::default(),
             themes: vec![Theme::default()],
             reduced_motion: false,
+            can_hover: true,
             rtl: false,
             system: System::default(),
             backdrop: Some(0xffff_ffff),
@@ -176,6 +182,8 @@ impl Scene {
             damage: Damage::everything(),
             widest_blur: 0.0,
             raised: Vec::new(),
+            changed: Vec::new(),
+            unsure: Vec::new(),
             asks: Vec::new(),
             input: InputState::default(),
             edit: EditState::default(),
@@ -218,6 +226,14 @@ impl Scene {
         if std::mem::replace(&mut self.reduced_motion, reduced) != reduced {
             self.dirty_stacks(|_, asks| if asks.reduced_motion { dirty::RULES } else { 0 });
             crate::motion::reduced(self);
+        }
+    }
+
+    /// Whether the main pointer can be over something without pressing it. It can unless somebody says that it can't. This is only for conditions: a
+    /// mouse that is there hovers all the same.
+    pub fn set_can_hover(&mut self, can: bool) {
+        if std::mem::replace(&mut self.can_hover, can) != can {
+            self.dirty_stacks(|_, asks| if asks.can_hover { dirty::RULES } else { 0 });
         }
     }
 
@@ -368,6 +384,19 @@ impl Scene {
         self.watch(node, watcher);
     }
 
+    /// Whether one of the instances of [`watch_size`](Self::watch_size) heard of another size than its first in this frame.
+    pub fn was_told(&self, node: NodeId, watcher: usize) -> bool {
+        let own = self
+            .nodes
+            .find(node)
+            .and_then(|ix| self.nodes[ix].own.as_ref());
+        own.is_some_and(|own| {
+            own.watchers
+                .get(watcher)
+                .is_some_and(|watcher| watcher.told)
+        })
+    }
+
     fn watch(&mut self, node: NodeId, watcher: Watcher) {
         if let Some(ix) = self.nodes.find(node) {
             let width = watcher.width;
@@ -502,6 +531,7 @@ impl Scene {
         {
             work.extend_from_slice(self.nodes.children(ix));
             self.nodes.free(ix);
+            self.pictures.forget_node(ix);
         }
         self.work = work;
     }
@@ -831,6 +861,8 @@ impl Scene {
             return;
         }
         node.state ^= bit(what);
+        self.tell_state(ix);
+        let node = &self.nodes[ix];
         self.access.stale |= what == Interaction::Focused;
         let ring = what == Interaction::FocusVisible && node.inherited.focus_ring & 0xff != 0;
         let asks = self.sheets.stack(node.stack).asks.state;
@@ -842,6 +874,25 @@ impl Scene {
         }
     }
 
+    /// Calls [`crate::Host::state_changed`] whenever the pointer, a press or the focus comes to this node or leaves it. If something `held`
+    /// for a node that this one stands in for, also once after the next layout, when it is known what is under the pointer now.
+    pub fn watch_state(&mut self, node: NodeId, held: bool) {
+        if let Some(ix) = self.nodes.find(node) {
+            self.nodes[ix].set(Flags::ASKED);
+            if held {
+                self.unsure.push(node);
+            }
+        }
+    }
+
+    /// Lets the program know at the next moment it can run, if it wants to know.
+    pub(crate) fn tell_state(&mut self, ix: u32) {
+        let id = self.nodes.id(ix);
+        if self.nodes[ix].has(Flags::ASKED) && !self.changed.contains(&id) {
+            self.changed.push(id);
+        }
+    }
+
     /// Raises an event if the program listens to it. It is delivered at the next moment the program can run.
     pub(crate) fn raise(&mut self, ix: u32, event: EventId, data: EventData) {
         if self.nodes[ix].listens(event) {
@@ -849,10 +900,34 @@ impl Scene {
         }
     }
 
+    /// Says that a picture that was [wanted](crate::Host::image_wanted) can't be shown. What was shown before it doesn't stay any longer.
+    pub fn no_image(&mut self, image: ImageRef) {
+        self.pictures.set_broken(image);
+        self.image_came(image);
+    }
+
+    /// Shows what those show now that had another picture until this one is there, or never will be.
+    fn image_came(&mut self, image: ImageRef) {
+        for (ix, place) in self.pictures.came(image) {
+            match place {
+                Shows::Content => self.mark_layout(ix, false),
+                Shows::Background => {}
+                Shows::Scrim => self.damage.all(),
+            }
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+    }
+
+    /// The picture that a host has given for this number.
+    pub fn image(&self, image: ImageRef) -> Option<&Picture> {
+        self.pictures.get(image)
+    }
+
     /// Gives a picture to all views that show it, or takes it away.
     pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
         let before = self.pictures.size(image);
         self.pictures.set(image, picture);
+        self.image_came(image);
         let resized = before != self.pictures.size(image);
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {

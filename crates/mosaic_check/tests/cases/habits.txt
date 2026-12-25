@@ -108,16 +108,16 @@ component Page {
 ## the pointer in views
 component Page { Column { if hovered { Text("a") }  Text(if pressed { "b" } else { "c" }) } }
 >> style.condition 1:30 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:61 `pressed`: `pressed` is only known in the condition of a `when`
->>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 
 ## the pointer in code
 component Page { state n = 0  computed is_big = hovered && n > 1; Button("a $is_big", on click => { if pressed { n += 1 } }) }
 >> style.condition 1:49 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:104 `pressed`: `pressed` is only known in the condition of a `when`
->>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 
 ## media queries
 component Page {
@@ -287,7 +287,7 @@ component Page { Mark(tint: color.accent) }
 
 ## tokens with other names
 theme Mine {
-  color { surfce = #fafafa; accennt = #aa0000; brand = #112233; primary = #112233 }
+  color { surfce = if look.dark { #222222 } else { #fafafa }; accennt = #aa0000; brand = #112233; primary = #112233 }
   space { mdd = 3px; medium = 12px }
 }
 app A { theme = Mine; window Main { Text("a", color: color.brand) } }
@@ -295,14 +295,14 @@ app A { theme = Mine; window Main { Text("a", color: color.brand) } }
 >>   note: `color.surface` is another one
 >>   fix (likely): use `surface`: 2:11 `surfce` -> `surface`
 >> warning name.unused 2:11 `surfce`: nothing in this program uses the token `color.surfce`
->> warning name.unused 2:29 `accennt`: this is a new token, and nothing uses `color.accennt`
+>> warning name.unused 2:63 `accennt`: this is a new token, and nothing uses `color.accennt`
 >>   note: `color.accent` is another one
->>   fix (likely): use `accent`: 2:29 `accennt` -> `accent`
->> warning name.unused 2:29 `accennt`: nothing in this program uses the token `color.accennt`
->> warning name.unused 2:65 `primary`: this is a new token, and nothing uses `color.primary`
+>>   fix (likely): use `accent`: 2:63 `accennt` -> `accent`
+>> warning name.unused 2:63 `accennt`: nothing in this program uses the token `color.accennt`
+>> warning name.unused 2:99 `primary`: this is a new token, and nothing uses `color.primary`
 >>   note: `color.accent` is another one
->>   fix (likely): use `accent`: 2:65 `primary` -> `accent`
->> warning name.unused 2:65 `primary`: nothing in this program uses the token `color.primary`
+>>   fix (likely): use `accent`: 2:99 `primary` -> `accent`
+>> warning name.unused 2:99 `primary`: nothing in this program uses the token `color.primary`
 >> warning name.unused 3:11 `mdd`: this is a new token, and nothing uses `space.mdd`
 >>   note: `space.md` is another one
 >>   fix (likely): use `md`: 3:11 `mdd` -> `md`
@@ -337,8 +337,7 @@ theme A { font { body = "Inter"; code = 12px } }
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
 >>   fix (likely): write `font.body.with(weight: 700)`: 1:92 `700` -> `font.body.with(weight: 700)`
 >> type.mismatch 1:114 `"bold"`: this is a `string`, and a `Font` is expected
->>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
->>   fix (likely): write `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
+>>   fix (likely): use `font.body.bold`: 1:114 `"bold"` -> `font.body.bold`
 >> type.mismatch 1:139 `"14px Inter"`: this is a `string`, and a `Font` is expected
 >> type.mismatch 2:25 `"Inter"`: this is a `string`, and a `Font` is expected
 >>   note: a font has a family, a size, a weight and a height of its lines, and the theme has those that are used often: `font.body`, `font.heading`
@@ -877,12 +876,12 @@ component Pair {
 >>   10:7 `items`: this is only known in the views after it
 >>   note: a `computed` is known in the whole component, and always up to date
 >>   fix (likely): make it a `computed`: 10:3 `let ` -> `computed `
->> warning name.unused 14:8 `a`: nothing uses the name `a`
->>   fix (certain): use `_` where a value isn't needed: 14:8 `a` -> `_`
->> warning name.unused 14:11 `b`: nothing uses the name `b`
->>   fix (certain): use `_` where a value isn't needed: 14:11 `b` -> `_`
 >> name.unknown 15:18 `a`: there is no name `a` here
+>>   14:8 `a`: this is only known in the views after it
+>>   note: a `computed` is known in the whole component, and always up to date
 >> name.unknown 15:22 `b`: there is no name `b` here
+>>   14:11 `b`: this is only known in the views after it
+>>   note: a `computed` is known in the whole component, and always up to date
 
 ## members that are values, called as functions
 struct User { name: string, on_done: () -> void }
@@ -891,14 +890,14 @@ func names(xs: List<int>) -> List<int> {
   print("${xs.length()}")
   return xs.revrsed()
 }
->> type.unknown_member 3:14 `nam`: `User` has no member `nam`
->>   fix (likely): use `name`: 3:14 `nam()` -> `name`
->> type.unknown_member 4:8 `on_don`: `User` has no member `on_don`
->>   fix (likely): use `on_done`: 4:8 `on_don` -> `on_done`
->> type.unknown_member 5:15 `length`: `List<int>` has no member `length`
->>   fix (certain): use `count`: 5:15 `length()` -> `count`
->> type.unknown_member 6:13 `revrsed`: `List<int>` has no member `revrsed`
->>   fix (likely): use `reversed`: 6:13 `revrsed` -> `reversed`
+>> type.unknown_member 2:51 `nam`: `User` has no member `nam`
+>>   fix (likely): use `name`: 2:51 `nam()` -> `name`
+>> type.unknown_member 2:75 `on_don`: `User` has no member `on_don`
+>>   fix (likely): use `on_done`: 2:75 `on_don` -> `on_done`
+>> type.unknown_member 4:15 `length`: `List<int>` has no member `length`
+>>   fix (certain): use `count`: 4:15 `length()` -> `count`
+>> type.unknown_member 5:13 `revrsed`: `List<int>` has no member `revrsed`
+>>   fix (likely): use `reversed`: 5:13 `revrsed` -> `reversed`
 
 ## colors made as members of the type
 func colors() -> List<Color> = [Color.rgb(1, 2, 3), Color.oklch(0.5, 0.1, 20.0)]

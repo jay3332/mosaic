@@ -109,7 +109,7 @@ struct Terminal {
 impl Terminal {
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show.look(now.dark, now.reduced_motion)
+        self.show.look(now.dark, now.reduced_motion, false)
     }
 
     /// Starts the program in a terminal of this size.
@@ -236,6 +236,9 @@ impl App for Terminal {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
         let _ = self.bell.set(Box::new(move || waker.wake()));
+        // Something may have come before there was a bell. There is no size yet, so it is only kept.
+        let news = self.news.try_iter().collect();
+        self.show_news(cx, news);
     }
 
     fn event(&mut self, cx: &mut Shell, event: Event) -> bool {

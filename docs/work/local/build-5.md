@@ -1,7 +1,7 @@
 # `mosaic build` for phones and other systems
 
-Status: working
-Updated: 2026-12-25 13:22 UTC
+Status: ready
+Updated: 2026-12-25 15:16 UTC
 Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/android` and `src/services`, `adjust_layout` in `crates/mosaic_scene/src/restyle.rs`
 
 ## Done
@@ -30,3 +30,9 @@ Nothing for phones. After it: state that a page keeps while it changes, and web 
 - `effects-4` has two finds from here: a picture that is written directly in a view isn't shown natively, and an SVG is blurred when it is shown larger than its own size.
 - `rows-first`: its goal is met here, so I leave it alone. The scene needs 3.4 ms from the call to pixels for 1,000 rows with five views each, and 4.5 ms with two pixels in each px (goal: 5 ms). A whole program from `mosaic build` makes 1,000 rows with a circle and two texts, paints them, removes them and paints again in 4.3 ms together, with 69 million instructions.
 - `whole`: `render::files_have_names_of_their_own` in `mosaic_cli` is red with the shared branch: the names have the size, `PersonRow-390x68-name-A-B`.
+- **A page with a drawing that has `pixel` froze for minutes in the newest Chromium without a graphics card.** Since version 161 it gives a WebGL context that computes on the processor, also to those who ask for none (`failIfMajorPerformanceCaveat`), and takes minutes to compile a shader like that of `glass`. `mosaic_js/runtime/src/shader.js` (`isSoftware`) asks for its name now and lets the function itself run, so `glass` answers after half a second. This was why `run.py` never ended on Windows; it also waited for a pipe that Chromium kept open.
+- `known.txt` has two lines left: `ports-uptime` on the web (`css/selector.rs`, where somebody works), and `ports-sqlime` on Windows, which has no SQLite.
+- Small correction, a commit of its own: `Editors` in `CI` was red on the shared branch, because `typing.md` shows `on key(k) if …`, which belongs to a later step. The compiler doesn't read it either, so the test of the grammar leaves out designs of which only some steps are built.
+- **`MOS_INTERFACE` when the branches of the Mac are joined**: `language-4` says 16, which was meant for `library-2-grid`. `effects-4` needs none, so 18 is free: please give 18 to whichever of the two comes second. `moments-2` has 17.
+- **The job is green everywhere** ([run](https://github.com/jay3332/mosaic/actions/runs/51801507448)): all examples on Linux, macOS and Windows, one on both phones, and programs for Windows and Linux that a Mac has built. `CI` is green for the same state.
+- **`mosaic run` in a terminal didn't always say why a program had stopped** (found by `background-2`). What shows it is made on another thread, and if it was ready before the terminal had its bell, nobody read it. The window does this already. With twelve starts at once, 7 of 12 failed before, and none of 48 since (`crates/mosaic_preview/src/terminal.rs`).

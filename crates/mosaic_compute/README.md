@@ -21,8 +21,12 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
   with the way of the data in both directions. `memory` gives what was learned as a text, and `remember` takes it when the program runs again. It only
   counts for the same card.
 - **Data moves once.** Lists go to the card when a kernel there needs them. Results stay until somebody reads them.
-- **The screen goes on.** Work is cut into pieces of about 6 ms. An item that takes longer than that can't be cut. With OpenGL, the pieces for a card
-  are still too long: for a loop of 10,000 rounds, one call of `poll` gave it 28 ms of work (`speed poll`).
+- **The screen goes on.** Work is cut into pieces of about 6 ms, by the time that the card itself says. For a loop of 10,000 rounds, one call of `poll`
+  gives a card two pieces of 6.0 ms (`speed poll`). A kernel begins with the smallest piece that there can be (64 items, or 2,048 with WebGL 2), whatever
+  `remember` was given, and pieces only grow as long as those before were short. If a number for all items has grown, such as a count of rounds, the
+  first pieces have fewer items by as much. If a driver has no clock, there are only the moments at which somebody asked, and pieces take up to 24 ms.
+  An item can't be cut, so a piece takes as long as its longest item, or half as long again. And nobody knows before that the next items of a list are
+  far more expensive: then up to three pieces are too long.
 - **A lost card is no error.** Every list on the card knows how it was made, and is made again: there, if the card comes back, or by the processor.
   After three losses nobody looks for a card any more. `lose` is for trying it.
 
@@ -41,9 +45,10 @@ program has returned: `poll` and `poll_read` do.
 
 `cargo run --release -p mosaic_compute --example speed` runs four kernels on the processor and on the card in turns, compares the results, and says what the
 crate chooses. Middle values of ten runs in milliseconds: the processor; the card, with sending the lists and reading the result; the card, if the lists are
-there and the result stays. OpenGL, an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. The program had 12 threads of
-low priority and at most a third of the card. In one run the card was awake all the time (2,272 MHz, PCIe 5.0). In the other one it slept most of the time, as
-cards do that have little to do (675 MHz in the middle, PCIe 1.0):
+there and the result stays. OpenGL, an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. The program had 12 threads of low
+priority and at most a third of the card. Mosaic was at `d80be639`: since then pieces of work on the card are shorter, and jobs with a million items or more
+that are sent and read take about two thirds of these times. In one run the card was awake all the time (2,272 MHz, PCIe 5.0). In the other one it slept most of
+the time, as cards do that have little to do (675 MHz in the middle, PCIe 1.0):
 
 | Kernel, and the card | 1,000 items | 10,000 items | 100,000 items | 1,000,000 items | 10,000,000 items |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -69,10 +74,14 @@ For so many items the card is faster, if the lists are sent and the result is re
   computing there: 20 µs, or 30 if the card sleeps.
 - Sending a word takes 0.2 to 0.6 ns, and reading one 0.6. If the card sleeps, that is 1.5 to 3.3 and 1.7. After 17 ms without work, as between two pictures,
   the first answer takes 0.2 to 0.6 ms. Reading 10 million words takes 5.5 ns for each, mostly for memory that is new to the program.
-- **What the crate chooses** takes at most 2.2 times as long as the best in all of these runs, also for a kernel that the card has never run. A test of `costs.rs`
-  watches that. But if the processor needs less than 0.2 ms, the crate doesn't ask. With an awake card, sending such a kernel would be up to 3.9 times faster. If
-  the lists are only on the card, computing it there would be up to 41 times faster.
-- The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks.
+- **What the crate chooses** takes at most 2.2 times as long as the best in all of these runs, if it knows what a kernel costs. A test of `costs.rs` watches that.
+  But it learns the costs while the kernel runs, and a pause of the system at the wrong moment makes one too high. In one of the three runs that sent one addition
+  to the card from 2,000 items on, where it took 0.044 ms instead of 0.0029. Results stay right, only the place is wrong.
+- If the lists are here and the processor needs less than 0.2 ms, the crate doesn't ask. With an awake card, sending such a kernel would be up to 3.9 times faster.
+  A kernel whose lists never take longer than about 0.65 ms isn't measured, and always runs on one thread. Short lists that are only on the card are computed
+  there, for the first time as soon as one run saves 25 µs.
+- The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks. The crate doesn't count
+  that when it chooses, so a kernel that runs only a few times can be slower with a card.
 
 ## Size
 
@@ -84,7 +93,7 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | macOS arm64 | 510,752 | 583,904 | 73,152 |
 | WebAssembly | 244,105 | 288,949 | 44,844, compressed 15,047 |
 
-Pages also need `web/compute.js`: 22,308 bytes, compressed 7,128. A program that doesn't use the crate doesn't have it.
+Pages also need `web/compute.js`: 24,381 bytes, compressed 7,817. A program that doesn't use the crate doesn't have it.
 
 ## Tests
 

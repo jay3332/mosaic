@@ -2,18 +2,18 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span};
+use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 
 use super::constants::{LARGEST, global_order, globals_of};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
-    CellKind, Code, CompId, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
+    CellKind, Code, CompId, Const, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
     visit::each_expr,
 };
 
 /// How many calls and rounds of loops the specification asks an implementation to do for one constant (appendix D).
-pub const MOST_WORK: u64 = 10_000_000;
+pub const MOST_WORK: u64 = 2_000_000;
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,8 +37,10 @@ pub enum Outcome {
     Done,
     /// The program would stop. The first place is where, and each other one is around it or calls the one before.
     Stops(Vec<Span>, Why),
-    /// It is too much work, or something in it can't be evaluated here.
+    /// Something in it can't be evaluated here.
     Unknown,
+    /// It needs more calls and rounds of loops than the limit.
+    TooMuch,
     /// The same, because a call depends on type arguments. After [`crate::mono`] it may be known.
     Generic,
 }
@@ -278,6 +280,19 @@ impl TokenValues {
         }
     }
 
+    /// The value of a token, if a literal says it.
+    pub fn constant(&self, id: TokenId) -> Option<Const> {
+        Some(match self.0.get(id)?.1.as_ref()? {
+            Value::Bool(is) => Const::Bool(*is),
+            Value::Int(number) => Const::Int(*number),
+            Value::Float(number) => Const::Float(*number),
+            Value::Char(letter) => Const::Char(*letter),
+            Value::Str(text) => Const::Str(Symbol::new(text)),
+            Value::Color(color) => Const::Color(*color),
+            _ => return None,
+        })
+    }
+
     /// The value of a token that is a `bool`.
     pub fn bool(&self, id: TokenId) -> Option<bool> {
         match self.0.get(id)?.1 {
@@ -333,6 +348,7 @@ fn outcome(eval: Eval<'_>, result: super::eval::Result) -> (Outcome, Option<Valu
             let why = eval.why.unwrap_or(Why::Outside);
             (Outcome::Stops(eval.trap, why), None)
         }
+        Err(_) if eval.too_much => (Outcome::TooMuch, None),
         Err(_) if eval.generic => (Outcome::Generic, None),
         Err(_) => (Outcome::Unknown, None),
     }

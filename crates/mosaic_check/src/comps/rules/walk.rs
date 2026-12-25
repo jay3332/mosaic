@@ -1,5 +1,7 @@
 //! Going through the views of a component.
 
+use std::cell::Cell;
+
 use mosaic_abi::PropId;
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
@@ -25,6 +27,22 @@ pub(crate) fn blocks_of(view: &View, f: &mut dyn FnMut(BlockId, bool)) {
         View::For { body, .. } => f(*body, false),
         View::ProvideContext { body, .. } | View::ProvideService { body, .. } => f(*body, true),
         View::Node(_) | View::Comp(_) | View::Slot { .. } => {}
+    }
+}
+
+/// How often to follow components into those that they show as their root. Where each has two ways to the next one, the ways
+/// double with each component, and nothing is said about what lies behind this many.
+pub(super) struct Steps(Cell<u32>);
+
+impl Steps {
+    pub fn new() -> Self {
+        Self(Cell::new(10_000))
+    }
+
+    /// Whether there is one more.
+    pub fn next(&self) -> bool {
+        self.0.set(self.0.get().saturating_sub(1));
+        self.0.get() > 0
     }
 }
 
@@ -67,6 +85,16 @@ impl<'c> Look<'c> {
             passed: false,
             seen: Set::default(),
         }
+    }
+
+    /// What an expression of the type `View` shows. It goes into no function that is in `followed`, and adds those that it
+    /// goes into: a function can show itself, so whoever looks into what was found asks with the same set again.
+    pub fn onward(program: &'c Program, e: &Expr, followed: &mut Set<FuncId>) -> Self {
+        let mut look = Self::new(program);
+        std::mem::swap(&mut look.seen, followed);
+        look.view(e);
+        std::mem::swap(&mut look.seen, followed);
+        look
     }
 
     /// Follows an expression of the type `View`.

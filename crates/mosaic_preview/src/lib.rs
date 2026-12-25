@@ -191,12 +191,13 @@ impl Show {
     }
 
     /// What the person prefers: what was asked for, or what the system says.
-    fn look(&self, dark: bool, reduced_motion: bool) -> Look {
+    fn look(&self, dark: bool, reduced_motion: bool, can_hover: bool) -> Look {
         Look {
             dark: self.run.dark.unwrap_or(dark),
             reduced_motion: reduced_motion || self.run.around.reduced_motion,
             // The language of the program that is shown decides.
             rtl: self.run.around.rtl,
+            can_hover: can_hover && !self.run.around.touch,
         }
     }
 

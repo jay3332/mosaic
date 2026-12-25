@@ -510,6 +510,8 @@ Generic code means what the same code means with the type arguments in place of 
 
 #limit("Nesting of type arguments", "40")[A program is an error if it needs a generic declaration with type arguments that are nested more than 40 levels deep.]
 #error-rule("generic.infinite")[A generic function or type needs itself with ever larger type arguments, so that the limit is passed.]
+#limit("Parts of a type", "2000")[A type has itself as a part, and the parts of its type arguments, of the parts of a tuple, and of the parameters and result of a function. What a struct or enum holds doesn't count.]
+#error-rule("type.too_large")[An expression or a written type has more parts than the limit.]
 #error-rule("generic.bound")[A type argument doesn't have a trait that the type parameter asks for.]
 
 === Finding type arguments <types-inference>
@@ -783,6 +785,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
   [`bool`], [`Tristate`], [`.on` or `.off`],
+  [`bool?`], [`Tristate`], [`.on` or `.off`, and `.unset` for `none`],
   [`bool`], [`fr`], [`1fr` or `0fr`],
   [`string`], [`Label`, `View`], [`.text(v)` #h(0.4em) `Text(v)`],
 )

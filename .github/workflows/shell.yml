@@ -8,7 +8,8 @@ on:
         type: choice
         options: [everything, mosaic run]
   push:
-    branches: [main, "claude/**"]
+    # `main` only moves to commits that ran here as the shared branch.
+    branches: ["claude/**"]
     paths: [crates/mosaic_shell/**, crates/mosaic_preview/tests/everywhere/**, .github/workflows/shell.yml]
 
 concurrency:

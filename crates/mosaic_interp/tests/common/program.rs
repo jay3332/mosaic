@@ -301,6 +301,7 @@ impl Lower {
             optimize: Default::default(),
             windows,
             routes,
+            on_stop: None,
             provides,
             span,
         });

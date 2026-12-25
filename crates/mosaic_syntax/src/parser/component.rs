@@ -174,8 +174,8 @@ impl Parser<'_> {
         }
     }
 
-    /// `property x: T = e` in a `draw` or `layout`, which is read as a parameter. Gives its place, and whether it is
-    /// described, which a parameter can't be.
+    /// `property x: T = e` in a `draw` or `layout`, which is read as a parameter. Gives its place, and whether it must
+    /// stay there: it has no name, or is described, which a parameter can't be.
     #[cold]
     fn property_as_param(&mut self, has_docs: bool, params: &mut Vec<Param>) -> (Span, Span, bool) {
         let word = self.tok.span;
@@ -183,6 +183,9 @@ impl Parser<'_> {
         let start = self.tok.span;
         let name = self.name("`property`", Case::Snake, "property");
         params.push(self.param_rest(false, name));
+        if name.name.is_empty() {
+            return (word, word.at_end(), true);
+        }
         (word, start.to(self.prev.span), has_docs)
     }
 
@@ -195,12 +198,14 @@ impl Parser<'_> {
         place: Option<(u32, &str)>,
         properties: &[(Span, Span, bool)],
     ) {
-        let written: Vec<&str> = properties.iter().map(|p| self.slice(p.1)).collect();
+        let written = properties.iter().map(|p| self.slice(p.1));
+        let written: Vec<&str> = written.filter(|p| !p.is_empty()).collect();
         let written = written.join(", ");
         let (at, before) = place.unwrap_or((name.span.end, "("));
         // With what is there already.
         let there = &self.text[name.span.end as usize..at as usize];
-        let shown = match written.contains('\n') || there.contains('\n') {
+        let long = written.contains('\n') || there.contains('\n');
+        let shown = match long || written.is_empty() {
             true => "(…)".into(),
             false => format!("{there}{before}{written})"),
         };
@@ -525,6 +530,12 @@ impl Parser<'_> {
                 let kind = MemberKind::Semantics(args);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
+            T::Page if self.at_member() => {
+                self.bump();
+                let args = self.args();
+                let kind = MemberKind::Page(args);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
             T::Spec if self.nth(1) == T::LBrace => {
                 let spec = self.spec();
                 let kind = MemberKind::Spec(spec);
@@ -686,7 +697,7 @@ impl Parser<'_> {
             T::Property | T::Event | T::State | T::Computed | T::Consume => self.declares(),
             T::Watch => self.at_prefix(),
             T::Mount => matches!(self.nth(1), T::LBrace | T::Needs),
-            T::Semantics => self.nth(1) == T::LParen && !self.nth_token(1).newline_before,
+            T::Semantics | T::Page => self.nth(1) == T::LParen && !self.nth_token(1).newline_before,
             T::Spec => self.nth(1) == T::LBrace,
             T::Async if self.nth(1) == T::Computed => true,
             T::Func | T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic => {

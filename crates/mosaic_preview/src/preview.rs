@@ -96,7 +96,9 @@ impl Preview {
             still: false,
             ..Setup::default()
         };
+        let sources = loaded.sources.clone();
         let options = Options {
+            places: Some(Rc::new(move |span| sources.locate(span))),
             fonts: around.fonts.clone(),
             cancel: around
                 .dog

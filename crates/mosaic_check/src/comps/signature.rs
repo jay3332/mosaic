@@ -439,7 +439,10 @@ impl<'a> Checker<'a> {
                 }
                 return;
             }
-            MemberKind::Semantics(_) | MemberKind::Spec(_) | MemberKind::View(_) => return,
+            MemberKind::Semantics(_)
+            | MemberKind::Page(_)
+            | MemberKind::Spec(_)
+            | MemberKind::View(_) => return,
         };
         what.private_in = self.private_in(comp, of);
         self.add_member(comp, name, what, members);
