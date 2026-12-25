@@ -41,20 +41,24 @@ pub(crate) fn pass_time(now: f64) {
     });
 }
 
-/// The keys and habits of the system.
+/// The keys and habits of the system. A program without a display has the same ones everywhere.
 #[cfg(any(
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
     target_family = "wasm"
 ))]
-const SYSTEM: System = if cfg!(target_vendor = "apple") {
-    System::Apple
-} else if cfg!(windows) {
-    System::Windows
-} else {
-    System::Other
-};
+pub(crate) fn system() -> System {
+    if with(|rt| rt.fake.is_some()) {
+        System::Other
+    } else if cfg!(target_vendor = "apple") {
+        System::Apple
+    } else if cfg!(windows) {
+        System::Windows
+    } else {
+        System::Other
+    }
+}
 
 /// The language is written from right to left.
 #[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
@@ -115,7 +119,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
     };
-    scene.set_system(SYSTEM);
+    scene.set_system(system());
     let around = with(|rt| {
         let theme = rt.theme_for(appearance.dark);
         Surroundings {
