@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use mosaic_base::Diagnostic;
 use mosaic_base::json::Json;
+use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
 use mosaic_ir::Fidelity;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -32,7 +32,12 @@ pub fn build(
         None => app.map_or_else(Default::default, |app| app.optimize),
     };
     let is_exact = app.is_some_and(|app| app.fidelity == Fidelity::Exact);
-    let program = match mono_with(checked.program.clone(), &MonoOptions::app()) {
+    // What only runs on other systems stays out.
+    let only = MonoOptions {
+        target: Some(Symbol::new("web")),
+        ..MonoOptions::app()
+    };
+    let program = match mono_with(checked.program.clone(), &only) {
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found])),
     };

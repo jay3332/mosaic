@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod answer;
+#[cfg(not(target_family = "wasm"))]
 pub mod bind;
 #[cfg(not(target_family = "wasm"))]
 pub mod build;
