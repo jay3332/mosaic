@@ -1,8 +1,10 @@
 # Corrections for chapter 11, the first part
 
 Status: working
-Updated: 2026-12-25 15:50 UTC
+Updated: 2026-12-25 18:25 UTC
 Paths: crates/mosaic_layout, crates/mosaic_scene/src/{frame,node,scene,scroll,tree}.rs, crates/mosaic_check/src/comps/rules/{sizes,paths,hugs}.rs and their cases, crates/mosaic_prove/src/{boxes,scene,replay}, tests in crates/mosaic_interp, crates/mosaic_fuzz/src/mistake/rules_views.txt, spec/model, spec/src/chapters/{09-views,11-layout,20-apps}.typ, the sentences about sizes in docs and skills, docs/design/css-mapping.md, examples/apps/stack
+
+*Taken over by the fourth machine on 25 December, 18:05 UTC.*
 
 What [`findings/chapter-11.md`](../findings/chapter-11.md) found in these files. First the rule that the board has accepted for 11.1 to 11.12, then the rest.
 

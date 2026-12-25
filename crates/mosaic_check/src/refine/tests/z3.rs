@@ -1,5 +1,6 @@
 //! Random questions about whole `int`s, answered by Z3 through Python too.
 
+use crate::left_out::left_out;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
@@ -183,7 +184,7 @@ fn answers_are_those_of_z3() {
     }
     questions.truncate(questions.len() - 3);
     let Some(theirs) = ask(&questions) else {
-        eprintln!("skipped: python3 has no z3");
+        left_out("python3 has no z3");
         return;
     };
     assert_eq!(theirs.len(), answers.len());

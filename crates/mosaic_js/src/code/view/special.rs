@@ -4,7 +4,7 @@ use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::outside::FromOutside;
 use mosaic_ir::style::{Layer, Source, Style};
-use mosaic_ir::{Attr, Expr, ExprKind, Node};
+use mosaic_ir::{Attr, Conversion, Expr, ExprKind, Node};
 
 use super::attrs::{Found, Host};
 use super::component::Bound;
@@ -325,7 +325,7 @@ impl<'p> Gen<'p> {
         };
         let open = self.call(open, vec![owner.into(), n, at], node.span);
         // The values that are set later have to be there when the layer opens, which is after the layout.
-        self.once(vec![Stmt::expr(open)]);
+        self.once_owned(vec![Stmt::expr(open)]);
     }
 
     /// A layer that is only there while the pointer rests on what is around it, which is `parent`, or not known if it is the outermost view of a block.
@@ -378,7 +378,34 @@ impl<'p> Gen<'p> {
         constant(style, PropId::HoverOnly).and_then(boolean) == Some(true)
     }
 
-    // Themes
+    // Direction and themes
+
+    /// The argument `direction` of a node or a call. What reads it has it from a context: see `direction.rs` in `mosaic_ir`.
+    pub(super) fn direction_attribute(
+        &mut self,
+        attrs: &'p [Attr],
+        host: &Host,
+        html: Option<&mut Element>,
+    ) {
+        let attr = attrs.iter().find(|attr| attr.prop == PropId::Direction);
+        let Some(attr) = attr.filter(|_| !self.program.is_left_to_right()) else {
+            return;
+        };
+        self.uses(Of::WAYS);
+        if let (Some(way), Some(html)) = (constant_direction(&attr.value.expr), html) {
+            if let Some(way) = way {
+                html.set("dir", way);
+            }
+            return;
+        }
+        let bits = self.bits_of(&attr.value);
+        let comp = self.body.cells.comp();
+        let (mut stmts, way) = self.apart(|g| g.code(comp, &attr.value, Want::Keep));
+        let n = self.node_var(&host.outer);
+        let set = self.call("setDirection", vec![n, way], Span::default());
+        stmts.push(Stmt::expr(set));
+        self.piece(bits, stmts);
+    }
 
     /// The argument `theme` of a node. Everything that follows belongs to an owner that has it.
     pub(super) fn theme_of(&mut self, node: &'p Node, host: &Host, html: Option<&mut Element>) {
@@ -589,7 +616,7 @@ impl<'p> Gen<'p> {
         if bits == 0 {
             let gone = self.call("gone", vec![owner.into(), share], Span::default());
             stmts.push(Stmt::expr(gone));
-            self.once(stmts);
+            self.once_owned(stmts);
             return;
         }
         let end = self.changing_var("end");
@@ -606,7 +633,7 @@ impl<'p> Gen<'p> {
         let call = js::Expr::call(end.into(), Vec::new(), Span::default());
         let f = js::Func::arrow(Vec::new(), vec![Stmt::expr(call)]);
         let gone = self.call("gone", vec![owner.into(), f.into()], Span::default());
-        self.once(vec![Stmt::expr(gone)]);
+        self.once_owned(vec![Stmt::expr(gone)]);
     }
 
     /// The motion of the theme for transitions that don't say their own.
@@ -704,11 +731,23 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// The number of a theme that is always the same.
+/// The attribute `dir` for a direction that is written down, or `None` in it for that of what is around the view.
+fn constant_direction(e: &Expr) -> Option<Option<&'static str>> {
+    match &e.kind {
+        ExprKind::None => Some(None),
+        ExprKind::Some(inner) | ExprKind::Convert(Conversion::Wrap, inner) => {
+            constant_direction(inner)
+        }
+        ExprKind::Variant(case, _) => Some(Some(if *case == 0 { "ltr" } else { "rtl" })),
+        _ => None,
+    }
+}
+
 fn theme_among(attrs: &[Attr]) -> Option<&Attr> {
     attrs.iter().find(|attr| attr.prop == PropId::Theme)
 }
 
+/// The number of a theme that is always the same.
 fn constant_theme(e: &Expr) -> Option<u32> {
     match &element::bare(e).kind {
         ExprKind::Const(mosaic_ir::Const::Int(id)) => u32::try_from(*id).ok(),

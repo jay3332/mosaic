@@ -80,11 +80,11 @@ pub fn stick(edge: Sticky, view: Rect, parent: Rect, visible: Rect, rtl: bool) -
 }
 
 /// How far a view with `sticky` moves from its box when the `Scroll` around it is at `position`: the distance scrolled right and down.
-/// (In a right-to-left tree, content continues to the left and `position.x` is 0 or negative, as in browsers.)
+/// (Where a `Scroll` runs from right to left, its content continues to the left and `position.x` is 0 or negative, as in browsers.)
 ///
 /// Only the nearest `Scroll` counts, as in CSS. If there is none, or it doesn't scroll along the axis of the edge, nothing moves. If views around
 /// it stick too, its box is where they have taken it.
-pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) -> Point {
+pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, window_rtl: bool) -> Point {
     if tree.style(id).sticky == Sticky::Off {
         return Point::default();
     }
@@ -112,11 +112,11 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
     let mut moved = Point::default();
     for (outer, inside) in around.into_iter().rev() {
         let place = Point::new(place.x - inside.x + moved.x, place.y - inside.y + moved.y);
-        let shift = shift_at(tree, outer, place, scroll, position, rtl);
+        let shift = shift_at(tree, outer, place, scroll, position, window_rtl);
         moved = Point::new(moved.x + shift.x, moved.y + shift.y);
     }
     let place = Point::new(place.x + moved.x, place.y + moved.y);
-    shift_at(tree, id, place, scroll, position, rtl)
+    shift_at(tree, id, place, scroll, position, window_rtl)
 }
 
 /// How far a view moves that is at `place` in the scroll around it.
@@ -126,7 +126,7 @@ fn shift_at<T: Tree>(
     place: Point,
     scroll: T::Id,
     position: Point,
-    rtl: bool,
+    window_rtl: bool,
 ) -> Point {
     let edge = tree.style(id).sticky;
     let along_y = matches!(edge, Sticky::Top | Sticky::Bottom);
@@ -134,9 +134,11 @@ fn shift_at<T: Tree>(
     if style.axis != Axis::Both && (style.axis == Axis::Vertical) != along_y {
         return Point::default();
     }
-    let sides = |start: f32, end: f32| if rtl { (end, start) } else { (start, end) };
+    // Each view has its start where its own direction begins.
+    let sides = |rtl: bool, start: f32, end: f32| if rtl { (end, start) } else { (start, end) };
+    let rtl = tree.is_rtl(scroll, window_rtl);
     let border = &style.border;
-    let (left, right) = sides(length(border.start), length(border.end));
+    let (left, right) = sides(rtl, length(border.start), length(border.end));
     let rect = tree.cache(scroll).rect();
     let visible = Rect {
         x: left + position.x,
@@ -151,7 +153,7 @@ fn shift_at<T: Tree>(
             let style = tree.style(parent);
             let size = tree.cache(parent).rect();
             let lead = style.lead_x();
-            let (left, right) = sides(lead, style.inset_x() - lead);
+            let (left, right) = sides(tree.is_rtl(parent, window_rtl), lead, style.inset_x() - lead);
             Rect {
                 x: place.x - rect.x + left,
                 y: place.y - rect.y + style.lead_y(),
@@ -168,7 +170,7 @@ fn shift_at<T: Tree>(
                 0.0
             };
             let pad = &style.pad;
-            let (pad_left, pad_right) = sides(length(pad.start), length(pad.end));
+            let (pad_left, pad_right) = sides(rtl, length(pad.start), length(pad.end));
             Rect {
                 x: left + first + pad_left,
                 y: length(border.top) + length(pad.top),
@@ -177,5 +179,5 @@ fn shift_at<T: Tree>(
             }
         }
     };
-    stick(edge, view, limits, visible, rtl)
+    stick(edge, view, limits, visible, tree.is_rtl(id, window_rtl))
 }

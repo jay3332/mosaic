@@ -1,5 +1,6 @@
 // `layout`: children are placed by the program. The element is a grid with `position: relative`, and its children have `position: absolute; grid-area: 1/1`,
 // which puts them relative to its content box.
+import { isMirrored } from './event.js';
 import { now, turn, turnInFrame } from './tree.js';
 
 /** The size that `px.unlimited` is. */
@@ -22,7 +23,9 @@ export const childOf = el => {
       const size = measure(width);
       if (height !== undefined) style.height = (size.$height = Math.max(height, 0)) + 'px';
       // NaN is no place.
-      style.insetInlineStart = (x || 0) + 'px';
+      style.insetInline = (x || 0) + 'px auto';
+      // The sides are those of the child, and its place is from where the children begin.                                   //?WAYS
+      if (isMirrored(el) !== isMirrored(el.parentNode)) style.insetInline = `auto ${x || 0}px`;   //?WAYS
       style.top = (y || 0) + 'px';
       child.$width = size.$width;
       child.$height = size.$height;
@@ -84,7 +87,7 @@ export const arranging = (el, fixed, arrange) => {
   });
   const observe = () => { for (const child of el.children) sizes.observe(child) };
   sizes.observe(el);
-  new MutationObserver(() => { turn(run), observe() }).observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['class'] });
+  new MutationObserver(() => { turn(run), observe() }).observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'dir'] });
   const again = () => now._first.push([0, run]);
   again();
   now._first.push([0, observe]);

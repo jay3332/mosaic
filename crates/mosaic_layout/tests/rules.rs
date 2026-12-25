@@ -1064,3 +1064,39 @@ fn a_column_without_weight_still_gives_way() {
     // What covers the second column doesn't widen the first.
     assert_eq!(width(&[HUG, Extent::Fill(0.0)], 2), 10.0);
 }
+
+#[test]
+fn a_view_with_a_direction_of_its_own() {
+    let style = LayoutStyle {
+        pad: Edges {
+            start: 7.0,
+            ..Edges::ZERO
+        },
+        gap: 10.0,
+        ..plain()
+    };
+    let mut row = Scene::new(Row, 400.0, 20.0, style.clone());
+    row.block(50.0, 20.0);
+    let inner = row.add(
+        Row,
+        LayoutStyle {
+            width: px(100.0),
+            ..style
+        },
+    );
+    let first = row
+        .arena
+        .add(Some(inner), Canvas, sized(px(20.0), px(20.0)));
+    let second = row
+        .arena
+        .add(Some(inner), Canvas, sized(px(30.0), px(20.0)));
+    row.arena.nodes[inner as usize].rtl = Some(true);
+    row.arena.turns = true;
+    let sides = |boxes: &[[f32; 4]]| [inner, first, second].map(|id| boxes[id as usize][0]);
+    // The row stands where it did, 7 + 50 + 10 from the start. In it everything begins at the right.
+    assert_eq!(sides(&row.run_in(false)), [67.0, 73.0, 33.0]);
+    // From right to left it is the outer row that turns, and nothing changes in the inner one.
+    assert_eq!(sides(&row.run_in(true)), [233.0, 73.0, 33.0]);
+    row.arena.nodes[inner as usize].rtl = Some(false);
+    assert_eq!(sides(&row.run_in(true)), [233.0, 7.0, 37.0]);
+}

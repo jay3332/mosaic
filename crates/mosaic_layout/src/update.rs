@@ -458,6 +458,6 @@ impl<I: Copy + Eq> Layout<I> {
             rect.x = if self.rtl { free - x } else { x };
             true
         };
-        self.give_box(id, root.cache, rect, full, given);
+        self.give_box(tree, id, root.cache, rect, full, given);
     }
 }

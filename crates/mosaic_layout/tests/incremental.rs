@@ -8,7 +8,7 @@ use common::{
     Arena, CURIOUS, Choices, Rng, random_node, random_style, random_tree_by_size, random_words,
 };
 use mosaic_abi::{Extent, NodeKind};
-use mosaic_layout::{Layout, LayoutStyle, Rect, Size};
+use mosaic_layout::{Layout, LayoutStyle, Rect, Size, Tree};
 
 const CHOICES: Choices = Choices {
     depth: 6,
@@ -176,20 +176,26 @@ fn boxes(arena: &Arena) -> Vec<Option<Rect>> {
 
 #[test]
 fn edits_give_the_boxes_of_a_full_layout() {
-    compare_edits(0..2500, |_| {});
+    compare_edits(0..2500, false, |_| {});
+}
+
+#[test]
+fn edits_of_views_with_a_direction_of_their_own() {
+    compare_edits(0..2500, true, |_| {});
 }
 
 #[test]
 fn edits_around_programs_that_look_at_heights() {
-    compare_edits(0..4000, |arena| {
+    compare_edits(0..4000, true, |arena| {
         for (id, node) in arena.nodes.iter_mut().enumerate() {
             node.program = CURIOUS[id % CURIOUS.len()];
         }
     });
 }
 
-/// Compares after random edits. `prepare` gets the tree before anything looks at it, and again after each edit.
-fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
+/// Compares after random edits. With `turns` some nodes have a direction of their own. `prepare` gets the tree before anything looks at
+/// it, and again after each edit.
+fn compare_edits(seeds: Range<u64>, turns: bool, prepare: impl Fn(&mut Arena)) {
     let (mut reported, mut changed) = (0usize, 0usize);
     for seed in seeds {
         let mut arena = random_tree_by_size(seed, CHOICES);
@@ -202,9 +208,26 @@ fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
         layout.update(&arena, &arena.roots(0), window, rtl);
         for step in 0..12 {
             let before = boxes(&arena);
+            let directions = |arena: &Arena| -> Vec<bool> {
+                let ids = 0..arena.nodes.len() as u32;
+                ids.map(|id| arena.is_rtl(id, rtl)).collect()
+            };
+            let ran = directions(&arena);
             let mut done = Vec::new();
             for _ in 0..1 + rng.below(3) {
                 done.push(edit(&mut arena, &mut layout, &mut rng, &mut detached));
+            }
+            if turns && rng.chance(40) {
+                let id = rng.below(arena.nodes.len());
+                let rtl = [None, Some(false), Some(true)][rng.below(3)];
+                arena.nodes[id].rtl = rtl;
+                arena.turns = true;
+                done.push(format!("direction {rtl:?} of {id}"));
+            }
+            for (id, runs) in directions(&arena).into_iter().enumerate() {
+                if ran.get(id).is_some_and(|ran| *ran != runs) {
+                    layout.changed_style(id as u32);
+                }
             }
             prepare(&mut arena);
             if rng.chance(15) {
