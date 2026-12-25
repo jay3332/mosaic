@@ -348,6 +348,7 @@ func empty() -> string = asset.text(\"texts/empty.txt\")
 func names() -> List<string> = asset.names(\"texts\")
 const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
 func joined() -> string = both.join(\", \")
+func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
 ";
     let mut project = Project::new();
     let app = project.add_package("app", "");
@@ -355,9 +356,11 @@ func joined() -> string = both.join(\", \")
     project.add_asset(app, "texts/odd.txt", ODD);
     project.add_asset(app, "texts/empty.txt", "");
     project.add_asset(app, "texts/more/last.txt", "");
+    // The longest that there can be.
+    project.add_asset(app, "long.txt", "12 é 👋\n".repeat(90_909));
     let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
-    assert!(count >= 5, "{count}");
+    assert!(count >= 6, "{count}");
 }
 
 /// The interpreter has whole tables, and the C program what is packed for it.

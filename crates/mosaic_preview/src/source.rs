@@ -50,7 +50,7 @@ pub fn load(path: PathBuf, component: Option<String>, watches: bool) -> (Receive
             Ok(workspace) => workspace,
             Err(failure) => return say(&failure.text(style())),
         };
-        let mut watcher = Watcher::for_program(&workspace, workspace.seen());
+        let mut watcher = Watcher::for_workspace(&workspace);
         loop {
             match compile(&workspace, &path, component.as_deref()) {
                 Ok(loaded) => {
@@ -79,7 +79,7 @@ fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher) -> bool {
     watcher.wait(None, &|| true);
     match workspace.refresh() {
         Ok(changed) => {
-            watcher.follow(workspace, workspace.seen());
+            watcher.follow(workspace);
             changed
         }
         // The package is gone. It may come back.

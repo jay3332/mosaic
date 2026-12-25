@@ -540,6 +540,7 @@ const h = asset.text()
 const i = asset.text(3)
 // file: texts/terms.md
 // file: logo.png
+// file: 3
 >> asset.constant 2:22 `"texts/$name.md"`: the path of a text is written out, as in `asset.text("notes.md")`
 >>   note: the text is read while compiling, so its path must be known then; to choose between several, write each: `if is_long { asset.text("long.md") } else { asset.text("short.md") }`
 >> asset.constant 3:22 `name`: the path of a text is written out, as in `asset.text("notes.md")`
