@@ -695,8 +695,13 @@ impl App for Program {
                 self.notified(request, event != NotificationEvent::Refused);
             }
             Notice::Open(_) => super::places::show(),
-            // Programs have no way to ask for the last three yet.
-            Notice::Resumed | Notice::Sleep | Notice::Wake | Notice::Ending => {}
+            // Programs have no way to ask for the last five yet.
+            Notice::Resumed
+            | Notice::Sleep
+            | Notice::Wake
+            | Notice::Ending
+            | Notice::ClipboardForms(..)
+            | Notice::ClipboardContent(..) => {}
         }
         self.views
             .iter()
