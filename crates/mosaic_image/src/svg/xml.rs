@@ -3,16 +3,19 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use super::budget::TEXT;
 use crate::Error;
 
 /// How deep elements can be nested. Drawing takes some stack for each level.
 pub(super) const MAX_DEPTH: usize = 128;
 
 pub(super) struct Element<'a> {
-    /// The name, or nothing if it is not an SVG element.
+    /// The name without a prefix, or nothing if it is not an SVG element.
     pub name: &'a str,
     /// The index after the last element inside this one.
     pub end: usize,
+    /// The index of the element around this one. For the first one, that is itself.
+    pub parent: usize,
     attributes: Range<usize>,
 }
 
@@ -20,15 +23,26 @@ pub(super) struct Element<'a> {
 #[derive(Default)]
 pub(super) struct Document<'a> {
     pub elements: Vec<Element<'a>>,
+    /// Names and values. Names that belong neither to SVG nor to links are empty.
     attributes: Vec<(&'a str, Cow<'a, str>)>,
     /// The text of all style elements.
     pub styles: String,
+    /// Other prefixes than the usual ones for the names of SVG, and for links.
+    prefixes: Vec<(&'a str, bool)>,
+    /// The names of the entities that the document type declares, in order, with the index of the value.
+    entities: Vec<(&'a str, usize)>,
+    values: Vec<&'a str>,
+    /// How many bytes entities can still add.
+    growth: usize,
 }
 
 impl<'a> Document<'a> {
     /// Reads all elements, or only the first one.
     pub fn read(text: &'a str, only_first: bool) -> Result<Document<'a>, Error> {
-        let mut document = Document::default();
+        let mut document = Document {
+            growth: 8 * text.len(),
+            ..Document::default()
+        };
         let mut open: Vec<usize> = Vec::new();
         let mut rest = text;
         while let Some(at) = rest.find('<') {
@@ -36,7 +50,8 @@ impl<'a> Document<'a> {
                 .last()
                 .is_some_and(|&i| document.elements[i].name == "style");
             if is_style {
-                document.styles.push_str(&decode(&rest[..at]));
+                let text = document.decode(&rest[..at])?;
+                document.styles.push_str(&text);
             }
             rest = &rest[at + 1..];
             if let Some(comment) = rest.strip_prefix("!--") {
@@ -50,12 +65,7 @@ impl<'a> Document<'a> {
             } else if rest.starts_with('?') {
                 rest = after(rest, "?>")?.1;
             } else if rest.starts_with('!') {
-                // A document type can have declarations in brackets.
-                let end = rest.find(['>', '[']).ok_or(Error::Truncated)?;
-                if rest[end..].starts_with('[') {
-                    rest = after(&rest[end..], "]")?.1;
-                }
-                rest = after(rest, ">")?.1;
+                rest = document.read_type(rest)?;
             } else if rest.starts_with('/') {
                 rest = after(rest, ">")?.1;
                 let Some(element) = open.pop() else { break };
@@ -64,7 +74,8 @@ impl<'a> Document<'a> {
                     return Ok(document);
                 }
             } else {
-                let (is_empty, after) = document.read_element(rest)?;
+                let parent = open.last().copied().unwrap_or(0);
+                let (is_empty, after) = document.read_element(rest, parent)?;
                 rest = after;
                 if only_first || is_empty && open.is_empty() {
                     return Ok(document);
@@ -80,12 +91,95 @@ impl<'a> Document<'a> {
         Err(Error::Truncated)
     }
 
+    /// Reads a document type and returns what follows. Of the declarations in it, only those of entities matter.
+    fn read_type(&mut self, text: &'a str) -> Result<&'a str, Error> {
+        let (_, end) = split_outside_quotes(text, ['[', '>'])?;
+        let Some(mut rest) = end.strip_prefix('[') else {
+            return Ok(&end[1..]);
+        };
+        loop {
+            rest = &rest[rest.find(['<', ']']).ok_or(Error::Truncated)?..];
+            if rest.starts_with(']') {
+                break;
+            }
+            if let Some(comment) = rest.strip_prefix("<!--") {
+                rest = after(comment, "--")?.1;
+                continue;
+            }
+            let (declaration, after) = split_outside_quotes(rest, ['>'; 2])?;
+            rest = after;
+            if let Some(entity) = declaration.strip_prefix("<!ENTITY")
+                && let Some((name, value)) = entity
+                    .trim_ascii()
+                    .split_once(|c: char| c.is_ascii_whitespace())
+                && let value = value.trim_ascii()
+                && let Some(value) = value
+                    .strip_prefix(['"', '\''])
+                    .and_then(|v| v.strip_suffix(['"', '\'']))
+            {
+                self.entities.push((name, self.values.len()));
+                self.values.push(value);
+            }
+        }
+        // The first one with a name counts.
+        self.entities.sort();
+        self.entities.dedup_by_key(|(name, _)| *name);
+        Ok(after(rest, ">")?.1)
+    }
+
+    /// Replaces references to characters and entities. Unknown ones stay as they are, and so do those in the values of
+    /// entities.
+    fn decode(&mut self, text: &'a str) -> Result<Cow<'a, str>, Error> {
+        if !text.contains('&') {
+            return Ok(Cow::Borrowed(text));
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find('&') {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            // No name is longer than this.
+            let end = rest.bytes().take(64).position(|b| b == b';').unwrap_or(0);
+            let name = rest.get(1..end).unwrap_or("");
+            if let Some(c) = character(name) {
+                out.push(c);
+                rest = &rest[end + 1..];
+            } else if let Ok(i) = self.entities.binary_search_by_key(&name, |(name, _)| name) {
+                let value = self.values[self.entities[i].1];
+                self.growth = self
+                    .growth
+                    .checked_sub(value.len())
+                    .ok_or(Error::Unsupported("entities with this much text"))?;
+                out.push_str(value);
+                rest = &rest[end + 1..];
+            } else {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+        out.push_str(rest);
+        Ok(Cow::Owned(out))
+    }
+
+    /// Which names a prefix is for, if this one matters: those of SVG, or those for links.
+    fn is_link(&self, prefix: &str) -> Option<bool> {
+        match prefix {
+            "svg" => Some(false),
+            "xlink" => Some(true),
+            _ => {
+                let mut known = self.prefixes.iter();
+                known
+                    .find(|(p, _)| *p == prefix)
+                    .map(|(_, is_link)| *is_link)
+            }
+        }
+    }
+
     /// Reads from the name of an element to the end of its tag. Returns whether nothing can be in it, and the rest.
-    fn read_element(&mut self, text: &'a str) -> Result<(bool, &'a str), Error> {
+    fn read_element(&mut self, text: &'a str, parent: usize) -> Result<(bool, &'a str), Error> {
         const WRONG: Error = Error::Corrupt("the XML is wrong");
         let is_end = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '=');
         let (name, mut rest) = text.split_at(text.find(is_end).ok_or(Error::Truncated)?);
-        let name = name.strip_prefix("svg:").unwrap_or(name);
         let first = self.attributes.len();
         let is_empty = loop {
             rest = rest.trim_ascii_start();
@@ -108,17 +202,41 @@ impl<'a> Document<'a> {
                 return Err(WRONG);
             }
             let (value, after) = value[1..].split_once(quote).ok_or(Error::Truncated)?;
-            let name = name.strip_prefix("xlink:").unwrap_or(name);
-            if !name.contains(':') {
-                self.attributes.push((name, decode(value)));
+            let value = self.decode(value)?;
+            if let Some(prefix) = name.strip_prefix("xmlns:") {
+                let is_link = match &*value {
+                    "http://www.w3.org/2000/svg" => Some(false),
+                    "http://www.w3.org/1999/xlink" => Some(true),
+                    _ => None,
+                };
+                if let Some(is_link) = is_link
+                    && self.is_link(prefix).is_none()
+                    && self.prefixes.len() < 8
+                {
+                    self.prefixes.push((prefix, is_link));
+                }
+            } else {
+                self.attributes.push((name, value));
             }
             rest = after;
         };
+        // The prefix can be declared after it is used.
+        for i in first..self.attributes.len() {
+            if let Some((prefix, name)) = self.attributes[i].0.split_once(':') {
+                let is_link = self.is_link(prefix) == Some(true);
+                self.attributes[i].0 = if is_link { name } else { "" };
+            }
+        }
         let end = self.elements.len() + 1;
-        let name = if name.contains(':') { "" } else { name };
+        let name = match name.split_once(':') {
+            None => name,
+            Some((prefix, name)) if self.is_link(prefix) == Some(false) => name,
+            Some(_) => "",
+        };
         self.elements.push(Element {
             name,
             end,
+            parent,
             attributes: first..self.attributes.len(),
         });
         Ok((is_empty, rest))
@@ -135,6 +253,19 @@ impl<'a> Document<'a> {
             .iter()
             .find(|(n, _)| *n == name)
             .map(|(_, value)| &**value)
+    }
+
+    /// How many steps it takes to go through an element's attributes. The data of shapes is counted when it is read.
+    pub fn cost(&self, element: usize) -> u64 {
+        let costs = self.attributes(element).iter().map(|(name, value)| {
+            let is_data = matches!(*name, "d" | "points");
+            30 + if is_data {
+                0
+            } else {
+                TEXT * value.len() as u64
+            }
+        });
+        costs.sum()
     }
 
     /// The elements directly inside another one.
@@ -156,46 +287,39 @@ fn after<'a>(text: &'a str, end: &str) -> Result<(&'a str, &'a str), Error> {
     text.split_once(end).ok_or(Error::Truncated)
 }
 
-/// Replaces character references. Unknown ones stay as they are.
-fn decode(text: &str) -> Cow<'_, str> {
-    if !text.contains('&') {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        // The longest number has eight characters.
-        let end = rest.bytes().take(12).position(|b| b == b';').unwrap_or(0);
-        let name = rest.get(1..end).unwrap_or("");
-        let number = |digits: &str, base| {
-            u32::from_str_radix(digits, base)
-                .ok()
-                .and_then(char::from_u32)
-        };
-        let c = match name {
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "amp" => Some('&'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            _ => match name.strip_prefix('#').map(|n| n.strip_prefix('x').ok_or(n)) {
-                Some(Ok(hex)) => number(hex, 16),
-                Some(Err(decimal)) => number(decimal, 10),
-                None => None,
-            },
-        };
-        if let Some(c) = c {
-            out.push(c);
-            rest = &rest[end + 1..];
-        } else {
-            out.push('&');
-            rest = &rest[1..];
+/// Splits before the first `ends` that isn't in quotes.
+fn split_outside_quotes(text: &str, ends: [char; 2]) -> Result<(&str, &str), Error> {
+    let mut quote = None;
+    let at = text.find(|c| {
+        match quote {
+            Some(open) if c == open => quote = None,
+            None if ends.contains(&c) => return true,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
         }
+        false
+    });
+    Ok(text.split_at(at.ok_or(Error::Truncated)?))
+}
+
+/// The character that a reference stands for without any declaration.
+fn character(name: &str) -> Option<char> {
+    let number = |digits: &str, base| {
+        u32::from_str_radix(digits, base)
+            .ok()
+            .and_then(char::from_u32)
+    };
+    match name {
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "amp" => Some('&'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => match name.strip_prefix('#')?.strip_prefix('x') {
+            Some(hex) => number(hex, 16),
+            None => number(&name[1..], 10),
+        },
     }
-    out.push_str(rest);
-    Cow::Owned(out)
 }
 
 #[cfg(test)]
@@ -226,6 +350,35 @@ mod tests {
         assert_eq!(document.children(0).collect::<Vec<_>>(), [1, 2, 5, 6]);
         assert_eq!(document.children(2).collect::<Vec<_>>(), [3, 4]);
         assert_eq!(Document::read(text, true).unwrap().elements.len(), 1);
+    }
+
+    #[test]
+    fn entities_are_replaced_once() {
+        let start = "<!DOCTYPE svg PUBLIC 'a[b>' \"c\" [\n<!-- ']> <!ENTITY a 'no'> -->\
+                     <!ELEMENT a ANY><!ENTITY a \"it's > & [&b;]\" >\n<!ENTITY % c 'd'>%c;\
+                     <!ENTITY b\n'B'><!ENTITY a 'second'><!ENTITY e SYSTEM 'file'><?x ]>?> ] >";
+        let text = format!("{start}<svg a='&b;&a;&c;&e;'><style>&b;{{}}</style></svg>");
+        let document = Document::read(&text, false).unwrap();
+        assert_eq!(document.get(0, "a"), Some("Bit's > & [&b;]&c;&e;"));
+        assert_eq!(document.styles, "B{}");
+
+        let long = "a".repeat(1000);
+        let text = format!(
+            "<!DOCTYPE svg [<!ENTITY a '{long}'>]><svg a='{}'/>",
+            "&a;".repeat(1000)
+        );
+        assert_eq!(
+            Document::read(&text, false).err(),
+            Some(Error::Unsupported("entities with this much text"))
+        );
+        for text in [
+            "<!DOCTYPE a [",
+            "<!DOCTYPE a [<!ENTITY",
+            "<!DOCTYPE a [<!----",
+            "<!DOCTYPE a [é",
+        ] {
+            assert_eq!(Document::read(text, false).err(), Some(Error::Truncated));
+        }
     }
 
     #[test]
