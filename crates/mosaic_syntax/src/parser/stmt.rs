@@ -408,7 +408,9 @@ impl Parser<'_> {
                 p.bump();
                 StmtKind::Go(p.ident())
             }),
-            T::Raw if self.at_prefix() && !self.at_raw_text() => self.add_kind(|p| StmtKind::Expr(p.raw_branch())),
+            T::Raw if self.at_prefix() && !self.at_raw_text() => {
+                self.add_kind(|p| StmtKind::Expr(p.raw_branch()))
+            }
             T::Const => self.add(Self::const_in_block),
             T::Func if next.is_word() => self.add_some(Self::local_function),
             T::Async if next == T::Func => self.add_some(Self::local_function),

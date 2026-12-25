@@ -1957,8 +1957,8 @@ const a = 1 + raw 2
 const b = [raw
   "c"]
 ---
-1:15 error syntax.mode at `raw`: `raw` goes right after the name of an argument
-    note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
+1:15 error syntax.mode at `raw`: `raw` goes in front of a whole value
+    note: For example `background: raw #101010`, or in a branch `if dark { raw #101010 } else { color.surface }`.
 3:3 error syntax.missing_comma at `"c"`: a comma is missing before `"c"`
     fix (Certain): add the comma
 
