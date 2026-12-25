@@ -184,12 +184,12 @@ export const strokeArc = (c, at, radius, start, sweep, stroke) => {
   c.arc(at.$x, at.$y, Math.max(radius, 0), start * Math.PI / 180, (start + Math.max(Math.min(sweep, 360), -360)) * Math.PI / 180, sweep < 0);
   c.stroke();
 };
-/** The std's `FillRule`. */
-const rules = ['nonzero', 'evenodd'];
-export const fillPath = (c, path, paint, rule = 0) => fillWith(c, paint, tracePath(c, path), rules[rule]);
+/** For the std's `FillRule`. */
+export const ruleOf = rule => rule ? 'evenodd' : 'nonzero';
+export const fillPath = (c, path, paint, rule = 0) => fillWith(c, paint, tracePath(c, path), ruleOf(rule));
 export const clipPath = (c, path, rule) => {
   tracePath(c, path);
-  c.clip(rules[rule]);
+  c.clip(ruleOf(rule));
 };
 export const strokePath = (c, path, stroke) => {
   pen(c, stroke);

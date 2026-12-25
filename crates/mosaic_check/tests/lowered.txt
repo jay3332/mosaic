@@ -360,7 +360,7 @@ component main.Page {
   block 2 in 0() {
     Text {
       text = "a"
-      max_lines = 1
+      max_lines = wrap(1)
     }
   }
   block 3 in 0() {

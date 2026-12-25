@@ -170,8 +170,8 @@ impl Parser<'_> {
         };
         let text = &self.text[word.start as usize..word.end as usize];
         // The others are names that someone may use.
-        if self.prev.span != left.span || !matches!(text, "px" | "fr" | "deg" | "ms" | "kb" | "mb")
-        {
+        let is_unit = matches!(text, "px" | "fr" | "deg" | "ms" | "kb" | "mb" | "gb");
+        if self.prev.span != left.span || !is_unit {
             return false;
         }
         *none = unit(text);
