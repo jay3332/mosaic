@@ -313,10 +313,10 @@ fn files_that_a_program_reads_are_watched() {
     });
     let watched = |client: &Client| -> Vec<String> {
         let asked = client.said.iter().rev();
-        let mut asked = asked.filter(|said| text(said, "method") == "client/registerCapability");
-        let last = asked.next().expect("it asks");
-        let watchers = last.at("params.registrations.0.registerOptions.watchers");
-        let watchers = watchers.and_then(Json::as_arr).unwrap().iter();
+        let mut asked = asked.filter_map(|said| said.at("params.registrations.0"));
+        let assets = asked.find(|one| text(one, "id") == "mosaic-assets");
+        let watchers = assets.and_then(|one| one.at("registerOptions.watchers"));
+        let watchers = watchers.and_then(Json::as_arr).into_iter().flatten();
         watchers
             .map(|w| text(w, "globPattern").to_owned())
             .collect()
