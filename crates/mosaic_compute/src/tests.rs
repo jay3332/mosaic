@@ -657,6 +657,20 @@ fn costs_belong_to_the_card_that_showed_them() {
     assert_eq!(compute.costs, crate::costs::Costs::default());
 }
 
+/// A card that doesn't take a kernel is asked for that once, and for nothing else.
+#[test]
+fn a_kernel_that_was_refused_needs_no_room() {
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    fate.refused_at.set(Some(1));
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Card));
+    for _ in 0..3 {
+        let result = chain(&mut compute, &kernel, &[NEVER], true);
+        assert_eq!(result, Ok(expected(1)));
+        assert_eq!(fate.calls.get(), 1);
+    }
+}
+
 /// A kernel only for the processor. Its items take as many nanoseconds of the made-up time as they say.
 fn taking() -> Rc<Kernel> {
     Kernel::new(Shader::none(1), |items, columns, _| {

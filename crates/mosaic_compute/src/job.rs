@@ -301,6 +301,12 @@ impl Job {
         if !forced && !cost.is_for_card(&load, latency, start, all.threads) {
             return Ok(false);
         }
+        // A card that can't have the kernel needs no room for its result.
+        if let Err(trouble) = all.program(&self.kernel) {
+            all.trouble(trouble);
+            self.card = false;
+            return Ok(false);
+        }
         // Lists that a lost card had come first. This can't be in the middle of something, because then they would be here.
         for data in self.lists() {
             if !all.settle(data.node(), wait)? {
