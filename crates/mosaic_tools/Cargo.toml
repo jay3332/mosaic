@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 mosaic_base.workspace = true
 mosaic_syntax.workspace = true
+mosaic_bind = { path = "../mosaic_bind" }
 mosaic_ir.workspace = true
 mosaic_check.workspace = true
 mosaic_locale = { workspace = true, features = ["files"] }
@@ -17,6 +18,7 @@ mosaic_package.workspace = true
 mosaic_abi.workspace = true
 mosaic_scene.workspace = true
 mosaic_interp.workspace = true
+mosaic_js = { path = "../mosaic_js" }
 mosaic_paint.workspace = true
 mosaic_text.workspace = true
 mosaic_tui = { path = "../mosaic_tui" }

@@ -1,4 +1,5 @@
 import { Many, ListOf } from './shared.mjs';
+import { Part } from './parts.mjs';
 export { debounce, type DebounceSettings } from './debounce.mjs';
 export { chunk as inPieces, default as chunk } from './chunk.mjs';
 export * as texts from './texts.mjs';
@@ -54,3 +55,6 @@ export declare const EMPTY: readonly [];
 export declare const LIMITS: { readonly length: 9007199254740991; readonly pieces: 100 };
 export declare const urlAlphabet: string;
 export { sum as total };
+export { default as halved } from "./halved.cjs";
+export { part } from './parts.mjs';
+export declare function grown(it: Part, by: number): Part;

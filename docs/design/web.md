@@ -3,11 +3,14 @@
 What `mosaic build --target web` makes, and how. The goal is the page a careful person would write by hand: real HTML elements, plain CSS, and only the JavaScript that the program needs.
 Meaning comes from [language.md](language.md), order of effects from [runtime.md](runtime.md), and layout from [css-mapping.md](css-mapping.md).
 
+`dist` has a folder for each target, or `--out` says where it goes. A build puts a finished folder in place of the one before, so nobody sees half of one.
+Files that no build has made stay, and a folder that has only such files is refused.
+
 ```
-dist/index.html   the first screen as HTML, with the CSS it needs inside
-dist/app.js       one ES module: components and the parts of the runtime they use
-dist/app.css      the rest of the styles, when there is enough to be worth a file
-dist/assets/…     fonts and pictures, named by content
+dist/web/index.html   the first screen as HTML, with the CSS it needs inside
+dist/web/app.js       one ES module: components and the parts of the runtime they use
+dist/web/app.css      the rest of the styles, when there is enough to be worth a file
+dist/web/assets/…     fonts and pictures, named by content
 ```
 
 ## Components
