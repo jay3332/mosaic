@@ -157,7 +157,7 @@ impl Names {
         let mut vars = vec![NONE; script.vars.len()];
         let mut readable = Readable::new(&found.globals);
         for var in &found.scopes[0].declared {
-            vars[var.0 as usize] = readable.choose(script.vars.name(*var), true);
+            vars[var.0 as usize] = readable.choose(script.vars.name(*var));
         }
         for scope in &found.scopes[1..] {
             readable.scope += 1;
@@ -165,7 +165,7 @@ impl Names {
                 readable.take(vars[var.0 as usize]);
             }
             for var in &scope.declared {
-                vars[var.0 as usize] = readable.choose(script.vars.name(*var), false);
+                vars[var.0 as usize] = readable.choose(script.vars.name(*var));
             }
         }
         Self {
@@ -191,8 +191,8 @@ struct Readable<'a> {
 struct Wish {
     text: String,
     names: Vec<u32>,
-    /// How many of them have been taken at the top, where names are never free again.
-    taken: usize,
+    /// A scope, and how many of them it has tried. Names are never free again in the same one.
+    tried: (u32, usize),
 }
 
 const NEVER: u32 = u32::MAX;
@@ -214,14 +214,17 @@ impl<'a> Readable<'a> {
     }
 
     /// The first name for a wish that is free in the current scope, which has it from now on.
-    fn choose(&mut self, wish: Symbol, is_top: bool) -> u32 {
+    fn choose(&mut self, wish: Symbol) -> u32 {
         let wish = self.wishes.entry(wish).or_insert_with(|| Wish {
             text: readable_name(wish.as_str()),
             names: Vec::new(),
-            taken: 0,
+            tried: (self.scope, 0),
         });
-        let mut i = if is_top { wish.taken } else { 0 };
+        if wish.tried.0 != self.scope {
+            wish.tried = (self.scope, 0);
+        }
         loop {
+            let i = wish.tried.1;
             if i == wish.names.len() {
                 let name = match i {
                     0 => wish.text.clone(),
@@ -240,12 +243,9 @@ impl<'a> Readable<'a> {
             }
             let name = wish.names[i];
             let used_in = &mut self.used_in[name as usize];
-            i += 1;
+            wish.tried.1 += 1;
             if *used_in != self.scope && *used_in != NEVER {
                 *used_in = self.scope;
-                if is_top {
-                    wish.taken = i;
-                }
                 return name;
             }
         }
