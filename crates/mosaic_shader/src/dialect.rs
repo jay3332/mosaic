@@ -36,13 +36,8 @@ pub enum Language {
 
 /// What NVRTC and `nvcc` have to be told so that numbers with 32 bits are computed as the language says. Without the first one, `a * b + c` is
 /// rounded once and not twice. The others are so if nobody says anything else, but `nvcc` also takes options from the environment: numbers near
-/// zero stay, and quotients and roots are the nearest number.
-pub const CUDA_OPTIONS: &[&str] = &[
-    "-fmad=false",
-    "-ftz=false",
-    "-prec-div=true",
-    "-prec-sqrt=true",
-];
+/// zero stay, and quotients are the nearest number. Clang does the same with `-ffp-contract=off`.
+pub const CUDA_OPTIONS: &[&str] = &["-fmad=false", "-ftz=false", "-prec-div=true"];
 
 /// A piece of text.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -143,6 +138,8 @@ impl Language {
             // Otherwise it depends on the options of the compiler how exact they are.
             (Self::Metal, name) => format!("precise::{name}"),
             (Self::Cuda, "abs") => "fabsf".into(),
+            // `sqrtf` would be another option for `nvcc`, and one more that clang only knows by another name.
+            (Self::Cuda, "sqrt") => "__fsqrt_rn".into(),
             (Self::Cuda, name) => format!("{name}f"),
             (_, name) => name.into(),
         }
@@ -405,6 +402,7 @@ static void h(thread mo_Run& run) { run.stop = as_type<uint>(2.0f); }
         let cuda = Language::Cuda.spell(TEXT);
         assert!(cuda.contains("__device__ static inline int f(mo_Run& run, float a, A b) {"));
         assert!(cuda.contains("int(floorf(a))"));
+        assert_eq!(Language::Cuda.spell("native_sqrt(a)"), "__fsqrt_rn(a)");
     }
 
     #[test]

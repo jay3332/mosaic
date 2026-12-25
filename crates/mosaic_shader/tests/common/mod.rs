@@ -835,7 +835,7 @@ fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
     // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
     let chooses = matches!(
         case.name.as_str(),
-        "smallest" | "greatest" | "clamp_float" | "clamp_f32"
+        "smallest" | "greatest" | "clamp_float" | "clamp_f32" | "matched_f32"
     );
     // So do colors, and there infinity becomes NaN on the way.
     let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());

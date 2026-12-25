@@ -103,15 +103,14 @@ enum Kind {
     Clang(PathBuf),
 }
 
-/// What an option for NVRTC and `nvcc` is for clang, which is exact with quotients and roots, and keeps numbers near zero, if nobody says otherwise.
+/// What an option for NVRTC and `nvcc` is for clang, whose quotients are exact and which keeps numbers near zero, if nobody says otherwise.
 fn for_clang(option: &str) -> Vec<String> {
     let own = match option {
         "-fmad=false" => "-ffp-contract=off",
         "-fmad=true" => "-ffp-contract=fast",
         "-ftz=true" => "-fgpu-flush-denormals-to-zero",
         "-prec-div=false" => "-mllvm -nvptx-prec-divf32=1",
-        "-prec-sqrt=false" => "-mllvm -nvptx-prec-sqrtf32=0",
-        "-ftz=false" | "-prec-div=true" | "-prec-sqrt=true" => "",
+        "-ftz=false" | "-prec-div=true" => "",
         // What `QUIET` says, and that it doesn't know all of a new version of CUDA.
         _ if option.starts_with("-diag-suppress") => {
             "-Wno-unused-function -Wno-unused-but-set-variable -Wno-unknown-cuda-version"

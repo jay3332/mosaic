@@ -130,6 +130,13 @@ export func clamp_f32(a: float32, b: float32, c: float32) -> (float32, float32, 
 export func near_parts_f32(a: float32) -> (float32, float32, float32) = (a.abs(), a.floored(), a.sqrt())
 export func small_near_lerp_f32(a: float32, b: float32, t: float32) -> float32 = a.lerp(b, t)
 export func round_f32(a: float32) -> (bool, int) = (a.is_nan(), float(a).round())
+export func matched_f32(a: float32) -> int = match a {
+  case 0.0 => 0
+  case 0.1 | 10.0 => 1
+  case 0.5..2.5 => 2
+  case 2.5..<88.72284 => 3
+  case _ => 4
+}
 
 // Drivers turn comparisons around when they are negated, which is wrong for NaN, or compute them with 16 bits then.
 

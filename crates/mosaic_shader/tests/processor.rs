@@ -37,8 +37,8 @@ const CUDA: &str = "#define __device__
 #define __float_as_uint as_uint
 #define __uint_as_float as_float
 static int __mulhi(int a, int b) { return int((int64_t(a) * int64_t(b)) >> 32); }
-static uint __umulhi(uint a, uint b) { return uint((uint64_t(a) * uint64_t(b)) >> 32); }
 #include <math.h>
+static float __fsqrt_rn(float x) { return sqrtf(x); }
 #define __noinline__
 static long long __double_as_longlong(double x) { long long y; memcpy(&y, &x, 8); return y; }
 static double __longlong_as_double(long long x) { double y; memcpy(&y, &x, 8); return y; }

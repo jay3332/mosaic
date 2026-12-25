@@ -105,7 +105,6 @@ fn every_option_is_needed() {
         ("-fmad=false", "-fmad=true", "small_not_contracted"),
         ("-ftz=false", "-ftz=true", "add_f32"),
         ("-prec-div=true", "-prec-div=false", "near_div_f32"),
-        ("-prec-sqrt=true", "-prec-sqrt=false", "near_sqrt"),
     ];
     assert_eq!(needs.map(|(option, ..)| option), CUDA_OPTIONS);
     for compiler in &compilers {
