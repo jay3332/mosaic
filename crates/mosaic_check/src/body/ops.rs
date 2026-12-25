@@ -301,7 +301,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         match op {
             Op::And | Op::Or => self.logic(op, a, b, span),
-            Op::Coalesce => self.or_else(a, b, span, want),
+            Op::Coalesce => self.coalesce(a, b, span, want),
             Op::In => self.contained_in(a, b, span),
             Op::Eq | Op::Ne => self.equality(op, a, b, span),
             Op::Lt | Op::Le | Op::Gt | Op::Ge => self.comparison(op, a, b, span),

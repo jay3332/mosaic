@@ -46,7 +46,7 @@ impl Parser<'_> {
             T::LBrace if !self.ctx.head => return self.block_value(),
             T::Func if self.nth(1) == T::LParen => return self.function_literal(),
             T::Lt if self.at_jsx() => return self.jsx(),
-            T::Underscore if self.is_in_reached_pattern() => ExprKind::Name(Symbol::new("_")),
+            T::Underscore if self.ctx.pattern => ExprKind::Name(Symbol::new("_")),
             T::Underscore => {
                 self.report(Diagnostic::error(
                     "syntax.expected",
@@ -90,30 +90,6 @@ impl Parser<'_> {
         };
         self.bump();
         Expr { span, kind }
-    }
-
-    /// Whether this is a part of the pattern in `s.reaches(.failed(_))`, which is read like the argument of any other call.
-    #[cold]
-    fn is_in_reached_pattern(&self) -> bool {
-        let mut inside = 0;
-        for at in (2..self.pos).rev() {
-            match self.tokens[at].kind {
-                T::RParen => inside += 1,
-                T::LParen if inside > 0 => inside -= 1,
-                T::LParen => {
-                    let name = self.tokens[at - 1].span;
-                    if self.tokens[at - 2].kind != T::Dot {
-                        return false;
-                    }
-                    if self.slice(name) == "reaches" {
-                        return true;
-                    }
-                }
-                T::LBrace | T::RBrace => return false,
-                _ => {}
-            }
-        }
-        false
     }
 
     /// `.name`
@@ -396,7 +372,8 @@ impl Parser<'_> {
             if !p.starts_operand() {
                 return None;
             }
-            let first = p.expr();
+            let ctx = super::Ctx { key: true, ..p.ctx };
+            let first = p.within(ctx, Self::expr);
             if p.at(T::Colon) {
                 p.bump();
                 let value = p.expr_after("`:`");
@@ -534,7 +511,30 @@ impl Parser<'_> {
             },
             _ => None,
         });
+        let shows = |stmt: &Stmt| match &stmt.kind {
+            StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Call(_) => self.slice(e.span).starts_with(char::is_uppercase),
+                ExprKind::Str(_) => !is_alone,
+                ExprKind::If(_) => self.slice(e.span).contains(char::is_uppercase),
+                _ => false,
+            },
+            _ => false,
+        };
+        let shows_views = before.is_empty()
+            && (!is_alone || value.is_none())
+            && !block.stmts.is_empty()
+            && block.stmts.iter().all(shows);
         let diagnostic = match value {
+            _ if shows_views => diagnostic
+                .note("One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.")
+                .fix_edits(
+                    FixStatus::Likely,
+                    "show them with a function",
+                    vec![
+                        self.edit(span.start, span.start, "run(() => "),
+                        self.edit(span.end, span.end, ")"),
+                    ],
+                ),
             Some((e, false)) if is_alone => {
                 let new = format!("{before}{}", self.slice(e.span));
                 diagnostic.fix(
@@ -725,8 +725,8 @@ impl Parser<'_> {
             self.bump();
             let ctx = super::Ctx {
                 head: true,
-                free: false,
                 guard: true,
+                ..super::Ctx::BLOCK
             };
             Some(self.beside(|p| p.within(ctx, |p| p.expr_after("`if`"))))
         } else {

@@ -234,14 +234,6 @@ impl<'a> Checker<'a> {
         needs
     }
 
-    pub(super) fn modifier_place(&mut self, span: Span, word: &str, place: &str) {
-        self.report(Diagnostic::error(
-            "function.modifier",
-            span,
-            format!("`{word}` is only allowed in {place}"),
-        ));
-    }
-
     pub(crate) fn modifiers(&mut self, id: FuncId, ast: &'a ast::Func) {
         let info = &self.funcs[id];
         let of_type = matches!(info.owner, Owner::Extend(_) | Owner::Trait(_));
@@ -318,10 +310,7 @@ impl<'a> Checker<'a> {
             ));
         }
         if ast.is_intrinsic && !is_std {
-            wrong.push((
-                word("intrinsic"),
-                "`intrinsic` functions are part of the compiler, so only the standard library has them".into(),
-            ));
+            self.is_reserved(ast.name.span);
         }
         for (span, message) in wrong {
             let text = &self.project.sources.file(span.file).text;
@@ -330,13 +319,22 @@ impl<'a> Checker<'a> {
             let whole = Span::new(span.file, span.start, span.end + space as u32);
             let shown = self.text(span).split(' ').next().unwrap_or("").to_string();
             let diagnostic = Diagnostic::error("function.modifier", span, message);
-            if shown == "intrinsic" && ast.body.is_none() {
-                // Without the word, the body would be missing.
-                self.report(diagnostic);
-                continue;
-            }
             self.report(diagnostic.fix(FixStatus::Likely, format!("remove `{shown}`"), whole, ""));
         }
+    }
+
+    /// `intrinsic` in a program, before the name of what is declared.
+    pub fn is_reserved(&mut self, name: Span) {
+        let before = &self.project.sources.file(name.file).text[..name.start as usize];
+        let word = before.rfind("intrinsic").map_or(name, |start| {
+            let end = start + "intrinsic".len();
+            Span::new(name.file, start as u32, end as u32)
+        });
+        self.report(Diagnostic::error(
+            "syntax.reserved",
+            word,
+            "what is `intrinsic` is part of the compiler, so only the standard library has it",
+        ));
     }
 
     /// Where a modifier of a function stands.

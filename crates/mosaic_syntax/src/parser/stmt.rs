@@ -404,6 +404,11 @@ impl Parser<'_> {
                 StmtKind::Expect(p.expr_here())
             }),
             T::Expect if next == T::LParen && next_same_line => self.add_kind(Self::expect_call),
+            T::Assert if self.at_prefix() => self.add_kind(Self::assert),
+            T::Assert if self.in_test && next == T::LParen && next_same_line => {
+                self.read_as(T::Expect);
+                self.add_kind(Self::expect_call)
+            }
             T::Go if next.is_name() && next_same_line => self.add_kind(|p| {
                 p.bump();
                 StmtKind::Go(p.ident())
