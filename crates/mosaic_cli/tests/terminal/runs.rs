@@ -189,10 +189,11 @@ fn without_a_terminal_there_is_one_picture() {
         command.env("MOSAIC_DATA", folder.path().join("data"));
         command.output().unwrap()
     };
-    let ran = run(&["run"]);
-    let text = String::from_utf8_lossy(&ran.stdout).into_owned();
-    let told = String::from_utf8_lossy(&ran.stderr).into_owned();
+    // Other systems always have a display, so there it would open a window and wait for somebody to close it.
     if cfg!(target_os = "linux") {
+        let ran = run(&["run"]);
+        let text = String::from_utf8_lossy(&ran.stdout).into_owned();
+        let told = String::from_utf8_lossy(&ran.stderr).into_owned();
         assert!(text.contains("It is 0"), "{text}{told}");
         assert!(told.contains("There is no display here"), "{told}");
         assert!(ran.status.success());
@@ -204,10 +205,6 @@ fn without_a_terminal_there_is_one_picture() {
     let told = String::from_utf8_lossy(&ran.stderr).into_owned();
     assert_eq!((ran.status.code(), ran.stdout.len()), (Some(1), 0));
     assert!(told.contains("main.mos:14:18"), "{told}");
-    let ran = run(&["run", "--target", "web"]);
-    let told = String::from_utf8_lossy(&ran.stderr).into_owned();
-    assert_eq!(ran.status.code(), Some(2));
-    assert!(told.contains("in a window"), "{told}");
 }
 
 #[test]

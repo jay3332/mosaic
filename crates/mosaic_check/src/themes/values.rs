@@ -1,6 +1,6 @@
 //! The code of values, and what every theme gives to every token.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::visit::read;
@@ -40,7 +40,7 @@ impl VisitorMut for Replace<'_> {
 
 /// What themes with the same functions in the place of others share.
 struct Swapped {
-    replaced: Rc<Map<FuncId, FuncId>>,
+    replaced: Arc<Map<FuncId, FuncId>>,
     /// Functions with the ones that are called in their place.
     new: Map<FuncId, FuncId>,
 }
@@ -103,7 +103,7 @@ impl<'a> Checker<'a> {
         let is_first = first.is_some_and(|first| std::ptr::eq(first, ast));
         let is_failed = ty == TypeTable::ERROR && is_first && ast.ty.is_none();
         let want = (!is_failed).then_some(ty);
-        let (code, effects, closures) = self.token_code(theme, &ast.value, want);
+        let (code, effects, closures) = self.token_code(theme, id, &ast.value, want);
         self.themes.effects.push(effects);
         self.plain_value(theme, id, code, closures)
     }
@@ -121,7 +121,7 @@ impl<'a> Checker<'a> {
             return expr;
         }
         // Values have no variables, but functions do.
-        let info = FuncInfo::made(self.themes.infos[theme].module, Owner::Made, Rc::from([]));
+        let info = FuncInfo::made(self.themes.infos[theme].module, Owner::Made, Arc::from([]));
         let name = self.program.tokens[id].name;
         let func = self.new_func(name, expr.span, info);
         self.funcs[func].closures = closures;
@@ -146,7 +146,7 @@ impl<'a> Checker<'a> {
             if !replaced.is_empty() {
                 let known = shared
                     .iter()
-                    .position(|s| Rc::ptr_eq(&s.replaced, &replaced));
+                    .position(|s| Arc::ptr_eq(&s.replaced, &replaced));
                 let known = known.unwrap_or_else(|| {
                     let new = self.swapped(&replaced);
                     shared.push(Swapped { replaced, new });

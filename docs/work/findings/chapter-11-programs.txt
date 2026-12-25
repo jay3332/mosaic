@@ -1,0 +1,3316 @@
+Programs that chapter-11.md names, each below its name.
+To unpack them into an empty folder: awk '/^=== /{close(f); f=$2; d=f; sub("[^/]*$","",d); system("mkdir -p " d); next} f{print >f}' chapter-11-programs.txt
+
+=== a/floors.py
+"""What decides the least width of a component's content: each content with `self.width`, in a row where its share is 133.33px."""
+import os, re, resource, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); M = os.environ.get("MOSAIC", "mosaic")
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (2_000_000 * 1024,) * 2)
+HEAD = '''func pic(w: int, h: int) -> image { return image.values(List.filled(w * h, 0.5), width: w) }
+layout Stairs(step: px = 5px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var at = 0px
+    for c in children { c.place(x: at, y: at); at += step }
+    return Size(limits.width, 20px)
+  }
+}
+component Inner { property w: px
+  Box(width: w, height: 10px) }
+context wide: px = 10px
+component Reads {
+  consume wide
+  Box(width: wide, height: 10px)
+}
+theme Loose { space { lg = 150px } }
+theme Tight { space { lg = 5px } }
+component Frame {
+  property children: View
+  Column { children }
+}
+'''
+CASES = {
+ "aspect and height": 'Box(height: self.width / 4, aspect: 8.0)',
+ "aspect": 'Box(height: 10px, aspect: if self.width > 200px { 1.0 } else { 30.0 })',
+ "min_height with aspect": 'Box(height: 10px, min_height: self.width / 4, aspect: 8.0)',
+ "a picture's height": 'Image(pic(80, 40), height: self.width * 0.6, label: "")',
+ "a picture's height, cover": 'Image(pic(80, 40), height: self.width * 0.6, fit: .cover, label: "")',
+ "clip": 'Row(clip: self.width >= 200px) { Box(width: 300px, height: 10px) }',
+ "fill": 'Row { Box(width: 300px, height: 10px, fill: self.width >= 200px) }',
+ "fill in a rule": 'Row { Box(width: 300px, height: 10px, when self.width >= 200px { set fill = true }) }',
+ "axis": 'Scroll(label: "s", height: 20px, axis: if self.width >= 200px { .horizontal } else { .vertical }) { Box(width: 300px, height: 10px) }',
+ "column_span": 'Grid(columns: [100px, 200px]) { Box(height: 10px, column_span: if self.width >= 200px { 1 } else { 2 }) }',
+ "column_span, hug": 'Grid(columns: [.hug, .hug]) { Box(width: 100px, height: 10px); Box(width: 100px, height: 10px, column_span: if self.width >= 200px { 2 } else { 1 }) }',
+ "for": 'Row { for i in 0..<(self.width / 50px).round() key i { Box(width: 60px, height: 10px) } }',
+ "if": 'if self.width >= 200px { Box(width: 10px, height: 10px) } else { Box(width: 300px, height: 10px) }',
+ "inner component": 'Inner(w: self.width * 1.5)',
+ "frame around": 'Frame { Box(width: self.width * 1.5, height: 10px) }',
+ "gap": 'Row(gap: raw self.width) { Box(size: 10px); Box(size: 10px) }',
+ "min_width": 'Box(min_width: self.width * 1.5, height: 10px)',
+ "max_width": 'Box(width: 300px, max_width: self.width * 1.5, height: 10px)',
+ "a layout's parameter": 'Stairs(step: self.width / 20) { Box(size: 10px); Box(size: 10px) }',
+ "clip: true around": 'Row(clip: true) { Box(width: self.width * 1.5, height: 10px) }',
+ "text cut": 'Text("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", overflow: if self.width >= 200px { .ellipsis } else { .wrap })',
+ "theme": 'Column(theme: if self.width >= 200px { Tight } else { Loose }) { Box(pad_x: space.lg, height: 10px) }',
+ "theme, further in": 'Column(theme: if self.width >= 200px { Tight } else { Loose }) { Row { Box(pad_x: space.lg, height: 10px) } }',
+ "context": 'provide wide = self.width * 1.5 { Reads() }',
+ "match": 'match (self.width / 200px).floor() { 0 => Box(width: 300px, height: 10px)\n _ => Box(width: 10px, height: 10px) }',
+ "size of an icon": 'Icon(.plus, size: self.width * 1.5)',
+ "width in %": 'Row { Box(width: if self.width >= 200px { 10% } else { 300px }, height: 10px) }',
+ "opacity (harmless)": 'Box(width: 20px, height: 10px, opacity: self.width / 1000px)',
+ "height (harmless)": 'Box(width: 20px, height: self.width / 4)',
+ "in a layer (harmless)": 'Box(width: 20px, height: 10px) { Layer(anchor: .below) { Box(width: self.width * 2, height: 10px) } }',
+ "in a scroll (harmless)": 'Scroll(label: "s", axis: .horizontal) { Box(width: self.width * 2, height: 10px) }',
+ "in a fixed box (harmless)": 'Box(width: 50px) { Box(width: self.width * 2, height: 10px) }',
+ "columns (harmless)": 'Grid(columns: max((self.width / 60px).floor(), 1)) { Box(height: 10px); Box(height: 10px) }',
+ "min_width: 0px around (harmless)": 'Row { Box(width: .fill, min_width: 0px) { Box(width: self.width * 2, height: 10px) } }',
+ "max_width around (harmless)": 'Box(max_width: 50px) { Box(width: self.width * 2, height: 10px) }',
+ "text cut (harmless)": 'Text("aaaaaaaaaaaa ${self.width}", overflow: .ellipsis)',
+ "a text's place (harmless)": 'Box(width: 20px, height: 10px, offset_x: self.width / 2)',
+}
+def run(command, path):
+    r = subprocess.run([M, command, "--color", "never", path], capture_output=True, text=True, timeout=60, preexec_fn=limit)
+    return r.stdout + r.stderr
+def program(content, root, least, extra=""):
+    return HEAD + extra + f'''component C {{
+  {root}(width: .fill, {least}height: 60px{"" if root != "Scroll" else ', label: "s"'}) {{
+    {content}
+  }}
+}}
+component App {{ Row(width: 400px) {{ C(id: "c"); Box(fill: true, height: 10px); Box(fill: true, height: 10px) }} }}
+test "a" {{ let v = render App() at (1000px, 300px); print("${{v.by_id("c").bounds.width}} wide"); expect false }}
+'''
+def look(text):
+    path = os.path.join(HERE, "zz_floors.mos"); open(path, "w").write(text)
+    out = run("test", path)
+    if "layout.cyclic" in out: return "refused"
+    m = re.search(r"([\d.e+]+)px wide", out)
+    if m: return m.group(1)[:7]
+    if "turn.endless" in out: return "turn.endless"
+    return "? " + " | ".join(l for l in out.split("\n") if l.strip())[:230]
+for name, content in CASES.items():
+    if len(sys.argv) > 1 and not any(a in name for a in sys.argv[1:]): continue
+    print(f"{name:28} as it is: {look(program(content, 'Column', '')):14}  with min_width 0: {look(program(content, 'Column', 'min_width: 0px, '))}")
+
+=== a/gen.py
+#!/usr/bin/env python3
+"""gen.py FIRST COUNT [PER_FILE] [-k]: random trees as Mosaic programs, run by `mosaic test`, compared with the model of the chapter.
+Run it in the folder of the repository, because model.py reads spec/model/layout.py. $MOSAIC is the command to test."""
+import json, os, random, re, resource, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import model
+A, SPACE, LINE, ASCENT = 8.906219482421875, 22.256866455078125 - 2 * 8.906219482421875, 24.0, 17.8203125
+model.SP = SPACE
+model.LETTER = A
+M = os.environ.get("MOSAIC", "mosaic")
+HERE = os.path.dirname(os.path.abspath(__file__))
+ALIGNS = ["Start", "Center", "End", "Stretch", "Baseline", "TopStart", "Top", "TopEnd", "BottomStart", "Bottom", "BottomEnd"]
+PICTURES = [(40, 20), (30, 60), (100, 50), (200, 120), (24, 24)]
+def snake(n): return "." + re.sub(r"(?<!^)([A-Z])", r"_\1", n).lower()
+def num(v): return f"{v:g}"
+HEAD = '''func pic(w: int, h: int) -> image { return image.values(List.filled(w * h, 0.5), width: w) }
+layout Masonry {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let column = (limits.width - 12px) / 3
+    var heights = [0px, 0px, 0px]
+    for c in children {
+      var i = 0
+      for j in 0..<3 { if heights[j] < heights[i] { i = j } }
+      c.place(x: (column + 6px) * i, y: heights[i], width: column)
+      heights[i] += c.height + 6px
+    }
+    return Size(limits.width, max((heights.max()) - 6px, 0px))
+  }
+}
+layout Overlap {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    var end = 0px
+    var height = 0px
+    for c in children {
+      c.place(x: x, y: 0px)
+      end = x + c.width
+      x += c.width * 0.75
+      height = max(height, c.height)
+    }
+    return Size(end, height)
+  }
+}
+layout Stack {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var width = 0px
+    var height = 0px
+    for c in children {
+      c.place(x: 0px, y: height, width: min(limits.width, c.natural_width + 7px))
+      width = max(width, c.width)
+      height += c.height
+    }
+    return Size(width, height)
+  }
+}
+layout Skips {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var at = 0px
+    var even = true
+    for c in children {
+      if even {
+        let w = min(c.natural_width, limits.width)
+        c.place(x: at, y: at, width: w, height: c.measure(width: w).height + 3px)
+        at += 5px
+      }
+      even = !even
+    }
+    return Size(min(limits.width, 200px), at + 40px)
+  }
+}
+layout Whole {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var first = true
+    for c in children {
+      if first { c.place(x: 0px, y: 0px, width: limits.width, height: limits.height) }
+      first = false
+    }
+    return Size(limits.width, limits.height)
+  }
+}
+'''
+def extent(r, up):
+    n = r.randrange(100)
+    if n < 54: return ["auto"]
+    if n < 62: return ["hug"]
+    if n < 75: return ["fr", r.choice([1, 1, 1, 2, 0.5, 0.25, 0])]
+    if n < 91: return ["px", r.randint(0, 160 if up else 260)]
+    return ["%", r.choice([0.25, 0.5, 0.75, 1, 1.25, 0])]
+def written(e):
+    t = e[0]
+    if t in ("auto", "hug"): return "." + t
+    if t == "fr": return ".fill" if e[1] == 1 else num(e[1]) + "fr"
+    if t == "px": return num(e[1]) + "px"
+    return num(e[1] * 100) + "%"
+def edges(r, most):
+    n = r.randrange(4)
+    if n == 0: return [r.randint(0, most)] * 4
+    if n == 1:
+        x, y = r.randint(0, most), r.randint(0, most)
+        return [y, x, y, x]
+    return [r.randint(0, most) for _ in range(4)]
+def node(r, nodes, depth, inside, choices):
+    c = lambda p: r.randrange(100) < p
+    i = len(nodes)
+    deep = depth < choices["depth"] and len(nodes) < choices["nodes"]
+    if deep and (inside is None or c(62)):
+        n = r.randrange(100)
+        kind = ("Row" if n < 28 else "Column" if n < 54 else "Box" if n < 66 else "Grid" if n < 76 else "Flow" if n < 84 else "Scroll" if n < 94 else "Custom")
+    else:
+        n = r.randrange(100)
+        kind = "Text" if n < 50 else "Image" if n < 62 else "Icon" if n < 72 else "TextInput" if n < 78 else "Box"
+    d = dict(kind=kind, width=extent(r, False), height=extent(r, True), min_width=None, max_width=None, min_height=None, max_height=None, fill=0,
+             aspect=0, pad=[0] * 4, border=[0] * 4, gap=0, line_gap=None, columns=["count", 1], column_span=1, row_span=1, align=None, align_self=None,
+             justify="Start", axis="v", children=[], words=[], lh=0, ascent=0, cut=False, picture=[0, 0], program="Masonry", clip=False, one_line=None, hidden=False, rect=[0] * 4)
+    nodes.append(d)
+    if c(12): d["fill"] = r.choice([1, 1, 2, 0.5])
+    if c(8): d["min_width"] = r.randint(0, 150)
+    if c(8): d["max_width"] = r.randint(10, 250)
+    if c(8): d["min_height"] = r.randint(0, 100)
+    if c(8): d["max_height"] = r.randint(10, 150)
+    if c(6): d["aspect"] = r.choice([1.0, 2.0, 0.5, 1.5])
+    if c(20): d["pad"] = edges(r, 14)
+    if c(12): d["border"] = edges(r, 3)
+    if c(14): d["align_self"] = r.choice(ALIGNS)
+    if inside == "Grid":
+        if c(20): d["column_span"] = r.randint(0, 4)
+        if c(15): d["row_span"] = r.randint(0, 3)
+    if kind in ("Row", "Column", "Box", "Grid", "Flow"):
+        if c(40) and kind != "Box": d["gap"] = r.randint(0, 16)
+        if c(50): d["align"] = r.choice(ALIGNS)
+        if c(40) and kind not in ("Box", "Grid"): d["justify"] = r.choice(["Start", "Center", "End", "Between", "Around", "Evenly"])
+    if kind in ("Grid", "Flow") and c(30): d["line_gap"] = r.randint(0, 12)
+    if kind == "Grid":
+        n = r.randrange(10)
+        if n < 3: d["columns"] = ["count", r.randint(0, 4)]
+        elif n < 5: d["columns"] = ["fit", r.randint(30, 160)]
+        else:
+            d["columns"] = ["list", [r.choice([["hug"], ["hug"], ["auto"], ["px", r.randint(0, 90)], ["fr", r.choice([2, 0.5, 0.25])], ["fr", 1], ["fr", 1], ["%", 0.5]]) for _ in range(r.randint(1, 4))]]
+    if kind == "Scroll": d["axis"] = r.choice(["v", "v", "h", "b"])
+    if c(6): d["clip"] = True
+    if kind == "Text":
+        d["lens"] = [r.randint(1, 7) for _ in range(r.randint(1, 14 if c(20) else 5))]
+        d["cut"] = c(25)
+        if c(5): d["lens"] = [0]
+        d["words"], d["lh"], d["ascent"] = [n * A for n in d["lens"]], LINE, ASCENT
+    if kind == "TextInput": d["words"], d["lh"], d["ascent"], d["cut"] = [0.0], LINE, ASCENT, True
+    if kind == "Icon": d["picture"] = [24, 24]
+    if kind == "Image": d["picture"] = list(r.choice(PICTURES))
+    if kind == "Custom": d["program"] = r.choice(["Masonry", "Overlap", "Skips", "Stack", "Whole"])
+    if kind in ("Row", "Column", "Box", "Grid", "Flow", "Scroll", "Custom") and deep:
+        for _ in range(r.choice([0, 1, 1, 2, 2, 3, 3, 4, 5]) if inside is not None else r.randint(1, 5)):
+            d["children"].append(node(r, nodes, depth + 1, kind, choices))
+    return i
+def source(nodes, i, pad, inside=None):
+    d = nodes[i]
+    args = []
+    def arg(k, v): args.append(f"{k}: {v}")
+    if d["kind"] == "Text": args.append('"' + " ".join("a" * n for n in d["lens"]) + '"')
+    if d["kind"] == "Image": args.append(f"pic({d['picture'][0]}, {d['picture'][1]})"); arg("label", '""')
+    if d["kind"] == "Icon": args.append(".plus")
+    if d["kind"] == "TextInput": args += ['label: "x"', 'value: ""', "on change(_) {}"]
+    arg("id", f'"n{i}"')
+    for k in ("width", "height"):
+        if d[k] != ["auto"]: arg(k, written(d[k]))
+    for k in ("min_width", "max_width", "min_height", "max_height"):
+        if d[k] is not None: arg(k, num(d[k]) + "px")
+    if d["fill"]: arg("fill", num(d["fill"]) + "fr" if d["fill"] != 1 else "true")
+    if d["aspect"]: arg("aspect", f"{d['aspect']:.2f}")
+    for k in ("pad", "border"):
+        if any(d[k]):
+            for side, v in zip(("top", "end", "bottom", "start"), d[k]):
+                if v: arg(f"{k}_{side}", f"raw {v}px" if k == "pad" else f"Border(color.text, {v}px)")
+    if d["gap"]: arg("gap", f"raw {d['gap']}px")
+    if d["line_gap"] is not None: arg("line_gap", f"raw {d['line_gap']}px")
+    if d["kind"] == "Grid":
+        t, a = d["columns"]
+        arg("columns", str(a) if t == "count" else f".fit(min: {a}px)" if t == "fit" else "[" + ", ".join(written(e) for e in a) + "]")
+    for k in ("column_span", "row_span"):
+        if d[k] != 1: arg(k, d[k])
+    for k in ("align", "align_self"):
+        if d[k]: arg(k, snake(d[k]))
+    if d["justify"] != "Start": arg("justify", snake(d["justify"]))
+    if d["kind"] == "Scroll":
+        arg("label", '"s"')
+        if d["axis"] != "v": arg("axis", {"h": ".horizontal", "b": ".both"}[d["axis"]])
+    if d["kind"] == "Layer": arg("anchor", "." + d["anchor"])
+    if d["clip"]: arg("clip", "true")
+    if d["cut"] and d["kind"] == "Text": arg("overflow", ".ellipsis")
+    name = d["program"] if d["kind"] == "Custom" else d["kind"]
+    text = f"{pad}{name}({', '.join(args)})"
+    if d["kind"] in ("Text", "Image", "Icon", "TextInput"): return text
+    if not d["children"]: return text + (" {}" if d["kind"] != "Box" else "")
+    return text + " {\n" + "\n".join(source(nodes, c, pad + "  ", d["kind"]) for c in d["children"]) + f"\n{pad}}}"
+def make(seed, choices):
+    r = random.Random(seed)
+    nodes = []
+    node(r, nodes, 0, None, dict(choices, nodes=r.choice([3, 5, 8, 12, choices["nodes"]])))
+    return dict(seed=seed, window=[r.randint(50, 900), r.randint(50, 700)], rtl=r.randrange(100) < 30, nodes=nodes)
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (2_000_000 * 1024,) * 2)
+def run(trees, name):
+    parts = [HEAD]
+    for t in trees:
+        s, n = t["seed"], len(t["nodes"])
+        parts.append(f"component C{s} {{\n{source(t['nodes'], 0, '  ')}\n}}")
+        rtl = " with { direction: .right_to_left }" if t["rtl"] else ""
+        t["hidden"] = hidden_of(t)
+        shown = [i for i in range(n) if i not in t["hidden"]]
+        parts.append(f'test "{s}" {{\n  let v = render C{s}(){rtl} at ({t["window"][0]}px, {t["window"][1]}px)\n  for i in {shown} {{\n    let b = v.by_id("n$i").bounds\n'
+                     '    print("$i ${b.x / 1px} ${b.y / 1px} ${b.width / 1px} ${b.height / 1px}")\n  }\n  expect false\n}')
+    path = os.path.join(HERE, name)
+    open(path, "w").write("\n".join(parts) + "\n")
+    r = subprocess.run([M, "test", "--json", path], capture_output=True, text=True, timeout=110, preexec_fn=limit)
+    try: d = json.loads(r.stdout)
+    except Exception: sys.exit(f"no answer ({r.returncode}): {r.stdout[:1500]} {r.stderr[:1500]}")
+    if "failures" not in d:
+        lines = open(path).read().splitlines()
+        for x in [x for x in d.get("diagnostics", []) if x["severity"] == "error"][:12]: print(f"{x['line']}:{x['column']} {x['code']}: {x['message']} {x.get('notes', '')}\n   {lines[x['line'] - 1].strip()[:300]}")
+        sys.exit("doesn't compile")
+    return {int(f["test"]): f for f in d["failures"]}
+def hidden_of(t):
+    views = model.check(json.dumps(t))[1]
+    found = set()
+    def walk(v, h):
+        h = h or v.hidden
+        if h: found.add(views.index(v))
+        for c in v.children: walk(c, h)
+    walk(views[0], False)
+    return sorted(found)
+def compare(t, f):
+    """Lines that differ."""
+    got = {}
+    for p in f.get("printed", []):
+        for l in p.splitlines():
+            q = l.split()
+            got[int(q[0])] = [float(x) for x in q[1:]]
+    if len(got) != len(t["nodes"]) - len(t["hidden"]): return [f"printed {len(got)} of {len(t['nodes'])}: {f['code']} {f['message']} {f.get('notes')}"]
+    _, views, _ = model.check(json.dumps(t))
+    bad = []
+    def walk(v, X, Y, W):
+        i = views.index(v)
+        x, y, w, h = v.box
+        if v.hidden or i in hidden:
+            for c in v.children: hidden.add(views.index(c)); walk(c, X, Y, w)
+            return
+        if t["rtl"]: x = W - x - w
+        want = [X + x, Y + y, w, h]
+        if any(abs(a - b) > 0.06 for a, b in zip(want, got[i])): bad.append(f"n{i} {t['nodes'][i]['kind']}: specification {[round(a, 2) for a in want]}, mosaic {[round(a, 2) for a in got[i]]}")
+        for c in v.children: walk(c, X + x, Y + y, w)
+    hidden = set()
+    walk(views[0], 0, 0, t["window"][0])
+    return bad
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    first, count, per = int(args[0]), int(args[1]), int((args + ["40"])[2]) if len(args) > 2 else 40
+    wrong, total, smallest = 0, 0, []
+    for start in range(first, first + count, per):
+        trees = [make(s, dict(depth=5, nodes=24)) for s in range(start, min(start + per, first + count))]
+        found = run(trees, "zz_random.mos")
+        for t in trees:
+            total += 1
+            f = found.get(t["seed"])
+            bad = compare(t, f) if f else ["no answer"]
+            if bad: wrong += 1; smallest.append((len(t["nodes"]), t, bad))
+    print(f"{total} programs, {wrong} differ")
+    smallest.sort(key=lambda x: x[0])
+    for n, t, bad in smallest[:4]:
+        print(f"seed {t['seed']} window {t['window']} rtl {t['rtl']}"); print(source(t["nodes"], 0, "  ")); print(*bad[:6], sep="\n")
+    if len(smallest) > 4: print("others:", [(n, t["seed"]) for n, t, _ in smallest[4:40]])
+
+=== a/gen10.py
+"""Random programs in a terminal: where the letters stand, compared with "Terminal" and the model of the chapter. gen10.py FIRST COUNT"""
+import copy, json, math, os, random, resource, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen, model
+HERE, M = gen.HERE, gen.M
+model.LETTER, model.SP = 8.0, 8.0
+LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (2_000_000 * 1024,) * 2)
+def make(seed):
+    r = random.Random(seed)
+    nodes = []
+    gen.node(r, nodes, 0, None, dict(depth=4, nodes=r.choice([4, 6, 10, 16])))
+    at = 0
+    for d in nodes:
+        if d["kind"] in ("Image", "Icon", "TextInput"): d["kind"] = "Text"
+        if d["kind"] in ("Custom", "Scroll"): d["kind"] = "Column"
+        d["cut"], d["clip"], d["picture"], d["border"] = False, False, [0, 0], [0] * 4
+        if d["kind"] == "Text":
+            d["lens"], d["words"], d["lh"], d["ascent"], d["letter"] = [1], [8.0], 16.0, 12.0, LETTERS[at % len(LETTERS)]
+            at += 1
+        elif d["kind"] != "Box" and r.random() < 0.2 and d["height"][0] != "px" and d["width"][0] != "px":
+            d["border"] = [r.choice([0, 1, 2]) for _ in range(4)]
+    cols, lines = r.randint(20, 90), r.randint(10, 40)
+    return dict(seed=seed, window=[cols * 8, lines * 16], rtl=False, nodes=nodes, cells=[cols, lines], letters=at)
+def near(v, unit, least):
+    if v is None: return None
+    out = math.floor(v / unit + 0.5) * unit
+    return max(out, unit) if least and v > 0 else out
+def cells(t):
+    """The same tree with every length in whole cells."""
+    t = copy.deepcopy(t)
+    for d in t["nodes"]:
+        ext = lambda e, u: ["px", near(e[1], u, True)] if e[0] == "px" else e
+        line_gap = d["gap"] if d["line_gap"] is None else d["line_gap"]
+        d["width"], d["height"] = ext(d["width"], 8), ext(d["height"], 16)
+        for k, u in (("min_width", 8), ("max_width", 8), ("min_height", 16), ("max_height", 16)): d[k] = near(d[k], u, True)
+        d["pad"] = [near(v, u, False) for v, u in zip(d["pad"], (16, 8, 16, 8))]
+        d["border"] = [near(v, u, True) for v, u in zip(d["border"], (16, 8, 16, 8))]
+        d["gap"] = near(d["gap"], 16 if d["kind"] == "Column" else 8, False)
+        d["line_gap"] = near(line_gap, 16, False)
+        k, a = d["columns"]
+        if k == "fit": d["columns"] = [k, near(a, 8, True)]
+        if k == "list": d["columns"] = [k, [ext(e, 8) for e in a]]
+    return t
+def source(t):
+    text = gen.source(t["nodes"], 0, "  ")
+    # Each text is one letter of its own.
+    for i, d in enumerate(t["nodes"]):
+        if d["kind"] == "Text": text = text.replace(f'Text("a", id: "n{i}"', f'Text("{d["letter"]}", id: "n{i}"')
+    return 'app T { id = "com.example.t"; title = "T"; window Main { App() } }\nexport component App {\n' + text + "\n}\n"
+def expected(t, half):
+    """Letters by their cell. `half` is what is added before rounding down."""
+    q = cells(t)
+    _, views, _ = model.check(json.dumps(q))
+    found, ties = {}, set()
+    def R(v):
+        if abs(v - math.floor(v) - 0.5) < 0.02: ties.add(1)
+        return math.floor(v + half)
+    def walk(v, X, Y):
+        x, y, w, h = v.box
+        if v.hidden: return
+        i = views.index(v)
+        d = q["nodes"][i]
+        if d["kind"] == "Text":
+            at = (R((X + x + d["pad"][3]) / 8), R((Y + y + d["pad"][0]) / 16))
+            if 0 <= at[0] < t["cells"][0] and 0 <= at[1] < t["cells"][1]: found[at] = d["letter"]
+        for c in v.children: walk(c, X + x, Y + y)
+    walk(views[0], 0, 0)
+    return found, bool(ties)
+def shown(t):
+    path = os.path.join(HERE, "zz_term.mos"); open(path, "w").write(source(t))
+    env = dict(os.environ, COLUMNS=str(t["cells"][0]), LINES=str(t["cells"][1]), MOSAIC_DATA=os.path.join(HERE, "data"))
+    r = subprocess.run([M, "run", "--target", "terminal", "--color", "never", path], capture_output=True, text=True, timeout=30, preexec_fn=limit, env=env)
+    if r.returncode: sys.exit(f"seed {t['seed']}: {r.returncode} {r.stdout[:800]} {r.stderr[:800]}")
+    return {(x, y): c for y, line in enumerate(r.stdout.split("\n")) for x, c in enumerate(line) if c != " "}
+def main():
+    first, count = int(sys.argv[1]), int(sys.argv[2])
+    total, halves, bad, covered = 0, 0, [], 0
+    for seed in [int(x) for x in sys.argv[3:]] or range(first, first + count):
+        t = make(seed)
+        if not t["letters"] or t["letters"] > len(LETTERS): continue
+        total += 1
+        got = shown(t)
+        want, ties = expected(t, 0.5 - 1 / 64)
+        by_letter, _ = expected(t, 0.5)
+        if ties and want != by_letter: halves += 1
+        lines = {p for p, c in got.items() if c not in LETTERS}  # what a border covers
+        covered += len(lines & set(want)); want = {p: c for p, c in want.items() if p not in lines}
+        got = {p: c for p, c in got.items() if p not in lines}
+        if got != want: bad.append((len(t["nodes"]), t, want, got))
+    print(f"{total} programs, {len(bad)} differ; in {halves} of them halves decide where a letter stands; {covered} letters are under a border")
+    bad.sort(key=lambda b: b[0])
+    for n, t, want, got in bad[:4]:
+        print(f"seed {t['seed']} cells {t['cells']}"); print(gen.source(t["nodes"], 0, "  "))
+        print("  expected", sorted((c, p) for p, c in want.items() if got.get(p) != c), "shown", sorted((c, p) for p, c in got.items() if want.get(p) != c))
+    print("others", [(b[0], b[1]["seed"]) for b in bad[4:30]])
+main()
+
+=== a/gen3b.py
+#!/usr/bin/env python3
+"""gen3b.py FIRST COUNT [PER_FILE]: random trees with layers, compared with layers.py."""
+import json, os, random, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen, layers
+from gen import M, HERE, HEAD, limit, extent, edges, ALIGNS
+ANCHORS = ["window", "window_top", "window_bottom", "window_start", "window_end", "window_top_end", "window_bottom_end",
+           "below", "below_end", "below_center", "above", "above_center", "after", "before"]
+def make(seed):
+    r = random.Random(seed * 31 + 7)
+    t = gen.make(seed, dict(depth=4, nodes=12))
+    nodes = t["nodes"]
+    hosts = [i for i, d in enumerate(nodes) if d["kind"] in ("Row", "Column", "Box", "Grid", "Flow", "Scroll", "Custom")]
+    for n in range(r.randint(1, 3)):
+        i = r.choice(hosts)
+        c = lambda p: r.randrange(100) < p
+        d = dict(kind="Layer", width=extent(r, False), height=extent(r, True), min_width=None, max_width=None, min_height=None, max_height=None, fill=0,
+                 aspect=0, pad=[0] * 4, border=[0] * 4, gap=0, line_gap=None, columns=["count", 1], column_span=1, row_span=1, align=None, align_self=None,
+                 justify="Start", axis="v", children=[], words=[], lh=0, ascent=0, cut=False, picture=[0, 0], program="Masonry", clip=False, one_line=None, hidden=False, rect=[0] * 4)
+        d["anchor"] = r.choice(ANCHORS)
+        if c(50): d["gap"] = r.randint(0, 30)
+        if c(10): d["min_width"] = r.randint(0, 300)
+        if c(15): d["max_width"] = r.randint(10, 250)
+        if c(10): d["min_height"] = r.randint(0, 300)
+        if c(15): d["max_height"] = r.randint(10, 150)
+        if c(8): d["aspect"] = r.choice([1.0, 2.0, 0.5, 1.5])
+        if c(8): d["fill"] = 1
+        if c(25): d["pad"] = edges(r, 14)
+        if c(15): d["border"] = edges(r, 3)
+        if c(50): d["align"] = r.choice(ALIGNS)
+        j = len(nodes)
+        nodes.append(d)
+        nodes[i]["children"].insert(r.randint(0, len(nodes[i]["children"])), j)
+        for _ in range(r.randint(0, 3)):
+            before = len(nodes)
+            d["children"].append(gen.node(r, nodes, 2, "Layer", dict(depth=4, nodes=before + 5)))
+            hosts += [k for k in range(before, len(nodes)) if nodes[k]["kind"] in ("Row", "Column", "Box", "Grid", "Flow", "Scroll")]
+        hosts.append(j)
+    return t
+def run(trees, name):
+    parts = [HEAD]
+    for t in trees:
+        s = t["seed"]
+        parts.append(f"component C{s} {{\n{gen.source(t['nodes'], 0, '  ')}\n}}")
+        rtl = " with { direction: .right_to_left }" if t["rtl"] else ""
+        t["want"] = layers.boxes(t)
+        shown = [i for i, b in enumerate(t["want"]) if b]
+        parts.append(f'test "{s}" {{\n  let v = render C{s}(){rtl} at ({t["window"][0]}px, {t["window"][1]}px)\n  for i in {shown} {{\n    let b = v.by_id("n$i").bounds\n'
+                     '    print("$i ${b.x / 1px} ${b.y / 1px} ${b.width / 1px} ${b.height / 1px}")\n  }\n  expect false\n}')
+    path = os.path.join(HERE, name)
+    open(path, "w").write("\n".join(parts) + "\n")
+    r = subprocess.run([M, "test", "--json", path], capture_output=True, text=True, timeout=110, preexec_fn=limit)
+    try: d = json.loads(r.stdout)
+    except Exception: sys.exit(f"no answer ({r.returncode}): {r.stdout[:1500]} {r.stderr[:1500]}")
+    if "failures" not in d:
+        lines = open(path).read().splitlines()
+        for x in [x for x in d.get("diagnostics", []) if x["severity"] == "error"][:12]: print(f"{x['line']}:{x['column']} {x['code']}: {x['message']} {x.get('notes', '')}\n   {lines[x['line'] - 1].strip()[:400]}")
+        sys.exit("doesn't compile")
+    return {int(f["test"]): f for f in d["failures"]}
+def compare(t, f):
+    got = {}
+    for p in f.get("printed", []):
+        for l in p.splitlines():
+            q = l.split(); got[int(q[0])] = [float(x) for x in q[1:]]
+    want = {i: b for i, b in enumerate(t["want"]) if b}
+    if len(got) != len(want): return [f"printed {len(got)} of {len(want)}: {f['code']} {f['message']} {f.get('notes')}"]
+    return [f"n{i} {t['nodes'][i]['kind']}: specification {[round(a, 2) for a in b]}, mosaic {[round(a, 2) for a in got[i]]}" for i, b in want.items()
+            if any(abs(x - y) > 0.06 for x, y in zip(b, got[i]))]
+if __name__ == "__main__":
+    first, count, per = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 40
+    wrong, total, found = 0, 0, []
+    for start in range(first, first + count, per):
+        trees = [make(s) for s in range(start, min(start + per, first + count))]
+        got = run(trees, "zz_layers_b.mos")
+        for t in trees:
+            total += 1
+            bad = compare(t, got[t["seed"]]) if t["seed"] in got else ["no answer"]
+            if bad: wrong += 1; found.append((len(t["nodes"]), t, bad))
+    print(f"{total} programs with layers, {wrong} differ")
+    found.sort(key=lambda x: x[0])
+    for n, t, bad in found[:4]:
+        print(f"seed {t['seed']} window {t['window']} rtl {t['rtl']}"); print(gen.source(t["nodes"], 0, "  ")); print(*bad[:6], sep="\n")
+    if len(found) > 4: print("others:", [(n, t["seed"]) for n, t, _ in found[4:40]])
+
+=== a/gen6.py
+#!/usr/bin/env python3
+"""gen6.py FIRST COUNT [PER_FILE]: random trees in a Scroll that is scrolled, with sticky views, compared with the chapter."""
+import json, os, random, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen, model
+from gen import M, HERE, HEAD, limit
+KEYS = dict(top="sticky", bottom="sticky")
+_source = gen.source
+def source(nodes, i, pad, inside=None):
+    s = _source(nodes, i, pad, inside)
+    d = nodes[i]
+    if d.get("sticky"): s = s.replace(f'id: "n{i}"', f'id: "n{i}", sticky: .{d["sticky"]}', 1)
+    return s
+gen.source = source
+def make(seed):
+    r = random.Random(seed * 13 + 5)
+    t = gen.make(seed, dict(depth=4, nodes=14))
+    nodes = t["nodes"]
+    nested = r.randrange(100) < 25
+    for d in nodes:
+        d["children"] = [c + 1 for c in d["children"]]
+        if d["kind"] == "Scroll" and not nested: d["kind"], d["axis"] = "Column", "v"
+    root = dict(nodes[0], kind="Scroll", axis=r.choice(["v", "v", "h", "b"]), width=["fr", 1], height=["fr", 1], fill=0, aspect=0, gap=0, line_gap=None, align=None, align_self=None, justify="Start",
+                min_width=None, max_width=None, min_height=None, max_height=None, children=[1], words=[], lh=0, ascent=0, cut=False, clip=False, column_span=1, row_span=1,
+                pad=[r.randint(0, 9) for _ in range(4)] if r.randrange(3) == 0 else [0] * 4, border=[r.randint(0, 3) for _ in range(4)] if r.randrange(4) == 0 else [0] * 4)
+    nodes.insert(0, root)
+    for _ in range(r.randint(0, 2)):  # more children directly in it
+        k = len(nodes)
+        nodes.append(dict(nodes[1], kind="Box", children=[], width=["px", r.randint(5, 400)], height=["px", r.randint(5, 600)], words=[], cut=False, clip=False, gap=0, line_gap=None, columns=["count", 1],
+                          align=None, justify="Start", sticky=None, min_width=None, max_width=None, min_height=None, max_height=None, fill=0, aspect=0, pad=[0] * 4, border=[0] * 4, picture=[0, 0], align_self=None))
+        root["children"].append(k)
+    parent = {c: i for i, d in enumerate(nodes) for c in d["children"]}
+    marked = set()
+    for _ in range(r.randint(0, 3)):
+        i = r.randrange(1, len(nodes))
+        up, above = i, False
+        while up in parent: up = parent[up]; above |= up in marked
+        def below(j): return j in marked or any(below(c) for c in nodes[j]["children"])
+        if above or below(i): continue  # one in another isn't said
+        nodes[i]["sticky"] = r.choice(["top", "bottom", "start", "end"])
+        marked.add(i)
+    t["by"] = [r.choice([0, 100000, r.randint(0, 300)]), r.choice([0, 100000, r.randint(0, 300)])]
+    if nested: t["by"] = [0, 0]
+    return t
+def expected(t):
+    root, views, _ = model.check(json.dumps(t))
+    W, rtl = t["window"][0], t["rtl"]
+    out = {}
+    ax = {id(v): v for v in views}
+    def content(s):
+        """Size of the content, and of the visible part."""
+        vis = (s.w - s.border_x, s.h - s.border_y)
+        size = list(vis)
+        if s.children:
+            axes = {"v": (1,), "h": (0,), "b": (0, 1)}[s.axis]
+            far = (max(c.box[0] + c.box[2] for c in s.children), max(c.box[1] + c.box[3] for c in s.children))
+            pads = s.d["pad"]
+            b = s.d["border"]
+            ends = (far[0] - b[3] + pads[1], far[1] - b[0] + pads[2])
+            for a in axes: size[a] = max(size[a], ends[a])
+        return size, vis
+    def walk(v, X, Y, base, scroll):
+        """`X`, `Y`: where its parent's box starts, in the coordinates of the window from the start, `base` where the content of the scroll starts."""
+        x, y, w, h = v.box
+        if v.hidden: hide(v); return
+        x, y = X + x, Y + y
+        s = v.d.get("sticky")
+        if s and scroll:
+            sv, spos, size, vis = scroll
+            a = 0 if s in ("start", "end") else 1
+            along = sv.axis == "b" or (sv.axis == "h") == (a == 0)
+            if along:
+                p = v.parent
+                lo = (x, y)[a] - base[a]
+                hi = lo + (w, h)[a]
+                if p is sv:
+                    pads = sv.d["pad"]
+                    first, last = ((pads[3], size[0] - pads[1]) if a == 0 else (pads[0], size[1] - pads[2]))
+                else:
+                    box = (X, Y)[a] - base[a]
+                    lead = (p.d["pad"][3] + p.d["border"][3], p.d["pad"][0] + p.d["border"][0])[a]
+                    trail = (p.d["pad"][1] + p.d["border"][1], p.d["pad"][2] + p.d["border"][2])[a]
+                    first, last = box + lead, box + (p.w, p.h)[a] - trail
+                u, e = spos[a], spos[a] + vis[a]
+                move = max(0, min(u - lo, last - hi)) if s in ("top", "start") else -max(0, min(hi - e, lo - first))
+                if a == 0: x += move
+                else: y += move
+        out[views.index(v)] = (W - x - w if rtl else x, y, w, h)
+        if v.kind == "Scroll":
+            size, vis = content(v)
+            most = [size[0] - vis[0], size[1] - vis[1]]
+            pos = [0, 0]
+            if v is views[0]:
+                pos = [max(0, min(b, m)) for b, m in zip(t["by"], most)]
+                if v.axis == "v": pos[0] = 0
+                if v.axis == "h": pos[1] = 0
+            inner = (x + v.d["border"][3] - pos[0], y + v.d["border"][0] - pos[1])
+            for c in v.children: walk(c, x - pos[0], y - pos[1], inner, (v, pos, size, vis))
+        else:
+            for c in v.children: walk(c, x, y, base, scroll)
+    def hide(v):
+        for c in v.children: hide(c)
+    walk(views[0], 0, 0, (0, 0), None)
+    return out
+def run(trees, name):
+    parts = [HEAD]
+    for t in trees:
+        s = t["seed"]
+        parts.append(f"component C{s} {{\n{gen.source(t['nodes'], 0, '  ')}\n}}")
+        rtl = " with { direction: .right_to_left }" if t["rtl"] else ""
+        t["want"] = expected(t)
+        sign = 1
+        axis = t["nodes"][0]["axis"]
+        move = []
+        if t["by"][0] and axis != "v": move.append(f'  v.by_id("n0").scroll(by: Point({sign * t["by"][0]}px, 0px))')
+        if t["by"][1] and axis != "h": move.append(f'  v.by_id("n0").scroll(by: Point(0px, {t["by"][1]}px))')
+        parts.append(f'test "{s}" {{\n  let v = render C{s}(){rtl} at ({t["window"][0]}px, {t["window"][1]}px)\n' + "\n".join(move) + f'\n  for i in {sorted(t["want"])} {{\n    let b = v.by_id("n$i").bounds\n'
+                     '    print("$i ${b.x / 1px} ${b.y / 1px} ${b.width / 1px} ${b.height / 1px}")\n  }\n  expect false\n}')
+    path = os.path.join(HERE, name)
+    open(path, "w").write("\n".join(parts) + "\n")
+    r = subprocess.run([M, "test", "--json", path], capture_output=True, text=True, timeout=110, preexec_fn=limit)
+    try: d = json.loads(r.stdout)
+    except Exception: sys.exit(f"no answer ({r.returncode}): {r.stdout[:1500]} {r.stderr[:1500]}")
+    if "failures" not in d:
+        lines = open(path).read().splitlines()
+        for x in [x for x in d.get("diagnostics", []) if x["severity"] == "error"][:12]: print(f"{x['line']}:{x['column']} {x['code']}: {x['message']} {x.get('notes', '')}\n   {lines[x['line'] - 1].strip()[:300]}")
+        sys.exit("doesn't compile")
+    return {int(f["test"]): f for f in d["failures"]}
+def compare(t, f):
+    got = {}
+    for p in f.get("printed", []):
+        for l in p.splitlines():
+            q = l.split(); got[int(q[0])] = [float(x) for x in q[1:]]
+    want = t["want"]
+    if len(got) != len(want): return [f"printed {len(got)} of {len(want)}: {f['code']} {f['message']} {f.get('notes')}"]
+    near = 0.55 if any(t["by"]) else 0.06
+    return [f"n{i} {t['nodes'][i]['kind']} {t['nodes'][i].get('sticky')}: specification {[round(a, 2) for a in b]}, mosaic {[round(a, 2) for a in got[i]]}" for i, b in want.items()
+            if any(abs(x - y) > near for x, y in zip(b, got[i]))]
+if __name__ == "__main__":
+    first, count, per = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 40
+    wrong, total, found = 0, 0, []
+    for start in range(first, first + count, per):
+        trees = [make(s) for s in range(start, min(start + per, first + count))]
+        got = run(trees, "zz_scrolls.mos")
+        for t in trees:
+            total += 1
+            bad = compare(t, got[t["seed"]]) if t["seed"] in got else ["no answer"]
+            if bad: wrong += 1; found.append((len(t["nodes"]), t, bad))
+    print(f"{total} programs in a Scroll, {wrong} differ")
+    found.sort(key=lambda x: x[0])
+    for n, t, bad in found[:4]:
+        print(f"seed {t['seed']} window {t['window']} rtl {t['rtl']} scrolled by {t['by']}"); print(gen.source(t["nodes"], 0, "  ")); print(*bad[:6], sep="\n")
+    if len(found) > 4: print("others:", [(n, t["seed"]) for n, t, _ in found[4:40]])
+
+=== a/gen7.py
+#!/usr/bin/env python3
+"""gen7.py FIRST COUNT [PER_FILE]: random trees of colored boxes, painted at several scales, compared with "Rounding" pixel by pixel."""
+import base64, json, math, os, random, re, struct, subprocess, sys, zlib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen, model
+from gen import M, HERE, HEAD, limit
+sys.path.insert(0, os.path.join(HERE, "..", "c"))
+from runs import read
+def color(i): return ((37 * i + 60) % 256, (91 * i + 10) % 256, (53 * i + 130) % 256)
+_columns = model.grid_columns
+def columns(v, S):
+    if v.d["columns"][0] == "fit" and S is not None and S > 1e6: raise MemoryError
+    return _columns(v, S)
+model.grid_columns = columns
+_source = gen.source
+def source(nodes, i, pad, inside=None):
+    s = _source(nodes, i, pad, inside)
+    return s.replace(f'id: "n{i}"', f'id: "n{i}", background: #%02x%02x%02x' % color(i), 1)
+gen.source = source
+def make(seed):
+    r = random.Random(seed * 7 + 1)
+    t = gen.make(seed, dict(depth=4, nodes=16))
+    for d in t["nodes"]:
+        d["clip"], d["border"], d["one_line"] = False, [0] * 4, None
+        if d["kind"] not in ("Row", "Column", "Box", "Grid", "Flow", "Scroll", "Custom"): d.update(kind="Box", words=[], cut=False, picture=[0, 0], lh=0, ascent=0); d.pop("lens", None)
+        for k in ("width", "height"):
+            if d[k][0] == "px": d[k] = ["px", d[k][1] // 3 + r.choice([0, 0.25, 0.4, 0.5, 0.7])]
+        if not d["children"] and d["kind"] == "Box" and not d["pad"][0]: d["pad"] = [r.randint(1, 9) + r.choice([0, 0.3]) for _ in range(4)]
+    t["window"] = [r.randint(40, 160), r.randint(40, 160)]
+    t["rtl"] = False  # A program that only knows English runs from left to right, also in an Arabic window.
+    t["scale"] = r.choice([1, 1, 1.25, 1.5, 1.75, 2, 3])
+    return t
+def expected(t):
+    k, (W, H) = t["scale"], t["window"]
+    w, h = math.floor(W * k + 0.5), math.floor(H * k + 0.5)
+    grid = [[None] * w for _ in range(h)]
+    _, views, _ = model.check(json.dumps(t))
+    def edge(e):
+        v = k * e + 0.5
+        f = math.floor(v)
+        near = f + 1 - v < 1 / 64 + 1e-3 or v - f < 1e-3
+        return f, near, round(v)
+    def walk(v, X, Y, PW, cut):
+        x, y, bw, bh = v.box
+        if v.hidden: return
+        if t["rtl"]: x = PW - x - bw
+        x, y = X + x, Y + y
+        i = views.index(v)
+        (x0, nx0, rx0), (x1, nx1, rx1), (y0, ny0, ry0), (y1, ny1, ry1) = edge(x), edge(x + bw), edge(y), edge(y + bh)
+        thin = (bw > 0 and x0 == x1) or (bh > 0 and y0 == y1) or bw <= 0 or bh <= 0
+        loose = thin or nx0 or nx1 or ny0 or ny1
+        cx0, cy0, cx1, cy1 = cut
+        if loose:  # these edges may be on either side
+            for yy in range(max(y0 - 1, cy0, 0), min(y1 + 2, cy1, h)):
+                for xx in range(max(x0 - 1, cx0, 0), min(x1 + 2, cx1, w)):
+                    inside = x0 + 1 <= xx < x1 - 1 and y0 + 1 <= yy < y1 - 1
+                    if inside: grid[yy][xx] = {i}
+                    elif bw > 0 and bh > 0: grid[yy][xx] = (grid[yy][xx] or {-1}) | {i}
+        else:
+            for yy in range(max(y0, cy0, 0), min(y1, cy1, h)):
+                row = grid[yy]
+                for xx in range(max(x0, cx0, 0), min(x1, cx1, w)): row[xx] = {i}
+        if v.kind == "Scroll": cut = (max(cx0, x0), max(cy0, y0), min(cx1, x1), min(cy1, y1))
+        for c in v.children: walk(c, x, y, bw, cut)
+    walk(views[0], 0, 0, W, (0, 0, w, h))
+    return w, h, grid
+def run(trees, name):
+    parts = [HEAD] + [f"export component C{t['seed']} {{\n{gen.source(t['nodes'], 0, '  ')}\n}}" for t in trees]
+    path = os.path.join(HERE, name)
+    open(path, "w").write("\n".join(parts) + "\n")
+    msgs = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "pic", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}]
+    for t in trees:
+        a = {"path": name, "component": f"C{t['seed']}", "size": f"{t['window'][0]}x{t['window'][1]}", "scale": float(t["scale"])}
+        msgs.append({"jsonrpc": "2.0", "id": t["seed"] + 1, "method": "tools/call", "params": {"name": "render", "arguments": a}})
+    r = subprocess.run([M, "mcp", HERE], input="".join(json.dumps(m) + "\n" for m in msgs), capture_output=True, text=True, timeout=110, preexec_fn=limit)
+    out = {}
+    for line in r.stdout.splitlines():
+        a = json.loads(line)
+        if not a.get("id"): continue
+        pics = [b for b in a.get("result", {}).get("content", []) if b["type"] == "image"]
+        if pics: out[a["id"] - 1] = base64.b64decode(pics[0]["data"])
+        else: out[a["id"] - 1] = str(a)[:900]
+    return out
+def compare(t, png):
+    if isinstance(png, str): return [png]
+    width, height, pixel = read(png)
+    w, h, grid = expected(t)
+    if (w, h) != (width, height): return [f"size {width}x{height} instead of {w}x{h}"]
+    names = {("#%02x%02x%02x" % color(i)): i for i in range(len(t["nodes"]))}
+    bad = []
+    for y in range(h):
+        for x in range(w):
+            got = names.get(pixel(x, y)[:7], -1)
+            want = grid[y][x] or {-1}
+            if got not in want: bad.append((x, y, got, sorted(want)))
+    return [f"{len(bad)} pixels: " + "; ".join(f"({x}, {y}) shows {g}, not {w}" for x, y, g, w in bad[:5] + bad[-3:])] if bad else []
+if __name__ == "__main__":
+    first, count, per = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 25
+    wrong, total, found, skipped = 0, 0, [], 0
+    for start in range(first, first + count, per):
+        trees = [make(s) for s in range(start, min(start + per, first + count))]
+        got = run(trees, "zz_paint.mos")
+        for t in trees:
+            total += 1
+            try: bad = compare(t, got.get(t["seed"], "no answer"))
+            except (MemoryError, RecursionError): skipped += 1; continue
+            if bad: wrong += 1; found.append((len(t["nodes"]), t, bad))
+    print(f"{total} pictures, {wrong} differ, {skipped} left out because the model needs too much memory")
+    found.sort(key=lambda x: x[0])
+    for n, t, bad in found[:4]:
+        print(f"seed {t['seed']} window {t['window']} scale {t['scale']} rtl {t['rtl']}"); print(gen.source(t["nodes"], 0, "  ")[:3000]); print(*bad[:6], sep="\n")
+    if len(found) > 4: print("others:", [(n, t["seed"], t["rtl"]) for n, t, _ in found[4:40]])
+
+=== a/k2.mos
+func y(f: Found) -> px = f.shown.box.y
+func x(f: Found) -> px = f.shown.box.x
+// directly in the scroll: p and q are the ends of all content without the padding
+component Direct {
+  Scroll(id: "s", label: "s", width: 100px, height: 100px, pad: raw 10px) {
+    Box(height: 30px, id: "a")
+    Box(height: 20px, id: "top", sticky: .top)
+    Box(height: 200px, id: "b")
+    Box(height: 20px, id: "bottom", sticky: .bottom)
+    Box(height: 30px, id: "c")
+  }
+}
+test "direct" {
+  let v = render Direct() at (400px, 300px)
+  // top 40..60; bottom 260..280; content 320 high, without padding 10..310; seen 0..100
+  expect y(v.by_id("top")) == 40px
+  expect y(v.by_id("bottom")) == 80px
+  v.by_id("s").scroll(by: Point(0px, 220px))
+  expect y(v.by_id("top")) == 0px
+  expect y(v.by_id("bottom")) == 40px
+  v.by_id("s").scroll(by: Point(0px, 1000px))
+  expect y(v.by_id("top")) == 0px
+}
+// the nearest scroll has the other axis
+component Across {
+  Scroll(id: "s", label: "s", width: 100px, height: 100px) {
+    Box(height: 30px)
+    Scroll(axis: .horizontal, label: "t", id: "t", width: 100px, height: 50px) {
+      Box(size: 20px, id: "stuck", sticky: .top)
+      Box(size: 20px, id: "side", sticky: .start)
+      Box(width: 200px, height: 20px)
+    }
+    Box(height: 300px)
+  }
+}
+test "across" {
+  let v = render Across() at (400px, 300px)
+  v.by_id("s").scroll(by: Point(0px, 40px))
+  expect y(v.by_id("stuck")) == -10px
+  v.by_id("t").scroll(by: Point(50px, 0px))
+  expect x(v.by_id("stuck")) == -50px
+  expect x(v.by_id("side")) == 0px
+}
+// in a layer: the scroll outside of it doesn't count
+component InLayer {
+  Scroll(id: "s", label: "s", width: 100px, height: 100px) {
+    Box(height: 30px, id: "p") {
+      Layer(anchor: .after, id: "l") { Box(size: 20px, id: "stuck", sticky: .top); Box(size: 60px) }
+    }
+    Box(height: 300px)
+  }
+}
+test "in a layer" {
+  let v = render InLayer() at (400px, 300px)
+  v.by_id("s").scroll(by: Point(0px, 20px))
+  expect y(v.by_id("p")) == -20px
+  print("${y(v.by_id("l"))} ${y(v.by_id("stuck"))}")
+  expect y(v.by_id("stuck")) == y(v.by_id("l"))
+  expect false
+}
+// deep inside, with a sticky view in a sticky view, and a view that is higher than its parent
+component Deep {
+  Scroll(id: "s", label: "s", width: 100px, height: 100px) {
+    Column(id: "outer", sticky: .top) {
+      Box(height: 10px)
+      Box(height: 10px, id: "inner", sticky: .top)
+      Box(height: 20px)
+    }
+    Box(height: 30px, id: "small") { Box(height: 50px, id: "high", sticky: .top) }
+    Box(height: 300px)
+  }
+}
+test "deep" {
+  let v = render Deep() at (400px, 300px)
+  expect y(v.by_id("inner")) == 10px
+  v.by_id("s").scroll(by: Point(0px, 45px))
+  expect y(v.by_id("outer")) == 0px
+  print("inner ${y(v.by_id("inner"))} high ${y(v.by_id("high"))}")
+  expect y(v.by_id("high")) == -5px
+  expect false
+}
+// without a scroll there is no effect
+component Without { Column { Box(height: 30px); Box(size: 20px, id: "stuck", sticky: .top); Box(size: 20px, id: "low", sticky: .bottom) } }
+test "without" {
+  let v = render Without() at (400px, 300px)
+  expect y(v.by_id("stuck")) == 30px
+  expect y(v.by_id("low")) == 50px
+}
+// `.both`
+component Both {
+  Scroll(axis: .both, id: "s", label: "s", width: 100px, height: 100px) {
+    Row { Box(size: 20px, id: "start", sticky: .start); Box(width: 300px, height: 20px) }
+    Box(size: 20px, id: "top", sticky: .top)
+    Box(size: 300px)
+  }
+}
+test "both" {
+  let v = render Both() at (400px, 300px)
+  v.by_id("s").scroll(by: Point(50px, 60px))
+  print("${v.by_id("start").shown.box.x} ${v.by_id("start").shown.box.y} ${v.by_id("top").shown.box.x} ${v.by_id("top").shown.box.y}")
+  expect v.by_id("start").shown.box == Rect(0px, -60px, 20px, 20px)
+  expect v.by_id("top").shown.box == Rect(-50px, 0px, 20px, 20px)
+}
+
+=== a/last/a5.mos
+layout Helped() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    for c in children { put(c, 5px); put(c, 7px) }
+    children[0].place(x: 1px * (0.0 / 0.0), y: 1px * (1.0 / 0.0))
+    return Size(20px, 20px)
+  }
+}
+func put(child: Child, at: px) { child.place(x: at, y: 0px) }
+component App { Column(align: .start) { Helped(id: "h") { Box(size: 5px, id: "a"); Box(size: 6px, id: "b") } } }
+test "t" { let v = render App() at (100px, 100px); for i in ["h", "a", "b"] { print("$i ${v.by_id(i).bounds.x} ${v.by_id(i).bounds.y} ${v.by_id(i).bounds.width}") }; expect false }
+
+=== a/layers.py
+"""Layers by chapter 11 of the specification, on top of model.py. Boxes are in the window, from the left."""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import model
+from model import View, asks, NL, H, give_width, arrange, cell_least
+IN_WINDOW = ("window", "window_top", "window_bottom", "window_start", "window_end", "window_top_end", "window_bottom_end")
+KNOWN = True
+def edges_named(a):
+    """How many edges are named along each axis."""
+    return ((1 if a in ("window_start", "window_end", "window_top_end", "window_bottom_end") else 0),
+            (1 if a in ("window_top", "window_bottom", "window_top_end", "window_bottom_end") else 0))
+_fills_sideways, _fills_upright = model.fills_sideways, model.fills_upright
+def beside(v): return v.kind == "Layer" and v.d["anchor"] not in IN_WINDOW
+model.fills_sideways = lambda v: not beside(v) and _fills_sideways(v)
+model.fills_upright = lambda v: not beside(v) and _fills_upright(v)
+def size(v, window, parent):
+    """Its size in a window of this size, with the box of its parent, which are both (width, height)."""
+    a, gap = v.d["anchor"], v.gap_out
+    room = list(window)
+    if a == "window": room = [r - 2 * gap for r in room]
+    elif a in IN_WINDOW: room = [r - gap * n for r, n in zip(room, edges_named(a))]
+    room = [max(0, r) for r in room]
+    of = room if a in IN_WINDOW else parent
+    if KNOWN:  # what is known already: percentages are lengths, and the room is a limit, before the ratio counts
+        for key, i in (("width", 0), ("height", 1)):
+            if v.d[key][0] == "%": v.d[key] = ["px", v.d[key][1] * of[i]]
+        v.max_width = room[0] if v.max_width is None else min(room[0], v.max_width)
+        v.max_height = room[1] if v.max_height is None else min(room[1], v.max_height)
+    X, Y, covers = asks(v, "v")
+    n, l = NL(v, X, Y, covers, "v")
+    if X[0] == "px": w = X[1]
+    elif X[0] == "%": w = X[1] * of[0]
+    elif X[0] == "fr": w = room[0]
+    else: w = min(n, max(l, room[0]))
+    w = min(w, room[0]) if v.max_width is None else min(w, room[0], v.max_width)
+    w = max(w, v.min_width or 0, v.frame_x)
+    give_width(v, w)
+    if Y[0] == "px": h = Y[1]
+    elif Y[0] == "%": h = Y[1] * of[1]
+    elif Y[0] == "fr": h = room[1]
+    else: h = H(v)
+    h = min(h, room[1]) if v.max_height is None else min(h, room[1], v.max_height)
+    h = max(h, v.min_height or 0, v.frame_y)
+    arrange(v, h, Y[0] in ("px", "%", "fr", "width"))
+    return w, h
+def place(v, w, h, window, parent, rtl):
+    """Where it is from the left. `parent` is the box of its parent from the left."""
+    a, gap, (W, Hh) = v.d["anchor"], v.gap_out, window
+    px, py, pw, ph = parent
+    if rtl: px = W - px - pw
+    x, y = (W - w) / 2, (Hh - h) / 2
+    if a in ("window_top", "window_top_end"): y = gap
+    if a in ("window_bottom", "window_bottom_end"): y = Hh - h - gap
+    if a == "window_start": x = gap
+    if a in ("window_end", "window_top_end", "window_bottom_end"): x = W - w - gap
+    if a not in IN_WINDOW:
+        up, down, before, after = py - gap, Hh - py - ph - gap, px - gap, W - px - pw - gap
+        if a in ("below", "below_end", "below_center", "above", "above_center"):
+            is_below = a.startswith("below")
+            r, other = (down, up) if is_below else (up, down)
+            if h > r and other > r: is_below = not is_below
+            y = py + ph + gap if is_below else py - gap - h
+            x = px + pw - w if a.endswith("_end") else px + (pw - w) / 2 if a.endswith("_center") else px
+        else:
+            is_after = a == "after"
+            r, other = (after, before) if is_after else (before, after)
+            if w > r and other > r: is_after = not is_after
+            x = px + pw + gap if is_after else px - gap - w
+            y = py
+    x, y = max(0, min(x, W - w)), max(0, min(y, Hh - h))
+    return (W - x - w if rtl else x), y
+def boxes(t):
+    """A box in the window for each node, or None if it is hidden."""
+    d = t
+    vs = [View(n, d) for n in d["nodes"]]
+    root = View(dict(d["nodes"][0], kind="Column", width=["px", d["window"][0]], height=["px", d["window"][1]], min_width=None, max_width=None,
+                min_height=None, max_height=None, fill=0, aspect=0, pad=[0] * 4, border=[0] * 4, gap=0, line_gap=None, align=None, align_self=None, justify="Start"), d)
+    for v in vs:
+        kids = [vs[c] for c in v.d["children"]]
+        for c in kids: c.parent = v
+        v.children, v.layers = [c for c in kids if c.kind != "Layer"], [c for c in kids if c.kind == "Layer"]
+        if v.kind == "Layer":
+            v.gap_out, v.gap, v.line_gap, v.justify = v.gap, 0, 0, "Start"
+            v.outer, v.parent = v.parent, None
+    root.children, root.layers, vs[0].parent, root.parent = [vs[0]], [], root, None
+    window = d["window"]
+    give_width(root, window[0]); arrange(root, window[1], True)
+    found = {}
+    def walk(v, X, Y, W):
+        x, y, w, h = v.box
+        if v.hidden:
+            hide(v); return
+        if d["rtl"]: x = W - x - w
+        at(v, X + x, Y + y, w, h)
+    def hide(v):
+        found[v] = None
+        for c in v.children + v.layers: hide(c)
+    def at(v, x, y, w, h):
+        found[v] = (x, y, w, h)
+        for c in v.children: walk(c, x, y, w)
+        for c in v.layers:
+            cw, ch = size(c, window, (w, h))
+            cx, cy = place(c, cw, ch, window, (x, y, w, h), d["rtl"])
+            at(c, cx, cy, cw, ch)
+    walk(vs[0], 0, 0, window[0])
+    return [found[v] for v in vs]
+
+=== a/model.py
+"""spec/model/layout.py with two things more: a space of any width, and words that are longer than their line and break."""
+source = open("spec/model/layout.py").read()
+def change(old, new):
+    global source
+    assert source.count(old) == 1, f"spec/model/layout.py has changed: {old!r}"
+    source = source.replace(old, new)
+change("sum(ws) + 4 * max(0, len(ws) - 1)", "sum(ws) + SP * max(0, len(ws) - 1)")
+change("x = a if i == 0 else used + 4 + a", "x = a if i == 0 else used + SP + a")
+LINES = "        n, used = (1 if ws else 0), 0"
+change(LINES, """        if k == "Text" and not v.d["cut"] and max(ws, default=0) > S + SLACK: return broken(ws, S) * v.d["lh"]\n""" + LINES)
+exec(compile(source, "spec/model/layout.py", "exec"))
+SP, LETTER = 4, 1
+def broken(ws, S):
+    """How many lines words have if some are longer than the width: such a word goes on in the next line after as many letters as fit."""
+    n, used = 1, None
+    for a in ws:
+        x = a if used is None else used + SP + a
+        if x <= S + SLACK: used = x; continue
+        if used is not None: n += 1
+        most = max(1, int((S + SLACK) / LETTER))
+        letters = round(a / LETTER)
+        while letters > most: n, letters = n + 1, letters - most
+        used = letters * LETTER
+    return n
+
+=== a/roots.py
+"""Programs whose root view depends on `self.width` in a hidden way: each must be refused, or settle."""
+import os, re, resource, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); M = os.environ.get("MOSAIC", "mosaic")
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (2_000_000 * 1024,) * 2)
+FLIP = "if self.width > 100px { 50px } else { 200px }"
+IN = "if self.width > 100px { Box(width: 50px, height: 10px) } else { Box(width: 200px, height: 10px) }"
+CASES = {
+ "computed": f"component C {{\n  computed w = {FLIP}\n  Column(width: w) {{ \"a\" }}\n}}",
+ "func": f"component C {{\n  func w() -> px = {FLIP}\n  Column(width: w()) {{ \"a\" }}\n}}",
+ "argument of the root call": f"component Inner {{\n  property w: px\n  Column(width: w) {{ \"a\" }}\n}}\ncomponent C {{ Inner(w: {FLIP}) }}",
+ "outer argument of the root call": f"component Inner {{ Column {{ \"a\" }} }}\ncomponent C {{ Inner(width: {FLIP}) }}",
+ "a slot as root, hug": f"component Inner {{\n  property children: View\n  children\n}}\ncomponent C {{ Inner {{ Column(width: .hug) {{ {IN} }} }} }}",
+ "a slot as root, fill": f"component Inner {{\n  property children: View\n  children\n}}\ncomponent C {{ Inner {{ Column(width: .fill) {{ {IN} }} }} }}",
+ "a slot in the caller": f"component C {{\n  property children: View\n  children\n  \n}}\ncomponent D {{ C {{ Column(width: .hug) {{ \"a\" }} }} }}",
+ "crossed": "component C { Column(width: self.height, height: self.width / 2) { \"a\" } }",
+ "height gives width": f"component C {{ Column(height: 100px, width: self.height * 2) {{ \"a\" }} }}",
+ "height by content gives width": f"component C {{ Column(width: self.height * 2) {{ Text(\"aaa bbb ccc ddd eee fff\") }} }}",
+ "both by content of the other": f"component C {{ Column(width: .fill, height: .hug) {{ Box(width: 10px, height: self.width / 2) }} }}",
+ "an enum's length": f"component C {{ Column(width: match self.width > 100px {{ case true {{ 50px }} case false {{ 200px }} }}) {{ \"a\" }} }}",
+ "a struct's field": f"struct S {{ w: px }}\ncomponent C {{\n  computed s = S(w: {FLIP})\n  Column(width: s.w) {{ \"a\" }}\n}}",
+ "a list": f"component C {{\n  computed s = [{FLIP}]\n  Column(width: s.first ?? 0px) {{ \"a\" }}\n}}",
+ "a state that starts with it": f"component C {{\n  state w = {FLIP}\n  Column(width: w) {{ \"a\" }}\n}}",
+ "use of a template with an argument": f"template Wide(w: px) for Column {{ set width = w }}\ncomponent C {{ Column(use Wide({FLIP})) {{ \"a\" }} }}",
+ "use of a template with an argument, least": f"template Wide(w: px) for Column {{ set min_width = w }}\ncomponent C {{ Column(use Wide({FLIP}), width: 100%) {{ \"a\" }} }}",
+ "a rule with it": f"component C {{ Column(width: 200px, when self.width > 100px {{ set width = 50px }}) {{ \"a\" }} }}",
+ "a rule for another": f"component C {{\n  property on: bool = true\n  Column(width: 200px, when on {{ set width = {FLIP} }}) {{ \"a\" }}\n}}",
+ "a nested rule": f"component C {{\n  property on: bool = true\n  Column(width: 200px, when on && self.width > 100px {{ set width = 50px }}) {{ \"a\" }}\n}}",
+ "match as root": "component C { match self.width > 100px { case true { Column(width: 50px) { \"a\" } } case false { Column(width: 200px) { \"b\" } } } }",
+ "an aspect as root": "component C { Column(aspect: if self.width > 100px { 0.5 } else { 2.0 }, height: 100px) { \"a\" } }",
+ "a layout as root": f"layout L() {{ func arrange(children: Children, limits: Limits) -> Size {{\n  for c in children {{ c.place(x: 0px, y: 0px) }}\n  return Size(max(children.first?.natural_width ?? 0px, 10px), 10px) }} }}\ncomponent C {{ L(width: .fill) {{ {IN} }} }}",
+ "a draw as root": "draw D(n: px) { func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, n, size.height), #ff0000) } }\ncomponent C { D(n: self.width / 2, height: 10px, width: .fill) }",
+ "an image as root": "component C { Image(image.values(List.filled(8, 0.5), width: 4), height: self.width, label: \"\") }",
+ "an image as root, half": "component C { Image(image.values(List.filled(8, 0.5), width: 4), width: .fill, height: self.width / 2, label: \"\") }",
+ "a scroll as root": f"component C {{ Scroll(width: .fill, height: 50px, label: \"s\") {{ {IN} }} }}",
+ "a layer as root": f"component C {{ Layer(anchor: .window, width: .hug) {{ {IN} }} }}",
+ "a layer as root, fill": f"component C {{ Layer(anchor: .window, width: .fill) {{ {IN} }} }}",
+ "a layer as root, at a view": f"component C {{ Layer(anchor: .below, width: .fill) {{ {IN} }} }}",
+ "a text as root": "component C { Text(if self.width > 100px { \"a\" } else { \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" }) }",
+ "a text as root, fill": "component C { Text(if self.width > 100px { \"a\" } else { \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" }, width: .fill) }",
+ "R nested": "component C {\n  property on: bool = true\n  if on { if self.width > 100px { Column(width: 50px) { \"a\" } } else { Column(width: 200px) { \"b\" } } } else { Column(width: 50px) { \"c\" } }\n}",
+ "R computed": "component C {\n  computed wide = self.width > 100px\n  if wide { Column(width: 50px) { \"a\" } } else { Column(width: 200px) { \"b\" } }\n}",
+ "R rules": "component C {\n  property on: bool = true\n  if self.width > 100px { Column(width: 200px, when on { set width = 50px }) { \"a\" } } else { Column(width: 200px) { \"b\" } }\n}",
+ "R least": "component C { if self.width > 100px { Column(width: 10px, min_width: 50px) { \"a\" } } else { Column(width: 10px, min_width: 200px) { \"b\" } } }",
+ "R calls": "component Inner {\n  property wide: px\n  Column(width: wide) { \"a\" }\n}\ncomponent C { if self.width > 100px { Inner(wide: 50px) } else { Inner(wide: 200px) } }",
+ "R theme": "theme Loose { space { lg = 200px } }\ntheme Tight { space { lg = 50px } }\ncomponent C { if self.width > 100px { Column(width: space.lg, theme: Tight) { \"a\" } } else { Column(width: space.lg, theme: Loose) { \"b\" } } }",
+ "R same": "component C { if self.width > 100px { Column(width: .fill) { \"a\" } } else { Row(width: .fill) { \"b\" } } }",
+ "R one shows nothing": "component C { if self.width > 100px { Column(width: 50px) { \"a\" } } }",
+ "X property": f"component C {{\n  property wide: Extent = .hug\n  Column(width: wide) {{ {IN} }}\n}}",
+ "X property of the call": f"component D0 {{\n  property wide: Extent = .hug\n  C0(width: wide)\n}}\ncomponent C0 {{ Column(width: .fill) {{ {IN} }} }}\ncomponent C {{ D0() }}",
+ "X if": f"component C {{\n  property on: bool = true\n  Column(width: if on {{ .hug }} else {{ 100px }}) {{ {IN} }}\n}}",
+ "X match": f"component C {{\n  property on: bool = true\n  Column(width: match on {{ case true {{ .hug }} case false {{ 100px }} }}) {{ {IN} }}\n}}",
+ "X const": f"const wide: Extent = .hug\ncomponent C {{ Column(width: wide) {{ {IN} }} }}",
+ "X function": f"func wide() -> Extent = .hug\ncomponent C {{ Column(width: wide()) {{ {IN} }} }}",
+ "X struct": f"struct S {{ wide: Extent = .hug }}\ncomponent C {{\n  property s: S = S()\n  Column(width: s.wide) {{ {IN} }}\n}}",
+ "X optional": f"component C {{\n  property wide: Extent? = none\n  Column(width: wide ?? .hug) {{ {IN} }}\n}}",
+ "X computed": f"component C {{\n  computed wide: Extent = .hug\n  Column(width: wide) {{ {IN} }}\n}}",
+ "X state": f"component C {{\n  state wide: Extent = .hug\n  Column(width: wide) {{ {IN} }}\n}}",
+ "X rule": f"component C {{\n  property on: bool = true\n  Column(width: 100px, when on {{ set width = .hug }}) {{ {IN} }}\n}}",
+ "X rule of the call": f"component C0 {{ Column(width: 100px) {{ {IN} }} }}\ncomponent C {{\n  property on: bool = true\n  C0(when on {{ set width = .hug }})\n}}",
+ "X template": f"template Hug for Column {{ set width = .hug }}\ncomponent C {{ Column(use Hug()) {{ {IN} }} }}",
+ "X template of the call": f"component C0 {{ Column(width: 100px) {{ {IN} }} }}\ntemplate Hug for C0 {{ set width = .hug }}\ncomponent C {{ C0(use Hug()) }}",
+ "X template by a condition": f"template Hug for Column {{ set width = .hug }}\ncomponent C {{\n  property on: bool = true\n  Column(width: 100px, when on {{ use Hug() }}) {{ {IN} }}\n}}",
+ "X all by a call further out": f"component C0 {{ Column(width: 100px) {{ {IN} }} }}\ncomponent C1 {{ C0() }}\ncomponent C {{ C1(width: .hug) }}",
+ "X no fill": f"component C {{ Column(fill: false) {{ {IN} }} }}",
+ "X fill by the call, off": f"component C0 {{ Column(fill: true) {{ {IN} }} }}\ncomponent C {{ C0(fill: false) }}",
+ "X zero": f"component C {{ Column(fill: 0fr, width: .auto) {{ {IN} }} }}",
+}
+def run(command, path):
+    r = subprocess.run([M, command, "--color", "never", path], capture_output=True, text=True, timeout=60, preexec_fn=limit)
+    return r.stdout + r.stderr
+def look(text):
+    path = os.path.join(HERE, "zz_roots.mos"); open(path, "w").write(text)
+    out = run("test", path)
+    if "layout.cyclic" in out: return "refused"
+    m = re.search(r"([\d.e+]+)px wide", out)
+    if m: return m.group(1)[:7]
+    if "turn.endless" in out: return "turn.endless"
+    return "? " + " | ".join(l for l in out.split("\n") if l.strip())[:260]
+AROUND = {"column of 400": "Column(width: 400px, align: .start) { %s(id: \"c\") }", "beside others": "Row(width: 400px) { %s(id: \"c\"); Box(fill: true, height: 10px); Box(fill: true, height: 10px) }"}
+for name, text in CASES.items():
+    if len(sys.argv) > 1 and not any(a in name for a in sys.argv[1:]): continue
+    found = []
+    for where, around in AROUND.items():
+        who = "D" if "component D" in text else "C"
+        found.append(look(text + "\ncomponent App { Box(width: 1000px, align: .top_start) { " + around % who + " } }\ntest \"a\" { let v = render App() at (1000px, 300px); print(\"${v.by_id(\"c\").bounds.width} wide\"); expect false }\n"))
+    print(f"{name:42} in a {', '.join(f'{w}: {f}' for w, f in zip(AROUND, found))}")
+
+=== a/stands.py
+"""Ways in which a component can stand in a row and fill: each must be refused, or settle at 133.333."""
+import os, re, resource, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); M = os.environ.get("MOSAIC", "mosaic")
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (2_000_000 * 1024,) * 2)
+IN = "if self.width >= 200px { Box(width: 50px, height: 10px) } else { Box(width: 250px, height: 10px) }"
+C = "component C { Column(width: .fill) { %s } }\n" % IN
+REST = "Box(fill: true); Box(fill: true)"
+CASES = {
+ "plain": C + "component App { Row(width: 400px) { C(id: \"c\"); %s } }" % REST,
+ "inside of provide": "context x: px = 1px\n" + C + "component App { Row(width: 400px) { provide x = 2px { C(id: \"c\") }; %s } }" % REST,
+ "a template that fills": "component C { Column(width: 100px) { %s } }\ntemplate Grow for C { set fill = true }\ncomponent App { Row(width: 400px) { C(id: \"c\", use Grow()); %s } }" % (IN, REST),
+ "a template with width": "component C { Column(width: 100px) { %s } }\ntemplate Grow for C { set width = .fill }\ncomponent App { Row(width: 400px) { C(id: \"c\", use Grow()); %s } }" % (IN, REST),
+ "fill by a property": "component C {\n  property grow: bool = true\n  Column(width: 100px, fill: grow) { %s }\n}\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % (IN, REST),
+ "fill by a property of the call": C.replace("width: .fill", "width: 100px") + "component App {\n  property grow: bool = true\n  Row(width: 400px) { C(id: \"c\", fill: grow); %s }\n}" % REST,
+ "width by a property": "component C {\n  property wide: Extent = .fill\n  Column(width: wide) { %s }\n}\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % (IN, REST),
+ "width of the call by a property": C.replace("width: .fill", "width: 100px") + "component App {\n  property wide: Extent = .fill\n  Row(width: 400px) { C(id: \"c\", width: wide); %s }\n}" % REST,
+ "a component whose root is a row": C + "component Bar {\n  property children: View\n  Row(width: 400px) { children }\n}\ncomponent App { Bar { C(id: \"c\"); %s } }" % REST,
+ "through two": C + "component Bar {\n  property children: View\n  Row(width: 400px) { children }\n}\ncomponent Outer {\n  property children: View\n  Bar { children }\n}\ncomponent App { Outer { C(id: \"c\"); %s } }" % REST,
+ "a slot with a name": C + "component Bar {\n  property start: View\n  Row(width: 400px) { start; %s }\n}\ncomponent App { Bar(start: C(id: \"c\")) }" % REST,
+ "a computed view": C + "component App {\n  computed start: View = C(id: \"c\")\n  Row(width: 400px) { start; %s }\n}" % REST,
+ "a list of views": C + "component Bar {\n  property parts: List<View>\n  Row(width: 400px) { for p in parts { p } }\n}\ncomponent App { Bar(parts: [C(id: \"c\"), Box(fill: true), Box(fill: true)]) }",
+ "a function gives a view": C + "component Bar {\n  property part: (int) -> View\n  Row(width: 400px) { part(1); %s }\n}\ncomponent App { Bar(part: n => C(id: \"c\")) }" % REST,
+ "a function in the component": "component C {\n  func inside() -> View { Box(width: self.width * 2, height: 10px) }\n  Column(width: .fill) { inside() }\n}\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % REST,
+ "a computed content": "component C {\n  computed inside: View = Box(width: self.width * 2, height: 10px)\n  Column(width: .fill) { inside }\n}\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % REST,
+ "a given function": "component Frame {\n  property part: () -> View\n  Column { part() }\n}\ncomponent C { Column(width: .fill) { Frame(part: () => Box(width: self.width * 2, height: 10px)) } }\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % REST,
+ "a given number function": "component Frame {\n  property wide: () -> px\n  Box(width: wide(), height: 10px)\n}\ncomponent C { Column(width: .fill) { Frame(wide: () => self.width * 2) } }\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % REST,
+ "a flow": C + "component App { Flow(width: 400px) { C(id: \"c\"); %s } }" % REST,
+ "a list of rows": C + "component App { List { Row(width: 400px) { C(id: \"c\"); %s } } }" % REST,
+ "least width by a rule": "component C {\n  property on: bool = false\n  Column(width: .fill, when on { set min_width = 0px }) { %s }\n}\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % (IN, REST),
+ "least width around it": C + "component Outer { C(min_width: 0px) }\ncomponent App { Row(width: 400px) { Outer(id: \"c\"); %s } }" % REST,
+ "one of two calls": C + "component App { Column { C(); Row(width: 400px) { C(id: \"c\"); %s } } }" % REST,
+ "bound to a state": "component C {\n  state w = 0px\n  Column(width: .fill, on resize(s) { w = s.width }) { if w >= 200px { Box(width: 50px, height: 10px) } else { Box(width: 250px, height: 10px) } }\n}\ncomponent App { Row(width: 400px) { C(id: \"c\"); %s } }" % REST,
+}
+TEST = '''
+test "a" { let v = render App() at (1000px, 300px); print("${v.by_id("c").bounds.width} wide"); expect false }
+'''
+def look(text):
+    path = os.path.join(HERE, "zz_stands.mos"); open(path, "w").write(text)
+    r = subprocess.run([M, "test", "--color", "never", path], capture_output=True, text=True, timeout=60, preexec_fn=limit)
+    out = r.stdout + r.stderr
+    if "layout.cyclic" in out: return "refused"
+    m = re.search(r"([\d.e+]+)px wide", out)
+    if m: return m.group(1)[:7]
+    if "turn.endless" in out: return "turn.endless"
+    return "? " + " | ".join(l for l in out.split("\n") if l.strip())[:300]
+for name, text in CASES.items():
+    if len(sys.argv) > 1 and not any(a in name for a in sys.argv[1:]): continue
+    print(f"{name:34}", look(text + TEST))
+
+=== a/y2.mos
+service flag {
+  state step = 0
+  func go(to: int) { step = to }
+}
+layout Only(which: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var i = 0
+    var size = Size(0px, 0px)
+    for c in children {
+      if i == which { c.place(x: 0px, y: 0px); size = Size(c.width, c.height) }
+      i += 1
+    }
+    return size
+  }
+}
+component Counter {
+  property name: string
+  state n = 0
+  mount { print("mount $name"); defer { print("gone $name") } }
+  Button(on click => { n += 1 }, id: name, on appear => print("appear $name"), on focus => print("focus $name"), on blur => print("blur $name")) { "$name $n" }
+}
+component Page {
+  consume flag
+  Column(align: .start) {
+    Only(which: flag.step, id: "only") { Counter("a"); Counter("b"); Row { Counter("c") } }
+    Box(size: 30px, on click => {}, label: "other", id: "other")
+  }
+}
+test "hidden" {
+  let f = flag()
+  let v = render Page() with { flag: f } at (400px, 300px)
+  v.by_id("a").click()
+  v.by_id("a").click()
+  expect v.has(.button, "a 2")
+  expect !v.has(.button, "b 0")
+  expect !v.has(.button, "c 0")
+  expect v.text == "a 2"
+  expect v.spoken == ["a 2, button", "other, button"]
+  v.by_id("a").focus()
+  expect v.by_id("a").focused
+  f.go(to: 1)
+  expect !v.has(.button, "a 2")
+  expect v.has(.button, "b 0")
+  expect !v.by_id("a").focused
+  v.by_id("b").click()
+  f.go(to: 2)
+  expect v.has(.button, "c 0")
+  expect !v.has(.button, "b 1")
+  f.go(to: 7)
+  expect v.spoken == ["other, button"]
+  expect v.by_id("only").bounds.height == 0px
+  f.go(to: 0)
+  expect v.has(.button, "a 2")
+  f.go(to: 1)
+  expect v.has(.button, "b 1")
+  v.press(.tab)
+  print("tab 1: b ${v.by_id("b").focused} other ${v.by_id("other").focused}")
+  v.press(.tab)
+  print("tab 2: b ${v.by_id("b").focused} other ${v.by_id("other").focused}")
+  v.press(.tab)
+  print("tab 3: b ${v.by_id("b").focused} other ${v.by_id("other").focused}")
+  expect v.by_id("b").focused || v.by_id("other").focused
+  print(v.spoken.join("; "))
+  expect false
+}
+
+=== a/z6.mos
+app T { id = "com.example.t"; title = "T"; window Main { App() } }
+draw Red { func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), #ff0000) } }
+draw Glow { func pixel(at: Point, size: Size, behind: Layer) -> Color = #00ff00 }
+export component App {
+  state asked = ""
+  Column(align: .start) {
+    // tracks: 11px is 1 cell, 3px is 1, 20px is 3 (2.5 up)
+    Grid(columns: [11px, 3px, 20px, .hug], gap: 0px) { "a" "b" "c" "d" }
+    // gap: 11px is 1 cell across, line_gap 7px is 0 and 8px is 1
+    Grid(columns: [8px, 8px], gap: raw 11px, line_gap: raw 7px) { "a" "b" "c" "d" }
+    Grid(columns: [8px, 8px], gap: raw 11px, line_gap: raw 8px) { "e" "f" "g" "h" }
+    // fit: 20px is 3 cells: 10 cells have 3 tracks of 3.33
+    Grid(columns: .fit(min: 20px), width: 80px) { "i" "j" "k" "l" }
+    // limits: at most 12px is 2 cells, at least 20px is 3
+    Row { Text("mnopq", max_width: 12px, overflow: .clip); Text("r", min_width: 20px); "s" }
+    // up and down: 23px is 1 line, 24px is 2
+    Row(align: .start) { Box(height: 23px, width: 8px) { "t" } "u" }
+    Row(align: .start) { Box(height: 24px, width: 8px) { "v" } "w" }
+    "x"
+    Row(align: .start) { Red(width: 24px, height: 16px) "y" }
+    Box(align: .top_start) { "under" Glow(width: 24px, height: 16px) }
+  }
+}
+
+=== b/final/kept.mos
+component Kept {
+  property show: bool
+  event told(text: string)
+  watch show { told("${self.width} ${self.height}") }
+  if show { Box(width: 150px, height: 10px) }
+}
+export component App {
+  event told(text: string)
+  state on = true
+  Column(align: .start, on key(k) => if k.is(.f1) { on = !on; true } else { false }) { Kept(show: on, on told(t) => told(t)) }
+}
+component Wide {
+  property show: bool
+  event told(text: string)
+  watch show { told("${self.width} ${self.height}") }
+  if show { Box(width: .fill, height: 10px) }
+}
+component Second {
+  event told(text: string)
+  state on = true
+  Column(on key(k) => if k.is(.f1) { on = !on; true } else { false }) { Wide(show: on, on told(t) => told(t)) }
+}
+test "a component that shows nothing has the size that it had last" {
+  let view = render App() at (300px, 200px)
+  view.press(.f1)
+  view.press(.f1)
+  view.press(.f1)
+  expect view.events == [.told("150px 10px"), .told("150px 10px"), .told("150px 10px")]
+}
+test "also after the window has changed" {
+  let view = render Second() at (300px, 200px)
+  view.press(.f1)
+  view.resize(200px, 100px)
+  view.press(.f1)
+  view.press(.f1)
+  expect view.events == [.told("300px 10px"), .told("300px 10px"), .told("200px 10px")]
+}
+
+=== b/final/u.mos
+layout Twice {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 5px, y: 5px, width: 50px)
+    children[0].place(x: 10px, y: 20px, width: 100px)
+    return Size(limits.width, 100px)
+  }
+}
+layout Before {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let before = children[0].width
+    children[0].place(x: 0px, y: 0px)
+    return Size(50px + before + children[0].width, 20px)
+  }
+}
+layout Far(x: px, y: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: x, y: y)
+    return Size(limits.width, 100px)
+  }
+}
+const nan: float = 0.0 / 0.0
+const inf: float = 1.0 / 0.0
+
+component PlacedTwice { Twice { Column(id: "a", height: 30px) { Box(id: "in", height: 10px) } } }
+test "placed twice: the last time counts" {
+  let view = render PlacedTwice() at (300px, 200px)
+  let a = view.by_id("a").bounds
+  expect a.x == 10px && a.y == 20px && a.width == 100px && a.height == 30px
+  let i = view.by_id("in").bounds
+  expect i.x == 10px && i.y == 20px && i.width == 100px && i.height == 10px
+}
+
+component Measured { Row(justify: .start) { Before(id: "l") { Box(size: 10px) } } }
+test "the size of a child is 0 before it is placed" {
+  let view = render Measured() at (300px, 200px)
+  expect view.by_id("l").bounds.width == 60px
+}
+
+component Endless { Far(x: nan * 1px, y: inf * 1px) { Box(id: "a", size: 10px) } }
+test "a place that is NaN is 0, and none is further away than 10^9" {
+  let view = render Endless() at (300px, 200px)
+  let a = view.by_id("a").bounds
+  expect a.x == 0px && a.y == 1000000000px
+}
+
+component NoLimit { Column(align: .start) { Box(id: "a", width: 80px, height: 10px, max_width: nan * 1px, min_width: nan * 1px) } }
+test "a limit that is NaN is unset" {
+  let view = render NoLimit() at (300px, 200px)
+  expect view.by_id("a").bounds.width == 80px
+}
+
+component Log {
+  state n = 10
+  Column(height: .fill, on key(k) => if k.is(.f1) { n += 1; true } else { false }) {
+    Scroll(id: "s", height: .fill, stick_to_end: true) { for i in 0..<n { Box(id: "r${i}", height: 30px) } }
+  }
+}
+test "within a pixel of the end" {
+  let view = render Log() at (100px, 100px)
+  view.by_id("s").scroll(by: Point(0px, 5000px))
+  expect view.by_id("r9").bounds.y == 70px
+  view.by_id("s").scroll(by: Point(0px, -1px))
+  view.press(.f1)
+  expect view.by_id("r10").bounds.y == 70px
+}
+test "two pixels from the end" {
+  let view = render Log() at (100px, 100px)
+  view.by_id("s").scroll(by: Point(0px, 5000px))
+  view.by_id("s").scroll(by: Point(0px, -2px))
+  view.press(.f1)
+  expect view.by_id("r9").bounds.y == 72px
+}
+
+component Changing {
+  property big: bool
+  if self.width > 0px && big { Box(id: "c", width: 150px, height: 10px) { Text("${self.width}", id: "t") } }
+}
+component Around {
+  state big = true
+  Column(align: .start, on key(k) => if k.is(.f1) { big = !big; true } else { false }) { Changing(big: big) }
+}
+test "a component that shows nothing for a while" {
+  let view = render Around() at (300px, 200px)
+  view.press(.f1)
+  view.press(.f1)
+  expect view.by_id("c").bounds.width == 150px
+}
+
+=== b/final/u2.mos
+const inf: float = 1.0 / 0.0
+component Lines {
+  Flow(width: 100px, height: 100px, gap: raw 10px, line_gap: raw 4px, align: .top_start) {
+    Box(width: 40px, height: 10px)
+    Box(width: 50px, height: 20px)
+    Box(id: "c", width: 45px, height: 10px)
+  }
+}
+test "what is left over of a flow stays below its last line" {
+  let view = render Lines() at (300px, 200px)
+  expect view.by_id("c").bounds.y == 24px
+}
+component Ratios {
+  Column(align: .start) {
+    Box(id: "low", height: 10px, aspect: 0.000000001)
+    Box(id: "wide", height: 10px, aspect: inf)
+  }
+}
+test "a ratio counts as at least 10^-6 and at most 10^6" {
+  let view = render Ratios() at (300px, 200px)
+  let low = view.by_id("low").bounds.width
+  expect low > 0.0000099px && low < 0.0000101px
+  expect view.by_id("wide").bounds.width == 10000000px
+}
+component FitSpan {
+  Grid(width: 200px, gap: raw 0px, columns: .fit(min: 60px)) { Box(id: "two", column_span: 2, height: 10px) Box(id: "next", height: 10px) }
+}
+test "in a grid with .fit, a span of more than 1 covers all columns" {
+  let view = render FitSpan() at (300px, 200px)
+  expect view.by_id("two").bounds.width == 200px
+  expect view.by_id("next").bounds.y == 10px
+}
+
+=== c/across.mos
+export component App {
+  state seen = ""
+  Scroll(
+    id: "s",
+    width: 100px,
+    height: 50px,
+    on scroll(p) => seen = "${p.content.width} x ${p.content.height}",
+  ) {
+    Box(width: 300px, height: 200px) { Text(seen, id: "seen") }
+  }
+}
+test "as wide as what is in it" {
+  let v = render App() at (100px, 50px)
+  v.by_id("s").scroll(by: Point(0px, 10px))
+  expect v.by_id("seen").text == "300px x 200px"
+}
+
+=== c/alike.mos
+component Panel {
+  property half: bool
+  if self.width > 100px {
+    Box(width: .fill, when half { set width = 50% }) { "wide" }
+  } else {
+    Box(width: .fill, when half { set width = 50% }) { "narrow" }
+  }
+}
+export component App {
+  Column { Panel(half: true) }
+}
+
+=== c/between.mos
+component Chart {
+  Box(width: .fill, height: 40px) { Box(width: self.width, height: 40px) }
+}
+export component App {
+  Row {
+    Card { Chart() }
+    Box(id: "after", size: 40px)
+  }
+}
+test "the box after the card is in the window" {
+  let v = render App() at (400px, 100px)
+  expect v.by_id("after").bounds.x == 360px
+}
+
+component Day {
+  property name: string
+  Box(width: .fill, id: name) { Box(width: self.width, height: 10px) }
+}
+component Week {
+  Row {
+    for i in 0..<7 key i {
+      Column(fill: true) { Day(name: "day $i") }
+    }
+  }
+}
+test "a day is a seventh of the window" {
+  let v = render Week() at (700px, 100px)
+  expect v.by_id("day 1").bounds.x == 100px
+}
+
+=== c/both.mos
+draw Both() {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), #ff0000) }
+  func pixel(at: Point, size: Size) -> Color { return #0000ff }
+}
+export component App { Both(size: 10px) }
+
+=== c/cards.mos
+component Day {
+  property name: string
+  Box(width: .fill, id: name) {
+    Text(if self.width >= 150px { "Wednesday, 25 December" } else { "25" })
+  }
+}
+export component App {
+  Row {
+    for name in ["a", "b"] key name {
+      Card(fill: true) { Day(name: name) }
+    }
+  }
+}
+test "two cards" {
+  let v = render App() at (300px, 100px)
+  print("${v.by_id("a").bounds.width} ${v.by_id("b").bounds.width}")
+  expect false
+}
+
+=== c/clip.mos
+component Wide {
+  Box(width: .fill, clip: true) { Box(width: self.width * 2, height: 10px) }
+}
+export component App {
+  Row {
+    Wide()
+    Box(size: 10px)
+  }
+}
+
+=== c/clip_layer.mos
+component Sheet {
+  Layer(anchor: .window, width: .fill) { Box(width: self.width / 2, height: 10px) }
+}
+export component App {
+  Row {
+    Sheet()
+    Box(size: 10px)
+  }
+}
+
+=== c/drawseam.mos
+draw Red() { func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), #ff0000) } }
+export component App {
+  Row(width: 100px, height: 10px, align: .stretch) {
+    Box(fill: true, background: #ff0000)
+    Red(fill: true)
+    Box(fill: true, background: #ff0000)
+  }
+}
+
+=== c/edge.mos
+draw Edge() {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color { return behind.at(Point(0px, at.y)) }
+}
+export component App {
+  Box(width: 40px, height: 10px, align: .top_start) {
+    Row(width: 40px, height: 10px, align: .stretch) { Box(width: 20px, background: #ff0000); Box(width: 20px, background: #0000ff) }
+    Edge(offset_x: 20px, width: 10px, height: 10px)
+  }
+}
+
+=== c/fill_false.mos
+component Panel {
+  Box(fill: true) {
+    Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px)
+  }
+}
+export component App {
+  Column(align: .start) { Panel(fill: false) }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+component Rule {
+  Column(align: .start) {
+    Panel(when true { set fill = false })
+  }
+}
+test "in a rule" { let _ = render Rule() at (400px, 300px) }
+
+=== c/fixed.mos
+component ByRatio {
+  Box(height: 100px, aspect: 2.0) { Box(width: self.width / 2, height: 10px) }
+}
+component ByColumns {
+  Grid(columns: 2) {
+    Box(width: self.width / 4, height: 10px)
+    "b"
+  }
+}
+component ByWeight {
+  property big: bool
+  Column(fill: if big { 1fr } else { 2fr }) { Box(width: self.width / 2, height: 10px) }
+}
+component ByWidth {
+  property big: bool
+  Column(width: if big { 1fr } else { 2fr }) { Box(width: self.width / 2, height: 10px) }
+}
+export component App {
+  Row {
+    ByWeight(big: true, min_width: 0px)
+    ByWidth(big: false, min_width: 0px)
+  }
+}
+
+=== c/flip.mos
+export component App {
+  Column(align: .start) {
+    Box(width: 10px, height: 95px)
+    Box(width: 20px, height: 10px, align: .top_start) {
+      Layer(id: "a", anchor: .below, gap: 15px, width: 20px, height: 82px)
+    }
+  }
+}
+test "82px below or above a box at 95px, in 200px" {
+  let v = render App() at (400px, 200px)
+  print("${v.by_id("a").bounds.y}")
+  expect false
+}
+
+=== c/fractal.mos
+draw Fractal() {
+  func pixel(at: Point, size: Size) -> Color {
+    let a = at.x / size.width * 0.5 - 0.5
+    let b = at.y / size.height * 0.5 - 0.25
+    var x = 0.0
+    var y = 0.0
+    for _ in 0..<20000 {
+      let next = x * x - y * y + a
+      y = 2.0 * x * y + b
+      x = next
+      if x * x + y * y > 4.0 { return #ffffff }
+    }
+    return #000000
+  }
+}
+export component App {
+  Fractal(width: .fill, height: .fill)
+}
+test "a picture" {
+  let v = render App() at (800px, 600px)
+  expect v.matches_picture("fractal")
+}
+
+=== c/grows.mos
+component Panel {
+  property grows: bool
+  Column(width: 100px, fill: grows) {
+    Box(width: if self.width >= 200px { 50px } else { 250px }, height: 10px)
+  }
+}
+export component App {
+  Row(width: 400px) {
+    Panel(grows: true)
+    Box(fill: true)
+    Box(fill: true)
+  }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+=== c/half.mos
+export component App {
+  Column(width: 40px, align: .center) { "ab" "cd" "e" "fghi" }
+}
+
+=== c/height.mos
+component Tall {
+  Box(height: .fill) {
+    Box(width: 10px, height: if self.height > 100px { 50px } else { 200px })
+  }
+}
+export component App {
+  Column(height: .fill) { Tall() }
+}
+test "in a window that is 80px high" { let _ = render App() at (400px, 80px) }
+
+component InScroll {
+  Scroll { Tall() }
+}
+test "in a scroll" { let _ = render InScroll() at (400px, 300px) }
+
+component All {
+  Box(height: 100%) {
+    Box(width: 10px, height: if self.height > 100px { 50px } else { 200px })
+  }
+}
+component OfNothing {
+  Column { All() }
+}
+test "100% of a height that isn't given" { let _ = render OfNothing() at (400px, 300px) }
+
+=== c/hug.mos
+component Flip {
+  Column(width: .fill) {
+    Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px)
+  }
+}
+export component App {
+  Column(width: .hug) { Flip() }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+component InLayer {
+  Box(size: 20px) {
+    Layer(anchor: .below) { Flip() }
+  }
+}
+test "in a layer" { let _ = render InLayer() at (400px, 300px) }
+
+component InGrid {
+  Grid(columns: [.hug, 1fr]) {
+    Flip()
+    "b"
+  }
+}
+test "in a track that hugs" { let _ = render InGrid() at (400px, 300px) }
+
+layout First() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px)
+    return Size(children[0].width, children[0].height)
+  }
+}
+component InLayout {
+  First { Flip() }
+}
+test "in a layout" { let _ = render InLayout() at (400px, 300px) }
+
+component Least {
+  Column(width: .fill, min_width: 0px) {
+    Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px)
+  }
+}
+component InRow {
+  Row(width: .hug) { Least() }
+}
+test "in a row that hugs, after the fix that the checker offers" { let _ = render InRow() at (400px, 300px) }
+
+=== c/inf.mos
+const endless = 1.0 / 0.0
+export component App {
+  Row(gap: raw 1px * endless) {
+    Box(size: 10px)
+    Box(id: "b", size: 10px)
+  }
+}
+test "a length without an end is the largest one" {
+  let v = render App() at (100px, 100px)
+  expect v.by_id("b").bounds.x > 100px
+}
+
+=== c/layer_part.mos
+export component App {
+  Box(width: 100px, height: 80px, align: .top_start) {
+    Column(id: "column", height: 50%, aspect: 3.0) { Box(width: 5px) }
+    Layer(id: "layer", anchor: .below, height: 50%, aspect: 3.0) { Box(width: 5px) }
+  }
+}
+test "how wide" {
+  let v = render App() at (400px, 300px)
+  print("column ${v.by_id("column").bounds.width} x ${v.by_id("column").bounds.height}, layer ${v.by_id("layer").bounds.width} x ${v.by_id("layer").bounds.height}")
+  expect false
+}
+
+=== c/lazyend.mos
+export component App {
+  property lazy: bool = true
+  Scroll(height: .fill, stick_to_end: true) {
+    Column(lazy: lazy, min_height: 600px, justify: .end) {
+      for i in 0..<5 key i { Text("Line $i", height: 30px) }
+    }
+  }
+}
+test "the last message is seen" {
+  expect (render App(lazy: false) at (200px, 100px)).text.contains("Line 4")
+  expect (render App(lazy: true) at (200px, 100px)).text.contains("Line 4")
+}
+
+=== c/lazyhigh.mos
+export component App {
+  property lazy: bool = true
+  Scroll(height: .fill) {
+    Column(id: "c", lazy: lazy, height: 100%) {
+      for i in 0..<100 key i { Box(height: 30px) }
+    }
+  }
+}
+test "as high as the scroll" {
+  expect (render App(lazy: false) at (200px, 100px)).by_id("c").bounds.height == 100px
+  expect (render App(lazy: true) at (200px, 100px)).by_id("c").bounds.height == 100px
+}
+
+=== c/lazyscale.mos
+export component App {
+  property lazy: bool = true
+  Scroll(height: .fill) {
+    Column(lazy: lazy, scale: 0.5, transform_origin: .top_start) {
+      for i in 0..<100 key i { Text("Line $i", height: 30px) }
+    }
+  }
+}
+test "20 lines of 15px in 300px" {
+  expect (render App(lazy: false) at (200px, 300px)).text.contains("Line 19")
+  expect (render App(lazy: true) at (200px, 300px)).text.contains("Line 19")
+}
+
+=== c/lazystate.mos
+component Counter {
+  property number: int
+  state n = 0
+  Box(id: "$number", height: 30px, label: "count", on click => n += 1) { Text("$n") }
+}
+export component App {
+  Scroll(id: "s", height: .fill) {
+    Column(lazy: true) {
+      for i in 0..<1000 key i { Counter(number: i) }
+    }
+  }
+}
+test "down and up again by less than the visible 300px" {
+  let v = render App() at (200px, 300px)
+  v.by_id("2").click()
+  // What has the focus is kept, so another one gets it.
+  v.by_id("8").click()
+  v.by_id("s").scroll(by: Point(0px, 290px))
+  v.by_id("s").scroll(by: Point(0px, -290px))
+  expect v.by_id("2").text == "1"
+}
+
+=== c/lazysticky.mos
+export component App {
+  property lazy: bool = true
+  Scroll(id: "s", height: .fill) {
+    Column(lazy: lazy) {
+      for i in 0..<200 key i {
+        Text("Line $i", height: 20px, sticky: if i == 0 { .top } else { .off })
+      }
+    }
+  }
+}
+test "the first line stays in sight" {
+  for lazy in [false, true] {
+    let v = render App(lazy) at (200px, 100px)
+    v.by_id("s").scroll(by: Point(0px, 1000px))
+    expect v.text.contains("Line 0")
+  }
+}
+
+=== c/lazywide.mos
+export component App {
+  property lazy: bool = true
+  Scroll(id: "s", height: .fill) {
+    Row(justify: .start) {
+      Column(lazy: lazy) {
+        for i in 0..<1000 key i { Text("$i") }
+      }
+      Text("note", id: "note")
+    }
+  }
+}
+test "what stands beside it stays where it is" {
+  let v = render App() at (200px, 300px)
+  let before = v.by_id("note").bounds.x
+  v.by_id("s").scroll(by: Point(0px, 5000px))
+  expect v.by_id("note").bounds.x == before
+}
+
+=== c/line.mos
+export component App {
+  Row(width: .hug, height: 10px, align: .stretch) {
+    Box(fill: true, background: #ff0000)
+    Box(width: 19.2px)
+    Box(width: 7.7px)
+  }
+}
+
+=== c/long.mos
+draw Long() {
+  func pixel(at: Point, size: Size) -> Color {
+    var sum = 0.0
+    for _ in 0..<2000000000 { sum += 1.0 }
+    return if sum > 0.0 { #00ff00 } else { #0000ff }
+  }
+}
+export component App { Long(size: 4px) }
+test "a picture" { let v = render App() at (4px, 4px); expect v.matches_picture("long") }
+
+=== c/low.mos
+export component App {
+  Column(align: .start) {
+    Box(border: raw Border(#ffffff, 1px)) { "one" }
+    Box(height: 32px, border: raw Border(#ffffff, 1px)) { "two" }
+    Box(max_height: 32px, border: raw Border(#ffffff, 1px)) { "three" }
+  }
+}
+
+=== c/many.mos
+export component App {
+  property count: int = 1000
+  Box {
+    for i in 0..<count key i { Layer(anchor: .window, width: 5px, height: 5px) }
+  }
+}
+
+=== c/nan.mos
+const nothing = 0.0 / 0.0
+export component App {
+  Grid(columns: 1, gap: raw 10px, line_gap: raw 1px * nothing) {
+    Box(size: 10px)
+    Box(id: "b", size: 10px)
+  }
+}
+test "a length without a number is 0" {
+  let v = render App() at (100px, 100px)
+  expect v.by_id("b").bounds.y == 10px
+}
+
+=== c/no_effect.mos
+export component App {
+  Column {
+    Grid(columns: [50%, 50%]) {
+      Box(id: "a", width: 10px, height: 10px)
+      Box(width: 10px, height: 10px)
+    }
+    Row { Box(column_span: 2, size: 10px) }
+    Column(sticky: .top) { "not in a scroll" }
+    Box(width: 100px) {
+      Layer(anchor: .below, align_self: .end) { "a" }
+    }
+    Box(min_width: 200px, max_width: 100px, height: 10px)
+    Box(width: 100px, aspect: -1.0)
+  }
+}
+
+=== c/other_axis.mos
+component Panel {
+  Column(fill: true) {
+    Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px)
+  }
+}
+export component App {
+  Column(align: .start) { Panel() }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+=== c/padding.mos
+component Panel {
+  Box(width: 50px, pad: raw self.width / 2 + 10px) { "a" }
+}
+export component App {
+  Column(align: .start) { Panel() }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+component Ruled {
+  Box(width: 50px, when self.width < 100px { set pad = raw 60px }) { "a" }
+}
+test "in a rule" { let _ = render Ruled() at (400px, 300px) }
+
+=== c/page_row.mos
+export component App {
+  Row(height: .fill) {
+    Column(width: 60px) { "Rail" }
+    SidebarLayout(title: "Bills", navigation: Text("Places")) { "Main" }
+  }
+}
+export component WithPage {
+  Row {
+    Column(width: 200px) { "Menu" }
+    Page(title: "Bills") { "none yet" }
+  }
+}
+export component WithBar {
+  Row { Bar(title: "Bills") }
+}
+export component WithDetails {
+  state open = true
+  Row {
+    DetailLayout(title: "Bill 1", open: open, details: Text("Detail"), on close => open = false) { "List" }
+  }
+}
+
+=== c/pages.mos
+layout Pages(shown: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[shown].place(x: 0px, y: 0px, width: limits.width, height: 100px)
+    return Size(limits.width, 100px)
+  }
+}
+export component App {
+  state at = 0
+  Column(id: "next", label: "next", on click => at = 1 - at) {
+    Pages(shown: at) {
+      Scroll(id: "s") { Box(id: "a", height: 1000px) }
+      Text("two")
+    }
+  }
+}
+test "away and back" {
+  let v = render App() at (200px, 100px)
+  v.by_id("s").scroll(by: Point(0px, 300px))
+  v.by_id("next").click()
+  v.by_id("next").click()
+  expect v.by_id("a").bounds.y == -300px
+}
+
+=== c/pointer.mos
+export component App {
+  state open = false
+  Box(width: 300px, height: 200px, align: .bottom_end) {
+    Box(
+      id: "b",
+      label: "Open",
+      width: 100px,
+      height: 50px,
+      on click => open = true,
+      on context_menu => open = true,
+    ) {
+      if open {
+        Layer(id: "menu", anchor: .pointer) { "Cut" }
+      }
+    }
+  }
+}
+test "with the menu key, at the middle of the button" {
+  let v = render App() at (300px, 200px)
+  v.press(.tab)
+  v.press(.f10, modifiers: Modifiers(shift: true))
+  expect v.by_id("menu").bounds.x == 250px
+}
+test "with Enter, at the same place" {
+  let v = render App() at (300px, 200px)
+  v.press(.tab)
+  v.press(.enter)
+  expect v.by_id("menu").bounds.x == 250px
+}
+
+=== c/ratio.mos
+component Card {
+  Column(width: .fill) { Box(height: self.width / 4, aspect: 8.0) }
+}
+export component App {
+  Row {
+    Card(id: "card")
+    Box(id: "after", size: 10px)
+  }
+}
+test "both fit" {
+  let v = render App() at (400px, 300px)
+  expect v.by_id("after").bounds.x == 390px
+}
+
+=== c/reach.mos
+export component App {
+  Scroll(id: "s", height: .fill, axis: .both) { Box(id: "a", width: 500px, height: 50px, align_self: .end) }
+}
+test "the start of the content can be reached" {
+  let v = render App() at (200px, 100px)
+  v.by_id("s").scroll(by: Point(-5000px, 0px))
+  expect v.by_id("a").bounds.x == 0px
+}
+
+=== c/reached.mos
+export component App {
+  Box {
+    Box(id: "below", size: 20px)
+    Box(size: 40px)
+  }
+}
+test "covered" {
+  let v = render App() at (40px, 40px)
+  v.by_id("below").click()
+}
+test "no such id" {
+  let v = render App() at (40px, 40px)
+  v.by_id("nothing").click()
+}
+
+=== c/root_choice.mos
+component Panel {
+  if self.width >= 200px {
+    Column(width: .fill) { Box(width: 50px, height: 10px) }
+  } else {
+    Column(width: .fill) { Box(width: 250px, height: 10px) }
+  }
+}
+export component App {
+  Row {
+    Panel()
+    Box(fill: true)
+    Box(fill: true)
+  }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+=== c/rtl.mos
+export component App {
+  state at = 0px
+  Scroll(id: "s", axis: .horizontal, on scroll(p) => at = p.offset.x) { Text("$at", id: "t", width: 1000px) }
+}
+test "positions" {
+  for direction in [TextDirection.left_to_right, .right_to_left] {
+    let v = render App() with { direction } at (300px, 100px)
+    v.by_id("s").scroll(by: Point(30px, 0px))
+    print(v.by_id("t").text)
+    v.by_id("s").scroll(by: Point(-60px, 0px))
+    print(v.by_id("t").text)
+  }
+  expect false
+}
+
+=== c/run1.py
+#!/usr/bin/env python3
+"""run1.py FILE: the file has cases separated by lines `## name | args`. Each case is checked by itself, and if it is accepted, its component
+`App` is rendered in a test at several window sizes; says what came out in one line each."""
+import json, os, re, subprocess, sys, resource
+M = os.environ.get("MOSAIC", "mosaic")
+path = sys.argv[1]; only = sys.argv[2:]
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (2_000_000 * 1024,) * 2)
+out = os.path.join(os.path.dirname(os.path.abspath(path)), "out"); os.makedirs(out, exist_ok=True)
+cases = re.split(r"(?m)^## ", open(path).read())[1:]
+for case in cases:
+    head, body = case.split("\n", 1)
+    name, *opts = [p.strip() for p in head.split("|")]
+    if only and not any(o in name for o in only): continue
+    sizes = opts[0].split(",") if opts and opts[0] else ["400x300"]
+    ids = re.findall(r'\bid: "([^"$]+)"', body)
+    tests = []
+    if 'test "' not in body:
+        for s in sizes:
+            w, h = s.split("x")
+            shown = "".join(f'  let r{i} = v.by_id("{d}").bounds; print("{d}: ${{r{i}.x / 1px}},${{r{i}.y / 1px}} ${{r{i}.width / 1px}}x${{r{i}.height / 1px}}")\n' for i, d in enumerate(dict.fromkeys(ids)))
+            tests.append(f'test "{s}" {{\n  let v = render App() at ({w}px, {h}px)\n{shown}  expect false\n}}\n')
+    file = os.path.join(out, re.sub(r"\W+", "_", name) + ".mos")
+    open(file, "w").write(body.rstrip() + "\n" + "".join(tests))
+    r = subprocess.run([M, "check", "--json", file], capture_output=True, text=True, timeout=60, preexec_fn=limit)
+    try: d = json.loads(r.stdout)
+    except Exception: print(f"{name}: check gave no answer {r.returncode} {r.stdout[:200]} {r.stderr[:300]}"); continue
+    errors = [x for x in d.get("diagnostics", []) if x["severity"] == "error"]
+    warnings = [x["code"] for x in d.get("diagnostics", []) if x["severity"] != "error"]
+    if errors:
+        print(f"{name}: REFUSED " + "; ".join(f'{x["code"]} {x["line"]}:{x["column"]} {x["message"][:110]}' for x in errors[:3])); continue
+    r = subprocess.run([M, "test", "--json", file], capture_output=True, text=True, timeout=110, preexec_fn=limit)
+    try: d = json.loads(r.stdout)
+    except Exception: print(f"{name}: accepted; test gave no answer {r.returncode} {r.stdout[:200]} {r.stderr[:300]}"); continue
+    said = []
+    for f in d.get("failures", []):
+        code = f.get("code") or (f.get("diagnostic") or {}).get("code") or ""
+        printed = " | ".join((p if isinstance(p, str) else p.get("text", str(p))).strip() for p in f.get("printed", []))
+        text = json.dumps(f)
+        m = re.search(r'(turn\.endless|test\.\w+|[a-z]+\.[a-z_]+)', text)
+        said.append(f'[{f.get("test")}] ' + ("ENDLESS " if "turn.endless" in text else "") + printed)
+    print(f"{name}: accepted" + (f" (warnings {warnings})" if warnings else "") + (" -> " + "; ".join(said) if said else " -> all pass"))
+
+=== c/runs.py
+#!/usr/bin/env python3
+"""runs.py FILE.png [y=N|x=N ...]: which color each stretch of a row or column of pixels has."""
+import struct, sys, zlib
+def read(png):
+    data = png if isinstance(png, bytes) else open(png, "rb").read(); at, idat, pal = 8, b"", b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8]); body = data[at + 8:at + 8 + size]
+        if kind == b"IHDR": width, height, depth, color, _, _, inter = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT": idat += body
+        elif kind == b"PLTE": pal = body
+        at += 12 + size
+    assert inter == 0
+    raw = zlib.decompress(idat); samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]; bpp = max(1, samples * depth // 8)
+    stride = (width * samples * depth + 7) // 8; rows, before = [], bytes(stride)
+    for y in range(height):
+        kind = raw[y * (stride + 1)]; line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0; b = before[i]; c = before[i - bpp] if i >= bpp else 0
+            if kind == 1: add = a
+            elif kind == 2: add = b
+            elif kind == 3: add = (a + b) // 2
+            elif kind == 4:
+                p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                add = a if pa <= pb and pa <= pc else b if pb <= pc else c
+            else: add = 0
+            line[i] = (line[i] + add) & 255
+        rows.append(bytes(line)); before = line
+    def pixel(x, y):
+        if depth == 8: p = rows[y][x * samples:(x + 1) * samples]
+        else:
+            bit = x * depth * samples; v = rows[y][bit // 8] >> (8 - depth - bit % 8) & (1 << depth) - 1; p = bytes([v])
+            if color == 0: p = bytes([v * 255 // ((1 << depth) - 1)])
+        if color == 3: p = pal[p[0] * 3:p[0] * 3 + 3]
+        if color in (0, 4): p = p[:1] * 3
+        return "#" + p[:3].hex()
+    return width, height, pixel
+if __name__ == "__main__":
+    width, height, pixel = read(sys.argv[1]); print(f"{width}x{height}")
+    for a in sys.argv[2:]:
+        k, n = a.split("="); n = int(n); get = (lambda i: pixel(i, n)) if k == "y" else (lambda i: pixel(n, i)); size = width if k == "y" else height
+        out, start = [], 0
+        for i in range(1, size + 1):
+            if i == size or get(i) != get(start): out.append(f"{start}..{i - 1} {get(start)}" if i - 1 > start else f"{start} {get(start)}"); start = i
+        print(a, "|", ", ".join(out[:40]))
+
+=== c/s1.txt
+## ratio height
+component Card { Column(width: .fill) { Box(height: self.width, aspect: 2.0) } }
+component App { Row { Card(id: "a") } }
+## ratio height quarter
+component Card { Column(width: .fill) { Box(height: self.width / 4, aspect: 2.0) } }
+component App { Row { Card(id: "a"); Box(id: "b", size: 10px) } }
+## ratio min_height
+component Card { Column(width: .fill) { Box(min_height: self.width / 4, aspect: 8.0, id: "x") } }
+component App { Row { Card(id: "a"); Box(id: "b", size: 10px) } }
+## ratio max_height
+component Card { Column(width: .fill) { Box(max_height: self.width / 4, aspect: 8.0, id: "x") { Box(width: 300px, height: 1px) } } }
+component App { Row { Card(id: "a"); Box(id: "b", size: 10px) } }
+## ratio changes
+component Card { Column(width: .fill) { Box(height: 10px, aspect: if self.width > 200px { 1.0 } else { 30.0 }) } }
+component App { Row { Card(id: "a"); Box(id: "b", fill: true, height: 10px) } }
+## ratio on the root
+component Card { Column(width: .fill, aspect: 2.0, min_height: self.width) { "a" } }
+component App { Row { Card(id: "a"); Box(id: "b", size: 10px) } }
+## width of a child directly
+component Card { Column(width: .fill) { Box(width: self.width * 2, height: 10px) } }
+component App { Row { Card(id: "a"); Box(id: "b", size: 10px) } }
+## ratio in a column
+component Card { Column(width: .fill) { Box(height: self.width, aspect: 2.0) } }
+component App { Column { Card(id: "a"); Box(id: "b", size: 10px) } }
+## ratio with min_width
+component Card { Column(width: .fill, min_width: 0px) { Box(height: self.width, aspect: 2.0) } }
+component App { Row { Card(id: "a"); Box(id: "b", size: 10px) } }
+## picture
+func photo() -> image { return image.values(List.filled(80 * 40, 0.5), width: 80) }
+component Card { Column(width: .fill) { Image(photo(), height: self.width * 0.6, label: "") } }
+component App { Row { Card(id: "a"); Card(id: "b") } }
+## root condition | 400x300
+component Panel {
+  if self.width >= 200px { Column(width: .fill) { Box(width: 50px, height: 10px) } }
+  else { Column(width: .fill) { Box(width: 250px, height: 10px) } }
+}
+component App { Row(width: 400px) { Panel(id: "a"); Box(fill: true); Box(fill: true) } }
+## root condition one further in | 400x300
+component Panel {
+  Column(width: .fill) {
+    if self.width >= 200px { Column(width: .fill) { Box(width: 50px, height: 10px) } }
+    else { Column(width: .fill) { Box(width: 250px, height: 10px) } }
+  }
+}
+component App { Row(width: 400px) { Panel(id: "a"); Box(fill: true); Box(fill: true) } }
+## root match | 400x300
+component Panel {
+  match self.width >= 200px {
+    case true => Column(width: .fill) { Box(width: 50px, height: 10px) }
+    case false => Column(width: .fill) { Box(width: 250px, height: 10px) }
+  }
+}
+component App { Row(width: 400px) { Panel(id: "a"); Box(fill: true); Box(fill: true) } }
+## root condition with min_width | 400x300
+component Panel {
+  if self.width >= 200px { Column(width: .fill, min_width: 0px) { Box(width: 50px, height: 10px) } }
+  else { Column(width: .fill, min_width: 0px) { Box(width: 250px, height: 10px) } }
+}
+component App { Row(width: 400px) { Panel(id: "a"); Box(fill: true); Box(fill: true) } }
+
+=== c/s2.txt
+## property width
+component Inner { property wide: px; Column(width: wide) { "a" } }
+component Outer { Inner(wide: if self.width > 100px { 50px } else { 200px }) }
+component App { Column { Outer() } }
+## property direct
+component Outer { Column(width: if self.width > 100px { 50px } else { 200px }) { "a" } }
+component App { Column { Outer() } }
+## property as universal argument
+component Inner { Column { "a" } }
+component Outer { Inner(width: if self.width > 100px { 50px } else { 200px }) }
+component App { Column { Outer() } }
+## property max_width
+component Inner { property wide: bool; Box(width: .fill, max_width: if wide { 80px } else { 200px }) { "a" } }
+component Outer { Inner(wide: self.width > 100px) }
+component App { Column { Outer() } }
+## property choice
+component Inner { property wide: bool; if wide { Box(width: 50px) { "a" } } else { Box(width: 200px) { "a" } } }
+component Outer { Inner(wide: self.width > 100px) }
+component App { Column { Outer() } }
+## property unused for the width
+component Inner { property wide: bool; Box(width: .fill) { if wide { "a" } else { "b" } } }
+component Outer { Inner(wide: self.width > 100px) }
+component App { Column { Outer(id: "a") } }
+## property height
+component Inner { property high: px; Column(height: high) { "a" } }
+component Outer { Inner(high: if self.height > 100px { 50px } else { 200px }) }
+component App { Column { Outer() } }
+## context
+context side: px = 50px
+component Inner { consume side; Column(width: side) { "a" } }
+component Outer { provide side = if self.width > 100px { 50px } else { 200px } { Inner() } }
+component App { Column { Outer() } }
+## theme width
+theme Loose { space { lg = 150px } }
+theme Tight { space { lg = 5px } }
+component Side { Column(width: space.lg, theme: if self.width > 100px { Tight } else { Loose }) { "a" } }
+component App { Column { Side() } }
+## theme min_width
+theme Loose { space { lg = 150px } }
+theme Tight { space { lg = 5px } }
+component Side { Column(width: 20px, min_width: space.lg, theme: if self.width > 100px { Tight } else { Loose }) { "a" } }
+component App { Column { Side() } }
+## theme content in a row
+theme Loose { space { lg = 150px } }
+theme Tight { space { lg = 5px } }
+component Side { Column(width: .fill, theme: if self.width >= 200px { Tight } else { Loose }) { Box(pad_x: space.lg, height: 10px) } }
+component App { Row(width: 400px) { Side(); Box(fill: true); Box(fill: true) } }
+## context content in a row
+context side: px = 50px
+component Reads { consume side; Box(width: side, height: 10px) }
+component Side { Column(width: .fill) { provide side = self.width * 1.5 { Reads() } } }
+component App { Row(width: 400px) { Side(id: "a"); Box(fill: true); Box(fill: true) } }
+## fill false at the call
+component C { Box(fill: true) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { C(fill: false) } }
+## fill 0fr at the call
+component C { Box(fill: true) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { C(fill: 0fr) } }
+## fill false in a rule at the call
+component C { Box(fill: true) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(align: .top_start) { Box(size: 5px); C(when true { set fill = false }) } }
+## fill false in a rule
+component C { property off: bool = true
+  Column(fill: true, min_width: 0px, when off { set fill = false }) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Row { C() } }
+## fill false in the root itself
+component C { Column(fill: false) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Row { C() } }
+## fill in the other direction
+component C { Column(fill: true) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { C() } }
+## fill in the other direction stretched
+component C { Column(fill: true) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column { C(id: "a") } }
+## different calls
+component Wide { Column(width: .fill) { "a" } }
+component Small { Column(width: 40px) { "b" } }
+component App { if self.width > 100px { Small() } else { Wide() } }
+## different calls written directly
+component App { if self.width > 100px { Column(width: 40px) { "b" } } else { Column(width: .fill) { "a" } } }
+## padding
+component P { Box(width: 50px, pad: raw self.width / 2 + 10px) { "a" } }
+component App { Column { P(id: "a") } }
+## padding in a rule
+component P { Box(width: 50px, when self.width < 100px { set pad = raw 60px }) { "a" } }
+component App { Column { P(id: "a") } }
+## padding that fits
+component P { Box(width: .fill, pad: if self.width < 600px { space.lg } else { space.xl }) { "a" } }
+component App { Column { P(id: "a") } }
+## border
+component P { Box(width: 5px, border_x: raw Border(#000000, if self.width < 10px { 8px } else { 1px })) { "a" } }
+component App { Column { P(id: "a") } }
+## padding of the height
+component P { Box(height: 50px, pad_top: raw self.height / 2 + 30px) { "a" } }
+component App { Column { P(id: "a") } }
+
+=== c/s3.txt
+## .fill in column hug
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(width: .hug) { Flip(id: "a") } }
+## .fill in box hug
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(width: .hug) { Flip(id: "a") } }
+## .fill in row hug
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Row(width: .hug) { Flip(id: "a") } }
+## .fill in flow hug
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Flow(width: .hug) { Flip(id: "a") } }
+## .fill in align start
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { Flip(id: "a") } }
+## .fill in column in column start
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { Column { Flip(id: "a") } } }
+## .fill in layer below
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## .fill in layer window
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## .fill in grid hug
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: [.hug, 1fr]) { Flip(id: "a"); "b" } }
+## .fill in grid count
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## .fill in scroll sideways
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Scroll(axis: .horizontal) { Flip(id: "a") } }
+## .fill in scroll both
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Scroll(axis: .both) { Flip(id: "a") } }
+## .fill in scroll down
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## .fill in layout
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+## .fill in box with another
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(align: .top_start) { Flip(id: "a"); Box(width: 80px, height: 5px) } }
+## .fill in column hug with another
+component Flip { Column(width: .fill) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(width: .hug) { Flip(id: "a"); Box(width: 80px, height: 5px) } }
+## 50% in column hug
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(width: .hug) { Flip(id: "a") } }
+## 50% in box hug
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(width: .hug) { Flip(id: "a") } }
+## 50% in row hug
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Row(width: .hug) { Flip(id: "a") } }
+## 50% in flow hug
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Flow(width: .hug) { Flip(id: "a") } }
+## 50% in align start
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { Flip(id: "a") } }
+## 50% in column in column start
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(align: .start) { Column { Flip(id: "a") } } }
+## 50% in layer below
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## 50% in layer window
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## 50% in grid hug
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: [.hug, 1fr]) { Flip(id: "a"); "b" } }
+## 50% in grid count
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## 50% in scroll sideways
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Scroll(axis: .horizontal) { Flip(id: "a") } }
+## 50% in scroll both
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Scroll(axis: .both) { Flip(id: "a") } }
+## 50% in scroll down
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## 50% in layout
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+## 50% in box with another
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Box(align: .top_start) { Flip(id: "a"); Box(width: 80px, height: 5px) } }
+## 50% in column hug with another
+component Flip { Column(width: 50%) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(width: .hug) { Flip(id: "a"); Box(width: 80px, height: 5px) } }
+## .fill min 0 in row hug
+component Flip { Column(width: .fill, min_width: 0px) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Row(width: .hug) { Flip(id: "a") } }
+## .fill min 0 in flow hug
+component Flip { Column(width: .fill, min_width: 0px) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Flow(width: .hug) { Flip(id: "a") } }
+## .fill min 0 in grid hug
+component Flip { Column(width: .fill, min_width: 0px) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: [.hug, 1fr]) { Flip(id: "a"); "b" } }
+## .fill min 0 in column hug
+component Flip { Column(width: .fill, min_width: 0px) { Box(height: 10px, width: if self.width > 100px { 50px } else { 200px }) } }
+component App { Column(width: .hug) { Flip(id: "a") } }
+
+=== c/s4.txt
+## .fill in app itself | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flip(id: "a") }
+## .fill in column | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Flip(id: "a") } }
+## .fill in column hug | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .hug) { Flip(id: "a") } }
+## .fill in column fill | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .fill) { Flip(id: "a") } }
+## .fill in row | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Row { Flip(id: "a") } }
+## .fill in row in a column | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Row { Flip(id: "a"); Box(size: 5px) } } }
+## .fill in scroll | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## .fill in scroll of 300 | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll(height: 300px) { Flip(id: "a") } }
+## .fill in column in a scroll | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Column { Flip(id: "a") } } }
+## .fill in grid | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## .fill in flow | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flow { Flip(id: "a"); "b" } }
+## .fill in layer below | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## .fill in layer window | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## .fill in layout | 400x300,400x80
+component Flip { Box(height: .fill) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+## 50% in app itself | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flip(id: "a") }
+## 50% in column | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Flip(id: "a") } }
+## 50% in column hug | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .hug) { Flip(id: "a") } }
+## 50% in column fill | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .fill) { Flip(id: "a") } }
+## 50% in row | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Row { Flip(id: "a") } }
+## 50% in row in a column | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Row { Flip(id: "a"); Box(size: 5px) } } }
+## 50% in scroll | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## 50% in scroll of 300 | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll(height: 300px) { Flip(id: "a") } }
+## 50% in column in a scroll | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Column { Flip(id: "a") } } }
+## 50% in grid | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## 50% in flow | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flow { Flip(id: "a"); "b" } }
+## 50% in layer below | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## 50% in layer window | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## 50% in layout | 400x300,400x80
+component Flip { Box(height: 50%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+## 100% in app itself | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flip(id: "a") }
+## 100% in column | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Flip(id: "a") } }
+## 100% in column hug | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .hug) { Flip(id: "a") } }
+## 100% in column fill | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .fill) { Flip(id: "a") } }
+## 100% in row | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Row { Flip(id: "a") } }
+## 100% in row in a column | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Row { Flip(id: "a"); Box(size: 5px) } } }
+## 100% in scroll | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## 100% in scroll of 300 | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll(height: 300px) { Flip(id: "a") } }
+## 100% in column in a scroll | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Column { Flip(id: "a") } } }
+## 100% in grid | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## 100% in flow | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flow { Flip(id: "a"); "b" } }
+## 100% in layer below | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## 100% in layer window | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## 100% in layout | 400x300,400x80
+component Flip { Box(height: 100%) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+## 80px in app itself | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flip(id: "a") }
+## 80px in column | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Flip(id: "a") } }
+## 80px in column hug | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .hug) { Flip(id: "a") } }
+## 80px in column fill | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .fill) { Flip(id: "a") } }
+## 80px in row | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Row { Flip(id: "a") } }
+## 80px in row in a column | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Row { Flip(id: "a"); Box(size: 5px) } } }
+## 80px in scroll | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## 80px in scroll of 300 | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll(height: 300px) { Flip(id: "a") } }
+## 80px in column in a scroll | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Column { Flip(id: "a") } } }
+## 80px in grid | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## 80px in flow | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flow { Flip(id: "a"); "b" } }
+## 80px in layer below | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## 80px in layer window | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## 80px in layout | 400x300,400x80
+component Flip { Box(height: 80px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+## .fill, min_height: 0px in app itself | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flip(id: "a") }
+## .fill, min_height: 0px in column | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Flip(id: "a") } }
+## .fill, min_height: 0px in column hug | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .hug) { Flip(id: "a") } }
+## .fill, min_height: 0px in column fill | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column(height: .fill) { Flip(id: "a") } }
+## .fill, min_height: 0px in row | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Row { Flip(id: "a") } }
+## .fill, min_height: 0px in row in a column | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Column { Row { Flip(id: "a"); Box(size: 5px) } } }
+## .fill, min_height: 0px in scroll | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Flip(id: "a") } }
+## .fill, min_height: 0px in scroll of 300 | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll(height: 300px) { Flip(id: "a") } }
+## .fill, min_height: 0px in column in a scroll | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Scroll { Column { Flip(id: "a") } } }
+## .fill, min_height: 0px in grid | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Grid(columns: 2) { Flip(id: "a"); "b" } }
+## .fill, min_height: 0px in flow | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Flow { Flip(id: "a"); "b" } }
+## .fill, min_height: 0px in layer below | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px, align: .top_start) { Layer(anchor: .below) { Flip(id: "a") } } }
+## .fill, min_height: 0px in layer window | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+component App { Box(size: 20px) { Layer(anchor: .window) { Flip(id: "a") } } }
+## .fill, min_height: 0px in layout | 400x300,400x80
+component Flip { Box(height: .fill, min_height: 0px) { Box(width: 10px, height: if self.height > 100px { 50px } else { 200px }) } }
+layout L() { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: 0px); return Size(children[0].width, children[0].height) } }
+component App { L { Flip(id: "a") } }
+
+=== c/s5.txt
+## clip
+component P { Box(width: .fill) { Row(clip: self.width >= 200px) { Box(width: 300px, height: 10px) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## fill
+component P { Box(width: .fill) { Row { Box(width: 300px, height: 10px, fill: self.width >= 200px) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## fill in a rule
+component P { Box(width: .fill) { Row { Box(width: 300px, height: 10px, when self.width >= 200px { set fill = true }) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## axis
+component P { Box(width: .fill) { Scroll(label: "s", height: 20px, axis: if self.width >= 200px { .horizontal } else { .vertical }) { Box(width: 300px, height: 10px) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## column_span
+component P { Box(width: .fill) { Grid(columns: [.hug, .hug]) { Box(width: 100px, height: 10px); Box(width: 100px, height: 10px, column_span: if self.width >= 200px { 2 } else { 1 }) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## max_lines
+component P { Box(width: .fill) { Text("Wednesday Thursday Friday Saturday Sunday", overflow: .ellipsis, max_lines: if self.width >= 200px { 1 } else { 3 }) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## overflow
+component P { Box(width: .fill) { Text("WednesdayThursdayFridaySaturdaySunday", overflow: if self.width >= 200px { .ellipsis } else { .wrap }) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## text of a span
+component P { Box(width: .fill) { Text { Span(if self.width >= 200px { "a" } else { "WednesdayThursdayFridaySaturdaySunday" }) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## icon size
+component P { Box(width: .fill) { Icon(.plus, size: if self.width >= 200px { 10px } else { 300px }) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## column_span in a count
+component P { Box(width: .fill) { Grid(columns: if self.width >= 200px { 1 } else { 2 }) { Box(width: 300px, height: 10px) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## picture itself
+func photo(w: int) -> image { return image.values(List.filled(w * 4, 0.5), width: w) }
+component P { Box(width: .fill) { Image(photo(if self.width >= 200px { 10 } else { 300 }), label: "", max_width: 400px) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## theme inside
+theme Loose { space { lg = 150px } }
+theme Tight { space { lg = 5px } }
+component P { Box(width: .fill) { Row(theme: if self.width >= 200px { Tight } else { Loose }) { Box(pad_x: space.lg, height: 10px) } } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## limits of a layout child
+component P { Box(width: .fill) { Box(width: 50%, min_width: if self.width >= 200px { 10px } else { 250px }, height: 10px) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## a function
+component P { func inside() -> View { Box(width: self.width * 2, height: 10px) }; Box(width: .fill) { inside() } }
+component App { Row { P(id: "a"); Box(id: "b", size: 10px) } }
+## a computed view
+component P { computed inside: View = Box(width: self.width * 2, height: 10px); Box(width: .fill) { inside } }
+component App { Row { P(id: "a"); Box(id: "b", size: 10px) } }
+## a let view
+component P { Box(width: .fill) { let inside: View = Box(width: self.width * 2, height: 10px); inside } }
+component App { Row { P(id: "a"); Box(id: "b", size: 10px) } }
+## stands as a computed view
+component P { Box(width: .fill) { Box(width: self.width * 2, height: 10px) } }
+component App { computed start: View = P(id: "a"); Row { start; Box(id: "b", size: 10px) } }
+## stands in a function
+component P { Box(width: .fill) { Box(width: self.width * 2, height: 10px) } }
+component App { func start() -> View { P(id: "a") }; Row { start(); Box(id: "b", size: 10px) } }
+## stands in a function property
+component P { Box(width: .fill) { Box(width: self.width * 2, height: 10px) } }
+component Bar { property part: (int) -> View; Row { part(1); Box(id: "b", size: 10px) } }
+component App { Bar(part: _ => P(id: "a")) }
+## stands in a slot
+component P { Box(width: .fill) { Box(width: self.width * 2, height: 10px) } }
+component Bar { property part: View; Row { part; Box(id: "b", size: 10px) } }
+component App { Bar(part: P(id: "a")) }
+## stands in a list of views
+component P { Box(width: .fill) { Box(width: self.width * 2, height: 10px) } }
+component App { let parts: List<View> = [P(id: "a"), Box(id: "b", size: 10px)]; Row { for i in 0..<2 { parts[i] } } }
+## grows is unknown
+component P { property grows: bool = true
+  Column(width: 100px, fill: grows) { Box(width: if self.width >= 200px { 50px } else { 250px }, height: 10px) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+## grows is written
+component P { Column(width: 100px, fill: true) { Box(width: if self.width >= 200px { 50px } else { 250px }, height: 10px) } }
+component App { Row { P(id: "a"); Box(fill: true); Box(fill: true) } }
+
+=== c/s6.txt
+## column between
+component Wide { Box(width: .fill, id: "w") { Box(width: self.width * 2, height: 10px) } }
+component App { Row { Column { Wide() }; Box(id: "b", size: 10px) } }
+## column between that fills
+component Wide { Box(width: .fill, id: "w") { Box(width: self.width * 2, height: 10px) } }
+component App { Row { Column(width: .fill) { Wide() }; Box(id: "b", size: 10px) } }
+## column between flips
+component Wide { Box(width: .fill, id: "w") { Box(width: if self.width >= 200px { 50px } else { 250px }, height: 10px) } }
+component App { Row { Column(fill: true) { Wide() }; Box(fill: true); Box(fill: true) } }
+## column between with the least width of the component
+component Wide { Box(width: .fill, id: "w", min_width: 0px) { Box(width: self.width * 2, height: 10px) } }
+component App { Row { Column { Wide() }; Box(id: "b", size: 10px) } }
+## week
+component Day { Box(width: .fill, id: "d") { Box(width: self.width - 10px, height: 10px) } }
+component App { Row { for i in 0..<3 { Column(id: "c$i") { Day() } } } }
+## clip of the root
+component P { Box(width: .fill, clip: true) { Box(width: self.width * 2, height: 10px) } }
+component App { Row { P(id: "a"); Box(id: "b", size: 10px) } }
+## clip in between
+component P { Box(width: .fill) { Box(clip: true) { Box(width: self.width * 2, height: 10px) } } }
+component App { Row { P(id: "a"); Box(id: "b", size: 10px) } }
+## layout parameter
+layout Tall(gap: px) { func arrange(children: Children, limits: Limits) -> Size { children[0].place(x: 0px, y: gap); return Size(children[0].width, children[0].height + gap) } }
+component P { Box(width: .fill) { Tall(gap: self.width / 10) { Box(size: 10px) } } }
+component App { Row { P(id: "a"); Box(id: "b", size: 10px) } }
+## layer as the root view
+component Tip { Layer(anchor: .window, width: .fill) { Box(width: self.width / 2, height: 10px, id: "a") } }
+component App { Row { Tip(); Box(id: "b", size: 10px) } }
+## aspect and height
+component P { Box(height: 100px, aspect: 2.0, id: "a") { Box(width: self.width / 2, height: 10px, id: "x") } }
+component App { Column { P() } }
+## icon
+component P { Icon(.plus, size: 100px, offset_x: self.width / 2) }
+component App { Column { P(id: "a") } }
+## grid count
+component P { Grid(columns: 2, id: "a") { Box(width: self.width / 2, height: 10px, id: "x") } }
+component App { Column { P() } }
+## fill weights
+component P { property big: bool = true; Box(fill: if big { 1fr } else { 2fr }) { Box(width: self.width / 2, height: 10px, id: "x") } }
+component App { Column { P(id: "a") } }
+## width weights
+component P { property big: bool = true; Box(width: if big { 1fr } else { 2fr }) { Box(width: self.width / 2, height: 10px, id: "x") } }
+component App { Column { P(id: "a") } }
+## same rule and limit
+component P { property a: bool = true
+  if self.width > 100px { Box(width: .fill, max_width: 200px, when a { set width = 50% }) { "x" } }
+  else { Column(width: .fill, max_width: 200px, when a { set width = 50% }) { "y" } } }
+component App { Column { P(id: "a") } }
+## same limit
+component P { property a: bool = true
+  if self.width > 100px { Box(width: .fill, max_width: 200px) { "x" } } else { Column(width: .fill, max_width: 200px) { "y" } } }
+component App { Column { P(id: "a") } }
+## same width through a call
+component R { Box(width: 80px) { "x" } }
+component P { if self.width > 100px { R() } else { Box(width: 80px) { "y" } } }
+component App { Column { P(id: "a") } }
+
+=== c/scaled.mos
+export component App {
+  Box(width: 200px, height: 60px, align: .top_start) {
+    Box(id: "a", width: 10.4px, height: 4px, scale: 10.0, transform_origin: .top_start, background: #000000)
+  }
+}
+test "where it is" {
+  let v = render App() at (200px, 60px)
+  print("${v.by_id("a").shown.box.width}")
+  expect false
+}
+
+=== c/scroll_half.mos
+export component App {
+  Scroll(id: "s", width: 40px, height: 50px) {
+    Box(height: 170.8px)
+    Box(id: "a", height: 10px, background: #ff0000)
+    Box(height: 19.6px)
+  }
+}
+test "at the end, 20.4px from the upper edge" {
+  let v = render App() at (40px, 50px)
+  v.by_id("s").scroll(by: Point(0px, 1000px))
+  expect (v.by_id("a").bounds.y - 20.4px).abs() < 0.01px
+}
+
+=== c/seam.mos
+export component App {
+  Box(width: 80px, height: 40px, border: raw Border(#000000, 1px), background: #ffff00) {
+    Box(fill: true, background: #0000ff)
+  }
+}
+
+=== c/seams.html
+<!doctype html><meta charset=utf-8><style>*{margin:0;padding:0;box-sizing:border-box}body{background:#fff}</style>
+<div style="position:absolute;left:0;top:0;width:80px;height:20px;border:1px solid #000;background:#ff0;display:flex"><div style="flex:1;background:#00f"></div></div>
+<div style="position:absolute;left:0;top:30px;width:200px;height:10px"><div style="width:10.4px;height:1px;background:#000;transform:scale(10);transform-origin:0 0"></div></div>
+<div style="position:absolute;left:0;top:50px;width:100px;height:10px;display:flex"><div style="flex:1;background:#f00"></div><canvas id=c style="flex:1;min-width:0;height:10px;width:0"></canvas><div style="flex:1;background:#f00"></div></div>
+<div style="position:absolute;left:0;top:70px;width:100px;height:10px;display:flex"><div style="flex:1;background:#f00"></div><svg style="flex:1;min-width:0;height:10px;width:0" viewBox="0 0 1 1" preserveAspectRatio="none"><rect width=1 height=1 fill="#f00"/></svg><div style="flex:1;background:#f00"></div></div>
+<div style="position:absolute;left:10px;top:90px;width:0.3px;height:10px;background:#f00"></div>
+<div style="position:absolute;left:20px;top:90px;width:0.6px;height:10px;background:#f00"></div>
+<div style="position:absolute;left:30px;top:90px;width:1px;height:10px;background:#f00"></div>
+<div style="position:absolute;left:40.5px;top:90px;width:1px;height:10px;background:#f00"></div>
+<script>const x=c.getContext("2d");c.width=33;c.height=10;x.fillStyle="#f00";x.fillRect(0,0,33,10)</script>
+
+=== c/shader.mos
+draw Stops() {
+  func pixel(at: Point, size: Size) -> Color { panic("not yet") }
+}
+draw First(colors: List<Color>) {
+  func pixel(at: Point, size: Size) -> Color { return colors.first ?? #000000 }
+}
+export component App {
+  Row {
+    Stops(size: 10px)
+    First([#ff0000], size: 10px)
+  }
+}
+
+=== c/shader_layer.mos
+draw Glass() {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = seen(at)
+}
+func seen(at: Point, behind: Layer = none) -> Color = #ff0000
+export component App {
+  Glass(size: 10px)
+}
+
+=== c/size.mos
+struct Size { a: int }
+layout Own() {
+  func arrange(children: Children, limits: Limits) -> Size { return Size(1) }
+}
+export component App {
+  Own { "a" }
+}
+
+=== c/stick.mos
+export component App {
+  state lines = 5
+  Scroll(axis: .both, id: "log", label: "log", size: 60px, stick_to_end: true, on click => lines += 1) {
+    for i in 0..<lines key i { Box(id: "line $i", width: 200px, height: 20px) }
+  }
+}
+test "a new line is seen, also after a move sideways" {
+  for by in [0px, 1px, 2px, 10px] {
+    let v = render App() at (60px, 60px)
+    v.by_id("log").scroll(by: Point(by, 0px))
+    v.by_id("log").click()
+    expect v.by_id("line 5").bounds.y == 40px
+  }
+}
+
+=== c/sticky.html
+<!doctype html><meta charset=utf-8><style>*{margin:0;padding:0;box-sizing:border-box}body{background:#fff}
+#s{height:100px;overflow:auto;width:100px;position:absolute;left:0;top:0}#outer{position:sticky;top:0;background:#eee}#inner{position:sticky;top:0;height:10px;background:#f00}
+</style><div id=s><div id=outer><div style="height:10px"></div><div id=inner></div><div style="height:20px"></div></div><div style="height:300px"></div></div>
+<pre id=out style="position:absolute;top:120px"></pre>
+<script>s.scrollTop=45;const y=e=>e.getBoundingClientRect().top;out.textContent=`outer ${y(outer)} inner ${y(inner)}`;document.title=out.textContent</script>
+
+=== c/sticky.mos
+export component App {
+  Scroll(id: "s") {
+    Column(id: "outer", sticky: .top) {
+      Box(height: 10px)
+      Box(height: 10px, id: "inner", sticky: .top)
+      Box(height: 20px)
+    }
+    Box(height: 300px)
+  }
+}
+test "both stay in sight, and the inner one keeps its place in the outer one" {
+  let v = render App() at (100px, 100px)
+  v.by_id("s").scroll(by: Point(0px, 15px))
+  expect v.by_id("outer").bounds.y == 0px
+  expect v.by_id("inner").bounds.y == 10px
+}
+
+=== c/stops.mos
+draw Bars() {
+  func pixel(at: Point, size: Size) -> Color {
+    let heights = [1.0, 0.5]
+    return if at.y / size.height > heights[(at.x / 10px).floor()] { #ff0000 } else { #0000ff }
+  }
+}
+export component App { Bars(width: 40px, height: 10px) }
+test "a picture" { let v = render App() at (40px, 10px); expect v.matches_picture("stops") }
+
+=== c/table.mos
+struct Bill { id: string, what: string }
+const bills = [Bill(id: "1", what: "Paper"), Bill(id: "2", what: "Ink")]
+component Bills {
+  Table(
+    label: "Bills",
+    rows: bills,
+    key: b => b.id,
+    columns: [TableColumn(title: "What", text: b => b.what), TableColumn(title: "Again", text: b => b.what)],
+    row: b => Text(b.what),
+  )
+}
+export component App {
+  state wide = false
+  Box(width: 100px, height: 40px, align: .top_start, id: "a", label: "a", on click => wide = !wide) {
+    Layer(anchor: .below, id: "layer") {
+      if wide { Box(width: 400px, height: 10px) }
+      Bills()
+    }
+  }
+}
+test "a table in a layer, which was wider for a moment" {
+  let v = render App() at (900px, 600px)
+  let before = v.by_id("layer").bounds.width
+  v.by_id("a").click()
+  v.by_id("a").click()
+  expect v.by_id("layer").bounds.width == before
+}
+
+=== c/table_row.mos
+struct Bill { id: string, what: string }
+export component App {
+  Row {
+    Table(
+      label: "Bills",
+      rows: [Bill(id: "1", what: "Paper")],
+      key: b => b.id,
+      columns: [TableColumn(title: "What", text: b => b.what)],
+      row: b => Text(b.what),
+    )
+    Box(width: 200px, height: 100px)
+  }
+}
+
+=== c/thin_click.mos
+export component App {
+  state clicked = false
+  Box(width: 40px, height: 20px, align: .top_start) {
+    Box(id: "a", label: "a", offset_x: 10.5px, width: 0.5px, height: 20px, on click => clicked = true)
+    Text(if clicked { "yes" } else { "no" }, id: "answer")
+  }
+}
+test "a thin view can be clicked at its middle" {
+  let v = render App() at (40px, 20px)
+  v.by_id("a").click()
+  expect v.by_id("answer").text == "yes"
+}
+
+=== c/through.mos
+component Inner {
+  property wide: px
+  Column(width: wide) { "a" }
+}
+component Outer {
+  Inner(wide: if self.width > 100px { 50px } else { 200px })
+}
+export component App {
+  Column { Outer() }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+context side: px = 50px
+component Reads {
+  consume side
+  Column(width: side) { "a" }
+}
+component Provides {
+  provide side = if self.width > 100px { 50px } else { 200px } { Reads() }
+}
+test "by a context" { let _ = render Provides() at (400px, 300px) }
+
+theme Loose {
+  space { lg = 150px }
+}
+theme Tight {
+  space { lg = 5px }
+}
+component Themed {
+  Column(width: space.lg, theme: if self.width > 100px { Tight } else { Loose }) { "a" }
+}
+test "by a theme" { let _ = render Themed() at (400px, 300px) }
+
+=== c/tips.mos
+export component App {
+  property count: int = 1000
+  property tips: bool = true
+  Column { for i in 0..<count key i { Box(height: 20px) { if tips { Tooltip("Row $i") } } } }
+}
+
+=== c/turned.mos
+layout Turned() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px)
+    return Size(children[0].height, children[0].width)
+  }
+}
+export component App {
+  state high = false
+  Row(align: .start) {
+    Turned(id: "a") {
+      Box(id: "b", label: "b", width: 20px, height: if high { 100px } else { 60px }, on click => high = !high)
+    }
+    Box(size: 5px)
+  }
+}
+test "a width that follows a height" {
+  let v = render App() at (400px, 300px)
+  let before = v.by_id("a").bounds.width
+  v.by_id("b").click()
+  print("$before, then ${v.by_id("a").bounds.width}")
+  expect false
+}
+
+=== c/two_calls.mos
+component Small {
+  Column(width: 40px) { "a" }
+}
+component Wide {
+  Column(width: .fill) { "b" }
+}
+export component App {
+  if self.width > 100px { Small() } else { Wide() }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+=== c/two_sizes.mos
+export component App { Box(size: 10px 20px) }
+
+=== c/two_states.mos
+component Panel {
+  Column(width: .fill) {
+    if self.width > 100px {
+      Box(width: 200px, height: 10px)
+    } else {
+      Box(width: 50px, height: 10px)
+    }
+  }
+}
+export component App {
+  state more = false
+  Column(id: "a", label: "a", width: .hug, on click => more = !more) {
+    Panel()
+    if more { Box(width: 300px, height: 10px) }
+  }
+}
+test "opened and closed again" {
+  let v = render App() at (400px, 300px)
+  let before = v.by_id("a").bounds.width
+  v.by_id("a").click()
+  v.by_id("a").click()
+  expect v.by_id("a").bounds.width == before
+}
+
+=== c/values.mos
+component Wide {
+  func inside() -> View { Box(width: self.width * 2, height: 10px) }
+  Box(width: .fill) { inside() }
+}
+export component App {
+  Row {
+    Wide()
+    Box(id: "after", size: 10px)
+  }
+}
+test "both fit" {
+  let v = render App() at (400px, 300px)
+  expect v.by_id("after").bounds.x == 390px
+}
+
+component Plain {
+  Box(width: .fill) { Box(width: self.width * 2, height: 10px) }
+}
+component Called {
+  func start() -> View { Plain() }
+  Row {
+    start()
+    Box(id: "after", size: 10px)
+  }
+}
+test "a function that gives the component" {
+  let v = render Called() at (400px, 300px)
+  expect v.by_id("after").bounds.x == 390px
+}
+component Computed {
+  computed start: View = Plain()
+  Row {
+    start
+    Box(id: "after", size: 10px)
+  }
+}
+test "a computed view" {
+  let v = render Computed() at (400px, 300px)
+  expect v.by_id("after").bounds.x == 390px
+}
+
+=== c/waits.mos
+layout First() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px)
+    return Size(children[0].width, children[0].height)
+  }
+}
+export component App {
+  Column(width: .fill) {
+    First {
+      if self.width > 100px { "wide" } else { "narrow" }
+    }
+  }
+}
+test "is shown" {
+  expect (render App() at (400px, 300px)).text.contains("wide")
+}
+
+=== c/widens.mos
+component Clip {
+  Box(width: .fill) {
+    Row(clip: self.width >= 200px) { Box(width: 300px, height: 10px) }
+  }
+}
+export component App {
+  Row(width: 400px) {
+    Clip()
+    Box(fill: true)
+    Box(fill: true)
+  }
+}
+test "comes to rest" { let _ = render App() at (400px, 300px) }
+
+component Fill {
+  Box(width: .fill) {
+    Row { Box(width: 300px, height: 10px, fill: self.width >= 200px) }
+  }
+}
+test "fill" { let _ = render Three(part: Fill()) at (400px, 300px) }
+
+component Along {
+  Box(width: .fill) {
+    Scroll(label: "s", height: 20px, axis: if self.width >= 200px { .horizontal } else { .vertical }) {
+      Box(width: 300px, height: 10px)
+    }
+  }
+}
+test "axis" { let _ = render Three(part: Along()) at (400px, 300px) }
+
+component Spans {
+  Box(width: .fill) {
+    Grid(columns: [.hug, .hug]) {
+      Box(width: 100px, height: 10px)
+      Box(width: 100px, height: 10px, column_span: if self.width >= 200px { 2 } else { 1 })
+    }
+  }
+}
+test "column_span" { let _ = render Three(part: Spans()) at (400px, 300px) }
+
+component Words {
+  Box(width: .fill) {
+    Text {
+      Span(if self.width >= 200px { "a" } else { "WednesdayThursdayFridaySaturday" })
+    }
+  }
+}
+test "a span" { let _ = render Three(part: Words()) at (400px, 300px) }
+
+theme Loose {
+  space { lg = 150px }
+}
+theme Tight {
+  space { lg = 5px }
+}
+component Themed {
+  Box(width: .fill) {
+    Row(theme: if self.width >= 200px { Tight } else { Loose }) { Box(pad_x: space.lg, height: 10px) }
+  }
+}
+test "a theme" { let _ = render Three(part: Themed()) at (400px, 300px) }
+
+component Three {
+  property part: View
+  Row(width: 400px) {
+    part
+    Box(fill: true)
+    Box(fill: true)
+  }
+}
+
+=== c/words.mos
+export component App {
+  Column {
+    Row(wrap: true) { "a" }
+    Column(overflow: .scroll) { "a" }
+    Text("a", align: .center)
+    Box(pad_left: 8px) { "a" }
+    Box(sticky: true) { "a" }
+    Layer(anchor: .bottom) { "a" }
+    Grid(columns: "1fr 1fr") { "a" }
+    Row {
+      Box(fill: 50%) { "a" }
+    }
+    Box(justify: .center) { "a" }
+    Box(aspect: "16:9") { "a" }
+    Box(size: (10px, 20px)) { "a" }
+  }
+}
+
+=== c/z.mos
+export component Inside {
+  Box(width: 100px, height: 100px) {
+    Layer(anchor: .window, width: 60px, height: 60px, background: #ff0000) {
+      Layer(anchor: .window, z: -1, width: 20px, height: 20px, background: #0000ff)
+    }
+  }
+}
+export component Beside {
+  Box(width: 100px, height: 100px) {
+    Layer(anchor: .window, width: 60px, height: 60px, background: #ff0000)
+    Layer(anchor: .window, z: -1, width: 20px, height: 20px, background: #0000ff)
+  }
+}
+export component InsideHigher {
+  Box(width: 100px, height: 100px) {
+    Layer(anchor: .window, z: 5, width: 60px, height: 60px, background: #ff0000) {
+      Layer(anchor: .window, z: 2, width: 20px, height: 20px, background: #0000ff)
+    }
+    Layer(anchor: .window, z: 4, width: 40px, height: 40px, background: #00ff00)
+  }
+}

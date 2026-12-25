@@ -175,6 +175,7 @@ impl Runtime {
             let node = self.going.1[at].clone();
             self.forget_node(window, &node);
             node.sized.take();
+            node.asking.take();
         }
         Ok(())
     }

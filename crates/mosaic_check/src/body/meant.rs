@@ -140,8 +140,11 @@ impl<'a> Body<'_, 'a> {
             ast::MemberKind::View(stmt) => match &stmt.kind {
                 ast::StmtKind::Let {
                     pattern, or_else, ..
-                } => matches!(pattern.kind, ast::PatternKind::Name(of) if of == name.name)
-                    .then_some((stmt.span, pattern.span, or_else.is_none())),
+                } => {
+                    let is_simple = matches!(pattern.kind, ast::PatternKind::Name(_));
+                    place_in(pattern, name.name)
+                        .map(|at| (stmt.span, at, is_simple && or_else.is_none()))
+                }
                 _ => None,
             },
             _ => None,
@@ -215,9 +218,15 @@ impl<'a> Body<'_, 'a> {
             (false, _) => error(format!(
                 "`{word}` is only known in the condition of a `when`"
             ))
-            .note(format!(
-                "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
-            )),
+            .note(if self.is_template() || !is_of_self(found) {
+                format!(
+                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
+                )
+            } else {
+                format!(
+                    "`when {word} {{ set … }}` changes how a view looks, and `self.{word}` is about the whole component"
+                )
+            }),
         };
         self.report(diagnostic);
         true
@@ -893,6 +902,15 @@ pub(crate) fn is_color_name(word: &str) -> bool {
     NAMES.contains(&word.to_ascii_lowercase().as_str())
 }
 
+/// Where a pattern binds a name.
+fn place_in(pattern: &ast::Pattern, name: Symbol) -> Option<Span> {
+    match &pattern.kind {
+        ast::PatternKind::Name(of) => (*of == name).then_some(pattern.span),
+        ast::PatternKind::Tuple(parts) => parts.iter().find_map(|part| place_in(part, name)),
+        _ => None,
+    }
+}
+
 /// Where the parenthesis ends that stands open before this text, if there is nothing in it that could hide another.
 fn closing(text: &str) -> Option<usize> {
     let mut depth = 0;
@@ -906,4 +924,12 @@ fn closing(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether `self.` in front of it asks the same about the whole component.
+fn is_of_self(what: Interaction) -> bool {
+    matches!(
+        what,
+        Interaction::Hovered | Interaction::Pressed | Interaction::Focused
+    )
 }

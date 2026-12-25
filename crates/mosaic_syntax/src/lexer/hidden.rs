@@ -58,16 +58,24 @@ impl Lexer<'_> {
             if let Some(Comment { span, kind, .. }) = comments.get(comment).copied()
                 && span.start as usize <= at
             {
-                self.turned(span, "comment", |_| String::new());
+                self.turned(span, "comment", None);
                 // With a carriage return it is known.
                 if kind != CommentKind::Block && !self.text_of(span).contains('\r') {
                     self.lines_in_comment(comment);
                 }
                 from = span.end as usize;
-            } else if matches!(token.kind, T::Str | T::StrText) {
-                self.turned(token.span, "string", |c| {
-                    format!("\\u{{{:x}}}", u32::from(c))
-                });
+            } else if matches!(token.kind, T::Str | T::StrText | T::Char) {
+                let escape: fn(char) -> String = |c| format!("\\u{{{:x}}}", u32::from(c));
+                let what = if token.kind == T::Char {
+                    "character"
+                } else {
+                    "string"
+                };
+                // Nothing is special in `#"…"#`, nor in `r"…"`, which becomes that.
+                let before = self.text[..token.span.start as usize].bytes().next_back();
+                let is_raw = self.text_of(token.span).starts_with('#')
+                    || matches!(before, Some(b'r' | b'R'));
+                self.turned(token.span, what, (!is_raw).then_some(escape));
             } else if token.kind == T::Ident {
                 self.hidden_in_name(token.span);
             }
@@ -117,8 +125,10 @@ impl Lexer<'_> {
         (first, edits)
     }
 
-    /// A comment or a string that is shown in another order than it is read.
-    fn turned(&mut self, span: Span, what: &str, better: impl Fn(char) -> String) {
+    /// A comment or a string that is shown in another order than it is read. `escape` writes such a character in
+    /// another way, where there is one.
+    fn turned(&mut self, span: Span, what: &str, escape: Option<fn(char) -> String>) {
+        let better = escape.unwrap_or(|_| String::new());
         let (Some(first), edits) = self.edits(span, turns, better) else {
             return;
         };
@@ -132,7 +142,7 @@ impl Lexer<'_> {
         )
         .note("With such characters code can look like a comment, and a comment like code.");
         // An escape means the same.
-        let warning = if what == "string" {
+        let warning = if escape.is_some() {
             warning.fix_edits(FixStatus::Certain, "write it as an escape", edits)
         } else {
             warning.fix_edits(FixStatus::Likely, "remove it", edits)

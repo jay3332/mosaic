@@ -230,9 +230,10 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
   }
 
 // Whether a cell has the same value as before: also in the same order. SAME_K and SAME_V are such comparisons.
-#define MOS_MAP_SAME(Name, SAME_K, SAME_V) \
-  MOS_LOCAL bool Name##_same(Name a, Name b) { \
-    if (a == b) return true; \
+#define MOS_MAP_SAME(Name, SAME_K, SAME_V) MOS_MAP_SAME_WITH(Name##_same, Name, SAME_K, SAME_V, a == b)
+#define MOS_MAP_SAME_WITH(function, Name, SAME_K, SAME_V, KNOWN) \
+  MOS_LOCAL bool function(Name a, Name b) { \
+    if (KNOWN) return true; \
     if (a->head.count != b->head.count) return false; \
     const Name##_entry *y = b->at; \
     MOS_ENTRIES(Name, x, a) { \
@@ -258,6 +259,8 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
 // For the parameters above.
 #define MOS_NOTHING(p) ((void)(p))
 #define MOS_SAME(a, b) (*(a) == *(b))
+#define MOS_NEVER_SAME(a, b) ((void)(a), (void)(b), false) // functions, as cells are compared
+#define MOS_ALWAYS_SAME(a, b) ((void)(a), (void)(b), true) // the same, as an `async computed` compares what it depends on
 #define MOS_HASH_INT(p) mos_hash_u64((uint64_t)*(p))
 #define MOS_F64_SAME(a, b) mos_same_key_f64(*(a), *(b))
 #define MOS_SAME_F64(a, b) mos_same_f64(*(a), *(b)) // for MOS_MAP_SAME

@@ -15,6 +15,10 @@ use crate::output::Output;
 /// After this time, people wonder whether anything happens.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// The same where nobody looks at a terminal: whoever waits there, such as an agent, may give up at some time and has to know that
+/// this is no mistake.
+const LONG_PATIENCE: Duration = Duration::from_secs(20);
+
 pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let options = Options {
         target: call.value("target"),
@@ -23,11 +27,17 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         develop: call.has("develop"),
         explain: call.has("explain-size"),
         base: call.value("base"),
+        offline: call.has("offline"),
+        library: call.has("lib"),
     };
     let (done, wait) = channel::<()>();
-    if !output.json && stderr().is_terminal() {
+    if !output.json {
+        let patience = match stderr().is_terminal() {
+            true => PATIENCE,
+            false => LONG_PATIENCE,
+        };
         thread::spawn(move || {
-            if wait.recv_timeout(PATIENCE) == Err(RecvTimeoutError::Timeout) {
+            if wait.recv_timeout(patience) == Err(RecvTimeoutError::Timeout) {
                 eprintln!(
                     "Still building. The first program for a system takes some minutes, because what all programs share is compiled."
                 );

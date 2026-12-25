@@ -54,11 +54,7 @@ impl Default for Setup {
             samples: true,
             size: Size::new(1280.0, 800.0),
             scale: 1.0,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: None,
-            },
+            look: Look::default(),
             theme: None,
             tokens: Vec::new(),
             services: Vec::new(),
@@ -550,6 +546,12 @@ impl Session {
     /// Where the view of a node is in the source.
     pub fn source_of(&self, node: NodeId) -> Option<mosaic_base::Span> {
         self.runtime.span_of(self.window, node)
+    }
+
+    /// Every place that says something about the view of a node: where it is written, and if it is the root of a component, where that
+    /// is used, and so on, from the inside to the outside.
+    pub fn sources_of(&self, node: NodeId) -> Vec<mosaic_base::Span> {
+        self.runtime.spans_of(self.window, node)
     }
 
     /// The scene of the window.

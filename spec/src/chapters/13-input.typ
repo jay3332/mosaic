@@ -259,6 +259,8 @@ While a layer is modal, Tab goes through the stops in it and in the layers in fr
 + the item that had the focus last,
 + the first item.
 
+A group that gets the focus from code, as below, or a view with a group in it whose first view with a possible focus is an item, gives it to the same one. If an item has it already, it stays there.
+
 Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 

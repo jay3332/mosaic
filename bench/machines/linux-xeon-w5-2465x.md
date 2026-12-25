@@ -4,9 +4,10 @@ The graphics card is the Max-Q Workstation Edition with 96 GB, with driver 580.1
 December 2026. Mosaic is at `d80be639`, with a small correction of `mosaic_gpu/src/sheet.rs` that came right after it.
 
 **Everything was measured under limits.** The programs had 6 of the 16 cores, with two threads each, at low priority, and at most a third of the card. Builds of
-this project were paused meanwhile, but other programs used some of the same threads, so times with several threads vary more than the others. A card with little
-to do keeps a low clock and a slow bus, and then takes longer than it could; what it did stands beside its times. Numbers are the middle in milliseconds, with
-the 10th and the 90th of a hundred in parentheses. What stands in one row was measured in turns.
+this project were paused meanwhile. Times with several threads still vary more than the others. A card with little to do keeps a low clock and a slow bus, and
+then takes longer than it could. What the system saw of it stands beside its times, but it looked ten times a second, and so mostly while the card had nothing
+to do: at which clock it worked isn't known. Numbers are the middle in milliseconds, with the 10th and the 90th of a hundred in parentheses. What stands in one
+row was measured in turns.
 
 ## Windows
 
@@ -92,21 +93,22 @@ process at the end, and the part of it that it doesn't share, in MB.
 
 ## Effects
 
-`cargo run --release -p mosaic_gpu --example effect 10`: `examples/glass.mos` at 1920 by 1080. Without what the driver keeps, the first frame took 2,206 to 2,329
-ms in three starts, and with it 18 to 28.
+`cargo run --release -p mosaic_gpu --example effect 10`: `examples/glass.mos` at 1920 by 1080. The first frames are from ten starts for each row (`effect 0`).
 
 |  | Least | Middle | By the clock of the card |
 | --- | ---: | ---: | ---: |
-| The processor, everything | 3,752 | 4,013 (3,825 to 4,113) |  |
-| The processor, the round glass | 48.2 | 49.4 (48.9 to 49.5) |  |
-| The card, the first frame with its shaders | 2,192 | 2,192 (2,192 to 2,192) | 186 (186 to 186) |
-| The card, everything, until it is painted | 0.12 | 0.12 (0.12 to 0.14) | 0.079 (0.077 to 0.084) |
+| The interpreter, one thread, everything | 3,752 | 4,013 (3,825 to 4,113) |  |
+| The interpreter, one thread, the round glass | 48.2 | 49.4 (48.9 to 49.5) |  |
+| The card, the first frame, if the driver has kept nothing | 2,214 | 3,244 (2,272 to 3,266) |  |
+| The card, the first frame, if it has kept the shaders | 19.0 | 28.4 (19.4 to 30.7) |  |
+| The card, everything, until it is painted (21 starts) | 0.12 | 0.15 (0.12 to 0.33) | 0.079 (0.079 to 0.081) |
 | The card, the round glass, until it is painted | 0.032 | 0.032 (0.032 to 0.033) | 0.0092 (0.0090 to 0.0093) |
 
 ## 3D
 
 `cargo run --release -p mosaic_3d --example speed driver`: 60 frames of the card for each number, and 10 pictures of `Painter`. For new shadows, something small
-moves. The card was at 457 MHz in the middle (172 to 2,287) for the small pictures, and at 180 (172 to 427) for the large ones.
+moves. The card was at 457 MHz in the middle (172 to 2,287) for the small pictures, and at 180 (172 to 427) for the large ones. In a second run with the shaders
+of `a3b1b7e6f`, the small pictures took the card 1.6 times as long in the middle, and the large ones 0.66 times.
 
 960 x 600:
 
@@ -236,8 +238,7 @@ A hash with 16 multiplications:
 | 1,000,000 | 31.2 (27.6 to 57.9) | 5.22 (3.48 to 6.92) | 1.75 (1.64 to 4.65) | 0.070 (0.064 to 0.089) |
 | 10,000,000 | 342 (292 to 390) | 70.7 (65.3 to 77.7) | 54.3 (49.2 to 61.8) | 0.74 (0.51 to 0.92) |
 
-The same after 17 ms without work before each run (`speed 17`). The card was at 345 MHz in the middle (180 to 1,447), its bus mostly at PCIe 1.0, and other
-programs used up to 6% of a second of it:
+The same after 17 ms without work before each run (`speed 17`). The card was at 345 MHz in the middle (180 to 1,447), its bus mostly at PCIe 1.0:
 
 One addition:
 

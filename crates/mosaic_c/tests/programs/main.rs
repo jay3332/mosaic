@@ -24,7 +24,7 @@ use source::Case;
 /// After every so many steps the pictures are compared.
 const PICTURES: usize = 20;
 /// Programs in which each picture says something that is nowhere else: how a view leaves, what its edges look like, and which rules its size chooses.
-const PICTURES_ALWAYS: &[&str] = &["leaving", "looks", "sizes"];
+const PICTURES_ALWAYS: &[&str] = &["leaving", "looks", "pictures", "sizes"];
 
 fn root() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -40,7 +40,9 @@ fn setting(name: &str, otherwise: usize) -> usize {
 /// What one line of a script leads to.
 #[derive(Clone, Default)]
 pub struct Step {
+    /// The line itself.
     pub line: String,
+    /// What the program printed.
     pub printed: Vec<String>,
     /// The views afterwards.
     pub tree: String,
@@ -242,6 +244,14 @@ fn each(cases: &[Case], act: &(dyn Fn(&Case, &Native) -> Result<(), String> + Sy
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Any other program, to look into something: `FILE=…`, and `SCRIPT=…` for a file with the steps.
+#[test]
+#[ignore = "needs a file"]
+fn a_file() {
+    let file = std::env::var("FILE").expect("FILE is the path of a program");
+    try_all(&[Case::new(Path::new(&file))]);
+}
+
 #[test]
 fn examples() {
     try_all(&Case::all(&root().join("examples")));
@@ -257,12 +267,12 @@ fn library() {
     let mut cases: Vec<Case> = pages
         .map(|page| Case {
             name: format!("gallery_{}", page.to_lowercase()),
-            path: gallery.clone(),
             shows: Some(page.into()),
+            ..Case::new(&gallery)
         })
         .into();
     cases.push(Case::new(&gallery));
-    for name in ["pages", "corners", "leaving", "looks", "sizes"] {
+    for name in ["pages", "corners", "leaving", "looks", "pictures", "sizes"] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));

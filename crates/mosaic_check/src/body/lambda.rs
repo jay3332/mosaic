@@ -235,7 +235,7 @@ impl<'a> Body<'_, 'a> {
                 }
                 (None, Some(closed)) => closed,
                 (None, None) => {
-                    if !shape.is_wrong {
+                    if !shape.is_wrong && !self.quiet_implied {
                         self.unknown_param(l, param, wanted.is_some());
                     }
                     shape.is_wrong = true;

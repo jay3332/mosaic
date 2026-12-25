@@ -1,0 +1,707 @@
+Programs that chapter-7-8.md names, each below its name. A package is a folder: its files stand one after the other.
+
+=== c/p1-18b.mos
+func stops(why: string) -> int = panic(why)
+component Child { property a: int; property b: int; Text("$a $b") }
+component App { Child(b: stops("written first"), a: stops("written second")) }
+
+=== c/p1-1b.mos
+struct Node { name: string, kids: List<Node> = [] }
+component Tree {
+  property node: Node
+  func branch(node: Node) -> View {
+    Column {
+      Text(node.name)
+      for kid in node.kids { branch(kid) }
+    }
+  }
+  branch(node)
+}
+component App { Tree(Node("a", [Node("b"), Node("c")])) }
+
+=== c/p1-1g.mos
+component Branch {
+  func one(n: int) -> View { if n > 0 { two(n - 1) } }
+  func two(n: int) -> View { if n > 0 { one(n - 1) } }
+  Column { one(1) }
+}
+component App { Branch() }
+
+=== c/p1-1i.mos
+component Branch {
+  func rest(n: int) -> View { if n > 0 { rest(n - 1) } }
+  Column { rest(1) }
+}
+component App { Branch(label: "a") }
+
+=== c/p1-23.mos
+component Tag {
+  property says: string = "own"
+  Text(says)
+}
+
+template Loud for Tag { set says = "from the theme" }
+theme One: Base { use Loud for Tag }
+theme Plain: Base { }
+
+component App {
+  Column(theme: One) {
+    Tag()
+    Column(theme: Plain) { Tag() }
+  }
+}
+
+=== c/p1-25.mos
+service s {
+  func f(a: int = 1) -> int
+}
+
+service I for s {
+  func f(a: int) -> int = a
+}
+
+=== c/p1-38b.mos
+struct G<T> {
+  x: T
+  const zero: int = 0
+}
+
+const e: int = G.zero
+
+=== c/p1-40a.mos
+component Bar {
+  property width: px = 1px
+  Text("$width")
+}
+
+component Whole { Bar() }
+
+component App { Whole(width: 100px) }
+
+=== c/p1-4b.mos
+service parts {
+  state count = 1
+  func view() -> View = Part()
+}
+component Part { consume parts; Text("${parts.count}") }
+component App { consume parts; Column { parts.view() } }
+
+=== c/p1-56b/mosaic.toml
+name = "app"
+version = "1.0.0"
+language = "de-u-NU-Latn"
+
+=== c/p1-56b/src/main.mos
+export component App { Text("a") }
+
+=== c/p1-57b/languages/la.toml
+"Hello" = "Salve"
+
+=== c/p1-57b/mosaic.toml
+name = "p"
+version = "1.0.0"
+
+=== c/p1-57b/src/main.mos
+export component App { Text("Hello") }
+
+=== c/p1-64b.mos
+component App {
+  state s = 1
+  computed double = s * 2
+  NumberField(label: "Double", value: bind double)
+}
+
+=== c/p1-68a.mos
+component Tag {
+  property says: string = "own"
+  Text(says)
+}
+
+template Loud for Tag { set says = 3 }
+
+component App { Tag(use Loud) }
+
+=== c/p2-31.mos
+component C { event done()
+  Box { Text("a", on disappear => done()) } }
+export component App { C(on done => print("")) }
+
+=== c/p30d.mos
+component Nest { property n: int
+  Box { if n > 0 { Nest(n: n - 1) } else { "end" } } }
+component App { Nest(n: 100) }
+
+=== c/p30e.mos
+component Nest { property n: int
+  Box { if n > 0 { Nest(n: n - 1) } else { "end" } } }
+component App { Nest(n: 200) }
+
+=== c/p30f.mos
+component Nest { property n: int
+  Box { if n > 0 { Nest(n: n - 1) } else { "end" } } }
+component App { Nest(n: 300) }
+
+=== c/p30g.mos
+component Nest { property n: int
+  Box { if n > 0 { Nest(n: n - 1) } else { "end" } } }
+component App { Nest(n: 300) }
+test "x" { let v = render App()
+  expect v.text == "end" }
+
+=== c/p30h.mos
+component Nest { property n: int
+  Box { if n > 0 { Nest(n: n - 1) } else { "end" } } }
+component App { Nest(n: 400) }
+test "x" { let v = render App()
+  expect v.text == "end" }
+
+=== c/p30i.mos
+component Nest { property n: int
+  Box { if n > 0 { Nest(n: n - 1) } else { "end" } } }
+component App { Nest(n: 1000) }
+test "x" { let v = render App()
+  expect v.text == "end" }
+
+=== c/s10f.mos
+service store { func get() -> int }
+component Child { consume store
+  Button("go", on click => print("${store.get()}")) }
+component App { Column { for (i, v) in [1, 2].map(_ => Child()).enumerated() key i { v } } }
+test "t" { let _ = render App() }
+
+=== c/s10g.mos
+service store { func get() -> int }
+component Child { consume store
+  Button("go", on click => print("${store.get()}")) }
+const rows: List<() -> View> = [() => Child()]
+component App { Column { for (i, row) in rows.enumerated() key i { row() } } }
+test "t" { let _ = render App() }
+
+=== c/s10h.mos
+service store { func get() -> int }
+component Child { consume store
+  Button("go", on click => print("${store.get()}")) }
+component App {
+  state rows: List<() -> View> = [() => Child()]
+  Column { for (i, row) in rows.enumerated() key i { row() } } }
+test "t" { let _ = render App() }
+
+=== c/s10k.mos
+service store { func get() -> int }
+component Child { consume store
+  Button("go", on click => print("${store.get()}")) }
+trait Shown { func shown() -> View }
+extend int: Shown { func shown() -> View = Child() }
+component Show<T: Shown> { property x: T
+  Column { x.shown() } }
+component App { Show(1) }
+test "t" { let _ = render App() }
+
+=== c/s12d.mos
+app Demo {
+  window Main { Router() }
+  route "/" => Home()
+}
+component Home { Column { Text("a") } }
+
+=== c/s12e.mos
+app Demo { route "/" => Home() }
+component Home { consume router
+  Text("a ${router.path}") }
+
+=== c/s12f.mos
+app Demo { route "/" => Home() }
+component Home { Link("a", href: "/") }
+
+=== c/s16a.mos
+func row<T: Describable>(x: T) -> View { Text("$x") }
+component App { Column { row(1) } }
+
+=== c/s16b.mos
+func row<T: Describable>(x: T) -> View = Text("$x")
+component App { Column { row(1)
+  row("a") } }
+
+=== c/s17a.mos
+struct S { a: int
+  func show<T: Describable>(x: T) -> string = "<$x>"
+  func both<T: Describable>(x: T) -> string = show(x) + show("s") }
+test "x" { expect S(a: 1).both(1) == "<1><s>" }
+
+=== c/s17b.mos
+service s {
+  func show<T: Describable>(x: T) -> string = "<$x>"
+  func both<T: Describable>(x: T) -> string = show(x) + show("s") }
+
+=== c/s17c.mos
+component App {
+  func show<T: Describable>(x: T) -> string = "<$x>"
+  func both<T: Describable>(x: T) -> string = self.show(x) + self.show("s")
+  Text(both(1))
+}
+
+=== c/s17d.mos
+struct S { a: int
+  func show<A: Describable, B: Describable>(a: A, b: B) -> string = "$a $b"
+  func swapped<A: Describable, B: Describable>(a: A, b: B) -> string = show(b, a) }
+test "x" { expect S(a: 1).swapped(1, "s") == "s 1" }
+
+=== c/s18b.mos
+context c: int = 3
+func f(n: int) -> int needs { c } = n * c
+component Show { consume c
+  state g: (int) -> int = n => f(n)
+  Text("${g(1)} ${f(1)} $c") }
+component App { state v = 10
+  Column { Button(on click => v = 20) { "b" }
+    Box { provide c = v { Show() } } } }
+test "x" { let v = render App()
+  v.find(.button).click()
+  expect v.text == "b\n20 20 20" }
+
+=== c/s19a.mos
+component Keep<T> {
+  property x: T
+  state kept: T = x
+  Column { "a" }
+}
+component App { Keep(x: Text("k")) }
+
+=== c/s19b.mos
+component Keep<T> {
+  property x: List<T>
+  state kept = x
+  Column { "a" }
+}
+component App { Keep(x: [Text("k")]) }
+
+=== c/s20a.mos
+struct Way { path: string }
+const window = Way("mine")
+component App { Text(window.path) }
+
+=== c/s20e.mos
+func direction() -> string = "north"
+component App { Text(direction()) }
+
+=== c/s21g.mos
+func f() -> bool = look.dark
+component App { Text("${f()}") }
+
+=== c/s24b.mos
+service store { state n = 1 }
+service Mine for store { }
+func seen() -> int { let s = Mine()
+  return s.n }
+test "x" { expect seen() == 1 }
+
+=== c/s26a.mos
+service store {
+  property name: string
+  func greeting() -> string = "Hello $name"
+}
+service Mine for store { }
+component App {
+  consume store
+  Text(store.greeting())
+}
+test "a greeting" {
+  let view = render App() with { store: Mine("Ana") }
+  expect view.text == "Hello Ana"
+}
+
+=== c/s28f.mos
+service hidden { func f() -> int }
+export service Mine for hidden { func f() -> int = 1 }
+
+=== c/s28g.mos
+component Hid { property n: int = 1; Text("$n") }
+export template Big for Hid { set n = 2 }
+
+=== c/s28h.mos
+theme HidT { }
+export theme Mine: HidT { }
+
+=== c/s28i.mos
+struct Hidden { n: int }
+export extend Hidden { func f() -> int = n }
+
+=== c/s28j.mos
+struct Hidden { n: int }
+export theme Mine { color { hid = Hidden(1) } }
+
+=== c/s28m.mos
+trait Hid { func f() -> int }
+export extend int: Hid { func f() -> int = 1 }
+
+=== c/s30a/dep/mosaic.toml
+name = "dep"
+version = "1.0.0"
+
+=== c/s30a/dep/src/dep.mos
+export struct Token { id: int; private secret: string }
+export func make() -> Token = Token(id: 1, secret: "of the package")
+
+=== c/s30a/mosaic.toml
+name = "app"
+version = "1.0.0"
+[dependencies]
+dep = { path = "dep" }
+
+=== c/s30a/src/main.mos
+import dep.{Token, make}
+export extend Token { computed secret: string = "of the app" }
+export component App { Text(make().secret) }
+
+=== c/s30b/mosaic.toml
+name = "p"
+version = "1.0.0"
+
+=== c/s30b/src/a.mos
+export struct Token { id: int; private secret: string }
+export func make() -> Token = Token(id: 1, secret: "of a")
+
+=== c/s30b/src/b.mos
+import a.{Token}
+extend Token { computed secret: string = "of b" }
+export func shown(t: Token) -> string = t.secret
+
+=== c/s30b/src/main.mos
+import a.{make}
+import b.{shown}
+export component App { Text(shown(make())) }
+
+=== c/s32c.mos
+service store {
+  state a = 1
+  state b = a + 1
+}
+service Loaded for store {
+  state b = 5
+  state a = b + 1
+}
+test "the first values" {
+  let s = Loaded()
+  expect s.a == 6
+}
+
+=== c/s37a/languages/de.toml
+"${x.text(digits: 1)} stars" = { one = "${x.text(digits: 1)} Stern", other = "${x.text(digits: 1)} Sterne" }
+
+=== c/s37a/mosaic.toml
+name = "stars"
+version = "1.0.0"
+
+=== c/s37a/src/main.mos
+export component App {
+  property x: float = 1.5
+  Text("${x.text(digits: 1)} stars")
+}
+
+=== c/s37b/languages/de.toml
+"${x.text(digits: d)} stars" = { one = "${x.text(digits: d)} Stern", other = "${x.text(digits: d)} Sterne" }
+
+=== c/s37b/mosaic.toml
+name = "stars"
+version = "1.0.0"
+
+=== c/s37b/src/main.mos
+export component App {
+  property x: float = 1.5
+  property d: int = 1
+  Text("${x.text(digits: d)} stars")
+}
+
+=== c/s39a.mos
+component App {
+  func f0() -> View = f1()
+  func f1() -> View = f2()
+  func f2() -> View = f3()
+  func f3() -> View = f4()
+  func f4() -> View = f5()
+  func f5() -> View = f6()
+  func f6() -> View = f7()
+  func f7() -> View = Text("the end")
+  f0()
+}
+
+=== c/s42d.mos
+const space = 5
+struct S { x: int
+  func f() -> string = "$space" }
+component App { Text(S(1).f()) }
+
+=== c/s42f.mos
+const space = 5
+layout Lay() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: 0px, y: 0px)
+    return Size(100px, 20px * space)
+  }
+}
+component App { Lay() { "a" } }
+
+=== c/s42g.mos
+const space = 5
+draw Dot() {
+  func paint(canvas: Canvas, size: Size) {
+    let n = space
+    canvas.fill(Path.circle(center: Point(10px, 10px), radius: 1px * n), .solid(#ff0000))
+  }
+}
+component App { Canvas(draw: Dot(), width: 20px, height: 20px) }
+
+=== c/s42i.mos
+service store { state space = 5
+  func f() -> int = space }
+component App { consume store
+  Text("${store.f()}") }
+
+=== c/s42j.mos
+const space = 5
+gesture Hold() { event done()
+  state n = space }
+component App { Text("a", use Hold(on done => print("a"))) }
+
+=== c/s43a.mos
+component App { Box { App() } }
+
+=== c/s43c.mos
+component Part { property v: View = Part()
+  Box { v } }
+component App { Part() }
+
+=== c/s43d.mos
+component App { state f: () -> View = () => App()
+  Box { f() } }
+
+=== c/s43f.mos
+component A { Box { B() } }
+component B { Box { A() } }
+component App { A() }
+
+=== c/s43g.mos
+component App { func f() -> View = App()
+  Box { f() } }
+
+=== c/s43h.mos
+component App { computed v = App()
+  Box { v } }
+
+=== c/s43i.mos
+component App { App() }
+
+=== c/s45a/mosaic.toml
+name = "p"
+version = "1.0.0"
+
+=== c/s45a/src/hélène.mos
+export const x = 1
+
+=== c/s45a/src/main.mos
+import hélène.{x}
+export component App { Text("$x") }
+
+=== c/s49a.mos
+component Editor {
+  consume clock
+  Button("save", on click => save())
+  async func save() needs { clock } { await clock.sleep(1s) }
+}
+component App { Editor() }
+
+=== c/s56c/languages/de-u-nu-latn.toml
+"a" = "b"
+
+=== c/s56c/mosaic.toml
+name = "p"
+version = "1.0.0"
+
+=== c/s56c/src/main.mos
+export component App { Text("a") }
+
+=== c/s5c.mos
+component App {
+  state n = 1
+  state kept: () -> int = () => n
+  computed twice = kept() * 2
+  Column {
+    Button("more", on click { n += 1; print("kept() is ${kept()}, twice is $twice") })
+    Text("$twice")
+  }
+}
+test "computed" { let v = render App(); v.find(.button).click(); expect v.text == "more\n4" }
+
+=== c/s5d.mos
+component App {
+  state n = 1
+  state seen = 0
+  state kept: () -> int = () => n
+  watch kept() { seen += 1 }
+  Column {
+    Button("more", on click => n += 1)
+    Text("$seen")
+  }
+}
+test "watch" { let v = render App(); v.find(.button).click(); expect v.text == "more\n1" }
+
+=== c/s5f.mos
+component Child { property show: () -> string; Text(show()) }
+component App {
+  state n = 1
+  state kept: () -> string = () => "$n"
+  Column {
+    Button("more", on click => n += 1)
+    Child(show: kept)
+  }
+}
+test "given on" { let v = render App(); v.find(.button).click(); expect v.text == "more\n2" }
+
+=== c/s5g.mos
+service store { state n = 1; func up() { n += 1 }; func now() -> int = n }
+component App {
+  consume store
+  state kept: () -> int = store.now
+  Column {
+    Button("more", on click => store.up())
+    Text("${kept()}")
+  }
+}
+test "of a service" { let v = render App(); v.find(.button).click(); expect v.text == "more\n2" }
+
+=== c/s5h.mos
+component App {
+  state n = 1
+  state filter: (int) -> bool = x => x > 0
+  Column {
+    Button("choose", on click => filter = x => x > n)
+    Button("more", on click => n += 1)
+    Text("${[1, 2, 3].filter(filter).count}")
+  }
+}
+test "chosen in a handler" { let v = render App()
+  v.find(.button, "choose").click()
+  v.find(.button, "more").click()
+  expect v.text == "choose\nmore\n1" }
+
+=== c/s6b.mos
+func greeting() -> string = "of the module"
+service store { func hello() -> string = greeting() }
+service Mine for store { state greeting = 3 }
+component Label { consume store; Text(store.hello()) }
+component App { provide store = Mine() { Label() } }
+
+=== c/s6c.mos
+const limit = 10
+service store { state n = limit; func left() -> int = limit - 1 }
+service Mine for store { property limit: int = 100 }
+component Label { consume store; Text("${store.n} ${store.left()}") }
+component App { provide store = Mine() { Label() } }
+
+=== c/s6d/mosaic.toml
+name = "p"
+version = "1.0.0"
+
+=== c/s6d/src/main.mos
+import store.{store}
+service Mine for store { func who() -> string = "main.mos" }
+component Label { consume store; Text("${store.hello()}") }
+export component App { provide store = Mine() { Label() } }
+test "x" { let _ = render App()
+ expect false }
+
+=== c/s6d/src/store.mos
+export service store { mount { print("mounted ${who()}") }
+  func hello() -> int = 1 }
+func who() -> string = "store.mos"
+
+=== c/s71a/languages/de.toml
+"Press \\<1>x\\</1> now" = "Drücke \\<1>x\\</1> jetzt"
+
+=== c/s71a/mosaic.toml
+name = "app"
+version = "1.0.0"
+language = "en"
+
+=== c/s71a/src/main.mos
+export component App { Text("Press <1>x</1> now") }
+
+=== c/s72c/mosaic.toml
+name = "app"
+version = "1.0.0"
+language = "en"
+
+=== c/s72c/src/main.mos
+export component App {
+  property at: Instant = Instant(0.0)
+  Text("Saved $at")
+}
+
+=== c/s7b.mos
+component Tag {
+  property n: int = 1
+  property says: string = "own"
+  Text(says)
+}
+template Numbered(n: int) for Tag { when self.n == 2 { set says = "two" } }
+component App { Tag(use Numbered(7), n: 2) }
+
+=== c/s9a.mos
+service store { func get() -> int = 1 }
+service Memory for store { func get() -> int = 2 }
+component Panel {
+  property header: View
+  property children: View
+  Column {
+    header
+    provide store = Memory() { Column { children } }
+  }
+}
+component Child { consume store
+  Text("${store.get()}") }
+component App { Panel(header: Text("Title")) { Child() } }
+
+=== c/s9b.mos
+service store { func get() -> int = 1 }
+service Memory for store { func get() -> int = 2 }
+component Child { consume store
+  Text("${store.get()}") }
+component App {
+  let child = Child()
+  provide store = Memory() { Column { child } }
+}
+
+=== c/s9c.mos
+service store { func get() -> int }
+service Memory for store { func get() -> int = 2 }
+component Child { consume store
+  Text("${store.get()}") }
+component App {
+  let child = Child()
+  provide store = Memory() { Column { child } }
+}
+test "a" { let view = render App();  expect view.text == "2" }
+
+=== c/s9d.mos
+service store { func get() -> int }
+service Memory for store { func get() -> int = 2 }
+component Child { consume store
+  Text("${store.get()}") }
+component App {
+  computed child = Child()
+  provide store = Memory() { Column { child } }
+}
+test "a" { let view = render App();  expect view.text == "2" }
+
+=== c/s9e.mos
+service store { func get() -> int }
+service Memory for store { func get() -> int = 2 }
+component Child { consume store
+  Text("${store.get()}") }
+component Provided { property children: View
+  provide store = Memory() { Column { children } } }
+component App {
+  let child = Child()
+  Provided { child }
+}
+test "a" { let view = render App();  expect view.text == "2" }

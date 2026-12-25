@@ -165,6 +165,33 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
     assert_eq!(load(&after), before);
 }
 
+/// `property b: int = a * 2` and `async computed loaded = load(b)`: `a` isn't an input, whether the caller gives a `b` or not.
+#[test]
+fn the_default_of_a_property_is_no_input() {
+    let mut b = Builder::new();
+    let load = b.func("load", &[("n", T::INT)], T::INT, |f| f.param(0));
+    b.program.funcs[load].is_async = true;
+    let page = b.component("Page");
+    let a = b.prop(page, "a", T::INT, None);
+    let double = mul(cell(a, T::INT), int(2));
+    let given = b.prop(page, "b", T::INT, Some(double));
+    let task = b.ty(Ty::Task(T::INT));
+    let call = ExprKind::Call(load, vec![], vec![cell(given, T::INT)]);
+    let call = Code::constant(make(call, task));
+    let kind = CellKind::Async {
+        call,
+        fallible: false,
+        text: None,
+    };
+    let loaded = b.cell(page, "loaded", T::INT, kind);
+    let mut program = b.finish();
+    text::record(&mut program);
+    let CellKind::Async { text, .. } = &program.comps[page].cells[loaded].kind else {
+        panic!("it is one");
+    };
+    assert_eq!(text.as_ref().expect("it is written down").inputs, [given]);
+}
+
 /// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits like the one in it.
 #[test]
 fn a_component_that_is_a_value_waits_as_a_whole() {

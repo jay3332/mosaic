@@ -13,7 +13,10 @@ const candidates = el => {
     });
   }
   const key = `${el.localName} ${el.attributes.get('id') || ''} ${el.attributes.get('class') || ''}`;
-  if (!tried.has(key)) tried.set(key, ['', el.localName, '#' + el.getAttribute('id'), ...new Set(el.classes.map(name => '.' + name))].flatMap(key => index.get(key) || []).sort((a, b) => a.at - b.at));
+  if (!tried.has(key)) {
+    const keys = ['', el.localName, '#' + el.getAttribute('id'), ...new Set(el.classes.map(name => '.' + name))];
+    tried.set(key, keys.flatMap(key => index.get(key) || []).sort((a, b) => a.at - b.at));
+  }
   return tried.get(key);
 };
 /** Reads a style sheet. Rules that nobody here can follow are left out. */
@@ -72,8 +75,9 @@ export const queryHolds = query => {
     const all = [...part.matchAll(/\(\s*([\w-]+)\s*(?::\s*([^()]+))?\)/g)].every(([, name, text = '']) => {
       const value = text.trim(), number = parseFloat(value);
       return {
-        'min-width': width >= number, 'max-width': width <= number, 'min-height': height >= number, 'max-height': height <= number, 'prefers-color-scheme': value === 'light',
-        'prefers-reduced-motion': value === 'no-preference', hover: value !== 'none', 'any-hover': value !== 'none', pointer: value !== 'coarse', 'any-pointer': value !== 'coarse',
+        'min-width': width >= number, 'max-width': width <= number, 'min-height': height >= number, 'max-height': height <= number,
+        'prefers-color-scheme': value === 'light', 'prefers-reduced-motion': value === 'no-preference',
+        hover: value !== 'none', 'any-hover': value !== 'none', pointer: value !== 'coarse', 'any-pointer': value !== 'coarse',
       }[name] ?? false;
     });
     return !isNever && all !== isNot;
@@ -84,52 +88,61 @@ export const queryHolds = query => {
 const INLINE = /^(a|b|br|button|canvas|code|em|i|img|input|label|small|span|strong|sub|sup|svg|textarea)$/;
 const INHERITED = ['visibility', 'direction', 'font-size', 'line-height', 'font-weight', 'font-family', 'color', 'white-space', 'letter-spacing', 'text-align', 'cursor'];
 const USUAL = {
-  opacity: '1', transform: 'none', scale: 'none', rotate: 'none', translate: 'none', filter: 'none', position: 'static', 'z-index': 'auto', 'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0',
-  'overflow-x': 'visible', 'overflow-y': 'visible', overflow: 'visible', 'row-gap': 'normal', 'column-gap': 'normal', direction: 'ltr', visibility: 'visible', 'font-size': '16px', 'line-height': 'normal',
-  'background-color': 'rgba(0, 0, 0, 0)', 'background-image': 'none', 'box-shadow': 'none', 'mix-blend-mode': 'normal', 'backdrop-filter': 'none', 'clip-path': 'none', 'font-weight': '400', color: 'rgb(0, 0, 0)',
-  'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px', 'grid-template-columns': 'none', 'grid-area': 'auto',
+  opacity: '1', transform: 'none', scale: 'none', rotate: 'none', translate: 'none', filter: 'none', position: 'static', 'z-index': 'auto',
+  'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': '0', 'row-gap': 'normal', 'column-gap': 'normal', 'grid-template-columns': 'none', 'grid-area': 'auto',
+  overflow: 'visible', 'overflow-x': 'visible', 'overflow-y': 'visible', direction: 'ltr', visibility: 'visible',
+  'font-size': '16px', 'line-height': 'normal', 'font-weight': '400', color: 'rgb(0, 0, 0)', 'background-color': 'rgba(0, 0, 0, 0)', 'background-image': 'none',
+  'box-shadow': 'none', 'mix-blend-mode': 'normal', 'backdrop-filter': 'none', 'clip-path': 'none',
+  'padding-top': '0px', 'padding-right': '0px', 'padding-bottom': '0px', 'padding-left': '0px',
 };
-const SIDES = ['top', 'right', 'bottom', 'left'], four = value => { const [top, end = top, bottom = top, start = end] = value.split(/\s+/); return [top, end, bottom, start] };
+const SIDES = ['top', 'right', 'bottom', 'left'];
+/** The values of four sides, or of two axes. */
+const four = value => { const [top, end = top, bottom = top, start = end] = value.split(/\s+/); return [top, end, bottom, start] };
+const sides = name => value => four(value).map((v, i) => [name(SIDES[i]), v]), pair = (a, b) => value => { const [x, y = x] = value.split(/\s+/); return [[a, x], [b, y]] };
+/** What stands for others. Everything goes from left to right. */
 const SHORT = {
-  overflow: value => { const [x, y = x] = value.split(/\s+/); return [['overflow-x', x], ['overflow-y', y], ['overflow', value]] },
-  padding: value => four(value).map((v, i) => ['padding-' + SIDES[i], v]),
-  'padding-inline': value => { const [a, b = a] = value.split(/\s+/); return [['padding-left', a], ['padding-right', b]] },
-  'padding-block': value => { const [a, b = a] = value.split(/\s+/); return [['padding-top', a], ['padding-bottom', b]] },
-  'padding-inline-start': value => [['padding-left', value]], 'padding-inline-end': value => [['padding-right', value]],
-  'padding-block-start': value => [['padding-top', value]], 'padding-block-end': value => [['padding-bottom', value]],
-  gap: value => { const [a, b = a] = value.split(/\s+/); return [['row-gap', a], ['column-gap', b]] },
+  overflow: value => [...pair('overflow-x', 'overflow-y')(value), ['overflow', value]],
+  padding: sides(side => 'padding-' + side), margin: sides(side => 'margin-' + side), inset: sides(side => side), 'border-width': sides(side => `border-${side}-width`),
+  gap: pair('row-gap', 'column-gap'), 'place-items': pair('align-items', 'justify-items'), 'place-self': pair('align-self', 'justify-self'),
+  border: value => { const width = /(?:^|\s)([\d.]+)(?:px)?(?:\s|$)/.exec(value)?.[1] || 0; return SIDES.map(side => [`border-${side}-width`, width + 'px']) },
   flex: value => [['flex-grow', value === 'none' ? '0' : value === 'auto' ? '1' : value.split(/\s+/)[0]]],
   'flex-flow': value => value.split(/\s+/).map(v => [/wrap/.test(v) ? 'flex-wrap' : 'flex-direction', v]),
   font: value => { const found = /([\d.]+px)(?:\/([\d.]+(?:px)?))?/.exec(value); return found ? [['font-size', found[1]], ['line-height', found[2] || 'normal']] : [] },
-  border: value => { const found = /(?:^|\s)([\d.]+)(?:px)?(?:\s|$)/.exec(value); return SIDES.map(side => [`border-${side}-width`, found ? found[1] + 'px' : '0px']) },
-  'border-width': value => four(value).map((v, i) => [`border-${SIDES[i]}-width`, v]),
-  margin: value => four(value).map((v, i) => ['margin-' + SIDES[i], v]),
-  inset: value => four(value).map((v, i) => [SIDES[i], v]),
-  'margin-inline-start': value => [['margin-left', value]], 'margin-inline-end': value => [['margin-right', value]], 'margin-block-start': value => [['margin-top', value]], 'margin-block-end': value => [['margin-bottom', value]],
-  'inset-inline-start': value => [['left', value]], 'inset-inline-end': value => [['right', value]], 'inset-block-start': value => [['top', value]], 'inset-block-end': value => [['bottom', value]],
-  'place-items': value => { const [a, b = a] = value.split(/\s+/); return [['align-items', a], ['justify-items', b]] },
-  'place-self': value => { const [a, b = a] = value.split(/\s+/); return [['align-self', a], ['justify-self', b]] },
   'grid-template': value => value.includes('/') ? [['grid-template-columns', value.slice(value.lastIndexOf('/') + 1).trim()]] : [],
 };
-/** By element: `{ looks, up, rules, style, values }`. The values stay the same object while the same rules fit, so that those inside need nothing new either. */
-let known = new WeakMap;
+for (const [name, to] of [['padding', side => 'padding-' + side], ['margin', side => 'margin-' + side], ['inset', side => side]]) {
+  SHORT[name + '-inline'] = pair(to('left'), to('right')), SHORT[name + '-block'] = pair(to('top'), to('bottom'));
+  const ends = [['inline-start', 'left'], ['inline-end', 'right'], ['block-start', 'top'], ['block-end', 'bottom']];
+  for (const [end, side] of ends) SHORT[`${name}-${end}`] = value => [[to(side), value]];
+}
+/**
+ * By element: `{ version, looks, up, style, flags, rules, values }`. The values stay the same object while nothing about them changes, so that those inside need nothing new
+ * either.
+ */
+let known = new WeakMap, wide = 0, high = 0;
 /** The values of an element by their names in CSS. Those for its size are what was written. */
 export const valuesOf = el => {
+  // Media queries have other answers in a window with another size.
+  if (wide !== globalThis.innerWidth || high !== globalThis.innerHeight) wide = globalThis.innerWidth, high = globalThis.innerHeight, state.version++, state.looks++;
   let old = known.get(el);
-  if (old?.looks === state.looks) return old.values;
-  const up = el.parentElement && valuesOf(el.parentElement), style = el.ownStyle?.cssText || '';
-  const fitting = candidates(el).filter(({ steps, media }) => matching(el, steps) && media.every(queryHolds)), same = old && old.up === up && old.style === style && old.flags === flagsOf(el)
-    && old.rules.length === fitting.length && old.rules.every((rule, i) => rule === fitting[i]);
-  if (!same) known.set(el, old = { up, style, rules: fitting, flags: flagsOf(el), values: valuesNow(el, up, fitting, style) });
-  old.looks = state.looks;
+  if (old?.version === state.version) return old.values;
+  const up = el.parentElement && valuesOf(el.parentElement), style = el.ownStyle?.cssText || '', isSame = old && old.up === up && old.style === style;
+  if (!isSame || old.looks !== state.looks) {
+    const rules = old?.looks === state.looks ? old.rules : candidates(el).filter(({ steps, media }) => matching(el, steps) && media.every(queryHolds)), flags = flagsOf(el);
+    if (isSame && old.flags === flags && old.rules.length === rules.length && old.rules.every((rule, i) => rule === rules[i])) old.looks = state.looks;
+    else known.set(el, old = { version: 0, looks: state.looks, up, style, flags, rules, values: valuesNow(el, up, rules, style) });
+  }
+  old.version = state.version;
   return old.values;
 };
+/** Attributes that browsers have rules for. */
 const flagsOf = el => (el.isOpen ? 1 : 0) | (el.hasAttribute('hidden') ? 2 : 0) | (el.hasAttribute('popover') ? 4 : 0);
+const VAR = /var\(\s*(--[^\s,()]+)\s*(?:,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)/g;
 const valuesNow = (el, up, fitting, style) => {
   const out = Object.create(null), found = [...fitting.flatMap(rule => rule.declarations), ...readDeclarations(style)];
   if (up) for (const name in up) if (name.startsWith('--') || INHERITED.includes(name)) out[name] = up[name];
-  const all = [...found.filter(d => !d[2]), ...found.filter(d => d[2])], filled = (text, depth = 0) => depth > 20 ? text : text.replace(/var\(\s*(--[^\s,()]+)\s*(?:,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)/g,
-    (_, name, usual = '') => filled(out[name] ?? usual.trim(), depth + 1));
+  const all = [...found.filter(d => !d[2]), ...found.filter(d => d[2])];
+  const filled = (text, depth = 0) => depth > 20 ? text : text.replace(VAR, (_, name, usual = '') => filled(out[name] ?? usual.trim(), depth + 1));
   for (const [name, value] of all) if (name.startsWith('--') && value !== 'inherit') out[name] = value === 'initial' ? undefined : value;
   for (const [name, value] of all) {
     if (name.startsWith('--')) continue;

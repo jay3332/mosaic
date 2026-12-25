@@ -135,3 +135,31 @@ test "a load" {
         assert!(found, "{what}: {text}");
     }
 }
+
+/// Most buttons have a hint, and nobody sees it before pointing at them.
+#[test]
+fn closed_layers_are_not_on_the_screen() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = r#"component Page {
+  Column {
+    IconButton(icon: .star, label: "Keep", on click => print("kept"))
+    Text("it is closed")
+  }
+}
+
+test "opens" {
+  let view = render Page()
+  expect view.has(.text, "it is open")
+}
+"#;
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).expect("it has no errors");
+    assert_eq!(tested.failed, 1);
+    for text in [tested.text(Style::default()), tested.json().to_string()] {
+        assert!(
+            text.contains("Keep") && text.contains("it is closed"),
+            "{text}"
+        );
+        assert!(!text.contains("Tooltip"), "{text}");
+    }
+}

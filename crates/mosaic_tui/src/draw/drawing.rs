@@ -110,9 +110,14 @@ impl<'a> Split<'a> {
         (x != 0.0 || y != 0.0).then(|| Affine::translate(x, y))
     }
 
+    /// How large a dot is in what is painted now.
+    fn dot(&self) -> f32 {
+        1.0 / self.lines.current_transform().mean_scale().max(1e-3)
+    }
+
     /// Lines are never thinner than a dot.
     fn thick(&self, width: f32) -> f32 {
-        width.max(1.0 / self.lines.current_transform().mean_scale().max(1e-3))
+        width.max(self.dot())
     }
 }
 
@@ -148,7 +153,7 @@ impl Painter for Split<'_> {
     fn fill_rrect(&mut self, shape: &RRect, paint: &Paint<'_>) {
         let mut shape = *shape;
         shape.rect = self.on_dots(&shape.rect);
-        let dot = 1.0 / self.lines.current_transform().mean_scale().max(1e-3);
+        let dot = self.dot();
         if shape.radii.iter().all(|r| r.x <= dot && r.y <= dot) {
             // So small a corner looks like a mistake.
             shape = RRect::new(shape.rect, [0.0; 4]);
@@ -162,6 +167,10 @@ impl Painter for Split<'_> {
     fn shadow(&mut self, _: &RRect, _: &Shadow) {}
 
     fn fill_path(&mut self, path: &Path, rule: FillRule, paint: &Paint<'_>) {
+        // Such as a bar that is only round at its end.
+        if let Some(rect) = path.as_rect(self.dot() * 1.01) {
+            return self.fill_rrect(&RRect::new(rect, [0.0; 4]), paint);
+        }
         self.put(&path.bounds(), paint, |c, paint| {
             c.fill_path(path, rule, paint)
         });

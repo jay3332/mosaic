@@ -214,6 +214,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         if let (NodeKind::Image, [_, image]) = (kind, looks.as_mut_slice()) {
             look::add_to_image(image, &state);
         }
+        if let (NodeKind::TextInput, [view, field]) = (kind, looks.as_mut_slice()) {
+            // The field in the view has the focus, and the ring.
+            let is_ring = |(name, _): &mut (&str, String)| *name == "outline-color";
+            field.values.extend(view.values.extract_if(.., is_ring));
+        }
         looks
     }
 
@@ -285,7 +290,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
                     // Several calls can be in the same place.
                     if places.insert(*parent) {
-                        add(self.context_in(*parent, web.has_theme(node)));
+                        add(self.context_in(*parent, node));
                     }
                 }
             }
@@ -312,8 +317,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         contexts
     }
 
-    /// The context that children of a view have. `has_theme` says that such a child can have another theme.
-    fn context_in(&self, parent: ViewId, has_theme: bool) -> Context {
+    /// The context that a node has in a view.
+    fn context_in(&self, parent: ViewId, node: ViewId) -> Context {
         /// What a block says to children.
         #[derive(Clone, Copy, PartialEq)]
         enum Says {
@@ -359,6 +364,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         // Later ones win, so more conditions come after fewer.
         rows.sort_by_key(|set| set.on.len());
         let usual = place(&|_| false);
+        let (beside, has_theme) = (self.web.beside(parent, node), self.web.has_theme(node));
         let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
         let mut changes = Vec::new();
         for Set { on, from } in rows {
@@ -374,7 +380,12 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
             let from = from.iter();
             let when = from.fold(When::always(), |when, i| when.and(&whens[*i]));
-            changes.push((when.seen_inside(parent.marker(), has_theme), place));
+            let when = self.web.possible(parent, &when);
+            let seen = when.seen_inside(parent.marker(), &beside, has_theme);
+            if seen.is_never() {
+                continue;
+            }
+            changes.push((seen, place));
             kept.push((on, place));
         }
         Context {
@@ -486,7 +497,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     // Most sets change nothing, and to write down when they hold can take long.
                     let when = when.get_or_insert_with(|| {
                         let from = from.iter().map(|i| blocks[*i].when());
-                        from.fold(When::always(), |all, when| all.and(&when))
+                        let when = from.fold(When::always(), |all, when| all.and(&when));
+                        web.possible(view, &when)
                     });
                     for (numbers, values) in groups {
                         rules.push(Rule {

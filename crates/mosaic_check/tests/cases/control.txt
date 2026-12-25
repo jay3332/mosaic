@@ -342,6 +342,49 @@ func c(n: int) -> int = match n {
 >>   15:8 `_`: this matches them
 >>   fix (likely): remove the arm: 16:3 `case 1 => 1…` -> ``
 
+## a name that nothing uses says that an optional has a value
+func guarded(o: int?, b: bool) -> int = match o {
+  case x if b => 1
+  case none => 0
+  case _ => 2
+}
+func first(o: int?) -> int = match o {
+  case x => 1
+  case none => 0
+}
+func behind(o: int?) -> int = match o {
+  case none => 0
+  case x => 1
+}
+func behind_some(o: int?, b: bool) -> int = match o {
+  case none if b => 0
+  case x => 1
+  case none => 2
+}
+func behind_both(o: int?) -> int = match o {
+  case none | 1 => 0
+  case x => 1
+}
+component Shown {
+  property o: int?
+  match o {
+    case x => Text("there")
+    case none => Text("not there")
+  }
+}
+>> warning name.unused 2:8 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+>> warning name.unused 7:8 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+>> warning name.unused 12:8 `x`: nothing uses the name `x`
+>>   fix (likely): use `_` where a value isn't needed: 12:8 `x` -> `_`
+>> warning name.unused 16:8 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+>> warning name.unused 21:8 `x`: nothing uses the name `x`
+>>   fix (likely): use `_` where a value isn't needed: 21:8 `x` -> `_`
+>> warning name.unused 26:10 `x`: nothing uses the name `x`
+>>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
+
 ## numbers, texts and bools
 func a(n: int) -> int = match n {
   case 0 => 1
@@ -427,8 +470,6 @@ func d(s: Shape) -> int = match s {
 >>   fix (certain): use `_` where a value isn't needed: 7:15 `n` -> `_`
 >> match.alternatives 7:27 `m`: only this alternative binds `m`
 >>   note: all alternatives bind the same names, so that the code can use them
->> warning name.unused 11:15 `n`: nothing uses the name `n`
->>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`, 11:25 `n` -> `_`
 >> match.alternatives 11:25 `n`: `n` is a `string` here, and an `int` in the first alternative
 >>   11:15 `n`: an `int`
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice

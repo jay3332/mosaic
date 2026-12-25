@@ -5,10 +5,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::Idx;
-use mosaic_ir::stacks::PileId;
-use mosaic_ir::{ThemeId, TokenId};
+use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
+use mosaic_ir::stacks::{PileId, Stacks};
+use mosaic_ir::{Program, ThemeId, TokenId};
 use mosaic_solver::{Formula, Rational};
 
+use super::expr::constant;
 use super::{Frame, Machine};
 use crate::math::is_false;
 use crate::scope::Scope;
@@ -21,6 +23,26 @@ pub struct PartTheme {
     may_be: Option<Vec<(Formula, PileId)>>,
     /// Tokens that were looked at.
     tokens: RefCell<HashMap<TokenId, Value>>,
+}
+
+/// What tokens are in each theme, for all questions about a program.
+#[derive(Default)]
+pub(crate) struct WorkedOut(RefCell<HashMap<PileId, TokenValues>>);
+
+impl WorkedOut {
+    fn token(
+        &self,
+        program: &Program,
+        stacks: &Stacks,
+        pile: PileId,
+        id: TokenId,
+    ) -> Option<Value> {
+        let mut known = self.0.borrow_mut();
+        let table = known.entry(pile).or_insert_with(|| {
+            stacks.table(program, &mut Evaluator::new(program, MOST_WORK), pile)
+        });
+        constant(&table.constant(id)?)
+    }
 }
 
 /// The theme in force at a place. `None` for that of the window.
@@ -139,6 +161,10 @@ impl Machine<'_> {
         let token = &program.tokens[id];
         let (value, issues) = self.with_theme(Some(part.clone()), |m| {
             m.isolated(|m| {
+                let known = |may_be: &Vec<_>| m.known_token(may_be, id);
+                if let Some(value) = part.may_be.as_ref().and_then(known) {
+                    return value;
+                }
                 if let Some(derived) = &token.derived {
                     return m.expr(derived, &mut Frame::default());
                 }
@@ -159,10 +185,31 @@ impl Machine<'_> {
     /// The value of a token in one of these themes, whose conditions exclude each other and of which one holds.
     pub(super) fn one_of_themes(&mut self, themes: &[(Formula, PileId)], id: TokenId) -> Value {
         let (program, stacks) = (self.program, self.stacks.clone());
-        let mut value: Option<Value> = None;
-        for (when, pile) in themes.iter().rev() {
+        let values = themes.iter().map(|(_, pile)| {
             let own = stacks.value(program, *pile, id).expect("it is checked");
-            let own = self.expr(own, &mut Frame::default());
+            self.expr(own, &mut Frame::default())
+        });
+        let values = values.collect();
+        self.one_of_values(themes, values)
+    }
+
+    /// A token that is constant in each of these themes. It is worked out without the solver: what the themes make of their colors, step by
+    /// step, would be more than all else that a question is about.
+    pub(super) fn known_token(
+        &mut self,
+        themes: &[(Formula, PileId)],
+        id: TokenId,
+    ) -> Option<Value> {
+        let known = self.worked_out.clone();
+        let one = |(_, pile): &(_, PileId)| known.token(self.program, &self.stacks, *pile, id);
+        let values = themes.iter().map(one).collect::<Option<Vec<_>>>()?;
+        (!values.is_empty()).then(|| self.one_of_values(themes, values))
+    }
+
+    /// The value for one of these themes, whose conditions exclude each other and of which one holds.
+    fn one_of_values(&mut self, themes: &[(Formula, PileId)], values: Vec<Value>) -> Value {
+        let mut value: Option<Value> = None;
+        for ((when, _), own) in themes.iter().zip(values).rev() {
             value = Some(match value {
                 None => own,
                 Some(other) if other.is_same(&own) => own,

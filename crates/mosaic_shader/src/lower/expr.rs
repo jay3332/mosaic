@@ -1,7 +1,7 @@
 //! Expressions.
 
 use mosaic_base::Span;
-use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Ty, TyId, UnaryOp};
+use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Program, Ty, TyId, UnaryOp};
 
 use super::What;
 use super::body::{Body, Known, Val};
@@ -27,6 +27,43 @@ pub(super) fn float(value: f32) -> Val {
         known: Some(Known::Float(value)),
         ..Val::new(text, Shape::Float)
     }
+}
+
+/// The same with all digits of 64 bits, for a function that has a use for them in CUDA.
+pub(super) fn with_all_digits(value: f64) -> Val {
+    let short = float(value as f32);
+    if !(value as f32).is_normal() || f64::from(value as f32) == value {
+        return short;
+    }
+    Val {
+        text: if value < 0.0 {
+            format!("({value:?}d)")
+        } else {
+            format!("{value:?}d")
+        },
+        ..short
+    }
+}
+
+/// What a `float` made of constants is on the processor.
+pub(crate) fn known_float(program: &Program, e: &Expr) -> Option<f64> {
+    let known = |e: &Expr| known_float(program, e);
+    Some(match &e.kind {
+        ExprKind::Const(Const::Float(value)) => *value,
+        ExprKind::Global(id) => known(&program.globals[*id].value.expr)?,
+        ExprKind::Unary(UnaryOp::Neg, a) => -known(a)?,
+        ExprKind::Binary(op, a, b) => {
+            let (a, b) = (known(a)?, known(b)?);
+            match op {
+                BinaryOp::Add => a + b,
+                BinaryOp::Sub => a - b,
+                BinaryOp::Mul => a * b,
+                BinaryOp::Div => a / b,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// An integer as a constant.
@@ -368,10 +405,10 @@ impl<'a> Body<'a, '_> {
                 };
                 return Val::of(text, Shape::Bool, &[&a, &b]);
             }
-            BinaryOp::Lt => "<",
-            BinaryOp::Le => "<=",
-            BinaryOp::Gt => ">",
-            BinaryOp::Ge => ">=",
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                let text = self.ordered(op, &a, &b);
+                return Val::of(text, Shape::Bool, &[&a, &b]);
+            }
             BinaryOp::Add => "+",
             BinaryOp::Sub => "-",
             BinaryOp::Mul => "*",
@@ -382,13 +419,6 @@ impl<'a> Body<'a, '_> {
             BinaryOp::BitXor => "^",
             BinaryOp::Shl | BinaryOp::Shr => return self.shift(op, a, b),
         };
-        if matches!(
-            op,
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-        ) {
-            let text = self.ordered(op, symbol, &a, &b);
-            return Val::of(text, Shape::Bool, &[&a, &b]);
-        }
         match a.shape {
             Shape::Float => {
                 if let (Some(Known::Float(x)), Some(Known::Float(y))) = (a.known, b.known) {
@@ -579,7 +609,8 @@ impl<'a> Body<'a, '_> {
 
     /// Writes a call of a translated function.
     pub fn call_made(&mut self, made: &super::Instance, args: Vec<Val>) -> Val {
-        self.rounds += made.rounds;
+        self.loops.rounds += made.loops.rounds;
+        self.loops.vary |= made.loops.vary;
         let run = made.uses_run.then_some("RUN");
         let texts: Vec<_> = run
             .into_iter()

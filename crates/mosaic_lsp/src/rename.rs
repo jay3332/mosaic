@@ -1,6 +1,6 @@
 //! Giving something another name, everywhere.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
@@ -181,16 +181,13 @@ fn check(
     if was == is && errors(&changed) <= errors(&old) {
         return Ok(());
     }
-    // The place that is nearest to whoever asks says the most.
-    let first = |from: &[(Span, Span)], other: &[(Span, Span)]| {
-        let mut all = from.iter().filter(|one| !other.contains(one));
-        let own = all.clone().find(|(span, _)| span.file == question.file());
-        own.or_else(|| all.next()).copied()
-    };
-    let (gone, new_ones) = (first(&was, &is), first(&is, &was));
-    let is_own = |one: &(Span, Span)| one.0.file == question.file();
-    let different = gone.filter(is_own).or(new_ones.filter(is_own));
-    let different = different.or(gone).or(new_ones);
+    let (old, new_ones): (HashSet<_>, HashSet<_>) = (was.iter().collect(), is.iter().collect());
+    let lost = was.iter().filter(|one| !new_ones.contains(one));
+    let added = is.iter().filter(|one| !old.contains(one));
+    // The file that somebody looks at says it best.
+    let different = lost
+        .chain(added)
+        .min_by_key(|(span, _)| span.file != question.file());
     let place = different.map(|(span, _)| {
         let file = changed.project.sources().file(span.file);
         let line = file.line_index(span.start) + 1;

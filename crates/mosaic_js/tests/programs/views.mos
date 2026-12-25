@@ -161,3 +161,60 @@ test "what is made of a token is another one in another theme" {
   view.find(.button, "Night").click()
   expect view.text.contains("32 32 64")
 }
+
+service words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push(word)
+    return said.count
+  }
+}
+
+service Loud for words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push("$word!")
+    return said.count
+  }
+}
+
+component Speaker {
+  consume words
+
+  func tell(word: string) -> List<int> = ["a", "b"].map(end => words.say(word + end))
+
+  Button("Tell", on click { let _ = tell("t") })
+}
+
+component Heard {
+  consume words
+  Column {
+    Speaker()
+    Text(words.said.join(" "))
+  }
+}
+
+test "a function inside of a function finds the services of its component" {
+  let view = render Heard() with { words: Loud() }
+  view.find(.button, "Tell").click()
+  expect view.text.contains("ta! tb!")
+}
+
+component Line {
+  property children: View
+  property off: bool
+  Box(width: .fill, disabled: off) { children }
+}
+
+component Lines {
+  state off = false
+  Column(role: .list) { Line(role: .list_item, off: off) { Button("Off", on click => off = true) } }
+}
+
+test "a list item takes what is in it along when it is disabled" {
+  let view = render Lines()
+  expect !view.find(.list_item).disabled
+  view.find(.button, "Off").click()
+  expect view.find(.list_item).disabled
+  expect view.find(.button, "Off").disabled
+}

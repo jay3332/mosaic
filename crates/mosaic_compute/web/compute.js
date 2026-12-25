@@ -39,15 +39,17 @@ class WebGpu {
   step = GROUP;
   latency = Infinity;
   isLost = false;
-  last = 0;
-  // Small buffers for numbers, stops, and for reading these.
-  spare = { numbers: [], least: [], word: [] };
+  // Small buffers for numbers, stops, and for reading these, and marks for the beginning and the end.
+  spare = { numbers: [], least: [], word: [], marks: [] };
 
   static async open() {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error('there is no WebGPU');
     const { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
-    const device = await adapter.requestDevice({ requiredLimits: { maxBufferSize, maxStorageBufferBindingSize } });
+    const device = await adapter.requestDevice({
+      requiredFeatures: ['timestamp-query'].filter((name) => adapter.features.has(name)),
+      requiredLimits: { maxBufferSize, maxStorageBufferBindingSize },
+    });
     const card = new WebGpu(device);
     const { vendor, architecture, device: model, description } = adapter.info ?? {};
     card.name = ['WebGPU', vendor, architecture, model, description].filter(Boolean).join(' ');
@@ -77,8 +79,22 @@ class WebGpu {
 
   small(kind) {
     const { COPY_DST, COPY_SRC, MAP_READ, STORAGE, UNIFORM } = GPUBufferUsage;
-    const usage = { numbers: UNIFORM | COPY_DST, least: STORAGE | COPY_SRC | COPY_DST, word: MAP_READ | COPY_DST }[kind];
-    return this.spare[kind].pop() ?? this.device.createBuffer({ size: kind === 'numbers' ? 256 : 4, usage });
+    // After the word there are the two marks.
+    const [size, usage] = {
+      numbers: [256, UNIFORM | COPY_DST],
+      least: [4, STORAGE | COPY_SRC | COPY_DST],
+      word: [24, MAP_READ | COPY_DST],
+    }[kind];
+    return this.spare[kind].pop() ?? this.device.createBuffer({ size, usage });
+  }
+
+  // Marks for the beginning and the end of some work, if the card has a clock.
+  marks() {
+    const { device } = this;
+    if (!device.features.has('timestamp-query')) return undefined;
+    const usage = GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC;
+    const make = () => ({ querySet: device.createQuerySet({ type: 'timestamp', count: 2 }), all: device.createBuffer({ size: 16, usage }) });
+    return this.spare.marks.pop() ?? make();
   }
 
   program(text, lists, result) {
@@ -124,33 +140,43 @@ class WebGpu {
     const work = { state: WAITING };
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
+    const marks = this.marks();
+    const timestampWrites = marks && { querySet: marks.querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 };
     device.queue.writeBuffer(uniform, 0, numbers);
     device.queue.writeBuffer(least, 0, new Uint32Array([0xffffffff]));
     const all = [uniform, least, out.all, ...lists.map((list) => list.all)];
     const entries = all.map((buffer, binding) => ({ binding, resource: { buffer } }));
     const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
+    const pass = encoder.beginComputePass({ timestampWrites });
     pass.setPipeline(program.pipeline);
     pass.setBindGroup(0, device.createBindGroup({ layout: program.layout, entries }));
     pass.dispatchWorkgroups(Math.ceil(numbers[1] / GROUP));
     pass.end();
+    if (marks) {
+      encoder.resolveQuerySet(marks.querySet, 0, 2, marks.all, 0);
+      encoder.copyBufferToBuffer(marks.all, 0, word, 8, 16);
+    }
     this.bring(encoder, least, 0, 4, word);
     const problems = Promise.all([device.popErrorScope(), device.popErrorScope()]);
     this.finish(work, async () => {
       await word.mapAsync(GPUMapMode.READ);
-      const now = performance.now();
-      work.time = now - Math.max(work.since, this.last);
-      this.last = now;
       const problem = (await problems).find(Boolean);
       if (problem) throw problem;
-      let [at] = new Uint32Array(word.getMappedRange());
+      const all = word.getMappedRange();
+      const [at] = new Uint32Array(all);
+      if (marks) {
+        // Browsers round times to a tenth of a millisecond, and they must not be too short.
+        const [first, last] = new BigUint64Array(all, 8);
+        if (last >= first) work.time = Number(last - first) / 1e6 + 0.1;
+        this.spare.marks.push(marks);
+      }
       word.unmap();
       if (at !== 0xffffffff) {
         work.stopped = at;
         // The stop is in place of the result.
         this.bring(device.createCommandEncoder(), out.all, 4 * at * program.result, 4, word);
         await word.mapAsync(GPUMapMode.READ);
-        work.words = new Uint32Array(word.getMappedRange().slice(0));
+        work.words = new Uint32Array(word.getMappedRange().slice(0, 4));
         word.unmap();
       }
       this.spare.numbers.push(uniform);
@@ -182,7 +208,6 @@ class WebGpu {
 
   // Remembers what becomes of work.
   finish(work, all) {
-    work.since = performance.now();
     all().then(
       () => (work.state = DONE),
       (error) => {
@@ -212,6 +237,8 @@ class WebGl {
   step = ROW;
   latency = Infinity;
   why = 'the graphics card was reset';
+  // How often the times of the clock were wrong.
+  stumbles = 0;
 
   static async open() {
     const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { alpha: false, antialias: false, depth: false });
@@ -231,6 +258,7 @@ class WebGl {
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     this.name = `WebGL 2 ${gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`;
     this.most = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    this.clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame);
     gl.bindVertexArray(gl.createVertexArray());
@@ -401,8 +429,18 @@ void main() {
     return sync;
   }
 
+  // How many milliseconds the card worked, if that is known and right. Nobody waits for it.
+  time(query, stumbles) {
+    const { gl, clock } = this;
+    if (gl.getParameter(clock.GPU_DISJOINT_EXT)) this.stumbles++;
+    const isRight = stumbles === this.stumbles && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE);
+    const time = isRight ? gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6 : 0;
+    gl.deleteQuery(query);
+    return time;
+  }
+
   run({ program, numbers: place }, numbers, lists, out) {
-    const { gl } = this;
+    const { gl, clock, stumbles } = this;
     const row = numbers[0] / ROW;
     const rows = Math.ceil(numbers[1] / ROW);
     if (!this.stops || this.stops.height < out.height) {
@@ -412,6 +450,8 @@ void main() {
       this.check();
     }
     const { all: stops, found } = this.stops;
+    const query = clock && gl.createQuery();
+    if (query) gl.beginQuery(clock.TIME_ELAPSED_EXT, query);
     gl.useProgram(program);
     gl.uniform4uiv(place, numbers);
     this.source(lists.flatMap((list) => list.planes.map((plane) => plane.texture)));
@@ -424,8 +464,10 @@ void main() {
     gl.viewport(0, row, 1, rows);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     const pixels = this.pack(0, row, 1, rows, gl.RGBA_INTEGER, 4);
+    if (query) gl.endQuery(clock.TIME_ELAPSED_EXT);
     this.check();
     const end = (work) => {
+      if (query) work.time = this.time(query, stumbles);
       const all = this.unpack(pixels, 4 * rows);
       const y = all.findIndex((why, i) => i % 4 === 0 && why) / 4;
       if (y >= 0) {
@@ -433,7 +475,7 @@ void main() {
         work.words = all.subarray(4 * y, 4 * y + 1);
       }
     };
-    return { sync: this.fence(), end, pixels: [pixels] };
+    return { sync: this.fence(), end, pixels: [pixels], query };
   }
 
   read({ words, items, planes, height }) {
@@ -480,6 +522,7 @@ void main() {
     if (!work.sync) return;
     this.gl.deleteSync(work.sync);
     work.pixels.forEach((pixels) => this.gl.deleteBuffer(pixels));
+    if (work.query) this.gl.deleteQuery(work.query);
   }
 
   close() {
@@ -554,7 +597,11 @@ export function connect(only) {
     mc_program: (text, length, lists, count, result) =>
       attempt(() => slots.programs.add(compute.card.program(read(text, length), [...view(lists, count)], result))),
     mc_buffer: (words, items) => attempt(() => slots.buffers.add(compute.card.buffer(words, items))),
-    mc_write: (buffer, at, count) => attempt(() => compute.card.write(slots.buffers.get(buffer), view(at, count))),
+    mc_write: (buffer, at, count) =>
+      attempt(() => {
+        compute.card.write(slots.buffers.get(buffer), view(at, count));
+        return 1;
+      }),
     mc_free: (buffer) => attempt(() => compute.card.free(slots.buffers.take(buffer))),
     mc_run: (program, numbers, count, lists, length, out) =>
       attempt(() => {

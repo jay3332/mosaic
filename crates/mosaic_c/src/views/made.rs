@@ -7,6 +7,7 @@ use mosaic_ir::{BlockId, CellId, CompId, CompUse, Expr, Ty, TyId, TypeTable};
 use super::frame::Writer;
 use super::plan::{Frame, Plan, Source};
 use super::site::Site;
+use super::text::not;
 use super::{Views, declared};
 use crate::code::Fun;
 use crate::code::args::Want;
@@ -448,7 +449,7 @@ impl Writer<'_, '_, '_> {
                     plan.bit_names(stales)
                 );
             }
-            _ = writeln!(sets, "  if (!{same}) {{\n{body}  }}");
+            _ = writeln!(sets, "  if ({}) {{\n{body}  }}", not(&same));
         }
         _ = views;
         if cx.circles.has_comp(plan.id) {

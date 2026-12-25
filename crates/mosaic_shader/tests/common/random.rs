@@ -22,12 +22,17 @@ const COMMON: &str = "struct Box {
 }
 enum Way { case left  case right  case around }
 const table: List<int> = [3, -1, 2147483647, 0]
+const no_byte: uint8 = 0
 const one: uint8 = 1
 const full: uint8 = 255
+const no_bits: uint32 = 0
 const bit: uint32 = 1
 const bits: uint32 = 4294967295
 const half: float32 = 0.5
 const least: float32 = -3.25
+const nothing: float32 = 0.0
+const whole: float32 = 1.0
+const nan: float32 = nothing / nothing
 
 func helper(a: int, b: int) -> int {
   if b > 1000 { return a - b }
@@ -49,7 +54,8 @@ enum Kind {
 
 struct Gen {
     rng: Rng,
-    floats: bool,
+    /// Whether to compute with `float32`. If not, functions only compare such numbers and choose between them.
+    computes: bool,
     /// Constant names in scope, all `int`.
     lets: Vec<String>,
     names: usize,
@@ -57,11 +63,12 @@ struct Gen {
     out: String,
 }
 
-/// Functions made from a seed, with arguments. With `floats`, some compute with `float32`, whose result depends on the language.
-pub fn random_cases(seed: u64, count: usize, floats: bool) -> (Program, Vec<Case>) {
+/// Functions made from a seed, with arguments. All compare numbers of the type `float32` and choose between them, NaN too. With `computes` they
+/// also add and multiply them, which is only exact in some languages.
+pub fn random_cases(seed: u64, count: usize, computes: bool) -> (Program, Vec<Case>) {
     let mut g = Gen {
         rng: Rng::new(seed),
-        floats,
+        computes,
         lets: Vec::new(),
         names: 0,
         loops: 0,
@@ -87,17 +94,18 @@ pub fn seeds() -> std::ops::Range<u64> {
 impl Gen {
     fn function(&mut self, name: &str) {
         self.lets.clear();
-        let result = self
-            .rng
-            .pick(&[Kind::Int, Kind::Int, Kind::Bits, Kind::Small, Kind::Bool]);
-        let result = if self.floats && self.rng.below(4) == 0 {
-            Kind::Float
-        } else {
-            result
-        };
+        let result = self.rng.pick(&[
+            Kind::Int,
+            Kind::Int,
+            Kind::Bits,
+            Kind::Small,
+            Kind::Bool,
+            Kind::Bool,
+            Kind::Float,
+        ]);
         writeln!(
             self.out,
-            "export func {name}(a: int, b: int, q: uint8, d: bool, u: uint32, e: float32) -> {} {{",
+            "export func {name}(a: int, b: int, q: uint8, d: bool, u: uint32, e: (float32, float32)) -> {} {{",
             match result {
                 Kind::Int => "int",
                 Kind::Small => "uint8",
@@ -107,7 +115,7 @@ impl Gen {
             }
         )
         .unwrap();
-        self.out += "  var x = a\n  var y = b >> 16\n  var k = q\n  var w = u\n  var z = e\n";
+        self.out += "  var x = a\n  var y = b >> 16\n  var k = q\n  var w = u\n  var z = e.0\n";
         self.out += "  var s = Box(a: b & 255, b: q, c: d, xs: [a, 2, b])\n";
         for _ in 0..2 + self.rng.below(5) {
             self.statement(2, 1);
@@ -129,7 +137,7 @@ impl Gen {
     }
 
     fn statement(&mut self, depth: u32, indent: usize) {
-        let choice = self.rng.below(if depth == 0 { 8 } else { 14 });
+        let choice = self.rng.below(if depth == 0 { 9 } else { 15 });
         let text = match choice {
             0 => format!("x = {}", self.value(Kind::Int, 2)),
             1 => {
@@ -141,25 +149,29 @@ impl Gen {
             4 => format!("s.xs[{}] = {}", self.position(), self.value(Kind::Int, 2)),
             5 => format!("s.xs[{}] += {}", self.position(), self.value(Kind::Int, 1)),
             6 => format!("s.put({})", self.value(Kind::Small, 1)),
-            7 if self.floats => format!("z = {}", self.value(Kind::Float, 2)),
-            7 | 8 => {
+            7 => format!("z = {}", self.value(Kind::Float, 2)),
+            8 => {
                 let name = format!("n{}", self.names);
                 self.names += 1;
                 let text = format!("let {name} = {}", self.value(Kind::Int, 2));
                 self.lets.push(name);
                 text
             }
-            9 | 10 => {
+            9..=11 => {
                 let condition = self.value(Kind::Bool, 2);
                 self.line(indent, &format!("if {condition} {{"));
-                self.block(depth - 1, indent + 1);
-                if self.rng.below(2) == 0 {
+                // Compilers like to turn the condition around if there is only the other case.
+                let is_empty = self.rng.below(4) == 0;
+                if !is_empty {
+                    self.block(depth - 1, indent + 1);
+                }
+                if is_empty || self.rng.below(2) == 0 {
                     self.line(indent, "} else {");
                     self.block(depth - 1, indent + 1);
                 }
                 "}".into()
             }
-            11 | 12 => {
+            12 | 13 => {
                 let name = format!("i{}", self.names);
                 self.names += 1;
                 let range = match self.rng.below(4) {
@@ -206,7 +218,7 @@ impl Gen {
             return self.simple(kind);
         }
         let depth = depth - 1;
-        let choice = self.rng.below(12);
+        let choice = self.rng.below(16);
         match kind {
             Kind::Int => match choice {
                 0 | 1 => {
@@ -254,7 +266,17 @@ impl Gen {
                     self.value(Kind::Int, depth)
                 )
                 .replace(", case", "\n case"),
-                _ => format!("table[{} & 3]", self.value(Kind::Int, depth)),
+                11 => format!("table[{} & 3]", self.value(Kind::Int, depth)),
+                12 | 13 => self.chosen(["0", "1", "7"], depth),
+                _ => format!(
+                    "(match {} {{ case 0.0..<1.0 => {}, case 1.0..1000.1 => {}, case -3.25 => {}, case _ => {} }})",
+                    self.value(Kind::Float, depth),
+                    self.value(Kind::Int, depth),
+                    self.value(Kind::Int, depth),
+                    self.value(Kind::Int, depth),
+                    self.value(Kind::Int, depth)
+                )
+                .replace(", case", "\n case"),
             },
             Kind::Small => match choice {
                 0..=2 => {
@@ -266,6 +288,7 @@ impl Gen {
                     self.binary(kind, op, depth)
                 }
                 7 | 8 => format!("(!{})", self.value(kind, depth)),
+                9 => self.chosen(["no_byte", "one", "full"], depth),
                 _ => format!("uint8.clamped({})", self.value(Kind::Int, depth)),
             },
             Kind::Bits => match choice {
@@ -278,6 +301,7 @@ impl Gen {
                     self.binary(kind, op, depth)
                 }
                 6 | 7 => format!("(!{})", self.value(kind, depth)),
+                8 => self.chosen(["no_bits", "bit", "bits"], depth),
                 _ => {
                     let op = self.rng.pick(&["<<", ">>"]);
                     let by = self.value(Kind::Int, depth);
@@ -285,38 +309,60 @@ impl Gen {
                 }
             },
             Kind::Bool => match choice {
-                0..=3 => {
+                0..=5 => {
                     let op = self.rng.pick(&["<", "<=", ">", ">=", "==", "!="]);
-                    let of = self
-                        .rng
-                        .pick(&[Kind::Int, Kind::Int, Kind::Bits, Kind::Small]);
+                    let of = self.rng.pick(&[
+                        Kind::Int,
+                        Kind::Bits,
+                        Kind::Small,
+                        Kind::Float,
+                        Kind::Float,
+                        Kind::Float,
+                    ]);
                     self.binary(of, op, depth)
                 }
-                4..=7 => {
-                    let op = self.rng.pick(&["&&", "||"]);
+                6..=8 => {
+                    let op = self.rng.pick(&["&&", "||", "==", "!="]);
                     self.binary(kind, op, depth)
                 }
-                8 => format!("(!{})", self.value(kind, depth)),
-                9 => format!(
-                    "(({}, {}) < ({}, {}))",
-                    self.value(Kind::Int, depth),
-                    self.value(Kind::Small, depth),
-                    self.value(Kind::Int, depth),
-                    self.value(Kind::Small, depth)
-                ),
-                10 if self.floats => self.binary(Kind::Float, "<", depth),
+                9 | 10 => format!("(!{})", self.value(kind, depth)),
+                11 | 12 => self.chosen(["false", "true", "d"], depth),
+                13 => {
+                    let op = self.rng.pick(&["<", "<=", ">", ">="]);
+                    let of = self.rng.pick(&[Kind::Small, Kind::Float]);
+                    format!(
+                        "(({}, {}) {op} ({}, {}))",
+                        self.value(Kind::Int, depth),
+                        self.value(of, depth),
+                        self.value(Kind::Int, depth),
+                        self.value(of, depth)
+                    )
+                }
+                14 => {
+                    let what = self.rng.pick(&["is 0.0..1.0", "is 0.5", "!= 0.0"]);
+                    format!("({} {what})", self.value(Kind::Float, depth))
+                }
                 _ => format!("(way({}) == .right)", self.value(Kind::Int, depth)),
             },
             Kind::Float => match choice {
-                0..=5 => {
+                0..=4 if self.computes => {
                     let op = self.rng.pick(&["+", "-", "*", "%"]);
                     self.binary(kind, op, depth)
                 }
+                // Both are exact everywhere, and dividing by 0 leaves NaN.
+                5 => format!("({} % {})", self.value(kind, depth), self.rng.pick(&["0.0", "half"])),
                 6 => format!("(-{})", self.value(kind, depth)),
                 7 => format!(
                     "float(({}).wrapping_add(0)).to_float32()",
                     self.value(Kind::Int, depth)
                 ),
+                0 | 1 | 8 => {
+                    let name = self.rng.pick(&["min", "max"]);
+                    format!("{name}({}, {})", self.value(kind, depth), self.value(kind, depth))
+                }
+                2 | 9 => format!("({}).clamp(least, half)", self.value(kind, depth)),
+                3 | 10 => format!("({}).abs()", self.value(kind, depth)),
+                4 | 11 => self.chosen(["nothing", "whole", "half"], depth),
                 _ => format!(
                     "(if {} {{ {} }} else {{ {} }})",
                     self.value(Kind::Bool, depth),
@@ -325,6 +371,13 @@ impl Gen {
                 ),
             },
         }
+    }
+
+    /// A choice between two constants, which compilers like to compute without one.
+    fn chosen(&mut self, constants: [&str; 3], depth: u32) -> String {
+        let [first, second] = [(); 2].map(|()| self.rng.pick(&constants));
+        let condition = self.value(Kind::Bool, depth);
+        format!("(if {condition} {{ {first} }} else {{ {second} }})")
     }
 
     fn binary(&mut self, kind: Kind, op: &str, depth: u32) -> String {
@@ -358,8 +411,8 @@ impl Gen {
                 ],
                 Kind::Small => &["k", "k", "s.b", "q", "one", "full"],
                 Kind::Bits => &["w", "w", "u", "bit", "bits"],
-                Kind::Bool => &["d", "s.c", "true", "x > y"],
-                Kind::Float => &["z", "z", "e", "half", "least"],
+                Kind::Bool => &["d", "s.c", "true", "(x > y)"],
+                Kind::Float => &["z", "z", "e.0", "e.1", "e.1", "half", "least", "nan"],
             })
             .into()
     }

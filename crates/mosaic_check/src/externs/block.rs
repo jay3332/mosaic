@@ -1,6 +1,6 @@
 //! The declarations in an `extern` block.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -83,7 +83,7 @@ impl<'a> Checker<'a> {
                     let of = FuncInfo {
                         def: Some(def),
                         exported: item.exported,
-                        ..FuncInfo::made(module, Owner::Extern(id), Rc::from([]))
+                        ..FuncInfo::made(module, Owner::Extern(id), Arc::from([]))
                     };
                     let func = self.new_func(name.name, name.span, of);
                     info.funcs.push((func, Declared::Const(*name, ty)));
@@ -214,7 +214,7 @@ impl<'a> Checker<'a> {
         func.is_async = ast.is_async;
         let info = &mut self.funcs[id];
         info.needs = needs;
-        info.sig = Some(Rc::new(Sig {
+        info.sig = Some(Arc::new(Sig {
             name: ast.name.name,
             generics: Vec::new(),
             params,
@@ -249,7 +249,7 @@ impl<'a> Checker<'a> {
         if let Some(def) = self.funcs[id].def {
             self.index.definitions[def].meaning = Meaning::Type(ty);
         }
-        self.funcs[id].sig = Some(Rc::new(Sig {
+        self.funcs[id].sig = Some(Arc::new(Sig {
             name: name.name,
             generics: Vec::new(),
             params: Vec::new(),

@@ -25,9 +25,24 @@ pub(super) struct State {
     pub(super) off: bool,
     /// Tokens that were read as names, and the keywords that they are.
     pub(super) keywords: Vec<(usize, T)>,
+    /// Keywords that were reported because they are used as names, each with the index of its diagnostic.
+    pub(super) reserved: Vec<(T, usize)>,
+    /// Keywords whose other places as a name were looked for, which goes through all tokens, and whether this was behind
+    /// dots.
+    pub(super) looked: Vec<(T, bool)>,
 }
 
 impl State {
+    /// True once for each keyword and kind of place.
+    pub(super) fn may_look(&mut self, kind: T, behind_dots: bool) -> bool {
+        let what = (kind, behind_dots);
+        let is_new = !self.looked.contains(&what);
+        if is_new {
+            self.looked.push(what);
+        }
+        is_new
+    }
+
     /// Drops what [`Parser::declare`] noted about `name` last, because it turned out to be no name.
     pub(super) fn forget(&mut self, name: Ident) {
         if self.wrong.last().is_some_and(|(n, ..)| n.span == name.span) {

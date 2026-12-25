@@ -45,12 +45,16 @@ impl Body<'_, '_> {
             return;
         };
         let called = self.c.text(given.name).to_owned();
-        let name = match foreign(&called, Use::Member) {
-            Some(found) if !found.write.is_empty() => found.write.trim_end_matches("()"),
-            _ => &called,
-        };
+        let mut name = &*called;
         let mut object = self.as_object(first.span);
         let mut found = self.function_of(ty, name, rest.len());
+        if found.is_none()
+            && let Some(foreign) = foreign(&called, Use::Member)
+            && !foreign.write.is_empty()
+        {
+            name = foreign.write.trim_end_matches("()");
+            found = self.function_of(ty, name, rest.len());
+        }
         // `sqrt(2)`: whole numbers have no roots.
         if found.is_none() && matches!(self.c.kind(ty), Ty::Int(_)) {
             found = self.function_of(TypeTable::FLOAT, name, rest.len());

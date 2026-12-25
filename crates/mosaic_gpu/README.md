@@ -93,10 +93,10 @@ program runs, compiling the shaders adds about 170 ms, and 270 ms at the first b
 
 With a part of a frame's name as an argument, the example paints that frame a thousand times without a driver, for profilers.
 
-With OpenGL on an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. Middle values of 60 frames, 60 in a second,
-in milliseconds: the processor until the driver has everything (commands), the card by its own clock (`GL_TIME_ELAPSED`), and `mosaic_paint` with one
-thread, in turns. The program had 12 threads with low priority and at most a third of the card, which stayed at a low clock: 345 of 2,280 MHz in the
-middle for the small window and 1,102 for the large one.
+With OpenGL on an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. Middle values of 60 frames, 60 in a second, in
+milliseconds: the processor until the driver has everything (commands), the card by its own clock (`GL_TIME_ELAPSED`), and `mosaic_paint` with one thread, in
+turns. The program had 12 threads with low priority and at most a third of the card. The system saw the card at 345 of 2,280 MHz in the middle for the small
+window, and at 1,102 for the large one, but mostly between two frames: at which clock it worked isn't known.
 
 | Frame | 1920 x 1080: commands | The card | `mosaic_paint` | 3840 x 2160: commands | The card | `mosaic_paint` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -126,11 +126,15 @@ Ten starts there with a window of 1920 by 1080 (`--example bench start`). Times 
 
 |  | Least | Middle | By the clock of the card |
 | --- | ---: | ---: | ---: |
-| The processor, everything | 3,752 | 4,013 |  |
-| The processor, the round glass | 48.2 | 49.4 |  |
-| The card, the first frame with its shaders | 2,192 | 2,192 | 186 |
-| The card, everything, until it is painted | 0.12 | 0.12 | 0.079 |
+| The interpreter, one thread, everything | 3,752 | 4,013 |  |
+| The interpreter, one thread, the round glass | 48.2 | 49.4 |  |
+| The card, the first frame, if the driver has kept nothing | 2,214 | 3,244 |  |
+| The card, the first frame, if it has kept the shaders | 19.0 | 28.4 |  |
+| The card, everything, until it is painted | 0.12 | 0.15 | 0.079 |
 | The card, the round glass, until it is painted | 0.032 | 0.032 | 0.0092 |
+
+So an effect over a whole window needs a card, and its first frame takes 2 to 3 s once, until the driver has compiled the shaders. The first frames are from ten
+starts for each row, and everything until it is painted from 21. Programs that `mosaic build` makes weren't measured.
 
 What it adds to a program with the software renderer, at `opt-level = "z"`, with fat LTO, one codegen unit, `panic = "abort"`, stripped, with everything of
 `Painter` in use, but without `mosaic_shell`:
@@ -148,7 +152,7 @@ Today `mosaic_shell` changes every window to the card as soon as that is ready. 
 - **Begin with `mosaic_paint`**, as it does. Its first frame takes 7 ms, and connecting to a card 80 to 285 ms.
 - **Get the card ready when a window needs it**: when frames of `mosaic_paint` took more than a quarter of the time between two pictures (4 ms at 60 Hz) several
   times, or when there is an effect, a 3D view or a blur. Every other window saves 35 MB of memory (100 if the driver had to compile), 53 to 125 MB on the card,
-  and 0.1 to 0.5 s of another thread at each start, and isn't slower.
+  and 0.1 to 0.5 s of another thread at each start. It still has each picture in time, though a whole one takes up to 4 ms of the processor instead of 0.4.
 - **Change while nothing moves.** The thread that paints still needs about 40 ms to connect, which is two or three pictures.
 - **Never take an emulated card**, as it does.
 
@@ -168,6 +172,8 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test
 | `frames` | Paints parts of windows, counts allocations, loses the context |
 | `device` | Uses what 3D views need, and textures of the program among other views |
 | `programs` | Compares functions as shaders with the interpreter: clips, layers, turned, effects, stops, refused shaders. `programs.glsl` has the texts for browsers, and `MOSAIC_BLESS=1` writes it again after `mosaic_shader` has changed |
+| `prepared` | A graphics processor that another thread got ready paints the same |
+| `sessions` | Programs in the interpreter with drawings that have `pixel` show the same with a card |
 | `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed |
 | `limits` | Full atlases, thousands of clips and layers, all sizes, NaN, pictures longer than a texture, a refused shader, a context lost at any call, memory after huge frames, leaks over thousands of frames |
 | `windows` | On macOS and iOS, without showing any: two windows that change their size, have none, and miss frames show the newest picture |
@@ -176,7 +182,8 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test
 `torture` and `limits` check for errors after every call of OpenGL, fill new textures with noise, and refuse what other drivers might. Variables:
 
 - `MOSAIC_RANDOM=100000` takes more pictures, and `MOSAIC_FIRST=5000000` other ones. One alone is
-  `MOSAIC_FIRST=<number> cargo test -p mosaic_gpu --test torture one_picture -- --ignored --nocapture`.
+  `MOSAIC_FIRST=<number> cargo test -p mosaic_gpu --test torture one_picture -- --ignored --nocapture`. With `MOSAIC_RANDOM=<count>`, it is painted once more
+  after that many before it, which shows whether something of them stays behind.
 - `MOSAIC_FRAMES=10000` looks for leaks for longer.
 - `MOSAIC_PICTURES=<folder>` saves what is painted.
 - `GALLIUM_DRIVER=softpipe` takes another renderer of Mesa, and `MESA_GLES_VERSION_OVERRIDE=2.0` makes it use OpenGL 3.3.

@@ -100,6 +100,33 @@ fn in_the_window() {
     }
 }
 
+/// Under the clock of a phone is the background of the window, and nothing of the program.
+#[test]
+fn covered_edges_stay_free() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(block(40.0, 10.0, RED).fill(RED));
+    world.check();
+    let covered = |world: &mut World, insets| {
+        let size = Size::new(200.0, 100.0);
+        world.input(Input::Resize {
+            size,
+            scale: 1.0,
+            insets,
+        });
+        world.check();
+        world.at(node)
+    };
+    let free = covered(&mut world, [0.0; 4]);
+    let [x, y, width, height] = covered(&mut world, [30.0, 5.0, 20.0, 10.0]);
+    assert_eq!([x, y], [free[0] + 10.0, free[1] + 30.0]);
+    assert!(width <= 185.0 && height <= 50.0, "{width} {height}");
+    world.scene.set_rtl(true);
+    let [x, _, width, _] = covered(&mut world, [30.0, 5.0, 20.0, 10.0]);
+    assert!((x + width - 195.0).abs() < 0.01, "{x} {width}");
+    world.scene.set_rtl(false);
+    assert_eq!(covered(&mut world, [0.0; 4]), free);
+}
+
 #[test]
 fn at_the_pointer_where_it_was() {
     let mut world = World::new(200.0, 100.0);

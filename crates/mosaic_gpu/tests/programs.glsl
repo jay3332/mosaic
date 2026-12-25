@@ -143,6 +143,16 @@ int mo_div_int(int a, int b, uint site) {
 bool mo_is_nan(float x) {
   return (floatBitsToUint(x) & 2147483647u) > 2139095040u;
 }
+bool mo_compared(bool x, float a, float b) {
+  #ifdef GL_NV_shader_thread_group
+  return uint(x) != 0u;
+  #else
+  return (!isnan(a) && !isnan(b)) && x;
+  #endif
+}
+bool mo_less(float a, float b) {
+  return mo_compared(a < b, a, b);
+}
 int mo_whole(float x, uint site) {
   if (mo_is_nan(x) || ((x < -2147483648.0) || (x >= 2147483648.0))) {
     mo_stop(site + 4u);
@@ -163,10 +173,10 @@ S1_Size make_S1_Size(float width_0, float height_1) {
   return r;
 }
 uint f0_stops(S0_Point at_l0, S1_Size size_l1) {
-  if (at_l0.x_0 < (size_l1.width_0 / 2.0)) {
+  if (mo_less(at_l0.x_0, (size_l1.width_0 / 2.0))) {
     return 545308927u;
   }
-  if (at_l0.y_1 < (size_l1.height_1 / 2.0)) {
+  if (mo_less(at_l0.y_1, (size_l1.height_1 / 2.0))) {
     mo_stop(0u + 6u);
     return 0u;
   }
@@ -249,6 +259,16 @@ int mo_clamp(int x, int least, int most) {
   if (x > most) { return most; }
   return x;
 }
+bool mo_compared(bool x, float a, float b) {
+  #ifdef GL_NV_shader_thread_group
+  return uint(x) != 0u;
+  #else
+  return (!isnan(a) && !isnan(b)) && x;
+  #endif
+}
+bool mo_less(float a, float b) {
+  return mo_compared(a < b, a, b);
+}
 uint mo_from_channels(int r, int g, int b, int a) {
   uint high = (uint(mo_clamp(r, 0, 255)) << 24u) | (uint(mo_clamp(g, 0, 255)) << 16u);
   return high | ((uint(mo_clamp(b, 0, 255)) << 8u) | uint(mo_clamp(a, 0, 255)));
@@ -266,7 +286,7 @@ S1_Size make_S1_Size(float width_0, float height_1) {
   return r;
 }
 uint f0_mirror(S0_Point at_l0, S1_Size size_l1, uint behind_l2) {
-  if (at_l0.x_0 < 10.0) {
+  if (mo_less(at_l0.x_0, 10.0)) {
     return 0u;
   }
   uint t1 = mo_behind(make_S0_Point(at_l0.x_0, (size_l1.height_1 - at_l0.y_1)).x_0, make_S0_Point(at_l0.x_0, (size_l1.height_1 - at_l0.y_1)).y_1);
@@ -465,7 +485,16 @@ float mo_value(uint n, float x, float y, bool is_smooth) {
   if (size.y < 0.0) { return mo_height(n, vec2(size.x, -size.y), x, y, is_smooth); }
   return float(mo_picture(n, x, y, is_smooth) >> 24u) / 255.0;
 }
-
+bool mo_compared(bool x, float a, float b) {
+  #ifdef GL_NV_shader_thread_group
+  return uint(x) != 0u;
+  #else
+  return (!isnan(a) && !isnan(b)) && x;
+  #endif
+}
+bool mo_less(float a, float b) {
+  return mo_compared(a < b, a, b);
+}
 S0_Point make_S0_Point(float x_0, float y_1) {
   S0_Point r;
   r.x_0 = x_0;
@@ -481,8 +510,8 @@ S1_Size make_S1_Size(float width_0, float height_1) {
 uint f0_Pictured_pixel(S0_Point at_l0, S1_Size size_l1) {
   float x_l2 = (((at_l0.x_0 / size_l1.width_0) * 1.17) - 0.11);
   float y_l3 = (((at_l0.y_1 / size_l1.height_1) * 1.17) - 0.11);
-  bool is_smooth_l4 = (at_l0.x_0 < (size_l1.width_0 / 2.0));
-  if (at_l0.y_1 < 20.0) {
+  bool is_smooth_l4 = mo_less(at_l0.x_0, (size_l1.width_0 / 2.0));
+  if (mo_less(at_l0.y_1, 20.0)) {
     uint t1 = mo_picture(run.heights_i0, x_l2, (y_l3 * 3.0), is_smooth_l4);
     return t1;
   }

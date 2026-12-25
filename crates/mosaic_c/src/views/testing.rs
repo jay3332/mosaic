@@ -84,12 +84,13 @@ impl<'c, 'p> Views<'c, 'p> {
             let at = contexts.iter().position(|(id, _)| name(*id) == fact)?;
             vals.get(at)
         };
-        let [dark, reduced, direction, theme] = FACTS.map(|fact| match of(fact) {
-            Some(val) if fact == "direction" => format!("{} == 1", val.at(prec::LESS)),
-            Some(val) => val.text.clone(),
-            None => "-1".into(),
-        });
-        format!("(mos_test_look){{{dark}, {reduced}, {direction}, {theme}}}")
+        let [dark, reduced, direction, can_hover, motion, theme] =
+            FACTS.map(|fact| match of(fact) {
+                Some(val) if fact == "direction" => format!("{} == 1", val.at(prec::LESS)),
+                Some(val) => val.text.clone(),
+                None => "-1".into(),
+            });
+        format!("(mos_test_look){{{dark}, {reduced}, {direction}, {can_hover}, {motion}, {theme}}}")
     }
 
     /// The services that a component made for a test gives, and where it keeps the events.
@@ -321,6 +322,20 @@ impl<'c, 'p> Views<'c, 'p> {
                 fun.stmt(&format!("const mos_bounds {temp} = {call}"), fx);
                 let parts = ["x", "y", "width", "height"].map(|part| format!("{temp}.{part}"));
                 Val::one(format!("({c_type}){{{}}}", parts.join(", ")), Fx::NONE)
+            }
+            "shown" => {
+                let (temp, _) = fun.temp();
+                fun.stmt(&format!("const mos_painted {temp} = {call}"), fx);
+                let sides = ["x", "y", "width", "height"].map(|part| format!("{temp}.box.{part}"));
+                let parts = ["opacity", "scale", "rotate"].map(|part| format!("{temp}.{part}"));
+                Val::one(
+                    format!(
+                        "({c_type}){{{{{}}}, {}}}",
+                        sides.join(", "),
+                        parts.join(", ")
+                    ),
+                    Fx::NONE,
+                )
             }
             _ => fun.called(call, e.ty, fx),
         })

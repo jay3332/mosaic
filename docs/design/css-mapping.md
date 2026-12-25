@@ -256,6 +256,8 @@ Words used in the tables:
 
 `offset_x` and `offset_y` don't take part in layout: `translate: calc(x * var(--dir, 1)) y`, with `--dir: -1` in right-to-left content. `z` is `z-index`.
 
+`theme: T` is no class but the attribute `data-theme`, on the element itself. The rule of each theme that is used so sets all tokens that the program has as variables, in its light or its dark form. A program that sets no theme for a part has none of these rules. A `Layer` is always inside the element of the view that it is written in, also while the browser shows it above everything else. So it has the theme of that part without doing anything, and so has its scrim.
+
 ### Alignment
 
 | `align`, `align_self` | Across, `--ax` | Down in a `Row` or `Flow`, `--ay` | Down in a `Box` or `Grid` |
@@ -542,6 +544,7 @@ An `Image` that covers, or is filled y, is different: it fills x only for a pare
   classes (for a `Scroll` also the `fy` of its content) and tells its parent, which stops as soon as nothing changes. For everything else the compiler writes the classes down.
 - **A slot or a `for`** in a container whose size isn't `.auto` needs nothing, because the facts end there.
 - **`when` with conditions that CSS checks itself** (`hovered`, `window.width`) can't change classes. The rule contains what the style sheet says for the classes that the view would have, for the kind of the parent, and resets what it says for the ones it wouldn't. If that would change what the parent is told, the condition is checked in JavaScript instead.
+- **`self.hovered`**, `self.pressed` and `self.focused` ask about the outermost view of the component, so they are selectors in front of the class: `.c:hover .t { color: … }`, with `:active` and `:focus-within`, where `.c` is the class of that view in this component. `:hover` stands in `@media (hover: hover)`, as for `hovered`. That works for the look of views which the component writes itself, as long as no second instance of it can stand between `.c` and `.t`: a component that contains itself, also through a slot, needs `>` for each step, or the script. For values that decide which views there are, and in code, the script listens to `pointerenter`, `pointerleave`, `focusin` and `focusout` of the outermost element.
 - **Queries for `self.width`** need `container-type: inline-size`, which makes the natural and least width of the content 0. Use it only when nothing around the view asks for them: its width is px, or every container around it, up to one of a fixed width, stretches or fills. Otherwise use a `ResizeObserver`.
 
 ## Properties and their CSS

@@ -274,9 +274,15 @@ func two() -> Missing9 {
   let value: Missing9 = json.decode("[]")
   return value
 }
+>> name.unknown 1:20 `Missing9`: there is no type `Missing9` here
+>> name.unknown 3:15 `Missing9`: there is no type `Missing9` here
+>> name.unknown 4:14 `Missing9`: there is no type `Missing9` here
 
 ## the result of a function for a trait
 trait Keyed { func key() -> string }
 struct User { id: int }
 extend User: Keyed { func key() -> int = "user/$id" }
 func main() { print(User(1).key()) }
+>> trait.missing_function 3:36 `int`: the result of `key` must be `string`
+>>   1:20 `key`: `Keyed.key` is declared here
+>>   fix (likely): change it to `string`: 3:36 `int` -> `string`
