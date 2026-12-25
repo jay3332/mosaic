@@ -14,6 +14,15 @@ use mosaic_ir::{Program, ThemeId};
 const LIGHT_AND_DARK: [Window; 2] = [Window::new(false, false), Window::new(false, true)];
 
 fn program(source: &str) -> Program {
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::app()
+    };
+    mono_with(checked(source), &options).unwrap()
+}
+
+/// As the checker leaves it.
+fn checked(source: &str) -> Program {
     let project = project(source);
     let checked = check_all(&project);
     let errors = checked.diagnostics.iter();
@@ -22,20 +31,15 @@ fn program(source: &str) -> Program {
         .map(|d| mosaic_base::render::text(project.sources(), d, false))
         .collect();
     assert!(shown.is_empty(), "{}", shown.concat());
-    let options = MonoOptions {
-        keep_all: true,
-        ..MonoOptions::app()
-    };
-    mono_with(checked.program, &options).unwrap()
+    checked.program
 }
 
 /// The piles around each component of the program whose name has one letter and a number or less, as in `A` or `A2`.
-fn around(source: &str) -> String {
-    let program = program(source);
-    let stacks = Stacks::of(&program);
-    let places = Places::of(&program, &stacks, &LIGHT_AND_DARK);
+fn around(program: &Program) -> String {
+    let stacks = Stacks::of(program);
+    let places = Places::of(program, &stacks, &LIGHT_AND_DARK);
     let shown = |piles: &mut dyn Iterator<Item = PileId>| {
-        let names: Vec<String> = piles.map(|pile| stacks.name(&program, pile)).collect();
+        let names: Vec<String> = piles.map(|pile| stacks.name(program, pile)).collect();
         names.join(", ")
     };
     let mut out = String::new();
@@ -59,9 +63,9 @@ const THEMES: &str = "theme Night: Base { look { dark = true } }\n\
 
 #[track_caller]
 fn assert_around(source: &str, expected: &str) {
-    let found = around(&format!(
+    let found = around(&program(&format!(
         "{THEMES}{source}\napp Main {{ window Main {{ Page() }} }}\n"
-    ));
+    )));
     assert_eq!(found.trim_end(), expected.trim(), "\n{found}");
 }
 
@@ -156,6 +160,22 @@ all: Base, BaseDark, Night, Small, Round",
     );
 }
 
+/// Things in space have a type of their own until `mono`, and the checker asks before that.
+#[test]
+fn things_in_space_stand_where_they_are_shown() {
+    let source = format!(
+        "import scene3d.{{Group, Mesh, ScenePart, Scene3D}}\n{THEMES}\
+         component Page {{ Scene3D(\"towers\", theme: Small) {{ E {{ F() }} }} }}\n\
+         component E {{\n  property children: ScenePart\n  Group {{ children }}\n}}\n\
+         component F {{ Mesh(.box(1, 1, 1)) }}\n\
+         app Main {{ window Main {{ Page() }} }}\n"
+    );
+    for program in [checked(&source), program(&source)] {
+        let found = around(&program);
+        assert!(found.contains("E: Small\nF: Small\n"), "{found}");
+    }
+}
+
 #[test]
 fn views_that_go_elsewhere_can_be_under_every_theme() {
     assert_around(
@@ -216,11 +236,11 @@ fn windows() {
 #[test]
 fn routes() {
     let pages = |window: &str| {
-        let found = around(&format!(
+        let found = around(&program(&format!(
             "{THEMES}component P {{\n  property id: string\n  Column {{ Text(id)  Row(theme: Small) {{ B() }} }}\n}}\n\
              app Main {{\n  route \"/\" => A()\n  route \"/pages/:id\" => P(id: route.id)\n  \
              window Main {{ {window} }}\n}}\n"
-        ));
+        )));
         let lines = found.lines();
         let lines = lines.filter(|line| ["A: ", "B: ", "P: "].contains(&&line[..3]));
         lines.collect::<Vec<_>>().join("\n")
