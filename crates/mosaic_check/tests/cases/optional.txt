@@ -334,11 +334,7 @@ component Page {
 >> type.not_comparable 3:19 `a > 3`: values of type `int?` have no order, because it isn't `Comparable`
 >>   3:19 `a`: this can be `none`
 >>   3:6 `a != none`: this doesn't change the type of `a`
->>   note: `if let a = a { … }` gives the value itself a name
->>   fix (likely): give the value a name where it is tested: 3:6 `a != none &&` -> `let a = a,`
->> type.operator 3:34 `a + 1`: `+` doesn't work between an `int?` and a number
->>   3:34 `a`: this can be `none`
->>   3:6 `a != none`: this doesn't change the type of `a`
+>>   3:34 `a + 1`: `+` doesn't work between an `int?` and a number
 >>   note: `if let a = a { … }` gives the value itself a name
 >>   fix (likely): give the value a name where it is tested: 3:6 `a != none &&` -> `let a = a,`
 >> type.optional 5:12 `count`: this is a `string?`, which can be `none` and then has no `count`

@@ -120,6 +120,10 @@ impl<'a> Checker<'a> {
     ) -> Option<Dimension> {
         let found = self.what_changes(module, sig, what);
         let kind = found.as_ref().map(|(kind, _)| kind.clone());
+        if let Some((_, ty)) = found {
+            // Editors want to say what it is.
+            self.index.types.push((what.span, ty));
+        }
         let ty = match found {
             Some((_, ty)) if ty != TypeTable::ERROR => Some(self.list(ty)),
             _ => Some(TypeTable::ERROR),

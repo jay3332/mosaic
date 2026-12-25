@@ -198,3 +198,53 @@ app Alpha { window Main(‹width¦depth›: 900px) { "alpha" } }
 app Alpha { targets { web, ‹macos¦beos› }; window Main() { "alpha" } }
 === app.target
 app Alpha { targets { web, ‹macos¦web› }; window Main() { "alpha" } }
+=== language.by package
+--- main.mos
+export enum Alpha { case bravo  case charlie }
+export func delta(name: string, alpha: Alpha, age: int) -> Words = "$name wrote".«by(‹alpha¦age›)»
+--- languages/en.toml
+=== language.form package
+--- main.mos
+export func alpha(count: int) -> Words = "$count files"
+--- languages/ru.toml
+"$count files" = «{ one = "$count файл", ‹few = "$count файла", many¦other› = "$count файлов" }»
+=== language.hole package
+--- main.mos
+export func alpha(name: string) -> Words = "Hello $name"
+--- languages/de.toml
+"Hello $name" = "Hallo ‹$name¦$nmae›"
+=== language.mark package
+--- main.mos
+export component Alpha { Text { "Read the " Span("terms", color: color.text_accent) } }
+--- languages/de.toml
+"Read the <1>terms</1>" = "«<1>»Bedingungen‹</1>¦› lesen"
+=== language.missing package warning
+--- main.mos
+export func alpha() -> List<Words> = ["Save", «"Cancel"»]
+--- languages/de.toml
+"Save" = "Sichern"
+‹"Cancel" = "Abbrechen"¦›
+=== language.unused package warning
+--- main.mos
+export func alpha() -> List<Words> = ["Save"]
+--- languages/de.toml
+"Save" = "Sichern"
+‹¦"Delete everything" = "Alles löschen"›
+=== language.number package warning
+--- main.mos
+export func alpha(kilos: float) -> Words = "‹${kilos.text()}¦$kilos› kg"
+--- languages/en.toml
+=== language.pieces package warning
+--- main.mos
+export func alpha(name: string) -> Words = ‹"Delete $name?"¦"Delete " + name + "?"›
+--- languages/en.toml
+=== language.plain package warning
+--- main.mos
+component Alpha { property title: ‹Words¦string›; Heading(title) }
+export component Bravo { Alpha(title: «"Photos"») }
+--- languages/en.toml
+=== language.unknown package
+--- main.mos
+export func alpha() -> Words = "Save"
+--- languages/‹de¦german›.toml
+«»"Save" = "Sichern"

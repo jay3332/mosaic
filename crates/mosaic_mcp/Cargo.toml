@@ -11,6 +11,8 @@ repository.workspace = true
 mosaic_base.workspace = true
 mosaic_package.workspace = true
 mosaic_tools.workspace = true
+# The random numbers of the system, for the key in the address of a server. `mosaic_bundle` has it, too.
+getrandom = "0.3"
 
 [lints]
 workspace = true

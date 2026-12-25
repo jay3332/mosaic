@@ -425,6 +425,8 @@ component App {
   consume sum
   "${sum.total()}"
 }
+>> component.duplicate_member 17:11 `base`: `base` is consumed twice
+>>   16:11 `base`: the first time here
 
 ## tokens that a service uses through functions
 func gap() -> px = space.md
