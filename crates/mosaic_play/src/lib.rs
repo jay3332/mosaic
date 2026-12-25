@@ -80,7 +80,7 @@
 //! | `has_app` | Whether there is an app, too |
 //! | `choices` | `themes`, with those of the program first. `languages`, first the one of the texts in the code. `props`, each with `name`, `type`, `kind` (`bool`, `number`, `text`, `case` or `json`), `options` of a `case`, `value` if JSON can say it, `is_given`, and `is_made_up`. `services`, each with `name` and `by`: what can play it |
 //! | `stand_ins` | Each `service` that is played, and `by` whom, or `null` if nobody answers. A `frame` has it, too, when somebody new has asked in vain, with all such questions in `unanswered` |
-//! | `left_out` | Files with errors |
+//! | `left_out` | Files with errors that what is shown doesn't need. Inside of functions and views that it doesn't use, nobody looks for errors |
 //! | `wrong` | Properties that couldn't have the value in `props`, each with `name` and `why` |
 //!
 //! # When it stops
