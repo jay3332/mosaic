@@ -3,26 +3,25 @@
 //! What is wrong is shown by a program too, `problems.mos`, on a scene of its own, so that it looks the same whatever theme the other has, also if there
 //! is no other yet. It says what somebody wants by printing it. While it is there, all that a person does is for it.
 
-use std::rc::Rc;
-
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::{Look, tools::Wrong};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene};
-use mosaic_shell::{Event, WindowOptions};
+use mosaic_shell::{Event, PointerPhase, WindowOptions};
+use mosaic_tools::run::system::Wish;
 
 use crate::preview::{Around, Preview};
-use crate::source::{Loaded, News, Order, Orders, Trouble};
-use crate::world::{Wish, World};
+use crate::source::{Loaded, News, Order, Orders};
+use crate::trouble::Trouble;
 
 /// A program with everything over it. All times are those of the caller's clock, in ms.
 pub struct Shown {
     around: Around,
-    /// Makes the world for a program that starts.
-    world: Rc<dyn Fn() -> World>,
     program: Option<Preview>,
+    /// What it was made from, for starting it again.
+    last: Option<Loaded>,
     /// What lies over it.
     over: Option<Preview>,
     /// What shows problems, once that is ready.
@@ -36,19 +35,18 @@ pub struct Shown {
     orders: Orders,
     /// In a terminal.
     is_in_cells: bool,
+    /// How long lines of code are in what lies over the program.
+    columns: usize,
+    /// Something else is on top than when the window was told about its pointer and text field.
+    has_turned: bool,
 }
 
 impl Shown {
-    pub fn new(
-        around: Around,
-        world: Rc<dyn Fn() -> World>,
-        orders: Orders,
-        is_in_cells: bool,
-    ) -> Self {
+    pub fn new(around: Around, orders: Orders, is_in_cells: bool) -> Self {
         Self {
             around,
-            world,
             program: None,
+            last: None,
             over: None,
             problems: None,
             trouble: None,
@@ -56,6 +54,8 @@ impl Shown {
             is_new: true,
             orders,
             is_in_cells,
+            columns: 0,
+            has_turned: false,
         }
     }
 
@@ -70,18 +70,13 @@ impl Shown {
             News::Program(loaded) => {
                 self.trouble = None;
                 self.uncover();
+                self.last = Some(Loaded::clone(&loaded));
                 match &mut self.program {
-                    Some(program) => program.load(*loaded, &*self.world, now)?,
-                    None => {
-                        let mut program =
-                            Preview::start(*loaded, self.around.clone(), &*self.world, now)?;
-                        if let Some(resize) = &self.resize {
-                            program.input(resize.clone());
-                        }
-                        self.program = Some(program);
-                    }
+                    Some(program) => program.load(*loaded, now)?,
+                    None => self.begin(*loaded, now)?,
                 }
                 self.is_new = true;
+                self.has_turned = true;
                 self.look_for_stop(now);
             }
             News::Trouble(trouble) => {
@@ -96,21 +91,44 @@ impl Shown {
         Ok(())
     }
 
+    /// Starts a program from its beginning.
+    fn begin(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
+        let mut program = Preview::start(loaded, self.around.clone(), now)?;
+        if let Some(resize) = &self.resize {
+            program.input(resize.clone());
+        }
+        self.program = Some(program);
+        Ok(())
+    }
+
     /// Lays what is wrong over the program.
     fn cover(&mut self, now: f64) {
         let (Some(loaded), Some(trouble)) = (&self.problems, &self.trouble) else {
             return;
         };
+        let is_over_another = self.program.is_some();
+        self.columns = self.columns_now();
+        let props = obj! {
+            "problems" => trouble.words(self.columns),
+            "others" => trouble.others,
+            "stopped" => trouble.is_stop,
+            "behind" => is_over_another,
+            "fixable" => trouble.fixable,
+            "cells" => self.is_in_cells,
+        };
         let around = Around {
-            props: props(trouble, self.program.is_some(), self.is_in_cells),
+            props: match props {
+                Json::Obj(fields) => fields,
+                _ => Vec::new(),
+            },
+            dog: None,
             ..self.around.clone()
         };
-        let world = || (self.world)().alone();
-        let Ok(mut over) = Preview::start(loaded.clone(), around, &world, now) else {
+        let Ok(mut over) = Preview::start(loaded.clone(), around, now) else {
             // It was also told.
             return;
         };
-        if self.program.is_some() {
+        if is_over_another {
             over.is_over_another();
         }
         if let Some(resize) = &self.resize {
@@ -123,12 +141,27 @@ impl Shown {
         }
         self.over = Some(over);
         self.is_new = true;
+        self.has_turned = true;
+    }
+
+    /// How long lines of code are that fit into the window.
+    fn columns_now(&self) -> usize {
+        let width = match &self.resize {
+            Some(Input::Resize { size, .. }) => f64::from(size.width),
+            _ => WIDEST,
+        };
+        let columns = match self.is_in_cells {
+            true => (width - BESIDE_IN_CELLS) / LETTER_IN_CELLS,
+            false => ((width - AROUND).min(WIDEST) - BESIDE) / LETTER,
+        };
+        columns.max(20.0) as usize
     }
 
     /// Takes away what lies over the program.
     fn uncover(&mut self) {
         if self.over.take().is_some() {
             self.is_new = true;
+            self.has_turned = true;
             if let Some(program) = &mut self.program {
                 program.input(Input::WindowFocus(true));
             }
@@ -137,7 +170,7 @@ impl Shown {
 
     /// Does what somebody wants who has seen what is wrong.
     fn hear(&mut self, now: f64) {
-        let said = self.over.as_mut().map(Preview::heard).unwrap_or_default();
+        let said = self.over.as_ref().map(Preview::heard).unwrap_or_default();
         for said in said {
             match said.as_str() {
                 "hide" => self.uncover(),
@@ -146,8 +179,11 @@ impl Shown {
                     self.uncover();
                     self.trouble = None;
                     if let Some(program) = &mut self.program {
+                        program.end();
+                    }
+                    if let Some(last) = self.last.clone() {
                         // It has started before with the same.
-                        let _ = program.again(&*self.world, now);
+                        let _ = self.begin(last, now);
                     }
                     self.is_new = true;
                 }
@@ -170,6 +206,14 @@ impl Shown {
         self.over.as_mut().or(self.program.as_mut())
     }
 
+    /// Somebody has put away why the program has stopped, and tries to use it all the same.
+    fn remind(&mut self, is_use: bool, now: f64) {
+        let is_stop = self.trouble.as_ref().is_some_and(|trouble| trouble.is_stop);
+        if is_use && is_stop && self.over.is_none() {
+            self.cover(now);
+        }
+    }
+
     /// Something happened to the window. Gives whether that was something for the program.
     pub fn event(&mut self, event: Event, now: f64) -> bool {
         let is_used = match event {
@@ -177,7 +221,11 @@ impl Shown {
                 self.input(crate::keys::resize(&metrics), now);
                 true
             }
-            event => self.top().is_some_and(|top| top.event(event)),
+            event => {
+                let is_press = matches!(&event, Event::Pointer(pointer) if pointer.phase == PointerPhase::Down);
+                self.remind(is_press || matches!(event, Event::Key(_)), now);
+                self.top().is_some_and(|top| top.event(event))
+            }
         };
         self.hear(now);
         self.look_for_stop(now);
@@ -191,8 +239,19 @@ impl Shown {
             for one in self.program.iter_mut().chain(&mut self.over) {
                 one.input(input.clone());
             }
+            if self.over.is_some() && self.columns != self.columns_now() {
+                self.cover(now);
+            }
             true
         } else {
+            let is_press = matches!(
+                input,
+                Input::Pointer {
+                    action: PointerAction::Down,
+                    ..
+                }
+            );
+            self.remind(is_press || matches!(input, Input::Key { .. }), now);
             self.top().is_some_and(|top| top.input(input))
         };
         self.hear(now);
@@ -244,23 +303,36 @@ impl Shown {
     }
 
     /// What the program wants from the window since the last call.
-    pub fn wishes(&mut self) -> Vec<Wish> {
+    pub fn wishes(&self) -> Vec<Wish> {
         self.program
-            .as_mut()
+            .as_ref()
             .map(Preview::wishes)
             .unwrap_or_default()
     }
 
     /// What the scenes want from the window since the last call.
     pub fn asks(&mut self) -> Vec<Ask> {
-        let Some(over) = &mut self.over else {
-            return self.program.as_mut().map(Preview::asks).unwrap_or_default();
+        let of_program = self.program.as_mut().map(Preview::asks).unwrap_or_default();
+        let new = match &mut self.over {
+            // The pointer and the keyboard aren't at the program.
+            Some(over) => over.asks(),
+            None => of_program,
         };
-        if let Some(program) = &mut self.program {
-            // The pointer and the keyboard aren't there.
-            program.asks();
+        let mut asks = Vec::new();
+        if std::mem::take(&mut self.has_turned)
+            && let Some(top) = self.top()
+        {
+            let (cursor, field) = top.pointed();
+            asks.extend([Ask::Cursor(cursor), Ask::TextInput(field)]);
         }
-        over.asks()
+        asks.extend(new);
+        asks
+    }
+
+    /// Whether the program has stopped.
+    pub fn has_stopped(&self) -> bool {
+        let session = self.program.as_ref().map(|program| &program.session);
+        session.is_some_and(|session| session.stopped().is_some())
     }
 
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
@@ -337,22 +409,14 @@ fn leave(time: f64) -> Input {
     }
 }
 
-/// The properties of `Problems`.
-fn props(trouble: &Trouble, behind: bool, cells: bool) -> Vec<(String, Json)> {
-    let problem = |problem: &crate::source::Problem| {
-        obj! { "text" => problem.text.as_str(), "place" => problem.place.as_str(), "code" => problem.code.as_str() }
-    };
-    let problems: Vec<Json> = trouble.problems.iter().map(problem).collect();
-    let all = obj! {
-        "problems" => problems,
-        "others" => trouble.others,
-        "stopped" => trouble.is_stop,
-        "behind" => behind,
-        "fixable" => trouble.fixable,
-        "cells" => cells,
-    };
-    match all {
-        Json::Obj(fields) => fields,
-        _ => Vec::new(),
-    }
-}
+/// The size of a letter of code in `problems.mos`, and what is beside a line of code there: in a window, and in a terminal.
+const LETTER: f64 = 7.8;
+const BESIDE: f64 = 66.0;
+const LETTER_IN_CELLS: f64 = 8.0;
+const BESIDE_IN_CELLS: f64 = 80.0;
+/// How wide `problems.mos` is at the most, and its distance from the edges of the window.
+const WIDEST: f64 = 760.0;
+const AROUND: f64 = 32.0;
+
+#[cfg(test)]
+mod tests;

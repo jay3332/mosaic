@@ -66,6 +66,9 @@ impl Step {
             out.push_str(text);
             out.push('\n');
         };
+        if let Some(window) = &self.window {
+            line(&printable(&format!("in the window {window}")));
+        }
         if let Some(refused) = &self.refused {
             line(&format!(
                 "{} {}",
@@ -286,7 +289,13 @@ impl Answer for Tried {
             out.push('\n');
             out.push_str(&self.tree.to_string());
         }
-        let is_calm = |step: &Step| step.problems.is_empty() && step.stop.is_none();
+        let refused = self.steps.iter().filter(|step| step.refused.is_some()).count();
+        if refused > 0 && self.steps.len() > 1 {
+            let count = self.steps.len();
+            out.push_str(&style.error(&format!("{refused} of {count} actions can't be done")));
+            out.push('\n');
+        }
+        let is_calm = |step: &Step| step.is_done() && step.problems.is_empty();
         if self.start_problems.is_empty() && self.steps.iter().all(is_calm) {
             out.push_str("problems: none\n");
         }
@@ -376,6 +385,7 @@ impl Answer for Tried {
             let mut add = |name: &str, value: Option<Json>| {
                 fields.extend(value.map(|value| (name.to_owned(), value)));
             };
+            add("window", step.window.as_deref().map(Json::from));
             add("error", step.refused.as_deref().map(Json::from));
             add("focus", step.focus.as_deref().map(Json::from));
             add("why", step.why.as_deref().map(Json::from));

@@ -32,7 +32,14 @@ impl<'a> Body<'_, 'a> {
             self.effect(crate::effects::EffectKind::Action, word);
         }
         let shows = self.apart(|b| b.rendered(&render.view));
-        let given = self.apart(|b| b.given_to_render(&render.with));
+        let given = self.apart(|b| {
+            b.is_with_unclear = false;
+            let given = b.given_to_render(&render.with);
+            if b.is_with_unclear {
+                b.c.unclear_with.insert(span);
+            }
+            given
+        });
         let size = render.at.as_ref().map(|at| self.apart(|b| b.size(at)));
         let Some(shows) = shows else {
             return self.error(span);
@@ -376,7 +383,8 @@ impl crate::checker::Checker<'_> {
     }
 }
 
-/// Whether a call only gives values to properties that the component has itself.
+/// Whether a call only gives values to properties that the component has itself. What stands in `<…>` may not follow from
+/// them, and `Render` has no place for it.
 fn is_plain(sig: &ViewSig, given: Given<'_>) -> bool {
     let is_own = |arg: &ast::Arg| match &arg.kind {
         ArgKind::Value {
@@ -386,5 +394,5 @@ fn is_plain(sig: &ViewSig, given: Given<'_>) -> bool {
         } => name.is_none_or(|n| sig.prop(n.name).is_some()),
         _ => false,
     };
-    given.children.is_none() && given.args.iter().all(is_own)
+    given.children.is_none() && given.type_args.is_empty() && given.args.iter().all(is_own)
 }

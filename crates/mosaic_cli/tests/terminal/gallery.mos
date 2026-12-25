@@ -1,0 +1,404 @@
+//! Every component of `std/ui`, for looking at them in a terminal. Ctrl and a letter choose a page, because plain ones are
+//! for the fields.
+
+app Gallery {
+  title = "Gallery"
+  window Main(width: 960px, height: 640px) { App() }
+}
+
+struct Person {
+  name: string
+  age: int
+  city: string
+  is_here: bool
+}
+
+const people = [
+  Person("Ana de Vries", 31, "Lisbon", true),
+  Person("Ben Okafor", 27, "Lagos", false),
+  Person("Chiyo 千代", 44, "Kyoto 京都", true),
+  Person("Dmitri Volkov", 58, "Riga", true),
+]
+const cities =
+  ["Amsterdam", "Berlin", "Kyoto", "Lisbon", "Oslo", "Porto", "Riga", "Rome", "Tallinn", "Vienna", "Zürich"]
+const pages = ["Basics", "Notes", "Fields", "Choices", "Lists", "Panes", "Charts", "Dates", "Layers"]
+
+component App {
+  state page = "Basics"
+  Column(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      for (i, name) in pages.enumerated() {
+        if k.shortcut(["b", "n", "f", "o", "l", "p", "t", "d", "y"][i]) {
+          page = name
+          return true
+        }
+      }
+      return false
+    },
+  ) {
+    Row(pad_x: space.lg, gap: space.md, background: color.surface_sunken) {
+      Text("Gallery", font: font.label.semibold)
+      for name in pages {
+        Text(name, color: if name == page { color.text_accent } else { color.text_muted })
+      }
+    }
+    Scroll(fill: true) {
+      Column(pad: space.lg, gap: space.lg) {
+        match page {
+          case "Basics" => Basics()
+          case "Notes" => Notes()
+          case "Fields" => Fields()
+          case "Choices" => Choices()
+          case "Lists" => Lists()
+          case "Charts" => Charts()
+          case "Dates" => Dates()
+          case "Layers" => Layers()
+          case _ => Panes()
+        }
+      }
+    }
+    Toasts()
+  }
+}
+
+component Basics {
+  state count = 0
+  Column(gap: space.lg) {
+    Heading("The largest heading", level: 1)
+    Heading("A part", level: 2)
+    Heading("A part of a part", level: 3)
+    Text {
+      "Leaves at "
+      Span("nine", font: font.body.bold)
+      ", not at ten."
+    }
+    Flow(gap: space.sm) {
+      Link("The timetable", to: "https://example.com/times")
+      "says so, and"
+      Code("mosaic run")
+      "shows it. Press"
+      Keys("Ctrl+K")
+    }
+    Divider()
+    Row(gap: space.md) {
+      Button(use Primary, on click => count += 1) { "Primary $count" }
+      Button(on click => count += 1) { "Plain" }
+      Button(use Danger, icon: .trash, on click => count = 0) { "Danger" }
+      Button(use Quiet, on click => count += 1) { "Quiet" }
+      Button(disabled: true, on click => count += 1) { "Disabled" }
+      Button(use Primary, disabled: true, on click => count += 1) { "Main, disabled" }
+      Button(busy: true, on click => count += 1) { "Busy" }
+    }
+    Row(gap: space.md) {
+      IconButton(icon: .pencil, label: "Edit", on click => count += 1)
+      IconButton(icon: .star, label: "Star", active: true, on click => count += 1)
+      IconButton(icon: .trash, label: "Delete", disabled: true, on click => count += 1)
+      Badge("Neutral")
+      Badge("New", tone: .accent)
+      Badge("Paid", tone: .success, icon: .check)
+      Badge("Late", tone: .warning)
+      Badge("Failed", tone: .danger)
+    }
+    Row(gap: space.md) {
+      for tone in Tone.cases {
+        Row(gap: space.sm) {
+          Dot(tone)
+          "${tone.name}"
+        }
+      }
+      Spinner()
+    }
+    Row(gap: space.lg) {
+      Avatar(name: "Ana de Vries")
+      Avatar(name: "Ben")
+      Avatar(name: "Chiyo Tanaka", diameter: 24px)
+      Avatar(name: "Dmitri Volkov", diameter: 64px)
+      Stat(label: "Revenue", value: "€12,400", change: "+12%", tone: .success)
+      Stat(label: "Returns", value: "31", change: "+3%", tone: .danger)
+    }
+    Row(gap: space.lg, align: .stretch) {
+      Card(fill: true) {
+        Heading("A card", level: 3)
+        "Things that belong together."
+      }
+      CardButton(fill: true, on click => count += 1) {
+        Heading("A card to press", level: 3)
+        "It is one large button."
+      }
+    }
+    Progress(label: "Upload", value: 42%)
+  }
+}
+
+component Notes {
+  state tries = 0
+  Column(gap: space.lg) {
+    Callout(text: "The next train leaves at nine.", title: "Good to know")
+    Callout(text: "Saved to this computer.", tone: .success)
+    Callout(text: "The disk is nearly full.", tone: .warning) { Link("Free some room", to: "/room") }
+    Callout(text: "Nothing special.", tone: .neutral)
+    ErrorNote(message: "The server didn't answer.", on retry => tries += 1)
+    Text("Tried $tries times")
+    Skeleton(rows: 3)
+    EmptyState(title: "No trips yet", text: "Trips you plan show up here.", icon: .plane) {
+      Button(use Primary, on click => tries += 1) { "Plan one" }
+    }
+    Code("fn main() {\n    println!(\"hello\");\n}", block: true)
+  }
+}
+
+component Fields {
+  state name = ""
+  state mail = "ana@example"
+  state secret = "secret"
+  state search = "cello"
+  state note = "First line\nSecond line"
+  state guests = 2
+  Row(gap: space.lg, align: .start) {
+    Column(fill: true, gap: space.lg) {
+      TextField(label: "Name", value: bind name, placeholder: "Your name", hint: "As in your passport")
+      TextField(label: "Email", value: bind mail, icon: .mail, error: "This address has no ending")
+      TextField(label: "Password", value: bind secret, input: .password)
+      TextField(label: "Fixed", value: "Can't be changed", disabled: true, on change(v) => name = v)
+      SearchField(value: bind search)
+    }
+    Column(fill: true, gap: space.lg) {
+      TextArea(label: "Note", value: bind note)
+      NumberField(label: "Guests", value: bind guests, low: 1, high: 8)
+      Text("$name, $mail, $guests, $search", overflow: .ellipsis)
+    }
+  }
+}
+
+component Choices {
+  state is_on = true
+  state news = false
+  state is_loud = true
+  state size = "Medium"
+  state view = "Week"
+  state city: string? = none
+  state found: string? = "Oslo"
+  state volume = 30.0
+  state tab = "Days"
+  state stars = 3
+  Row(gap: space.lg, align: .start) {
+    Column(fill: true, gap: space.lg) {
+      Column {
+        Checkbox(label: "Send news", value: bind news, hint: "At most once a week")
+        Checkbox(label: "Remember me", value: bind is_on)
+        Checkbox(label: "Some of them", value: false, mixed: true, on change(v) => news = v)
+        Checkbox(label: "Not now", value: true, disabled: true, on change(v) => news = v)
+      }
+      Column {
+        Switch(label: "Sound", value: bind is_loud)
+        Switch(label: "Airplane mode", value: bind news, hint: "Turns off the radio")
+        Switch(label: "Not now", value: true, disabled: true, on change(v) => news = v)
+      }
+      RadioGroup(label: "Size", options: ["Small", "Medium", "Large"], name: s => s, value: bind size)
+      Rating(label: "Your rating", value: bind stars)
+    }
+    Column(fill: true, gap: space.lg) {
+      Segments(label: "View", options: ["Day", "Week", "Month"], name: s => s, value: bind view)
+      Select(label: "City", options: cities, name: c => c, value: city, on change(c) => city = c)
+      Combobox(label: "Birthplace", options: cities, name: c => c, value: found, on change(c) => found = c)
+      Slider(label: "Volume", value: bind volume)
+      Slider(label: "None of it", value: 0.0, on change(v) => volume = v)
+      Slider(label: "All of it", value: 100.0, on change(v) => volume = v)
+      Tabs(label: "Trip", options: ["Days", "Costs", "People"], name: t => t, value: bind tab) {
+        Text("What $tab shows")
+      }
+    }
+  }
+}
+
+component Lists {
+  state chosen = ""
+  Column(gap: space.lg) {
+    RowList(
+      items: people,
+      key: p => p.name,
+      row: p => ListRow(title: p.name, text: "${p.age} years, ${p.city}", lead: Avatar(name: p.name)) {
+        if p.is_here { Badge("Here", tone: .success) }
+      },
+    )
+    Table(
+      label: "People",
+      rows: people,
+      key: p => p.name,
+      selectable: true,
+      columns: [
+        TableColumn(title: "Name", text: p => p.name, order: (a, b) => a.name.compare(b.name)),
+        TableColumn(title: "City", text: p => p.city),
+        TableColumn(
+          title: "Age",
+          width: 80px,
+          align: .end,
+          text: p => "${p.age}",
+          order: (a, b) => a.age.compare(b.age),
+        ),
+      ],
+      on select(p) => chosen = p.name,
+    )
+    Text("Chosen: $chosen")
+  }
+}
+
+component Panes {
+  state chosen = "photos"
+  state page = 4
+  Column(gap: space.lg) {
+    Breadcrumbs(items: [("Home", "/"), ("Trips", "/trips"), ("Lisbon", "/trips/1")])
+    SplitPane(
+      height: 160px,
+      size: 240px,
+      first: Tree(
+        label: "Folders",
+        items: [
+          TreeItem(
+            "home",
+            "Home",
+            icon: .folder,
+            children: [
+              TreeItem("photos", "Photos", icon: .image),
+              TreeItem(
+                "work",
+                "Work",
+                icon: .folder,
+                children: [TreeItem("plan", "plan.md", icon: .file_text)],
+              ),
+            ],
+          ),
+          TreeItem("trash", "Trash", icon: .trash),
+        ],
+        open: ["home", "work"],
+        selected: chosen,
+        on select(id) => chosen = id,
+      ),
+      second: Column(pad: space.md) { Text("What $chosen has inside") },
+    )
+    Pagination(page: bind page, count: 12)
+    Steps(titles: ["Address", "Payment", "Done"], current: 1)
+    Disclosure(title: "More about this trip") { "The train leaves at nine." }
+    Disclosure(title: "Already open", start_open: true) { "And arrives at noon." }
+    DropZone(text: "Pictures up to 10 MB", on files(items) => chosen = "${items.count} files") {
+      Button(on click => chosen = "files") { "Choose files" }
+    }
+  }
+}
+
+component Charts {
+  let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+  let week = Series(name: "This week", values: [120.0, 180.0, 150.0, 210.0, 260.0, 190.0, 140.0])
+  let last = Series(name: "Last week", values: [100.0, 130.0, 170.0, 160.0, 200.0, 220.0, 180.0])
+  Column(gap: space.lg) {
+    Row(gap: space.lg, align: .start) {
+      Chart(fill: true, label: "Visitors per day", names: names, series: [week, last])
+      Chart(fill: true, label: "Visitors per day", kind: .bars, names: names, series: [week, last])
+    }
+    Row(gap: space.lg) {
+      Donut(label: "Where they come from", parts: [("Search", 52.0), ("Links", 31.0), ("Friends", 17.0)]) {
+        Text("100%", font: font.label.semibold)
+      }
+      Sparkline(values: week.values, width: 200px, height: 48px)
+    }
+  }
+}
+
+component Dates {
+  state day: Date? = Date(2026, 6, 12)
+  state time: Time? = Time(18, 30)
+  Row(gap: space.xl, align: .start) {
+    Calendar(value: day, marked: d => d.day % 9 == 0, on change(d) => day = d)
+    Column(fill: true, gap: space.lg) {
+      DateField(label: "Arrival", value: day, on change(d) => day = d)
+      DateField(label: "Departure", value: none, error: "Choose the day you leave", on change(d) => day = d)
+      TimeField(label: "Dinner", value: time, earliest: Time(17), step: 15min, on change(t) => time = t)
+      Text("${day.map(d => d.iso) ?? "no day"} ${time.map(t => t.text()) ?? "no time"}")
+    }
+  }
+}
+
+component Layers {
+  consume toasts
+  state is_asking = false
+  state is_searching = false
+  state is_open = false
+  state is_beside = false
+  state is_below = false
+  state said = "nothing"
+  let filler = (1..12).map(i => "Line $i of what is behind it, to see how much of it is still there.")
+  Column(gap: space.lg) {
+    Row(gap: space.md) {
+      MenuButton(label: "More", icon: .ellipsis) {
+        MenuItem(text: "Rename", icon: .pencil, keys: "F2", on click => said = "rename")
+        MenuItem(text: "By name", checked: true, on click => said = "by name")
+        MenuItem(text: "Not now", disabled: true, on click => said = "not now")
+        MenuLine()
+        MenuItem(text: "Delete", icon: .trash, danger: true, on click => said = "delete")
+      }
+      Button(on click => is_asking = true) { "Ask" }
+      Button(on click => is_searching = true) { "Commands" }
+      Button(on click => is_open = !is_open) {
+        "Details"
+        if is_open {
+          Popover(on close => is_open = false) {
+            Heading("Lisbon", level: 3)
+            "Three days, two people"
+          }
+        }
+      }
+      Button(on click => is_beside = true) { "Side" }
+      Button(on click => is_below = true) { "Bottom" }
+      Button(
+        on click =>
+          toasts.show("Moved to the archive", tone: .success, action: "Undo", run: () => said = "undone"),
+      ) { "Toast" }
+      Button(on click => said = "hint") {
+        "Hint"
+        Tooltip("Saves to this device", keys: "Ctrl+S")
+      }
+    }
+    Text("Said: $said")
+    for line in filler { Text(line) }
+    if is_asking {
+      Dialog(
+        title: "Delete this trip?",
+        actions: Button(
+          use Danger,
+          on click {
+            said = "deleted"
+            is_asking = false
+          },
+        ) { "Delete" },
+        on close => is_asking = false,
+      ) {
+        "It can't be brought back. The pictures of it stay where they are."
+      }
+    }
+    if is_searching {
+      CommandPalette(
+        commands: [
+          Command(title: "New trip", group: "Trips", icon: .plus, keys: "Ctrl+N", run: () => said = "new"),
+          Command(title: "Open a trip", group: "Trips", icon: .folder, run: () => said = "open"),
+          Command(title: "Settings", group: "App", icon: .settings, run: () => said = "settings"),
+        ],
+        on close => is_searching = false,
+      )
+    }
+    if is_beside {
+      Sheet(
+        title: "Trip",
+        actions: Button(use Primary, on click => is_beside = false) { "Done" },
+        on close => is_beside = false,
+      ) {
+        TextField(label: "Name", value: said, on change(v) => said = v)
+        "Three days in May."
+      }
+    }
+    if is_below {
+      Sheet(title: "From below", edge: .window_bottom, on close => is_below = false) { "Up to the edges." }
+    }
+  }
+}

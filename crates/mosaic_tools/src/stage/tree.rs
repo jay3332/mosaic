@@ -455,9 +455,10 @@ fn shorten(view: &mut Line, is_last: bool) {
             view.pad = [0.0; 4];
         }
     }
-    let is_all =
-        |(here, count): &(std::ops::Range<u32>, u32)| here.start == 0 && here.end == *count;
-    view.items = view.items.take().filter(|items| !is_all(items));
+    view.items = view
+        .items
+        .take()
+        .filter(|(here, count)| !matches!(here.as_slice(), [all] if *all == (0..*count)));
     if !view.placeholder.is_empty() && view.placeholder == view.label {
         view.placeholder.clear();
     }
@@ -537,7 +538,10 @@ impl TreeLine {
             );
         }
         if let Some((here, count)) = &view.items {
-            add("items", Json::Arr(vec![here.start.into(), here.end.into()]));
+            let pairs = here
+                .iter()
+                .map(|part| Json::Arr(vec![part.start.into(), part.end.into()]));
+            add("items", Json::Arr(pairs.collect()));
             add("items_of", (*count).into());
         }
         if !view.events.is_empty() {

@@ -16,7 +16,7 @@ use super::recording::Step;
 use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
-use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse};
+use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Sharing};
 use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
 
@@ -169,6 +169,8 @@ pub(super) fn step(step: &Step) -> Json {
         Step::Pass(ms) => obj! { "pass" => num(*ms) },
         Step::Act(window, action) => obj! { "act" => self::action(action), "window" => *window },
         Step::Look(look) => obj! { "look" => self::look(*look) },
+        Step::Travelled => obj! { "travelled" => true },
+        Step::Open(address) => obj! { "open" => address.as_str() },
         Step::Size(size) => obj! { "size" => self::size(*size) },
         Step::Restore(state) => obj! { "restore" => snapshot(state) },
     }
@@ -185,6 +187,8 @@ pub(super) fn read_step(json: &Json) -> Option<Step> {
         "pass" => Step::Pass(read_num(value)?),
         "act" => Step::Act(window()?, read_action(value)?),
         "look" => Step::Look(read_look(value)?),
+        "travelled" => Step::Travelled,
+        "open" => Step::Open(string(value)?),
         "size" => Step::Size(read_size(value)?),
         "restore" => Step::Restore(Box::new(read_snapshot(value)?)),
         _ => return None,
@@ -216,6 +220,7 @@ fn action(action: &Action) -> Json {
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
         Action::Resize(size) => list(["resize".into(), self::size(*size)]),
+        Action::Back => list(["back".into()]),
         Action::Set(name, value) => list(["set".into(), name.as_str().into(), given(value)]),
     }
 }
@@ -239,6 +244,7 @@ fn read_action(json: &Json) -> Option<Action> {
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
         ("resize", [size]) => Action::Resize(read_size(size)?),
+        ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),
         _ => return None,
     })

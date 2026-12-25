@@ -5,16 +5,19 @@
 //! | [`source`] | Makes programs from files on a thread of its own, now and after each change, and says what is wrong |
 //! | [`preview`] | Runs one: what a person does goes in, and what to paint, to ask the system and to wait for comes out |
 //! | [`shown`] | The running program, with what is wrong lying over it |
-//! | [`world`], [`http`] | This computer as a `Platform`: files, storage, pictures, HTTP |
+//! | [`trouble`] | Mistakes, in words for what lies over the program |
+//! | [`world`] | This computer, as programs see it |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
+//! | [`interrupt`] | Ctrl+C in the terminal ends what is in a window |
 //! | [`tell`] | Tells whoever started it what happens |
 
-mod http;
+mod interrupt;
 mod preview;
 mod shown;
 mod source;
 mod tell;
 mod terminal;
+mod trouble;
 mod window;
 mod world;
 
@@ -28,8 +31,8 @@ use std::time::Instant;
 
 use mosaic_base::obj;
 use mosaic_interp::Look;
-use mosaic_tools::stage::{self, Surroundings};
-use mosaic_tools::{Color, Exit, Failure};
+use mosaic_tools::stage::{self, Subject, Surroundings};
+use mosaic_tools::{Color, Exit, Failure, Workspace};
 
 use source::Source;
 
@@ -96,27 +99,65 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     tell::begin(run.json, run.color);
     let (workspace, subject) = stage::open(run.what.as_deref())?;
     let (target, why) = target(&run, &source::targets(&workspace))?;
+    if target == Target::Terminal {
+        return in_terminal(run, why, workspace, subject, start);
+    }
+    let (show, source) = prepare(run.clone(), target, why, workspace, subject, start);
+    match window::run(show, source) {
+        Ok(ended) => ended,
+        Err(_) if run.target.is_none() => {
+            // `DISPLAY` can be left over from a display that is gone.
+            let why = "The display here can't be reached, so it ran in the terminal.";
+            let (workspace, subject) = stage::open(run.what.as_deref())?;
+            in_terminal(run, Some(why), workspace, subject, start)
+        }
+        Err(failure) => Err(failure),
+    }
+}
+
+fn in_terminal(
+    run: Run,
+    why: Option<&'static str>,
+    workspace: Workspace,
+    subject: Subject,
+    start: Instant,
+) -> Result<Exit, Failure> {
+    if run.json {
+        let picture =
+            "in a terminal, standard output is for the picture of the program and not for JSON";
+        return Err(
+            Failure::usage(picture).hint("`mosaic tree --json` says what is on the screen.")
+        );
+    }
+    let (show, source) = prepare(run, Target::Terminal, why, workspace, subject, start);
+    terminal::run(show, source)
+}
+
+fn prepare(
+    run: Run,
+    target: Target,
+    why: Option<&'static str>,
+    workspace: Workspace,
+    subject: Subject,
+    start: Instant,
+) -> (Show, Source) {
     let what = source::title(&workspace, &subject);
-    let data = world::data_folder(&workspace.package().folder);
+    let around = Surroundings {
+        terminal: target == Target::Terminal,
+        ..run.around.clone()
+    };
     let source = Source {
         workspace,
         subject,
-        around: Surroundings {
-            terminal: target == Target::Terminal,
-            ..run.around.clone()
-        },
+        around,
     };
     let show = Show {
         run,
         what,
         why,
-        data,
         start,
     };
-    match target {
-        Target::Terminal => terminal::run(show, source),
-        _ => window::run(show, source),
-    }
+    (show, source)
 }
 
 /// What both kinds of places need to show a program.
@@ -126,8 +167,6 @@ struct Show {
     what: String,
     /// Why it isn't where somebody may expect it.
     why: Option<&'static str>,
-    /// Where the program keeps its things.
-    data: Option<std::path::PathBuf>,
     /// When the command began.
     start: Instant,
 }
@@ -180,7 +219,8 @@ impl Show {
 /// Where the program runs, and what to say about that.
 fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str>), Failure> {
     let no_display = "There is no display here for a window, so it ran in the terminal.";
-    let no_browser = "It is made for the web. Mosaic can't make its pages yet, so it runs in a window.";
+    let no_browser =
+        "It is made for the web. Mosaic can't make its pages yet, so it runs in a window.";
     match run.target {
         Some(Target::Web) => Err(Failure::usage(
             "Mosaic can't run programs in a browser yet: what makes their pages isn't finished",

@@ -3,6 +3,7 @@
 use std::fmt;
 
 use mosaic_abi::{NodeKind, PropId, Role};
+use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size, Value};
 
@@ -35,6 +36,8 @@ pub enum Action {
     Wait(f64),
     /// `resize 390x844`
     Resize(Size),
+    /// `back`: to the place before, as the button of a phone or a browser does it.
+    Back,
     /// `set property value`: a property of the component that is shown, with a value in JSON.
     Set(String, Given),
 }
@@ -99,6 +102,23 @@ const KEYS: [(&str, NamedKey); 28] = {
 };
 
 impl Action {
+    /// The words that actions begin with.
+    pub const VERBS: [&str; 13] = [
+        "click",
+        "double_click",
+        "hover",
+        "focus",
+        "type",
+        "press",
+        "shortcut",
+        "drag",
+        "scroll",
+        "wait",
+        "resize",
+        "back",
+        "set",
+    ];
+
     /// Reads actions with `;` or line ends between them.
     ///
     /// # Errors
@@ -182,6 +202,10 @@ impl Action {
                 };
                 Self::Resize(size.ok_or_else(|| needs("a size, like `resize 390x844`"))?)
             }
+            "back" => match rest {
+                [] => Self::Back,
+                _ => return Err(Wrong("`back` stands alone".to_owned())),
+            },
             "set" => {
                 let (Some(Word::Plain(name)), true) = (rest.first(), rest.len() > 1) else {
                     return Err(needs("a property and its value: `set count 3`"));
@@ -249,14 +273,18 @@ impl Action {
                 session.resize_now(*size);
                 Ok(())
             }
+            Self::Back => session.go_back(),
             Self::Set(name, value) => session.give(name, value),
         }
     }
 }
 
 fn unknown(verb: &str) -> Wrong {
+    let near = closest(verb, Action::VERBS).map(|near| format!(" Is it `{near}`?"));
     Wrong(format!(
-        "`{verb}` isn't an action. There are: click, double_click, hover, focus, type, press, shortcut, drag, scroll, wait, resize, set"
+        "`{verb}` isn't an action.{} There are: {}",
+        near.unwrap_or_default(),
+        Action::VERBS.join(", ")
     ))
 }
 
@@ -287,6 +315,7 @@ impl fmt::Display for Action {
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
             Self::Wait(ms) => write!(f, "wait {ms}ms"),
             Self::Resize(size) => write!(f, "resize {}x{}", size.width, size.height),
+            Self::Back => f.write_str("back"),
             Self::Set(name, Given::Json(value)) => write!(f, "set {name} {value}"),
             Self::Set(name, Given::Data(value)) => write!(f, "set {name} {value}"),
         }
@@ -412,7 +441,9 @@ impl Target {
                     Trap::new(Code::TestNotFound, message)
                 })
             }
-            Self::Role(role, label) => testing::find(scene, *role, label).only(&self.to_string()),
+            Self::Role(role, label) => {
+                testing::find(scene, None, *role, label).only(&self.to_string())
+            }
             Self::Text(_) => testing::only(scene, self.all(scene), &format!("view {self}")),
         }
     }
@@ -427,7 +458,7 @@ impl Target {
                 .copied()
                 .into_iter()
                 .collect(),
-            Self::Role(role, label) => testing::find(scene, *role, label).found,
+            Self::Role(role, label) => testing::find(scene, None, *role, label).found,
             Self::Text(text) => {
                 let items = testing::items(scene);
                 let is_control = |item: &&Item| testing::can_focus(scene, item.node);

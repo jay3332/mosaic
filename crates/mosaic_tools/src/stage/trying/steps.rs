@@ -4,22 +4,6 @@ use mosaic_interp::tools::Action;
 
 use crate::answer::Failure;
 
-/// The words that actions begin with.
-const VERBS: [&str; 12] = [
-    "click",
-    "double_click",
-    "hover",
-    "focus",
-    "type",
-    "press",
-    "shortcut",
-    "drag",
-    "scroll",
-    "wait",
-    "resize",
-    "set",
-];
-
 /// Actions, in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Steps {
@@ -51,7 +35,7 @@ impl Steps {
     /// Whether a text begins with the name of an action.
     pub fn is_action(text: &str) -> bool {
         let first = text.trim_start().split([' ', '\t', '\n', ';']).next();
-        first.is_some_and(|first| VERBS.contains(&first))
+        first.is_some_and(|first| Action::VERBS.contains(&first))
     }
 
     /// Reads actions with `;` or line ends between them. A line that begins with `//` says something to people.

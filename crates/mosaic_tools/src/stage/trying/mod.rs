@@ -61,7 +61,6 @@ pub struct Attempt {
 struct Seen {
     tree: Tree,
     focus: Option<NodeId>,
-    windows: Vec<u32>,
     outside: outside::Known,
     /// What people had trouble with: of which kind, and where that is made.
     problems: HashSet<(ProblemKind, Option<Span>)>,
@@ -101,6 +100,8 @@ pub struct Tried {
 pub struct Step {
     /// The action, as it is written.
     pub action: String,
+    /// The name of the window that this and what follows is about, if it is another one than before.
+    pub window: Option<String>,
     /// Why it couldn't be done, and what to do about that.
     pub refused: Option<String>,
     /// States with another value.
@@ -181,7 +182,6 @@ impl Attempt {
             with_tree: false,
         };
         seen.problems = kinds(&tried.notes);
-        seen.windows = stage.session().windows();
         seen.tree = all(&mut stage);
         seen.focus = stage.session().scene().focused();
         seen.next = stage.session().next_code();
@@ -201,6 +201,8 @@ impl Attempt {
     /// Does something, unless that can't be done, and says what has changed.
     pub fn act(&mut self, told: &Told) -> &Step {
         let action = &told.action;
+        let window = self.use_window_of(action);
+        let sources = self.stage.play().sources.clone();
         let session = self.stage.session();
         let mut refused = refusal::before(action, session, &self.seen.tree);
         let about = About::of(action, session);
@@ -208,9 +210,12 @@ impl Attempt {
             && let Err(trap) = session.act(action)
             && session.stopped().is_none()
         {
-            // The first line says what is wrong, and others what is on the screen.
-            let message = trap.message().lines().next().unwrap_or_default();
-            refused = Some(message.trim_end_matches(". On the screen are:").to_owned());
+            let covered = refusal::covered(action, session, &self.seen.tree, &|span| sources.locate(span));
+            refused = Some(covered.unwrap_or_else(|| {
+                // The first line says what is wrong, and others what is on the screen.
+                let message = trap.message().lines().next().unwrap_or_default();
+                message.trim_end_matches(". On the screen are:").to_owned()
+            }));
         }
         if self.fits {
             let size = self.stage.session().scene().window_size();
@@ -218,12 +223,15 @@ impl Attempt {
         }
         let turns = self.stage.session().take_turns();
         let (states, sent) = self.told(&turns);
+        let place = place_of(&turns);
         let tree = all(&mut self.stage);
         let mut changes = Changes::between(&self.seen.tree, &tree);
         changes.without_scrolls(&about.around);
         let focus = self.stage.session().scene().focused();
-        let is_new = focus != self.seen.focus && !focus.is_some_and(|f| about.inside.contains(&f));
-        let outside = self.seen.outside.news(&mut self.stage);
+        let is_new = focus != self.seen.focus;
+        let is_plain = focus.is_some_and(|focus| about.inside.contains(&focus));
+        let mut outside = self.seen.outside.news(&mut self.stage);
+        outside.extend(place.map(|what| Happened { kind: "went to", what }));
         let notes = self.stage.notes();
         let new = notes.problems.iter();
         let new = new.filter(|(p, span)| !self.seen.problems.contains(&(p.kind, *span)));
@@ -234,6 +242,7 @@ impl Attempt {
         let is_told = next == self.seen.next || matches!(action, Action::Wait(_));
         let mut step = Step {
             action: told.text.clone(),
+            window,
             refused,
             states,
             sent,
@@ -249,9 +258,15 @@ impl Attempt {
             goes_on: next.filter(|_| !is_told).map(|next| (next - time).max(0.0)),
             why: None,
         };
+        // Whoever clicks a button knows that it has the focus then.
+        if is_new && (!is_plain || step.is_without_effect()) {
+            step.focus = Some(match focus {
+                Some(node) => self.name_of(node, &tree),
+                None => String::new(),
+            });
+        }
         if step.is_without_effect() {
-            let scene = self.stage.session().scene();
-            step.why = refusal::without_effect(action, scene, &tree);
+            step.why = refusal::without_effect(action, self.stage.session(), &tree);
         }
         self.seen.tree = tree;
         self.seen.focus = focus;
@@ -260,6 +275,35 @@ impl Attempt {
         self.tried.notes = notes;
         self.tried.steps.push(step);
         self.tried.steps.last().expect("it was added")
+    }
+
+    /// Goes to the window that has the view of an action, and gives its name if it is another one than before.
+    fn use_window_of(&mut self, action: &Action) -> Option<String> {
+        let session = self.stage.session();
+        let (now, open) = (session.window(), session.windows());
+        let others = open.iter().filter(|window| **window != now);
+        let found = match refusal::target_of(action) {
+            Some(target) => {
+                let is_here = open.contains(&now) && !session.find(target).is_empty();
+                let mut others = others.clone().filter(|_| !is_here);
+                others.find(|other| {
+                    session.use_window(**other);
+                    !session.find(target).is_empty()
+                })
+            }
+            None => None,
+        };
+        // The one before can be closed.
+        let first = if open.contains(&now) { now } else { *open.first()? };
+        let window = found.copied().unwrap_or(first);
+        session.use_window(window);
+        if window == now {
+            return None;
+        }
+        self.seen.tree = all(&mut self.stage);
+        self.seen.focus = self.stage.session().scene().focused();
+        self.seen.problems = kinds(&self.stage.notes());
+        Some(self.stage.name())
     }
 
     /// How a tree calls a view, or the one around it that has a line.
@@ -360,6 +404,24 @@ impl Attempt {
             }
         }
         (states, sent)
+    }
+}
+
+/// Where the `router` of the library went, as it would be in the address of a browser.
+fn place_of(turns: &[Turn]) -> Option<String> {
+    let changes = turns.iter().rev().flat_map(|turn| turn.changes.iter().rev());
+    let mut places = changes.filter(|change| {
+        change.path == "service router" && change.cell.as_str() == "history"
+    });
+    let last = |value: &Value| match value {
+        Value::List(places) => places.iter().last(),
+        _ => None,
+    };
+    let change = places.next()?;
+    let (from, to) = (last(&change.values.0), last(&change.values.1)?);
+    match to {
+        Value::Str(place) if !from.is_some_and(|from| from == to) => Some(place.to_string()),
+        _ => None,
     }
 }
 

@@ -544,7 +544,9 @@ struct Parts<'a> {
 impl Parts<'_> {
     fn part(&mut self, view: &str, name: &str, part: &Part) {
         let span = match &part.code {
-            Quick::Chunk(chunk) => whole(&chunk.spans).unwrap_or(self.span),
+            Quick::Chunk(chunk) | Quick::Text { chunk, .. } => {
+                whole(&chunk.spans).unwrap_or(self.span)
+            }
             _ => self.span,
         };
         self.set(view, name, part.at, span);

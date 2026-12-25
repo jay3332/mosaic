@@ -1,0 +1,288 @@
+//! What instances know about the window, the device, the theme and their own size, by section 8 of the runtime's README, and what they do by themselves:
+//! `mount` and `watch`.
+
+use mosaic_base::{BitSet, Idx, Span};
+use mosaic_ir::{CellId, CellKind, CompId, FuncBody};
+
+use super::html::{Element, NodeRef, Part};
+use super::take_bit;
+use crate::code::{Gen, Want};
+use crate::js::tree::StmtKind as Js;
+use crate::js::{self, Stmt, Var};
+use crate::runtime::Part as Of;
+
+/// The size of an instance, which is known after its first layout.
+#[derive(Clone, Copy)]
+pub(in crate::code) struct Size {
+    pub known: Var,
+    pub width: Var,
+    pub height: Var,
+    pub bits: u32,
+}
+
+/// A fact, with the bit that `surroundings()` has for it and the name of its value there.
+fn fact(name: &str) -> Option<(i64, &'static str)> {
+    Some(match name {
+        "window.width" => (1, "_width"),
+        "window.height" => (2, "_height"),
+        "dark" => (4, "_dark"),
+        "reduced_motion" => (8, "_less"),
+        "direction" => (16, "_mirrored"),
+        _ => return None,
+    })
+}
+
+impl<'p> Gen<'p> {
+    /// Declares the cells that come from outside: facts, the size of the instance and the theme.
+    pub(super) fn declare_surroundings(&mut self, comp: CompId, next_bit: &mut u32) {
+        let program = self.program;
+        let of = &program.comps[comp];
+        let cells = self.cells();
+        let o = self.owner();
+        let mut mask = 0;
+        let mut bit = 0;
+        let has_parts = self.has_theme_parts();
+        let mut around = None;
+        for (id, cell) in of.cells.iter_enumerated() {
+            let CellKind::Environment(name) = &cell.kind else {
+                continue;
+            };
+            let Some((flag, member)) = fact(name.as_str()) else {
+                continue;
+            };
+            if *name == "dark" && has_parts {
+                // The theme here says it, and not the device.
+                continue;
+            }
+            if around.is_none() {
+                around = Some(self.of_runtime("around"));
+            }
+            let value = around.clone().expect("it was made").member(member);
+            let bits = cells.bits(id).map_or(0, |(_, bits)| bits);
+            cells.bind(id, value);
+            mask |= flag;
+            if bits != 0 {
+                if bit == 0 {
+                    bit = bits;
+                }
+                // One bit for all of them: they seldom change.
+                cells.set_bits(id, bit);
+            }
+        }
+        if mask != 0 {
+            let from = self.call("surroundings", Vec::new(), Span::default());
+            if bit == 0 {
+                self.out.push(Stmt::expr(from));
+            } else {
+                self.uses(Of::SCOPE);
+                let args = vec![
+                    o.clone(),
+                    from,
+                    js::Expr::int(mask),
+                    js::Expr::int(bit.into()),
+                ];
+                let follow = self.call("follow", args, Span::default());
+                self.out.push(Stmt::expr(follow));
+            }
+        }
+        self.declare_theme(comp, has_parts, next_bit);
+        let plan = self.plan();
+        let is_size = |cell: &mosaic_ir::Cell| {
+            matches!(cell.kind, CellKind::SelfWidth | CellKind::SelfHeight)
+        };
+        if !plan.sized.contains(&comp) && !of.cells.iter().any(is_size) {
+            return;
+        }
+        let [known, width, height] =
+            ["known", "width", "height"].map(|name| self.changing_var(name));
+        let bits = take_bit(next_bit);
+        for (var, value) in [
+            (known, js::Expr::int(0)),
+            (width, js::Expr::global("innerWidth")),
+            (height, js::Expr::global("innerHeight")),
+        ] {
+            self.out.push(Stmt::variable(var, Some(value)));
+        }
+        for (id, cell) in of.cells.iter_enumerated() {
+            let var = match cell.kind {
+                CellKind::SelfWidth => width,
+                CellKind::SelfHeight => height,
+                _ => continue,
+            };
+            cells.bind(id, var.into());
+            cells.set_bits(id, bits);
+        }
+        self.uses(Of::SIZE);
+        cells.set_size(Size {
+            known,
+            width,
+            height,
+            bits,
+        });
+    }
+
+    /// Follows the theme if anything in the component asks for it.
+    fn declare_theme(&mut self, comp: CompId, has_parts: bool, next_bit: &mut u32) {
+        let program = self.program;
+        let of = &program.comps[comp];
+        let is_dark = |cell: &mosaic_ir::Cell| matches!(&cell.kind, CellKind::Environment(name) if *name == "dark");
+        let asks_dark = has_parts && of.cells.iter().any(is_dark);
+        let mut reads = asks_dark;
+        mosaic_ir::visit::each_code(of, &mut |_, code| {
+            reads = reads || super::values::reads_tokens(program, &code.expr);
+        });
+        if !reads || (!asks_dark && self.has_one_look()) {
+            return;
+        }
+        let o = self.owner();
+        self.uses(Of::THEME);
+        let from = if has_parts {
+            self.call("themeOf", vec![o.clone()], Span::default())
+        } else {
+            self.of_runtime("ownTheme")
+        };
+        let bit = take_bit(next_bit);
+        let args = vec![o, from, js::Expr::int(1), js::Expr::int(bit.into())];
+        let follow = self.call("follow", args, Span::default());
+        let theme = self.save("theme", follow);
+        let cells = self.cells();
+        cells.set_theme_bits(bit);
+        if has_parts {
+            for (id, cell) in of.cells.iter_enumerated() {
+                if is_dark(cell) {
+                    cells.bind(id, theme.clone().member("_v").member("_dark"));
+                    cells.set_bits(id, bit);
+                }
+            }
+        }
+    }
+
+    /// Whether there is only one theme, so that tokens never change.
+    fn has_one_look(&mut self) -> bool {
+        self.view_facts().themes.len() < 2
+    }
+
+    /// `known`, the width of the instance, and their bit.
+    pub(super) fn own_width(&mut self) -> (Var, js::Expr, u32) {
+        let size = self.body.cells.size().expect("the plan knows who asks");
+        (size.known, size.width.into(), size.bits)
+    }
+
+    /// `watchSize(owner, node, (w, h) => { … }, 1)` for a root of the instance.
+    pub(super) fn watch_root(&mut self, owner: Var, node: js::Expr) -> Option<Stmt> {
+        let size = self.body.cells.size()?;
+        let o = self.owner();
+        let (w, h) = (self.var("w"), self.var("h"));
+        let set = |to: Var, value: js::Expr| Stmt::expr(js::Expr::assign(to.into(), value));
+        let mut body = Vec::new();
+        body.push(set(size.known, js::Expr::int(1)));
+        body.push(set(size.width, w.into()));
+        body.push(set(size.height, h.into()));
+        let mark = self.call(
+            "mark",
+            vec![o, js::Expr::int(size.bits.into())],
+            Span::default(),
+        );
+        body.push(Stmt::expr(mark));
+        // The first size is what they compare with.
+        for watch in self.body.cells.watches() {
+            let remember = self.call("remember", vec![watch.into()], Span::default());
+            body.push(Stmt::expr(remember));
+        }
+        let f = js::Func::arrow(vec![w, h], body).into();
+        let args = vec![owner.into(), node, f, js::Expr::int(1)];
+        Some(Stmt::expr(self.call("watchSize", args, Span::default())))
+    }
+
+    /// The block that stands where the root of a component will be when its size is known: a box with the sizes that all possible roots have in common.
+    pub(super) fn stand_in(&mut self) -> js::Expr {
+        let b = self.var("b");
+        let plan = self.plan();
+        let comp = self.current_comp();
+        let mut element = Element::new("div");
+        element.set(
+            "class",
+            plan.stand_ins.get(&comp).map_or("m", String::as_str),
+        );
+        let node = NodeRef::default();
+        element.node = node.clone();
+        let mut text = String::new();
+        super::html::write(&[Part::Element(element)], &mut text);
+        let template = self.template(text, false);
+        let made = js::Expr::call(template.into(), Vec::new(), Span::default());
+        let n = Self::member(b, "_n");
+        let mut body = vec![Stmt::expr(js::Expr::assign(n.clone(), made))];
+        body.extend(self.watch_root(b, n));
+        js::Func::arrow(vec![b], body).into()
+    }
+
+    /// `mount`s, which run after the first layout.
+    pub(super) fn declare_mounts(&mut self, comp: CompId) {
+        let program = self.program;
+        for id in &program.comps[comp].mounts {
+            let run = self.effect(*id, true);
+            let owner = self.owner();
+            let mount = self.call("mount", vec![owner, run], program.funcs[*id].span);
+            self.out.push(Stmt::expr(mount));
+        }
+    }
+
+    /// `watch`es, which remember the first values of what they look at.
+    pub(super) fn declare_watches(&mut self, comp: CompId) {
+        let program = self.program;
+        for watch in &program.comps[comp].watches {
+            let known = self.waits_for_size(&watch.value);
+            let (mut stmts, value) = self.apart(|g| {
+                let outer = std::mem::replace(&mut g.body.is_later, true);
+                let value = g.code(Some(comp), &watch.value, Want::Keep);
+                g.body.is_later = outer;
+                value
+            });
+            let waits = known.is_some();
+            let value = match known {
+                Some(known) if stmts.is_empty() => {
+                    let unknown = self.of_runtime("unknown");
+                    js::Expr::cond(known, value, unknown)
+                }
+                Some(known) => {
+                    let unknown = self.of_runtime("unknown");
+                    let test = known.negated();
+                    let leave = Stmt::new(Js::Return(Some(unknown)));
+                    stmts.insert(0, Stmt::new(Js::If(test, vec![leave], Vec::new())));
+                    value
+                }
+                None => value,
+            };
+            stmts.push(Stmt::new(Js::Return(Some(value))));
+            let read = js::Func::arrow(Vec::new(), stmts).into();
+            let run = self.effect(watch.func, false);
+            let mut args = vec![self.owner(), read, run];
+            args.extend(self.same(watch.value.expr.ty));
+            let made = self.call("watch", args, program.funcs[watch.func].span);
+            if waits {
+                let var = self.var("w");
+                self.out.push(Stmt::constant(var, made));
+                self.body.cells.add_watch(var);
+            } else {
+                self.out.push(Stmt::expr(made));
+            }
+        }
+    }
+
+    /// The bits of all cells that a function of the instance reads.
+    pub(super) fn bits_of_function(&self, id: mosaic_ir::FuncId) -> u32 {
+        let comp = self.current_comp();
+        let mut bits = 0;
+        for cell in self.program.funcs[id].reads.iter() {
+            bits |= self.sources(comp, CellId::new(cell), &mut BitSet::new());
+        }
+        let theme = self.body.cells.theme_bits();
+        if theme != 0
+            && let FuncBody::Expr(body) = &self.program.funcs[id].body
+            && super::values::reads_tokens(self.program, body)
+        {
+            bits |= theme;
+        }
+        bits
+    }
+}

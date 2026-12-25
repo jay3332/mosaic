@@ -1,11 +1,12 @@
 //! Why something can't be done, and what could be done instead.
 
-use mosaic_abi::Role;
+use mosaic_abi::{EventId, NodeKind, Role};
+use mosaic_base::Span;
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_interp::testing::Item;
 use mosaic_interp::tools::{Action, Session, Target};
-use mosaic_scene::{NodeId, Place, Scene};
+use mosaic_scene::{NodeId, Place, Point, Scene};
 
 use super::super::tree::{Tree, TreeLine};
 use super::changes::called;
@@ -43,6 +44,37 @@ pub(super) fn before(action: &Action, session: &mut Session, tree: &Tree) -> Opt
         _ if matches!(action, Action::Type(..)) && fields(&items, &found) == 1 => None,
         _ => Some(several(target, &found, tree)),
     }
+}
+
+/// Says which view keeps the mouse from the one that an action is about.
+pub(super) fn covered(
+    action: &Action,
+    session: &mut Session,
+    tree: &Tree,
+    place: &dyn Fn(Span) -> String,
+) -> Option<String> {
+    let [node] = session.find(target_of(action)?)[..] else {
+        return None;
+    };
+    let items = session.items();
+    let item = items.iter().find(|item| item.node == node)?;
+    let scene = session.scene();
+    let (at, size) = scene.visible_part(node)?;
+    let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let mut hit = Some(scene.view_at(middle)?);
+    let line = loop {
+        let node = hit?;
+        if let Some(line) = tree.lines.iter().find(|line| line.view.node == node) {
+            break line;
+        }
+        hit = scene.parent(node);
+    };
+    if line.view.node == node {
+        return None;
+    }
+    let source = line.source.map(|span| format!(" at {}", place(span)));
+    let source = source.unwrap_or_default();
+    Some(format!("{} is covered by {}{source}", named(item), called(&line.view)))
 }
 
 /// How many of these views take text.
@@ -166,6 +198,20 @@ fn near(
     found
 }
 
+/// Whether a click on a view can do something: it takes the focus, or somebody listens.
+fn is_used(scene: &Scene, node: NodeId) -> bool {
+    let events = [EventId::Click, EventId::PointerDown, EventId::PointerUp, EventId::DoubleClick];
+    let mut at = Some(node);
+    while let Some(node) = at {
+        let is_field = scene.kind(node) == Some(NodeKind::TextInput);
+        if is_field || events.iter().any(|event| scene.listens(node, *event)) {
+            return true;
+        }
+        at = scene.parent(node);
+    }
+    false
+}
+
 /// Adds the names of items that aren't there yet.
 fn add<'a>(found: &mut Vec<String>, items: impl Iterator<Item = &'a Item>) {
     for name in items.map(named) {
@@ -224,18 +270,30 @@ fn where_is(node: NodeId, tree: &Tree) -> Option<String> {
 }
 
 /// Why something that was done had no effect, if that is plain.
-pub(super) fn without_effect(action: &Action, scene: &Scene, tree: &Tree) -> Option<String> {
+pub(super) fn without_effect(
+    action: &Action,
+    session: &mut Session,
+    tree: &Tree,
+) -> Option<String> {
+    if let Action::Click(target) | Action::DoubleClick(target) = action {
+        let [node] = session.find(target)[..] else {
+            return None;
+        };
+        let is_used = is_used(session.scene(), node);
+        return (!is_used).then(|| "neither it nor a view around it handles a click".to_owned());
+    }
+    let has_focus = session.scene().focused().is_some();
     let listens = |name: &str| {
         let mut events = tree.lines.iter().flat_map(|line| &line.view.events);
         events.any(|event| event.name() == name)
     };
     match action {
         Action::Type(None, _) | Action::Press(_) | Action::Shortcut(_)
-            if scene.focused().is_none() && !listens("key") =>
+            if !has_focus && !listens("key") =>
         {
             Some("nothing has the focus, and nothing listens to keys".to_owned())
         }
-        Action::Type(None, _) if scene.focused().is_none() => {
+        Action::Type(None, _) if !has_focus => {
             Some("nothing has the focus. Name the text field: `type \"Name\" \"Ana\"`".to_owned())
         }
         _ => None,

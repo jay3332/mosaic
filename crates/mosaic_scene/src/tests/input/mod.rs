@@ -9,6 +9,7 @@ mod keys;
 mod layers;
 mod presses;
 mod random;
+mod rules;
 mod scrolls;
 
 use std::ops::{Deref, DerefMut};

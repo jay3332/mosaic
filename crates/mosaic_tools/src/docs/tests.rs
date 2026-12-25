@@ -560,6 +560,16 @@ fn a_type_has_all_its_functions() {
 }
 
 #[test]
+fn several_numbers_have_their_functions() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "float3");
+    for part in ["func dot(other: float3) -> float", "computed length: float"] {
+        assert!(page.contains(part), "{part:?} is missing in\n{page}");
+    }
+}
+
+#[test]
 fn services_are_shown_at_work() {
     let project = Project::new();
     let library = Library::new(&project);

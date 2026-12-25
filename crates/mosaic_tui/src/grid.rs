@@ -16,6 +16,8 @@ pub(crate) mod attr {
     pub const REVERSE: u16 = 32;
     /// Selected: only matters without colors.
     pub const MARK: u16 = 64;
+    /// Mostly transparent, as what is disabled: only matters with few colors.
+    pub const FADED: u16 = 128;
     /// What terminals are told.
     pub const SHOWN: u16 = BOLD | DIM | ITALIC | UNDERLINE | STRIKE | REVERSE;
     /// The rest tells which layer a line belongs to, so that only lines of one join. 0: not a line.

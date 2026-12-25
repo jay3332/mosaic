@@ -1,0 +1,201 @@
+//! What the interpreter and both generators have to do in the same way, with the services and components of the library.
+
+component Links {
+  consume router
+  Column {
+    Box(id: "next", href: "/next", height: 20px) { "next" }
+    Box(id: "home", href: " / ", height: 20px) { "home" }
+    Box(id: "away", href: "javascript:alert(1)", height: 20px) { "away" }
+    NavItem("Books", to: "/books")
+    Text("at ${router.path} after ${router.history.count}")
+  }
+}
+
+test "links inside of the program go to the router" {
+  let view = render Links()
+  view.by_id("next").click()
+  expect view.text.contains("at /next after 2")
+  // Where one is already, nothing is remembered.
+  view.by_id("next").click()
+  expect view.text.contains("at /next after 2")
+  view.by_id("away").click()
+  expect view.text.contains("at /next after 2")
+  view.by_id("home").click()
+  expect view.text.contains("at / after 3")
+  view.find(.link, "Books").click()
+  expect view.text.contains("at /books after 4") && view.find(.link, "Books").selected
+}
+
+component Start {
+  state kind = 0
+  Column {
+    Button(on click => kind += 1) { "other" }
+    if kind == 0 { TextField(label: "Name", value: "", autofocus: true, on change(v) {}) }
+    if kind == 1 {
+      Column(inert: true, autofocus: true) { TextField(label: "Name", value: "", on change(v) {}) }
+    }
+  }
+}
+
+test "autofocus on a use of a component" {
+  let view = render Start()
+  expect view.find(.text_field, "Name").focused
+  view.press(.tab)
+  view.press(.tab)
+  expect view.find(.text_field, "Name").focused
+}
+
+component Behind {
+  state is_out = false
+  state clicks = 0
+  Column {
+    Box(id: "row", inert: is_out) { Button(on click => clicks += 1) { "inside" } }
+    Button(on click => is_out = !is_out) { "in or out" }
+    Text("$clicks clicks")
+  }
+}
+
+test "nobody can use what is inert" {
+  let view = render Behind()
+  view.find(.button, "inside").click()
+  let switch_it = view.find(.button, "in or out")
+  switch_it.click()
+  expect !view.has(.button, "inside")
+  for _ in 0..<3 {
+    view.press(.tab)
+    view.press(.space)
+  }
+  expect view.text.contains("1 clicks")
+}
+
+component Asking {
+  consume toasts
+  state is_open = true
+  Box {
+    Toasts()
+    if is_open {
+      Dialog("Sure?", on close => is_open = false) {
+        Button(on click => toasts.show("Deleted", action: "Undo", run: () => print("undone"))) { "Delete" }
+      }
+    }
+  }
+}
+
+test "a message in front of a dialog" {
+  let view = render Asking() with { TestClock() }
+  view.find(.button, "Delete").click()
+  view.find(.button, "Undo").click()
+  expect !view.has(.status) && view.has(.dialog)
+}
+
+component Hours {
+  consume clock
+  Text("${clock.utc_offset(clock.now()) == 0ms}")
+}
+
+test "clocks of a test are those of UTC" {
+  expect (render Hours() with { TestClock() }).text.contains("true")
+}
+
+component Sided {
+  Text(if direction == .right_to_left { "from the right" } else { "from the left" })
+}
+
+test "the direction can be asked for" {
+  expect (render Sided()).text.contains("from the left")
+  expect (render Sided() with { direction: .right_to_left }).text.contains("from the right")
+}
+
+component Menus {
+  state is_open = false
+  state told: List<string> = []
+  Column(width: .fill, on key(k) {
+    told.push("page ${k.base}")
+    if k.shortcut("m") { is_open = true }
+    return true
+  }) {
+    Box(id: "rest", width: 300px, height: 100px, on pointer_down => told.push("pressed"))
+    Text(told.join(", "))
+    if is_open {
+      Layer(anchor: .window_top_end, on dismiss => is_open = false, on key(k) {
+        told.push("menu ${k.base}")
+        return true
+      }) { "Choose" }
+    }
+  }
+}
+
+test "keys without a focus, and a press outside" {
+  let view = render Menus()
+  view.shortcut("m")
+  expect view.text.contains("Choose")
+  view.shortcut("x")
+  view.by_id("rest").click()
+  view.shortcut("y")
+  // The press closes the menu and still does what it does there.
+  expect view.text.contains("page m, menu x, pressed, page y")
+  expect !view.text.contains("Choose")
+}
+
+component Reading {
+  state told: List<string> = []
+  Column {
+    Column(focusable: true, autofocus: true) {
+      Scroll(width: 200px, height: 100px, on scroll(p) => told.push("first ${p.offset.y / 1px}")) {
+        Box(width: 10px, height: 120px)
+      }
+      Scroll(width: 200px, height: 100px, stick_to_end: true, on scroll(p) => told.push("last ${p.offset.y / 1px}")) {
+        Box(width: 10px, height: 300px)
+      }
+    }
+    Text(told.join(", "))
+  }
+}
+
+test "where a scroll starts, and keys that move it" {
+  let view = render Reading()
+  expect view.text == "last 200"
+  view.press(.down)
+  view.press(.up)
+  // The first one can't go further up, so it is the turn of the other one.
+  view.press(.up)
+  expect view.text == "last 200, first 20, first 0, last 160"
+}
+
+component Far {
+  state clicked: List<int> = []
+  Column {
+    Scroll(id: "list", width: 200px, height: 200px) {
+      Column(lazy: true) {
+        for i in 0..<5000 {
+          Button(height: 20px, on click => clicked.push(i)) { "item $i" }
+        }
+      }
+    }
+    Text("clicked: ${clicked.map(i => "$i").join(", ")}")
+  }
+}
+
+test "an item with the focus stays, however far away it is" {
+  let view = render Far()
+  view.find(.button, "item 3").focus()
+  view.by_id("list").scroll(Point(0px, 50000px))
+  expect view.has(.button, "item 2500")
+  view.press(.space)
+  expect view.text.contains("clicked: 3")
+}
+
+component Moved {
+  state told: List<string> = []
+  Column {
+    Box(id: "knob", width: 100px, height: 100px, on drag(d) => told.push(if d.claimed { "drag" } else { "press" }))
+    Text(told.join(" "))
+  }
+}
+
+test "a drag tells when it is no click any longer" {
+  let view = render Moved()
+  view.by_id("knob").drag(Point(30px, 0px))
+  expect view.text.contains("press drag")
+  expect !view.text.contains("drag press")
+}
