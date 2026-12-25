@@ -786,6 +786,31 @@ component Names {
 }
 "#,
     ),
+    warning(
+        "view.lazy",
+        "All items are made at once",
+        "A column with `lazy` makes only the items that can be seen, if each of them is exactly one view. Put a `Column` or `Row` around everything that belongs to an item.",
+        r#"
+component Names {
+  property names: List<string>
+  Scroll {
+    Column(lazy: true) {
+      for name in names { Text(name); Divider() }
+    }
+  }
+}
+"#,
+        r#"
+component Names {
+  property names: List<string>
+  Scroll {
+    Column(lazy: true) {
+      for name in names { Column { Text(name); Divider() } }
+    }
+  }
+}
+"#,
+    ),
     error(
         "view.statement",
         "Only views belong here",

@@ -168,6 +168,9 @@ A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else 
 *Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. One that has the focus, a press or a gesture in it, or in which a drag has begun, stays however far away it is, until that is over. The item before it and the one after it stay too, because Tab goes there, but not those between them and the visible part. When that is over, they are removed as soon as other items are made or removed. The list is laid out as if all items existed. When an item comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item.
 
 Without a vertical `Scroll` around the column, the window takes its place. On views that aren't in a `for` directly in the column, `lazy` has no effect.
+An implementation may make all items at once if an item isn't exactly one view.
+
+#error-rule("view.lazy", severity: "warning")[An item of a `for` in a column with `lazy` isn't exactly one view, so all items are made at once.]
 
 #choice[How far from the visible part an item is made and removed may differ, but an item that would be visible is always made before the frame is painted, and no item is removed that is closer than the height of the visible part. The height that is assumed for items that aren't made yet may differ too. It must be the average height of the items that are, or closer to their true height.]
 
