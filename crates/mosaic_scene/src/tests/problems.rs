@@ -762,7 +762,7 @@ fn space_that_is_empty() {
         block(60.0, 20.0, LIGHT.accent),
         // A picture that is still loading.
         block(60.0, 40.0, LIGHT.soft).is(Role::Image).called("Map"),
-        column().size(120.0, 60.0).named("nothing"),
+        column().size(120.0, 40.0).named("nothing"),
         // One problem, not three.
         column()
             .size(120.0, 40.0)

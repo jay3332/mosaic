@@ -53,5 +53,7 @@ mod stop;
 mod styles;
 #[cfg(feature = "test-host")]
 mod test_host;
+#[cfg(feature = "test")]
+mod testing;
 #[cfg(feature = "runtime")]
 mod turns;

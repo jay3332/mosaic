@@ -13,6 +13,7 @@ use mosaic_ir::{
 
 use crate::checker::Checker;
 use crate::lang::Lang;
+use crate::text::is_inside;
 
 impl Checker<'_> {
     /// Warns about changes that come to nothing. Needs to know which cells each function writes.
@@ -70,9 +71,31 @@ fn lost_in(program: &Program, lang: &Lang, id: FuncId, code: &Expr) -> Vec<Diagn
         walk.after.live.insert(func.captures as usize);
         walk.end.live.insert(func.captures as usize);
     }
-    let mut defers = Defers(&mut walk.always);
+    let mut defers = Defers {
+        reads: &mut walk.always,
+        code: Vec::new(),
+    };
     defers.expr(code);
+    let mut deferred = defers.code;
     walk.expr(code);
+    // Code after `defer` runs at another time, when everything around it can still be read.
+    while let Some(code) = deferred.pop() {
+        let mut inner = Walk::new(program, lang);
+        for (id, local) in func.locals.iter().enumerate() {
+            if !is_inside(local.span, code.span) {
+                inner.always.insert(id);
+            }
+        }
+        let mut defers = Defers {
+            reads: &mut inner.always,
+            code: Vec::new(),
+        };
+        defers.expr(&code);
+        deferred.append(&mut defers.code);
+        inner.expr(&code);
+        walk.lost.append(&mut inner.lost);
+        walk.copies.append(&mut inner.copies);
+    }
     let mut lost = walk.lost;
     lost.reverse();
     let diagnostics = lost.into_iter().filter_map(|(local, span)| {
@@ -653,13 +676,19 @@ impl Visitor for Names {
     }
 }
 
-/// Collects the variables that are read by code after `defer`.
-struct Defers<'s>(&'s mut BitSet);
+/// Collects the code after each `defer`, and the variables that it reads.
+struct Defers<'s> {
+    reads: &'s mut BitSet,
+    code: Vec<Expr>,
+}
 
 impl Visitor for Defers<'_> {
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
-            StmtKind::Defer(e) => Reads(self.0).expr(e),
+            StmtKind::Defer(e) => {
+                Reads(self.reads).expr(e);
+                self.code.push(e.clone());
+            }
             _ => read::walk_stmt(self, stmt),
         }
     }

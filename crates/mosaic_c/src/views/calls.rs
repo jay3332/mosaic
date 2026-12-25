@@ -182,6 +182,9 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         } else {
             t.line("MOS_UNUSED(up), MOS_UNUSED(pos);");
         }
+        if self.roots.tests.is_some() {
+            return self.define_test_use(out, t, service, &head, &ty);
+        }
         let app = self.roots.app(program);
         let provided = (app.iter().flat_map(|app| &app.provides)).find(|(s, _)| *s == service);
         let comp = provided.map(|(_, p)| p.comp).or(of.default);
@@ -234,6 +237,51 @@ MOS_LOCAL void {name}_leave({name} *c) {{
             "static void *{name}_made;\nstatic {head} {{\n{}}}\n",
             t.out
         ));
+    }
+
+    /// The same in a program for tests, where the core looks at what the levels around give.
+    fn define_test_use<'v>(
+        &'v self,
+        out: &mut Pieces,
+        mut t: Text<'v, 'c, 'p>,
+        service: ServiceId,
+        head: &str,
+        ty: &str,
+    ) {
+        let cx = self.cx;
+        let of = &cx.program.services[service];
+        let plan = of.default.and_then(|comp| self.plan_of(comp));
+        t.line(&format!(
+            "mos_test_service *found_at = mos_test_use(up, pos, {}, {}, {});",
+            service.0,
+            crate::code::quoted(of.name.as_str()),
+            cx.at(plan.map_or(of.span, |plan| plan.comp.span))
+        ));
+        match plan {
+            Some(plan) => {
+                t.need(Item::Frame(plan.id, 0));
+                t.need(Item::Inst(plan.id));
+                let mut args = vec!["found_at->up".to_owned(), "0".to_owned()];
+                args.extend(plan.arguments(self, &mut t, |_| None));
+                t.line(&format!(
+                    "if (!found_at->made) mos_test_made(found_at, &{}({})->inst);",
+                    plan.new,
+                    args.join(", ")
+                ));
+            }
+            None => {
+                let what = format!("nothing provides the service `{}`", of.name);
+                t.line(&format!(
+                    "if (!found_at->made) mos_stop_text(\"program.unsupported\", {}, {});",
+                    crate::code::quoted(&what),
+                    cx.at(of.span)
+                ));
+            }
+        }
+        t.line(&format!("return ({ty} *)(void *)found_at->made;"));
+        out.problems.append(&mut t.problems);
+        out.need_all(cx, &t.needs);
+        out.push_function(&format!("static {head} {{\n{}}}\n", t.out));
     }
 
     /// The type of a function in the table of a service: `mos_str (*name)(mos_inst *i, …)`. Everything is lent to it.
@@ -372,29 +420,6 @@ MOS_LOCAL void {name}_leave({name} *c) {{
             self.service_names[service],
             super::style::wrapped(&entries)
         ));
-    }
-
-    /// `FakePayments(limit: 3)` as a value. Only tests have those, where the service is put in the place of another one.
-    pub(super) fn make_service<'q>(
-        &self,
-        fun: &mut Fun<'_, 'q>,
-        comp: CompId,
-        _: &'q [(mosaic_ir::CellId, Expr)],
-    ) -> Option<Val> {
-        let span = self.cx.program.comps[comp].span;
-        fun.problem(span, "a service as a value isn't there in native programs yet");
-        None
-    }
-
-    /// A cell of such a value.
-    pub(super) fn service_field<'q>(
-        &self,
-        _: &mut Fun<'_, 'q>,
-        _: &'q Expr,
-        _: u32,
-        _: &'q Expr,
-    ) -> Option<Val> {
-        None
     }
 
     // The theme ----------------------------------------------------------------------------------------------------------

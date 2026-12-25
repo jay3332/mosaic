@@ -63,6 +63,9 @@ impl Writer<'_> {
             (Ty::Char, Value::Char(value)) => self.string(value.encode_utf8(&mut [0; 4])),
             (Ty::Str, Value::Str(value)) => self.string(value),
             (Ty::Color, Value::Color(value)) => self.string(&color_hex(*value)),
+            (Ty::Enum(id, _), Value::Enum(case, parts)) if parts.is_empty() => {
+                self.string(self.program.enums[*id].cases[*case as usize].name.as_str())
+            }
             _ => return self.nested(ty, value),
         }
         Ok(())
@@ -102,10 +105,6 @@ impl Writer<'_> {
             }
             (Ty::Enum(id, _), Value::Enum(case, payload)) => {
                 let case = &program.enums[*id].cases[*case as usize];
-                if case.payload.is_empty() {
-                    self.string(case.name.as_str());
-                    return Ok(());
-                }
                 self.entries('{', '}', [()].into_iter(), |this, ()| {
                     this.key(case.name.as_str());
                     if let ([(None, ty)], [value]) = (&*case.payload, payload.as_slice()) {

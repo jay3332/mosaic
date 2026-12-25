@@ -42,7 +42,8 @@ fn edit(
             let other = random_style(rng, kind);
             let which = rng.below(18);
             if which == 17 {
-                arena.nodes[id as usize].apart = rng.pick(&[None, Some(0.0), Some(-300.0), Some(70.5)]);
+                arena.nodes[id as usize].apart =
+                    rng.pick(&[None, Some(0.0), Some(-300.0), Some(70.5)]);
             }
             if which == 16 {
                 arena.nodes[id as usize].room = rng.pick(&[None, Some(0.0), Some(0.25), Some(0.7)]);

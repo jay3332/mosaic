@@ -13,6 +13,7 @@ use mosaic_ir::uses::Calls;
 use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
 use crate::analysis::Analysis;
+use crate::circles::Circles;
 use crate::code::value::Fx;
 use crate::code::{closure, function};
 use crate::names::{self, Names};
@@ -40,6 +41,8 @@ pub struct Options {
     pub without: Vec<FuncId>,
     /// For WebAssembly: a page runs the program, which paints into a canvas there.
     pub page: bool,
+    /// A program that runs its tests: what [`crate::testing::prepare`] gave is among the roots.
+    pub tests: bool,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
 }
@@ -56,6 +59,7 @@ impl Options {
             exports: Vec::new(),
             without: Vec::new(),
             page: false,
+            tests: false,
             show_results: false,
         }
     }
@@ -105,6 +109,8 @@ pub struct Cx<'p> {
     pub analysis: Analysis,
     /// Services that are only functions.
     pub services: Services,
+    /// Values that can refer to themselves.
+    pub(crate) circles: Circles,
     /// Calls of foreign and library functions, for those that are used as values.
     pub wrappers: HashMap<FuncId, Code>,
     /// What calling a value of each function type can do.
@@ -222,6 +228,7 @@ const MADE: &[&str] = &[
     "value",
     "values",
     "view",
+    "see",
     "visit",
     "waiting",
     "watch",
@@ -259,6 +266,7 @@ impl<'p> Cx<'p> {
             &options.exports,
         );
         let wrappers = function::wrappers(program, &analysis);
+        let circles = Circles::of(program, &layouts, &services);
         let values_fx = HashMap::default();
         let mut cx = Self {
             program,
@@ -273,6 +281,7 @@ impl<'p> Cx<'p> {
             effects,
             analysis,
             services,
+            circles,
             wrappers,
             values_fx,
             lane_names: HashSet::default(),

@@ -176,15 +176,17 @@ export component Chart {
       }
     }
     Row(gap: space.sm, align: .stretch, hidden: true) {
-      Column(
-        height: plot_height,
-        justify: .between,
-        font: font.caption.numeric,
-        color: color.text_muted,
-        text_align: .end,
-        offset_y: -8px,
-      ) {
-        for mark in scale.marks.reversed() { Text(format(mark), overflow: .clip) }
+      Box(height: plot_height, font: font.caption.numeric, color: color.text_muted) {
+        for mark in scale.marks {
+          // In the middle of its line. In a terminal it is the line, so it stays beside the chart.
+          let y = plot_height * (1.0 - scale.part(mark)) - 8px
+          Text(
+            format(mark),
+            overflow: .clip,
+            align_self: .top_end,
+            offset_y: if control.height < 20px { y.clamp(0px, plot_height - 16px) } else { y },
+          )
+        }
       }
       Column(fill: true, gap: space.sm) {
         Box(

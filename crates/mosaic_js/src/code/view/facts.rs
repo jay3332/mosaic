@@ -8,11 +8,12 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
-    HandlerEvent, Program, StmtKind, ThemeId, Ty,
+    CellId, CellKind, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
+    HandlerEvent, Program, ThemeId, Ty,
 };
 
 use super::Moving;
+use super::super::calls::{Calls, cells_of, does_something};
 
 /// Facts about all components.
 pub(in crate::code) struct Facts {
@@ -28,13 +29,73 @@ pub(in crate::code) struct Facts {
     pub given: Vec<ThemeId>,
     /// Tokens that aren't the same constant in all of [`Facts::themes`], so that code has to ask the theme for them.
     pub varying: BitSet,
-    /// Views are looked for by their `id`.
-    pub asks_focus: bool,
+    /// Components that look for views by their `id`.
+    pub asks_focus: AsksFocus,
+}
+
+/// Which components use `focus.to`.
+#[derive(Default)]
+pub(in crate::code) struct AsksFocus {
+    by: HashSet<CompId>,
+    /// Functions do so that belong to no component, so it can be any.
+    anywhere: bool,
+}
+
+impl AsksFocus {
+    fn of(program: &Program) -> Self {
+        struct Look<'p>(&'p Program, bool);
+        impl Look<'_> {
+            fn called(&mut self, id: FuncId) {
+                if let FuncBody::Intrinsic(name) = &self.0.funcs[id].body {
+                    self.1 |= mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to";
+                }
+            }
+        }
+        impl Visitor for Look<'_> {
+            fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+                self.called(*id);
+            }
+            fn expr(&mut self, e: &Expr) {
+                if let ExprKind::CallService(service, method, ..) = &e.kind {
+                    let all = self.0.comps.iter().filter_map(|comp| comp.implements.as_ref());
+                    for of in all.filter(|of| of.service == *service) {
+                        self.called(of.methods[*method as usize]);
+                    }
+                }
+                walk::walk_expr(self, e);
+            }
+        }
+        let mut out = Self::default();
+        for (id, comp) in program.comps.iter_enumerated() {
+            let mut look = Look(program, false);
+            look.component(comp);
+            if look.1 {
+                out.by.insert(id);
+            }
+        }
+        for func in program.funcs.iter() {
+            let mut look = Look(program, false);
+            look.func(func);
+            if look.1 {
+                match func.owner {
+                    Some((comp, _)) => drop(out.by.insert(comp)),
+                    None => out.anywhere = true,
+                }
+            }
+        }
+        out
+    }
+
+    pub fn has(&self, comp: CompId) -> bool {
+        self.anywhere || self.by.contains(&comp)
+    }
 }
 
 impl Facts {
-    pub fn of(program: &Program) -> Self {
+    pub fn of(program: &Program, services: &Calls) -> Self {
         let mut uses = Uses {
+            program,
+            services,
             comp: None,
             is_free: false,
             found: Vec::new(),
@@ -43,18 +104,18 @@ impl Facts {
         let mut moving = Moving::new();
         // Properties of a call in a function have the values that the function has then.
         for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
-            moving.extend(usage.iter().map(|(_, comp, cell)| (*comp, *cell)));
+            moving.extend(usage.iter().map(|(_, _, comp, cell)| (*comp, *cell)));
         }
         let mut goes_on = true;
         while goes_on {
             goes_on = false;
             for (from, usage) in &uses.found {
                 let Some(from) = from else { continue };
-                for (reads, comp, cell) in usage {
+                for (reads, asks, comp, cell) in usage {
                     if !moving.contains(&(*comp, *cell))
-                        && reads.iter().any(|id| {
-                            changes(program, &moving, *from, CellId::new(id), &mut BitSet::new())
-                        })
+                        && (*asks || reads.iter().any(|id| {
+                            changes(program, services, &moving, *from, CellId::new(id), &mut BitSet::new())
+                        }))
                     {
                         moving.insert((*comp, *cell));
                         goes_on = true;
@@ -70,7 +131,6 @@ impl Facts {
             program,
             has_parts: false,
             themes: Vec::new(),
-            asks_focus: false,
             theme: program.opaques.iter().position(|ty| ty.name == "Theme"),
         };
         walk::walk_program(&mut looks, program);
@@ -95,7 +155,7 @@ impl Facts {
             themes,
             given: looks.themes,
             varying,
-            asks_focus: looks.asks_focus,
+            asks_focus: AsksFocus::of(program),
         }
     }
 }
@@ -120,7 +180,6 @@ struct Looks<'p> {
     program: &'p Program,
     has_parts: bool,
     themes: Vec<ThemeId>,
-    asks_focus: bool,
     /// The number of the type `Theme`.
     theme: Option<usize>,
 }
@@ -141,16 +200,12 @@ impl Visitor for Looks<'_> {
         }
         walk::walk_expr(self, e);
     }
-    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
-        if let FuncBody::Intrinsic(name) = &self.program.funcs[*id].body {
-            self.asks_focus |= mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to";
-        }
-    }
 }
 
 /// Whether a cell can have another value later.
 fn changes(
     program: &Program,
+    services: &Calls,
     moving: &Moving,
     comp: CompId,
     id: CellId,
@@ -163,46 +218,28 @@ fn changes(
     match &program.comps[comp].cells[id].kind {
         CellKind::Prop => moving.contains(&(comp, id)),
         CellKind::Computed(code) | CellKind::Let(code) => {
-            let read = reads(program, code);
-            read.iter().any(|id| changes(program, moving, comp, CellId::new(id), seen))
+            let read = cells_of(program, code);
+            !services.in_expr(&code.expr).is_empty()
+                || (read.iter()).any(|id| changes(program, services, moving, comp, CellId::new(id), seen))
         }
         _ => true,
     }
 }
 
-/// The cells that a code reads, also through functions.
-fn reads(program: &Program, code: &Code) -> BitSet {
-    reads_of(program, &code.expr)
-}
-
-fn reads_of(program: &Program, e: &Expr) -> BitSet {
-    struct Reads<'a>(&'a Program, BitSet);
-    impl Visitor for Reads<'_> {
-        fn cell(&mut self, id: &CellId) {
-            self.1.insert(id.index());
-        }
-        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
-            if self.0.funcs[*id].owner.is_some() {
-                self.1.union_with(&self.0.funcs[*id].reads);
-            }
-        }
-    }
-    let mut reads = Reads(program, BitSet::new());
-    reads.expr(e);
-    reads.1
-}
-
-type Given = Vec<(BitSet, CompId, CellId)>;
+/// What a property is given: the cells that it reads, whether it depends on a service through functions, and which property it is.
+type Given = Vec<(BitSet, bool, CompId, CellId)>;
 
 /// Finds every call of a component.
-struct Uses {
+struct Uses<'p> {
+    program: &'p Program,
+    services: &'p Calls,
     comp: Option<CompId>,
     /// In a function, whose variables can be part of the properties.
     is_free: bool,
     found: Vec<(Option<CompId>, Given)>,
 }
 
-impl Visitor for Uses {
+impl Visitor for Uses<'_> {
     fn component(&mut self, comp: &Component) {
         self.comp = Some(CompId(self.comp.map_or(0, |id| id.0 + 1)));
         walk::walk_component(self, comp);
@@ -215,15 +252,8 @@ impl Visitor for Uses {
     fn comp_use(&mut self, usage: &CompUse) {
         let from = if self.is_free { None } else { self.comp };
         let given = usage.props.iter().map(|(cell, code)| {
-            let mut read = BitSet::new();
-            struct Cells<'a>(&'a mut BitSet);
-            impl Visitor for Cells<'_> {
-                fn cell(&mut self, id: &CellId) {
-                    self.0.insert(id.index());
-                }
-            }
-            Cells(&mut read).code(code);
-            (read, usage.comp, *cell)
+            let asks = !self.services.in_expr(&code.expr).is_empty();
+            (cells_of(self.program, code), asks, usage.comp, *cell)
         });
         self.found.push((from, given.collect()));
         walk::walk_comp_use(self, usage);
@@ -258,44 +288,4 @@ fn is_ordered(program: &Program) -> bool {
         search.component(comp);
     }
     search.1
-}
-
-/// Whether evaluating a value can change something outside of it.
-fn does_something(program: &Program, e: &Expr) -> bool {
-    struct Search<'p> {
-        program: &'p Program,
-        found: bool,
-        seen: HashSet<FuncId>,
-    }
-    impl Visitor for Search<'_> {
-        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
-            if !self.found && self.seen.insert(*id) {
-                match &self.program.funcs[*id].body {
-                    FuncBody::Expr(body) => self.expr(body),
-                    FuncBody::Intrinsic(name) => {
-                        self.found |= !mosaic_ir::intrinsics::info(name.as_str()).pure;
-                    }
-                    _ => self.found = true,
-                }
-            }
-        }
-        fn expr(&mut self, e: &Expr) {
-            self.found |= matches!(
-                e.kind,
-                ExprKind::CallService(..) | ExprKind::Emit(..) | ExprKind::Spawn(_)
-            );
-            walk::walk_expr(self, e);
-        }
-        fn stmt(&mut self, s: &mosaic_ir::Stmt) {
-            self.found |= matches!(s.kind, StmtKind::Defer(_));
-            walk::walk_stmt(self, s);
-        }
-    }
-    let mut search = Search {
-        program,
-        found: false,
-        seen: HashSet::new(),
-    };
-    search.expr(e);
-    search.found
 }

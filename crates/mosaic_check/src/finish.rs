@@ -1,12 +1,15 @@
 //! Which diagnostics are shown in the end, and in which order.
 
-use mosaic_base::diagnostic::Edit;
+use mosaic_base::diagnostic::{Edit, Label};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_syntax::ast;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
 use crate::text::is_inside;
+
+/// How many places one diagnostic points to, besides its own.
+const MOST_PLACES: usize = 5;
 
 /// Files with mistakes in how they are written, and what is known about those places.
 #[derive(Default)]
@@ -192,6 +195,13 @@ impl<'a> Checker<'a> {
             .filter(|d| d.is_error())
             .map(|d| (d.span.file, d.span.start))
             .collect();
+        // Nor is what stands in code that nothing gets to.
+        let dead = self
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "match.unreachable");
+        let dead = dead.flat_map(|d| d.fixes.iter().flat_map(|fix| &fix.edits));
+        let dead: Vec<Span> = dead.map(|edit| edit.span).collect();
         self.diagnostics.retain(|d| {
             let at = d.span;
             let is_unused = matches!(d.code, "import.unused" | "name.unused" | "needs.unused");
@@ -200,17 +210,21 @@ impl<'a> Checker<'a> {
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
             // The text next to a fix is read in another way when the fix is there.
             let follows = follows
-                || self.broken.understood.iter().any(|of| {
-                    of.file == at.file && of.start <= at.end && at.start <= of.end
-                });
+                || self
+                    .broken
+                    .understood
+                    .iter()
+                    .any(|of| of.file == at.file && of.start <= at.end && at.start <= of.end);
             let in_broken = self.broken.places.contains_key(&at.file);
             let may_be_lost = matches!(
                 d.code,
                 "name.unknown" | "type.unknown_member" | "import.unknown_item"
             ) && lost.contains(&at.file);
             let missing_import = d.code == "name.unknown" && self.broken.imports.contains(&at.file);
-            let is_moot =
-                is_unused && (partial.contains(&at.file) || wrong.contains(&(at.file, at.start)));
+            let is_moot = is_unused
+                && (partial.contains(&at.file)
+                    || wrong.contains(&(at.file, at.start))
+                    || dead.iter().any(|dead| is_inside(at, *dead)));
             !(follows || missing_import || may_be_lost || in_broken && !d.is_error() || is_moot)
         });
         self.rename_uses();
@@ -223,6 +237,40 @@ impl<'a> Checker<'a> {
             .sort_by_key(|d| (d.span.file, d.span.start, d.span.end, d.code));
         self.diagnostics
             .dedup_by(|a, b| a.code == b.code && a.span == b.span && a.message == b.message);
+        self.once_for_each_fix();
+    }
+
+    /// Two errors that the same change repairs are one mistake, such as a `let` that is assigned twice. The first one shows
+    /// the places of the others.
+    fn once_for_each_fix(&mut self) {
+        let mut firsts: Map<(Span, String), usize> = Map::default();
+        let mut kept: Vec<Diagnostic> = Vec::with_capacity(self.diagnostics.len());
+        for diagnostic in self.diagnostics.drain(..) {
+            let edit = match diagnostic.fixes.first().map(|fix| &fix.edits[..]) {
+                Some([edit]) if diagnostic.is_error() => (edit.span, edit.text.clone()),
+                _ => {
+                    kept.push(diagnostic);
+                    continue;
+                }
+            };
+            let Some(first) = firsts.get(&edit) else {
+                firsts.insert(edit, kept.len());
+                kept.push(diagnostic);
+                continue;
+            };
+            let first = &mut kept[*first];
+            if first.labels.len() >= MOST_PLACES || first.span == diagnostic.span {
+                continue;
+            }
+            first.labels.push(Label {
+                span: diagnostic.span,
+                message: match first.message == diagnostic.message {
+                    true => "the same here".to_owned(),
+                    false => diagnostic.message,
+                },
+            });
+        }
+        self.diagnostics = kept;
     }
 
     /// Another name for a definition is written at all of its uses too.

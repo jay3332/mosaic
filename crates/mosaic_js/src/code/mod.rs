@@ -5,6 +5,7 @@
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
 mod call;
+mod calls;
 mod constants;
 mod equal;
 mod expr;
@@ -125,18 +126,24 @@ pub struct Gen<'p> {
     globals: HashMap<GlobalId, constants::Place>,
     helpers: HashMap<(Helper, TyId), Var>,
     todo: VecDeque<Todo>,
+    /// The next block waits at its end for the removal of the instance.
+    parks: bool,
     /// Finished items, sorted later.
     items: Vec<(Order, Item)>,
     /// Packages that foreign functions come from.
     packages: HashMap<Symbol, Var>,
     tasks: tasks::Facts,
     members: members::Facts,
+    /// What is read of services.
+    services: calls::Calls,
     /// The implementation of each service where nothing else is provided.
     defaults: Defaults,
     /// The languages of the program, if something needs them.
     speech: Option<locale::Speech>,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
+    /// Functions that make them with the default values of their properties.
+    default_makers: HashMap<CompId, Var>,
     /// What is known about views.
     views: view::Views<'p>,
     /// What the program needs and nobody generates yet.
@@ -284,12 +291,15 @@ impl<'p> Gen<'p> {
             globals: HashMap::new(),
             helpers: HashMap::new(),
             todo: VecDeque::new(),
+            parks: false,
             items: Vec::new(),
             packages: HashMap::new(),
             tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
+            services: calls::Calls::of(program),
             speech: None,
             makers: HashMap::new(),
+            default_makers: HashMap::new(),
             views: view::Views::default(),
             defaults,
             missing: Vec::new(),

@@ -18,9 +18,18 @@ const OTHERS: &[(&str, &str)] = &[
 
 /// Files that some of them read.
 const FILES: &[(&str, &str)] = &[
-    ("readme.md", "# A title\n\nSome *text* with a [link](https://example.com).\n\n- one\n- two\n"),
-    ("data.json", "{\"name\": \"Ana\", \"trips\": [1, 2, {\"to\": \"Lisbon\"}], \"none\": null}\n"),
-    ("main.c", "#include <stdio.h>\n\nint main(void) {\n\tputs(\"hello\"); // says it\n\treturn 0;\n}\n"),
+    (
+        "readme.md",
+        "# A title\n\nSome *text* with a [link](https://example.com).\n\n- one\n- two\n",
+    ),
+    (
+        "data.json",
+        "{\"name\": \"Ana\", \"trips\": [1, 2, {\"to\": \"Lisbon\"}], \"none\": null}\n",
+    ),
+    (
+        "main.c",
+        "#include <stdio.h>\n\nint main(void) {\n\tputs(\"hello\"); // says it\n\treturn 0;\n}\n",
+    ),
     ("photos/list.txt", "a\nb\nc\n"),
 ];
 
@@ -45,10 +54,45 @@ fn all() -> Vec<(String, PathBuf)> {
 /// Does things until the program ends or has seen enough of them.
 fn torment(play: &mut Play, random: &mut Random) -> Vec<String> {
     const KEYS: &[&str] = &[
-        "Tab", "Tab", "Tab", "Shift+Tab", "Enter", "Enter", "Space", "Escape", "Up", "Down", "Down", "Left",
-        "Right", "Home", "End", "PageUp", "PageDown", "Backspace", "Delete", "a", "j", "k", "n", "x", "1", "9",
-        "?", "/", ":", "Ctrl+A", "Ctrl+F", "Ctrl+K", "Ctrl+S", "Ctrl+Z", "Ctrl+Right", "Shift+Down", "F2",
-        "Alt+Up", "\"日本 é\"",
+        "Tab",
+        "Tab",
+        "Tab",
+        "Shift+Tab",
+        "Enter",
+        "Enter",
+        "Space",
+        "Escape",
+        "Up",
+        "Down",
+        "Down",
+        "Left",
+        "Right",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "Backspace",
+        "Delete",
+        "a",
+        "j",
+        "k",
+        "n",
+        "x",
+        "1",
+        "9",
+        "?",
+        "/",
+        ":",
+        "Ctrl+A",
+        "Ctrl+F",
+        "Ctrl+K",
+        "Ctrl+S",
+        "Ctrl+Z",
+        "Ctrl+Right",
+        "Shift+Down",
+        "F2",
+        "Alt+Up",
+        "\"日本 é\"",
     ];
     let mut done = Vec::new();
     let mut size = (100, 30);
@@ -90,7 +134,11 @@ fn torment(play: &mut Play, random: &mut Random) -> Vec<String> {
         done.push(what);
         let screen = play.screen().text();
         // What the sheet over a program that has stopped says, as far as it fits.
-        assert!(!screen.contains("r starts again"), "it stopped after\n{}\n{screen}", done.join("\n"));
+        assert!(
+            !screen.contains("r starts again"),
+            "it stopped after\n{}\n{screen}",
+            done.join("\n")
+        );
     }
     done
 }
@@ -98,7 +146,9 @@ fn torment(play: &mut Play, random: &mut Random) -> Vec<String> {
 #[test]
 fn every_example_runs() {
     let only = std::env::var("MOSAIC_EXAMPLE").ok();
-    let seed = std::env::var("MOSAIC_SEED").ok().and_then(|seed| seed.parse().ok());
+    let seed = std::env::var("MOSAIC_SEED")
+        .ok()
+        .and_then(|seed| seed.parse().ok());
     let examples: Vec<_> = all()
         .into_iter()
         .filter(|(name, _)| only.as_ref().is_none_or(|only| only == name))
@@ -114,7 +164,8 @@ fn every_example_runs() {
                     play.wait_for(why);
                     return;
                 }
-                play.session.wait_until("a picture", |t| !t.text().is_empty());
+                play.session
+                    .wait_until("a picture", |t| !t.text().is_empty());
                 play.rest(300);
                 let first = play.screen().text();
                 assert!(!first.contains("The program starts when"), "{first}");
@@ -122,7 +173,10 @@ fn every_example_runs() {
                 play.quit();
             };
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
-                failed.lock().expect("nobody panics with it").push(name.clone());
+                failed
+                    .lock()
+                    .expect("nobody panics with it")
+                    .push(name.clone());
             }
         }
     };

@@ -68,7 +68,7 @@ export const enter = b => {
   const nodes = freshNodes(), late = isFresh(parent), from = b._up._leaving?.get(b._id);
   elementsOf(b).forEach((el, i) => {
     nodes.add(el);
-    if (el._motion || el._exit) addStage(parent);               //?STAGE
+    if (el._motion || el._exit || el._goes) addStage(parent);   //?STAGE
     if (el._enter && !late && !document.hidden) entering.set(el, from?.[i]);
     else from?.[i]?.remove();
   });
@@ -85,6 +85,8 @@ export const addStage = parent => {
   stages.set(parent, 0);
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
 };
+/** `_goes` works out `_exit` where it isn't always the same. Whoever leaves does so once more, with the states as they are then. */
+export const lastExit = b => elementsOf(b).forEach(el => el._goes?.());
 /** What was seen there: for each of these views its place, whether that is near what is visible, and for `exit` its box. */
 export const seen = new Map;
 /** From the top start corner of the parent. */
@@ -95,10 +97,10 @@ export const lookAt = (state, parent) => {
   stages.set(parent, 1);
   let outer;
   for (const el of parent.children) {
-    let goes = el._exit && !el._exit._collapse;                 //?EXIT
+    let goes = el._goes || el._exit && !el._exit._collapse;     //?EXIT
     goes ||= el.querySelector('[data-leave]') && !el._exit;     //?DEEP
     if (el._leaves || fresh._nodes?.has(el) || !(el._motion || el._exit
-      || goes                                                   //?DEEP
+      || goes                                                   //?EXIT
     )) continue;
     outer ||= parent.getBoundingClientRect();
     const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer), _near: isNear(own), _box: undefined };
@@ -114,7 +116,7 @@ export const beforeChange = r => {
   const parent = parentOf(r);
   if (!parent.isConnected || document.hidden || adopting._nodes) return;
   // Views that came with the parent, and not one by one.
-  if (!r._looked) r._looked = true, [...parent.children].some(el => el._motion || el._exit) && addStage(parent);
+  if (!r._looked) r._looked = true, [...parent.children].some(el => el._motion || el._exit || el._goes) && addStage(parent);
   if (!stages.get(parent)) {
     if (parent.querySelector('[data-leave]')) addStage(parent);   //?DEEP
     if (!stages.has(parent) || fresh._nodes && isFresh(parent)) return;

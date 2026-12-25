@@ -401,6 +401,8 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_locale",
+ "mosaic_paint",
+ "mosaic_scene",
 ]
 
 [[package]]

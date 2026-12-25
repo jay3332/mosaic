@@ -379,10 +379,12 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     // The size of an icon is that of its drawing.
     let [width, height] = match (width, height) {
         (width, height) if !icon => [width, height],
-        (width, height) => [(width, &frame_x), (height, &frame_y)].map(|(size, frame)| match size {
-            Size::Px(v) => Size::Px(Length::sum([v, frame.clone()])),
-            size => size,
-        }),
+        (width, height) => {
+            [(width, &frame_x), (height, &frame_y)].map(|(size, frame)| match size {
+                Size::Px(v) => Size::Px(Length::sum([v, frame.clone()])),
+                size => size,
+            })
+        }
     };
     let covers = image && matches!(height, Size::Fill(_) | Size::Part(..));
     let filled = state.is_positive(PropId::Fill);

@@ -159,8 +159,11 @@ export component Avatar {
   if let picture = photo {
     Image(picture, label: name, size: diameter, radius: radius.full, fit: .cover)
   } else {
+    // Where a control is one line, so are two letters.
+    let is_line = control.height < 20px && diameter < 48px
     Box(
-      size: diameter,
+      width: if is_line { 32px } else { diameter },
+      height: if is_line { 16px } else { diameter },
       radius: radius.full,
       align: .center,
       role: .image,

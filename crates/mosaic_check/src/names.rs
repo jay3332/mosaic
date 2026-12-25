@@ -131,19 +131,16 @@ impl<'a> Checker<'a> {
         let is_shown = next.trim_start().starts_with(['(', '{']);
         let is_meant = |foreign: &&Foreign| {
             let is_component = foreign.write.starts_with(char::is_uppercase);
-            !is_component || text.starts_with(char::is_uppercase) || is_shown && is_tag(text)
+            wanted != Wanted::Value || !is_component || text.starts_with(char::is_uppercase) || is_shown && is_tag(text)
         };
         if let Some(foreign) = foreign(text, used).filter(is_meant) {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
             if foreign.same {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
-                    format!("use `{}`", foreign.write),
-                    name.span,
-                    foreign.write,
-                );
+                let title = format!("use `{}`", foreign.write);
+                let edits = self.renamed(name.span, foreign.write);
+                diagnostic = diagnostic.fix_edits(FixStatus::Certain, title, edits);
             } else if !foreign.write.is_empty() && foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(format!("it is `{}` in Mosaic", foreign.write));
             }
@@ -192,6 +189,40 @@ impl<'a> Checker<'a> {
             diagnostic = diagnostic.note(SIGN);
         }
         self.report(diagnostic);
+    }
+
+    /// The edits that give something at a place the name that it has here.
+    pub(crate) fn renamed(&self, name: Span, write: &str) -> Vec<Edit> {
+        let mut edits = vec![Edit {
+            span: name,
+            text: write.to_string(),
+        }];
+        // `rgba(0, 0, 0, 0.5)` and `.opacity(0.5)`: how much of a color is seen is a percentage here.
+        let count = match write {
+            "rgb" => 4,
+            "faded" => 1,
+            _ => return edits,
+        };
+        let text = &self.project.sources.file(name.file).text;
+        let args = text[name.end as usize..].strip_prefix('(');
+        let Some((args, _)) = args.and_then(|rest| rest.split_once(')')) else {
+            return edits;
+        };
+        let last = args.rsplit(',').next().unwrap_or(args).trim_start();
+        let is_number = last.starts_with(|c: char| c.is_ascii_digit());
+        if args.split(',').count() == count
+            && is_number
+            && let Ok(share) = last.trim_end().parse::<f64>()
+            && (0.0..=1.0).contains(&share)
+        {
+            let end = name.end + 1 + args.len() as u32;
+            let start = end - last.len() as u32;
+            edits.push(Edit {
+                span: Span::new(name.file, start, start + last.trim_end().len() as u32),
+                text: format!("{}%", (share * 1e6).round() / 1e4),
+            });
+        }
+        edits
     }
 
     /// Reports a name such as `T` that is meant as a type parameter, once for the item that should declare it.

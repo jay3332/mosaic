@@ -1,9 +1,9 @@
 //! Values that need themselves, and states that need states which come after them.
 
 use mosaic_base::diagnostic::Edit;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{BitSet, Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
-use mosaic_ir::{CellId, CellKind, Code, CompId, Component, ExprKind, Program};
+use mosaic_ir::{CellId, CellKind, Code, CompId, Component, ExprKind, FuncBody, FuncId, Program};
 
 use crate::checker::Checker;
 use crate::comps::Sort;
@@ -41,24 +41,92 @@ fn source(comp: &Component, cell: CellId) -> CellId {
 
 /// Every cell that a cell needs before it has a value, itself only if it is in a circle. States count, but not what they
 /// were made from.
-fn needed(comp: &Component, cell: CellId) -> Vec<CellId> {
-    let mut found: Vec<CellId> = Vec::new();
-    let mut open = vec![cell];
-    while let Some(at) = open.pop() {
-        if at != cell && matches!(comp.cells[at].kind, CellKind::State(_)) {
-            continue;
+struct Needs(Vec<BitSet>);
+
+impl Needs {
+    fn new(comp: &Component) -> Self {
+        let cells = || (0..comp.cells.len()).map(|i| CellId(i as u32));
+        let is_state = |cell: usize| matches!(comp.cells.raw[cell].kind, CellKind::State(_));
+        let direct: Vec<Vec<usize>> = cells()
+            .map(|cell| {
+                let deps = code_of(comp, cell).map(|code| code.deps.iter());
+                let deps = deps.into_iter().flatten();
+                deps.map(|i| source(comp, CellId(i as u32)).0 as usize)
+                    .collect()
+            })
+            .collect();
+        let mut all = vec![BitSet::new(); direct.len()];
+        let order = after_their_needs(&direct);
+        // Only circles take more than one round.
+        let mut is_new = true;
+        while is_new {
+            is_new = false;
+            for &cell in &order {
+                let mut found = std::mem::take(&mut all[cell]);
+                for &next in &direct[cell] {
+                    is_new |= found.insert(next);
+                    if !is_state(next) {
+                        is_new |= next != cell && found.union_with(&all[next]);
+                    }
+                }
+                all[cell] = found;
+            }
         }
-        let Some(code) = code_of(comp, at) else {
-            continue;
-        };
-        for next in code.deps.iter().map(|i| source(comp, CellId(i as u32))) {
-            if !found.contains(&next) {
-                found.push(next);
-                open.push(next);
+        Self(all)
+    }
+
+    fn of(&self, cell: CellId) -> impl Iterator<Item = CellId> + '_ {
+        self.0[cell.0 as usize].iter().map(|i| CellId(i as u32))
+    }
+
+    fn has(&self, cell: CellId, needed: CellId) -> bool {
+        self.0[cell.0 as usize].contains(needed.0 as usize)
+    }
+}
+
+/// The numbers of all lists, each after those that are in its list if there is no circle.
+fn after_their_needs(direct: &[Vec<usize>]) -> Vec<usize> {
+    let mut order = Vec::with_capacity(direct.len());
+    let mut seen = vec![false; direct.len()];
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    for from in 0..direct.len() {
+        if !std::mem::replace(&mut seen[from], true) {
+            open.push((from, 0));
+        }
+        while let Some((at, done)) = open.last_mut() {
+            match direct[*at].get(*done) {
+                Some(&next) => {
+                    *done += 1;
+                    if !std::mem::replace(&mut seen[next], true) {
+                        open.push((next, 0));
+                    }
+                }
+                None => {
+                    order.push(*at);
+                    open.pop();
+                }
             }
         }
     }
-    found
+    order
+}
+
+/// The cells that a function reads itself, or in functions that it calls. `Func::reads` also has those that these cells read.
+fn read_by(program: &Program, func: FuncId, seen: &mut Vec<FuncId>, reads: &mut Vec<CellId>) {
+    let FuncBody::Expr(body) = &program.funcs[func].body else {
+        return;
+    };
+    if seen.contains(&func) {
+        return;
+    }
+    seen.push(func);
+    each_expr(body, &mut |e| match &e.kind {
+        ExprKind::Cell(cell) => reads.push(*cell),
+        ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
+            read_by(program, *func, seen, reads);
+        }
+        _ => {}
+    });
 }
 
 /// The uses in the code of a cell, those in functions at the place of the call.
@@ -80,9 +148,11 @@ fn steps(program: &Program, comp: &Component, cell: CellId) -> Vec<Step> {
                 return;
             }
             let name = of.name.as_str().rsplit('.').next().unwrap_or("");
-            found.extend(of.reads.iter().map(|to| Step {
+            let mut reads = Vec::new();
+            read_by(program, *func, &mut Vec::new(), &mut reads);
+            found.extend(reads.into_iter().map(|to| Step {
                 from: cell,
-                to: source(comp, CellId(to as u32)),
+                to: source(comp, to),
                 through: (of.captures == 0 && !name.is_empty()).then_some(Symbol::new(name)),
                 span: e.span,
             }));
@@ -99,11 +169,12 @@ impl Checker<'_> {
                 continue;
             }
             let count = self.program.comps[comp].cells.len();
+            let needs = Needs::new(&self.program.comps[comp]);
             for cell in (0..count).map(|i| CellId(i as u32)) {
                 match self.program.comps[comp].cells[cell].kind {
-                    CellKind::State(_) => self.state_order(comp, cell),
+                    CellKind::State(_) => self.state_order(comp, cell, &needs),
                     CellKind::Computed(_) | CellKind::Async { .. } | CellKind::Prop => {
-                        self.cell_circle(comp, cell);
+                        self.cell_circle(comp, cell, &needs);
                     }
                     _ => {}
                 }
@@ -112,12 +183,12 @@ impl Checker<'_> {
     }
 
     /// Reports a value that needs itself.
-    fn cell_circle(&mut self, comp: CompId, cell: CellId) {
+    fn cell_circle(&mut self, comp: CompId, cell: CellId, needs: &Needs) {
         if self.comps[comp].circles.contains(&cell) {
             return;
         }
         let of = &self.program.comps[comp];
-        if !needed(of, cell).contains(&cell) {
+        if !needs.has(cell, cell) {
             return;
         }
         // The way back, over cells that also lead to it.
@@ -130,7 +201,7 @@ impl Checker<'_> {
                 !way.iter().any(|w| w.from == s.to)
                     && s.to != at
                     && !matches!(of.cells[s.to].kind, CellKind::State(_))
-                    && needed(of, s.to).contains(&cell)
+                    && needs.has(s.to, cell)
             };
             let Some(step) = all.iter().find(back).or_else(|| all.iter().find(further)) else {
                 break;
@@ -141,8 +212,10 @@ impl Checker<'_> {
                 break;
             }
         }
-        self.comps[comp].circles.extend(way.iter().map(|s| s.from));
-        self.comps[comp].circles.insert(cell);
+        // Another way around through the same cells isn't another mistake.
+        let around = needs.of(cell).filter(|c| needs.has(*c, cell));
+        let around: Vec<CellId> = around.collect();
+        self.comps[comp].circles.extend(around);
         self.report_cell_circle(comp, cell, &way);
     }
 
@@ -205,7 +278,7 @@ impl Checker<'_> {
             (next >= way[*at].from).then_some((way[*at], next))
         });
         match wrong {
-            Some((step, later)) => self.report_order(comp, step, later, false),
+            Some((step, later)) => self.report_order(comp, step, later, None),
             None => self.report_cell_circle(comp, way[0].from, &way),
         }
     }
@@ -213,7 +286,7 @@ impl Checker<'_> {
     // States
 
     /// Reports a first value that uses something that has none yet.
-    fn state_order(&mut self, comp: CompId, cell: CellId) {
+    fn state_order(&mut self, comp: CompId, cell: CellId, needs: &Needs) {
         if self.comps[comp].circles.contains(&cell) {
             return;
         }
@@ -223,22 +296,29 @@ impl Checker<'_> {
             CellKind::Async { .. } => true,
             _ => false,
         };
-        let Some(later) = needed(of, cell).into_iter().filter(|c| is_later(*c)).min() else {
+        let Some(later) = needs.of(cell).find(|c| is_later(*c)) else {
             return;
         };
         let all = steps(&self.program, of, cell);
         let direct = all.iter().find(|s| s.to == later);
-        let step = direct.or_else(|| all.iter().find(|s| needed(of, s.to).contains(&later)));
+        let step = direct.or_else(|| all.iter().find(|s| needs.has(s.to, later)));
         let step = step.copied().unwrap_or(Step {
             from: cell,
             to: later,
             through: None,
             span: of.cells[cell].span,
         });
-        self.report_order(comp, step, later, true);
+        self.report_order(comp, step, later, Some(needs));
     }
 
-    fn report_order(&mut self, comp: CompId, step: Step, later: CellId, can_move: bool) {
+    /// A declaration can only move if it is known what each cell needs.
+    fn report_order(
+        &mut self,
+        comp: CompId,
+        step: Step,
+        later: CellId,
+        needs: Option<&Needs>,
+    ) {
         let of = &self.program.comps[comp];
         let cell = step.from;
         let (name, other) = (of.cells[cell].name, of.cells[later].name);
@@ -267,7 +347,7 @@ impl Checker<'_> {
                 "a `computed` value follows `{other}`, and a `watch` can store what it brings"
             ));
         }
-        if can_move && let Some(edits) = self.move_below(comp, cell, later) {
+        if let Some(edits) = needs.and_then(|n| self.move_below(comp, cell, later, n)) {
             diagnostic = diagnostic.fix_edits(
                 FixStatus::Likely,
                 format!("declare `{name}` after `{other}`"),
@@ -278,19 +358,22 @@ impl Checker<'_> {
     }
 
     /// Puts the declaration of a state below another one, if no other first value then lacks it.
-    fn move_below(&self, comp: CompId, cell: CellId, later: CellId) -> Option<Vec<Edit>> {
+    fn move_below(
+        &self,
+        comp: CompId,
+        cell: CellId,
+        later: CellId,
+        needs: &Needs,
+    ) -> Option<Vec<Edit>> {
         let of = &self.program.comps[comp];
         let is_state = |c: &CellId| matches!(of.cells[*c].kind, CellKind::State(_));
         if cell == later || !is_state(&later) {
             return None;
         }
         // Everything that it uses must be there by then, and nothing between may use it.
-        let all_there = needed(of, cell)
-            .iter()
-            .filter(|c| is_state(c))
-            .all(|c| *c <= later);
+        let all_there = needs.of(cell).filter(is_state).all(|c| c <= later);
         let mut between = (cell.0 + 1..=later.0).map(CellId).filter(is_state);
-        if !all_there || between.any(|c| needed(of, c).contains(&cell)) {
+        if !all_there || between.any(|c| needs.has(c, cell)) {
             return None;
         }
         let line = |cell: CellId| {

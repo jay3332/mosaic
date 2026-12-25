@@ -7,6 +7,7 @@ mod core;
 mod error;
 mod flags;
 mod hash;
+mod links;
 mod rust;
 
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use compiler::{Compiler, Kind};
 pub use error::Error;
+pub use links::{Link, Links};
 
 use crate::context::Options;
 use crate::file::File;
@@ -34,10 +36,8 @@ pub struct Build<'a> {
     pub extra: &'a [File],
     /// Libraries and objects that are linked, and arguments for the linker such as `-lm`.
     pub link: &'a [String],
-    /// Folders with headers of C libraries: `include` of `[link.x]` in `mosaic.toml`. The `sources` there belong to `extra`.
-    pub include: &'a [PathBuf],
-    /// Folders with C libraries: `folders` of `[link.x]`.
-    pub folders: &'a [PathBuf],
+    /// Where C libraries are: `[link.x]` in `mosaic.toml`.
+    pub links: &'a Links,
     /// Where compiled files are kept, for all programs of a person.
     pub cache: &'a Path,
     /// The program that is made.
@@ -131,7 +131,10 @@ impl Build<'_> {
         let mut core_flags = flags.clone();
         core_flags.extend(compiler.core_flags(self.options));
         let mut library_flags = flags.clone();
-        library_flags.extend(self.include.iter().map(|folder| compiler.include(folder)));
+        library_flags.extend(self.links.include.iter().map(|folder| compiler.include(folder)));
+        // It is code of other people.
+        let mut source_flags = library_flags.clone();
+        source_flags.push(compiler.no_warnings().to_owned());
         let mut units: Vec<Unit> = Vec::new();
         units.extend(
             self.output
@@ -153,6 +156,16 @@ impl Build<'_> {
             library: Some(library),
             ..Unit::made(&library.file, &library_flags)
         }));
+        for path in &self.links.sources {
+            let name = path.file_name().and_then(|name| name.to_str());
+            units.push(Unit {
+                name: name.unwrap_or("source.c"),
+                text: Text::There(path.clone()),
+                flags: &source_flags,
+                library: None,
+                includes: true,
+            });
+        }
         for name in core::sources() {
             units.push(Unit {
                 name,
@@ -272,7 +285,8 @@ impl Build<'_> {
             compiler.link_flags(self.options)
         };
         args.extend(
-            self.folders
+            self.links
+                .folders
                 .iter()
                 .map(|folder| compiler.link_folder(folder)),
         );
@@ -282,7 +296,7 @@ impl Build<'_> {
                     .options
                     .iter()
                     .filter(|(name, _)| name == "link")
-                    .map(|(_, name)| compiler.link_library(name)),
+                    .filter_map(|(_, name)| self.links.argument(compiler, name)),
             );
         }
         args.extend(

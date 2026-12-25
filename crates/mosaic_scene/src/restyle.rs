@@ -409,7 +409,9 @@ impl Scene {
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
-        let layer = node.layer().map(|layer| (layer.limits, layer.is_in_window()));
+        let layer = node
+            .layer()
+            .map(|layer| (layer.limits, layer.is_in_window()));
         let base = node.base_layout().clone();
         if pads == (0.0, 0.0) && layer.is_none() {
             if self.nodes[ix]

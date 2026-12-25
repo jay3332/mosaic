@@ -204,7 +204,11 @@ fn services() {
 
 #[test]
 fn seams() {
-    check("seams.mos", include_str!("library/seams.mos"), "undone");
+    check(
+        "seams.mos",
+        include_str!("library/seams.mos"),
+        "undone\nheard the last word",
+    );
 }
 
 const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";

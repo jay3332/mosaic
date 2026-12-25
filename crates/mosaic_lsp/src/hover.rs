@@ -50,13 +50,15 @@ fn built_in(question: &Question, analysis: &Analysis, name: Span) -> Option<Stri
     let path = path_to(&question.parsed().module, name)?;
     let is_member = matches!(path.as_slice(), [.., Node::Expr(e), Node::Ident(_)]
         if matches!(e.kind, ExprKind::Member { .. }));
-    let call = facts::call(text).filter(|_| is_member);
-    let head = match (call, ty) {
+    let is_explored = matches!(path.as_slice(), [Node::Item(item), ..]
+        if matches!(item.kind, ItemKind::Explore(_)));
+    let is_fact = is_member || is_explored || ty.is_some();
+    let docs = facts::docs(text).filter(|_| is_fact);
+    let head = match (facts::call(text).filter(|_| is_member), ty) {
         (Some(call), _) => call.to_owned(),
         (None, Some(ty)) => format!("{text}: {}", analysis.show(ty)),
-        (None, None) => return None,
+        (None, None) => docs.map(|_| text.to_owned())?,
     };
-    let docs = facts::docs(text).filter(|_| ty.is_some() || is_member);
     let docs = docs.map(|docs| format!("\n\n{docs}")).unwrap_or_default();
     Some(format!("```mosaic\n{head}\n```{docs}"))
 }

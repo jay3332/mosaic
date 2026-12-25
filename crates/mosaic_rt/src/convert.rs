@@ -136,6 +136,11 @@ pub(crate) fn motion(m: &abi::Motion) -> Option<scene::Motion> {
     }
 }
 
+/// The motion that a `Transition` says itself.
+pub(crate) fn own_motion(t: &abi::Transition) -> Option<scene::Motion> {
+    if t.motion.has { motion(&t.motion.value) } else { None }
+}
+
 /// `Transition`. `usual` is the motion if it doesn't have its own.
 pub(crate) fn transition(
     t: &abi::Transition,
@@ -148,7 +153,7 @@ pub(crate) fn transition(
         scale: t.scale as f32,
         rotate: t.rotate as f32,
         collapse: t.collapse,
-        motion: motion(&t.motion).unwrap_or_else(usual),
+        motion: own_motion(t).unwrap_or_else(usual),
         delay: t.delay as f32,
         repeats: Repeat::from_u8(t.repeats).unwrap_or(Repeat::Once),
         with_parent: t.with_parent,

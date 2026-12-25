@@ -129,6 +129,12 @@ pub(crate) fn plan<'p>(
         spot_of,
         ..
     } = builder;
+    let new = names.unique(format!("{name}_new"));
+    for frame in &frames {
+        for part in PARTS {
+            names.reserve(&format!("{}_{part}", frame.name));
+        }
+    }
     let mut given = 0;
     for (cell, of) in comp.cells.iter_enumerated() {
         cells[cell].frame = of.block.map_or(0, |b| frame_of[b]);
@@ -157,7 +163,6 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
-    let new = names.unique(format!("{name}_new"));
     let mut plan = Plan {
         id,
         comp,
@@ -187,6 +192,17 @@ pub(crate) fn plan<'p>(
     number(cx, &mut plan);
     plan
 }
+
+/// How the names of what belongs to a frame end. Cells can have such names too.
+const PARTS: &[&str] = &[
+    "arrange", "as_view", "at", "call", "calls", "change", "data", "dress", "drop", "drop_fn", "each",
+    "events", "fetch", "fn", "free", "function", "get", "give", "given", "in", "kind", "layer", "leave",
+    "list", "load", "made", "make", "mounted", "nodes", "of", "on", "open", "paint", "props",
+    "provided", "read", "remove", "resized", "rules", "run", "same", "seen", "set", "show", "spread",
+    "start", "started", "tell", "told", "update", "use", "value", "value_change", "value_free",
+    "value_kind", "value_show", "value_visit", "values", "view", "visit", "visit_fn", "visit_value",
+    "waiting", "watch",
+];
 
 /// Where a fact about the window is.
 fn around(name: &str) -> How {

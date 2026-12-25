@@ -39,7 +39,7 @@ function look(properties) {
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' && css.outlineStyle === 'none' ? '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? colorOf(text).endsWith(', 0)') ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {

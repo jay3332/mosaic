@@ -54,7 +54,7 @@ impl<'p> Gen<'p> {
         let program = self.program;
         let of = &program.comps[comp];
         let mut read = BitSet::new();
-        mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(comp, code, &mut read));
+        mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(code, &mut read));
         for (_, cell) in of.cells.iter_enumerated() {
             if let CellKind::LastValue(of) = &cell.kind {
                 read.insert(of.index());
@@ -182,6 +182,7 @@ impl<'p> Gen<'p> {
 
         // Cells.
         self.declare_surroundings(comp, &mut next_bit);
+        self.follow_services(comp, &mut next_bit);
         self.declare_cells(comp);
         if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
             let start = self.call("startLoads", vec![o.into()], Span::default());
@@ -260,6 +261,10 @@ impl<'p> Gen<'p> {
         let around = std::mem::replace(&mut self.frame().at_root, at_root);
         for view in views {
             match view {
+                _ if self.view_waits(view).is_some() => {
+                    let alone = is_alone.then_some(parent).flatten();
+                    out.extend(self.place(view, alone, is_lazy));
+                }
                 View::Node(node) => {
                     let plan = self.plan();
                     let id = plan.node_at(node);
@@ -506,6 +511,10 @@ impl<'p> Gen<'p> {
         };
         self.frame().holes.push((var, hole.clone()));
         let put = self.call("put", vec![c.into(), var.into()], Span::default());
+        let mut after = vec![Stmt::expr(put)];
+        if is_fixed {
+            after.extend(self.claim_root(id, Self::member(c, "_n")));
+        }
         let make = if is_loud {
             self.make(Stmt::variable(c, None));
             Stmt::expr(js::Expr::assign(c.into(), made))
@@ -518,12 +527,14 @@ impl<'p> Gen<'p> {
             stmts.extend(call.before);
             let update = js::Expr::call(Self::member(c, "_p"), call.set, usage.span);
             let test = self.is_new();
-            let (first, again) = (vec![make, Stmt::expr(put)], vec![Stmt::expr(update)]);
+            after.insert(0, make);
+            let (first, again) = (after, vec![Stmt::expr(update)]);
             stmts.push(Stmt::new(Js::If(test, first, again)));
             self.loud_piece(call.bits, stmts);
         } else {
             let mut stmts = call.before;
-            stmts.extend([make, Stmt::expr(put)]);
+            stmts.push(make);
+            stmts.append(&mut after);
             self.when_new(stmts);
         }
         if is_fixed {
@@ -577,16 +588,15 @@ impl<'p> Gen<'p> {
         // The size of a component that shows one whose root can be another one later.
         let b = self.var("b");
         let n = self.var("n");
-        let watch = if self.frame().at_root {
-            self.watch_root(b, n.into())
-        } else {
-            None
-        };
+        let mut also = Vec::from_iter(self.claim_root(id, n.into()));
+        if self.frame().at_root {
+            also.extend(self.watch_root(b, n.into()));
+        }
         if of.outer.is_none() {
             return match around {
-                _ if watch.is_some() => {
+                _ if !also.is_empty() => {
                     let i = self.var("i");
-                    let mut body = Vec::from_iter(watch);
+                    let mut body = also;
                     body.extend(around.map(|(dress, first)| dress_with(dress, b, n, i, first)));
                     (Some(js::Func::arrow(vec![b, n, i], body).into()), None)
                 }
@@ -645,7 +655,7 @@ impl<'p> Gen<'p> {
             }
         }
         body.append(&mut rest);
-        body.extend(watch);
+        body.append(&mut also);
         if let Some((dress, first)) = around {
             body.push(dress_with(dress, b, n, i, first));
         }

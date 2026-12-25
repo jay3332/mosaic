@@ -1,11 +1,14 @@
 //! Somebody who does with a program in the interpreter what the script of a hidden window says, `crates/mosaic_rt/src/front/script.rs`. Time and
 //! frames go by in the same way as there.
 
+use std::collections::VecDeque;
+use std::io::ErrorKind;
 use std::rc::Rc;
 
-use mosaic_interp::platform::{Answer, HttpFailure, Memory, OperationId, Platform, Request};
+use mosaic_interp::platform::{Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request};
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
-use mosaic_ir::{CompId, Program};
+use mosaic_ir::Program;
+use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
     Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
 };
@@ -13,26 +16,69 @@ use mosaic_scene::{
 /// Milliseconds from one frame to the next.
 const FRAME: f64 = 16.0;
 
-/// A world without a network.
-#[derive(Debug, Default)]
+/// The world of a hidden window: the numbers are those of `Fake` in `mosaic_rt`, the files are those of this machine, and there is no network.
+#[derive(Debug)]
 struct World {
     memory: Memory,
     offline: Vec<OperationId>,
+    files: VecDeque<(OperationId, Answer)>,
+    random: u32,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            memory: Memory::default(),
+            offline: Vec::new(),
+            files: VecDeque::new(),
+            random: 1,
+        }
+    }
+
+    /// What is on the disk. A path without a start is one in the folder of the program, which is empty at first: that is what `memory` has.
+    fn on_disk(request: &Request) -> Option<Answer> {
+        let failed = |error: std::io::Error| match error.kind() {
+            ErrorKind::NotFound => FileFailure::NotFound,
+            ErrorKind::PermissionDenied => FileFailure::Denied,
+            _ => FileFailure::Other(error.to_string()),
+        };
+        match request {
+            Request::ReadFile(path) if path.starts_with('/') => {
+                Some(Answer::Bytes(std::fs::read(path.as_str()).map_err(failed)))
+            }
+            Request::ListFolder(path) if path.starts_with('/') => {
+                let names = std::fs::read_dir(path.as_str()).map(|all| {
+                    let names = all.flatten().map(|entry| entry.file_name());
+                    let mut names: Vec<_> =
+                        names.map(|name| name.to_string_lossy().into_owned()).collect();
+                    names.sort();
+                    names.iter().map(|name| Str::new(name)).collect()
+                });
+                Some(Answer::Names(names.map_err(failed)))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Platform for World {
     fn random(&mut self) -> f64 {
-        self.memory.random()
+        self.random = (self.random.wrapping_mul(1_664_525)).wrapping_add(1_013_904_223);
+        f64::from(self.random) / 4_294_967_296.0
     }
     fn epoch(&self) -> f64 {
-        self.memory.epoch()
+        1_700_000_000_000.0
     }
-    fn utc_offset(&self, at: f64) -> f64 {
-        self.memory.utc_offset(at)
+    fn utc_offset(&self, _: f64) -> f64 {
+        3_600_000.0
     }
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         if matches!(request, Request::Http { .. }) {
             self.offline.push(id);
+            return Ok(());
+        }
+        if let Some(answer) = Self::on_disk(&request) {
+            self.files.push_back((id, answer));
             return Ok(());
         }
         self.memory.start(id, request)
@@ -41,10 +87,11 @@ impl Platform for World {
         if let Some(id) = self.offline.pop() {
             return Some((id, Answer::Http(Err(HttpFailure::Offline))));
         }
-        self.memory.finished()
+        self.files.pop_front().or_else(|| self.memory.finished())
     }
     fn cancel(&mut self, id: OperationId) {
         self.offline.retain(|other| *other != id);
+        self.files.retain(|(other, _)| *other != id);
         self.memory.cancel(id);
     }
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -86,7 +133,7 @@ pub struct Person {
 
 impl Person {
     /// Opens the program.
-    pub fn new(program: &Rc<Program>, component: Option<CompId>, size: Size) -> Self {
+    pub fn new(program: &Rc<Program>, size: Size) -> Self {
         let look = Look {
             dark: false,
             reduced_motion: false,
@@ -97,8 +144,8 @@ impl Person {
             step_limit: Some(100_000_000),
             ..Options::default()
         };
-        let mut rt = Runtime::new(Rc::clone(program), Box::new(World::default()), options);
-        rt.start(component, 0.0);
+        let mut rt = Runtime::new(Rc::clone(program), Box::new(World::new()), options);
+        rt.start(None, 0.0);
         let mut this = Self {
             rt,
             now: 0.0,
@@ -135,6 +182,18 @@ impl Person {
         self.scene()
             .map(|scene| scene.dump(scene.root()))
             .unwrap_or_default()
+    }
+
+    /// What the window shows.
+    pub fn picture(&mut self) -> Pixmap {
+        let Some(scene) = self.scene() else {
+            return Pixmap::default();
+        };
+        let size = scene.window_size();
+        let mut picture = Pixmap::new(size.width.round() as u32, size.height.round() as u32);
+        let area = picture.bounds();
+        scene.paint(&mut Renderer::new().paint(&mut picture, area), area);
+        picture
     }
 
     fn input(&mut self, input: Input) -> bool {

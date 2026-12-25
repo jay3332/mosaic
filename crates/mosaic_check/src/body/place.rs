@@ -99,7 +99,10 @@ impl<'a> Body<'_, 'a> {
                     self.growing = outer;
                     return Vec::new();
                 };
-                if self.is_entry(&read) && matches!(value.kind, ast::ExprKind::None) {
+                if self.is_entry(&read)
+                    && matches!(value.kind, ast::ExprKind::None)
+                    && !self.has_optional_entries(&read)
+                {
                     self.remove_entry(target, value.span, span);
                     return Vec::new();
                 }
@@ -177,6 +180,14 @@ impl<'a> Body<'_, 'a> {
     /// Whether a value is `map[key]`.
     pub(super) fn is_entry(&self, value: &Expr) -> bool {
         matches!(&value.kind, ExprKind::Call(func, ..) if Some(*func) == self.c.lang.map_get)
+    }
+
+    /// Whether the values of the map in `map[key]` are optionals themselves.
+    fn has_optional_entries(&self, entry: &Expr) -> bool {
+        match *self.c.kind(entry.ty) {
+            Ty::Optional(value) => matches!(self.c.kind(self.c.underlying(value)), Ty::Optional(_)),
+            _ => false,
+        }
     }
 
     /// Reports `map[key] = none`.

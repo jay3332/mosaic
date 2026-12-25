@@ -319,7 +319,10 @@ impl Scene {
             self.mark_redraw_if_resized(ix);
         }
         let node = &self.nodes[ix];
-        let is_watched = node.own.as_ref().is_some_and(|own| !own.watchers.is_empty());
+        let is_watched = node
+            .own
+            .as_ref()
+            .is_some_and(|own| !own.watchers.is_empty());
         if is_watched || node.listens(EventId::Resize) {
             self.component_resized(ix);
         }

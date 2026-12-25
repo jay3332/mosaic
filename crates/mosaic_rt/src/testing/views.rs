@@ -1,0 +1,499 @@
+//! What a test does with the windows that it renders: `TestView` and `Found`.
+
+use std::ffi::c_void;
+use std::path::Path;
+
+use mosaic_abi::{Interaction, Role, Tristate};
+use mosaic_paint::{Pixmap, Renderer};
+use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, System};
+
+use super::hands::{self, Act, Hands, Window};
+use super::text::{spoken, text};
+use super::tree::{self, describe};
+use super::{At, Code, Look, Shown, Trap, busy, do_what_is_left, leave_test, state, time};
+use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
+use crate::core::{borrow, give_list, give_new};
+use crate::runtime::with;
+use crate::turns;
+
+/// `mos_view`
+#[repr(C)]
+pub(crate) struct View {
+    kind: *const c_void,
+    of: *mut c_void,
+}
+
+/// `mos_bounds`
+#[repr(C)]
+pub(crate) struct Bounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+unsafe extern "C" {
+    fn mos_test_open(
+        view: View,
+        level: *const c_void,
+        root: u32,
+        around: *const Surroundings,
+    ) -> *mut Frame;
+}
+
+/// The keys that `NamedKey` has in programs, in their order.
+const KEYS: [NamedKey; 30] = {
+    use NamedKey::*;
+    [
+        Character, Enter, Tab, Space, Escape, Backspace, Delete, Up, Down, Left, Right, Home, End,
+        PageUp, PageDown, Insert, Menu, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, Other,
+    ]
+};
+
+/// A window of a test, for [`Hands`].
+struct Rendered(usize);
+
+impl Rendered {
+    /// Uses the hands of a person.
+    fn hands(
+        window: usize,
+        at: At,
+        f: impl FnOnce(&mut Hands<'_>) -> Result<(), Trap>,
+    ) {
+        f(&mut Hands::new(&mut Self(window))).unwrap_or_else(|trap| trap.stop(at));
+    }
+}
+
+impl Window for Rendered {
+    fn scene(&mut self) -> Result<&mut Scene, Trap> {
+        if state(|state| state.is_busy) {
+            return Err(Trap::new(
+                Code::Unsupported,
+                "only the code of a test can look at what it has rendered",
+            ));
+        }
+        let scene = with(|rt| rt.windows[self.0].scene().map(std::ptr::from_mut));
+        let scene = scene.expect("no scene is at work while the code of a test runs");
+        // SAFETY: the scene stays as long as its window, which is never closed before the end. Nobody else uses it while the code of the test
+        // looks at it, because only `act` lets the program run, and that needs the only reference to `self`.
+        Ok(unsafe { &mut *scene })
+    }
+
+    fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
+        leave_test()?;
+        let time = time::of_window(self.0);
+        busy(|| turns::act(self.0, |scene, host| act(scene, host as &mut dyn Host, time)));
+        state(|state| state.windows[self.0].is_stale = true);
+        do_what_is_left().map(drop)
+    }
+}
+
+/// Looks at a window.
+fn see<R>(window: u32, at: At, f: impl FnOnce(&Scene) -> Result<R, Trap>) -> R {
+    let mut window = Rendered(window as usize);
+    let result = window.scene().and_then(|scene| f(scene));
+    result.unwrap_or_else(|trap| trap.stop(at))
+}
+
+/// The number for a view that was found.
+fn number(window: u32, node: NodeId) -> u32 {
+    state(|state| {
+        let found = (window as usize, node);
+        let known = state.found.iter().position(|other| *other == found);
+        known.unwrap_or_else(|| {
+            state.found.push(found);
+            state.found.len() - 1
+        }) as u32
+    })
+}
+
+/// The window and the view of a number, which must still be in it.
+fn found(of: u32, at: At) -> (usize, NodeId) {
+    let (window, node) = state(|state| state.found[of as usize]);
+    see(window as u32, at, |scene| {
+        if tree::is_there(scene, node) {
+            Ok(())
+        } else {
+            Err(Trap::new(Code::TestGone, "this view has been removed"))
+        }
+    });
+    (window, node)
+}
+
+/// Answers a question about a view.
+fn look<R>(of: u32, at: At, f: impl FnOnce(&Scene, NodeId) -> R) -> R {
+    let (window, node) = found(of, at);
+    see(window as u32, at, |scene| Ok(f(scene, node)))
+}
+
+/// Does something with a view.
+fn touch(of: u32, at: At, f: impl FnOnce(&mut Hands<'_>, NodeId) -> Result<(), Trap>) {
+    let (window, node) = found(of, at);
+    Rendered::hands(window, at, |hands| f(hands, node));
+}
+
+fn role(case: u32) -> Role {
+    Role::from_u8(case as u8).expect("the cases of `Role` are those of the scene")
+}
+
+fn point(x: f64, y: f64) -> Point {
+    Point::new(x as f32, y as f32)
+}
+
+/// What a test has around everything that it does.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_look_set(look: Look) {
+    state(|state| state.look = look);
+}
+
+/// `render`
+///
+/// # Safety
+/// `given` is a view of the program that this takes over, and `level` one of its levels.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_render(
+    given: View,
+    width: f64,
+    height: f64,
+    look: Look,
+    level: *const c_void,
+    at: At,
+) -> u32 {
+    if let Err(trap) = leave_test() {
+        trap.stop(at);
+    }
+    let usual = state(|state| state.look);
+    let or = |given: i8, usual: i8| if given >= 0 { given > 0 } else { usual > 0 };
+    let dark = or(look.dark, usual.dark);
+    let themes = [look.theme, usual.theme].into_iter();
+    let theme = themes.filter_map(|theme| u8::try_from(theme).ok()).next();
+    let size = Size::new(width as f32, height as f32);
+    let around = with(|rt| {
+        let theme = theme.unwrap_or_else(|| rt.theme_for(dark));
+        Surroundings {
+            window_width: size.width.into(),
+            window_height: size.height.into(),
+            dark: rt.sheet.is_dark(theme),
+            reduced_motion: or(look.reduced_motion, usual.reduced_motion),
+            right_to_left: or(look.right_to_left, usual.right_to_left),
+            theme,
+        }
+    });
+    let mut scene = crate::front::new_scene();
+    scene.set_system(System::Other);
+    scene.set_still(true);
+    state(|state| {
+        state.windows.push(Shown {
+            next: None,
+            seen: 0,
+            is_stale: true,
+        });
+    });
+    let window = busy(|| {
+        turns::open_with(scene, resize(size), around, |root, around| {
+            // SAFETY: the caller promises both, and no turn runs.
+            unsafe { mos_test_open(given, level, root, around) }
+        })
+    });
+    if let Err(trap) = do_what_is_left() {
+        trap.stop(at);
+    }
+    window as u32
+}
+
+/// Windows of tests have one device pixel for each px.
+fn resize(size: Size) -> Input {
+    Input::Resize {
+        size,
+        scale: 1.0,
+        insets: [0.0; 4],
+    }
+}
+
+/// `view.resize(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at: At) {
+    let window = view as usize;
+    let change = || {
+        leave_test()?;
+        busy(|| turns::input(window, resize(Size::new(width as f32, height as f32))));
+        state(|state| state.windows[window].is_stale = true);
+        do_what_is_left().map(drop)
+    };
+    change().unwrap_or_else(|trap: Trap| trap.stop(at));
+}
+
+/// `view.find(…)`
+///
+/// # Safety
+/// `label` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_find(view: u32, case: u32, label: TextRef, at: At) -> u32 {
+    // SAFETY: the caller promises it.
+    let (role, label) = (role(case), unsafe { borrow(label) });
+    let name = role.name();
+    let what = if label.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {label:?}")
+    };
+    number(view, see(view, at, |scene| tree::find(scene, role, label).only(&what)))
+}
+
+/// `view.find_all(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_find_all(view: u32, case: u32, at: At) -> *mut List<u32> {
+    let all = see(view, at, |scene| Ok(tree::find_all(scene, role(case))));
+    give_list(all.into_iter().map(|node| number(view, node)))
+}
+
+/// `view.by_id(…)`
+///
+/// # Safety
+/// `id` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_by_id(view: u32, id: TextRef, at: At) -> u32 {
+    // SAFETY: the caller promises it.
+    let id = unsafe { borrow(id) };
+    number(view, see(view, at, |scene| tree::by_id(scene, id)))
+}
+
+/// `view.has(…)`
+///
+/// # Safety
+/// `label` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_has(view: u32, case: u32, label: TextRef, at: At) -> bool {
+    // SAFETY: the caller promises it.
+    let label = unsafe { borrow(label) };
+    see(view, at, |scene| {
+        Ok(!tree::find(scene, role(case), label).found.is_empty())
+    })
+}
+
+/// `view.text`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_text(view: u32, at: At) -> TextRef {
+    give_new(&see(view, at, |scene| Ok(text(scene, None))))
+}
+
+/// `view.spoken`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_spoken(view: u32, at: At) -> *mut List<TextRef> {
+    let lines = see(view, at, |scene| Ok(spoken(scene)));
+    give_list(lines.iter().map(|line| give_new(line)))
+}
+
+/// `view.press(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_press(
+    view: u32,
+    key: u32,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    meta: bool,
+    at: At,
+) {
+    let named = KEYS[key as usize];
+    let modifiers = Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    };
+    let text = if named == NamedKey::Space { " " } else { "" };
+    Rendered::hands(view as usize, at, |hands| hands.press(named, text, modifiers));
+}
+
+/// `view.shortcut(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_shortcut(view: u32, text: TextRef, at: At) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(view as usize, at, |hands| hands.shortcut(text));
+}
+
+/// `view.type(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_type(view: u32, text: TextRef, at: At) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(view as usize, at, |hands| hands.type_text(text));
+}
+
+/// `view.matches_picture(…)`: the picture is beside the file of the test.
+///
+/// # Safety
+/// `name` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_matches_picture(view: u32, name: TextRef, at: At) -> bool {
+    let picture = see(view, at, |scene| {
+        let Size { width, height } = scene.window_size();
+        let [width, height] = [width, height].map(|side| side.round().max(0.0) as u32);
+        let mut picture = Pixmap::new(width, height);
+        let area = picture.bounds();
+        scene.paint(&mut Renderer::new().paint(&mut picture, area), area);
+        Ok(picture)
+    });
+    // SAFETY: the caller promises it, and the program has a name for each file with a test.
+    let (name, file) = unsafe {
+        let file = *with(|rt| rt.app).files.add((at >> 20) as usize);
+        (borrow(name), c_text(file))
+    };
+    let folder = Path::new(file).parent().unwrap_or(Path::new(""));
+    compare(folder, name, &picture).unwrap_or_else(|error| {
+        let message = format!("the picture {name:?} can't be compared: {error}");
+        Trap::new(Code::TestOutside, message).stop(at)
+    })
+}
+
+/// True if all pixels are those of `name.png`, or if there is no such file: then it is made, and is right from now on. If they aren't, the picture
+/// is written to `name.new.png`.
+fn compare(folder: &Path, name: &str, picture: &Pixmap) -> std::io::Result<bool> {
+    use std::io::{Error, ErrorKind};
+    let is_inside = Path::new(name)
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    if name.is_empty() || !is_inside {
+        let message = format!("{name:?} can't be the name of a picture");
+        return Err(Error::new(ErrorKind::InvalidInput, message));
+    }
+    let encoded = crate::front::encode(picture);
+    let file = folder.join(format!("{name}.png"));
+    let approved = match std::fs::read(&file) {
+        Ok(approved) => approved,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            write(&file, &encoded)?;
+            return Ok(true);
+        }
+        Err(error) => return Err(error),
+    };
+    let pixels = |file: &[u8]| {
+        mosaic_image::decode(file, mosaic_image::Options::default())
+            .map_err(|error| Error::new(ErrorKind::InvalidData, format!("{error:?}")))
+    };
+    let is_same = pixels(&approved)? == pixels(&encoded)?;
+    if !is_same {
+        write(&folder.join(format!("{name}.new.png")), &encoded)?;
+    }
+    Ok(is_same)
+}
+
+/// Writes a file so that nobody ever sees a part of it: tests run at the same time.
+fn write(file: &Path, content: &[u8]) -> std::io::Result<()> {
+    let part = file.with_extension(format!("{}.part", std::process::id()));
+    std::fs::write(&part, content)?;
+    std::fs::rename(&part, file)
+}
+
+/// `found.click()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_click(of: u32, at: At) {
+    touch(of, at, |hands, node| hands.click(node, 1));
+}
+
+/// `found.double_click()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_double_click(of: u32, at: At) {
+    touch(of, at, |hands, node| hands.click(node, 2));
+}
+
+/// `found.hover()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_hover(of: u32, at: At) {
+    touch(of, at, |hands, node| hands.hover(node).map(drop));
+}
+
+/// `found.focus()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_focus(of: u32, at: At) {
+    touch(of, at, |hands, node| hands.focus(node));
+}
+
+/// `found.type(…)`: in place of what is in the text field.
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_found_type(of: u32, text: TextRef, at: At) {
+    let (window, node) = found(of, at);
+    let field = see(window as u32, at, |scene| hands::text_field(scene, node));
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(window, at, |hands| hands.fill(field, text));
+}
+
+/// `found.drag(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, at: At) {
+    touch(of, at, |hands, node| hands.drag(node, point(x, y)));
+}
+
+/// `found.scroll(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_scroll(of: u32, x: f64, y: f64, at: At) {
+    touch(of, at, |hands, node| hands.scroll(node, point(x, y)));
+}
+
+/// `found.text`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_text(of: u32, at: At) -> TextRef {
+    give_new(&look(of, at, |scene, node| text(scene, Some(node))))
+}
+
+/// `found.label`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_label(of: u32, at: At) -> TextRef {
+    give_new(&look(of, at, |scene, node| describe(scene, node).label))
+}
+
+/// `found.value`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_value(of: u32, at: At) -> TextRef {
+    give_new(&look(of, at, |scene, node| describe(scene, node).value))
+}
+
+/// `found.checked`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_checked(of: u32, at: At) -> bool {
+    look(of, at, |scene, node| describe(scene, node).checked == Tristate::On)
+}
+
+/// `found.selected`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_selected(of: u32, at: At) -> bool {
+    look(of, at, |scene, node| describe(scene, node).selected)
+}
+
+/// `found.disabled`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_disabled(of: u32, at: At) -> bool {
+    look(of, at, |scene, node| scene.is(node, Interaction::Disabled))
+}
+
+/// `found.focused`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_focused(of: u32, at: At) -> bool {
+    look(of, at, |scene, node| scene.is(node, Interaction::Focused))
+}
+
+/// `found.bounds`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_bounds(of: u32, at: At) -> Bounds {
+    let Some((corner, size)) = look(of, at, tree::place) else {
+        Trap::new(Code::TestGone, "this view isn't shown, so it has no bounds").stop(at)
+    };
+    Bounds {
+        x: corner.x.into(),
+        y: corner.y.into(),
+        width: size.width.into(),
+        height: size.height.into(),
+    }
+}

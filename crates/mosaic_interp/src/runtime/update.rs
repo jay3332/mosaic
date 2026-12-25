@@ -179,7 +179,9 @@ impl Runtime {
                 let root = instance.inst().root.clone();
                 self.update(
                     instance,
+                    // A call with the property `theme` has a level of its own.
                     &Place {
+                        level: instance.level.clone(),
                         root,
                         ..place.clone()
                     },

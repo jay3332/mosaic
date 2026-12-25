@@ -4,7 +4,7 @@
 //! cells, and functions that something uses are declared by [`Gen::declare_functions`]. Components with views are made in the same way.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
@@ -12,11 +12,13 @@ use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Expr, ExprKind, FuncBody,
-    FuncId, Program, ServiceId, Ty, TyId,
+    FuncId, LoadText, Program, ServiceId, Ty, TyId,
 };
 
+use super::calls::{cells_of, own_bits};
 use super::expr::Held;
-use super::view::Size;
+use super::view::plan::is_view;
+use super::view::{Size, take_bit};
 use super::{Body, Gen, Want};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
@@ -51,6 +53,8 @@ struct Scope {
     asks_theme: Cell<bool>,
     /// Services that the instance has asked for already.
     services: RefCell<HashMap<ServiceId, Var>>,
+    /// The bits that stand for them.
+    followed: RefCell<HashMap<ServiceId, u32>>,
 }
 
 #[derive(Clone)]
@@ -206,8 +210,6 @@ pub(super) struct Facts {
     /// Functions and cells of instances that code holds in its hands.
     held_funcs: HashSet<FuncId>,
     held_cells: HashSet<(CompId, CellId)>,
-    /// Services whose changes somebody follows.
-    followed: BitSet,
 }
 
 impl Facts {
@@ -218,10 +220,16 @@ impl Facts {
                 for cell in &comp.cells {
                     if let CellKind::Service(service, i) = &cell.kind {
                         self.1.read.insert((*service, *i));
-                        self.1.followed.insert(service.index());
                     }
                 }
                 walk::walk_component(self, comp);
+            }
+            fn attr(&mut self, attr: &mosaic_ir::Attr) {
+                // Links call it, whether the program does or not.
+                if attr.prop == mosaic_abi::PropId::Href {
+                    self.1.called.extend(FromOutside::Push.find(self.0));
+                }
+                self.code(&attr.value);
             }
             fn expr(&mut self, e: &Expr) {
                 match &e.kind {
@@ -249,7 +257,6 @@ impl Facts {
             read: HashSet::new(),
             held_funcs: HashSet::new(),
             held_cells: HashSet::new(),
-            followed: BitSet::new(),
         };
         let mut search = Search(program, facts);
         walk::walk_program(&mut search, program);
@@ -297,6 +304,7 @@ impl<'p> Gen<'p> {
             theme: Cell::default(),
             asks_theme: Cell::default(),
             services: RefCell::default(),
+            followed: RefCell::default(),
         };
         let body = Body {
             owner: Some(owner.into()),
@@ -363,17 +371,66 @@ impl<'p> Gen<'p> {
     /// Declares the cells of the instance: first what it gets from around it, which the others can use whatever their order is.
     pub fn declare_cells(&mut self, comp: CompId) {
         let program = self.program;
-        for is_first in [true, false] {
-            for (id, cell) in program.comps[comp].cells.iter_enumerated() {
-                let is_around = matches!(
-                    cell.kind,
-                    CellKind::Context(_) | CellKind::Service(..) | CellKind::Environment(_)
-                );
-                if cell.block.is_none() && is_around == is_first {
-                    self.declare_cell(id);
+        let mut done = BitSet::new();
+        // One load can use another one that comes after it, and its functions can start it again.
+        let cells = self.cells();
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            if matches!(cell.kind, CellKind::Async { .. }) {
+                cells.bind(id, js::Expr::from(self.var(cell.name.as_str())).member("_v"));
+            }
+        }
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            if let CellKind::LastValue(of) = cell.kind
+                && let js::Expr::Member(load, ..) = cells.read(of)
+            {
+                cells.bind(id, load.member("_last"));
+            }
+        }
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            let is_around = matches!(
+                cell.kind,
+                CellKind::Context(_) | CellKind::Service(..) | CellKind::Environment(_)
+            );
+            if cell.block.is_none() && is_around {
+                done.insert(id.index());
+                self.declare_cell(id);
+            }
+        }
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            if cell.block.is_none() {
+                self.declare_after(id, &mut done, false);
+            }
+        }
+    }
+
+    /// Declares a cell after those that it reads: a `state` can begin with something that is computed further down. `is_now` if its value is needed at once.
+    fn declare_after(&mut self, id: CellId, done: &mut BitSet, is_now: bool) {
+        if done.contains(id.index()) {
+            return;
+        }
+        let comp = self.body.cells.scope().comp;
+        let cells = &self.program.comps[comp].cells;
+        let (code, is_now) = match &cells[id].kind {
+            CellKind::State(code) => (Some(code), true),
+            CellKind::Computed(code) => (Some(code), is_now),
+            CellKind::Async { call, .. } => (Some(call), false),
+            CellKind::LastValue(of) if is_now => return self.declare_after(*of, done, false),
+            _ => (None, false),
+        };
+        done.insert(id.index());
+        if let Some(code) = code {
+            let mut read = BitSet::new();
+            self.reads(code, &mut read);
+            for other in read.iter().map(CellId::new) {
+                // Those start when all are there, in the order of the source.
+                let is_load =
+                    matches!(cells[other].kind, CellKind::Async { .. } | CellKind::LastValue(_));
+                if cells[other].block.is_none() && (is_now || !is_load) {
+                    self.declare_after(other, done, is_now);
                 }
             }
         }
+        self.declare_cell(id);
     }
 
     /// Declares a cell that is a member of the instance: `state`, `computed`, `async computed`, or something that comes from outside.
@@ -420,23 +477,34 @@ impl<'p> Gen<'p> {
                     at: cell.span,
                 });
             }
-            CellKind::Async { call, fallible, .. } => {
-                let (func, inputs, same) = self.apart_code(comp, call);
+            CellKind::Async {
+                call,
+                fallible,
+                text,
+            } => {
+                let text = match text {
+                    Some(text) => (**text).clone(),
+                    None => mosaic_ir::text::load(program, comp, &call.expr),
+                };
+                let (func, inputs, same) = self.apart_code(comp, call, &text);
                 let owner = self.owner();
                 let bit = js::Expr::int(cells.bits(id).map_or(0, |(_, bits)| bits).into());
                 let mut args = vec![owner, bit, js::Expr::Bool(*fallible), inputs, func];
                 args.extend(same);
                 let load = self.call("load", args, cell.span);
                 self.declare_functions();
-                let load = self.save(name, load);
-                cells.bind(id, load.member("_v"));
-            }
-            CellKind::LastValue(of) => {
-                let js::Expr::Member(load, ..) = cells.read(*of) else {
-                    unreachable!("an `async computed` comes before its last value");
+                let js::Expr::Member(var, ..) = cells.read(id) else {
+                    unreachable!("it has a variable from the beginning");
                 };
-                cells.bind(id, load.member("_last"));
+                let js::Expr::Var(var) = *var else {
+                    unreachable!("nothing else has a `Load`");
+                };
+                self.out.push(Stmt {
+                    kind: Stmt::constant(var, load).kind,
+                    at: cell.span,
+                });
             }
+            CellKind::LastValue(_) => {}
             CellKind::Context(context) => {
                 let owner = self.owner();
                 let from = self.context(owner.clone(), *context);
@@ -451,7 +519,8 @@ impl<'p> Gen<'p> {
                 cells.bind(id, at.member("_v"));
             }
             CellKind::Service(service, _) => {
-                self.follow_service(comp, *service);
+                let bit = cells.bits(id).map_or(0, |(_, bits)| bits);
+                self.follow_service(comp, *service, 0, bit);
             }
             CellKind::Environment(fact) if *fact == "locale" => {
                 let value = self.locale_cell(id, cell.ty, name);
@@ -468,15 +537,40 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// Asks for a service whose cells the instance reads, and follows it if somebody wants to know about changes. Then its cells can be read.
-    fn follow_service(&mut self, comp: CompId, service: ServiceId) {
+    /// Asks for the services that an instance uses, in the order in which they are made: those that it follows, because its code reads what they have,
+    /// and those of which somebody can notice when they are made. Others are asked for where they are used.
+    pub(super) fn follow_services(&mut self, comp: CompId, next_bit: &mut u32) {
+        let of = &self.program.comps[comp];
+        let used = self.services.in_component(of);
+        for service in (of.consumes.iter()).chain(used.keys()) {
+            let is_cell = |id: &CellId| matches!(of.cells[*id].kind, CellKind::Service(from, _) if from == *service);
+            let known = (of.cells.indices().filter(is_cell))
+                .find_map(|id| Some(self.body.cells.bits(id)?.1));
+            match (used.get(service), known) {
+                (mask, Some(bit)) => {
+                    self.follow_service(comp, *service, mask.copied().unwrap_or(0), bit);
+                }
+                (Some(mask), None) => {
+                    let bit = take_bit(next_bit);
+                    self.follow_service(comp, *service, *mask, bit);
+                }
+                _ if self.services.is_noticed(*service) => {
+                    self.follow_service(comp, *service, 0, 0);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Asks for a service that the instance reads, and follows it if somebody wants to know about changes: `mask` are the bits of what its functions
+    /// read, and `bit` is what stands for all of it here. Then its cells can be read.
+    fn follow_service(&mut self, comp: CompId, service: ServiceId, mask: u32, bit: u32) {
         let cells = self.cells();
         if cells.scope().services.borrow().contains_key(&service) {
             return;
         }
         let program = self.program;
-        let mut mask = 0;
-        let mut bit = 0;
+        let mut mask = mask;
         let mut own = Vec::new();
         for (id, cell) in program.comps[comp].cells.iter_enumerated() {
             let CellKind::Service(of, i) = cell.kind else {
@@ -486,13 +580,12 @@ impl<'p> Gen<'p> {
                 continue;
             }
             own.push((id, i));
-            if let Some((_, bits)) = cells.bits(id) {
-                // One bit for all of them.
-                bit = if bit == 0 { bits } else { bit };
-                mask |= self.service_bits(service, i);
+            if cells.bits(id).is_some() {
+                mask |= self.services.cell(service, i);
                 cells.set_bits(id, bit);
             }
         }
+        cells.scope().followed.borrow_mut().insert(service, bit);
         let mut found = self.service_of(service);
         if bit != 0 {
             let owner = self.owner();
@@ -508,39 +601,6 @@ impl<'p> Gen<'p> {
             let read = js::Expr::from(var).named(Name::field(name.as_str()));
             cells.bind(id, js::Expr::call(read, Vec::new(), Span::default()));
         }
-    }
-
-    /// The bits that a cell of a service depends on in the instance of the service: all of them if there can be several implementations.
-    fn service_bits(&self, service: ServiceId, cell: u32) -> u32 {
-        const ALL: u32 = u32::MAX;
-        let program = self.program;
-        let mut makers = (program.comps.iter_enumerated())
-            .filter(|(_, comp)| comp.implements.as_ref().is_some_and(|of| of.service == service));
-        let (Some((comp, of)), None) = (makers.next(), makers.next()) else {
-            return ALL;
-        };
-        let bits = own_bits(of);
-        let mut next = vec![of.implements.as_ref().expect("it does").cells[cell as usize]];
-        let mut seen = BitSet::new();
-        let mut out = 0;
-        while let Some(id) = next.pop() {
-            if seen.contains(id.index()) {
-                continue;
-            }
-            seen.insert(id.index());
-            match &of.cells[id].kind {
-                CellKind::Computed(code) | CellKind::Let(code) => {
-                    let mut read = BitSet::new();
-                    self.reads(comp, code, &mut read);
-                    next.extend(read.iter().map(CellId::new));
-                }
-                CellKind::LastValue(of) => next.push(*of),
-                // They share bits of others when the instance is made.
-                CellKind::Service(..) | CellKind::Environment(_) => return ALL,
-                _ => out |= bits[id.index()],
-            }
-        }
-        out
     }
 
     /// What a context is called in the `_scope` of an owner, and in calls such as `provide(owner, "name", …)`.
@@ -578,19 +638,24 @@ impl<'p> Gen<'p> {
         &mut self,
         comp: CompId,
         call: &'p Code,
+        text: &LoadText,
     ) -> (js::Expr, js::Expr, Option<js::Expr>) {
         let (mut stmts, steps) =
             self.apart(|g| g.with_code(Some(comp), call, |g| g.steps(&call.expr)));
         stmts.push(Stmt::new(Js::Return(Some(steps))));
         let func = js::Func::arrow(Vec::new(), stmts).into();
-        let mut cells = BitSet::new();
-        self.reads(comp, call, &mut cells);
-        let inputs: Vec<CellId> = cells.iter().map(CellId::new).collect();
-        let (values, same) = self.inputs(&inputs);
-        let values = match self.waits_for_size(call) {
-            Some(known) => js::Expr::cond(known, values, self.of_runtime("unknown")),
-            None => values,
+        // Functions and views never count as changed.
+        let is_compared = |id: &CellId| {
+            let ty = self.program.comps[comp].cells[*id].ty;
+            !matches!(self.types.get(ty), Ty::Func { .. }) && !is_view(self.program, ty)
         };
+        let inputs: Vec<CellId> = text.inputs.iter().copied().filter(is_compared).collect();
+        let (mut values, same) = self.inputs(&inputs);
+        if let Some(size) = self.body.cells.size()
+            && text.waits
+        {
+            values = js::Expr::cond(size.known.into(), values, self.of_runtime("unknown"));
+        }
         (func, js::Func::giving(Vec::new(), values).into(), same)
     }
 
@@ -621,24 +686,22 @@ impl<'p> Gen<'p> {
     }
 
     /// Cells that a code reads, also through functions, without going into computed ones.
-    pub(super) fn reads(&self, comp: CompId, code: &Code, into: &mut BitSet) {
-        struct Reads<'a>(&'a Program, &'a mut BitSet);
-        impl Visitor for Reads<'_> {
-            fn cell(&mut self, id: &CellId) {
-                self.1.insert(id.index());
-            }
-            fn expr(&mut self, e: &Expr) {
-                if let ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) =
-                    &e.kind
-                    && self.0.funcs[*id].owner.is_some()
-                {
-                    self.1.union_with(&self.0.funcs[*id].reads);
-                }
-                walk::walk_expr(self, e);
-            }
-        }
-        let _ = comp;
-        Reads(self.program, into).code(code);
+    pub(super) fn reads(&self, code: &Code, into: &mut BitSet) {
+        into.union_with(&cells_of(self.program, code));
+    }
+
+    /// The bits of the services in the instance whose functions a code calls.
+    pub(super) fn bits_of_calls(&self, code: &Code) -> u32 {
+        self.bits_of_services(self.services.in_expr(&code.expr))
+    }
+
+    /// The bits that stand for services in the instance.
+    pub(super) fn bits_of_services(&self, found: BTreeMap<ServiceId, u32>) -> u32 {
+        let Some(scope) = &self.body.cells.0 else {
+            return 0;
+        };
+        let bits = scope.followed.borrow();
+        found.keys().fold(0, |all, id| all | bits.get(id).copied().unwrap_or(0))
     }
 
     /// The bits of the cells that a computed cell depends on in the end.
@@ -649,10 +712,9 @@ impl<'p> Gen<'p> {
         seen.insert(id.index());
         match &self.program.comps[comp].cells[id].kind {
             CellKind::Computed(code) | CellKind::Let(code) => {
-                let mut read = BitSet::new();
-                self.reads(comp, code, &mut read);
-                let read: Vec<_> = read.iter().map(CellId::new).collect();
-                (read.into_iter()).fold(0, |bits, id| bits | self.sources(comp, id, seen))
+                let read = cells_of(self.program, code);
+                (read.iter().map(CellId::new))
+                    .fold(self.bits_of_calls(code), |bits, id| bits | self.sources(comp, id, seen))
             }
             CellKind::LastValue(of) => self.sources(comp, *of, seen),
             _ => self.body.cells.bits(id).map_or(0, |(_, bits)| bits),
@@ -693,6 +755,7 @@ impl<'p> Gen<'p> {
         let defers = is_mount && has_defer(body);
         let mut waits = false;
         mosaic_ir::visit::each_expr(body, &mut |e| waits |= matches!(e.kind, ExprKind::Await(_)));
+        self.parks = defers;
         let mut made = self.function(id, &[], Some(owner.clone()));
         if !waits && !defers {
             made.kind = js::tree::FuncKind::Arrow;
@@ -728,7 +791,7 @@ impl<'p> Gen<'p> {
         let mut is_followed = false;
         if let Some(of) = &of.implements {
             let service = of.service;
-            is_followed = self.members.followed.contains(service.index());
+            is_followed = self.services.is_followed(service);
             let called = |i| self.members.called.contains(&(service, i));
             let read = |i| self.members.read.contains(&(service, i));
             funcs.extend(
@@ -785,9 +848,14 @@ impl<'p> Gen<'p> {
                 CellKind::Computed(code) => !is_cheap(&code.expr, 12),
                 _ => false,
             });
+        let mut next_bit = 1;
         if notices {
             for (id, bits) in of.cells.indices().zip(own_bits(of)) {
                 self.body.cells.set_bits(id, bits);
+                if bits >= next_bit {
+                    next_bit = bits;
+                    take_bit(&mut next_bit);
+                }
             }
         }
         let mut params = vec![up];
@@ -804,6 +872,15 @@ impl<'p> Gen<'p> {
                 let is_missing = js::Expr::binary(Binary::Eq, var.into(), js::Expr::Null);
                 self.out
                     .push(Stmt::new(Js::If(is_missing, stmts, Vec::new())));
+            }
+        }
+        if notices {
+            self.follow_services(comp, &mut next_bit);
+        } else {
+            for service in &of.consumes {
+                if self.services.is_noticed(*service) {
+                    self.follow_service(comp, *service, 0, 0);
+                }
             }
         }
         self.declare_cells(comp);
@@ -894,10 +971,22 @@ impl<'p> Gen<'p> {
         if self.program.comps[comp].props.is_empty() {
             return maker.into();
         }
+        if let Some(var) = self.default_makers.get(&comp) {
+            return (*var).into();
+        }
+        let var = self.var(self.program.comps[comp].name.as_str());
+        self.default_makers.insert(comp, var);
         let up = self.var("up");
-        let mut args = vec![up.into()];
-        args.extend(self.properties(comp, &mut Vec::new()));
-        js::Func::giving(vec![up], js::Expr::call(maker.into(), args, self.at)).into()
+        let make = self.outside(|g| {
+            let mut args = vec![up.into()];
+            args.extend(g.properties(comp, &mut Vec::new()));
+            let mut stmts = std::mem::take(&mut g.out);
+            let made = js::Expr::call(maker.into(), args, g.at);
+            stmts.push(Stmt::new(Js::Return(Some(made))));
+            js::Func::arrow(vec![up], stmts)
+        });
+        self.constant_item(var, make.into());
+        var.into()
     }
 
     /// The implementation of a service in the scope of the code.
@@ -1013,9 +1102,7 @@ impl<'p> Gen<'p> {
 
     /// Sends an event of the component to its user.
     pub(super) fn emit(&mut self, event: u32, args: Vec<js::Expr>) -> js::Expr {
-        let comp = self.body.cells.scope().comp;
-        let name = self.program.comps[comp].events[event as usize].name;
-        let handler = self.event_handler(event, name.as_str());
+        let handler = self.event_handler(event);
         let mut all = vec![self.owner(), handler];
         all.extend(args);
         self.call("emit", all, self.at)
@@ -1029,22 +1116,6 @@ impl<'p> Gen<'p> {
         let owner = self.owner();
         self.call("reload", vec![owner, *load], self.at)
     }
-}
-
-/// The bits of the cells of an instance without views.
-fn own_bits(of: &Component) -> Vec<u32> {
-    let mut bit = 1_u32;
-    let give = |cell: &mosaic_ir::Cell| {
-        let is_derived = matches!(cell.kind, CellKind::Computed(_) | CellKind::LastValue(_));
-        if cell.block.is_some() || is_derived {
-            return 0;
-        }
-        let own = bit;
-        // The last one is for all the rest.
-        bit = if bit == 1 << 30 { bit } else { bit << 1 };
-        own
-    };
-    of.cells.iter().map(give).collect()
 }
 
 /// Whether a default has to be computed in the instance, because it uses other cells or has views in it.

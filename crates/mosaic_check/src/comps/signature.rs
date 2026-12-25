@@ -20,6 +20,7 @@ use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::shaders::pixel_of;
 use crate::syms::sym;
+use crate::text::is_inside;
 use crate::types::TypeScope;
 
 /// The members that were declared so far, with where.
@@ -538,6 +539,10 @@ impl<'a> Checker<'a> {
             c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
         });
         if let Some(first) = same.map(|c| c.name.span) {
+            if self.is_taken_over(comp, first) != self.is_taken_over(comp, name.span) {
+                // The service has it for its own code, and the implementation can say so again.
+                return;
+            }
             self.report(
                 Diagnostic::error(
                     "component.duplicate_member",
@@ -562,6 +567,16 @@ impl<'a> Checker<'a> {
                 consumes.push(service);
             }
         }
+    }
+
+    /// Whether a member of an implementation stands in the service.
+    pub(super) fn is_taken_over(&self, comp: CompId, name: Span) -> bool {
+        let info = &self.comps[comp];
+        let Sort::Service(id) = info.sort else {
+            return false;
+        };
+        let place = &self.services[id].place;
+        info.def != Some(place.def) && place.ast.members.iter().any(|m| is_inside(name, m.span))
     }
 
     /// A function, `watch` or `mount` of a component needs something, so the component has it too, but only under the name

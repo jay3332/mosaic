@@ -25,9 +25,11 @@ impl<'c, 'p> Views<'c, 'p> {
         site: &Site<'_, 'c, 'p>,
         fun: &mut Fun<'_, '_>,
         block: BlockId,
+        ty: TyId,
     ) -> Option<Val> {
         let plan = site.plan;
-        if super::reads::is_empty(&plan.comp.blocks[block]) {
+        let is_view = self.cx.layouts.base(ty) == TypeTable::VIEW;
+        if is_view && super::reads::is_empty(&plan.comp.blocks[block]) {
             return Some(Val::given("MOS_NO_VIEW", Fx::NONE));
         }
         let at = plan.frame_with(block);
@@ -35,13 +37,11 @@ impl<'c, 'p> Views<'c, 'p> {
         let outer = &plan.frames[frame.up];
         fun.need(Item::Shown(plan.id, at as u32));
         fun.need(Item::Frame(plan.id, at as u32));
+        if is_view {
+            return Some(Val::given(shown_of(frame, outer), Fx::NONE));
+        }
         if self.block_params(plan, frame).is_empty() {
-            let text = format!(
-                "(mos_view){{&{}_view, mos_frame_keep({})}}",
-                frame.name,
-                outer.as_frame()
-            );
-            return Some(Val::given(text, Fx::NONE));
+            fun.need(Item::Lazy(plan.id, at as u32));
         }
         Some(Val::given(
             format!("{}_function({})", frame.name, outer.var()),
@@ -62,6 +62,9 @@ impl<'c, 'p> Views<'c, 'p> {
         let frame = &plan.frames[at];
         fun.need(Item::Shown(plan.id, at as u32));
         fun.need(Item::Frame(plan.id, at as u32));
+        if args.is_empty() {
+            return Some(Val::given(shown_of(frame, &plan.frames[frame.up]), Fx::NONE));
+        }
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Own)).collect();
         let vals = fun.operands(&wants);
         let mut all = vec![plan.frames[frame.up].var().to_owned()];
@@ -108,17 +111,40 @@ impl<'c, 'p> Views<'c, 'p> {
             return;
         }
         _ = writeln!(text, "static void {name}_free(void *of);");
+        let visit = if self.cx.circles.has_comp(comp) {
+            _ = writeln!(
+                text,
+                "static void {name}_visit_value(const void *of, mos_visitor *v);"
+            );
+            format!("{name}_visit_value")
+        } else {
+            "NULL".to_owned()
+        };
         _ = writeln!(
             text,
             "static bool {name}_change(mos_frame *shown, void *of);"
         );
         _ = writeln!(
             text,
-            "static const mos_view_kind {name}_view = {{{name}_free, {name}_make, {name}_change, NULL}};"
+            "static const mos_view_kind {name}_view = {{{name}_free, {name}_make, {name}_change, {visit}}};"
         );
         text.push_str(&self.block_functions(&mut needs, plan, frame, &params));
         out.need_all(self.cx, &needs);
         out.push(&text);
+    }
+
+    /// For a block without parameters that is given away as a function.
+    pub(super) fn define_lazy(&self, out: &mut Pieces, comp: CompId, at: u32) {
+        let Some(plan) = self.plan_of(comp) else {
+            return;
+        };
+        let frame = &plan.frames[at as usize];
+        let mut needs = Needs::default();
+        needs.add(Item::Shown(comp, at));
+        needs.add(Item::Frame(comp, at));
+        let text = self.block_function(&mut needs, plan, frame, &[]);
+        out.need_all(self.cx, &needs);
+        out.push_function(&text);
     }
 
     /// For a block with parameters: the function that makes a view of it with values, and the function value that calls this one.
@@ -134,15 +160,44 @@ impl<'c, 'p> Views<'c, 'p> {
         let outer = &plan.frames[frame.up];
         let keep = format!("mos_frame_keep({})", outer.as_frame());
         let own = format!("{} *{}", outer.name, outer.var());
-        let mut heads = vec![own.clone()];
-        let mut given = vec!["1".to_owned(), keep.clone()];
-        let mut lent = Vec::new();
-        let mut copies = Vec::new();
+        let mut heads = vec![own];
+        let mut given = vec!["1".to_owned(), keep];
         for (i, cell) in params.iter().enumerate() {
             let ty = plan.comp.cells[*cell].ty;
             let c_type = cx.ty(needs, ty).to_owned();
             heads.push(declared(&c_type, &format!("a{i}")));
             given.push(format!("a{i}"));
+        }
+        let text = format!(
+            "MOS_LOCAL mos_view {name}_of({}) {{\n  {name}_value *v = mos_alloc(sizeof *v);\n  *v = ({name}_value){{{}}};\n  return (mos_view){{&{name}_view, v}};\n}}\n",
+            heads.join(", "),
+            given.join(", ")
+        );
+        text + &self.block_function(needs, plan, frame, params)
+    }
+
+    /// The function value that gives the view of a block. Nothing when no type in the program is one of such functions.
+    fn block_function(
+        &self,
+        needs: &mut Needs,
+        plan: &Plan<'p>,
+        frame: &Frame<'p>,
+        params: &[CellId],
+    ) -> String {
+        let cx = self.cx;
+        let Some(ty) = self.block_ty(plan, params) else {
+            return String::new();
+        };
+        let name = &frame.name;
+        let outer = &plan.frames[frame.up];
+        let keep = format!("mos_frame_keep({})", outer.as_frame());
+        let own = format!("{} *{}", outer.name, outer.var());
+        let fn_ty = cx.ty(needs, ty).trim_end().to_owned();
+        let var = outer.var();
+        let mut lent = vec![format!("const struct {fn_ty}_data *fn")];
+        let mut copies = vec![format!("((const {name}_data *)fn)->{var}")];
+        for (i, cell) in params.iter().enumerate() {
+            let ty = plan.comp.cells[*cell].ty;
             lent.push(format!("{}a{i}", cx.param_ty(needs, ty)));
             let place = if cx.layouts.get(ty).by_pointer() {
                 format!("*a{i}")
@@ -151,32 +206,40 @@ impl<'c, 'p> Views<'c, 'p> {
             };
             copies.push(cx.copy(needs, ty, &place));
         }
-        let mut text = format!(
-            "MOS_LOCAL mos_view {name}_of({}) {{\n  {name}_value *v = mos_alloc(sizeof *v);\n  *v = ({name}_value){{{}}};\n  return (mos_view){{&{name}_view, v}};\n}}\n",
-            heads.join(", "),
-            given.join(", ")
-        );
-        let Some(ty) = self.block_ty(plan, params) else {
-            return text;
+        let shown = if params.is_empty() {
+            format!(
+                "{} *{var} = {};\n  return {}",
+                outer.name,
+                copies[0],
+                shown_of(frame, outer)
+            )
+        } else {
+            format!("return {name}_of({})", copies.join(", "))
         };
-        let fn_ty = cx.ty(needs, ty).trim_end().to_owned();
-        let var = outer.var();
-        _ = write!(
-            text,
+        let (visit, visit_name) = if cx.circles.has_comp(plan.id) {
+            let text = format!(
+                "static void {name}_visit_fn(const void *fn, mos_visitor *v) {{ mos_see(v, &((const {name}_data *)fn)->{var}->{}, mos_frame_visit); }}\n",
+                outer.header()
+            );
+            (text, format!("{name}_visit_fn"))
+        } else {
+            (String::new(), "NULL".to_owned())
+        };
+        format!(
             "typedef struct {name}_data {{\n  struct {fn_ty}_data fn;\n  {own};\n}} {name}_data;
-static mos_view {name}_call(const struct {fn_ty}_data *fn, {}) {{ return {name}_of(((const {name}_data *)fn)->{var}, {}); }}
+static mos_view {name}_call({}) {{
+  {shown};
+}}
 static void {name}_drop_fn(void *fn) {{ mos_frame_drop(&(({name}_data *)fn)->{var}->{}); }}
-static const mos_fn_kind {name}_fn = {{sizeof({name}_data), {name}_drop_fn, NULL}};
+{visit}static const mos_fn_kind {name}_fn = {{sizeof({name}_data), {name}_drop_fn, {visit_name}}};
 MOS_LOCAL {fn_ty} {name}_function({own}) {{
   {name}_data t = {{{{MOS_FN_OWNED(&{name}_fn), {name}_call}}, {keep}}};
   return ({fn_ty})mos_fn_new(&t.fn.head);
 }}
 ",
             lent.join(", "),
-            copies.join(", "),
             outer.header(),
-        );
-        text
+        )
     }
 
     /// A component as a value, with its properties.
@@ -210,7 +273,7 @@ MOS_LOCAL {fn_ty} {name}_function({own}) {{
         for prop in &plan.comp.props {
             let of = &plan.comp.cells[prop.cell];
             let c_type = self.cx.ty(needs, of.ty).to_owned();
-            params.push(declared(&c_type, &names::local(of.name.as_str())));
+            params.push(declared(&c_type, &names::property(of.name.as_str())));
         }
         let params = if params.is_empty() {
             "void".to_owned()
@@ -247,11 +310,11 @@ MOS_LOCAL {fn_ty} {name}_function({own}) {{
             given.push("given".into());
             args.push("v->given".into());
         }
-        let (mut drops, mut sets) = (String::new(), String::new());
+        let (mut drops, mut sets, mut sees) = (String::new(), String::new(), String::new());
         for prop in &plan.comp.props {
             let of = &plan.comp.cells[prop.cell];
             let c_type = cx.ty(&mut needs, of.ty).to_owned();
-            let field = names::local(of.name.as_str());
+            let field = names::property(of.name.as_str());
             _ = writeln!(lines, "  {};", declared(&c_type, &format!("prop_{field}")));
             given.push(field.clone());
             let place = format!("v->prop_{field}");
@@ -268,6 +331,10 @@ MOS_LOCAL {fn_ty} {name}_function({own}) {{
             if let Some(drop) = cx.drop(&mut needs, of.ty, &place) {
                 let test = bit.map_or(String::new(), |bit| format!("if (v->given & {bit}) "));
                 _ = writeln!(drops, "  {test}{drop};");
+            }
+            if let Some(see) = cx.see(&mut needs, of.ty, &format!("x->prop_{field}")) {
+                let test = bit.map_or(String::new(), |bit| format!("if (x->given & {bit}) "));
+                _ = writeln!(sees, "  {test}{see};");
             }
             needs.add(Item::Setter(comp, prop.cell));
             let set = &plan.cells[prop.cell].set;
@@ -290,10 +357,18 @@ MOS_LOCAL {fn_ty} {name}_function({own}) {{
             format!("{cast}  {name} *self = ({name} *)shown;\n")
         };
         let has_props = args.len() > 1 && args.iter().any(|a| a.contains("v->"));
+        let visit = if sees.is_empty() {
+            "NULL".to_owned()
+        } else {
+            sees = format!(
+                "static void {name}_value_visit(const void *of, mos_visitor *v) {{\n  const {name}_value *x = of;\n{sees}}}\n"
+            );
+            format!("{name}_value_visit")
+        };
         let text = format!(
             "typedef struct {name}_value {{
 {lines}}} {name}_value;
-static void {name}_value_free(void *of) {{
+{sees}static void {name}_value_free(void *of) {{
 {}{drops}  mos_free(of, sizeof({name}_value));
 }}
 static mos_frame *{name}_value_show({SHOW}) {{
@@ -303,7 +378,7 @@ static bool {name}_value_change(mos_frame *shown, void *of) {{
 {change_start}{change}  mos_frame_update(shown);
   return true;
 }}
-static const mos_view_kind {name}_value_kind = {{{name}_value_free, {name}_value_show, {name}_value_change, NULL}};
+static const mos_view_kind {name}_value_kind = {{{name}_value_free, {name}_value_show, {name}_value_change, {visit}}};
 static {head} {{
   {name}_value *v = mos_alloc(sizeof *v);
   *v = ({name}_value){{{}}};
@@ -321,6 +396,11 @@ static {head} {{
     }
 }
 
+/// The view that a block without parameters is.
+fn shown_of(frame: &Frame<'_>, outer: &Frame<'_>) -> String {
+    format!("(mos_view){{&{}_view, mos_frame_keep({})}}", frame.name, outer.as_frame())
+}
+
 impl Writer<'_, '_, '_> {
     /// For a block with parameters: how its values end, and what happens when a frame that shows it gets others.
     pub(super) fn value_functions(&mut self, params: &[CellId]) {
@@ -328,13 +408,16 @@ impl Writer<'_, '_, '_> {
         let frame = self.frame();
         let name = &frame.name;
         let (var, outer) = (frame.var(), &plan.frames[frame.up]);
-        let (mut drops, mut sets) = (String::new(), String::new());
+        let (mut drops, mut sets, mut sees) = (String::new(), String::new(), String::new());
         for cell in params {
             let ty = plan.comp.cells[*cell].ty;
             let field = &plan.cells[*cell].field;
             let place = format!("v->{field}");
             if let Some(drop) = cx.drop(&mut self.needs, ty, &place) {
                 _ = writeln!(drops, "  {drop};");
+            }
+            if let Some(see) = cx.see(&mut self.needs, ty, &format!("x->{field}")) {
+                _ = writeln!(sees, "  {see};");
             }
             let own = format!("{var}->{field}");
             let same = cx.op(&mut self.needs, Op::Same, ty, &own, &place);
@@ -357,6 +440,16 @@ impl Writer<'_, '_, '_> {
             _ = writeln!(sets, "  if (!{same}) {{\n{body}  }}");
         }
         _ = views;
+        if cx.circles.has_comp(plan.id) {
+            self.before.push_str(&format!(
+                "static void {name}_visit_value(const void *of, mos_visitor *v) {{
+  const {name}_value *x = of;
+{sees}  mos_see(v, &x->self->{}, mos_frame_visit);
+}}
+",
+                outer.header()
+            ));
+        }
         self.before.push_str(&format!(
             "static void {name}_free(void *of) {{
   {name}_value *v = of;

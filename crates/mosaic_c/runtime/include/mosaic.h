@@ -86,18 +86,19 @@ typedef struct mos_shadow_layers_data *mos_shadow_layers; // MOS_LIST(mos_shadow
 typedef struct mos_shadow { mos_shadow_layers layers; } mos_shadow;
 
 typedef struct mos_motion {
-  uint8_t tag; // MOS_MOTION_…; MOS_NO_CASE is `none`
+  uint8_t tag; // MOS_MOTION_…
   union {
     struct { double duration, x1, y1, x2, y2, delay; } curve;
     struct { double stiffness, damping, mass, delay; } spring;
   } as;
 } mos_motion;
 enum { MOS_MOTION_INSTANT, MOS_MOTION_CURVE, MOS_MOTION_SPRING };
+MOS_OPTIONAL(mos_opt_motion, mos_motion);
 
 typedef struct mos_transition {
   double opacity, offset_x, offset_y, scale, rotate;
   bool collapse;
-  mos_motion motion;
+  mos_opt_motion motion; // without one it is that of the theme
   double delay;
   uint8_t repeats; // MOS_REPEAT_…
   bool with_parent;
@@ -436,7 +437,7 @@ typedef struct mos_app {
   uint8_t fidelity; // native, balanced, exact
   uint8_t optimize; // balanced, speed, size, memory
   uint8_t renderer; // auto, cpu, gpu
-  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move whose motion is MOS_NO_CASE.
+  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move that don't say it.
   uint16_t enter_motion, exit_motion;
   // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
   uint16_t surface_token, settle_token;

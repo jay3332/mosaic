@@ -253,7 +253,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         "mos_lazy_update({field}, {table}, &c, c.count, f, {}, {});",
                         each.pos, place.parent
                     ));
-                    t.line(&format!("struct {}_list old = {kept};", inner.name));
+                    if !ends.is_empty() {
+                        t.line(&format!("struct {}_list old = {kept};", inner.name));
+                    }
                     t.line(&format!("{kept} = c, {kept}.dirty = 0;"));
                     for end in ends {
                         let end = end.replace("c.", "old.");

@@ -42,6 +42,7 @@ enum {
   MOS_TASK_RESTING = 2, // a `mount` that finished and has `defer`s left for the end
   MOS_TASK_RUN = 4,     // `awaiter` is a mos_run
   MOS_TASK_ASIDE = 8,   // the wait that `awaiter` is at isn't for this one
+  MOS_TASK_OUTSIDE = 16, // it is in the queue of those that go on outside of turns, which only tests have
 };
 
 extern uint32_t mos_task_order;
@@ -55,6 +56,9 @@ MOS_INLINE mos_task *mos_task_go(mos_task *frame) {
   frame->waiting = 0;
   frame->order = ++mos_task_order;
   frame->calls = NULL;
+#if defined(MOS_TESTS)
+  frame->awaiter = NULL, frame->from = NULL;
+#endif
   return MOS_LIKELY(frame->kind->run(frame)) ? NULL : mos_task_wait(frame);
 }
 

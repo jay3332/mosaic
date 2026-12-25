@@ -841,7 +841,10 @@ fn a_custom_layout_places_its_children() {
 /// A few items of a long list exist far away from the others. They have the width of the column, and no room in it.
 #[test]
 fn children_that_stand_alone() {
-    let style = LayoutStyle { gap: 10.0, ..plain() };
+    let style = LayoutStyle {
+        gap: 10.0,
+        ..plain()
+    };
     let mut column = Scene::hugging(Column, 100.0, style);
     let all = [20.0, 40.0, 60.0].map(|height| column.add(Row, sized(AUTO, px(height))));
     let mut check = |apart: [Option<f32>; 3], expected: [[f32; 2]; 3], height| {

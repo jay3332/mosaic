@@ -58,6 +58,54 @@ fn keys_and_mouse() {
     assert_eq!(play.quit(), "");
 }
 
+/// A key can open what the next ones are for, and all of them can arrive at once.
+#[test]
+fn typed_ahead() {
+    let folder = Folder::new(&[(
+        "cells.mos",
+        r#"
+app Cells {
+  title = "Cells"
+  window Main(width: 480px, height: 256px) { App() }
+}
+
+component App {
+  state text = ""
+  state edits = false
+  state said = "nothing"
+  Column(
+    pad: space.lg,
+    gap: space.md,
+    on key(k) {
+      if edits || k.text != "=" { return false }
+      text = "="
+      edits = true
+      return true
+    },
+  ) {
+    Text("Said: $said")
+    if edits {
+      TextInput(label: "Formula", value: bind text, autofocus: true, on submit {
+        said = text
+        edits = false
+      })
+    } else {
+      Box(focusable: true, autofocus: true, label: "Cell", height: 16px)
+    }
+  }
+}
+"#,
+    )]);
+    let mut play = Play::new(&folder.path().join("cells.mos"), KINDS[0], SIZE);
+    play.wait_for("Said: nothing");
+    // The first one before there was a frame, perhaps.
+    play.press("\"=B2*2\" Enter");
+    play.wait_for("Said: =B2*2");
+    play.press("\"=C3\" Enter \"=D4\" Enter");
+    play.wait_for("Said: =D4");
+    assert_eq!(play.quit(), "");
+}
+
 /// A program goes on with its state when its files change. What is wrong with them is shown over it.
 #[test]
 fn changes_while_it_runs() {
@@ -68,11 +116,17 @@ fn changes_while_it_runs() {
     play.press("\" Lima\"");
     play.wait_for("Ana Lima");
 
-    folder.write("small.mos", PROGRAM.replace("You have $count trips", "Trips so far: $count"));
+    folder.write(
+        "small.mos",
+        PROGRAM.replace("You have $count trips", "Trips so far: $count"),
+    );
     play.wait_for("Trips so far: 1");
     play.sees("Ana Lima");
 
-    folder.write("small.mos", PROGRAM.replace("$count trips", "$number trips"));
+    folder.write(
+        "small.mos",
+        PROGRAM.replace("$count trips", "$number trips"),
+    );
     play.wait_for("small.mos:11:");
     play.sees("number");
     // It still runs under that, and the sheet can be closed.
@@ -91,7 +145,10 @@ fn changes_while_it_runs() {
 /// A program can be wrong from the start.
 #[test]
 fn corrected_before_it_runs() {
-    let folder = Folder::new(&[("small.mos", &PROGRAM.replace("$count trips", "$number trips"))]);
+    let folder = Folder::new(&[(
+        "small.mos",
+        &PROGRAM.replace("$count trips", "$number trips"),
+    )]);
     let mut play = Play::new(&folder.path().join("small.mos"), KINDS[1], SIZE);
     play.wait_for("small.mos:11:");
     folder.write("small.mos", PROGRAM);
@@ -196,7 +253,10 @@ fn without_a_terminal() {
     assert!(ran.out.contains("You have 0 trips"), "{}", ran.out);
     assert!(!ran.out.contains('\x1b'), "{:?}", ran.out);
 
-    folder.write("small.mos", PROGRAM.replace("$count trips", "$number trips"));
+    folder.write(
+        "small.mos",
+        PROGRAM.replace("$count trips", "$number trips"),
+    );
     let ran = folder.run(&["run", "small.mos"]);
     assert_eq!(ran.code, Some(1));
     assert_eq!(ran.out, "");
@@ -228,5 +288,8 @@ fn help() {
         .output()
         .expect("the program starts");
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("--target") && text.contains("terminal"), "{text}");
+    assert!(
+        text.contains("--target") && text.contains("terminal"),
+        "{text}"
+    );
 }

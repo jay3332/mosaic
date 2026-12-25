@@ -79,7 +79,11 @@ impl Machine<'_> {
                 None => Some(self.themes().to_vec()).filter(|all| !all.is_empty()),
             };
             may_be = may_be.zip(others).map(|(mut all, others)| {
-                all.extend(others.into_iter().map(|(when, theme)| (when & &none, theme)));
+                all.extend(
+                    others
+                        .into_iter()
+                        .map(|(when, theme)| (when & &none, theme)),
+                );
                 all
             });
         }
@@ -110,7 +114,10 @@ impl Machine<'_> {
                     return m.expr(derived, &mut Frame::default());
                 }
                 let Some(may_be) = &part.may_be else {
-                    return m.any(&format!("`{}` of a theme that isn't known", token.name), token.ty);
+                    return m.any(
+                        &format!("`{}` of a theme that isn't known", token.name),
+                        token.ty,
+                    );
                 };
                 m.one_of_themes(may_be, id)
             })

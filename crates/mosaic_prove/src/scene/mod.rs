@@ -227,8 +227,7 @@ impl Machine<'_> {
     fn on_screen<T>(&mut self, at: &At, f: impl FnOnce(&mut Self) -> T) -> T {
         self.reset_steps();
         let theme = at.around.theme.clone();
-        let (value, issues) =
-            self.isolated(|m| m.under(&at.there, |m| m.with_theme(theme, f)));
+        let (value, issues) = self.isolated(|m| m.under(&at.there, |m| m.with_theme(theme, f)));
         for issue in issues {
             match issue.kind {
                 IssueKind::Stop(_) => {
@@ -378,7 +377,11 @@ impl Machine<'_> {
                 });
                 show(self, &inner, &at.only(&when));
                 if let Some(or_else) = or_else {
-                    show(self, &scope.inside(*or_else, &at.around.theme), &at.only(&!when));
+                    show(
+                        self,
+                        &scope.inside(*or_else, &at.around.theme),
+                        &at.only(&!when),
+                    );
                 }
             }
             View::Match { value, arms, span } => {

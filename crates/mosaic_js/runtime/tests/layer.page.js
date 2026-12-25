@@ -224,6 +224,22 @@ test('layers in layers: the focus goes back step by step, or all the way', async
   set(true, false), set(true, true), same(focus(), 'item'), set(false, false), same([focus(), m.layers.length], ['opener', 0]);
   set(true, true), same(focus(), 'item'), set(false, true), same(focus(), 'opener'), set(false, false);
 });
+test('layers in layers: one that is ready before the one around it is in front of it', async () => {
+  listen();
+  let o, open = false;
+  page('<div><!></div>', p => {
+    o = p;
+    const r = m.spot(o, o._n.lastChild, undefined, [b => {
+      const n = b._n = m.template('<dialog class=L id=out style="width:200px;height:200px"><div class=L popover=manual id=mid><div class=L popover=manual id=in><button id=item>item</button></div></div></dialog>')();
+      const at = () => ({ _anchor: 0, _gap: 0, _dismiss: () => {} });
+      m.openLayer(b, n.querySelector('#in'), at()), m.openLayer(b, n.firstChild, at()), m.openModal(b, n, at());
+    }]);
+    (o._u = d => m.choose(r, open ? 0 : 1, d))(-1);
+  });
+  turn(() => { open = true, mark(o, 1) });
+  same([m.layers.map(el => el.id), m.frontLayers().length], [['out', 'mid', 'in'], 3]);
+  turn(() => { open = false, mark(o, 1) }), same(m.layers.length, 0);
+});
 test('layers in layers: Escape and presses', async () => {
   listen();
   const { stage, set, focus, opener } = twoLayers();

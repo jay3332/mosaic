@@ -222,8 +222,7 @@ impl Value {
             Self::Bool(b) => b.to_string(),
             Self::Int(_, n) => n.to_string(),
             Self::Float(x) => float_text(*x),
-            // The digits that identify it, which are those of a `float`, too.
-            Self::Float32(x) => float_text(format!("{x:e}").parse().unwrap_or(f64::NAN)),
+            Self::Float32(x) => text(f64::from(*x), format!("{:e}", x.abs()), 0),
             Self::Dim(Dim::Ratio, x) => format!("{}%", shifted_text(*x, 2)),
             Self::Dim(dim, x) => {
                 let unit = match dim {
@@ -242,14 +241,15 @@ impl Value {
     }
 }
 
-/// The digits of a number without `.`, and the position of the `.` in them.
-fn digits(x: f64) -> (String, i32) {
+/// The digits of a number without `.`, and the position of the `.` in them. `shortest` has the ones
+/// that identify it among the numbers of its type.
+fn digits(x: f64, shortest: String) -> (String, i32) {
     let parts = |text: String| {
         let (digits, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
         let exponent: i32 = exponent.parse().expect("the exponent is a number");
         (digits.replace('.', ""), exponent + 1)
     };
-    let (mut digits, point) = parts(format!("{:e}", x.abs()));
+    let (mut digits, point) = parts(shortest);
     // The specification doesn't say what happens if two texts are equally near. All parts of Mosaic
     // take the even digit, as JavaScript does, and Rust the larger one.
     let last = digits.pop().expect("there is a digit");
@@ -265,7 +265,10 @@ fn digits(x: f64) -> (String, i32) {
         last
     });
     let text = format!("0.{digits}e{point}");
-    debug_assert_eq!(text.parse(), Ok(x.abs()), "{digits}");
+    debug_assert!(
+        text.parse() == Ok(x.abs()) || text.parse() == Ok(x.abs() as f32),
+        "{digits}"
+    );
     (digits, point)
 }
 
@@ -276,6 +279,10 @@ pub fn float_text(x: f64) -> String {
 
 /// The text of a `float` whose `.` is moved to the right by some places.
 fn shifted_text(x: f64, by: i32) -> String {
+    text(x, format!("{:e}", x.abs()), by)
+}
+
+fn text(x: f64, shortest: String, by: i32) -> String {
     if x.is_nan() {
         return "NaN".into();
     }
@@ -285,7 +292,7 @@ fn shifted_text(x: f64, by: i32) -> String {
     if x == 0.0 {
         return "0".into();
     }
-    let (digits, point) = digits(x);
+    let (digits, point) = digits(x, shortest);
     let n = point + by;
     let count = digits.len() as i32;
     let mut out = String::new();
@@ -379,6 +386,14 @@ mod tests {
             (692.33331298828125 + 0.0001220703125, "692.3334350585938"),
         ] {
             assert_eq!(float_text(x), text);
+        }
+        for (x, text) in [
+            (0.1, "0.1"),
+            (-3.144_531_3, "-3.1445312"),
+            (3.144_531_7, "3.1445317"),
+            (f32::MAX, "3.4028235e+38"),
+        ] {
+            assert_eq!(Value::Float32(x).describe().unwrap(), text);
         }
         assert_eq!(Value::Dim(Dim::Ratio, 0.07).describe().unwrap(), "7%");
         assert_eq!(Value::Dim(Dim::Time, 1500.0).describe().unwrap(), "1500ms");

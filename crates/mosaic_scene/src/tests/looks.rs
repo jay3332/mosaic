@@ -158,12 +158,14 @@ fn a_ring_that_cant_be_seen_isnt_passed_on() {
 #[test]
 fn what_is_cut_can_be_cut_short() {
     let mut world = World::new(100.0, 60.0);
-    let node = world.add(column().size(100.0, 60.0).with([
-        column()
-            .slot(PropId::Clip, 0)
-            .with([block(20.0, 80.0, RED), block(20.0, 80.0, GREEN)]),
-        block(100.0, 20.0, BLUE),
-    ]));
+    let node = world.add(
+        column().size(100.0, 60.0).with([
+            column()
+                .slot(PropId::Clip, 0)
+                .with([block(20.0, 80.0, RED), block(20.0, 80.0, GREEN)]),
+            block(100.0, 20.0, BLUE),
+        ]),
+    );
     let cut = world.child(node, 0);
     let last = world.child(node, 1);
     world.set(cut, 0, Value::Bool(false));
@@ -199,11 +201,13 @@ fn a_field_can_be_cut_short() {
     let lines = "one\ntwo\nthree\nfour\nfive\nsix";
     for (room, least) in [(70.0, false), (10.0, true)] {
         let mut world = World::new(200.0, 200.0);
-        let node = world.add(column().size(200.0, room).with([view(NodeKind::TextInput)
-            .p(PropId::Multiline, Value::Bool(true))
-            .p(PropId::Value, string(lines))
-            .font(16.0, 20.0, 400)
-            .wide()]));
+        let node = world.add(
+            column().size(200.0, room).with([view(NodeKind::TextInput)
+                .p(PropId::Multiline, Value::Bool(true))
+                .p(PropId::Value, string(lines))
+                .font(16.0, 20.0, 400)
+                .wide()]),
+        );
         world.check();
         let height = world.at(world.child(node, 0))[3];
         assert_eq!(height, if least { 20.0 } else { room });
@@ -234,7 +238,9 @@ fn what_fills_a_box_follows_the_others() {
     let mut world = World::new(300.0, 100.0);
     let bar = || block(5.0, 4.0, BLUE).wide();
     let start = |spec: Spec| spec.p(PropId::AlignSelf, Value::Enum(Align::Start as u8));
-    let both = world.add(start(view(NodeKind::Box).with([bar(), block(90.0, 30.0, RED)])));
+    let both = world.add(start(
+        view(NodeKind::Box).with([bar(), block(90.0, 30.0, RED)]),
+    ));
     let alone = world.add(start(view(NodeKind::Box).with([bar()])));
     world.check();
     assert_eq!(world.at(both)[2..], [90.0, 30.0]);
@@ -265,21 +271,43 @@ fn long_words_break_in_columns() {
 fn the_whole_height_of_the_window() {
     let mut world = World::new(300.0, 200.0);
     let part = |by| Value::Extent(Extent::Ratio(by));
-    let node = world.add(column().p(PropId::Height, part(1.0)).with([
-        block(10.0, 0.0, RED).p(PropId::Height, part(0.5)),
-    ]));
+    let node = world.add(
+        column()
+            .p(PropId::Height, part(1.0))
+            .with([block(10.0, 0.0, RED).p(PropId::Height, part(0.5))]),
+    );
     world.check();
     assert_eq!(world.at(node)[3], 200.0);
     assert_eq!(world.at(world.child(node, 0))[3], 100.0);
+}
+
+/// It stays the height of the window if there is more in it.
+#[test]
+fn the_height_of_the_window_with_too_much_in_it() {
+    let mut world = World::new(300.0, 200.0);
+    let whole = Value::Extent(Extent::Ratio(1.0));
+    let node = world.add(
+        column().p(PropId::Height, whole).with([
+            column()
+                .p(PropId::Clip, Value::Bool(true))
+                .with([block(10.0, 900.0, RED)]),
+            block(10.0, 30.0, GREEN),
+        ]),
+    );
+    world.check();
+    assert_eq!(world.at(node)[3], 200.0);
+    assert_eq!(world.at(world.child(node, 0))[3], 170.0);
 }
 
 /// `size` is that of the drawing, and `pad` comes on top.
 #[test]
 fn the_size_of_an_icon_is_that_of_the_drawing() {
     let mut world = World::new(300.0, 200.0);
-    let node = world.add(row().p(PropId::Align, Value::Enum(Align::Start as u8)).with([
-        view(NodeKind::Icon).size(24.0, 24.0).pad(6.0),
-    ]));
+    let node = world.add(
+        row()
+            .p(PropId::Align, Value::Enum(Align::Start as u8))
+            .with([view(NodeKind::Icon).size(24.0, 24.0).pad(6.0)]),
+    );
     world.check();
     assert_eq!(world.at(world.child(node, 0))[2..], [36.0, 36.0]);
 }

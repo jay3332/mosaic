@@ -2,6 +2,7 @@
 
 mod entry;
 mod imports;
+mod next;
 mod place;
 mod values;
 mod words;
@@ -422,7 +423,20 @@ impl List<'_> {
             }
             _ => Vec::new(),
         };
+        let around = &self.probe.around;
+        let is_dot = |token: Option<mosaic_syntax::token::Token>| {
+            token.is_some_and(|token| token.kind == TokenKind::Dot)
+        };
         for (i, (name, about)) in words::fixed(of).iter().enumerate() {
+            // `self.memory` after `self.` is `memory`, and `self` before `.memory`.
+            let name = &match name.split_once('.') {
+                Some((_, name)) if is_dot(around.before) => name,
+                Some((start, _)) if is_dot(around.after) => start,
+                _ => *name,
+            };
+            if self.entries.iter().any(|entry| entry.label == **name) {
+                continue;
+            }
             if given.iter().any(|given| given.as_str() == *name) {
                 continue;
             }
@@ -432,7 +446,10 @@ impl List<'_> {
                 | Fixed::Version
                 | Fixed::Platform
                 | Fixed::Proof => Kind::EnumMember,
-                Fixed::WindowArgument | Fixed::Dimension => Kind::Property,
+                Fixed::Profile => Kind::EnumMember,
+                Fixed::WindowArgument | Fixed::Dimension | Fixed::Budget | Fixed::Speedup => {
+                    Kind::Property
+                }
             };
             let mut entry = Entry::new(*name, kind, i as i32);
             let has_colon = self.probe.around.after.map(|t| t.kind) == Some(TokenKind::Colon);

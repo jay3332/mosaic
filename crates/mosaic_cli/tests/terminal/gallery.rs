@@ -10,7 +10,10 @@ const LIGHT: Kind = KINDS[1];
 const SIZE: (u16, u16) = (120, 48);
 
 fn gallery() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/terminal/gallery.mos"))
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/terminal/gallery.mos"
+    ))
 }
 
 /// The gallery with a page open: the key for it, and words that are on it.
@@ -68,7 +71,10 @@ fn tab_to(play: &mut Play, words: &str) {
             return;
         }
     }
-    panic!("nothing in the line of {words:?} gets the focus\n{}", play.screen().text());
+    panic!(
+        "nothing in the line of {words:?} gets the focus\n{}",
+        play.screen().text()
+    );
 }
 
 /// Every page in every kind of terminal. With `MOSAIC_PICTURES`, there is a picture of each.
@@ -195,7 +201,11 @@ fn choices() {
     play.wait_for("100");
     play.press("Home Right");
     play.rest(200);
-    assert!(volume(&play).trim_end().ends_with(" 1"), "{}", volume(&play));
+    assert!(
+        volume(&play).trim_end().ends_with(" 1"),
+        "{}",
+        volume(&play)
+    );
     // A list that opens.
     play.click("Choose", 0);
     play.wait_for("Amsterdam");
@@ -222,7 +232,10 @@ fn lists_and_panes() {
     let order = |play: &Play| {
         // The second time that each is there is in the table.
         let lines: Vec<String> = (0..48).map(|y| play.screen().line(y)).collect();
-        let table = lines.iter().position(|line| line.contains("City")).expect("a table");
+        let table = lines
+            .iter()
+            .position(|line| line.contains("City"))
+            .expect("a table");
         let names = ["Ana", "Ben", "Chiyo", "Dmitri"];
         let rows = lines[table..].iter();
         rows.filter_map(|line| names.iter().find(|name| line.contains(*name)))
@@ -252,7 +265,10 @@ fn lists_and_panes() {
     let (inside, y) = at(play.screen(), "What plan");
     let line = (0..inside)
         .rev()
-        .find(|x| "│┃▌▐▏▕".contains(play.screen().cell(*x, y).text.trim()) && !play.screen().cell(*x, y).text.trim().is_empty())
+        .find(|x| {
+            "│┃▌▐▏▕".contains(play.screen().cell(*x, y).text.trim())
+                && !play.screen().cell(*x, y).text.trim().is_empty()
+        })
         .expect("a line between the panes");
     play.drag((line, y), (line + 10, y));
     play.rest(300);

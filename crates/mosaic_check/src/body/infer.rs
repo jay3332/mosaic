@@ -198,6 +198,7 @@ impl<'a> Body<'_, 'a> {
         let ret = self.c.subst(sig.ret, &unknowns, callee.this);
 
         let from_want = self.use_expected(ret, want, &mut known);
+        let reported = self.c.diagnostics.len();
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         if let (Ty::Infer(i), Some(want)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
@@ -207,6 +208,7 @@ impl<'a> Body<'_, 'a> {
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.nothing_fits(&sig, &args, given.name, reported);
 
         for arg in &args {
             let bad = arg.found.as_ref().is_some_and(|e| self.c.has_error(e.ty));
@@ -412,7 +414,11 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         if !matches!(self.c.kind(ret), Ty::Optional(_)) {
-            want = self.c.below_optionals(want);
+            want = match *self.c.kind(want) {
+                // Only one `?`: `none` can be a value for an `int??`.
+                Ty::Optional(inner) if matches!(self.c.kind(ret), Ty::Infer(_)) => inner,
+                _ => self.c.below_optionals(want),
+            };
         }
         want = self.c.underlying(want);
         if matches!(self.c.kind(ret), Ty::Infer(_)) {

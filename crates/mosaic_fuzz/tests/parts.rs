@@ -16,7 +16,7 @@ use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in ["unsigned_minus", "nested_none"] {
+    for name in ["unsigned_minus", "nested_none", "none_entries"] {
         assert!(set.allowed.set(name, false));
     }
     set

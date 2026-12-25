@@ -1,16 +1,18 @@
 //! Runs a program in a terminal.
 
+mod input;
+
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
-use mosaic_scene::{Input, Key, NamedKey, Point, PointerAction, PointerKind, Size, Str};
+use mosaic_scene::{Input, Point, Size};
 
 use crate::app::{App, Event, Notice, Options, RequestId, Shell, Target, Waker, Wish, now};
 use crate::caps::Capabilities;
 use crate::color::Depth;
-use crate::input::{Item, Missing, Mouse, Parser, Reply, by_word, encode};
+use crate::input::{Item, Missing, Parser, Reply, encode};
 use crate::modes::{self, Modes};
 use crate::screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 use crate::sys::{self, Terminal, Woken};
@@ -44,12 +46,6 @@ const NEVER: f64 = 3000.0;
 
 /// How long a terminal may take to tell what is on the clipboard. Some ask the person first.
 const CLIPBOARD: f64 = 3000.0;
-
-/// How far the wheel scrolls with each step, in px.
-const WHEEL: f32 = 48.0;
-
-/// Two presses of Ctrl+C within this time always ask the program to close.
-const TWICE: f64 = 1000.0;
 
 /// Runs a program in the terminal until it ends.
 ///
@@ -168,6 +164,9 @@ struct Runner<A> {
     /// When the last bytes arrived, and the last frame was painted.
     read_at: f64,
     painted_at: f64,
+    /// Something was painted since then, and how many milliseconds that took: see `settle`.
+    is_settled: bool,
+    settling: f64,
     /// When Ctrl+C was pressed, if no other key was after it.
     interrupted_at: Option<f64>,
     /// Steps of the wheel that are not told yet.
@@ -210,6 +209,8 @@ impl<A: App> Runner<A> {
             ended: None,
             read_at: 0.0,
             painted_at: f64::NEG_INFINITY,
+            is_settled: false,
+            settling: 0.0,
             interrupted_at: None,
             wheel: None,
             has_probes: false,
@@ -532,6 +533,17 @@ impl<A: App> Runner<A> {
         Ok(())
     }
 
+    /// Lets the program paint into the screen, which isn't sent yet.
+    fn draw(&mut self, time: f64) {
+        self.shell.wants_frame = false;
+        let target = Target {
+            screen: &mut self.screen,
+            least: self.options.least,
+            time,
+        };
+        self.app.frame(&mut self.shell, target);
+    }
+
     /// Paints if it is time for it. Returns how long to wait for what comes next.
     fn paint(&mut self) -> io::Result<Option<f64>> {
         let time = now();
@@ -539,28 +551,28 @@ impl<A: App> Runner<A> {
         let next = self.painted_at + frame;
         let is_free = self.is_free();
         // The last frame is always painted, as it may stay.
-        let paints = self.shell.wants_frame && (is_free && time >= next || self.shell.quits);
+        let is_due = self.shell.wants_frame || self.is_settled;
+        let paints = is_due && (is_free && time >= next || self.shell.quits);
         if paints {
             self.painted_at = time;
-            self.shell.wants_frame = false;
-            let target = Target {
-                screen: &mut self.screen,
-                least: self.options.least,
-                time,
-            };
-            self.app.frame(&mut self.shell, target);
+            self.is_settled = false;
+            self.settling = 0.0;
+            if self.shell.wants_frame {
+                self.draw(time);
+            }
         }
         // Before a frame there may be only a part of something, such as an empty screen of another size.
-        if paints || is_free && !self.shell.wants_frame {
+        if paints || is_free && !is_due {
             self.screen.set_cursor(self.shell.caret);
             self.screen.flush(&mut self.output);
         }
         self.send_output()?;
         // Otherwise the terminal says when it is time.
         let is_free = self.is_free();
+        let is_due = self.shell.wants_frame || self.is_settled;
         let pending = self.pending.as_ref().and_then(VecDeque::front);
         let times = [
-            (self.shell.wants_frame && is_free).then_some(self.painted_at + frame),
+            (is_due && is_free).then_some(self.painted_at + frame),
             pending.filter(|_| !is_free).map(|at| at + NEVER),
             self.shell.wake_at,
             self.parser
@@ -642,150 +654,6 @@ impl<A: App> Runner<A> {
             self.app.wake(&mut self.shell);
         }
         Ok(None)
-    }
-
-    fn send(&mut self, input: Input) -> bool {
-        self.app.event(&mut self.shell, Event::Input(input))
-    }
-
-    fn take(&mut self, item: Item) -> io::Result<()> {
-        if !matches!(item, Item::Mouse(Mouse::Wheel { .. })) {
-            self.tell_wheel();
-        }
-        match item {
-            Item::Key(key) => self.press(key),
-            // The scene doesn't care, and few terminals tell.
-            Item::Released(_) => {}
-            Item::Mouse(mouse) => self.point(mouse),
-            Item::Focus(on) => {
-                self.send(Input::WindowFocus(on));
-            }
-            Item::Paste(text) => {
-                self.send(Input::Paste(text.as_str().into()));
-            }
-            Item::Reply(reply) => self.answer(&reply)?,
-        }
-        Ok(())
-    }
-
-    fn press(&mut self, key: Key) {
-        let time = now();
-        let held = key.modifiers;
-        let shortcut = match held.control && !held.alt && !held.meta && !held.shift {
-            true => key.base.chars().next(),
-            false => None,
-        };
-        let is_second =
-            shortcut == Some('c') && self.interrupted_at.is_some_and(|at| time < at + TWICE);
-        self.interrupted_at = (shortcut == Some('c') && !is_second).then_some(time);
-        // What it would type, if nothing else happens.
-        let types = !key.text.is_empty() && !held.control && !held.meta && !held.alt;
-        let text: Option<Str> = types.then(|| key.text.clone());
-        let was_used = if key.named == NamedKey::Character && key.text.chars().nth(1).is_some() {
-            // Text of an input method, not a key.
-            false
-        } else {
-            let by_word = by_word(&key);
-            // Only if the program has nothing else for Alt.
-            self.send(Input::Key { time, key })
-                || by_word.is_some_and(|key| self.send(Input::Key { time, key }))
-        };
-        if is_second || !was_used && shortcut == Some('c') {
-            self.app.event(&mut self.shell, Event::CloseRequested);
-        } else if was_used {
-            // Nothing else has to happen.
-        } else if let Some(text) = text {
-            self.send(Input::Text(text));
-        } else if shortcut == Some('z') && cfg!(unix) {
-            self.shell.suspend();
-        } else if shortcut == Some('l') {
-            self.screen.forget();
-        }
-    }
-
-    /// Where something in the terminal is, in px.
-    fn position(&self, x: i32, y: i32) -> Point {
-        let (width, height) = match self.shell.capabilities.cell {
-            Some(cell) if self.shell.capabilities.fine_mouse => cell,
-            // The left part of a cell, so that a click puts the caret before a letter.
-            _ => {
-                let at = |n: i32, part: f32| n as f32 + part;
-                return Point::new(at(x, 0.4) * CELL_WIDTH, at(y, 0.5) * CELL_HEIGHT);
-            }
-        };
-        let at = |n: i32, size: u32, px: f32| (n as f32 + 0.5) * px / size as f32;
-        Point::new(at(x, width, CELL_WIDTH), at(y, height, CELL_HEIGHT))
-    }
-
-    fn point(&mut self, mouse: Mouse) {
-        let time = now();
-        match mouse {
-            Mouse::Pointer {
-                action,
-                button,
-                x,
-                y,
-                modifiers,
-                ..
-            } => {
-                let position = self.position(x, y);
-                let used = self.send(Input::Pointer {
-                    time,
-                    action,
-                    position,
-                    kind: PointerKind::Mouse,
-                    id: 0,
-                    button,
-                    pressure: 0.5,
-                    modifiers,
-                });
-                if used && action == PointerAction::Down {
-                    self.interrupted_at = None;
-                }
-            }
-            Mouse::Wheel {
-                right,
-                down,
-                x,
-                y,
-                modifiers,
-            } => {
-                let step = Point::new(right as f32 * WHEEL, down as f32 * WHEEL);
-                let at = self.position(x, y);
-                match &mut self.wheel {
-                    // Many steps can arrive at once.
-                    Some((
-                        Input::Wheel {
-                            position,
-                            delta,
-                            modifiers: held,
-                            ..
-                        },
-                        _,
-                    )) if *position == at && *held == modifiers => {
-                        (delta.x, delta.y) = (delta.x + step.x, delta.y + step.y);
-                    }
-                    _ => {
-                        self.tell_wheel();
-                        let input = Input::Wheel {
-                            time,
-                            position: at,
-                            delta: step,
-                            precise: false,
-                            modifiers,
-                        };
-                        self.wheel = Some((input, at));
-                    }
-                }
-            }
-        }
-    }
-
-    /// Tells the steps of the wheel that came together.
-    fn tell_wheel(&mut self) {
-        if let Some((input, _)) = self.wheel.take() {
-            self.send(input);
-        }
     }
 
     /// An answer to a question, or news.

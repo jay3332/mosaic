@@ -7,7 +7,7 @@ use mosaic_ir::mono::mono;
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{BlockId, CompId, CompUse, ExprKind, Optimize, Program, ThemeId, View};
-use mosaic_js::css::{Css, Meaning, Options, Sheet, Target, ViewId};
+use mosaic_js::css::{Count, Css, Meaning, Options, Sheet, Target, ViewId};
 
 use super::browser;
 use super::program::Made;
@@ -62,7 +62,8 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
             }) {
                 for item in walk.items(id, &node.children, true, 0) {
                     for child in walk.views(&item) {
-                        walk.css.put(parent, child, item.always);
+                        let count = if item.always { Count::One } else { Count::Many };
+                        walk.css.put(parent, child, count);
                     }
                 }
             }

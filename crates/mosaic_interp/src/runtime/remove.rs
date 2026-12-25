@@ -17,7 +17,9 @@ impl Runtime {
     /// Removes what some items show while the program goes on without it. How it leaves depends on what is so now.
     pub(super) fn let_go(&mut self, items: &[Item], window: u32) -> Result<(), Trap> {
         let theme = std::mem::take(&mut self.theme_now);
-        let done = items.iter().try_for_each(|item| self.exits_again(item, None, window));
+        let done = items
+            .iter()
+            .try_for_each(|item| self.exits_again(item, None, window));
         self.theme_now = theme;
         done?;
         self.remove_items(items, window)

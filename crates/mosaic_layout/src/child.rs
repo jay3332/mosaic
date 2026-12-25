@@ -504,11 +504,11 @@ impl<'a, T: Tree> Child<'a, T> {
         }
     }
 
-    /// The baseline of a text, which is known before the text has a place.
+    /// The baseline of a text, which is known before the text has a place. That of a field with several lines depends on its height.
     #[inline]
     pub fn text_baseline(&self) -> Option<f32> {
         let baseline = self.cache.baseline.get();
-        if self.has(Flags::LEAF) && !baseline.is_nan() {
+        if self.has(Flags::LEAF) && !baseline.is_nan() && self.tree.one_line(self.id).is_none() {
             self.cache.set(Flags::BASELINE_USED);
             Some(baseline)
         } else {
@@ -541,7 +541,9 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn least_height(&self) -> f32 {
         if self.has(Flags::LEAF) {
-            self.tree.one_line(self.id).map_or(0.0, |line| length(line) + self.frame_y())
+            self.tree
+                .one_line(self.id)
+                .map_or(0.0, |line| length(line) + self.frame_y())
         } else {
             0.0
         }

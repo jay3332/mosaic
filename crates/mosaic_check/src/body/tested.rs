@@ -104,6 +104,11 @@ impl Body<'_, '_> {
                             !before.ends_with(|c: char| c.is_alphanumeric() || "_.?".contains(c))
                         }))
         };
+        // A new name for the value couldn't be assigned.
+        let fix = fix.filter(|_| {
+            let code = &file[after.start as usize..after.end as usize];
+            !crate::text::words(code, &text).any(|at| is_assigned(&code[at + text.len()..]))
+        });
         for diagnostic in &mut self.c.diagnostics[from..] {
             let mut spans = diagnostic.labels.iter().map(|label| label.span);
             if !is_about_none(diagnostic) || !(is_it(diagnostic.span) || spans.any(is_it)) {
@@ -196,4 +201,12 @@ fn last_word(text: &str) -> &str {
         true => name,
         false => "value",
     }
+}
+
+/// Whether an assignment to a name or a part of it follows the name here.
+fn is_assigned(after: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || "_.[]".contains(c);
+    let operator = after.trim_start_matches(is_part).trim_start();
+    let operator = operator.trim_start_matches(['+', '-', '*', '/', '%']);
+    operator.starts_with('=') && !operator.starts_with("==") && !operator.starts_with("=>")
 }

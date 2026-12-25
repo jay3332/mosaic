@@ -3,16 +3,16 @@
 
 mod library;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::{error, fmt};
 
-use mosaic_base::{Diagnostic, SourceMap, Symbol};
-use mosaic_ir::{CompId, Optimize, Program, mono, opt};
+use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
+use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, mono, opt};
 
 pub use library::{Front, Library};
 
 use crate::context::Options;
-use crate::driver::{self, Build, Built};
+use crate::driver::{self, Build, Built, Links};
 use crate::file::File;
 use crate::target::System;
 use crate::views::Roots;
@@ -26,21 +26,19 @@ pub const PAGE: &str = include_str!("../../../mosaic_rt/web/mosaic.js");
 pub struct Whole<'a> {
     /// Where it runs, and what is important for it.
     pub options: &'a Options,
-    /// The path of the component that the window shows, such as `counter.Counter`. Without it a program shows the windows of its `app`, or the
-    /// component called `App`.
+    /// The path of the component that the window shows, such as `counter.Counter`. Without it a program shows the windows of its `app`, which
+    /// `mosaic_check::start` gives to those without one.
     pub component: Option<Symbol>,
     /// Where it can be seen.
     pub fronts: &'a [Front],
     /// Where the library with the windows comes from.
     pub library: Library<'a>,
-    /// More C files, such as `sources` of `[link.x]` in `mosaic.toml`.
+    /// More C files.
     pub extra: &'a [File],
     /// More arguments for the linker.
     pub link: &'a [String],
-    /// Folders with headers of C libraries.
-    pub include: &'a [PathBuf],
-    /// Folders with C libraries.
-    pub folders: &'a [PathBuf],
+    /// Where C libraries are: `[link.x]` in `mosaic.toml`.
+    pub links: &'a Links,
     /// Where compiled files are kept, for all programs of a person.
     pub cache: &'a Path,
     /// The program that is made.
@@ -56,6 +54,13 @@ pub enum Error {
     Problems(Vec<Problem>),
     /// Nothing says what the window shows.
     NothingToShow,
+    /// The component that the window shows needs something that nobody gives.
+    NeedsValue {
+        /// The component.
+        component: Symbol,
+        /// The property.
+        property: Symbol,
+    },
     /// The library with the windows can't be built.
     Library {
         /// What was run.
@@ -79,8 +84,12 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Self::NothingToShow => {
-                f.write_str("the program has no `app` and no component called `App`, so there is nothing that a window could show")
+                f.write_str("the program has no `app` and no such component, so there is nothing that a window could show")
             }
+            Self::NeedsValue {
+                component,
+                property,
+            } => write!(f, "`{component}` needs a value for `{property}`"),
             Self::Library { command, message } => {
                 write!(f, "`{command}` didn't work:\n{message}")
             }
@@ -118,12 +127,26 @@ pub fn translate(
     options: &Options,
     component: Option<Symbol>,
 ) -> Result<Output, Error> {
-    let (program, main) = ready(program, options, component)?;
-    let mut roots = Roots::app_of(&program);
-    roots.main = main.or(roots.main);
-    if roots.main.is_none() && program.app.is_none() {
+    let mut program = program;
+    if options.tests {
+        return translate_tests(program, sources, options);
+    }
+    if let Some(path) = component {
+        let mut comps = program.comps.iter_enumerated();
+        let (comp, shown) = comps.find(|(_, comp)| comp.path == path).ok_or(Error::NothingToShow)?;
+        if let Some(prop) = shown.props.iter().find(|p| p.default.is_none()) {
+            return Err(Error::NeedsValue {
+                component: shown.name,
+                property: shown.cells[prop.cell].name,
+            });
+        }
+        program.app = Some(app_of(&program, comp));
+    }
+    if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
+    let program = ready(program, options)?;
+    let roots = Roots::app_of(&program);
     let output = generate_program(&program, sources, options, roots);
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
@@ -131,28 +154,94 @@ pub fn translate(
     Ok(output)
 }
 
-/// Leaves what the program uses, improves it, and finds the component.
-fn ready(
-    program: Program,
+/// The C of a program that runs the `test` blocks: each one in a process of its own, or only one of them with `--run` and its number.
+fn translate_tests(
+    mut program: Program,
+    sources: &SourceMap,
     options: &Options,
-    component: Option<Symbol>,
-) -> Result<(Program, Option<CompId>), Error> {
-    let kept = mono::MonoOptions {
-        roots: component.into_iter().collect(),
-        ..mono::MonoOptions::default()
+) -> Result<Output, Error> {
+    // Tests open their own windows, and get only what they give themselves. The themes and the routes are those of the program.
+    let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
+    app.windows.clear();
+    app.provides.clear();
+    program.app = Some(app);
+    let only = mono::MonoOptions {
+        tests: true,
+        ..mono::MonoOptions::app()
     };
-    let program = mono::mono_with(program, &kept).map_err(Error::Program)?;
-    let level = if options.develop {
+    let program = mono::mono_with(program, &only).map_err(Error::Program)?;
+    let mut program = opt::opt(program, &level(options));
+    let tests = crate::testing::prepare(&mut program);
+    let output = generate_program(&program, sources, options, Roots::tests_of(tests));
+    if !output.problems.is_empty() {
+        return Err(Error::Problems(output.problems));
+    }
+    Ok(output)
+}
+
+/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays.
+pub fn app_of(program: &Program, comp: CompId) -> App {
+    let shown = &program.comps[comp];
+    let windows = vec![Window {
+        name: shown.name,
+        comp,
+        args: Vec::new(),
+    }];
+    if let Some(app) = &program.app {
+        return App {
+            windows,
+            ..app.clone()
+        };
+    }
+    App {
+        name: shown.name,
+        id: shown.path.to_string(),
+        title: shown.name.to_string(),
+        windows,
+        span: shown.span,
+        ..usual_app(program)
+    }
+}
+
+/// An app without windows, with the usual themes.
+fn usual_app(program: &Program) -> App {
+    let named = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        themes.find(|(_, theme)| theme.name == name).map(|(id, _)| id)
+    };
+    let theme = named("Base").unwrap_or(ThemeId(0));
+    App {
+        name: Symbol::new("app"),
+        id: "app".to_owned(),
+        title: "app".to_owned(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme,
+        dark_theme: named("BaseDark").unwrap_or(theme),
+        terminal_theme: named("TerminalTheme").unwrap_or(theme),
+        terminal_dark_theme: named("TerminalThemeDark").unwrap_or(theme),
+        fidelity: Fidelity::default(),
+        optimize: Optimize::default(),
+        windows: Vec::new(),
+        routes: Vec::new(),
+        provides: Vec::new(),
+        span: Span::default(),
+    }
+}
+
+/// Leaves what the program uses, and improves it.
+fn ready(program: Program, options: &Options) -> Result<Program, Error> {
+    let program = mono::mono(program).map_err(Error::Program)?;
+    Ok(opt::opt(program, &level(options)))
+}
+
+fn level(options: &Options) -> opt::OptOptions {
+    if options.develop {
         opt::OptOptions::default()
     } else {
         opt::OptOptions::release(options.optimize)
-    };
-    let program = opt::opt(program, &level);
-    let main = component.and_then(|path| {
-        let mut comps = program.comps.iter_enumerated();
-        comps.find(|(_, comp)| comp.path == path).map(|(id, _)| id)
-    });
-    Ok((program, main))
+    }
 }
 
 /// Compiles the C and links it with the library.
@@ -179,8 +268,7 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         output,
         extra: whole.extra,
         link: &link,
-        include: whole.include,
-        folders: whole.folders,
+        links: whole.links,
         cache: whole.cache,
         program: whole.program,
     };

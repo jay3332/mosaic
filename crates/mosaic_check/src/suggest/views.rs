@@ -607,6 +607,7 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     same("contentScale", "fit"),
     same("href", "to"),
     same("destination", "to"),
+    same("url", "to"),
     same("alt", "label"),
     same("ariaLabel", "label"),
     same("accessibilityLabel", "label"),

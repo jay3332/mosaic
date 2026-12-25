@@ -180,6 +180,7 @@ export const now = {
   _pass: 0,             //?ORDER
   _late: [],            //?ORDER
   _focus: undefined,    //?FOCUS
+  _auto: undefined,     //?FOCUS
   _clock: undefined,    //?TASKS
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
@@ -244,10 +245,11 @@ export const afterLayout = () => {
     settle();                                             //?MOUNT
   }
   if (layers.length) freshNodes();                        //?LAYER
-  if (now._focus) {                                       //?FOCUS
-    const f = now._focus;                                 //?FOCUS
-    now._focus = undefined;                               //?FOCUS
-    f();                                                  //?FOCUS
+  if (now._focus || now._auto) {                          //?FOCUS
+    const { _focus: f, _auto: auto } = now;               //?FOCUS
+    now._focus = now._auto = undefined;                   //?FOCUS
+    // What the program asks for counts, unless there is no such view.
+    f?.() || auto?.();                                    //?FOCUS
   }                                                       //?FOCUS
   checkFocus();                                           //?FOCUS
 };

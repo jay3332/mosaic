@@ -247,6 +247,7 @@ pub(super) const TYPES: &[Foreign] = &[
     same("Offset", "Point"),
     same("Vector2", "Point"),
     same("Vec2", "Point"),
+    same("float2", "Point"),
     near("Vec3", "Color", CHANNELS),
     near("Vec4", "Color", CHANNELS),
     same("CGSize", "Size"),

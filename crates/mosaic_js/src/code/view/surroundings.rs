@@ -276,7 +276,7 @@ impl<'p> Gen<'p> {
     /// The bits of all cells that a function of the instance reads.
     pub(super) fn bits_of_function(&self, id: mosaic_ir::FuncId) -> u32 {
         let comp = self.current_comp();
-        let mut bits = 0;
+        let mut bits = self.bits_of_services(self.services.in_func(id));
         for cell in self.program.funcs[id].reads.iter() {
             bits |= self.sources(comp, CellId::new(cell), &mut BitSet::new());
         }

@@ -18,7 +18,7 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 13] = [
+const KNOWN: [(&str, &str); 16] = [
     // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
     ("App", "Scroll with \"Name\" cuts off the focus ring"),
     ("App", "Scroll with \"Overview\" cuts off the focus ring"),
@@ -57,6 +57,10 @@ const KNOWN: [(&str, &str); 13] = [
     ),
     // Only one day of a calendar is reached with Tab. This one alone isn't it.
     ("DayCell", "Box button #"),
+    // The addresses are made up.
+    ("Link", "\"To\" in Text link"),
+    ("NavItem", "\"To\" in Row link"),
+    ("Breadcrumbs", "\"Quarterly report\" in Text link"),
 ];
 
 fn compile(project: &Project) -> Rc<Program> {

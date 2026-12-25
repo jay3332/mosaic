@@ -566,7 +566,7 @@ impl Small {
             ValueKind::Transition => known("Transition"),
             ValueKind::Tracks => known("Tracks"),
             ValueKind::Icon => known("IconData"),
-            ValueKind::Enum if prop == P::Theme => {
+            ValueKind::Enum if prop == PropId::Theme => {
                 let theme = self.opaque(Symbol::new("Theme"));
                 Some(self.b.optional(theme))
             }

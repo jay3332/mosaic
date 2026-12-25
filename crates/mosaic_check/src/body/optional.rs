@@ -336,11 +336,20 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
-        let optional = want.map(|w| match self.c.kind(w) {
-            Ty::Optional(_) => w,
-            _ => self.c.optional(w),
-        });
-        let left = self.value(a, optional);
+        // The type of the left side is its own, and only what has none takes it from the place.
+        let left = match want.filter(|w| !self.c.has_error(*w)) {
+            Some(want) => {
+                let optional = match self.c.kind(want) {
+                    Ty::Optional(_) => want,
+                    _ => self.c.optional(want),
+                };
+                self.first_right(
+                    a.span,
+                    &[&|b| b.value(a, None), &|b| b.value(a, Some(optional))],
+                )
+            }
+            None => self.value(a, want),
+        };
         let left = self.without_refinement(left);
         if self.c.has_error(left.ty) {
             self.value(b, Some(TypeTable::ERROR));
@@ -373,12 +382,27 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
-        let right = self.value(b, Some(first));
+        let right = match first == inner && has_branches(b) {
+            // One of the branches can have an optional, which is only seen there.
+            true => self.first_right(
+                b.span,
+                &[
+                    &|this| this.value(b, Some(inner)),
+                    &|this| this.value(b, Some(left.ty)),
+                    &|this| this.value(b, Some(inner)),
+                ],
+            ),
+            false => self.value(b, Some(first)),
+        };
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
             && !self.fits(right.ty, inner)
         {
             self.report(coalesced_last(a, b, tested, &self.show(inner)));
+            return self.error(span);
+        }
+        if self.c.has_error(right.ty) {
+            // Whether the whole is an optional depends on it.
             return self.error(span);
         }
         let (right, ty) = if first == inner && self.fits(right.ty, inner) {
@@ -598,6 +622,15 @@ fn tested_first(e: &ast::Expr) -> Option<Span> {
         first = a;
     }
     (first.span != e.span).then_some(first.span)
+}
+
+/// Whether the value of an expression is that of one of its blocks.
+fn has_branches(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => has_branches(inner),
+        ast::ExprKind::If(_) | ast::ExprKind::Match(_) | ast::ExprKind::Block(_) => true,
+        _ => false,
+    }
 }
 
 /// `a ?? b > 3`, where `(a ?? b) > 3` is meant.

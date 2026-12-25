@@ -542,6 +542,7 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic.fix(FixStatus::Likely, title, span, new);
         }
         if can_check {
+            let text = if text.contains('\n') { "…" } else { &text };
             diagnostic = diagnostic.note(format!(
                 "`{name}.from({text})` gives a `{name}?`, which is `none` for other values; an `if` with the condition shows it too"
             ));

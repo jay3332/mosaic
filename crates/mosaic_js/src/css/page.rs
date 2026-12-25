@@ -6,7 +6,7 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_ir::style::{Style, StyleValue};
 use mosaic_ir::{Const, ExprKind, Program};
 
-use super::{Css, Meaning, Options, ViewCss, ViewId};
+use super::{Count, Css, Meaning, Options, ViewCss, ViewId};
 
 /// A view with everything in it.
 #[derive(Clone, Debug)]
@@ -39,7 +39,9 @@ impl Static {
     /// Whether it is a field with several lines.
     fn has_lines(&self) -> bool {
         let is_set = |value: &StyleValue| match value {
-            StyleValue::Const(constant) => matches!(constant.expr().kind, ExprKind::Const(Const::Bool(true))),
+            StyleValue::Const(constant) => {
+                matches!(constant.expr().kind, ExprKind::Const(Const::Bool(true)))
+            }
             _ => false,
         };
         let mut base = self.style.base.iter();
@@ -81,7 +83,7 @@ fn add(css: &mut Css<'_>, node: &Static, ids: &mut Vec<ViewId>) -> ViewId {
     ids.push(id);
     for child in &node.children {
         let child = add(css, child, ids);
-        css.put(id, child, true);
+        css.put(id, child, Count::One);
     }
     id
 }

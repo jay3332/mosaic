@@ -439,10 +439,26 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     if parent == Some(NodeKind::Box) {
         let filled = style.fill > 0.0;
         for (is_set, name, limit) in [
-            (others[0] && (filled || look.has_class("fx")), "--nx", style.min_width),
-            (others[0] && (filled || look.has_class("fx")), "--xx", style.max_width),
-            (others[1] && (filled || look.has_class("fy")), "--ny", style.min_height),
-            (others[1] && (filled || look.has_class("fy")), "--xy", style.max_height),
+            (
+                others[0] && (filled || look.has_class("fx")),
+                "--nx",
+                style.min_width,
+            ),
+            (
+                others[0] && (filled || look.has_class("fx")),
+                "--xx",
+                style.max_width,
+            ),
+            (
+                others[1] && (filled || look.has_class("fy")),
+                "--ny",
+                style.min_height,
+            ),
+            (
+                others[1] && (filled || look.has_class("fy")),
+                "--xy",
+                style.max_height,
+            ),
         ] {
             if is_set && !limit.is_nan() {
                 look.set(name, format_args!("{limit}px"));

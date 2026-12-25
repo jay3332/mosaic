@@ -800,11 +800,12 @@ pub(crate) enum Op {
         n: u16,
         hops: u8,
     },
-    /// With a hint what the place around is: the number of blocks to go out.
+    /// With a hint what the place around is: the number of blocks to go out. With `is_view` it is a view, otherwise a function that gives one.
     Block {
         d: V,
         block: BlockId,
         hops: u8,
+        is_view: bool,
     },
     /// One of [`Chunk::uses`], with the values of its codes from `at` on.
     MakeView {

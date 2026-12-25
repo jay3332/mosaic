@@ -1,7 +1,7 @@
 //! Calls, tasks, and values that are made of code.
 
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Place, TyId, intrinsics::normalized,
+    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Place, Ty, TyId, intrinsics::normalized,
 };
 
 use super::Compiler;
@@ -462,6 +462,7 @@ impl<'p> Compiler<'p> {
                     d,
                     block: *block,
                     hops,
+                    is_view: !matches!(self.program.types.get(e.ty), Ty::Func { .. }),
                 });
             }
             ExprKind::MakeService(comp, props) => {

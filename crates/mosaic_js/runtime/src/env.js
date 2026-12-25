@@ -21,8 +21,8 @@ export const setContext = (holder, value) => {
   }
 };
 /**
- * `provide s = Impl(…) { … }`, and with `top` what `app` gives. `makes` has a function for each service, which gets the owner. An implementation is made when it
- * is first needed, in the owner of the block, before its views. It sees the others in `makes`, and for the service that it implements the one outside.
+ * `provide s = Impl(…) { … }`, and with `top` what `app` gives, or `render … with`. `makes` has a function for each service, which gets the owner. An implementation is made when it
+ * is first needed, in the owner of the block, before its views. Those for a whole program stand among the default ones. It sees the others in `makes`, and for the service that it implements the one outside.
  */
 export const serve = (at, makes) => {
   const level = at._scope = { __proto__: at._scope };
@@ -31,17 +31,29 @@ export const serve = (at, makes) => {
       const up = child(at);
       up._scope = { __proto__: level, [name]: outer };
       return up;
-    }, up = at !== top && make();
+    }, up = at !== top
+      && !at._made                     //?HOME
+      && make();
     let made;
-    level[name] = () => made ||= up ? makes[name](up) : keepService(() => makes[name](make()))();
+    level[name] = () => made ||= up ? makes[name](up) : keepService(() => makes[name](make()), at)();
   });
 };
 /** A service in the scope of `o`, or the default one. Those come first in the tree, each after those that it uses. */
-export const service = (o, name, make) => (o._scope[name] || (top._made[name] ||= keepService(make)))();
-export const keepService = make => {
-  const made = make(top);
-  top._in.splice(top._services++, 0, top._in.pop());
+export const service = (o, name, make) => {
+  let home = top;
+  home = o._scope._home || top;       //?HOME
+  return (o._scope[name] || (home._made[name] ||= keepService(make, home)))();
+};
+export const keepService = (make, home = top) => {
+  const made = make(home);
+  home._in.splice(home._services++, 0, home._in.pop());
   return () => made;
+};
+/** What `render` gives in a test is around the default services too, so there are others than outside of it. */
+export const newHome = o => {
+  o._scope = { __proto__: o._scope, _home: o };
+  o._made = {};
+  o._services = 0;
 };
 
 /** Bits of the cells: 1 `window.width`, 2 `window.height`, 4 `dark`, 8 `reduced_motion`, 16 `direction`. */

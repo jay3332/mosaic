@@ -209,8 +209,7 @@ impl Watcher {
     /// Whether this is a new size for it.
     pub fn has_news(&self, size: Size) -> bool {
         self.knows.is_none_or(|knows| {
-            self.width && knows.width != size.width
-                || self.height && knows.height != size.height
+            self.width && knows.width != size.width || self.height && knows.height != size.height
         })
     }
 

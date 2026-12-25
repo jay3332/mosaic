@@ -445,7 +445,13 @@ impl Gen {
             return Some(Stmt::Assign(place, Some(op), value));
         }
         let place = self.place(d, &|_, _| true, true)?;
-        let value = self.expr(&place.ty.clone(), d);
+        let mut value = self.expr(&place.ty.clone(), d);
+        if !self.has.none_entries
+            && matches!(place.path.last(), Some(Step::Index(_)))
+            && matches!(place.ty, Type::Optional(_))
+        {
+            value = self.keep(value);
+        }
         Some(Stmt::Assign(place, None, value))
     }
 

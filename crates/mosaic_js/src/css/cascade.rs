@@ -327,9 +327,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             let props = block.values.iter().map(|(prop, _)| *prop);
             let props = props.filter(|prop| PROPS.contains(prop)).map(Says::Prop);
             let others = block.change.filter(|change| OTHERS.contains(change));
-            props
-                .chain(others.map(Says::Others))
-                .collect::<Vec<Says>>()
+            props.chain(others.map(Says::Others)).collect::<Vec<Says>>()
         };
         // Blocks that do the same: one of them, and when one of them applies. Each of the properties says something else, so what a block does
         // alone says what it does with others.

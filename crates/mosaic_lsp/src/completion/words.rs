@@ -4,7 +4,8 @@ use mosaic_base::Symbol;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_syntax::token::TokenKind;
 
-use super::place::{Fixed, Inside, Next, Place, Probe};
+use super::next::Next;
+use super::place::{Fixed, Inside, Place, Probe};
 
 /// A word that can stand in a place.
 pub struct Word {
@@ -318,6 +319,12 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("ios", ""),
             ("android", ""),
         ],
+        Fixed::Budget => &[
+            ("self.update_time", "How long an update takes at most"),
+            ("self.memory", "How much memory it takes"),
+        ],
+        Fixed::Profile => &[(".mid_android", "A phone that many people have")],
+        Fixed::Speedup => &[("self.speedup", "How much faster it is than the reference")],
         Fixed::Proof => &[
             ("exhaustive", "Tries every input"),
             ("solver", "Proves it for every input"),
@@ -330,6 +337,7 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
 pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ELSE: &Word = &word("else", "else {\n  $0\n}", "");
     const ELSE_VALUE: &Word = &word("else", "else { $0 }", "The other value");
+    const ELSE_ARM: &Word = &word("else", "else => $0", "What happens for all others");
     const EXPECT: &Word = &word("expect", "expect $0", "What has to be true now");
     const GIVEN: &Word = &word("given", "given $0", "Which inputs are meant");
     const ASSERT: &Word = &word("assert", "assert $0", "What has to be proved");
@@ -346,6 +354,9 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const FOR: &Word = &word("for", "for $0", "What it stands for");
     const VERIFY: &Word = &word("verify", "verify $0", "How the fast versions are proved");
     const KEEP: &Word = &word("keep", "keep if $0", "When a fast version is worth it");
+    const KEEP_IF: &Word = &word("if", "if $0", "");
+    const WHERE: &Word = &word("where", "where $0", "Which of them are meant");
+    const IS: &Word = &word("is", "is $0", "Whether it is one of its cases");
     const WITH: &Word = &word(
         "with",
         "with { $0 }",
@@ -401,6 +412,13 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
             with.into_iter().chain(at.then_some(AT)).collect()
         }
         Place::Next(Next::Budget) => vec![ON],
+        Place::Next(Next::Keep) => vec![KEEP_IF],
+        Place::Next(Next::Where) => vec![WHERE],
+        Place::Next(Next::Is) => vec![IS],
+        Place::Next(Next::Arm { is_named }) => {
+            let is = is_named.then_some(IS);
+            [CASE, ELSE_ARM].into_iter().chain(is).collect()
+        }
         // `if a { 1 }` in the middle of a line gives a value.
         Place::Next(Next::If { is_value: true }) => vec![ELSE_VALUE],
         Place::Next(Next::If { is_value: false }) => vec![ELSE],

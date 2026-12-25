@@ -32,6 +32,8 @@ export enum DiskError {
 }
 
 export service disk {
+  /// The folders that both panels show at first.
+  func starts() -> (string, string) = ("/", "/")
   async func list(folder: string) -> Result<List<Entry>, DiskError>
   async func read(path: string) -> Result<string, DiskError>
   async func copy(from: string, to: string) -> Result<void, DiskError>
@@ -111,6 +113,8 @@ export service RealDisk for disk {
 /// A disk that is only a map of paths to texts. A folder is a path that ends in `/`.
 export service MemoryDisk for disk {
   state tree: Map<string, string> = sample
+
+  func starts() -> (string, string) = ("/home/ana", "/home/ana/letters")
 
   async func list(folder: string) -> Result<List<Entry>, DiskError> {
     let start = if folder == "/" { "/" } else { "$folder/" }

@@ -144,6 +144,10 @@ impl<'a> Body<'_, 'a> {
                 (_, Ty::Enum(id, _)) if self.c.is_load(*id) => {
                     diagnostic = diagnostic.note(self.how_to_read(b.span));
                 }
+                _ if x == TypeTable::COLOR && y == TypeTable::RATIO => {
+                    let how = "`.faded(50%)` makes a color see-through, and `.mix(other, 50%)` puts it together with another one";
+                    diagnostic = diagnostic.note(how);
+                }
                 (_, Ty::Dim(_)) if matches!(op, Op::Div | Op::Rem) => {
                     diagnostic =
                         diagnostic.note(format!("only a `{to}` can be divided by a `{to}`"));

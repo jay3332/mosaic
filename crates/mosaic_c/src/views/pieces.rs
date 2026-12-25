@@ -65,6 +65,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
+    /// Whether the user of the component has to be told what the root of this frame is. That of an item isn't the
+    /// root of the component.
+    pub(super) fn tells_root(&self) -> bool {
+        self.is_instance() && self.plan.is_dressed
+    }
+
     /// Whether the root of the frame can be another one later, which others have to be told.
     pub(super) fn root_changes(&self) -> bool {
         self.is_instance() && self.frame().yields == Yield::Changing
@@ -156,7 +162,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         for gesture in &node.layer.gestures {
             self.show_use(t, gesture, &inside);
         }
-        if place.is_root && self.plan.is_dressed {
+        if place.is_root && self.tells_root() {
             t.line(&format!(
                 "if (dirty == UINT32_MAX && self->dress) self->dress(self->cx, f, {ROOT});"
             ));
@@ -195,8 +201,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let is_root = place.is_root && is_view;
         let dress = is_view
             && (needs_dress(views.cx, of)
-                || is_root && self.root_changes() && (!is_one || self.plan.is_dressed)
-                || is_root && self.plan.is_dressed);
+                || is_root && self.root_changes() && (!is_one || self.tells_root())
+                || is_root && self.tells_root());
         if child.is_dressed {
             args.push(if dress {
                 self.dress(t, usage, is_root)
@@ -217,9 +223,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             } else {
                 t.line(&format!("{field} = {}({});", child.new, args.join(", ")));
             }
-            if is_root && !dress && self.root_changes() {
-                self.new_root(t);
-            }
             if let (Some(outer), false) = (&usage.outer, dress) {
                 let root = format!("{field}->inst.frame.root");
                 let number = views.layers_of(of.comp).to_string();
@@ -230,6 +233,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 self.slots(t, outer, &root, &number, When::New);
                 self.listen(t, outer, &root);
                 self.appear(t, outer, &format!("&{field}->inst.frame"), 0);
+            }
+            if is_root && !dress {
+                self.new_root(t);
             }
         });
         t.braces(&format!("if (!{field})"), &body);
@@ -371,7 +377,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 self.disappear(t, outer);
             }
-            if is_root && self.plan.is_dressed {
+            if is_root && self.tells_root() {
                 t.line("if (self->dress) self->dress(self->cx, f, 0);");
             }
         });
@@ -413,7 +419,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             self.listen(&mut body, outer, "root");
             self.appear(&mut body, outer, "at", 0);
         }
-        if is_root && self.plan.is_dressed {
+        if is_root && self.tells_root() {
             body.line("if (self->dress) self->dress(self->cx, f, root);");
         }
         let start = self.start(&mut body, "cx", &["at", "root"]);
@@ -429,7 +435,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// After `f->root` got another node.
     pub(super) fn new_root(&mut self, t: &mut Text<'v, 'c, 'p>) {
-        if self.plan.uses_size {
+        if self.plan.uses_size && self.is_instance() {
             let (width, height) = self.plan.sides;
             t.line(&format!("mos_node_watch_size({ROOT}, self, {width}, {height});"));
         }

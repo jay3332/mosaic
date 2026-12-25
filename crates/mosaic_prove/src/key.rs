@@ -149,7 +149,10 @@ impl<'p> Uses<'p> {
             }
         }
         let is_used = |name: &str| {
-            matches!(name, "look.dark" | "color.text" | "font.body" | "color.surface")
+            matches!(
+                name,
+                "look.dark" | "color.text" | "font.body" | "color.surface"
+            )
         };
         let tokens = program.tokens.iter_enumerated();
         for (id, _) in tokens.filter(|(_, token)| is_used(token.name.as_str())) {

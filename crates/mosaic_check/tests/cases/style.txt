@@ -104,7 +104,7 @@ component A {
 >>   fix (likely): use `radius.xs`: 6:31 `4px` -> `radius.xs`
 >>   fix (likely): say that it is meant to be the same in every theme: 6:31 `` -> `raw `
 >> warning style.literal 7:51 `#000000`: this color is written out, so no theme can change it
->>   note: there are `color.line`, `color.line_strong`, `color.accent`, `color.accent_strong`, `color.accent_soft` and others
+>>   note: there are `color.line`, `color.line_strong`, `color.track`, `color.accent`, `color.accent_strong` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
 >> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
 >>   note: there are `shadow.sm`, `shadow.md` and `shadow.lg`
@@ -155,7 +155,7 @@ component A {
 >>   fix (likely): use `space.xxs`: 5:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:14 `` -> `raw `
 >> warning style.literal 5:58 `#123456`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.accent`, `color.accent_strong` and others
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.track`, `color.accent` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
 >> warning style.literal 6:25 `300px`: this distance is written out, so no theme can change it
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
@@ -198,8 +198,9 @@ func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
->> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
->>   note: constants are evaluated while compiling
+>> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
+>>   4:28 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## rules
 component A {

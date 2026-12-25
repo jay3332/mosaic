@@ -10,7 +10,7 @@ use super::nodes::{Given, event_name};
 use super::reads;
 use super::site::Site;
 use super::text::Text;
-use super::{Views, flag_of};
+use super::Views;
 use crate::code::Fun;
 use crate::code::args::Want;
 use crate::code::value::{Fx, Own, Stops, Val};
@@ -278,6 +278,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 ));
             }
             _ => {}
+        }
+        if name.starts_with("testview.") || name.starts_with("found.") {
+            return self.on_test(fun, name, args, e);
         }
         if let Some(name) = name.strip_prefix("canvas.") {
             let at = CANVAS.binary_search_by_key(&name, |entry| entry.0).ok()?;

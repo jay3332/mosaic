@@ -182,9 +182,13 @@ impl Scene {
             moved: Vec::new(),
             values: Vec::new(),
         };
-        // It is always as large as the window, so that views that fill have something to fill.
+        // It is always as large as the window, so that views that fill have something to fill, and no larger if there is more in it.
+        let number = |value| crate::StyleValue::Const(Value::F32(value));
         let style = scene.define_style(StyleDef {
-            base: vec![(PropId::Fill, crate::StyleValue::Const(Value::F32(1.0)))],
+            base: vec![
+                (PropId::Fill, number(1.0)),
+                (PropId::MinHeight, number(0.0)),
+            ],
             rules: Vec::new(),
         });
         scene.nodes[root].stack = scene.sheets.on_top(0, style);
@@ -860,9 +864,7 @@ impl Scene {
     /// Where links in the program led since the last call: addresses such as `/notes/7`, for the router. What the system opens stays among
     /// the [asks](Self::take_asks).
     pub fn take_places(&mut self) -> Vec<crate::Str> {
-        let is_place = |ask: &mut Ask| {
-            matches!(ask, Ask::Open(to) if matches!(Address::read(to), Some(Address::Inside(_))))
-        };
+        let is_place = |ask: &mut Ask| matches!(ask, Ask::Open(to) if matches!(Address::read(to), Some(Address::Inside(_))));
         let places = self.asks.extract_if(.., is_place);
         let places = places.filter_map(|ask| match ask {
             Ask::Open(to) => Some(to),

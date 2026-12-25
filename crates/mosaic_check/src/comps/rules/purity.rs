@@ -4,6 +4,7 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CompId, FuncId};
 
 use crate::checker::Checker;
+use crate::consts::SERVICE;
 use crate::comps::{CodeRole, Noted, Sort};
 use crate::decl::{Needed, Owner, Source};
 use crate::effects::{Does, Effect, EffectKind};
@@ -14,6 +15,7 @@ impl Checker<'_> {
     pub fn component_effects(&mut self, does: &[Does]) {
         self.made_needs();
         self.service_effects(does);
+        self.service_tokens(does);
         // First values may ask services and foreign code, so nothing that only these do counts for them.
         let mut without_services: Option<Vec<Does>> = None;
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
@@ -59,6 +61,29 @@ impl Checker<'_> {
                     without_services = Some(does);
                 }
             }
+        }
+    }
+
+    /// The code of a service can't use tokens through functions either.
+    fn service_tokens(&mut self, does: &[Does]) {
+        let mut found = Vec::new();
+        let is_service = |comp: CompId| matches!(self.comps[comp].sort, Sort::Service(_));
+        for info in &self.funcs {
+            let Owner::Component(comp) = info.owner else {
+                continue;
+            };
+            if is_service(comp) && !info.quiet {
+                found.extend(info.effects.iter().find_map(|e| self.token_through(e, does, SERVICE)));
+            }
+        }
+        for comp in self.comps.indices().filter(|comp| is_service(*comp)) {
+            for noted in self.comps[comp].codes.iter().filter(|noted| !noted.quiet) {
+                let effects = noted.effects.iter();
+                found.extend(effects.copied().find_map(|e| self.token_through(&e, does, SERVICE)));
+            }
+        }
+        for diagnostic in found {
+            self.report(diagnostic);
         }
     }
 

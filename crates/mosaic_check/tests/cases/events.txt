@@ -626,3 +626,22 @@ component Page {
     Text("$n")
   }
 }
+>> component.unknown_argument 4:17 `click`: `Button` has no property `click`
+>>   note: `click` is an event, which is handled with `on click => …`
+>>   fix (certain): handle the event: 4:17 `click: () => ` -> `on click => `
+>> component.unknown_argument 5:17 `click`: `Button` has no property `click`
+>>   note: `click` is an event, which is handled with `on click => …`
+>>   fix (certain): handle the event: 5:17 `click: () => ` -> `on click `
+>> component.unknown_argument 6:32 `change`: `TextField` has no property `change`
+>>   note: `change` is an event, which is handled with `on change => …`
+>>   fix (likely): handle the event: 6:32 `change: text => ` -> `on change(text) => `
+
+## a state with a condition that is bound
+type Word = string where self.count >= 1
+
+component App {
+  state word: Word = "a"
+  TextField("word", value: bind word)
+}
+>> bind.type 5:33 `word`: this is a `string`, and `word` is a `Word`
+>>   note: a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it

@@ -410,7 +410,9 @@ impl<'p> Eval<'p> {
                     this: Some(service),
                     ..f.clone()
                 };
-                self.start_in(&frame, func, args, is_awaited, f.this, told)
+                // The instance with an `async computed` waits for its call.
+                let by = if told.is_some() { f.this } else { Some(service) };
+                self.start_in(&frame, func, args, is_awaited, by, told)
             }
             other => panic!("{other:?} isn't a call of an async function"),
         }
@@ -421,6 +423,7 @@ impl<'p> Eval<'p> {
         self.start_in(f, func, args, false, f.this, None)
     }
 
+    /// Starts an async function, whose task belongs to `by` if no task awaits it.
     pub(super) fn start_in(
         &mut self,
         f: &Frame,

@@ -7,6 +7,8 @@ const DERIVED: &str = "Declare it with `computed total = …`. It is always up t
 const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 pub(super) const CHANNELS: &str = "A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.";
 const PATH: &str = "a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.";
+/// Where the values of a theme are.
+pub(crate) const OWN_THEME: &str = "a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.";
 const PAINT: &str = "what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.";
 const EFFECT: &str = "`watch query { … }` runs when `query` changes, and `mount { … }` when the view appears. What is loaded belongs in an `async computed`.";
 const LEAVES: &str =
@@ -101,6 +103,13 @@ pub(super) const VALUES: &[Foreign] = &[
     gone("forwardRef", REFERENCE),
     near("useContext", "consume", CONTEXT),
     near("createContext", "context", CONTEXT),
+    near("useTheme", "color.accent", OWN_THEME),
+    near("theme", "color.accent", OWN_THEME),
+    near(
+        "lightDark",
+        "if look.dark { … } else { … }",
+        "`look.dark` tells whether the theme is dark: `if look.dark { #ffffff } else { #000000 }`.",
+    ),
     near("useId", "random.id()", ""),
     near("useRouter", "router", PAGES),
     near("useNavigate", "router", PAGES),
@@ -263,6 +272,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near("null", "none", NOTHING),
     near("undefined", "none", NOTHING),
     same("this", "self"),
+    same("rgba", "rgb"),
 ];
 
 const FOR: &str =
@@ -641,6 +651,16 @@ pub(super) const MEMBERS: &[Foreign] = &[
     gone("lineWidth", PAINT),
     near("fillText", "text(\"…\", at: p, font: font.body, color: color.text)", ""),
     near("drawText", "text(\"…\", at: p, font: font.body, color: color.text)", ""),
+    near(
+        "fillRect",
+        "fill_rect(rect, paint)",
+        "`canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.",
+    ),
+    near(
+        "strokeRect",
+        "stroke_rect(rect, stroke)",
+        "`canvas.stroke_rect(Rect(0px, 0px, 10px, 10px), Stroke(2px, color.line))` draws the line around one.",
+    ),
     near(
         "drawRect",
         "fill_rect(rect, paint)",

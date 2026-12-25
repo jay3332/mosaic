@@ -458,7 +458,10 @@ impl Scene {
         }
         let before = std::mem::take(&mut lazy.folding);
         let mut by = 0.0;
-        let after_all = lazy.numbers.last().map_or(0, |&last| last.saturating_add(1));
+        let after_all = lazy
+            .numbers
+            .last()
+            .map_or(0, |&last| last.saturating_add(1));
         let mut numbers = lazy.numbers.iter().copied();
         let mut next = numbers.next().unwrap_or(after_all);
         for &child in self.nodes[ix].children.for_layout() {

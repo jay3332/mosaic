@@ -481,7 +481,7 @@ pub unsafe extern "C" fn mos_set_transition(
     // SAFETY: the caller promises it.
     let value = unsafe { &*value };
     let made = convert::transition(value, mosaic_scene::Motion::default);
-    if convert::motion(&value.motion).is_some() {
+    if convert::own_motion(value).is_some() {
         set(node, slot, Value::Transition(made.into()));
     } else {
         set_themed(node, slot, |prop| {
