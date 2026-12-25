@@ -775,7 +775,7 @@ component Page {
 >> component.unknown_argument 7:23 `40%`: only the first property of `Progress` can be given without its name
 >>   fix (likely): name it `value`: 7:23 `` -> `value: `
 >> component.unknown_argument 8:15 `value`: `Text` has no property `value`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
 
 ## what a component of the library has
 component People {

@@ -186,7 +186,7 @@ impl Window {
     /// What the person prefers, or what was asked for.
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show.look(now.dark, now.reduced_motion, &now.language)
+        self.show.look(now.dark, now.reduced_motion)
     }
 
     /// Does what the program and its scene want from the system, and plans what comes next.

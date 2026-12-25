@@ -2,12 +2,15 @@
 //! README.
 
 use mosaic_base::{Span, Symbol};
+use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_locale::Locale;
 
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
+use crate::code::locale::own_language;
 use crate::code::{Gen, Want};
 use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
@@ -31,10 +34,13 @@ impl<'p> Gen<'p> {
             program: self.program,
             has_text: false,
             claims: false,
-            mirrors: false,
             sets_dark: false,
         };
         walk::walk_program(&mut asks, self.program);
+        // The page runs in the direction of its language.
+        if self.program.directions() == Directions::Both {
+            self.uses(Of::DIRECTION);
+        }
         let mut elements = Vec::new();
         if asks.has_text {
             elements.push("p");
@@ -43,7 +49,7 @@ impl<'p> Gen<'p> {
             themes: self.view_facts().given.clone(),
             sets_dark: asks.sets_dark,
             can_claim: asks.claims,
-            can_mirror: asks.mirrors,
+            can_mirror: !self.program.is_left_to_right(),
             has_text: asks.has_text,
             elements,
         }
@@ -181,8 +187,14 @@ impl<'p> Gen<'p> {
             title => title,
         });
         let base = &*self.options.base_path;
-        let mut html = String::from(
-            "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
+        let language = own_language(self.program);
+        // The runtime changes it for another language of the program.
+        let direction = match Locale::new("", language).is_right_to_left() {
+            true => " dir=rtl",
+            false => "",
+        };
+        let mut html = format!(
+            "<!doctype html><html lang={language}{direction}><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
         );
         // Pages for places are deeper than the files.
         if self.has_places() {
@@ -212,7 +224,6 @@ struct Asks<'p> {
     program: &'p Program,
     has_text: bool,
     claims: bool,
-    mirrors: bool,
     sets_dark: bool,
 }
 
@@ -229,9 +240,9 @@ impl Visitor for Asks<'_> {
             self.claims |= mosaic_ir::intrinsics::normalized(name.as_str()) == "claim";
         }
     }
+    /// What a test sets.
     fn context_id(&mut self, id: &mosaic_ir::ContextId) {
         let name = self.program.contexts[*id].name;
-        self.mirrors |= name == Symbol::new("direction");
         self.sets_dark |= name == Symbol::new("dark");
     }
 }
