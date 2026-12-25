@@ -1,0 +1,191 @@
+Programs that are right by the specification, and that the checker refuses all the same. Behind the number of the finding in
+docs/work/findings, if there is one, stands what the checker doesn't see. The random programs of src/facts don't count on it
+(`Writer::may_refuse`, `Writer::may_refuse_in_loop`, `Ask::is_early`). Whoever corrects one, or changes the specification so that it is
+right to refuse it, takes it out here.
+
+=== 4.8 a value that is known where it stands, though a later argument changes it
+type Small = int where self < 10
+enum Way { case small(Small)  case other }
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 1 }
+}
+func go(way: Way, count: int) -> int = count
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return go(.small(t.left), count: t.refill())
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.40 an entry of a map is the same value twice
+type Small = int where self < 10
+func f(m: Map<string, int>) -> Small {
+  if (m["a"] ?? 0) < 10 { return m["a"] ?? 0 }
+  return 1
+}
+test "0" { let _ = f(["a": 5]) }
+
+=== 4.40 a state of a service is the same value twice
+type Small = int where self < 10
+service store { state left = 5 }
+component App {
+  consume store
+  func work() -> Small {
+    if store.left < 10 { return store.left }
+    return 1
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.41 a function of a component without effects changes no state
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func half() -> int = left / 2
+  func work() -> Small {
+    if half() < 10 { return half() }
+    return 1
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.41 a call that gets a lambda without effects changes no state
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    let twice = [1, 2].map(x => x * 2)
+    return if twice.count == 2 { left } else { 1 }
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a variable that the body of a loop declares is no state and no field
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(rows: List<List<int>>) -> Small {
+    if left >= 10 { return 1 }
+    for row in rows {
+      var sum = 0
+      for n in row { sum += n }
+      if sum > 3 { return left }
+    }
+    return 1
+  }
+  mount { let _ = work([[1], [2, 3]]) }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a function of a type changes no state, whatever it is called on, also in a loop
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(names: List<string>) -> Small {
+    if left >= 10 { return 1 }
+    for name in ["a", "b"] {
+      if names.contains(name) { return left }
+    }
+    return 1
+  }
+  mount { let _ = work(["b"]) }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a function value that isn't an action changes no state, also in a loop
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(is_right: (int) -> bool) -> Small {
+    if left >= 10 { return 1 }
+    for i in 0..3 {
+      if is_right(i) { return left }
+    }
+    return 1
+  }
+  mount { let _ = work(i => i == 2) }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - an assignment to a state doesn't change another state, also in a loop
+type Small = int where self < 10
+func need(it: Small) -> int = it
+component App {
+  state step: int = 5
+  state sum: int = 0
+  func work() {
+    if step >= 10 { return }
+    for _ in 0..3 { sum += need(step) }
+  }
+  mount { work() }
+  Text("$sum")
+}
+test "0" { expect (render App()).has(.text, "20") }
+
+=== - an assignment to a state doesn't change a property
+type Small = int where self < 10
+component App {
+  property most: int
+  state left: int = 5
+  func work() -> Small {
+    if most >= 10 { return 1 }
+    left = 100
+    return most
+  }
+  mount { let _ = work() }
+  Text("$left")
+}
+test "0" { let _ = render App(most: 5) }
+
+=== - an assignment to a state doesn't change what is computed from another one
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  state page: int = 0
+  computed half = left / 2
+  func work() -> Small {
+    if half >= 10 { return 1 }
+    page = 100
+    return half
+  }
+  mount { let _ = work() }
+  Text("$page")
+}
+test "0" { let _ = render App() }
+
+=== - what is known about a `let` or a parameter is still known in a `defer`
+type Small = int where self < 10
+func need(it: Small) -> int = it
+func f(n: int) -> int {
+  if n >= 10 { return 0 }
+  defer { let _ = need(n) }
+  return 1
+}
+test "0" { let _ = f(5) }
+
+=== 4.40 the same `forall` twice is the same unknown
+type Small = List<int> where forall x in self { x < 10 }
+func need(it: Small) -> int = it.count
+func f(xs: List<int>) -> int = if forall x in xs { x < 10 } { need(xs) } else { 0 }
+test "0" { let _ = f([5]) }
+
+=== 5-6.17 a number beside a value of a refinement type is one of its base
+type Digit = int where self in 0..9
+func is_far(from: Digit) -> bool = from in 5..20 || from in [1, 70]
+func sum(from: Digit) -> int {
+  var sum = 0
+  for i in from..20 { sum += i }
+  return sum
+}
+test "0" { expect sum(9) == 174 && is_far(7) && !is_far(3) }

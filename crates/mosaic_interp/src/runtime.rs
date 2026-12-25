@@ -249,6 +249,10 @@ pub struct Options {
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// For testing the checker: runs the condition of a refinement type also where the checker has proved it, and stops with
+    /// [`Code::Unsupported`](crate::Code::Unsupported) if it doesn't hold. Tests do, because it is on in builds with `debug_assertions`.
+    /// Without it, nothing of this is in the code that runs.
+    pub checks_proofs: bool,
     /// Makes their words for Vulkan: `mosaic_spirv::pixel`. Only those who paint with it need this.
     pub spirv: Option<Translate>,
     /// How a place in the source is written, `app.mos:12:3`, for `on stop` of the app. Without it, no place is known there.
@@ -267,6 +271,7 @@ impl Default for Options {
             is_live: false,
             look: Look::default(),
             shaders: None,
+            checks_proofs: cfg!(debug_assertions),
             spirv: None,
         }
     }
@@ -326,8 +331,10 @@ impl Runtime {
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
         let token = |name: &str| theme::token_named(&program, name);
         let look = options.look;
+        let mut facts = Facts::new(&program);
+        facts.checks_proofs = options.checks_proofs;
         let mut runtime = Self {
-            facts: Facts::new(&program),
+            facts,
             code: Compiled::default(),
             plans: Plans::default(),
             mounts: HashMap::new(),

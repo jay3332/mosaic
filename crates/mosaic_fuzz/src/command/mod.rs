@@ -1,5 +1,7 @@
 //! The command `mosaic-fuzz`.
 
+#[cfg(feature = "interp")]
+mod facts;
 #[cfg(feature = "syntax")]
 mod grammar;
 mod hunt;
@@ -18,6 +20,7 @@ use crate::compare::outside::Outside;
 #[cfg(feature = "js")]
 use crate::compare::page::Page;
 use crate::compare::parts::Parts;
+use crate::facts::Ways;
 use crate::make::{self, Case, Features, Settings};
 
 const HELP: &str = "\
@@ -36,13 +39,14 @@ Kinds: pure      a function that uses all of the language without interfaces
        mistakes  both, with one mistake
        changed   both, in two forms that mean the same
        grammar   texts from the productions, and programs with damage
+       facts     values that must fit refinement types, after something may have changed them
 
   --write folder         also writes the texts to files, for spec/check_grammar.py
 
   --from N --count N     the seeds
   --size N --depth N     how large programs are
   --mixing N --stops N   how many of 100 programs have a feature, or stop
-  --only a,b --without c the features
+  --only a,b --without c the features, or for facts the ways to change something
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
                          js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface;
@@ -67,6 +71,7 @@ struct Options {
     from: u64,
     count: u64,
     set: Settings,
+    ways: Ways,
     parts: Vec<String>,
     backends: Vec<(String, Vec<String>)>,
     all: bool,
@@ -119,6 +124,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         from: 0,
         count: 1000,
         set: Settings::default(),
+        ways: Ways::ALL,
         parts: Vec::new(),
         backends: Vec::new(),
         all: false,
@@ -162,13 +168,14 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         };
         let mut features = |on: bool| {
             value.split(',').try_for_each(|name| {
-                let is_known = o.set.allowed.set(name, on);
+                let is_known = o.set.allowed.set(name, on) || o.ways.set(name, on);
                 if is_known {
                     Ok(())
                 } else {
                     Err(format!(
-                        "there is no feature {name}, only {}",
-                        Features::NAMES.join(" ")
+                        "there is no feature {name}, only {} {}",
+                        Features::NAMES.join(" "),
+                        Ways::NAMES.join(" ")
                     ))
                 }
             })
@@ -186,8 +193,9 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             "--without" => features(false)?,
             "--only" => {
                 o.set.allowed = Features::none();
+                o.ways = Ways::NONE;
                 value.split(',').try_for_each(|name| {
-                    if o.set.allowed.set(name, true) {
+                    if o.set.allowed.set(name, true) || o.ways.set(name, true) {
                         Ok(())
                     } else {
                         Err(format!("there is no feature {name}"))
@@ -294,6 +302,12 @@ fn answer(args: Vec<String>) -> ExitCode {
             ["shrink", "mistakes" | "changed"] => variants::shrink(&o).map(|()| true),
             #[cfg(feature = "syntax")]
             ["run", "grammar"] => grammar::run(&o),
+            #[cfg(feature = "interp")]
+            ["run", "facts"] => facts::run(&o),
+            #[cfg(feature = "interp")]
+            ["show", "facts"] => facts::show(&o).map(|()| true),
+            #[cfg(feature = "interp")]
+            ["shrink", "facts"] => facts::shrink(&o).map(|()| true),
             #[cfg(feature = "interp")]
             ["try", _] => single::try_file(&o),
             #[cfg(feature = "interp")]

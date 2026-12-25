@@ -420,6 +420,7 @@ fn options(play: &stage::Play) -> Options {
         look: play.setup.look,
         // `pixel` of a drawing runs in the interpreter.
         shaders: None,
+        checks_proofs: false,
         spirv: None,
         places: Some(Rc::new(move |span| sources.locate(span))),
     }

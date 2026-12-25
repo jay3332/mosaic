@@ -359,6 +359,11 @@ impl Arena {
         for (index, item) in self.items.iter().enumerate() {
             let own = item.cache.rect();
             let around = item.parent.map(|p| places[p as usize]);
+            let offset = if item.turned {
+                Point::new(-item.offset.x, item.offset.y)
+            } else {
+                item.offset
+            };
             let at = match (item.kind, around) {
                 (NodeKind::Layer, around) => {
                     let placed = place_layer(
@@ -370,19 +375,14 @@ impl Arena {
                         item.style.gap,
                         item.parent.is_some_and(|p| self.items[p as usize].turned),
                     );
-                    placed.at
+                    Point::new(placed.at.x + offset.x, placed.at.y + offset.y)
                 }
                 (_, None) => Point::default(),
                 (_, Some(around)) => {
                     let stuck = sticky_shift(self, index as u32, Point::default(), false);
-                    let offset = if item.turned {
-                        -item.offset.x
-                    } else {
-                        item.offset.x
-                    };
                     Point::new(
-                        around.x + own.x + offset + stuck.x,
-                        around.y + own.y + item.offset.y + stuck.y,
+                        around.x + own.x + offset.x + stuck.x,
+                        around.y + own.y + offset.y + stuck.y,
                     )
                 }
             };

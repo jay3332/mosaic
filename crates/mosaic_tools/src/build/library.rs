@@ -99,7 +99,10 @@ pub fn build(
         content.notes.push(note.to_owned());
     }
     take_along(&taken.all, &mut folder)?;
-    folder.write(NOTICES, notices(host, false, false, &taken.notices).as_bytes())?;
+    folder.write(
+        NOTICES,
+        notices(host, false, false, &taken.notices).as_bytes(),
+    )?;
     content.files = folder.finish()?;
     Ok(Ok(content))
 }

@@ -33,9 +33,9 @@ pub(crate) fn slack_to_refute() -> Rational {
     Rational::new(1, 16)
 }
 
-/// How precisely an example has to meet the conditions of a `spec`, in px.
+/// How precisely an example has to meet the conditions of a `spec`, in px. They are about inputs, which no layout has rounded.
 pub(crate) fn slack_of_givens() -> Rational {
-    Rational::new(1, 64)
+    Rational::ZERO
 }
 
 /// The most reasons that an unknown answer names.
@@ -307,12 +307,23 @@ impl<'p> Prover<'p> {
         }
         group.cases.resize_with(MOST_AT_ONCE + 1, || None);
         let first = group.cases[1].get_or_insert_with(|| self.case(comp, givens, 1));
-        let met = match first.machine.g.cx.solver.check() {
+        let cx = &mut first.machine.g.cx;
+        let met = match cx.solver.check() {
+            // For products it knows only limits, and proofs look at them more closely.
+            Outcome::Sat(_)
+                if !givens.is_empty()
+                    && matches!(cx.prove_with_all(&Formula::FALSE), Outcome::Unsat(_)) =>
+            {
+                Met::No
+            }
             Outcome::Sat(_) => Met::Yes,
             Outcome::Unsat(_) => Met::No,
             Outcome::Unknown(_) => Met::TooHard,
         };
-        *group.met.insert(met)
+        let is_circular = met == Met::No && first.machine.scene.has_circle;
+        *group
+            .met
+            .insert(if is_circular { Met::TooHard } else { met })
     }
 
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
@@ -355,11 +366,11 @@ impl<'p> Prover<'p> {
                 at_once = asked.needs;
                 continue;
             }
-            if self.prove(&mut case, &asked).is_ok() {
+            if self.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
                 *speaks = case.machine.speaks();
                 return true;
             }
-            if case.machine.changing.is_empty() {
+            if case.machine.changing.is_empty() && !case.machine.scene.has_circle {
                 return false;
             }
             break;
@@ -409,6 +420,7 @@ impl<'p> Prover<'p> {
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
+        machine.has_cells = !self.assumed.usual_window;
         let scope = machine.show(comp);
         if self.assumed.usual_window {
             let g = &mut machine.g;
@@ -534,6 +546,10 @@ impl<'p> Prover<'p> {
                 continue;
             }
             return match self.prove(case, &asked) {
+                Ok(_) if case.machine.scene.has_circle => {
+                    let wrong = self.wrong_in_circles(comp, givens, statement, at_once);
+                    wrong.unwrap_or_else(|| Verdict::Proved(Stats::default()))
+                }
                 Ok(stats) => Verdict::Proved(stats),
                 Err(Some(reasons)) => Verdict::Unknown(reasons),
                 Err(None) => self.refute(comp, givens, statement, case, &asked),

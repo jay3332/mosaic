@@ -1,0 +1,205 @@
+// Right programs that the checker has to accept: states of components and services, which others can change too.
+
+type Percent = int where self >= 0 && self <= 100
+type Digit = int where self >= 0 && self < 10
+type Positive = int where self > 0
+type Name = string where self.count > 0
+
+func digit(d: Digit) -> int = d
+func positive(n: Positive) -> int = n
+func percent(p: Percent) -> string = "$p%"
+func greeting(name: Name) -> string = "Hello, $name"
+
+// A state with a refinement type, and buttons that keep to it.
+
+component Volume {
+  property start: int
+  state volume: Percent = clamp(start, 0, 100)
+  state before: Percent = 50
+  computed is_silent = volume == 0
+  func louder() { if volume <= 90 { volume += 10 } else { volume = 100 } }
+  func quieter() { volume = max(volume - 10, 0) }
+  func mute() {
+    if volume == 0 { volume = before } else {
+      before = volume
+      volume = 0
+    }
+  }
+  func set(value: int) { if value in 0..100 { volume = value } }
+  Row {
+    Button(on click => quieter()) { "Quieter" }
+    Text(if is_silent { "silent" } else { percent(volume) })
+    Button(on click => louder()) { "Louder" }
+    Button(on click => mute()) { "Mute" }
+    Button(on click => set(50)) { "Half" }
+  }
+}
+
+test "a volume stays between its ends" {
+  let view = render Volume(start: 95)
+  for _ in 0..2 { view.find(.button, "Louder").click() }
+  expect view.text.contains("100%")
+  view.find(.button, "Mute").click()
+  expect view.text.contains("silent")
+  view.find(.button, "Mute").click()
+  view.find(.button, "Half").click()
+  for _ in 0..7 { view.find(.button, "Quieter").click() }
+  expect view.text.contains("silent")
+}
+
+// A state that is an `int`, and is looked at before each use.
+
+component Pages {
+  property names: List<string>
+  state page = 0
+  state goes = 0
+  func next() { if page < names.count - 1 { page += 1 } }
+  func back() { if page > 0 { page -= 1 } }
+  func left() -> int {
+    if page < 0 || page >= names.count { return 0 }
+    return positive(names.count - page)
+  }
+  func title() -> string {
+    if page < 0 || page >= names.count { return "" }
+    let name = names[page]
+    return if name.count > 0 { greeting(name) } else { "page ${page + 1}" }
+  }
+  func jump(to: int) {
+    let last = names.count - 1
+    if last < 0 { return }
+    page = clamp(to, 0, last)
+    goes = min(goes + 1, 9)
+  }
+  func times() -> int = if goes in 0..9 { digit(goes) } else { 0 }
+  Column {
+    Text(title())
+    Text("${left()} left, ${times()} jumps")
+    Button(on click => back()) { "Back" }
+    Button(on click => next()) { "Next" }
+    Button(on click => jump(100)) { "Last" }
+  }
+}
+
+test "pages stay in the list" {
+  let view = render Pages(names: ["Ana", "", "Ben"])
+  expect view.text.contains("Hello, Ana")
+  view.find(.button, "Back").click()
+  view.find(.button, "Next").click()
+  expect view.text.contains("page 2")
+  view.find(.button, "Last").click()
+  view.find(.button, "Next").click()
+  expect view.text.contains("Hello, Ben")
+  expect view.text.contains("1 left, 1 jumps")
+}
+
+// A service, and what is known after a call: only what is looked at again, or what has a name.
+
+service store {
+  consume clock
+  state stock = 5
+  state sold: List<int> = []
+  func fill() { stock = 9 }
+  func take(n: int) -> bool {
+    if n <= 0 || n > stock { return false }
+    let rest = stock - n
+    sold.push(n)
+    stock = rest
+    return true
+  }
+  func shown() -> int {
+    let now = stock
+    if now < 0 || now > 9 { return 0 }
+    fill()
+    return digit(now)
+  }
+  async func later() -> int {
+    if stock < 0 || stock > 9 { return 0 }
+    let before = digit(stock)
+    await clock.sleep(1s)
+    if stock < 0 || stock > 9 { return before }
+    return before + digit(stock)
+  }
+}
+
+component Shop {
+  consume store
+  state said = 0
+  mount {
+    let _ = store.take(3)
+    let _ = store.take(30)
+    said = store.shown() + await store.later()
+  }
+  Text("$said")
+}
+
+test "a service is looked at again" {
+  let clock = TestClock()
+  let view = render Shop() with { clock }
+  clock.advance(2s)
+  expect view.text.contains("20")
+}
+
+// Loops and lambdas beside states.
+
+component Counter {
+  state count = 0
+  state all: List<Digit> = []
+  func add(n: Digit) { all.push(n) }
+  func each(act: (int) -> void) { for i in 0..3 { act(i) } }
+  mount {
+    for i in 0..9 { add(9 - i) }
+    each(i => {
+      if i in 0..9 { add(i) }
+    })
+    while count < 5 {
+      let now = count
+      if now >= 0 { add(min(now, 9)) }
+      count += 1
+    }
+    let shown = count
+    defer { count = 0 }
+    if shown > 0 { count = positive(shown) }
+  }
+  Text("${all.count} in all")
+}
+
+test "loops beside states" {
+  expect (render Counter()).text.contains("19 in all")
+}
+
+// What has a refinement type of its own keeps it, whatever changes around it.
+
+struct Level { height: Digit, marks: List<Digit>, best: Map<string, Digit> }
+
+component Levels {
+  state level = Level(3, [1, 2], best: ["a": 4])
+  state last: Digit = 0
+  state rounds = 0
+  func other() -> int {
+    level = Level(5, [9], best: [:])
+    rounds = 100
+    return 1
+  }
+  func sum() -> int {
+    let before = level.height
+    var sum = other() + digit(level.height) + digit(before)
+    for i in 0..2 {
+      sum += digit(last) + digit(level.marks[0]) + digit(level.best["a"] ?? 0)
+      last = level.height
+      sum += other() * digit(last)
+      if i in 0..9 { level.height = i }
+    }
+    for mark in level.marks {
+      level = Level(1, [], best: ["b": mark])
+      sum += digit(mark) + digit(level.best["b"] ?? 0)
+    }
+    return if rounds > 0 { positive(rounds) + sum } else { sum }
+  }
+  state shown = 0
+  mount { shown = sum() }
+  Text("$shown")
+}
+
+test "levels stay digits" {
+  expect (render Levels()).text.contains("165")
+}

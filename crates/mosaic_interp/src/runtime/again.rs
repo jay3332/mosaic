@@ -34,6 +34,7 @@ impl Runtime {
             is_live: self.is_live,
             look: self.look,
             shaders: self.shader_runner,
+            checks_proofs: self.facts.checks_proofs,
             spirv: self.spirv,
             places: self.places.clone(),
         };

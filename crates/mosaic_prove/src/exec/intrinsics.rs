@@ -265,11 +265,13 @@ impl Machine<'_> {
                         self.g.cx.ite(&positive, down, up)
                     }
                 };
-                if name == "int64.from" {
-                    return Some(self.in_type(IntTy::I64, result));
-                }
-                if name == "int.from" {
-                    return Some(self.in_type(IntTy::I32, result));
+                if let "int64.from" | "int.from" = name {
+                    let ty = match name {
+                        "int.from" => IntTy::I32,
+                        _ => IntTy::I64,
+                    };
+                    let is_whole = self.g.cx.eq(&x, &result);
+                    return Some(self.in_type(ty, result, is_whole));
                 }
                 let (least, most) = (int32.lo?.into(), int32.hi?.into());
                 let inside = self.g.cx.le(&least, &result) & self.g.cx.le(&result, &most);
@@ -370,12 +372,12 @@ impl Machine<'_> {
         })
     }
 
-    /// `some` of a number if the type has it.
-    fn in_type(&mut self, ty: IntTy, value: Term) -> Value {
+    /// `some` of a number if the type has it, and something else holds too.
+    fn in_type(&mut self, ty: IntTy, value: Term, also: Formula) -> Value {
         let (least, most) = ty.range();
         let inside =
             self.g.cx.le(&whole(least).into(), &value) & self.g.cx.le(&value, &whole(most).into());
-        Value::some_if(inside, Value::Num(value))
+        Value::some_if(inside & also, Value::Num(value))
     }
 
     /// Another string, of which something is known about the length.
