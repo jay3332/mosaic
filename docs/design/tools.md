@@ -17,7 +17,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
 | `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
 | `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
-| `mosaic build [path] [--target …] [--optimize …] [--out …] [--develop] [--lib]` | Makes something to ship, and says how large each part is |
+| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server |
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |

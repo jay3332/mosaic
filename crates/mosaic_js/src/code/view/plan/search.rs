@@ -12,13 +12,6 @@ use mosaic_ir::{
 use super::NodePlan;
 use crate::Entry;
 
-/// Whether code of a component reads its size.
-pub(super) fn asks_size(program: &Program, comp: CompId) -> bool {
-    let is_size =
-        |cell: &mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfWidth | CellKind::SelfHeight);
-    program.comps[comp].cells.iter().any(is_size)
-}
-
 /// Whether a type is that of views, or of functions that give them.
 pub(in crate::code) fn is_view(program: &Program, ty: mosaic_ir::TyId) -> bool {
     match program.types.get(ty) {

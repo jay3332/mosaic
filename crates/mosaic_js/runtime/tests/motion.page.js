@@ -390,7 +390,9 @@ test('springs: an interrupted movement goes on with its speed', async () => {
   const motion = { ...m.easingOf(m.spring([100, 12, 1], 0)), _wait: 0, _spring: [100, 12, 1] }, { set, of } = column(n => n._motion = motion, 'gap:100px');
   set(['c', 'a', 'b']);
   const [c] = of('c');
-  await until(() => c._gliding._animation.currentTime > 80);
+  await until(() => c._gliding);
+  // On a slow machine it could already be on its way back.
+  c._gliding._animation.pause(), c._gliding._animation.currentTime = 80;
   set(['a', 'b', 'c']);
   // It was going up: it goes on that way before it turns around.
   if (!(c._gliding._f(.02) < 0)) throw Error('no speed was kept: ' + c._gliding._f(.02));
