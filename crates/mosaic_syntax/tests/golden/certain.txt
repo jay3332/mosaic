@@ -2865,3 +2865,27 @@ func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
     note: A struct is made with `Name(field: value)`.
     fix (Likely): use brackets
 11:44 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
+
+=== types that a trait describes, from Rust and Swift
+func f(a: impl A) -> int = a.one()
+func g<T>(a: T, b: some Show, c: any Order & Show) { }
+func h(a: dyn A?) -> some A = a
+func i(a: List<impl A>, b: (impl B) -> int) { }
+struct S { a: any A }
+---
+1:11 error syntax.type at `impl`: a type that a trait describes is a type parameter: `<T: A>`
+    fix (Likely): add a type parameter
+2:20 error syntax.type at `some`: a type that a trait describes is a type parameter: `<U: Show>`
+    fix (Likely): add a type parameter
+2:34 error syntax.type at `any`: a type that a trait describes is a type parameter: `<U: Order + Show>`
+    fix (Likely): add a type parameter
+3:11 error syntax.type at `dyn`: a type that a trait describes is a type parameter: `<T: A>`
+    fix (Likely): add a type parameter
+3:22 error syntax.type at `some`: a type has no `some` in front of it
+    fix (Likely): remove `some`
+4:16 error syntax.type at `impl`: a type that a trait describes is a type parameter: `<T: A>`
+    fix (Likely): add a type parameter
+4:29 error syntax.type at `impl`: a type has no `impl` in front of it
+    fix (Likely): remove `impl`
+5:15 error syntax.type at `any`: a type has no `any` in front of it
+    fix (Likely): remove `any`

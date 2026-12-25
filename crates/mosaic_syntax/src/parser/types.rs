@@ -44,11 +44,13 @@ impl Parser<'_> {
     }
 
     fn ty_here(&mut self) -> Type {
-        if self.at(T::Ident) && self.nth(1).is_name() {
+        let mut with_trait = None;
+        if matches!(self.tok.kind, T::Ident | T::Impl) && self.nth(1).is_name() {
+            with_trait = self.type_with_trait();
             self.type_words();
         }
         let start = self.tok.span.start;
-        let mut ty = self.primary_type();
+        let mut ty = with_trait.unwrap_or_else(|| self.primary_type());
         // A type that is missing stands before the current token.
         let start = start.min(ty.span.start);
         loop {

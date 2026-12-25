@@ -264,10 +264,83 @@ impl Parser<'_> {
         true
     }
 
+    /// `a: impl A`, from Rust and Swift, at the word in front of the trait: a type parameter of the function.
+    #[cold]
+    pub(in super::super) fn type_with_trait(&mut self) -> Option<Type> {
+        // `some View` is how Swift writes what is called `View` here.
+        if !matches!(self.word(), "impl" | "some" | "any" | "dyn")
+            || !self.same_line_name(1)
+            || self.nth_word(1) == "View"
+        {
+            return None;
+        }
+        // The parenthesis of the parameters.
+        let mut depth = 0;
+        let mut before = (0..self.pos).rev().take(256);
+        let open = before.find(|i| match self.tokens[*i].kind {
+            T::RParen | T::RBracket | T::RBrace => {
+                depth += 1;
+                false
+            }
+            T::LParen | T::LBracket | T::LBrace if depth > 0 => {
+                depth -= 1;
+                false
+            }
+            kind => matches!(kind, T::LParen | T::LBracket | T::LBrace),
+        })?;
+        let func = (0..open)
+            .rev()
+            .take(64)
+            .find(|i| self.tokens[*i].kind == T::Func)?;
+        let (name, last) = (self.tokens[func + 1], self.tokens[open - 1]);
+        let has_others = last.kind == T::Gt && self.tokens[func + 2].kind == T::Lt;
+        if self.tokens[open].kind != T::LParen || !(has_others || func + 2 == open) {
+            return None;
+        }
+        let word = self.tok.span;
+        self.bump();
+        let from = self.tok.span.start;
+        self.path_with_args();
+        while self.at(T::Amp) || self.at(T::Plus) {
+            self.bump();
+            self.path_with_args();
+        }
+        let end = self.prev.span.end;
+        let bound = self.text[from as usize..end as usize].replace('&', "+");
+        let head = &self.text[name.span.start as usize..last.span.end as usize];
+        let param = ["T", "U", "V", "W"]
+            .into_iter()
+            .find(|p| !head.contains(p))?;
+        let (at, text) = match has_others {
+            true => (last.span.start, format!(", {param}: {bound}")),
+            false => (last.span.end, format!("<{param}: {bound}>")),
+        };
+        let edits = vec![self.edit(at, at, text), self.edit(word.start, end, param)];
+        let message =
+            format!("a type that a trait describes is a type parameter: `<{param}: {bound}>`");
+        self.report(Diagnostic::error("syntax.type", word, message).fix_edits(
+            FixStatus::Likely,
+            "add a type parameter",
+            edits,
+        ));
+        Some(Type {
+            span: self.span_from(word.start),
+            kind: TypeKind::Error,
+        })
+    }
+
+    /// `A` or `A<int>`, where nothing is made of it.
+    fn path_with_args(&mut self) {
+        self.path();
+        if self.at(T::Lt) && self.same_line() {
+            self.type_args();
+        }
+    }
+
     /// `inout T`, `some T` and the like, at the word.
     #[cold]
     pub(in super::super) fn type_words(&mut self) {
-        while self.word_in(TYPE_WORDS) && self.same_line_name(1) {
+        while (self.at(T::Impl) || self.word_in(TYPE_WORDS)) && self.same_line_name(1) {
             let word = self.word();
             let span = self.tok.span;
             let edit = self.edit(span.start, self.nth_token(1).span.start, "");
