@@ -274,7 +274,7 @@ export class Element extends Node {
     if (this.ownStyle) copy.style.cssText = this.ownStyle.cssText;
     return copy;
   }
-  click() { if (!this.disabled) this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true })) }
+  click() { if (!this.matches(':disabled')) this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true })) }
   focus() {
     const old = state.window.document.activeElement;
     if (old === this || !this.isConnected || !matches(this, FOCUSABLE) || this.closest(':disabled,[inert]') || !this.checkVisibility()) return;

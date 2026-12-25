@@ -71,8 +71,10 @@ const attribute = (key, op, value) => n => {
   if (own === null || !op) return own !== null;
   return op === '=' ? own === value : op === '^=' ? own.startsWith(value) : op === '$=' ? own.endsWith(value) : op === '*=' ? own.includes(value) : own.split(/\s+/).includes(value);
 };
-const constant = f => () => f, CONTROL = /^(button|input|textarea|select)$/;
-const isDisabled = n => CONTROL.test(n.localName) && n.hasAttribute('disabled'), inFocus = n => state.focus === n && n.isConnected;
+const constant = f => () => f, CONTROL = /^(button|input|textarea|select|fieldset)$/;
+/** A `<fieldset>` disables every control in it. */
+const isDisabled = n => CONTROL.test(n.localName) && (n.hasAttribute('disabled') || !!n.parentNode?.closest?.('fieldset[disabled]'));
+const inFocus = n => state.focus === n && n.isConnected;
 const PSEUDO = {
   not: text => { const of = parse(text); return n => !matches(n, of) },
   is: text => { const of = parse(text); return n => matches(n, of) },
