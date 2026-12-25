@@ -327,13 +327,13 @@ fn compiling() {
 #[cfg(feature = "web")]
 fn components_without_an_app() {
     let mut play = Play::new();
-    let text = "export component First { Text(\"one\") }\n\nexport component Second { Text(\"two\") }\n\ncomponent Third {\n  property name: string\n  Text(name)\n}\n";
+    let text = "export component First { Text(\"harbour\") }\n\nexport component Second { Text(\"lagoon\") }\n\ncomponent Third {\n  property name: string\n  Text(name)\n}\n";
     let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
     let last = compile(Json::Null);
     assert!(is_ok(&last), "{last}");
-    assert!(string(&last, "js").contains("two") && !string(&last, "js").contains("one"));
+    assert!(string(&last, "js").contains("lagoon") && !string(&last, "js").contains("harbour"));
     let first = compile(obj! { "component" => "First" });
-    assert!(string(&first, "js").contains("one") && !string(&first, "js").contains("two"));
+    assert!(string(&first, "js").contains("harbour") && !string(&first, "js").contains("lagoon"));
     assert_eq!(
         string(&first, "html")
             .matches("<title>First</title>")
