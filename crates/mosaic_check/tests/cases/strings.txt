@@ -140,10 +140,24 @@ func main() {
 struct Money {
   cents: int
   const least = 1
-  func shown() -> string = "$cents of $least, not $most()"
-  static func most() -> int = 99
+  func shown() -> string = "$cents of $least"
 }
 component Sized { Text("$width x $height") }
 component Spaced { property space: string; Text("$space and ${space}") }
-enum Mood { calm, busy }
+enum Mood { case calm; case busy }
 func shown(mood: Mood, name: string?) -> string = "$mood$name"
+>> name.unknown 4:40 `least`: `least` is a constant of the type, so it needs the type before it
+>>   fix (certain): use `Money.least`: 4:40 `least` -> `{Money.least}`
+>> name.unknown 6:26 `width`: there is no name `width` here
+>>   fix (likely): use `self.width`, the width of the component: 6:26 `width` -> `{self.width}`
+>> name.unknown 6:35 `height`: there is no name `height` here
+>>   fix (likely): use `self.height`, the height of the component: 6:35 `height` -> `{self.height}`
+>> name.not_a_value 7:51 `space`: `space` is a group of tokens, not a value
+>>   fix (certain): use the member with this name: `self.space`: 7:51 `space` -> `{self.space}`
+>> name.not_a_value 7:63 `space`: `space` is a group of tokens, not a value
+>>   fix (certain): use the member with this name: `self.space`: 7:63 `space` -> `self.space`
+>> type.not_describable 9:53 `mood`: a `Mood` has no text
+>>   fix (likely): use the name of the case: 9:53 `mood` -> `{mood.name}`
+>> type.not_describable 9:58 `name`: a `string?` can be `none`, which has no text
+>>   note: `??` gives a value for that case: `${x ?? …}`
+>>   fix (likely): use an empty text for `none`: 9:58 `name` -> `{name ?? ""}`

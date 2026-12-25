@@ -568,6 +568,8 @@ service greeter {
 service Loud for greeter {
   consume clock
   func helper() -> int = 1 + count
-  func extra() -> int = helper() + clock.now().since(clock.now()).seconds.rounded()
+  func extra() -> int = helper() + clock.now().ms.round()
 }
 component Shown { consume greeter; Text(greeter.hello() + greeter.other() + greeter.all) }
+>> name.unknown 6:31 `extra`: there is no name `extra` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
