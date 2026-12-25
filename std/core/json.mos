@@ -17,12 +17,17 @@ export struct JsonError {
 /// In a text it is the value itself. An optional field that is `none` isn't written, so `image: Json?` says all three: `none` leaves the
 /// name out, `.null` writes `null`, and `.text("a.png")` a text.
 export enum Json {
+  /// Nothing: `null`.
   case null
+  /// `true` or `false`.
   case bool(bool)
   /// A whole number beyond 2⁵³ isn't exact here. Read it as an `int64`.
   case number(float)
+  /// A text.
   case text(string)
+  /// Values in an order: `[1, 2]`.
   case list(List<Json>)
+  /// Values with names: `{"width": 1}`.
   case object(Map<string, Json>)
 
   /// The value with this name in an object. `none` if there is none, or if this isn't an object.
