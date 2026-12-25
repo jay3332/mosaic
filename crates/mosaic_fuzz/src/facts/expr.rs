@@ -431,27 +431,27 @@ impl Writer {
     /// Writes the body of a lambda without effects. It has copies of the variables of the function, but reads states when it is called.
     pub fn in_lambda(&mut self, write: impl FnOnce(&mut Self) -> String) -> String {
         let (facts, here) = (self.facts.clone(), self.here.clone());
-        self.forget_states();
+        self.forget_all_at(Home::State);
         self.here.is_pure = true;
         let written = self.alone(write);
         self.here = here;
         self.facts = facts;
-        self.may_call();
+        self.may_refuse(Home::State);
         written
     }
 
-    /// Nothing is known about states where a lambda runs.
-    pub fn forget_states(&mut self) {
+    /// Nothing is known any more about the variables that are declared in the same place, such as the states where a lambda runs.
+    pub fn forget_all_at(&mut self, home: Home) {
         self.calls += 1;
         let homes: Vec<Home> = self.vars.iter().map(|var| var.home).collect();
-        self.forget(|var| homes[var] == Home::State, Ways::NONE);
+        self.forget(|var| homes[var] == home, Ways::NONE);
     }
 
-    /// The checker may think here that a call has changed the states. The specification says that they are still known
+    /// The checker of today may think here that a call has changed them all. The specification says that they are still known
     /// (`tests/facts/refused.txt`).
-    pub fn may_call(&mut self) {
+    pub fn may_refuse(&mut self, home: Home) {
         let facts = self.facts.clone();
-        self.forget_states();
+        self.forget_all_at(home);
         // But no wrong value comes from that.
         for (now, before) in self.facts.iter_mut().zip(facts) {
             if *now != before {
@@ -593,8 +593,8 @@ impl Writer {
 
     /// A way to change a state whose text assigns nothing.
     pub fn hidden_route(&mut self) -> Route {
-        let later = if self.here.is_async { 2 } else { 0 };
-        match self.rng.weighted([3, 1, 3, 2, later]) {
+        let later = u32::from(self.here.is_async);
+        match self.rng.weighted([2, 1, 3, 3, later]) {
             0 => Route::Member,
             1 => Route::Lambda,
             2 => Route::Service,

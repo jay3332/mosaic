@@ -109,6 +109,10 @@ impl Refined {
         Some(format!("{}..{}", self.literal(first), self.literal(last)))
     }
 
+    pub fn fits(self, n: i64) -> bool {
+        self.first.is_none_or(|first| n >= first) && self.last.is_none_or(|last| n <= last)
+    }
+
     /// A number that fits.
     pub fn good(self, rng: &mut Rng) -> i64 {
         let first = self.first.unwrap_or(self.last.unwrap_or(0) - 4);
@@ -195,7 +199,7 @@ impl Kind {
             Self::Stock => {
                 format!("Stock({one}, [1, {two}], real({one}), letter({two}), Inner({two}))")
             }
-            Self::List => format!("[{}, {one}, {two}]", rng.below(3)),
+            Self::List => format!("[{}, {one}, {two}]", rng.pick(&[0, 0, 1, 2])),
             Self::Tuple => format!("({one}, real({two}))"),
             Self::Map => format!("[\"a\": {one}, \"b\": {two}]"),
         }

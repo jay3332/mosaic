@@ -34,7 +34,8 @@ impl Writer {
         self.indent -= 1;
         let deferred = std::mem::replace(&mut self.deferred, around);
         if !deferred.is_empty() {
-            self.may_call();
+            self.may_refuse(Home::State);
+            self.may_refuse(Home::Field);
         }
         for (var, ways) in deferred {
             self.apart(|w| w.effect(var, ways));
@@ -73,10 +74,10 @@ impl Writer {
             5,
             leaves * is_nested,
             6 * blocks,
-            4 * blocks,
+            8 * blocks,
             3 * blocks,
             3 * blocks,
-            blocks,
+            2 * blocks,
             2 * runs * blocks,
             blocks,
             if has_floats { 3 } else { 1 },
@@ -123,10 +124,11 @@ impl Writer {
     }
 
     /// Writes something with one more step in front of it.
-    fn within(&mut self, write: impl FnOnce(&mut Self)) {
+    fn within<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         self.indent += 1;
-        write(self);
+        let written = write(self);
         self.indent -= 1;
+        written
     }
 
     /// Gives a value to something with a refinement type, in one of the ways to do that.
@@ -319,7 +321,12 @@ impl Writer {
         };
         let ty = self.types[self.foci[focus].ty];
         let place = self.foci[focus].place.clone();
-        let [good, other] = [(); 2].map(|()| ty.value(ty.good(&mut self.rng)));
+        let mut good = || {
+            // Where the place moves to is in the list then.
+            let is_near = place.is_own_index && ty.fits(1) && self.rng.chance(70);
+            ty.value(if is_near { 1 } else { ty.good(&mut self.rng) })
+        };
+        let [good, other] = [good(), good()];
         // The two numbers of a component are properties, which end what is known with them when a state changes.
         let value = if self.home != Home::State && self.rng.chance(20) {
             format!("if {} > 3 {{ {good} }} else {{ {other} }}", self.number())
@@ -354,9 +361,11 @@ impl Writer {
             None => Route::Direct,
         };
         // The ends of a `for` are evaluated once, before its body.
-        let rounds = match self.rng.below(5) {
+        let changes_list = may.is_some_and(|var| self.vars[var].kind == Kind::List);
+        let rounds = match self.rng.below(6) {
+            0 if changes_list => Some(self.enumerated(may)),
             0 | 1 => None,
-            2 => Some(self.enumerated(may)),
+            2 | 3 => Some(self.enumerated(may)),
             _ => Some(self.range(may)),
         };
         let here = self.here.clone();
@@ -364,7 +373,7 @@ impl Writer {
         self.here.route = may.map(|_| route);
         self.here.loops += 1;
         let names = self.foci.len();
-        let (line, ask) = (self.line_start(), self.asks.len());
+        let (mut line, ask) = (self.line_start(), self.asks.len());
         if let Some(var) = may {
             let ways = Ways {
                 hidden_in_loops: route != Route::Direct,
@@ -385,6 +394,7 @@ impl Writer {
                 let count = self.fresh("round");
                 let condition = self.deciding(|w| w.condition(2)).in_parentheses();
                 self.line(&format!("var {count} = 0"));
+                line = self.line_start();
                 self.line(&format!("while {count} < 3 && {} {{", condition.text));
                 self.line(&format!("  {count} += 1"));
                 self.facts = condition.yes;
@@ -393,7 +403,10 @@ impl Writer {
         }
         let count = |w: &Self| may.map(|var| w.vars[var].changes);
         let before = count(self);
-        let leaves = self.block(1, 4);
+        // What may have changed is asked for before something tests it again.
+        let asks = !self.hidden().is_empty() && self.rng.chance(50);
+        let leaves = asks && self.within(|w| w.apart(Self::ask_for_type));
+        let leaves = leaves || self.block(1, 4);
         if !leaves && before.is_some() && before == count(self) {
             self.within(|w| w.apart(Self::change_something));
         }
@@ -401,13 +414,18 @@ impl Writer {
         self.here = here;
         self.foci.truncate(names);
         self.facts = after;
-        self.strange_calls(line, ask);
+        self.may_refuse_in_loop(line, ask);
     }
 
     /// `for i in lower..upper {`
     fn range(&mut self, may: Option<usize>) -> Rounds {
         let i = self.fresh("i");
-        let lower = self.end(may);
+        // Most loops have some rounds.
+        let lower = if self.rng.chance(50) {
+            Place::new(self.rng.below(2).to_string(), Base::Int, Vec::new())
+        } else {
+            self.end(may)
+        };
         let before = self.changes_in(&lower.vars);
         let upper = if self.rng.chance(25) {
             Err(self.int(1))
@@ -450,8 +468,9 @@ impl Writer {
 
     /// `for (i, _) in xs.enumerated() {`
     fn enumerated(&mut self, may: Option<usize>) -> Rounds {
-        let is_list = |var: &Var| var.kind == Kind::List;
-        let Some(list) = self.vars.iter().position(is_list) else {
+        let is_list = |var: &usize| self.vars[*var].kind == Kind::List;
+        let mut lists = may.into_iter().chain(0..self.vars.len());
+        let Some(list) = lists.find(is_list) else {
             return self.range(may);
         };
         let (i, xs) = (self.fresh("i"), self.vars[list].name.clone());
@@ -646,7 +665,7 @@ impl Writer {
     /// Runs a block as a lambda with effects.
     fn called_block(&mut self) {
         let (facts, here) = (self.facts.clone(), self.here.clone());
-        self.forget_states();
+        self.forget_all_at(Home::State);
         self.here.is_lambda = true;
         self.here.is_async = false;
         self.here.route = None;

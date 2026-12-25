@@ -1,7 +1,7 @@
 Programs that are right by chapter 4 of the specification, and that the checker refuses all the same. Behind the number of the finding in
 docs/work/findings/chapter-4.md, if there is one, stands what the checker doesn't see. The random programs of src/facts don't count on it
-(`Writer::may_call`, `Writer::strange_calls`, `Ask::is_early`). Whoever corrects one, or changes the specification so that it is right to
-refuse it, takes it out here.
+(`Writer::may_refuse`, `Writer::may_refuse_in_loop`, `Ask::is_early`). Whoever corrects one, or changes the specification so that it is
+right to refuse it, takes it out here.
 
 === 4.8 a value that is known where it stands, though a later argument changes it
 type Small = int where self < 10
@@ -50,6 +50,24 @@ component App {
     return if twice.count == 2 { left } else { 1 }
   }
   mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a variable that the body of a loop declares is no state and no field
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(rows: List<List<int>>) -> Small {
+    if left >= 10 { return 1 }
+    for row in rows {
+      var sum = 0
+      for n in row { sum += n }
+      if sum > 3 { return left }
+    }
+    return 1
+  }
+  mount { let _ = work([[1], [2, 3]]) }
   Text("")
 }
 test "0" { let _ = render App() }

@@ -94,11 +94,11 @@ impl Writer {
     /// How often something may have changed one of these variables.
     pub fn changes_in(&self, vars: &[usize]) -> u32 {
         let own: u32 = vars.iter().map(|var| self.vars[*var].changes).sum();
-        let is_state = |var: &usize| self.vars[*var].home == Home::State;
-        let calls = if vars.iter().any(is_state) {
-            self.calls
-        } else {
+        let is_local = |var: &usize| self.vars[*var].home == Home::Local;
+        let calls = if vars.iter().all(is_local) {
             0
+        } else {
+            self.calls
         };
         own + calls
     }

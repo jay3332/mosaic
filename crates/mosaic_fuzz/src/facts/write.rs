@@ -62,7 +62,7 @@ pub(super) struct Writer {
     pub flags: Vec<Flag>,
     /// The names of functions, computed values and conditions, with the variables that they read.
     pub readers: Vec<(String, Vec<usize>)>,
-    /// How many calls may have changed any state.
+    /// How many calls may have changed any state or field.
     pub calls: u32,
     pub tests: u32,
     /// The expression around each expression, and the one that is written now.
@@ -404,10 +404,10 @@ impl Writer {
         self.lines.len()
     }
 
-    /// Something that runs more than once ends here, and its text and the values that are asked for in it began there. For the checker of
-    /// today, a call of a function value or of a function of a local variable in it may change every state, so it may refuse values that
-    /// are known by the specification (`tests/facts/refused.txt`).
-    pub fn strange_calls(&mut self, line: usize, ask: usize) {
+    /// A loop ends here. Its text and the values that are asked for in it began there. In a loop the checker of today takes the call of a
+    /// function value or of a function of a local variable for one that may change every state, and an assignment to a variable of the
+    /// body for one to a state or field. So it may refuse what the specification says is known (`tests/facts/refused.txt`).
+    pub fn may_refuse_in_loop(&mut self, line: usize, ask: usize) {
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let is_local = |name: &str| {
             let mut vars = self.vars.iter();
@@ -416,7 +416,7 @@ impl Writer {
                 || self.readers.iter().any(|(reader, _)| reader == name)
         };
         let text = &self.lines[line..];
-        let is_strange = text.match_indices('(').any(|(at, _)| {
+        let has_call = text.match_indices('(').any(|(at, _)| {
             let start_of = |text: &str| text.trim_end_matches(is_word).len();
             let called = &text[..at];
             // What stands before the dot, if there is one.
@@ -425,16 +425,19 @@ impl Writer {
             let start = start_of(name);
             !name[..start].ends_with('.') && is_local(&name[start..])
         });
-        if self.home != Home::State || !is_strange {
-            return;
-        }
-        for asked in &mut self.asks[ask..] {
-            let mut vars = asked.vars.iter();
-            if vars.any(|var| self.vars[*var].home == Home::State) {
-                asked.doubt = asked.doubt.or(Some(Ways::NONE));
+        let has_var = text.contains("var ");
+        for home in [Home::State, Home::Field] {
+            if !has_var && !(has_call && home == Home::State) {
+                continue;
             }
+            for asked in &mut self.asks[ask..] {
+                let mut vars = asked.vars.iter();
+                if vars.any(|var| self.vars[*var].home == home) {
+                    asked.doubt = asked.doubt.or(Some(Ways::NONE));
+                }
+            }
+            self.may_refuse(home);
         }
-        self.may_call();
     }
 
     /// The function that all values of a kind have for this program. Extensions are seen in all files, so its name has the seed.
