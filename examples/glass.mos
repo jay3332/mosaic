@@ -1,0 +1,147 @@
+//! Glass that bends what is behind it: an effect, over a picture that is a function too. The round one can be dragged.
+
+/// A pane with round ends. It is flat in the middle and curved at the edge, where it shows what is further inside once more, the other way
+/// around.
+draw Glass(curve: px = 24px, zoom: float = 1.0, tint: Color = #ffffff24) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let radius = size.shortest / 2
+    // The nearest point of the line through the middle, and the way from there.
+    let core = Point(at.x.clamp(radius, size.width - radius), at.y.clamp(radius, size.height - radius))
+    let way = Point(at.x - core.x, at.y - core.y)
+    let away = max(length(way), 0.01px)
+    let edge = radius - away
+    if edge <= 0px { return behind.at(at) }
+    let out = (way.x / away, way.y / away)
+    let slope = (1.0 - edge / curve).clamp(0.0, 1.0)
+    let bend = curve * slope * slope * slope * 1.8
+    let flat = Point(
+      size.center.x + (at.x - size.center.x) / zoom,
+      size.center.y + (at.y - size.center.y) / zoom,
+    )
+    // Glass bends blue light more than red light.
+    let red = soft(behind, inward(flat, out, bend * 0.86), slope)
+    let green = soft(behind, inward(flat, out, bend), slope)
+    let blue = soft(behind, inward(flat, out, bend * 1.14), slope)
+    let seen = Color.from_channels(red.red, green.green, blue.blue, green.alpha).covered(tint)
+    // Light comes from above and falls on the edge there, and a little on the one across.
+    let light = -out.0 * 0.45 - out.1 * 0.89
+    let shine = slope * slope * if light > 0.0 { light * 0.75 } else { light * -0.3 }
+    let glass = seen.covered(#ffffff.faded(100% * shine))
+    return behind.at(at).mix(glass, 100% * min(edge / 1px, 1.0))
+  }
+}
+
+func length(way: Point) -> px = 1px * (way.x / 1px).hypot(way.y / 1px)
+
+func inward(from: Point, out: (float, float), by: px) -> Point = Point(from.x - by * out.0, from.y - by * out.1)
+
+/// The color around a position. The curved edge spreads it.
+func soft(behind: Layer, at: Point, slope: float) -> Color {
+  let far = 0.5px + 2px * slope
+  let across = behind.at(Point(at.x - far, at.y - far)).mix(behind.at(Point(at.x + far, at.y + far)))
+  let down = behind.at(Point(at.x + far, at.y - far)).mix(behind.at(Point(at.x - far, at.y + far)))
+  return across.mix(down)
+}
+
+/// Evening at the sea, at an hour from 0 to 1.
+draw Evening(hour: float) {
+  func pixel(at: Point, size: Size) -> Color {
+    let (x, y) = (at.x / size.width, at.y / size.height)
+    let sky = oklch(0.42 + y * 0.5, 0.12 + 0.04 * hour, 290.0 + y * 120.0 - hour * 30.0)
+    let sun = Point(size.width * 0.68, size.height * (0.26 + hour * 0.26))
+    let from_sun = length(Point(at.x - sun.x, at.y - sun.y)) / size.shortest
+    var color = sky.mix(#ffd9a0, 100% * (1.0 - from_sun * 1.6).clamp(0.0, 0.8))
+    color = color.mix(#fff6dc, 100% * ((0.115 - from_sun) * 200.0).clamp(0.0, 1.0))
+    for i in 0..5 {
+      let depth = float(i) / 5.0
+      let wave = (x * (5.0 + depth * 9.0) + depth * 7.0).sin() * 0.022 + (x * 23.0 + depth * 31.0).sin() * 0.004
+      let top = 0.56 + depth * 0.32 + wave
+      let hill = oklch(0.52 - depth * 0.3, 0.1, 300.0 - depth * 60.0)
+      color = color.mix(hill, 100% * ((y - top) * 400.0).clamp(0.0, 1.0))
+    }
+    return color
+  }
+}
+
+struct Song {
+  title: string
+  artist: string
+  hour: float
+}
+
+const songs = [
+  Song("Low Tide", artist: "The Harbor Lights", hour: 0.15),
+  Song("Last Ferry Home", artist: "Mira Sund", hour: 0.55),
+  Song("Lanterns", artist: "Northern Quay", hour: 0.95),
+]
+
+export component App {
+  state chosen = 0
+  state playing = false
+  state lens = Point(56px, 72px)
+  computed song = songs[chosen]
+
+  func skip(by: int) { chosen = (chosen + songs.count + by) % songs.count }
+
+  Box(width: .fill, height: .fill, clip: true, color: raw #ffffff) {
+    Evening(hour: song.hour, width: .fill, height: .fill)
+    Column(pad: space.xxl, gap: space.xs, align_self: .top_start) {
+      Text("Evening Radio", opacity: 80%)
+      Text(song.title, font: font.display, role: .heading, level: 1, live: .polite)
+      Text(song.artist, font: font.lead, opacity: 85%)
+    }
+    Glass(
+      zoom: 1.5,
+      curve: 40px,
+      size: 180px,
+      align_self: .top_start,
+      offset_x: lens.x,
+      offset_y: lens.y,
+      cursor: .grab,
+      role: .image,
+      label: "Magnifying glass",
+      on drag(d) => lens = lens.plus(d.delta),
+    )
+    Box(align_self: .bottom, pad: space.xxl) {
+      Box(width: 320px, height: 76px, align: .center) {
+        Glass(width: .fill, height: .fill)
+        Row(gap: space.lg) {
+          Knob(icon: .skip_back, label: "Previous song", on press => skip(-1))
+          Knob(
+            icon: if playing { .pause } else { .play },
+            label: if playing { "Pause" } else { "Play" },
+            on press => playing = !playing,
+          )
+          Knob(icon: .skip_forward, label: "Next song", on press => skip(1))
+        }
+      }
+    }
+  }
+}
+
+component Knob {
+  property icon: IconData
+  property label: string
+  event press()
+  Box(
+    role: .button,
+    label: label,
+    size: 52px,
+    radius: radius.full,
+    align: .center,
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set background = raw #ffffff33 },
+    on click => press(),
+  ) {
+    Icon(icon, size: 26px)
+  }
+}
+
+test "goes around the songs" {
+  let view = render App()
+  view.find(.button, "Previous song").click()
+  expect view.text.contains("Lanterns")
+  view.find(.button, "Next song").click()
+  expect view.text.contains("Low Tide")
+}
