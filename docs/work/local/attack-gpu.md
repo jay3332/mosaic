@@ -31,7 +31,24 @@ Readers who hadn't written them went through `mosaic_gpu`, `mosaic_3d`, `mosaic_
 | 24 | Nothing was wrong. A test that the review of `local/nvidia` asked for: nothing old is ever seen, with renderers that have painted in white, black and faint colors before | | `old_things_are_never_seen` |
 
 ## How it was tested
-Each test was seen to fail with the sources from before.
+The new tests ran with the sources from before (dd9724077) and with the corrected ones, on Linux with `cargo test --profile quick -p mosaic_gpu`: with Mesa 23.2.1 (llvmpipe), and on an RTX PRO 6000 of NVIDIA (driver 580.159.04, EGL without a window, `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`). Before, they said:
+
+| | Without the correction |
+| --- | --- |
+| 1 | The grid is missing: a mean difference of 12 and up to 225 of 255, with Mesa and on the card |
+| 2 | Three frames in an X server without a card stay black, and OpenGL reports no error. NVIDIA's driver paints on nothing at all when no window was there first |
+| 3 | `Ok(())` after a texture of 16,384 by 16,384 with four floating-point numbers for each pixel, which Mesa refuses. On the card this test says `skipped`, because there may be that much memory |
+| 4 | A picture comes out as if it were right although the context went away at its fifth call |
+| 7 | A small page with WebGL 2 in Chromium 159: a triangle with the index 65535 is missing with 16 bits and there with 32. The test itself passes with OpenGL either way, so without the correction it can only fail with Metal and in browsers, which nobody has seen |
+| 8 | The process has 258,528 kB before and after 160 MB of vertices are freed. Now it goes from 253,224 to 89,380, and with distances of 144 MB from 370,964 to 230,336. On the card the same calls by hand left 256 MB behind, and nothing with an empty buffer first |
+| 11 | What was in the memory before is shown, or a hole |
+| 12 | On the card, a picture of 32,768 pixels has nothing in its right half |
+| 13 | 6,180,704 bytes more than before the large mask |
+| 14 | Not tried without the correction, because it would have filled 40 GB |
+| 16 | OpenGL 3.3 says 0x8261 (it won't tell about resets) instead of 0x8252 |
+| 24 | With every 50th clearing left out, 3 of 100 pictures have something old in them, and 39 with every third. With all clearings, 2,000 pictures on the card were the same to the last bit |
+
+With the corrections everything passes, on the card and with Mesa: 20 unit tests, `device` (16), `frames` (7), `limits` (25), `pictures` (4), `prepared` (1), `programs` (5), `sessions` (5), `torture` (4), and with Mesa also `x11` (3), in a private `Xvfb`.
 
 ## What is left
 - **5: the memory for layers has no limit.** All layers of a depth have their place at the same time (`Renderer::plan`, `Sheet::place`), and so do all results of shaders (`Programs::plan`). A layer over the whole of a window of 3840 by 2160 takes 33 MB, so 50 of them on top of each other take 1.7 GB, for as long as they are painted and 120 frames longer. Software needs only one at a time. A test: 60 layers with `Blend::Multiply` of 1000 by 800 through `Checked`, where `seen.most` stays small and the picture is that of software; `thousands_of_layers` and `torture` show the rest. I thought it through and left it out, because it changes how every picture with layers is planned, and that needs more time than this branch had:
