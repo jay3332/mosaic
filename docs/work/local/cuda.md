@@ -1,6 +1,6 @@
 # Kernels through CUDA
 Status: ready
-Updated: 2026-12-25 15:16 UTC
+Updated: 2026-12-25 15:27 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`, one line in `crates/mosaic_c/src/views/pixel.rs`
 
 ## Done
@@ -105,12 +105,11 @@ nothing else.
 On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
 `compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
-All runs on the card were before `local/nvidia` was taken in at 14:52 UTC. That state, with the correction for `mosaic_c`, has passed GitHub's `Try`:
+All runs on the card were before `local/nvidia` was taken in at 14:52 UTC. This state, with the shared branch of 14:55 UTC and the correction for `mosaic_c`, has
+passed GitHub's `Try`, with clippy:
 
-- Linux: `mosaic_shader`, `mosaic_compute` and `mosaic_gpu`, also the tests that run the text for CUDA as C++ on the processor. In `mosaic_c`, everything about
-  `pixel` passes, and `blocks_of_the_model` fails for `sizes_that_never_settle` and `watch_never_settles`: the program stops with another message for
-  `turn.endless`. That has nothing to do with shaders.
-- macOS: `mosaic_shader` and `mosaic_compute`, with Metal and Apple's OpenGL.
+- Linux, 15:27 UTC: `mosaic_shader`, `mosaic_compute`, `mosaic_gpu` and `mosaic_c`, also the tests that run the text for CUDA as C++ on the processor.
+- macOS, 15:09 UTC, before the shared branch was taken in: `mosaic_shader` and `mosaic_compute`, with Metal and Apple's OpenGL.
 
 The tests on the card wait for a build.
 
