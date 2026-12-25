@@ -113,4 +113,74 @@ test "the way through a program" {
   // A place that wasn't shown is the only one afterwards.
   expect after(["to /a", "back to /b"]) == "/b false"
   expect after(["back"]) == "/b false"
+  expect after(["back to /"]) == "/ false"
+}
+
+/// Goes to places in one handler, and says where it is meanwhile.
+component Tour {
+  consume router
+  state seen: List<string> = []
+  watch router.path { seen.push("now ${router.path}") }
+
+  Column {
+    Button(
+      on click {
+        router.push("/a")
+        seen.push("still ${router.path} ${router.can_go_back}")
+        router.push("/b")
+        router.replace("/c")
+        router.back(to: "/a")
+        router.push("/d")
+      },
+    ) { "all at once" }
+    Button(
+      on click {
+        router.back()
+        router.back()
+        router.back()
+      },
+    ) { "three back" }
+    Text("${router.history.join(" ")}: ${seen.join(", ")}")
+  }
+}
+
+test "the wishes of a handler come true after it, in their order" {
+  let view = render Tour()
+  view.find(.button, "all at once").click()
+  expect view.text.contains("/ /a /d: still / false, now /d")
+  view.find(.button, "three back").click()
+  expect view.text.contains("/: still / false, now /d, now /")
+}
+
+test "a test sees where it has gone when it looks at the screen" {
+  let view = render Places()
+  router.push("/a")
+  router.push("/b?page=2")
+  expect router.path == "/"
+  expect view.text.contains("/ /a /b?page=2 true") && router.path == "/b?page=2"
+  router.back()
+  expect view.text.contains("/ /a true") && router.path == "/a"
+  router.back()
+  expect view.text.contains("/ false")
+}
+
+service steps {
+  state n = 0
+  func add() { n += 1 }
+}
+
+component Follows {
+  consume steps
+  event reached(n: int)
+  watch steps.n { reached(steps.n) }
+  Text("n is ${steps.n}")
+}
+
+test "a view shows what the test has changed itself, and has heard of it" {
+  let view = render Follows()
+  steps.add()
+  expect view.events == [.reached(1)]
+  steps.add()
+  expect view.text == "n is 2"
+  expect view.events == [.reached(1), .reached(2)]
 }

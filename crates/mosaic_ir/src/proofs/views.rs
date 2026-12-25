@@ -130,6 +130,9 @@ fn component<'p>(id: CompId, comp: &'p Component, f: Found<'_, 'p>) {
     for watch in &comp.watches {
         f(Some(id), &watch.value, Goes::Nowhere);
     }
+    for (_, code) in &comp.page {
+        f(Some(id), code, Goes::Nowhere);
+    }
     for block in &comp.blocks {
         block.views.iter().for_each(|v| view(id, v, f));
     }

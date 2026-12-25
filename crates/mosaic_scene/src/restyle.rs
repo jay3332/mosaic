@@ -8,6 +8,7 @@ use mosaic_layout::{Edges, LayoutStyle};
 use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
+use crate::picture::{Shows, pictures_of};
 use crate::sheet::{Group, Holding, Rule, Stack};
 use crate::{Facts, Fill, Motion, Scene, Value, access, edit, motion};
 
@@ -485,6 +486,16 @@ impl Scene {
                 self.want_pictures(&paint.clone());
             }
         }
+        let was = self.nodes[ix].look.clone();
+        for (place, old, new) in [
+            (Shows::Background, &was.background, &look.background),
+            (Shows::Scrim, &was.scrim, &look.scrim),
+        ] {
+            if matches!(old, Fill::Paint(_)) && old != new {
+                let (old, new) = (pictures_of(old), pictures_of(new));
+                self.pictures.replace(ix, place, &old, &new);
+            }
+        }
         if look.z != 0
             && let Some(parent) = self.nodes.parent(ix)
         {
@@ -667,13 +678,18 @@ impl Scene {
         });
         self.pictures.want(new.source);
         let node = &mut self.nodes[ix];
-        let before = match &node.content {
+        let old = match &node.content {
             Content::Image(image) if *image == new => return,
-            Content::Image(image) => self.pictures.size(image.source),
-            _ => crate::Size::default(),
+            Content::Image(image) => image.source,
+            _ => crate::ImageRef(0),
         };
         node.content = Content::Image(new);
-        if before != self.pictures.size(new.source) {
+        let before = self.pictures.shown_size(ix, old);
+        if old != new.source {
+            self.pictures
+                .replace(ix, Shows::Content, &[old], &[new.source]);
+        }
+        if before != self.pictures.shown_size(ix, new.source) {
             self.mark_layout(ix, false);
         }
         self.mark_paint(ix, Flags::REPAINT);
