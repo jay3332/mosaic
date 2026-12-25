@@ -85,7 +85,8 @@ impl Device {
             submitted: 0,
             asked: None,
             waited: Duration::ZERO,
-            patience: Duration::from_secs(10),
+            // A driver that computes with the processor doesn't get stuck, but waits for its turn like every other program.
+            patience: Duration::from_secs(if card.is_software { 300 } else { 10 }),
             idle: Vec::new(),
             freed: VecDeque::new(),
         }
