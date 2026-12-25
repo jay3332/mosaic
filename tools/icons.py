@@ -3,6 +3,7 @@
 
     npm pack lucide-static && tar xzf lucide-static-*.tgz
     python3 -I tools/icons.py package std/icons/lucide.mos
+    mosaic fmt std/icons/lucide.mos
 
 Every shape of an icon becomes part of one SVG path, so an icon is one string.
 """
