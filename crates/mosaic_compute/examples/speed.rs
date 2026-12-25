@@ -144,17 +144,18 @@ fn all() -> Vec<Work> {
     ]
 }
 
-/// The arguments, which nothing on a card knows yet.
-fn lists(compute: &Compute, work: &Work, words: &Rc<[u32]>) -> Vec<Arg> {
-    arguments(work, compute.list(1, words.clone()))
+/// The arguments, from something that makes lists of these numbers.
+fn arguments(work: &Work, mut list: impl FnMut() -> Data) -> Vec<Arg> {
+    let mut args = vec![Arg::Each(list())];
+    if work.is_whole {
+        args.push(Arg::Whole(list()));
+    }
+    args
 }
 
-fn arguments(work: &Work, list: Data) -> Vec<Arg> {
-    if work.is_whole {
-        vec![Arg::Each(list.clone()), Arg::Whole(list)]
-    } else {
-        vec![Arg::Each(list)]
-    }
+/// Lists that no card knows yet.
+fn lists(compute: &Compute, work: &Work, words: &Rc<[u32]>) -> Vec<Arg> {
+    arguments(work, || compute.list(1, words.clone()))
 }
 
 fn run(compute: &mut Compute, work: &Work, args: Vec<Arg>) -> Data {
@@ -266,6 +267,9 @@ impl Bench {
         let args = lists(compute, &self.same, words);
         let data = run(compute, &self.same, args);
         assert!(data.is_on_card(), "{:?}", compute.reports());
+        // Reading anything throws away what isn't needed any more.
+        let none = compute.list(1, [0]);
+        compute.read(&none).expect("a list");
         data
     }
 
@@ -280,8 +284,7 @@ impl Bench {
             let kind = (round + turn) % 5;
             if kind > 2 {
                 let is_free = kind == 4;
-                let data = self.there(is_free, &words);
-                let args = arguments(work, data);
+                let args = arguments(work, || self.there(is_free, &words));
                 std::thread::sleep(self.rest);
                 let compute = if is_free {
                     &mut self.free
