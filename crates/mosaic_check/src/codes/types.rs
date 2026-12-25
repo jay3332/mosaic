@@ -410,7 +410,7 @@ func second(pair: (string, int)) -> int = pair.1
     error(
         "type.unknown",
         "The type can't be found out",
-        "An empty list, `none`, `.name` and the parameters of a lambda get their type from the place where they stand, and here is none. Write the type down.",
+        "An empty list, `none`, `.name` and the parameters of a lambda get their type from the place where they stand, and nothing says it here. Write the type down.",
         r#"
 func names() -> List<string> {
   var found = []

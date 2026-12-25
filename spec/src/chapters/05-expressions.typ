@@ -189,7 +189,7 @@ A call `f(…)` calls a function, a function value, a member, a case or a type. 
   + Each parameter that is left gets its default.
 ]
 
-#error-rule("call.arguments")[There are too many arguments, a parameter gets two of them, or a parameter without a default gets none.]
+#error-rule("call.arguments")[There are too many arguments, a parameter gets two of them, a parameter without a default gets none, or a label is missing without which another function with the same name could be meant (#sec("types-traits")).]
 #error-rule("call.unknown_name")[No parameter has the name of an argument.]
 #error-rule("call.order")[An argument without a name follows one with a name.]
 #error-rule("call.not_callable")[Something is called that isn't a function, a case, a type or a component.]

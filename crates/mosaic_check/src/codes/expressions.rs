@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     error(
         "call.arguments",
         "An argument is missing or one too many",
-        "Every parameter without a default needs a value, and none gets two. Arguments without names go to the parameters in their order.",
+        "Every parameter without a default needs a value, and none gets two. Arguments without names go to the parameters in their order. If a type has two functions with the same name that only a label tells apart, such as `to(x: int)` and `to(y: int)`, every call needs the label.",
         r#"
 func area(width: px, height: px) -> float = (width / 1px) * (height / 1px)
 func square() -> float = area(10px)
