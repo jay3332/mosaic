@@ -261,8 +261,9 @@ impl Engine {
     }
 
     fn sound(&mut self, clip: Arc<Clip>, how: Option<How>, asked: Instant) {
+        // It was opened for this sound. If it is closed again, that is long ago.
         let is_too_late = |open: &Open| open.is_too_late(asked, Instant::now());
-        let Some(how) = how.filter(|_| !self.open.as_ref().is_some_and(is_too_late)) else {
+        let Some(how) = how.filter(|_| !self.open.as_ref().is_none_or(is_too_late)) else {
             return;
         };
         let volume = within(how.volume, 0.0, 1.0);
