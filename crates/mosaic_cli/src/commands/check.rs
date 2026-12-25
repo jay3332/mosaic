@@ -87,11 +87,12 @@ fn wait(
 }
 
 pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let limit = limit(call)?;
     let path = call.path();
     let mut workspace = Workspace::open(&path)?;
     let fixes = fix_all(&mut workspace, call.has("all"))?;
-    let rest = workspace.report(view(&workspace, &path, View::default().limit));
-    output.answer(&FixReport { fixes, rest })
+    let rest = workspace.report(view(&workspace, &path, limit));
+    output.answer(&FixReport { fixes, rest, limit })
 }
 
 /// What was asked for comes first.

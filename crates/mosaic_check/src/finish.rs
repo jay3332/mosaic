@@ -20,7 +20,8 @@ pub(crate) struct Broken {
     units: Vec<Span>,
     /// Files in which an `import` has a mistake, so that names may be missing.
     imports: Set<FileId>,
-    /// The first line of `extend` items. After a mistake there, nobody knows what they extend.
+    /// The first line of `extend` items, and the fields and cases of types. After a mistake there, nobody knows what has
+    /// which members.
     heads: Vec<Span>,
     /// Where a name stands that is declared in one of these files, after the place of the declaration.
     uses: Vec<(Span, Span)>,
@@ -82,7 +83,7 @@ impl Broken {
         }
     }
 
-    /// Files in which a mistake hides a whole item or what it extends.
+    /// Files in which a mistake hides a whole item, what it extends, or members.
     fn lost(&self) -> Set<FileId> {
         let around = |place: &Span, unit: &Span| {
             unit.file == place.file && unit.start <= place.start && place.start <= unit.end
@@ -132,30 +133,32 @@ impl<'a> Checker<'a> {
 
     /// Functions in a block of an item are apart from each other too.
     fn broken_members(&mut self, item: &'a ast::Item) {
-        match &item.kind {
-            ast::ItemKind::Extend(extend) => {
-                if self.broken.places.contains_key(&item.span.file) {
-                    let end = extend.members.first().map_or(item.span.end, |m| match m {
-                        ast::TypeMember::Func(func) => func.span.start,
-                        ast::TypeMember::Const { decl: of, .. } => of.name.span.start,
-                        ast::TypeMember::Computed { name, .. } => name.span.start,
-                    });
-                    self.broken
-                        .heads
-                        .push(Span::new(item.span.file, item.span.start, end));
-                }
-                for member in &extend.members {
-                    if let ast::TypeMember::Func(func) = member {
-                        self.broken.unit(func.span);
-                    }
-                }
-            }
+        let members = match &item.kind {
+            ast::ItemKind::Extend(of) => &of.members,
+            ast::ItemKind::Struct(of) => &of.members,
+            ast::ItemKind::Enum(of) => &of.members,
             ast::ItemKind::Trait(declared) => {
                 for func in &declared.funcs {
                     self.broken.unit(func.span);
                 }
+                return;
             }
-            _ => {}
+            _ => return,
+        };
+        if self.broken.places.contains_key(&item.span.file) {
+            let end = members.first().map_or(item.span.end, |m| match m {
+                ast::TypeMember::Func(func) => func.span.start,
+                ast::TypeMember::Const { decl: of, .. } => of.name.span.start,
+                ast::TypeMember::Computed { name, .. } => name.span.start,
+            });
+            self.broken
+                .heads
+                .push(Span::new(item.span.file, item.span.start, end));
+        }
+        for member in members {
+            if let ast::TypeMember::Func(func) = member {
+                self.broken.unit(func.span);
+            }
         }
     }
 

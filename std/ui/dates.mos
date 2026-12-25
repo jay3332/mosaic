@@ -799,7 +799,7 @@ component TimeCell {
     when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
-  ) { text }
+  ) { Text(text, overflow: .ellipsis) }
 }
 
 test "keys and buttons move through the calendar" {

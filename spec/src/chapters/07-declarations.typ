@@ -225,7 +225,7 @@ func f() -> int = size          // the constant
 
 Constants can use each other in any order and across modules, but not in a circle, as #code-ref("const.cycle") says.
 
-#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`.]
+#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`. Or the result of a `const` function (#sec("expressions-const-calls")) contains `View` or an action.]
 
 == Languages <declarations-languages>
 A package speaks the language that `language` in its `mosaic.toml` names, and each one for which there is a file `languages/<tag>.toml` next to `mosaic.toml`. `<tag>` is a language tag of BCP 47 without extensions.

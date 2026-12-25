@@ -19,10 +19,10 @@ service desk {
 
 func store(text: string) needs { box } { box.put(text) }
 
-func kept() needs { box } -> int { return box.inside.count }
+func kept() -> int needs { box } { return box.inside.count }
 
 /// A function value that is called when whoever made it did other things long ago.
-func storing(text: string) needs { box } -> () -> void {
+func storing(text: string) -> () -> void needs { box } {
   return () => box.put(text)
 }
 

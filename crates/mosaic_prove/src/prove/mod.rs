@@ -45,7 +45,7 @@ const MOST_REASONS: usize = 4;
 const MOST_PARTS: usize = 200;
 
 /// All parts of a statement together may take as many steps as this many that are too hard.
-const HARD_PARTS: u64 = 8;
+const HARD_PARTS: u64 = 4;
 
 /// How hard to try, and what else is known.
 #[derive(Clone)]

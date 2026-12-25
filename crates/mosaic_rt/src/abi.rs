@@ -562,6 +562,60 @@ pub type DrawFn =
 pub type ArrangeFn =
     unsafe extern "C" fn(cx: *mut c_void, children: *mut List<u32>, limits: Size) -> Size;
 
+/// `mos_sight`: what a function for pixels sees. It only goes through the program.
+#[repr(C)]
+pub struct Sight {
+    _private: [u8; 0],
+}
+
+/// `mos_shader_stop`: somewhere that a function for pixels can stop.
+#[repr(C)]
+pub struct ShaderStop {
+    /// Name of the source file, or null.
+    pub file: *const c_char,
+    /// What `panic` was given, or null.
+    pub message: *const c_char,
+    /// The line there.
+    pub line: u32,
+}
+
+/// `color` of `mos_shader`
+pub type ColorFn = unsafe extern "C" fn(
+    numbers: *const f32,
+    sight: *const Sight,
+    at: Point,
+    size: Size,
+    stop: *mut u32,
+) -> u32;
+
+/// `mos_shader`
+#[repr(C)]
+pub struct Shader {
+    /// GLSL for vertices, or null.
+    pub vertex: TextRef,
+    /// GLSL for pixels, or null.
+    pub fragment: TextRef,
+    /// Metal, or null.
+    pub metal: TextRef,
+    /// The same function for processors.
+    pub color: ColorFn,
+    /// Where it can stop. Null in a finished program.
+    pub stops: *const ShaderStop,
+    /// A number that no other shader has.
+    pub key: u64,
+    /// How many `stops` there are.
+    pub stop_count: u32,
+    /// How many numbers the function reads.
+    pub numbers: u32,
+    /// How many pictures it reads.
+    pub pictures: u32,
+    /// Whether it sees what is behind it.
+    pub is_effect: bool,
+}
+
+// SAFETY: it is a constant of the program, and so is everything that it points to.
+unsafe impl Sync for Shader {}
+
 /// `mos_path_command`
 #[repr(C)]
 pub struct PathCommand {
