@@ -1,0 +1,64 @@
+//! Rays of light from the middle of the window, which the smoke holds back. They are made anew for each picture, from the smoke alone.
+
+import field.{Field, Raster}
+import light.{Light}
+import settings.{Settings}
+import shaders
+
+const iterations: int = 16
+/// The part of the way to the middle that a ray looks at.
+const density: float = 0.3
+/// What the light loses from one step to the next.
+const decay: float = 0.95
+const exposure: float = 0.7
+
+/// By how much the light makes each place brighter: what `apply_sunrays` and `blur` leave in the original's frame buffer.
+export func sunrays(dye: Field<Light>, settings: Settings, aspect: float) -> Field<float> {
+  let mask = dye.map(shaders.sunrays_mask)
+  let rays = Raster.fitting(settings.sunrays_resolution, aspect).from(
+    (x, y) => ray(mask, x, y, settings.sunrays_weight),
+  )
+  return blurred(rays)
+}
+
+/// Goes from a point toward the middle, and collects the light on the way.
+func ray(mask: Field<float>, x: float, y: float, weight: float) -> float {
+  let across = (x - 0.5) / float(iterations) * density
+  let up = (y - 0.5) / float(iterations) * density
+  var light = mask.at(x, y)
+  var part = weight
+  for i in 1..iterations {
+    light += mask.at(x - across * float(i), y - up * float(i)) * part
+    part *= decay
+  }
+  return light * exposure
+}
+
+/// Mixes each cell with its neighbors, to the sides and then up and down. Points between two cells count for both of them.
+func blurred(field: Field<float>) -> Field<float> {
+  let across = 1.33333333 / float(field.grid.width)
+  let up = 1.33333333 / float(field.grid.height)
+  let wide = field.grid.from(
+    (x, y) => field.at(x, y) * 0.29411764 + (field.at(x - across, y) + field.at(x + across, y)) * 0.35294117,
+  )
+  return wide.grid.from(
+    (x, y) => wide.at(x, y) * 0.29411764 + (wide.at(x, y - up) + wide.at(x, y + up)) * 0.35294117,
+  )
+}
+
+test "without smoke, the light is the same everywhere" {
+  let rays = sunrays(Raster(8, 8).filled(.zero()), Settings(sunrays_resolution: 8), 1.0)
+  // 0.7 times one at the point itself, and 1 + 0.95 + 0.95² and so on for the 16 steps.
+  for ray in rays.cells { expect (ray - 8.5382264).abs() < 0.0000002 }
+  let weak = sunrays(Raster(8, 8).filled(.zero()), Settings(sunrays_resolution: 8, sunrays_weight: 0.5), 1.0)
+  expect (weak.cells[0] - (0.7 + 7.8382264 / 2.0)).abs() < 0.0000002
+}
+
+test "smoke throws a shadow away from the middle" {
+  let smoke = Raster(32, 32).from((x, y) => if x > 0.65 && x < 0.75 { Light(1.0, 1.0, 1.0) } else { .zero() })
+  let rays = sunrays(smoke, Settings(sunrays_resolution: 32), 1.0)
+  let row = rays.cells.slice(16 * 32, 17 * 32)
+  // In front of the smoke, inside of it, behind it, and on the other side.
+  expect row[22] < row[17] && row[26] < row[17]
+  expect (row[17] - row[5]).abs() < 0.0000002
+}

@@ -1,0 +1,130 @@
+//! Numbers on a grid: what the original keeps in textures and frame buffers.
+
+/// How many cells there are, side by side and on top of each other.
+export struct Raster {
+  width: int
+  height: int
+
+  /// `resolution` cells along the shorter side of the window, and as many along the longer one as make the cells square.
+  static func fitting(resolution: int, aspect: float) -> Raster {
+    let longer = (float(resolution) * max(aspect, 1.0 / aspect)).round()
+    return if aspect > 1.0 { Raster(longer, resolution) } else { Raster(resolution, longer) }
+  }
+
+  func filled<T>(cell: T) -> Field<T> = Field(self, cells: List.filled(width * height, cell))
+
+  /// One cell after the other, each made from where its middle is: from 0 to 1, from left to right and from bottom to top.
+  func from<T>(cell: (float, float) -> T) -> Field<T> {
+    let across = middles(width)
+    var cells: List<T> = []
+    for y in middles(height) {
+      for x in across { cells.push(cell(x, y)) }
+    }
+    return Field(self, cells: cells)
+  }
+}
+
+/// Where the middle of each of `count` cells is, from 0 to 1.
+export func middles(count: int) -> List<float> = (0..<count).map(i => (float(i) + 0.5) / float(count))
+
+/// What there can be more or less of, in a cell or somewhere between cells.
+export trait Amount {
+  func multiplied(factor: float) -> Self
+  /// `by` is the part of the way from this one to `with`.
+  func mixed(with: Self, by: float) -> Self
+}
+
+export extend float: Amount {
+  func multiplied(factor: float) -> float = self * factor
+  func mixed(with: float, by: float) -> float = self + (with - self) * by
+}
+
+/// A value for each cell of a grid. The first row is at the bottom, as in the original.
+export struct Field<T> {
+  grid: Raster
+  cells: List<T>
+
+  func map<R>(cell: (T) -> R) -> Field<R> = Field(grid, cells: cells.map(cell))
+
+  /// Makes each cell from its neighbors to the left, to the right, above and below, and from its place in `cells`. A cell at the edge is
+  /// its own neighbor there.
+  func around<R>(cell: (T, T, T, T, int) -> R) -> Field<R> {
+    let last = grid.width - 1
+    var made: List<R> = []
+    for y in 0..<grid.height {
+      let row = y * grid.width
+      let above = if y == grid.height - 1 { row } else { row + grid.width }
+      let below = if y == 0 { row } else { row - grid.width }
+      for x in 0..last {
+        let at = row + x
+        let left = if x == 0 { at } else { at - 1 }
+        let right = if x == last { at } else { at + 1 }
+        made.push(cell(cells[left], cells[right], cells[above + x], cells[below + x], at))
+      }
+    }
+    return Field(grid, cells: made)
+  }
+}
+
+export extend<T: Summable> Field<T> {
+  func adding(other: Field<T>) -> Field<T> =
+    Field(grid, cells: cells.enumerated().map(it => it.1.adding(other.cells[it.0])))
+}
+
+export extend<T: Amount> Field<T> {
+  /// The value at a point from 0 to 1, mixed from the four cells around it. Beyond the edge, it is the one at the edge.
+  func at(x: float, y: float) -> T {
+    // A frame asks some hundred thousand times. With `clamp` for the limits, this takes four times as long in the interpreter.
+    let width = grid.width
+    let height = grid.height
+    let across = x * float(width) - 0.5
+    let up = y * float(height) - 0.5
+    let left = across.floor()
+    let bottom = up.floor()
+    let first = if left < 0 { 0 } else if left < width { left } else { width - 1 }
+    let second = if left < 0 { 0 } else if left + 1 < width { left + 1 } else { width - 1 }
+    let low = width * if bottom < 0 { 0 } else if bottom < height { bottom } else { height - 1 }
+    let high = width * if bottom < 0 { 0 } else if bottom + 1 < height { bottom + 1 } else { height - 1 }
+    let by = across - float(left)
+    return cells[low + first]
+      .mixed(cells[low + second], by: by)
+      .mixed(cells[high + first].mixed(cells[high + second], by: by), by: up - float(bottom))
+  }
+
+  /// The same on another grid.
+  func fitted(to: Raster) -> Field<T> = if to == grid { self } else { to.from((x, y) => at(x, y)) }
+}
+
+test "cells are square, and the shorter side has as many as was asked for" {
+  expect Raster.fitting(128, 1.6) == Raster(205, 128)
+  expect Raster.fitting(128, 0.5) == Raster(128, 256)
+  expect Raster.fitting(128, 1.0) == Raster(128, 128)
+}
+
+const square: Field<float> = Field(Raster(2, 2), cells: [1.0, 3.0, 5.0, 7.0])
+
+test "between the middles of cells there is something between their values" {
+  expect square.at(0.25, 0.25) == 1.0
+  expect square.at(0.5, 0.25) == 2.0
+  expect square.at(0.25, 0.5) == 3.0
+  expect square.at(0.5, 0.5) == 4.0
+}
+
+test "beyond the edge it goes on as at the edge" {
+  expect square.at(0.0, 0.0) == 1.0
+  expect square.at(-3.0, 0.75) == 5.0
+  expect square.at(9.0, 9.0) == 7.0
+}
+
+test "a cell knows its neighbors, and at the edge it is its own" {
+  let field = Field(Raster(3, 2), cells: ["a", "b", "c", "d", "e", "f"])
+  let around = field.around((left, right, top, bottom, at) => "$left$right$top$bottom$at")
+  expect around.cells == ["abda0", "aceb1", "bcfc2", "deda3", "dfeb4", "effc5"]
+}
+
+test "finer and coarser grids" {
+  let steps = Field(Raster(2, 1), cells: [0.0, 1.0])
+  expect steps.fitted(Raster(4, 1)).cells == [0.0, 0.25, 0.75, 1.0]
+  expect steps.fitted(Raster(1, 1)).cells == [0.5]
+  expect steps.fitted(Raster(2, 1)) == steps
+}

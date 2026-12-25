@@ -1,0 +1,302 @@
+//! The window: smoke that follows the pointer, and in front of it a panel with all settings of the original's, in the same order.
+
+import display.{display, picture}
+import field.{Raster}
+import fluid.{Fluid}
+import inputs.{Dice, Inputs}
+import settings.{Settings}
+
+export component Smoke {
+  property start: Settings = Settings()
+  consume clock
+  consume files
+  consume focus
+  consume random
+
+  state settings: Settings = start
+  /// There is none until the window has a size.
+  state fluid: Fluid? = none
+  state inputs: Inputs = Inputs(Dice(0))
+  /// As the person wants the panel. At first, a narrow window is there for the smoke.
+  state is_open: bool? = none
+  /// No panel and no button that opens it, only smoke.
+  state is_hidden: bool = false
+
+  computed is_narrow: bool = self.width < 640px
+  computed aspect: float = self.width / max(self.height, 1px)
+  computed shown: image? = fluid.map(it => image.bytes(painted(it, it.dye.grid)))
+
+  mount {
+    inputs.dice.seed = random.int(0, 999999999)
+    inputs.ask_for_splats()
+    while true {
+      let passed = await clock.frame()
+      // After a pause, or in a slow window, the smoke doesn't jump.
+      if self.width > 0px && self.height > 0px { update(min(passed / 1s, 0.016666)) }
+    }
+  }
+
+  func update(dt: float) {
+    var next = (fluid ?? Fluid.still(settings, aspect)).fitted(settings, aspect)
+    inputs.update_colors(dt, settings)
+    for splat in inputs.take_splats(settings) { next.splat(splat, settings.splat_radius) }
+    if !settings.paused { next.step(dt, settings) }
+    // While it is paused, nothing has to be painted again.
+    if next != fluid { fluid = next }
+  }
+
+  func painted(fluid: Fluid, grid: Raster) -> Bytes = picture(
+    display(fluid.dye, settings, fluid.aspect, grid),
+    if settings.transparent { none } else { settings.back_color },
+  )
+
+  /// As large as the original makes it, whatever the size of the window.
+  async func take_screenshot() {
+    if let now = fluid {
+      await files.save_as("fluid.png", painted(now, Raster.fitting(settings.capture_resolution, now.aspect)))
+    }
+  }
+
+  /// The button that was pressed goes away, and keys only reach what is around the focus.
+  func open(is_open: bool) {
+    self.is_open = is_open
+    focus.to("window")
+  }
+
+  func hide_or_show() {
+    is_hidden = !is_hidden
+    focus.to("window")
+  }
+
+  func place(p: Pointer) -> (float, float) =
+    (p.position.x / p.view_size.width, 1.0 - p.position.y / p.view_size.height)
+
+  func surface() -> View {
+    Box(
+      role: .image,
+      label: "Smoke",
+      hint: "Drag to stir it. Space adds color in random places, P stops it, and H hides the controls.",
+      on pointer_down(p) {
+        let (x, y) = place(p)
+        inputs.press(p.id, x, y)
+      },
+      on pointer_move(p) {
+        let (x, y) = place(p)
+        inputs.move(p.id, x, y, aspect)
+      },
+      on pointer_up(p) => inputs.release(p.id),
+      on pointer_cancel(p) => inputs.release(p.id),
+    ) {
+      if let picture = shown {
+        Image(picture, label: .decorative, fit: .fill, width: .fill, height: .fill)
+      }
+    }
+  }
+
+  func controls() -> View {
+    Column(gap: space.lg) {
+      Select("Quality", options: [1024, 512, 256, 128], name: quality, value: bind settings.dye_resolution)
+      Field("Sim resolution") {
+        Segments(
+          "Sim resolution",
+          options: [32, 64, 128, 256],
+          name: it => "$it",
+          value: bind settings.sim_resolution,
+        )
+      }
+      Amount("Density diffusion", value: bind settings.density_dissipation, high: 4.0)
+      Amount("Velocity diffusion", value: bind settings.velocity_dissipation, high: 4.0)
+      Amount("Pressure", value: bind settings.pressure)
+      Slider("Vorticity", value: bind settings.curl, high: 50.0)
+      Amount("Splat radius", value: bind settings.splat_radius, low: 0.01)
+      Switch("Shading", value: bind settings.shading)
+      Switch("Colorful", value: bind settings.colorful)
+      Switch("Paused", value: bind settings.paused)
+      Button(on click => inputs.ask_for_splats()) { "Random splats" }
+      Column {
+        Disclosure("Bloom") {
+          Column(gap: space.lg) {
+            Switch("Bloom enabled", value: bind settings.bloom)
+            Amount("Intensity", value: bind settings.bloom_intensity, low: 0.1, high: 2.0)
+            Amount("Threshold", value: bind settings.bloom_threshold)
+          }
+        }
+        Disclosure("Sun rays") {
+          Column(gap: space.lg) {
+            Switch("Sun rays enabled", value: bind settings.sunrays)
+            Amount("Weight", value: bind settings.sunrays_weight, low: 0.3)
+          }
+        }
+        Disclosure("Capture") {
+          Column(gap: space.lg) {
+            let color = settings.back_color
+            channel("Background red", color.red, it => rgb(it, color.green, color.blue))
+            channel("Background green", color.green, it => rgb(color.red, it, color.blue))
+            channel("Background blue", color.blue, it => rgb(color.red, color.green, it))
+            Switch("Transparent", value: bind settings.transparent)
+            Button(icon: .camera, on click => await take_screenshot()) { "Take screenshot" }
+          }
+        }
+      }
+      Link("The original on GitHub", to: "https://github.com/PavelDoGreat/WebGL-Fluid-Simulation")
+    }
+  }
+
+  func channel(label: string, value: int, with: (int) -> Color) -> View {
+    Slider(label, value: float(value), high: 255.0, on change(it) => settings.back_color = with(it.round()))
+  }
+
+  func panel() -> View {
+    Column(
+      role: .region,
+      label: "Controls",
+      background: color.surface,
+      border: color.line,
+      radius: radius.lg,
+      shadow: shadow.lg,
+      clip: true,
+    ) {
+      Row(pad_start: space.lg, pad_end: space.sm, height: control.bar) {
+        Heading("Controls", level: 2, fill: true)
+        IconButton(.x, label: "Close controls", on click => open(false))
+      }
+      Scroll(pad_x: space.lg, pad_bottom: space.lg) { controls() }
+    }
+  }
+
+  Box(
+    id: "window",
+    width: .fill,
+    height: .fill,
+    background: settings.back_color,
+    focusable: true,
+    autofocus: true,
+    on key(k) {
+      if k.is(.space) {
+        inputs.ask_for_splats()
+      } else if k.text.lower() == "p" && !k.command {
+        settings.paused = !settings.paused
+      } else if k.text.lower() == "h" && !k.command {
+        hide_or_show()
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    if settings.transparent { Checkerboard(label: .decorative) }
+    surface()
+    if !is_hidden {
+      if is_open ?? !is_narrow {
+        Box(
+          align_self: if is_narrow { .bottom } else { .top_end },
+          width: if is_narrow { .fill } else { 340px },
+          max_height: if is_narrow { self.height / 2 } else { self.height },
+          pad: space.md,
+        ) { panel() }
+      } else {
+        Box(align_self: .top_end, pad: space.lg) {
+          Button(icon: .sliders_horizontal, on click => open(true)) { "Open controls" }
+        }
+      }
+    }
+  }
+}
+
+/// A slider for a setting where hundredths matter.
+component Amount {
+  property label: string
+  property value: float
+  property low: float = 0.0
+  property high: float = 1.0
+  event change(value: float)
+
+  Slider(label, value: bind value, low: low, high: high, step: 0.01, name: it => it.fixed(2))
+}
+
+func quality(cells: int) -> string = match cells {
+  case 1024 => "High"
+  case 512 => "Medium"
+  case 256 => "Low"
+  case _ => "Very low"
+}
+
+/// Squares behind clear smoke, 25 from top to bottom.
+draw Checkerboard {
+  /// What the shader of the original does. A window that paints with the graphics card could ask it for each pixel.
+  func pixel(at: Point, size: Size) -> Color {
+    let square = size.height / 25.0
+    let place = (at.x / square).floor() + (at.y / square).floor()
+    return if place % 2 == 0 { rgb(204, 204, 204) } else { rgb(230, 230, 230) }
+  }
+
+  func paint(canvas: Canvas, size: Size) {
+    let square = size.height / 25.0
+    for y in 0..<25 {
+      for x in 0..<(size.width / square).ceil() {
+        let color = pixel(Point(square * (float(x) + 0.5), square * (float(y) + 0.5)), size)
+        // Larger by a pixel, which the next ones cover. Otherwise the window shines through where two squares meet.
+        canvas.fill_rect(Rect(square * x, square * y, square + 1px, square + 1px), color)
+      }
+    }
+  }
+}
+
+/// Small enough for a test.
+const small: Settings =
+  Settings(sim_resolution: 16, dye_resolution: 16, bloom_resolution: 16, sunrays_resolution: 16)
+
+/// Keeps what is saved, and lets a test look at it.
+service FakeFiles for files {
+  state written: Map<string, Bytes> = [:]
+  async func save_as(name: string, data: Bytes) -> bool {
+    written[name] = data
+    return true
+  }
+}
+
+test "P stops the smoke, and a switch says so" {
+  let clock = TestClock()
+  let view = render Smoke(start: small) at (1280px, 800px) with { clock, random: TestRandom() }
+  clock.advance(100ms)
+  expect !view.find(.switch, "Paused").checked
+  view.type("p")
+  expect view.find(.switch, "Paused").checked
+}
+
+test "H hides the controls, and keys still arrive when a button has gone away" {
+  let clock = TestClock()
+  let view = render Smoke(start: small) at (1280px, 800px) with { clock, random: TestRandom() }
+  clock.advance(100ms)
+  view.find(.button, "Close controls").click()
+  view.type("h")
+  expect !view.has(.button, "Open controls")
+  view.type("h")
+  view.find(.button, "Open controls").click()
+  view.type("p")
+  expect view.find(.switch, "Paused").checked
+}
+
+test "a picture has 512 rows, however large the window is" {
+  let clock = TestClock()
+  let files = FakeFiles()
+  let view = render Smoke(start: small) at (800px, 400px) with { clock, files, random: TestRandom() }
+  clock.advance(100ms)
+  view.find(.button, "Capture").click()
+  view.find(.button, "Take screenshot").click()
+  let file = files.written["fluid.png"] ?? []
+  // The width and the height are in the head of the file.
+  expect file.slice(16, 24) == [0, 0, 4, 0, 0, 0, 2, 0]
+}
+
+test "a narrow window begins with the smoke, and a wide one with the controls" {
+  let clock = TestClock()
+  let view = render Smoke(start: small) at (390px, 844px) with { clock, random: TestRandom() }
+  expect !view.has(.region, "Controls")
+  view.find(.button, "Open controls").click()
+  expect view.has(.region, "Controls")
+  view.find(.button, "Close controls").click()
+  view.resize(1280px, 800px)
+  // Whoever closed them has the last word.
+  expect !view.has(.region, "Controls")
+}
