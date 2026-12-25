@@ -21,6 +21,8 @@ pub mod levels;
 #[cfg(feature = "check")]
 pub mod mistakes;
 pub mod outside;
+#[cfg(feature = "js")]
+pub mod page;
 pub mod parts;
 pub mod process;
 pub mod report;
@@ -215,6 +217,17 @@ fn broken(name: &str, why: &str) -> Finding {
     Finding::new(format!("{name}: broken: {words}"), why)
 }
 
+/// Whether a page may end in another way than the interpreter.
+fn is_left_open(a: &Outcome, page: &Outcome) -> bool {
+    match (&a.end, &page.end) {
+        // Of two mistakes in what one picture shows, nobody says which comes first.
+        (Ending::Stop(_), Ending::Stop(_)) => a.lines == page.lines,
+        // The stand-in for a browser doesn't know what covers what.
+        (Ending::Stop(code), _) => code == "test.gone" && page.lines.starts_with(&a.lines),
+        _ => false,
+    }
+}
+
 /// Compares what two parts say about the same program. `a` is the one that is right if they aren't
 /// the same.
 pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
@@ -222,6 +235,9 @@ pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
         return Err(broken(name, why));
     }
     if a.end == Ending::TooLong || b.end == Ending::TooLong {
+        return Ok(());
+    }
+    if name.starts_with("page") && is_left_open(a, b) {
         return Ok(());
     }
     let count = a
