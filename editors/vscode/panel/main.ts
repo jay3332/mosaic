@@ -120,13 +120,10 @@ async function update(): Promise<void> {
 }
 
 async function show(stage: Stage, { files, packages }: Program, wanted: ReturnType<typeof options>): Promise<Awaited<ReturnType<Stage['show']>>> {
-  try {
-    return await stage.show(files, { ...wanted, packages });
-  } catch (error) {
-    // Something was chosen for another package, and this one doesn't have it.
-    if (kindOf(error) !== 'question' || !(wanted.theme || wanted.locale || wanted.with)) throw error;
-    return stage.show(files, { ...wanted, packages, theme: undefined, locale: undefined, with: undefined });
-  }
+  const answer = await stage.show(files, { ...wanted, packages });
+  if (!answer || !('reason' in answer) || !(wanted.theme || wanted.locale || wanted.with)) return answer;
+  // Something was chosen for another package, and this one doesn't have it.
+  return stage.show(files, { ...wanted, packages, theme: undefined, locale: undefined, with: undefined });
 }
 
 const kindOf = (error: unknown): string | undefined => (error as { kind?: string } | undefined)?.kind;
@@ -291,7 +288,7 @@ function showParts(): void {
   if (!shown) return;
   const name = (path: string) => path.replace(/^main\./, '');
   fill(component, [...hasApp ? [['', 'App'] as const] : [], ...shown.components.map(path => [path, name(path)] as const)]);
-  component.disabled = false;
+  get('which').hidden = false;
   component.value = shown.component ?? '';
   stay.ariaPressed = String(stays !== undefined);
   keep();

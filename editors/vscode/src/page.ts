@@ -33,13 +33,13 @@ export function page({ script, style, module, all }: Sources, nonce: string): st
 </head>
 <body data-module="${escape(module)}">
 <header>
-  <div class="group">
-    <select id="component" aria-label="What is shown" disabled></select>
+  <div class="group" id="which" hidden>
+    <select id="component" aria-label="What is shown"></select>
     <button id="stay" type="button" aria-pressed="false" title="Stay with this one instead of following the cursor">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 1.5l5 5M10.5 2.5L7 6l-3.5.5 6 6L10 9l3.5-3.5M6.5 9.5l-5 5"/></svg>
     </button>
   </div>
-  <div class="group">
+  <div class="group" id="how">
     <select id="size" aria-label="Size">
       <option value="">Full</option>
       <option value="phone">Phone</option>
