@@ -252,3 +252,26 @@ test #"a "b""# {
     (block
       (raw_expression
         (string)))))
+
+================================================================================
+A word after a dollar sign is a name, whatever the text says next
+================================================================================
+
+"Expected length for $event event is $state, $self or $Unit"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (string
+    (string_content)
+    (interpolation
+      (identifier))
+    (string_content)
+    (interpolation
+      (identifier))
+    (string_content)
+    (interpolation
+      (self))
+    (string_content)
+    (interpolation
+      (type_identifier))))
