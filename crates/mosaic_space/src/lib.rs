@@ -104,8 +104,12 @@ impl Space {
 
     /// The scene that something is in, or that it is.
     fn world(&mut self, mut number: u32) -> Option<&mut World> {
-        while let Some(around) = self.one(number)?.around {
-            number = around;
+        // While things change places, two of them can be in each other for a moment. So this has to end by itself.
+        for _ in 0..self.ones.len() {
+            match self.one(number)?.around {
+                Some(around) => number = around,
+                None => break,
+            }
         }
         self.worlds.get_mut(&number)
     }
@@ -281,13 +285,12 @@ impl mosaic_abi::Space for Space {
                 tilt: number_of(PropId::Tilt),
                 parallel: number_of(PropId::Parallel) != 0.0,
             };
-            if let Some(numbers) = value(PropId::Environment) {
-                let light = Surroundings::new(numbers, &mut self.lights);
-                world.scene.set_thing(world.lamp, light.lamp);
-                let all_around = Some(light.light.clone());
-                world.scene.set_environment(all_around, light.strength, 0.0);
-                world.light = light;
-            }
+            let numbers = value(PropId::Environment).unwrap_or(Numbers(&[]));
+            let light = Surroundings::new(numbers, &mut self.lights);
+            let all_around = Some(light.light.clone());
+            world.scene.set_thing(world.lamp, light.lamp);
+            world.scene.set_environment(all_around, light.strength, 0.0);
+            world.light = light;
             return;
         }
         let Some(Some(one)) = self.ones.get_mut(number as usize) else {
@@ -504,6 +507,22 @@ mod tests {
         space.arrange(scene, &[]);
         let nothing = space.around(scene);
         assert_eq!((nothing.radius, nothing.height), (1.0, 0.0));
+    }
+
+    #[test]
+    fn things_change_places_with_what_is_in_them() {
+        let mut space = Space::new();
+        let scene = scene(&mut space);
+        let group = space.add(NodeKind::Group);
+        let red = block(&mut space, [1.0; 3], [0.0; 3], 1.0);
+        space.arrange(scene, &[group]);
+        space.arrange(group, &[red]);
+        let wanted = (space.around(scene), picture(&mut space, scene));
+        // For a moment, each is in the other.
+        space.arrange(red, &[group]);
+        space.arrange(group, &[]);
+        space.arrange(scene, &[red]);
+        assert_eq!((space.around(scene), picture(&mut space, scene)), wanted);
     }
 
     #[test]
