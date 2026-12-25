@@ -379,6 +379,8 @@ test "addresses without brackets" {
     == "p(See [https://a.example/b_c_d](https://a.example/b_c_d), or [www.b.example](https://www.b.example).)"
   expect drawn("<https://a.example> me@a.example")
     == "p([https://a.example](https://a.example) [me@a.example](mailto:me@a.example))"
+  expect drawn("'a.b+c@d.example' or a/b@c.example")
+    == "p('[a.b+c@d.example](mailto:a.b+c@d.example)' or a/[b@c.example](mailto:b@c.example))"
   expect drawn("(https://a.example/b_(c))") == "p(([https://a.example/b_(c)](https://a.example/b_(c))))"
   expect drawn("[https://a.example](/b)") == "p([https://a.example](/b))"
   expect drawn("`https://a.example` 10:30 a@b") == "p(`https://a.example` 10:30 a@b)"
