@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
+use std::time::SystemTime;
 
 use super::*;
 
@@ -140,6 +141,22 @@ fn a_file_is_written() {
     fs::write(folder.at("src/a.mos"), "").unwrap();
     assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
     folder.write("src/a.mos", "three");
+    assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
+}
+
+#[test]
+fn a_file_changes_without_being_written() {
+    let folder = Folder::new(&["src/a.mos", "else/b.mos"]);
+    let mut listener = folder.listen(&["src"]);
+    fs::hard_link(folder.at("else/b.mos"), folder.at("src/b.mos")).unwrap();
+    assert_eq!(folder.hears(&mut listener, &["src/b.mos"]), NONE);
+    // Only its time, as with `touch`. Windows wants to know that before.
+    let mut how = File::options();
+    let file = how.read(true).write(cfg!(windows));
+    let file = file.open(folder.at("src/a.mos")).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + PATIENCE)
+        .unwrap();
+    drop(file);
     assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
 }
 
@@ -293,16 +310,20 @@ fn many_files_at_once() {
 
 #[test]
 fn a_link_to_a_file() {
-    let folder = Folder::new(&["src/a.mos", "else/b.mos", "else/c.mos"]);
+    let folder = Folder::new(&["src/a.mos", "src/deep/b.mos", "else/b.mos", "else/c.mos"]);
     if folder.link("../else/b.mos", "src/link.mos").is_none() {
         return;
     }
+    folder
+        .link("../../else/b.mos", "src/deep/link.mos")
+        .unwrap();
+    let both = ["src/link.mos", "src/deep/link.mos"];
     let mut listener = folder.listen(&["src"]);
     folder.write("else/b.mos", "two");
-    folder.hears(&mut listener, &["src/link.mos"]);
+    folder.hears(&mut listener, &both);
     folder.write("else/.new", "three");
     folder.rename("else/.new", "else/b.mos");
-    folder.hears(&mut listener, &["src/link.mos"]);
+    folder.hears(&mut listener, &both);
     // Nobody has asked for this one yet.
     folder.write("else/c.mos", "two");
     assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
@@ -327,6 +348,41 @@ fn a_link_on_the_way() {
     folder.hears(&mut listener, &["app/src/a.mos"]);
     folder.write("two/src/a.mos", "two");
     folder.hears(&mut listener, &["app/src/a.mos"]);
+}
+
+/// A place can be named in other letters than the disk has.
+#[test]
+#[cfg(any(target_os = "macos", windows))]
+fn upper_and_lower_case() {
+    let folder = Folder::new(&["mosaic.toml", "Src/a.mos"]);
+    if !folder.at("MOSAIC.toml").exists() {
+        // They are different names on this disk.
+        return;
+    }
+    let mut listener = folder.listen(&["MOSAIC.toml", "src"]);
+    for text in ["two", "three"] {
+        folder.write("mosaic.toml", text);
+        folder.hears(&mut listener, &["MOSAIC.toml"]);
+        folder.write("Src/a.mos", text);
+        folder.hears(&mut listener, &["src/a.mos"]);
+    }
+}
+
+/// Old programs know files by names such as `ALONGN~1.MOS`, where a disk has them.
+#[test]
+#[cfg(windows)]
+fn names_for_old_programs() {
+    let folder = Folder::new(&["src/a long name.mos", "src/a long folder/b.mos"]);
+    let mut listener = folder.listen(&["src"]);
+    for (short, long) in [
+        ("src/ALONGN~1.MOS", "src/a long name.mos"),
+        ("src/ALONGF~1/b.mos", "src/a long folder/b.mos"),
+    ] {
+        if folder.at(short).exists() {
+            folder.write(short, "two");
+            folder.hears(&mut listener, &[long]);
+        }
+    }
 }
 
 #[test]
@@ -387,6 +443,9 @@ fn others_wake_it() {
         });
         assert_eq!(listener.wait(None), Heard::Nothing);
     });
+    let start = Instant::now();
+    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
+    assert!(start.elapsed() >= SILENCE, "it wakes only once");
     // Both at once: nothing is lost.
     folder.write("src/a.mos", "two");
     waker.wake();
@@ -440,19 +499,22 @@ fn listener_folders(listener: &Listener) -> usize {
     listener.system.folder_count()
 }
 
-/// The system keeps so many messages, 16,384 if nobody has changed it.
+/// Linux keeps so many messages, 16,384 if nobody has changed it, and Windows 64 KB of them.
 #[test]
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn more_than_the_system_remembers() {
-    let most = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events").unwrap();
-    let most: usize = most.trim().parse().unwrap();
+    let most = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events");
+    let most: usize = most.map_or(4000, |most| most.trim().parse().unwrap());
     if most > 100_000 {
         return;
     }
     let folder = Folder::new(&["src/a.mos"]);
     let mut listener = folder.listen(&["src"]);
     for i in 0..most / 2 {
-        folder.write(&format!("src/{}.mos", i % 1000), "two");
+        folder.write(
+            &format!("src/a file with a long name {}.mos", i % 1000),
+            "two",
+        );
     }
     // Nobody hears of this folder, but it is followed afterwards.
     folder.write("src/late/b.mos", "one");

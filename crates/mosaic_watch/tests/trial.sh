@@ -30,4 +30,8 @@ if [ "$(uname)" = Linux ] && command -v docker > /dev/null; then
   docker build -q -t trial image
   docker run --rm trial sh -c 'stat -f -c "disk of the container: %T" /tree /tmp; /unit --test-threads=4 2>&1 | tail -25; MOSAIC_LAYER=/tree /latency a_layer_below --nocapture; GITHUB_ACTIONS=1 /latency single_files --nocapture'
 fi
+set -u
+cd "$(git rev-parse --show-toplevel)"
+python=$(command -v python3 || command -v python)
+"$python" crates/mosaic_watch/tests/broken.py crates/mosaic_watch target/broken
 exit 0
