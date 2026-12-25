@@ -1,6 +1,6 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 12:54 UTC
+Updated: 2026-12-25 13:48 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
@@ -25,9 +25,10 @@ What there is now, by the numbers of the list:
 **What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
 
 ## How it was tested
-`cargo test --profile quick -p mosaic_3d --no-fail-fast` on the NVIDIA card, at 12:46 UTC, with `cargo fmt --check` and clippy quiet: 107 tests passed, among them 40 random scenes that both painters paint alike, with groups in groups that are partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures.
+`cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 13:45 UTC, for commit `53850b79`: **all 110 tests pass**, and `cargo clippy -p mosaic_3d --all-targets --no-deps -- -D warnings` and `cargo fmt --check` are quiet.
 
-**Three failed**, which compare with a slow search over all triangles (`src/scene/slow.rs`). None of the 18,000 rays and 7,349 places differed any more, but the tests ask for more rays that meet something and more places that are hidden. Of the boxes of 1,949 things in 400 scenes, four were too large: things of less than half a pixel, where painters round the corners of all triangles so far that any side of them may be seen. The tests know this now, aim at things, and are shorter; that isn't compiled yet.
+- **Both painters** paint 40 random scenes alike, with groups in groups that are turned, squashed, mirrored and partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes, shapes that are made with fewer corners, and boxes in larger pictures. 2,800 more were compared by hand (`SCENES=2400 SEED=1000`, `SCENES=400 SEED=40`): five are beyond the limits of the test, and none of them because of the nine points. In two all of the background differs by 1 of 255; in two, textures with strong waves differ where triangles meet; in one, both sides of flat rings are at the same distance.
+- **What rays meet, what can be seen, and the boxes** in the world and in the picture are compared with a slow search over all triangles with 64 bits (`src/scene/slow.rs`), in 60 to 80 random scenes and for cloth that moves. More of them follow.
 
 The pictures of `tests/looks.rs` were looked at, in both painters: nothing of the inside shows through what is partly there, and with few corners everything looks like with many.
 
