@@ -1,15 +1,7 @@
 //! What the parts of the first page are made of.
 
-import content.{Words}
 import sizes.{Sizes, sizes}
 import theme.{ink}
-import words.{Program}
-
-/// A line of a program. It knows how far it is from the edge, so that what doesn't fit goes on below its own beginning.
-export struct CodeLine {
-  indent: string = ""
-  words: List<Words> = []
-}
 
 /// What the page says about one thing: a piece of the floor with a ground of its own, and nothing inside of it is divided.
 export component Topic {
@@ -46,23 +38,6 @@ export template Lead for Span {
 /// Code in a sentence.
 export template InCode(sizes: Sizes) for Span {
   set font = sizes.inline_code_font
-}
-
-/// Lines of a program.
-export component Lines {
-  property lines: List<CodeLine>
-  consume sizes
-  Column {
-    for line in lines {
-      Row(align: .start, min_height: sizes.code_font.line) {
-        // Spaces at the end of a line take no room, unless a line can't end there.
-        if line.indent != "" {
-          Text(line.indent.replace(" ", "\u{a0}"), font: sizes.code_font)
-        }
-        Program(code: line.words, fill: true)
-      }
-    }
-  }
 }
 
 /// A dark place for a program or an answer on a light ground.

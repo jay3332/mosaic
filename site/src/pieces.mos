@@ -132,13 +132,11 @@ export func cut_of(number: int) -> Picture {
 /// The piece of a page, as a tile.
 export component PagePiece {
   property number: int
-  /// A band above the title, where there is no room beside it.
-  property is_flat: bool = false
   consume sizes
   Pieces(
     picture: cut_of(number),
     width: .fill,
-    min_height: if is_flat { 72px } else { self.width / 1.5 },
+    min_height: self.width / 1.5,
     joint: Stroke(sizes.joint, color.line),
     background: color.surface,
     clip: true,

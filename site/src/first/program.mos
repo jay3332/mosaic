@@ -1,8 +1,9 @@
 //! A program, what it does, and what can be said about it for sure.
 
 import first.invite.{InviteRow}
-import first.parts.{Caption, CodeLine, Lines, Paragraph, Says, Topic}
+import first.parts.{Caption, Paragraph, Says, Topic}
 import sizes.{sizes}
+import words.{CodeLine, Lines}
 
 export component TheProgram {
   property lines: List<CodeLine>

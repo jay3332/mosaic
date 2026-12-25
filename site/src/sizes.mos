@@ -10,6 +10,8 @@ export struct Sizes {
   tile: px
   /// Between two tiles.
   joint: px = 2px
+  /// Between two topics of a document.
+  gap: px = 10px
   /// How high the bar at the top is.
   bar: px = 60px
   title: px

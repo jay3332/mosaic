@@ -4,8 +4,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { looked_for } from './layout.mjs';
 import { inlines } from './markdown.mjs';
 import { picture } from './pictures.mjs';
+import { goes_on } from './render.mjs';
 import { is, parse, walk } from '../spec/tree.mjs';
 
 /** The classes of `highlight.mjs`. */
@@ -27,13 +29,12 @@ const NOTES = ['example', 'choice', 'open', 'algorithm', 'error', 'warning', 'st
 export function writeData(site, { write, target, highlight, command, root }) {
   write('data/catalog.json', JSON.stringify(catalog(site)));
   write('data/first.json', JSON.stringify(first({ root, command, highlight })));
-  const numbers = new Map(site.sections.flatMap(s => s.groups.flatMap(g => g.pages).map((p, i) => [p, i + 1])));
   const all = [...site.pages.values()];
   for (const page of all) {
     if (page.kind === 'landing') continue;
     const context = writer(page, { site, target, highlight, root });
     const groups = lists_of(page);
-    const blocks = [...page.blocks.flatMap(context.block), ...lists(groups, context, numbers)];
+    const blocks = [...page.blocks.flatMap(context.block), ...lists(groups, page, context, highlight)];
     write(`data/${file(page.path)}.json`, JSON.stringify(short({
       path: address(page),
       title: page.title,
@@ -82,15 +83,19 @@ function lists_of(page) {
 const is_gallery = group => group.pages.some(p => p.shot);
 
 /** Pages with a few words about each. */
-function lists(groups, { line }, numbers) {
-  return groups.map(g => ({
+function lists(groups, page, { line }, highlight) {
+  const is_folded = groups.length > 6;
+  const link = p => short({ title: p.title, to: `/${p.path}`, is_code: !!p.code });
+  const first = is_folded ? looked_for(page.path, groups) : [];
+  return [...(first.length ? [{ chips: { title: 'Looked for most', cards: first.map(link) } }] : []), ...groups.map(g => ({
     cards: {
       title: g.title,
       id: g.title.toLowerCase().replace(/[^a-z]+/g, '-'),
       is_gallery: is_gallery(g),
-      cards: g.pages.map(p => short({ title: p.title, to: `/${p.path}`, is_code: !!p.code, about: line(inlines(p.summary ?? p.description)), picture: p.shot, piece: numbers.get(p) })),
+      is_folded,
+      cards: g.pages.map(p => short({ ...link(p), about: line(inlines(p.summary ?? p.description)), picture: p.shot, peek: is_gallery(g) && !p.shot && p.peek ? colored(highlight(p.peek, 'mosaic')) : undefined })),
     },
-  }));
+  }))];
 }
 
 /** What turns the blocks of `markdown.mjs` into those of `content.mos`. */
@@ -123,7 +128,7 @@ function writer(page, { site, target, highlight, root }) {
     switch (b.type) {
       case 'heading': return { heading: { level: b.level, id: b.id, words: line(b.inline) } };
       case 'paragraph': return b.inline.every(i => i.type === 'image') ? [] : { text: { words: line(b.inline), is_lead: !!b.lead } };
-      case 'code': return { program: { name: b.info ?? '', code: program(b.text, b.language) } };
+      case 'code': return { program: { name: b.info ?? '', code: program(b.text, b.language), goes_on: goes_on(b) } };
       case 'rule': return 'line';
       case 'image': return [];
       case 'quote': return { note: { kind: 'plain', blocks: b.blocks.flatMap(block) } };
@@ -234,7 +239,7 @@ function blocksOf(nodes, link) {
     if (n.tag === 'p' || n.tag === 'figcaption') return [{ text: { words: line(n.children), is_lead: false } }];
     if (n.tag === 'hr') return ['line'];
     if (n.tag === 'ul' || n.tag === 'ol') return [list(n)];
-    if (n.tag === 'pre') return [{ program: { name: '', code: line(n.children.map(keep)).map(({ style, ...word }) => word) } }];
+    if (n.tag === 'pre') return [{ program: { name: '', code: line(n.children.map(keep)).map(({ style, ...word }) => word), goes_on: false } }];
     if (n.tag === 'table') return [table(n)];
     if (n.tag === 'figure' && names.includes('code')) return n.children.filter(c => c.tag).flatMap(block);
     if (names.includes('inferences')) return [{ rules: n.children.filter(c => c.tag).map(inference) }];

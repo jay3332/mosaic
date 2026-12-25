@@ -3,7 +3,6 @@
 import content.{Look, Words}
 import first.hero.{Hero}
 import first.mistakes.{Mistakes}
-import first.parts.{CodeLine}
 import first.program.{TheProgram, ThePromise}
 import first.targets.{Targets}
 import first.themes.{Themes}
@@ -14,6 +13,7 @@ import load.{load}
 import place.{Place}
 import sizes.{sizes}
 import theme.{Promise, Sky, ink}
+import words.{CodeLine}
 
 /// The programs that it shows, and what the command says about them. The generator takes them from their files, so none of it can be out
 /// of date.

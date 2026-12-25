@@ -21,7 +21,7 @@ export component Frame {
 
   Scroll(on scroll(position) => scroll(position)) {
     // The page fills the window and is as high as its text. Without `.hug` it would be as high as the window, whatever is in it.
-    Column(gap: sizes.joint, height: .hug, min_height: window.height) {
+    Column(gap: sizes.joint, width: .fill, height: .hug, min_height: window.height) {
       if window.width >= 960px { WideBar(path: path) } else { NarrowBar(path: path) }
       children
       BottomBar(path: path, source: source)

@@ -3,10 +3,11 @@
 //! These are pictures. The component itself belongs here, four times, as soon as a view is painted with the `theme:` that it is given.
 
 import content.{Look}
-import first.parts.{CodeLine, Dark, Lead, Lines, Paragraph, Says, Topic}
+import first.parts.{Dark, Lead, Paragraph, Says, Topic}
 import floor.{tablet}
 import pictures.{LookTile}
 import sizes.{sizes}
+import words.{CodeLine, Lines}
 
 export component Themes {
   /// One of the themes, as one writes it.
