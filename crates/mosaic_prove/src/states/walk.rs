@@ -191,6 +191,8 @@ pub(super) struct Walk<'a, 'p> {
     runs: usize,
     /// How many runs only showed what the cells are after a step.
     looks: usize,
+    /// How many there may be.
+    most_looks: usize,
     learned: Vec<Learned>,
     /// Turns after which the model can only guess what some of the cells are.
     guesses: Vec<bool>,
@@ -235,13 +237,15 @@ impl<'a, 'p> Walk<'a, 'p> {
             most_queries: MOST_QUERIES,
             runs: 0,
             looks: 0,
+            most_looks: MOST_LOOKS,
             learned: Vec::new(),
             guesses: Vec::new(),
             problem: None,
         };
         for turn in 0..walk.explored.turns.all.len() {
             let is_guess = walk.look_at(turn);
-            walk.guesses.push(is_guess);
+            // The model doesn't say what a work was given when it was started.
+            walk.guesses.push(is_guess || walk.work_of(turn).is_some());
         }
         walk
     }
@@ -283,15 +287,23 @@ impl<'a, 'p> Walk<'a, 'p> {
         }
         order.sort();
         let mut best: Option<(usize, Found)> = None;
-        for (least, index) in order.into_iter().take(MOST_SPOTS) {
+        order.truncate(MOST_SPOTS);
+        let (most_queries, most_looks) = (self.most_queries, self.most_looks);
+        for (done, (least, index)) in order.iter().enumerate() {
             let limit = best.as_ref().map(|(cost, _)| *cost);
             if limit.is_some_and(|limit| limit <= least * TURN) {
                 break;
             }
-            if let Some(better) = self.to(index, &spots[index], limit) {
+            // Many can't be reached at all, and looking for one of those only ends when nothing is left. So each gets a share.
+            let left = order.len() - done;
+            let share = |used: usize, most: usize| used + most.saturating_sub(used).div_ceil(left);
+            self.most_queries = share(self.queries, most_queries);
+            self.most_looks = share(self.looks, most_looks);
+            if let Some(better) = self.to(*index, &spots[*index], limit) {
                 best = Some(better);
             }
         }
+        (self.most_queries, self.most_looks) = (most_queries, most_looks);
         match best {
             Some((_, found)) => Ok(found),
             None => Err(match self.problem.take() {
@@ -410,7 +422,10 @@ impl<'a, 'p> Walk<'a, 'p> {
             if limit.is_some_and(|limit| cost >= limit) || !trip.seen.insert(state) {
                 continue;
             }
-            if trip.places[at].is_guess && self.looks < MOST_LOOKS && !self.look_ahead(trip, at) {
+            if trip.places[at].is_guess
+                && self.looks < self.most_looks
+                && !self.look_ahead(trip, at)
+            {
                 continue;
             }
             if trip.places[at].class == trip.spot.class
@@ -489,6 +504,15 @@ impl<'a, 'p> Walk<'a, 'p> {
         }
     }
 
+    /// Where a task waits for the work that arrives in a turn.
+    fn work_of(&self, turn: usize) -> Option<usize> {
+        let Cause::GoOn(point) = self.explored.turns.all[turn].cause else {
+            return None;
+        };
+        let log = self.explored.turns.follow.0.borrow();
+        (log.points[point].waits == Waits::Work).then_some(point)
+    }
+
     /// Which works are on their way after a turn. The one that was started first arrives first.
     fn count_works(
         &self,
@@ -498,10 +522,7 @@ impl<'a, 'p> Walk<'a, 'p> {
         edge: &Edge,
         cells: &[Fixed],
     ) {
-        let arrives = match self.explored.turns.all[edge.turn].cause {
-            Cause::GoOn(point) => Some(point),
-            _ => None,
-        };
+        let arrives = self.work_of(edge.turn);
         let log = self.explored.turns.follow.0.borrow();
         for (point, (before, after)) in before.iter().zip(after).enumerate() {
             if log.points[point].waits != Waits::Work {
