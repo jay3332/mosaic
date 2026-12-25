@@ -52,8 +52,8 @@ var alpha = [1: [2]]
 for alpha in ‹0..<3¦3› { print("$alpha") }
 === type.not_iterable
 func alpha(a: List<int>?) { for b in ‹a ?? []¦a› { print("$b") } }
-=== statement.no_loop stmt
-if true { ‹print("alpha")¦break› }
+=== statement.no_loop
+func alpha() { if true { ‹print("alpha")¦break› } }
 === statement.no_loop
 func alpha() { ‹return¦continue› }
 === statement.key stmt

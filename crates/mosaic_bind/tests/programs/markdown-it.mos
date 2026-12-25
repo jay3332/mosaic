@@ -1,0 +1,13 @@
+import markdown_it.{ markdown_it_render, markdown_it_parse, new_markdown_it, token_type, MarkdownItOptions }
+
+func run_plain() -> string = markdown_it_render(new_markdown_it(), "# *a*").trim()
+
+func run_options() -> string =
+  markdown_it_render(new_markdown_it(MarkdownItOptions(linkify: true, html: true)), "https://a.example <b>c</b>").trim()
+
+func run_tokens() -> string =
+  markdown_it_parse(new_markdown_it(), "a").map(token => token_type(token)).join(" ")
+
+// run_options: <p><a href="https://a.example">https://a.example</a> <b>c</b></p>
+// run_plain: <h1><em>a</em></h1>
+// run_tokens: paragraph_open inline paragraph_close

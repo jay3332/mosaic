@@ -1,4 +1,5 @@
 // The functions of `bench.rs` in C, with the same checks that Mosaic makes: cc -O2 bench.c -o bench -lm && ./bench
+// With a name after it, only that function runs.
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -81,12 +82,13 @@ static int words(int count) {
     return found;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     struct { const char *name; int (*run)(int); int size; } cases[] = {
         {"collatz", collatz, 100000}, {"mix", mix, 20000000}, {"fib", fib, 32}, {"waves", waves, 20000000},
         {"sieve", sieve, 5000000}, {"bodies", bodies, 20000}, {"words", words, 500000},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        if (argc > 1 && strcmp(argv[1], cases[i].name)) continue;
         struct timespec a, b;
         clock_gettime(CLOCK_MONOTONIC, &a);
         volatile int size = cases[i].size;

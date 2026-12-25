@@ -1,0 +1,259 @@
+//! Which key does what. Some keys mean something else in the lanes and on the page for the tempo.
+
+import desk.{Page, Pane, Tool}
+
+export enum Action {
+  case play_or_pause
+  case stop
+  case rewind
+  case fast_forward
+  case undo
+  case redo
+  case help
+  case show(Page)
+  case new_song
+  case open_song
+  case save_song
+  case tool(Tool)
+  /// Pixels to the right and down.
+  case scroll(x: float, y: float)
+  case next_track
+  case previous_track
+  case solo
+  case mute
+  case ghost
+  case select_all
+  case copy
+  case cut
+  case paste
+  case duplicate
+  case delete
+  case clear
+  case quantize
+  case transpose(int)
+  case ask_transpose
+  case neighbor(int)
+}
+
+/// What has the keyboard.
+export struct Place {
+  page: Page = .roll
+  pane: Pane = .notes
+  tool: Tool = .pencil
+}
+
+const scroll_step: float = 24.0
+
+export func action_for(key: Key, place: Place) -> Action? =
+  global_action(key) ?? editing_action(key) ?? place_action(key, place)
+
+func place_action(key: Key, place: Place) -> Action? = match (place.page, place.pane) {
+  case (.roll, .notes) => roll_action(key) ?? notes_action(key, place.tool)
+  case (.roll, .lane) => roll_action(key)
+  case (.tempo, _) => tool_action(key)
+}
+
+func global_action(key: Key) -> Action? {
+  let text = key.text.lower()
+  if key.command || (key.modifiers.alt && !key.modifiers.control && !key.modifiers.meta) {
+    if text == "n" && !key.modifiers.shift { return .new_song }
+    if text == "o" && !key.modifiers.shift { return .open_song }
+    if text == "s" { return .save_song }
+  }
+  if key.command && !key.modifiers.alt {
+    return match (text, key.modifiers.shift) {
+      case ("z", false) => .undo
+      case ("z", true) | ("y", false) => .redo
+      case ("1", false) => .show(.roll)
+      case ("3", false) => .show(.tempo)
+      case _ => none
+    }
+  }
+  if key.is(.enter) { return .stop }
+  if !is_plain(key) { return none }
+  return match text {
+    case " " => .play_or_pause
+    case "?" => .help
+    case "a" => .rewind
+    case "d" => .fast_forward
+    case _ => none
+  }
+}
+
+/// What notes and values have in common.
+func editing_action(key: Key) -> Action? {
+  if key.command && !key.modifiers.alt && !key.modifiers.shift {
+    return match key.text.lower() {
+      case "a" => .select_all
+      case "c" => .copy
+      case "x" => .cut
+      case "v" => .paste
+      case "d" => .duplicate
+      case _ => none
+    }
+  }
+  return if key.is(.delete) || key.is(.backspace) { .delete } else if key.is(.escape) { .clear } else { none }
+}
+
+func tool_action(key: Key) -> Action? {
+  if !is_plain(key) { return none }
+  return match key.text {
+    case "1" => .tool(.pencil)
+    case "2" => .tool(.selection)
+    case _ => none
+  }
+}
+
+func roll_action(key: Key) -> Action? {
+  if key.command && !key.modifiers.shift && !key.modifiers.alt {
+    return match key.named {
+      case up => .scroll(x: 0.0, y: -scroll_step)
+      case down => .scroll(x: 0.0, y: scroll_step)
+      case left => .scroll(x: -scroll_step, y: 0.0)
+      case right => .scroll(x: scroll_step, y: 0.0)
+      case _ => none
+    }
+  }
+  if !is_plain(key) || key.modifiers.shift { return none }
+  return tool_action(key)
+    ?? (match key.text.lower() {
+      case "s" => .next_track
+      case "w" => .previous_track
+      case "n" => .solo
+      case "m" => .mute
+      case "," => .ghost
+      case _ => none
+    })
+}
+
+func notes_action(key: Key, tool: Tool) -> Action? {
+  if !is_plain(key) { return none }
+  let far = key.modifiers.shift
+  return match key.named {
+    case up => .transpose(if far { 12 } else { 1 })
+    case down => .transpose(if far { -12 } else { -1 })
+    case right if tool == .pencil && !far => .neighbor(1)
+    case left if tool == .pencil && !far => .neighbor(-1)
+    case character if !far && key.text.lower() == "q" => .quantize
+    case character if !far && key.text.lower() == "t" => .ask_transpose
+    case _ => none
+  }
+}
+
+func is_plain(key: Key) -> bool =
+  !key.command && !key.modifiers.control && !key.modifiers.alt && !key.modifiers.meta
+
+/// Each key and what it is for, as the help shows them. One line can have several keys.
+export const shortcut_help: List<(List<string>, string)> = [
+  (["Alt+N"], "New"),
+  (["Ctrl+O"], "Open"),
+  (["Ctrl+S"], "Save"),
+  (["Space"], "Play/Pause"),
+  (["Enter"], "Stop"),
+  (["A", "D"], "Rewind/Forward"),
+  (["S", "W"], "Next/Previous Track"),
+  (["N", "M", ","], "Solo/Mute/Ghost"),
+  (["T"], "Transpose"),
+  (["Q"], "Quantize"),
+  (["1"], "Pencil Tool"),
+  (["2"], "Selection Tool"),
+  (["↑", "↓"], "Move Selection"),
+  (["Shift+↑", "Shift+↓"], "Move Selection by an Octave"),
+  (["←", "→"], "Select Previous/Next Note"),
+  (["Ctrl+1", "Ctrl+3"], "Switch Tab"),
+  (["Ctrl+↑", "Ctrl+↓"], "Scroll Vertically"),
+  (["Ctrl+←", "Ctrl+→"], "Scroll Horizontally"),
+  (["Ctrl+Z"], "Undo"),
+  (["Ctrl+Y", "Ctrl+Shift+Z"], "Redo"),
+  (["Ctrl+C"], "Copy Selection"),
+  (["Ctrl+X"], "Cut Selection"),
+  (["Ctrl+V"], "Paste Selection"),
+  (["Ctrl+D"], "Duplicate Selection"),
+  (["Ctrl+A"], "Select All"),
+  (["Delete", "Backspace"], "Delete Selection"),
+  (["Escape"], "Clear Selection"),
+  (["?"], "Open Help"),
+]
+
+func typed(text: string, shift: bool = false) -> Key =
+  Key(named: .character, text: text, modifiers: Modifiers(shift: shift))
+
+func held(text: string, shift: bool = false) -> Key =
+  Key(named: .character, text: text, modifiers: Modifiers(shift: shift, control: true), command: true)
+
+const notes: Place = Place()
+const lanes: Place = Place(pane: .lane)
+const tempo: Place = Place(page: .tempo)
+
+test "keys that do the same everywhere" {
+  for place in [notes, lanes, tempo] {
+    expect action_for(Key(named: .space, text: " "), place) == .play_or_pause
+    expect action_for(Key(named: .enter), place) == .stop
+    expect action_for(typed("a"), place) == .rewind
+    expect action_for(typed("?", shift: true), place) == .help
+    expect action_for(held("z"), place) == .undo
+    expect action_for(held("z", shift: true), place) == .redo
+    expect action_for(held("y"), place) == .redo
+    expect action_for(held("a"), place) == .select_all
+    expect action_for(Key(named: .delete), place) == .delete
+  }
+}
+
+test "keys only for notes" {
+  expect action_for(Key(named: .up), notes) == .transpose(1)
+  expect action_for(Key(named: .up, modifiers: Modifiers(shift: true)), notes) == .transpose(12)
+  expect action_for(Key(named: .down), notes) == .transpose(-1)
+  expect action_for(typed("q"), notes) == .quantize
+  expect action_for(Key(named: .up), lanes) == none
+  expect action_for(typed("q"), lanes) == none
+}
+
+test "the next note is only for the pencil" {
+  expect action_for(Key(named: .right), notes) == .neighbor(1)
+  expect action_for(Key(named: .right), notes.with(tool: .selection)) == none
+}
+
+test "tracks can't be changed on the page for the tempo" {
+  expect action_for(typed("s"), lanes) == .next_track
+  expect action_for(typed("s"), tempo) == none
+  expect action_for(typed("2"), tempo) == .tool(.selection)
+}
+
+test "Control and an arrow scroll" {
+  let key = Key(named: .left, modifiers: Modifiers(control: true), command: true)
+  expect action_for(key, notes) == .scroll(x: -24.0, y: 0.0)
+  expect action_for(key, tempo) == none
+}
+
+test "Alt also works for files" {
+  let key = Key(named: .character, text: "n", modifiers: Modifiers(alt: true))
+  expect action_for(key, notes) == .new_song
+  expect action_for(held("s", shift: true), notes) == .save_song
+}
+
+test "the help tells the truth" {
+  let alone: Map<string, NamedKey> = [
+    "Space": .space,
+    "Enter": .enter,
+    "↑": .up,
+    "↓": .down,
+    "←": .left,
+    "→": .right,
+    "Delete": .delete,
+    "Backspace": .backspace,
+    "Escape": .escape,
+  ]
+  for (keys, _) in shortcut_help {
+    for key in keys {
+      let words = key.split("+")
+      let last = words.last ?? ""
+      let modifiers =
+        Modifiers(shift: words.contains("Shift"), control: words.contains("Ctrl"), alt: words.contains("Alt"))
+      let named = alone[last]
+      let text = if last == "Space" { " " } else if named == none { last.lower() } else { "" }
+      let press =
+        Key(named: named ?? .character, text: text, modifiers: modifiers, command: modifiers.control)
+      expect action_for(press, notes) != none
+    }
+  }
+}

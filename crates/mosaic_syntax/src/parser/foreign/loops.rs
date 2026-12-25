@@ -24,16 +24,20 @@ impl Parser<'_> {
             return None;
         }
         let close = self.pair(open)?;
-        if self.tokens[close + 1].kind != T::LBrace {
+        if self.tokens[close + 1].kind == T::In {
             return None;
         }
         let inside = &self.tokens[open + 1..close];
         if inside.iter().any(|t| t.kind == T::Semi) {
             return Some(self.c_for(start, open, close));
         }
-        if !inside
-            .iter()
-            .any(|t| t.kind == T::In || (t.kind == T::Ident && self.slice(t.span) == "of"))
+        // `for (String s : names)`, from Java
+        let words = inside.iter().take_while(|t| t.kind.is_word()).count();
+        let is_java = words > 0 && inside.get(words).is_some_and(|t| t.kind == T::Colon);
+        if !is_java
+            && !inside
+                .iter()
+                .any(|t| t.kind == T::In || (t.kind == T::Ident && self.slice(t.span) == "of"))
         {
             return None;
         }
@@ -41,7 +45,12 @@ impl Parser<'_> {
         let glued = self.prev.span.end == first.start;
         self.bump();
         let mut from = first.end;
-        if matches!(self.tok.kind, T::Let | T::Var | T::Const) {
+        if is_java {
+            from = self.nth_token(words - 1).span.start;
+            for _ in 1..words {
+                self.bump();
+            }
+        } else if matches!(self.tok.kind, T::Let | T::Var | T::Const) {
             from = self.nth_token(1).span.start;
             self.bump();
         }
@@ -49,6 +58,11 @@ impl Parser<'_> {
         let pattern = self.beside(Self::pattern);
         if self.at(T::Ident) && self.word() == "of" {
             edits.push(self.edit(self.tok.span.start, self.tok.span.end, "in"));
+            self.bump();
+        } else if is_java && self.at(T::Colon) {
+            let glued = self.touching();
+            let word = if glued { " in" } else { "in" };
+            edits.push(self.edit(self.tok.span.start, self.tok.span.end, word));
             self.bump();
         } else {
             self.expect(T::In);

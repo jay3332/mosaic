@@ -1,0 +1,29 @@
+/// Another root view doesn't make another instance: after its first size, `App` hears of one other in each frame, also when each of them is that
+/// of another view. So the page in the middle is mounted before it goes.
+component App {
+  if self.width >= 800px {
+    Box(width: 500px) { Page(name: "wide") }
+  } else if self.width >= 400px {
+    Box(width: 300px) { Page(name: "middle") }
+  } else {
+    Box(width: 200px) { Page(name: "narrow") }
+  }
+}
+
+component Page {
+  property name: string
+  Text(name)
+  mount {
+    print("the $name page is mounted")
+    defer print("the $name page goes")
+  }
+}
+
+test "a root that is replaced" { let view = render App() }
+
+/* log
+the middle page is mounted
+the middle page goes
+the narrow page is mounted
+the narrow page goes
+*/

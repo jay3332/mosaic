@@ -6,7 +6,7 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
-use super::expr::can_be_none;
+use super::expr::{can_be_none, lacks_else};
 use super::flexible::{is_flexible, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::proof::is_constant;
@@ -361,14 +361,18 @@ impl<'a> Body<'_, 'a> {
             .find(|p| !matches!(p.ty, TypeTable::VOID | TypeTable::NEVER));
         match other {
             None if parts.len() == branches.len() => TypeTable::VOID,
-            None => {
-                self.no_value(void.span, "the other branches have a value");
-                TypeTable::ERROR
-            }
             Some(other) if other.ty == TypeTable::ERROR => TypeTable::ERROR,
-            Some(other) => {
-                let shown = self.show(other.ty);
-                self.no_value(void.span, &format!("the other branches give a `{shown}`"));
+            _ => {
+                let values = branches.iter().filter_map(|b| last_value(b.block));
+                let mut without = values.filter(|e| e.span == void.span && lacks_else(e));
+                if let Some(e) = without.next() {
+                    self.missing_else(e);
+                } else if let Some(other) = other {
+                    let shown = self.show(other.ty);
+                    self.no_value(void.span, &format!("the other branches give a `{shown}`"));
+                } else {
+                    self.no_value(void.span, "the other branches have a value");
+                }
                 TypeTable::ERROR
             }
         }

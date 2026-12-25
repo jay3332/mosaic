@@ -52,11 +52,19 @@ impl<'a> Body<'_, 'a> {
         out: &mut Vec<Stmt>,
     ) -> Option<usize> {
         for (i, stmt) in stmts.iter().enumerate() {
+            let before = self.c.diagnostics.len();
             if !self.statement(stmt, out) {
                 continue;
             }
             if let Some(next) = stmts.get(i + 1) {
-                self.unreachable(next.span);
+                // A `go`, `break` or `return` that can't stand here goes away or changes.
+                let said = self.c.diagnostics.get(before..).unwrap_or_default();
+                if !said
+                    .iter()
+                    .any(|d| d.span.at_start() == stmt.span.at_start())
+                {
+                    self.unreachable(next.span);
+                }
                 stmts[i + 1..].iter().for_each(|s| self.not_reached(s));
             }
             return Some(i);

@@ -85,6 +85,7 @@ impl Parser<'_> {
         let several = self.tok.newline_before || {
             let line_end = self.tokens[self.pos..]
                 .iter()
+                .take(256)
                 .find(|t| t.newline_before || matches!(t.kind, T::Semi | T::RBrace | T::Case))
                 .map(|t| t.kind);
             line_end == Some(T::Semi)

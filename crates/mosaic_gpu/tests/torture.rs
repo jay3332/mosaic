@@ -14,8 +14,18 @@ mod common;
 #[allow(dead_code)]
 #[path = "common/judge.rs"]
 mod judge;
+#[allow(dead_code)]
+#[path = "common/made.rs"]
+mod made;
+#[allow(dead_code)]
+#[path = "common/programs.rs"]
+mod programs;
+#[path = "../../mosaic_shader/tests/common/mod.rs"]
+mod shader;
 
-use calls::{Call, play, shrink};
+use std::rc::Rc;
+
+use calls::{Call, Manner, Other, Random, play, shrink};
 use checked::checked;
 use common::compare;
 use judge::{differs, is_wrong, random_picture, software};
@@ -80,18 +90,53 @@ impl Drop for Now {
 
 #[test]
 fn random_calls() {
+    compare_pictures(800, &random_picture);
+}
+
+/// Functions of programs for pixels, and effects, anywhere between other calls.
+#[test]
+fn random_functions() {
+    let functions: Vec<_> = made::functions().0.into_iter().map(Rc::new).collect();
+    compare_pictures(500, &|seed| {
+        let (size, mut calls, wild) = random_picture(seed);
+        let r = &mut Random::seed(!seed);
+        let manner = Manner {
+            size: size.0.max(size.1) as f32,
+            wild,
+            whole: r.below(2) == 0,
+            calls: 0,
+        };
+        for _ in 0..1 + r.below(4) {
+            let function = functions[r.below(functions.len())].clone();
+            let rect = r.rect(&manner);
+            let opacity = [1.0, r.range(-0.1, 1.1)][r.below(2)];
+            let at = 1 + r.below(calls.len());
+            calls.insert(
+                at,
+                Call::Other(Other {
+                    name: format!("Function({}, {rect:?}, {opacity})", function.key),
+                    paint: Rc::new(move |p| function.paint_faint(p, rect, opacity)),
+                }),
+            );
+        }
+        (size, calls, wild)
+    });
+}
+
+/// Compares pictures that are made from numbers.
+fn compare_pictures(usual: u64, picture: &dyn Fn(u64) -> ((u32, u32), Vec<Call>, bool)) {
     let Some((gpu, _)) = checked(16384) else {
         return;
     };
     println!("{:?}", gpu.info());
     let mut renderer = Renderer::new();
     let first = number("MOSAIC_FIRST", 0);
-    let count = number("MOSAIC_RANDOM", 800);
+    let count = number("MOSAIC_RANDOM", usual);
     let mut problems = Vec::new();
     let mut unclear = 0;
     for seed in first..first + count {
         let _now = Now(seed);
-        let (size, calls, wild) = random_picture(seed);
+        let (size, calls, wild) = picture(seed);
         let other = gpu.picture(size.0, size.1, |p| play(&calls, p)).unwrap();
         for p in other.pixels() {
             let [r, g, b, a] = p.to_le_bytes();

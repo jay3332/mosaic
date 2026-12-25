@@ -315,6 +315,8 @@ test "another device gives the beat for as long as it sends pulses" {
   let device = Wire()
   let view = render Main() with { clock: time, input: device }
   device.add(.pulse)
+  // The window hears it when the test lets the program go on.
+  time.advance(0ms)
   expect view.text.contains("midi")
   time.advance(1s)
   device.add(.pulse)

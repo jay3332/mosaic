@@ -479,7 +479,16 @@ impl<'a> Walker<'a> {
         } else {
             // `=> { … }` means the same as `{ … }`.
             if self.next() == T::FatArrow {
-                self.skip(T::FatArrow);
+                let between = self.next_start()..self.start_of(1);
+                let mut comments = self.comments[self.comment..].iter();
+                let next = comments.find(|c| c.span.start >= between.start);
+                if next.is_some_and(|c| c.span.start < between.end) {
+                    // It is about the body, and there it stands best after the `=>`.
+                    self.tok(T::FatArrow);
+                    self.space();
+                } else {
+                    self.skip(T::FatArrow);
+                }
             }
             let at = self.block(body);
             Some(Hug { at, block: false })

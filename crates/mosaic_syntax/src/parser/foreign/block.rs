@@ -4,7 +4,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::super::component::Owner;
-use super::super::recover::is_closer;
+use super::super::recover::{indentation, is_closer};
 use super::super::{Ctx, Parser};
 use crate::ast::{Arg, ArgKind, Block, Stmt, StmtKind};
 use crate::token::TokenKind as T;
@@ -177,7 +177,11 @@ impl Parser<'_> {
         let list: Vec<&str> = mine.iter().map(|s| s.text.as_str()).collect();
         let mut text = list.join(", ");
         let mut insert = self.tokens[open - 1].span.at_end();
-        if let Some(args) = args {
+        // Without a `)`, nobody knows where the arguments end.
+        let closed = args.is_none_or(|args| self.closes(open - 1, args.start));
+        if let Some(args) = args
+            && closed
+        {
             insert = Span::new(self.file, args.end - 1, args.end - 1);
             let before = self.text[args.start as usize + 1..args.end as usize - 1].trim_end();
             if !(before.is_empty() || before.ends_with(',')) {
@@ -212,15 +216,18 @@ impl Parser<'_> {
         } else {
             format!("{name} …")
         };
-        let diagnostic = Diagnostic::error(
+        let mut diagnostic = Diagnostic::error(
             "syntax.argument",
             one.name,
             format!(
                 "`{name}` goes in the parentheses: `{}({sign})`",
                 self.slice(view)
             ),
-        )
-        .fix_edits(FixStatus::Certain, "move it into the parentheses", edits);
+        );
+        if closed {
+            diagnostic =
+                diagnostic.fix_edits(FixStatus::Certain, "move it into the parentheses", edits);
+        }
         self.report(diagnostic);
         mine.into_iter().map(|s| s.arg).collect()
     }
@@ -406,7 +413,7 @@ impl Parser<'_> {
         let text = if one_line {
             " }".to_owned()
         } else {
-            format!("\n{}}}", " ".repeat(base))
+            format!("\n{}}}", indentation(base))
         };
         let edit = self.edit(end, end, text);
         self.colon_edit(edit);

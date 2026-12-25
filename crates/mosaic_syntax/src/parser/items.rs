@@ -408,7 +408,12 @@ impl Parser<'_> {
                 if p.pos == before {
                     p.no_member(what);
                     p.skip_one();
-                    p.skip_line();
+                    if p.tok.newline_before {
+                        // The next line can be right.
+                        p.hush();
+                    } else {
+                        p.skip_line();
+                    }
                 }
             }
             p.ctx = outer;

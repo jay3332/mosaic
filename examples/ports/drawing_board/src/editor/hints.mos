@@ -1,0 +1,94 @@
+//! The line below the tools: what can be done now that nothing else shows.
+
+import editor.editor.{Editor}
+import elements.element.{Element}
+import elements.handles.{Hold}
+
+export extend Editor {
+  func hint(hold: Hold, is_apple: bool) -> string? {
+    let control = if is_apple { "⌘" } else { "Ctrl" }
+    let alt = if is_apple { "⌥" } else { "Alt" }
+    let of_mouse = hold == .mouse
+    if tool == .eraser {
+      return "Hold $alt to revert the elements marked for deletion"
+    }
+    if act is .pulling && line_element()?.kind == .arrow {
+      return "Hold $control to disable binding, or $alt to bind at a fixed point"
+    }
+    match tool {
+      case arrow {
+        if laying?.is_stepwise == true { return stepwise }
+        return "Click to start multiple points, drag for single line. Press A again to change arrow type."
+      }
+      case line => return if laying?.is_stepwise == true {
+        stepwise
+      } else {
+        "Click to start multiple points, drag for single line"
+      }
+      case freehand => return "Click and drag, release when you're finished"
+      case text => return "Tip: you can also add text by double-clicking anywhere with the selection tool"
+      case _ {}
+    }
+    if act is .stretching && of_mouse && single != none {
+      return if single?.kind.is_linear == true && single?.points.count == 2 {
+        "You can constrain angle by holding Shift"
+      } else {
+        "You can constrain proportions by holding Shift while resizing, hold $alt to resize from the center"
+      }
+    }
+    if act == .turning && of_mouse {
+      return "You can constrain angles by holding Shift while rotating"
+    }
+    if let text = board.get(writing?.id) {
+      let end = "Press Escape or $control+Enter to finish editing"
+      return if text.is_label { end } else { "$end, $alt+W to toggle text auto-resize" }
+    }
+    if tool != .selection { return none }
+    if act is .boxing && !has_selection {
+      return "Hold $control to deep select, and to prevent dragging"
+    }
+    if has_grid && act == .moving { return "Hold $control to disable snapping" }
+    if !has_selection {
+      return if of_mouse {
+        "To move canvas, hold Scroll wheel or Space while dragging, or use the hand tool"
+      } else {
+        none
+      }
+    }
+    let one = single else { return none }
+    return hint_for(one, control, alt)
+  }
+
+  func hint_for(one: Element, control: string, alt: string) -> string? {
+    if one.kind == .text {
+      let edit = "Double-click or press Enter to edit text"
+      return if one.words.is_loose { edit } else { "$edit, $alt+W to toggle text auto-resize" }
+    }
+    if let known = line {
+      if known.is_open {
+        return if known.points.is_empty {
+          "Select a point to edit (hold Shift to select multiple), or hold $alt and click to add new points"
+        } else {
+          "Press Delete to remove point(s), $control+D to duplicate, or drag to move"
+        }
+      }
+      return if one.kind == .line {
+        "Double-click or press Enter to edit points"
+      } else {
+        "Hold $control and Double-click or press $control+Enter to edit points"
+      }
+    }
+    return if one.kind.holds_text && act == .nothing { "Enter to add text" } else { none }
+  }
+}
+
+const stepwise = "Click on last point or press Escape or Enter to finish"
+
+test "the hint says what can be done next" {
+  var editor = Editor()
+  expect editor.hint(.touch, is_apple: false) == none
+  editor.take(.line)
+  expect editor.hint(.mouse, is_apple: false) == "Click to start multiple points, drag for single line"
+  editor.take(.eraser)
+  expect editor.hint(.mouse, is_apple: true) == "Hold ⌥ to revert the elements marked for deletion"
+}

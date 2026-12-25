@@ -12,6 +12,24 @@ func f(x: int) -> int? = if x > 0 { x } else { none }
 >> type.mismatch 3:47 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 
+## a value from an if without else is one mistake
+func same<T>(value: T) -> T = value
+func a(x: int, list: List<int>) -> bool = if x > 0 { list.all(n => n > 1) }
+func b(x: int) -> string = "${if x > 0 { "a" } else { if x < 0 { "b" } }}"
+func c(x: int) -> string = "${if x > 0 { "a" } else if x < 0 { "b" }}"
+func d(x: int) -> int = same<List<int>>(if x > 0 { [] }).count
+func e(x: int) -> int = same<List<int>>((if x > 0 { [] })).count
+>> type.missing_else 2:43 `if x > 0 { list.all(n => n > 1) }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 3:55 `if x < 0 { "b" }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 4:53 `if x < 0 { "b" }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 5:41 `if x > 0 { [] }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 6:41 `(if x > 0 { [] })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+
 ## branches of different types
 func f(x: int) {
   let a = if x > 0 { 1 } else { "a" }
@@ -600,6 +618,39 @@ func c(todo: Todo) -> string {
 >> warning statement.lost_change 26:3 `n = 5`: nothing reads `n` after this, so the change is lost
 >> warning statement.lost_change 33:3 `b.take()`: nothing reads `b` after this, so the change is lost
 >>   32:7 `b`: this is a copy, and what it was copied from stays as it is
+
+## changes after defer that nothing reads
+func a() {
+  defer {
+    var list = [1, 2]
+    list.push(3)
+    print("a")
+  }
+}
+func b() {
+  defer {
+    var n = 1
+    print("$n")
+    n = 2
+    var read = 1
+    defer print("$read")
+    read = 2
+  }
+}
+func c() {
+  var n = 1
+  defer { print("$n"); n = 3 }
+  for i in 0..3 { defer { var last = i; last += 1 }; n += i }
+}
+func d(items: List<int>) -> int {
+  var sum = 0
+  if true { defer { sum += 1 }; print("d") }
+  return sum
+}
+>> warning statement.lost_change 4:5 `list.push(3)`: nothing reads `list` after this, so the change is lost
+>> warning statement.lost_change 12:5 `n = 2`: nothing reads `n` after this, so the change is lost
+>> warning statement.lost_change 21:41 `last += 1`: nothing reads `last` after this, so the change is lost
+>>   21:31 `last`: this is a copy, and what it was copied from stays as it is
 
 ## changes that are read
 struct Tray { cups: List<int> }

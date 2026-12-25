@@ -60,13 +60,21 @@ impl Parser<'_> {
                 self.bump();
                 return Some(self.set_rest(open));
             }
-            T::Set if next.newline_before || next.kind == T::RBrace || next.kind == T::Eof => {
+            T::Set | T::Use => {
+                let what = if self.at(T::Set) {
+                    "a property after `set`"
+                } else {
+                    "a template after `use`"
+                };
                 self.bump();
-                self.expected("a property after `set`");
+                self.expected(what);
                 return None;
             }
-            T::When if !matches!(next.kind, T::Colon | T::Eq) => {
+            T::When => {
                 self.bump();
+                if self.at(T::Colon) && self.same_line() {
+                    self.state_colon();
+                }
                 self.when_rest()
             }
             T::If => {
@@ -107,6 +115,31 @@ impl Parser<'_> {
             }
             _ => return None,
         })
+    }
+
+    /// `when :hover { … }`, after the selectors of CSS.
+    #[cold]
+    fn state_colon(&mut self) {
+        let colon = self.tok.span;
+        self.bump();
+        let state = match self.word() {
+            _ if !self.same_line() || self.nth(1) == T::Minus => "",
+            "hover" => "hovered",
+            "active" => "pressed",
+            "focus" => "focused",
+            _ => "",
+        };
+        let diagnostic = Diagnostic::error(
+            "syntax.unexpected",
+            colon,
+            "a state has no `:` in front of it: `when hovered { … }`",
+        );
+        self.report(if state.is_empty() {
+            diagnostic.fix(FixStatus::Certain, "remove it", colon, "")
+        } else {
+            let whole = colon.to(self.tok.span);
+            diagnostic.fix(FixStatus::Certain, format!("write `{state}`"), whole, state)
+        });
     }
 
     fn when_rest(&mut self) -> StyleKind {
@@ -201,9 +234,21 @@ impl Parser<'_> {
 
     fn theme_entry(&mut self, open: usize, outer: bool, out: &mut Vec<ThemeEntry>) {
         let docs = self.docs();
+        let first = self.nth(1);
+        let mut modifiers = Modifiers::default();
+        // A token or a group can be called `static`.
+        if !matches!(first, T::Eq | T::Colon | T::LBrace) {
+            modifiers = self.modifiers(modifiers);
+        }
         let next = self.nth_token(1);
         let same_line = !next.newline_before;
-        if self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon) {
+        let is_token = self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon);
+        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace && same_line;
+        let is_use = self.at(T::Use) && same_line && next.kind.is_name();
+        if modifiers.start.is_some() && (is_token || is_group || is_use) {
+            self.odd_modifiers(false);
+        }
+        if is_token {
             if outer {
                 let diagnostic = Diagnostic::error(
                     "syntax.misplaced",
@@ -215,7 +260,7 @@ impl Parser<'_> {
             out.push(ThemeEntry::Token(self.theme_token(docs, open)));
             return;
         }
-        if self.tok.kind.is_name() && next.kind == T::LBrace && same_line {
+        if is_group {
             if !outer {
                 self.report(Diagnostic::error(
                     "syntax.misplaced",
@@ -232,7 +277,14 @@ impl Parser<'_> {
             out.push(ThemeEntry::Group(name, entries));
             return;
         }
-        if self.at(T::Use) && same_line && next.kind.is_name() {
+        if is_use {
+            if !outer {
+                self.report(Diagnostic::error(
+                    "syntax.misplaced",
+                    self.tok.span,
+                    "the templates of a theme are chosen directly in it, not in a group",
+                ));
+            }
             self.bump();
             let template = self.use_rest();
             let target = if self.expect(T::For) {
@@ -244,7 +296,7 @@ impl Parser<'_> {
             return;
         }
         self.member_words(false);
-        let modifiers = self.modifiers(Modifiers::default());
+        let modifiers = self.modifiers(modifiers);
         self.foreign_func_word();
         if self.at(T::Func) {
             if !outer {

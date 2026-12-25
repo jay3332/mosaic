@@ -184,7 +184,7 @@ const name: string = "José"
     error(
         "syntax.escape",
         "The escape doesn't exist",
-        "A backslash in a string starts one of `\\n`, `\\r`, `\\t`, `\\\\`, `\\\"`, `\\'`, `\\0`, `\\$` and `\\u{…}`. The backslash itself is written twice.",
+        "A backslash in a string starts one of `\\n`, `\\r`, `\\t`, `\\\\`, `\\\"`, `\\'`, `\\0`, `\\$` and `\\u{…}`. The backslash itself is written twice. In a text such as `#\"C:\\music\"#` nothing is special, neither `\\` nor `$` nor `\"`.",
         r#"
 const folder: string = "C:\music"
 "#,

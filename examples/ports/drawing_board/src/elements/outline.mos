@@ -1,0 +1,237 @@
+//! Where the edge of an element is, exactly and not as the hand has drawn it. For clicking, and for arrows that end
+//! there.
+
+import elements.element.{Element}
+import elements.marks.{freehand_outline}
+import sloppy.curves.{Cubic, points_on_curves}
+import sloppy.sketcher.{through}
+import vec.{Segment, Vec}
+
+/// An edge, before the element is turned.
+export enum Outline {
+  /// From place to place. Curves are many short lines, and `true` stands for a closed one.
+  case way(List<Vec>, bool)
+  /// Around a center, with a radius in each direction.
+  case ellipse(Vec, Vec)
+
+  computed sides: List<Segment> = match self {
+    case way(places, is_closed) {
+      if places.is_empty { return [] }
+      let steps = (1..<places.count).map(i => Segment(places[i - 1], places[i]))
+      return if is_closed {
+        steps.concat([Segment(places[places.count - 1], places[0])])
+      } else {
+        steps
+      }
+    }
+    case ellipse(_, _) => []
+  }
+
+  func distance(place: Vec) -> float = match self {
+    case way(_, _) => sides.fold(float.infinity, (best, s) => min(best, s.distance(place)))
+    case ellipse(center, radii) => ellipse_distance(place.minus(center), radii)
+  }
+
+  /// Where a line crosses it, from the start of the line on.
+  func crossings(line: Segment) -> List<Vec> {
+    let all = match self {
+      case way(_, _) => sides.compact_map(s => line.crossing(s))
+      case ellipse(center, radii) => ellipse_crossings(line, center, radii)
+    }
+    return all.unique().sorted(by: p => p.distance_squared(line.from))
+  }
+
+  /// Whether a place is inside. Where a line crosses itself, the inside is every second area.
+  func holds(place: Vec) -> bool = match self {
+    case way(_, _) {
+      var inside = false
+      for s in sides {
+        if (s.from.y > place.y) != (s.to.y > place.y)
+            && place.x < (s.to.x - s.from.x) * (place.y - s.from.y) / (s.to.y - s.from.y) + s.from.x {
+          inside = !inside
+        }
+      }
+      return inside
+    }
+    case ellipse(center, radii) {
+      let (x, y) = ((place.x - center.x) / radii.x, (place.y - center.y) / radii.y)
+      return x * x + y * y <= 1.0
+    }
+  }
+
+  /// Whether the way goes around a place, also more than once. For outlines of pens, which cross themselves.
+  func winds_around(place: Vec) -> bool {
+    var turns = 0
+    for s in sides {
+      let side = (s.to.x - s.from.x) * (place.y - s.from.y) - (place.x - s.from.x) * (s.to.y - s.from.y)
+      if s.from.y <= place.y && s.to.y > place.y && side > 0.0 { turns += 1 }
+      if s.from.y > place.y && s.to.y <= place.y && side < 0.0 { turns -= 1 }
+    }
+    return turns != 0
+  }
+}
+
+func ellipse_distance(place: Vec, radii: Vec) -> float {
+  let (a, b) = (radii.x, radii.y)
+  if a == b { return (place.length - a).abs() }
+  let (x, y) = (place.x.abs(), place.y.abs())
+  var (tx, ty) = (0.707, 0.707)
+  // Three steps are enough to be exact to a hundredth of a pixel.
+  for _ in 0..<3 {
+    let ex = (a * a - b * b) * tx * tx * tx / a
+    let ey = (b * b - a * a) * ty * ty * ty / b
+    let r = (b * ty - ey).hypot(a * tx - ex)
+    let q = (y - ey).hypot(x - ex)
+    if q == 0.0 { break }
+    tx = (((x - ex) * r / q + ex) / a).clamp(0.0, 1.0)
+    ty = (((y - ey) * r / q + ey) / b).clamp(0.0, 1.0)
+    let t = ty.hypot(tx)
+    tx /= t
+    ty /= t
+  }
+  return Vec(x, y).distance(Vec(a * tx, b * ty))
+}
+
+func ellipse_crossings(line: Segment, center: Vec, radii: Vec) -> List<Vec> {
+  let (way, off) = (line.to.minus(line.from), line.from.minus(center))
+  let scale = Vec(1.0 / (radii.x * radii.x), 1.0 / (radii.y * radii.y))
+  let a = way.x * way.x * scale.x + way.y * way.y * scale.y
+  let b = way.x * off.x * scale.x + way.y * off.y * scale.y
+  let c = off.x * off.x * scale.x + off.y * off.y * scale.y - 1.0
+  let d = b * b - a * c
+  if d < 0.0 || a == 0.0 { return [] }
+  let root = d.sqrt()
+  return [(-b - root) / a, (-b + root) / a]
+    .filter(t => t >= 0.0 && t <= 1.0)
+    .map(t => line.from.toward(line.to, t))
+}
+
+/// A corner as short lines, `grown` further out.
+func corner(from: Vec, out: Vec, into: Vec, to: Vec, grown: float) -> List<Vec> {
+  let curve = Cubic(from, out, into, to)
+  if grown == 0.0 && from.distance(to) < 0.1 { return [from] }
+  let steps = 16
+  return (0..steps).map(i => {
+    let t = float(i) / float(steps)
+    let place = curve.at(t)
+    if grown == 0.0 { return place }
+    let along = curve.direction(t)
+    return place.plus(Vec(along.y, -along.x).times(grown))
+  })
+}
+
+extend Cubic {
+  /// Where it goes at `t`, one long.
+  func direction(t: float) -> Vec {
+    let u = 1.0 - t
+    return out
+      .minus(from)
+      .times(u * u)
+      .plus(into.minus(out).times(2.0 * u * t))
+      .plus(to.minus(into).times(t * t))
+      .unit()
+  }
+}
+
+func rectangle_way(element: Element, grown: float) -> List<Vec> {
+  let box = element.box
+  let side = min(element.width, element.height)
+  // A tiny corner gives sharp corners a round way around them, further out.
+  let radius = max(element.roundness?.radius(side) ?? 0.0, 0.01)
+  if radius == 0.01 && grown == 0.0 { return box.corners }
+  let at = (corner_of: Vec, before: Vec, after: Vec) => {
+    let from = corner_of.plus(before.minus(corner_of).unit().times(radius))
+    let to = corner_of.plus(after.minus(corner_of).unit().times(radius))
+    return corner(from, from.toward(corner_of, 2.0 / 3.0), to.toward(corner_of, 2.0 / 3.0), to, grown)
+  }
+  let c = box.corners
+  return at(c[0], c[3], c[1])
+    .concat(at(c[1], c[0], c[2]))
+    .concat(at(c[2], c[1], c[3]))
+    .concat(at(c[3], c[2], c[0]))
+}
+
+func diamond_way(element: Element, grown: float) -> List<Vec> {
+  let tips = element.tips.map(p => p.plus(element.at))
+  let (top, right, bottom, left) = (tips[0], tips[1], tips[2], tips[3])
+  let across = element.roundness?.radius((top.x - left.x).abs()) ?? (top.x - left.x) * 0.01
+  let down = element.roundness?.radius((right.y - top.y).abs()) ?? (right.y - top.y) * 0.01
+  if element.roundness == none && grown == 0.0 { return tips }
+  let at = (tip: Vec, from: Vec, to: Vec) => corner(tip.plus(from), tip, tip, tip.plus(to), grown)
+  return at(right, Vec(-across, -down), Vec(-across, down))
+    .concat(at(bottom, Vec(across, -down), Vec(-across, -down)))
+    .concat(at(left, Vec(across, down), Vec(across, -down)))
+    .concat(at(top, Vec(-across, down), Vec(across, down)))
+}
+
+/// The way through the points of a line, as it was meant.
+export func way_of(element: Element) -> List<Vec> {
+  let points = element.points
+  if points.count < 2 || element.roundness == none || element.is_elbow {
+    return points.map(p => p.plus(element.at))
+  }
+  let all = [points[0]].concat(points).concat([points[points.count - 1]])
+  return points_on_curves(curve_points(all), tolerance: 0.05).map(p => p.plus(element.at))
+}
+
+func curve_points(places: List<Vec>) -> List<Vec> = through(places).flat_map(op => match op {
+  case move(p) => [p]
+  case line(p) => [p]
+  case curve(a, b, c) => [a, b, c]
+})
+
+/// The edge of an element. `grown` moves it out.
+export func outline_of(element: Element, grown: float = 0.0) -> Outline = match element.kind {
+  case ellipse =>
+    Outline.ellipse(element.box.center, Vec(element.width / 2.0 + grown, element.height / 2.0 + grown))
+  case diamond => Outline.way(diamond_way(element, grown), true)
+  case arrow => Outline.way(way_of(element), false)
+  case line => Outline.way(way_of(element), false)
+  case freehand => Outline.way(freehand_outline(element).map(p => p.plus(element.at)), true)
+  case _ => Outline.way(rectangle_way(element, grown), true)
+}
+
+const card = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 60.0)
+
+test "a rectangle knows its inside and its distance" {
+  let edge = outline_of(card)
+  expect edge.holds(Vec(50.0, 30.0))
+  expect !edge.holds(Vec(101.0, 30.0))
+  expect edge.distance(Vec(50.0, 30.0)) == 30.0
+  expect edge.distance(Vec(110.0, 30.0)) == 10.0
+  expect edge.crossings(Segment(Vec(50.0, 30.0), Vec(200.0, 30.0))) == [Vec(100.0, 30.0)]
+}
+
+test "round corners are inside of sharp ones" {
+  let round = outline_of(card.with(roundness: .adaptive(none)))
+  expect !round.holds(Vec(1.0, 1.0))
+  expect round.distance(Vec(0.0, 0.0)) > 3.0
+}
+
+test "a grown outline is as far away everywhere" {
+  let grown = outline_of(card, grown: 10.0)
+  if let .way(places, _) = grown {
+    let edge = outline_of(card)
+    expect places.all(p => (edge.distance(p) - 10.0).abs() < 0.05)
+  }
+  let diamond = card.with(kind: .diamond)
+  if let .way(places, _) = outline_of(diamond, grown: 10.0) {
+    expect places.all(p => (outline_of(diamond).distance(p) - 10.0).abs() < 0.6)
+  }
+}
+
+test "an ellipse is exact" {
+  let edge = outline_of(card.with(kind: .ellipse))
+  expect edge.crossings(Segment(Vec(50.0, 30.0), Vec(50.0, -30.0))) == [Vec(50.0, 0.0)]
+  expect edge.crossings(Segment(Vec(-10.0, 30.0), Vec(110.0, 30.0))).count == 2
+  expect (edge.distance(Vec(50.0, -10.0)) - 10.0).abs() < 0.001
+  expect edge.holds(Vec(50.0, 1.0)) && !edge.holds(Vec(2.0, 2.0))
+}
+
+test "the way of a round line goes through its points" {
+  let points = [Vec.zero, Vec(50.0, 40.0), Vec(100.0, 0.0)]
+  let line = Element(id: "b", kind: .line, x: 0.0, y: 0.0, points: points, roundness: .proportional)
+  let edge = outline_of(line)
+  expect points.all(p => edge.distance(p) < 0.01)
+  expect edge.distance(Vec(20.0, 25.0)) > 1.0
+}

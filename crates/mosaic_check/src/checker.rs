@@ -179,7 +179,7 @@ pub(crate) struct Checker<'a> {
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     pub lang: Lang,
-    /// The parameters of the function of a shader. Among them, `Layer` means what is behind it.
+    /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
     /// Default values that were checked.

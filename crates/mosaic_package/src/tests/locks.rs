@@ -215,7 +215,7 @@ impl Folder {
 
 fn moved(name: &str, from: &str, to: &str) -> (String, String) {
     let message = format!(
-        "`mosaic.lock` has the commit {from} for `{name}` 1.0.0, but its tag names {to}: find out why, and remove the entry only if you want that one"
+        "`mosaic.lock` has the commit {from} for `{name}` 1.0.0, but the tag of this version names {to}"
     );
     (message, "\"1.0\"".to_owned())
 }
@@ -275,12 +275,17 @@ fn a_tag_that_names_another_commit() {
     folder.git("charts", &["tag", "--delete", "v1.0.0", "1.0.0"], b"");
     folder.forget();
     let gone = format!(
-        "`mosaic.lock` has the commit {} for `charts` 1.0.0, but the repository has no tag for this version: find out why, and use another version if this one was withdrawn",
+        "`mosaic.lock` has the commit {} for `charts` 1.0.0, but the repository has no tag for this version",
         &expected.0["`mosaic.lock` has the commit ".len()..][..12]
     );
     for _ in 0..2 {
         assert_eq!(folder.warning(), (gone.clone(), "\"1.0\"".to_owned()));
     }
+    let notes = [
+        "Either the author has withdrawn this version, or somebody has changed `mosaic.lock`. Find out which.",
+        "The commit in `mosaic.lock` is used. If the version was withdrawn, use another one.",
+    ];
+    assert_eq!(folder.check().diagnostics[0].notes, notes);
 
     // Without the entry, the tag counts, and there is nothing to say.
     tag(&["v1.0.0", "main"]);
@@ -321,7 +326,13 @@ fn a_lock_with_a_commit_that_was_never_tagged() {
     for _ in 0..2 {
         let found = folder.check();
         assert_eq!(messages(&found), [&*expected.0]);
-        assert_eq!(found.diagnostics[0].notes, ["`charts 1.0.0` asks for it."]);
+        let notes = [
+            "Either the author has changed this version since, or somebody has changed `mosaic.lock`. Find out which.",
+            "The commit in `mosaic.lock` is used. Remove its entry there only if you want the other one.",
+            // There are no names in the lock, and a stranger has chosen the one in the message.
+            &format!("`charts 1.0.0` asks for it, from `{base}`."),
+        ];
+        assert_eq!(found.diagnostics[0].notes, notes);
     }
     // In large letters, it is the same commit, which `git` finds as well.
     let large = lock.replace(&right, &right.to_uppercase());
@@ -341,6 +352,87 @@ fn a_lock_with_a_commit_that_was_never_tagged() {
     fs::write(&note, text).unwrap();
     let expected = moved("base", &right[..21], &similar[..21]);
     assert_eq!(messages(&folder.check()), [&*expected.0]);
+}
+
+/// Somebody whose package is in the program can move its tags, a thousand of them. That doesn't hide the one that matters.
+#[test]
+fn many_tags_that_moved() {
+    let folder = Folder::new("many");
+    folder.release("charts", "1.0.0", "");
+    let count = 12;
+    let mut deps = String::new();
+    for major in 1..=count {
+        folder.release("loud", &format!("{major}.0.0"), &deps);
+        deps = format!(
+            "[dependencies]\nnext = {{ git = \"{}\", version = \"{major}\" }}\n",
+            folder.url("loud")
+        );
+    }
+    let (loud, charts) = (folder.url("loud"), folder.url("charts"));
+    folder.app(&format!(
+        "loud = {{ git = \"{loud}\", version = \"{count}\" }}\ncharts = {{ git = \"{charts}\", version = \"1\" }}\n"
+    ));
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    let lock = folder.lock();
+    let others: Vec<String> = (1..=count).map(|major| format!("v{major}.0.0")).collect();
+    let others: Vec<&str> = others.iter().map(|tag| &**tag).collect();
+    folder.commit("loud", &others);
+    folder.commit("charts", &["v1.0.0"]);
+    folder.forget();
+    for _ in 0..2 {
+        let found = folder.check();
+        assert!(codes(&found).iter().all(|code| *code == "package.moved"));
+        let all = messages(&found);
+        let about = |text: &str| all.iter().filter(|one| one.contains(text)).count();
+        // The first is the one that the user asks for, and the others are what it leads to.
+        let first = format!("for `loud` {count}.0.0, but");
+        assert_eq!(
+            (about(&first), about("for `next` "), about("for `charts` ")),
+            (1, 4, 1)
+        );
+        let more = "`mosaic.lock` has other commits than the tags for 7 more versions that this dependency leads to";
+        assert_eq!((about(more), all.len()), (1, 7), "{all:?}");
+    }
+    assert_eq!(folder.lock(), lock);
+}
+
+/// The repositories of packages that others need are asked again as well, or the message would stay for ever.
+#[test]
+fn a_tag_that_is_back_where_it_was() {
+    let folder = Folder::new("back");
+    folder.release("base", "1.0.0", "");
+    let base = folder.url("base");
+    let line = format!("[dependencies]\nbase = {{ git = \"{base}\", version = \"1\" }}\n");
+    folder.release("charts", "1.0.0", &line);
+    let charts = folder.url("charts");
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1\" }}\n"
+    ));
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    folder.commit("base", &["v1.0.0"]);
+    folder.forget();
+    let names = |found: &Packages| {
+        let is_base = |text: &&str| text.contains("for `base` 1.0.0, but the tag");
+        messages(found).iter().filter(|text| is_base(text)).count()
+    };
+    assert_eq!(names(&folder.check()), 1);
+    assert_eq!(names(&folder.update(&[], false).unwrap().packages), 1);
+
+    folder.git("base", &["tag", "--force", "v1.0.0", "v1.0.0~"], b"");
+    // Only one dependency, and that is another one.
+    assert_eq!(
+        names(&folder.update(&["charts"], false).unwrap().packages),
+        1
+    );
+    // Nobody answers, so what was said last is still true.
+    fs::rename(folder.at("base"), folder.at("away")).unwrap();
+    assert_eq!(names(&folder.update(&[], false).unwrap().packages), 1);
+    fs::rename(folder.at("away"), folder.at("base")).unwrap();
+    let lock = folder.lock();
+    for found in [folder.update(&[], false).unwrap().packages, folder.check()] {
+        assert_eq!(messages(&found), [""; 0]);
+    }
+    assert_eq!(folder.lock(), lock);
 }
 
 /// Who has a newer `mosaic` shares the file with who has an older one, and that must not lose what the newer one wrote.

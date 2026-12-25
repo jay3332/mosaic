@@ -136,9 +136,10 @@ test "parse_formula" {
 }
 
 test "what isn't a formula shows itself" {
-  let sheet = sheet_of(["A0": "a100 + 1", "A1": "+5", "A2": "- A0 - A1", "A3": "1e3", "A4": " "])
-  expect ["A0", "A1", "A2", "A3", "A4"].map(sheet.shown) == ["1", "5", "-6", "1000", ""]
-  expect ["5 +", "5 -- 3", "5 3", ".5", "5.", "1,5", "=A0", "A0 * 2", "Ä0"].all(
+  let sheet =
+    sheet_of(["A0": "a100 + 1", "A1": "+5", "A2": "- A0 - A1", "A3": "1e3", "A4": " ", "A5": "5. + .5"])
+  expect ["A0", "A1", "A2", "A3", "A4", "A5"].map(sheet.shown) == ["1", "5", "-6", "1000", "", "5.5"]
+  expect ["5 +", "5 -- 3", "5 3", ".", "1,5", "=A0", "A0 * 2", "Ä0"].all(
     text => sheet_of(["B0": text]).shown("B0") == text,
   )
 }

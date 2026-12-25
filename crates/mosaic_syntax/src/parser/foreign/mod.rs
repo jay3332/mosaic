@@ -11,6 +11,7 @@ mod func;
 mod import;
 mod loops;
 mod stmt;
+mod suffix;
 mod types;
 mod view;
 

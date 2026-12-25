@@ -326,19 +326,28 @@ impl Printer {
     /// Prints a piece of a `"""` string, moved by as much as the line it starts on.
     #[cold]
     fn lines(&mut self, text: &str, shift: Shift) {
-        let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
-        self.text(lines.next().unwrap_or_default());
+        let mut lines = text.split('\n').peekable();
+        let mut next_line = || {
+            let line = lines.next()?;
+            let ends = lines.peek().is_some();
+            // Line breaks are `\n` whatever the file uses, but another `\r` counts as one of its own.
+            let line = match line.strip_suffix('\r') {
+                Some(rest) if ends && !rest.ends_with('\r') => rest,
+                _ => line,
+            };
+            Some((line, !ends))
+        };
+        self.text(next_line().unwrap_or_default().0);
         if shift.first {
             self.string_indent = self.line_indent;
         }
-        let mut lines = lines.peekable();
-        while let Some(line) = lines.next() {
+        while let Some((line, is_last)) = next_line() {
             self.out.push('\n');
             let content = line.trim_start_matches(' ');
             let indent = (line.len() - content.len()) as u32;
             let (indent, content) = match shift.least {
                 // The value has no spaces in empty lines, wherever they are in the source.
-                Some(_) if content.is_empty() && lines.peek().is_some() => (0, ""),
+                Some(_) if content.is_empty() && !is_last => (0, ""),
                 // Not further left than the line on which the string starts.
                 Some(least) if indent >= least => {
                     let inside = least.saturating_sub(shift.from);

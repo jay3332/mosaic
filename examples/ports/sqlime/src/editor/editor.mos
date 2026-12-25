@@ -120,7 +120,6 @@ export component CodeEditor {
     TextInput(
       id: "keys",
       label: label,
-      value_text: code.text,
       value: "",
       multiline: true,
       caret_color: color.text,
@@ -133,7 +132,12 @@ export component CodeEditor {
       on focus => is_active = true,
       on blur => is_active = false,
     )
+    // Nobody can read a drawing aloud, so it says what is written in it.
     CodeText(
+      id: "code",
+      role: .text,
+      label: code.text,
+      hidden: code.text == "",
       lines: rows.lines.slice(top, top + count),
       from: code.start,
       to: code.end,

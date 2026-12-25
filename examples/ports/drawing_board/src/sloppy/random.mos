@@ -1,0 +1,22 @@
+//! Random numbers that are the same for the same seed. They decide how a shape is drawn, so a shape looks the same
+//! each time.
+
+export struct Random {
+  seed: int
+
+  /// 0 up to but not including 1.
+  mutating func next() -> float {
+    seed = wrapping_mul(48271, seed)
+    return float(seed & 2147483647) / 2147483648.0
+  }
+}
+
+test "the generator gives the numbers of Park and Miller" {
+  var random = Random(1)
+  expect random.next() == 48271.0 / 2147483648.0
+  expect random.next() == float(wrapping_mul(48271, 48271) & 2147483647) / 2147483648.0
+  for _ in 0..<1000 {
+    let x = random.next()
+    expect x >= 0.0 && x < 1.0
+  }
+}

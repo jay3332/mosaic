@@ -39,11 +39,10 @@ enum Pane {
 export component Main {
   consume shelf
   consume toasts
+  consume focus
 
   state query = ""
   state tag: string? = none
-  /// How often the search was asked for. The list moves the focus when it changes.
-  state searches = 0
   state chosen: string? = none
   state pane: Pane = .both
   state commanding = false
@@ -73,7 +72,7 @@ export component Main {
   func commands() -> List<Command> {
     let always = [
       Command(title: "New note", icon: .file_plus, keys: "⌘N", run: () => add()),
-      Command(title: "Search", icon: .search, keys: "⌘F", run: () => searches += 1),
+      Command(title: "Search", icon: .search, keys: "⌘F", run: () => focus.to("search")),
       Command(title: "Show both pages", group: "View", icon: .columns_2, run: () => pane = .both),
       Command(title: "Only write", group: "View", icon: .pencil, run: () => pane = .write),
       Command(title: "Only read", group: "View", icon: .book_open, run: () => pane = .read),
@@ -105,7 +104,7 @@ export component Main {
       } else if k.shortcut("k") {
         commanding = true
       } else if k.shortcut("f") {
-        searches += 1
+        focus.to("search")
       } else {
         return false
       }
@@ -119,7 +118,6 @@ export component Main {
         query: query,
         search: SearchField(id: "search", label: "Search notes", value: bind query),
         tag: bind tag,
-        searches: searches,
         on choose(id) => chosen = id,
         on add => add(),
         on step(by) => step(by),
@@ -154,17 +152,14 @@ component NoteList {
   /// From outside, so that the shortcut there finds it.
   property search: View
   property tag: string?
-  property searches: int
   event choose(id: string)
   event tag_change(tag: string?)
   event add()
   event step(by: int)
   consume shelf
   consume clock
-  consume focus
 
   state now: Instant = clock.now()
-  watch searches { focus.to("search") }
   mount {
     while true {
       await clock.sleep(30s)
@@ -254,6 +249,10 @@ component NoteRow {
     border_bottom: color.line,
     background: if chosen { color.surface_raised } else { .clear },
     cursor: .pointer,
+    // Inside, because the list cuts off what is outside of it.
+    focus_ring: color.focus_edge,
+    when hovered && !chosen { set background = color.hover },
+    when focus_visible { set shadow = shadow.focus },
     on click => click(),
   ) {
     Row(gap: space.xs) {

@@ -1,0 +1,186 @@
+//! The song that is there at the start, so that there is something to see: the first prelude of The Well-Tempered
+//! Clavier by Johann Sebastian Bach, with a few more instruments.
+
+import curves.{Curve}
+import lanes.{Lane, LanePoint}
+import patch.{Patch}
+import snap.{Snap, SnapChoice}
+import song.{Song, empty_song, empty_track}
+import track.{Note, Track}
+import track_colors.{from_hsl}
+
+const whole: int = 1920
+const sixteenth: int = 120
+
+/// The five notes of each measure. Each half of it plays them as 1 2 3 4 5 3 4 5.
+const chords: List<List<int>> = [
+  [60, 64, 67, 72, 76],
+  [60, 62, 69, 74, 77],
+  [59, 62, 67, 74, 77],
+  [60, 64, 67, 72, 76],
+  [60, 64, 69, 76, 81],
+  [60, 62, 66, 69, 74],
+  [59, 62, 67, 74, 79],
+  [59, 60, 64, 67, 72],
+  [57, 60, 64, 67, 72],
+  [50, 57, 62, 66, 72],
+  [55, 59, 62, 67, 71],
+  [55, 58, 64, 67, 73],
+  [53, 57, 62, 69, 74],
+  [53, 56, 62, 65, 71],
+  [52, 55, 60, 67, 72],
+  [52, 53, 57, 60, 65],
+  [50, 53, 57, 60, 65],
+  [43, 50, 55, 59, 65],
+  [48, 52, 55, 60, 64],
+  [48, 55, 58, 60, 64],
+  [41, 53, 57, 60, 64],
+  [42, 48, 57, 60, 63],
+  [44, 53, 59, 60, 62],
+  [43, 53, 55, 59, 62],
+  [43, 52, 55, 60, 64],
+  [43, 50, 55, 60, 65],
+  [43, 50, 55, 59, 65],
+  [43, 51, 57, 60, 66],
+  [43, 52, 55, 60, 67],
+  [43, 50, 55, 60, 65],
+  [43, 50, 55, 59, 65],
+  [36, 48, 55, 58, 64],
+]
+
+/// The last two measures before the end run up and down once.
+const runs: List<List<int>> = [
+  [36, 48, 53, 57, 60, 65, 60, 57, 60, 57, 53, 57, 53, 50, 53, 50],
+  [36, 47, 67, 71, 74, 77, 74, 71, 74, 71, 67, 71, 62, 65, 64, 62],
+]
+
+const last_chord: List<int> = [36, 48, 64, 67, 72]
+
+func note(tick: int, duration: int, number: int, velocity: int) -> Note =
+  Note(id: 0, tick: tick, duration: duration, number: number, velocity: velocity.clamp(1, 127))
+
+/// Louder towards the middle of the song, and softer again.
+func loudness(measure: int) -> int = 52 + (30.0 * (float(measure) / 34.0 * float.pi).sin()).round()
+
+func piano_notes() -> List<Note> {
+  var notes: List<Note> = []
+  for (measure, chord) in chords.enumerated() {
+    for half in 0..1 {
+      let start = measure * whole + half * whole / 2
+      for (i, voice) in [0, 1, 2, 3, 4, 2, 3, 4].enumerated() {
+        // The two low notes are held.
+        let duration = if voice < 2 { whole / 2 - i * sixteenth } else { sixteenth }
+        let accent = match i {
+          case 0 => 14
+          case 4 => 8
+          case _ => (i * 5 + measure * 3) % 7
+        }
+        notes.push(note(start + i * sixteenth, duration, chord[voice], loudness(measure) + accent))
+      }
+    }
+  }
+  for (row, run) in runs.enumerated() {
+    let start = (chords.count + row) * whole
+    for (i, number) in run.enumerated() {
+      let duration = if i < 2 { whole - i * sixteenth } else { sixteenth }
+      notes.push(note(start + i * sixteenth, duration, number, 66 - i))
+    }
+  }
+  return notes.concat(last_chord.map(n => note(34 * whole, whole, n, 48)))
+}
+
+/// The lowest note of each measure, held as long as it stays.
+func bass_notes() -> List<Note> {
+  let lowest = chords.concat(runs).concat([last_chord]).map(c => c[0])
+  var notes: List<Note> = []
+  for (measure, number) in lowest.enumerated() {
+    let deep = if number > 48 { number - 12 } else { number }
+    if let last = notes.last, last.number == deep {
+      notes[notes.count - 1].duration += whole
+    } else {
+      notes.push(note(measure * whole, whole, deep, loudness(measure)))
+    }
+  }
+  return notes
+}
+
+func string_notes() -> List<Note> = chords
+  .enumerated()
+  .flat_map(c => c.1.drop(2).map(n => note(c.0 * whole, whole - sixteenth / 2, n, loudness(c.0) - 8)))
+
+/// Bass drum, snare and hi-hat, from the ninth measure up to the last chords.
+func drum_notes() -> List<Note> = (8..<32).flat_map(
+  measure => run(() => {
+    let start = measure * whole
+    let hats = (0..<8).map(
+      i => note(start + i * 240, 120, if i == 7 { 46 } else { 42 }, if i % 2 == 0 { 58 } else { 38 }),
+    )
+    let beats = [(0, 36, 78), (960, 36, 70), (1200, 36, 52), (480, 38, 64), (1440, 38, 68)]
+    let all = hats.concat(beats.map(b => note(start + b.0, 120, b.1, b.2)))
+    return if measure % 8 == 0 { all.concat([note(start, 240, 49, 60)]) } else { all }
+  }),
+)
+
+func played(name: string, channel: int, program: int, volume: int, pan: int, notes: List<Note>) -> Track {
+  var track = empty_track(channel)
+  track.set_name(name)
+  track.set_controller(7, volume, tick: 0)
+  track.set_controller(10, pan, tick: 0)
+  track.set_patch_at(0, Patch(program: program))
+  track.add_notes(notes)
+  return track
+}
+
+/// A value that goes up and down again every eight measures.
+func swell(track: Track) -> Track {
+  var result = track
+  let snap = Snap(choice: SnapChoice(part: 8), measures: [], timebase: 480)
+  for i in 0..<4 {
+    let from = float(i * 8 * whole)
+    let top = LanePoint(tick: from + float(whole * 5), value: 112.0)
+    let end = LanePoint(tick: from + float(whole * 8), value: 58.0)
+    result.draw_line(
+      Lane.controller(11),
+      LanePoint(tick: from, value: 58.0),
+      top,
+      snap,
+      curve: Curve.ease_in.at,
+    )
+    result.draw_line(Lane.controller(11), top, end, snap, curve: Curve.ease_out.at)
+  }
+  return result
+}
+
+func colored(track: Track, hue: int) -> Track {
+  var result = track
+  result.set_color(from_hsl(hue, 70, 55))
+  return result
+}
+
+export func prelude() -> Song {
+  var song = empty_song()
+  let empty = song.tracks[1].id
+  song.name = "Prelude in C"
+  song.add(played("Piano", 0, 0, 104, 58, piano_notes()))
+  song.add(colored(swell(played("Strings", 1, 48, 72, 84, string_notes())), hue: 155))
+  song.add(colored(played("Cello", 2, 42, 88, 40, bass_notes()), hue: 25))
+  song.add(colored(played("Drums", 9, 0, 70, 64, drum_notes()), hue: 335))
+  // The last track of a song can't be removed, so this comes after the others are there.
+  song.remove(empty)
+  var conductor = song.tracks[0]
+  conductor.set_bpm(76.0, tick: 0)
+  let snap = Snap(choice: SnapChoice(part: 4), measures: [], timebase: 480)
+  let start = LanePoint(tick: float(31 * whole), value: 76.0)
+  conductor.draw_line(.tempo, start, LanePoint(tick: float(34 * whole), value: 48.0), snap)
+  song.update(conductor)
+  return song
+}
+
+test "the prelude has 35 measures" {
+  let song = prelude()
+  expect song.tracks.count == 5
+  expect song.end == 35 * whole + 14400
+  expect song.tracks[1].notes.count == 32 * 16 + 2 * 16 + 5
+  expect song.bpm_at(0).round() == 76
+  expect song.bpm_at(33 * whole) < 60.0
+}

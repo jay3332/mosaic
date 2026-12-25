@@ -28,7 +28,7 @@ export component Byline {
     Column(fill: true, min_width: 0px, align: .start) {
       Link(
         author.username.text,
-        to: path,
+        href: path,
         font: if large { font.body.semibold } else { font.label },
         overflow: .ellipsis,
       )

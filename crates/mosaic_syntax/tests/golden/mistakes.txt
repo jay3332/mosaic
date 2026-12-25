@@ -869,7 +869,7 @@ func f() { a(); b(); }
 func f() { g(1 2 3) }
 ---
 1:16 error syntax.missing_comma at `2`: a comma is missing before `2`
-    fix (Certain): add the comma
+    fix (Likely): add the comma
 ---
 func f() { g(1, 2, 3) }
 
@@ -2640,25 +2640,25 @@ const d = r"a \" b"
 const e = b"GET"
 ---
 1:11 error syntax.quotes at `r`: strings have no prefix such as `r`
-    note: Every string is written the same way; `\` starts an escape.
-    fix (Certain): write a Mosaic string
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
 2:11 error syntax.quotes at `r`: strings have no prefix such as `r`
-    note: Every string is written the same way; `\` starts an escape.
-    fix (Certain): write a Mosaic string
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
 3:11 error syntax.quotes at `r`: strings have no prefix such as `r`
-    note: Every string is written the same way; `\` starts an escape.
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
     fix (Certain): remove `r`
 4:11 error syntax.quotes at `r`: strings have no prefix such as `r`
-    note: Every string is written the same way; `\` starts an escape.
-    fix (Likely): remove `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
 5:11 error syntax.quotes at `b`: strings have no prefix such as `b`
     note: Every string is written the same way; `\` starts an escape.
     fix (Likely): remove `b`
 ---
-const a = "\\d+\\s$"
-const b = "C:\\new\\\$x \$y"
+const a = #"\d+\s$"#
+const b = #"C:\new\$x $y"#
 const c = "plain"
-const d = "a \" b"
+const d = #"a \" b"#
 const e = "GET"
 
 === unclosed string with brackets
@@ -2718,10 +2718,8 @@ extern c "a.h" { func f() }
 === raw typeof
 func f() { let x = typeof a }
 ---
-1:27 error syntax.same_line at `a`: expected an operator or a new line, but found `a`
-    fix (Likely): separate the statements
----
-func f() { let x = typeof; a }
+1:20 error syntax.operator at `typeof`: there is no `typeof`; the type of every value is known before the program runs
+    note: Which case of an enum a value is says `value is .a`.
 
 === props param
 component A(props) { Text("a") }
@@ -3650,6 +3648,63 @@ draw Lines {
     fix (Certain): move it there
 13:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Dots(count: int)`
 17:3 error syntax.expected at `state`: expected `func`, `spec` or `}`, but found `state`
+
+=== raw string from Rust or Python
+const a = r"\d+$b"
+const c = r#"a "b""#
+---
+1:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
+2:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): remove `r`
+---
+const a = #"\d+$b"#
+const c = #"a "b""#
+
+=== raw string without its last mark
+const a = f(#"\d+", b)
+const c = #"say "hi""
+const d = ##"a"#
+---
+1:13 error syntax.unclosed_string at `#"`: this string ends with `"#`, which is missing
+    fix (Likely): add `#`
+2:11 error syntax.unclosed_string at `#"`: this string ends with `"#`, which is missing
+    fix (Likely): add `#`
+3:11 error syntax.unclosed_string at `##"`: this string ends with `"##`, which is missing
+    fix (Likely): add `#`
+---
+const a = f(#"\d+"#, b)
+const c = #"say "hi""#
+const d = ##"a"##
+
+=== raw string without an end
+const a = f(#"\d+, b)
+const c = #"""
+  a
+---
+1:13 error syntax.unclosed_string at `#"`: this string ends with `"#`, which is missing
+    note: Text over several lines goes between `#"""` and `"""#`.
+    fix (Likely): add `"#`
+2:11 error syntax.unclosed_string at `#"""`: this string ends with `"""#`, which is missing
+    fix (Likely): add `"""#`
+---
+const a = f(#"\d+, b"#)
+const c = #"""
+  a"""#
+
+=== raw string without its first mark
+const a = "x"#
+const b = #"x"##
+---
+1:14 error syntax.character at `#`: this string ends with more `#` than it starts with
+    fix (Likely): begin it with `#`, too, so that nothing in it is special
+2:16 error syntax.character at `#`: this string ends with more `#` than it starts with
+    fix (Likely): begin it with `#`, too, so that nothing in it is special
+---
+const a = #"x"#
+const b = ##"x"##
 
 === type parameters where there are none
 draw Picture<S>(position: S) { func paint(canvas: Canvas, size: Size) {} }

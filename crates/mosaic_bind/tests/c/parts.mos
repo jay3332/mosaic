@@ -1,0 +1,11 @@
+//! Declarations for `./parts.h`.
+
+export extern c "./parts.h" {
+  type Ink = "ink*" close: ink_free
+
+  func ink_new(color: uint32) -> Ink?
+  func ink_free(it: Ink)
+
+  /// Puts ink on a sheet.
+  func paper_draw(it: Ink, x: int, y: int) -> int
+}

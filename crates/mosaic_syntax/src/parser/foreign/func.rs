@@ -55,7 +55,7 @@ impl Parser<'_> {
 
     /// `func f {`
     #[cold]
-    pub(in super::super) fn missing_params(&mut self) {
+    pub(in super::super) fn missing_params(&mut self, what: &str) {
         if !matches!(self.tok.kind, T::LBrace | T::Arrow | T::Eq | T::Colon) {
             self.expected("`(` and the parameters");
             return;
@@ -65,7 +65,7 @@ impl Parser<'_> {
             Diagnostic::error(
                 "syntax.expected",
                 at,
-                "a function has parentheses, even without parameters",
+                format!("a {what} has parentheses, even without parameters"),
             )
             .fix(FixStatus::Certain, "add `()`", at, "()")
         });
