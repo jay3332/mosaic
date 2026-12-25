@@ -72,6 +72,17 @@ impl std::fmt::Debug for Shape {
     }
 }
 
+/// What isn't the same in every KDE.
+#[derive(Default)]
+pub struct Kde<'a> {
+    /// The scale of the pixels that programs of X11 get, if there is a server for them.
+    pub x_scale: Option<f64>,
+    /// Names of files in the folder with settings, and what is in them.
+    pub settings: &'a [(&'a str, &'a str)],
+    /// The program that KWin starts for composing text.
+    pub input_method: Option<&'a str>,
+}
+
 /// `desk.py` while it runs.
 struct Person {
     _process: Running,
@@ -172,6 +183,11 @@ impl Desk {
 
     /// GNOME's shell with displays of these scales, next to each other.
     pub fn gnome(name: &str, scales: &[f64]) -> Option<Self> {
+        Self::gnome_with(name, scales, "")
+    }
+
+    /// The same with more settings, as they are in GLib's file.
+    pub fn gnome_with(name: &str, scales: &[f64], more: &str) -> Option<Self> {
         let shell = program("MOSAIC_GNOME_SHELL", "gnome-shell");
         if !exists(&shell) || !installed(&["dbus-daemon", "pipewire"]) {
             return None;
@@ -179,10 +195,12 @@ impl Desk {
         let python = bus::python_for(&script(), &["gnome"])?;
         let (folder, mut running) = Self::begin(name);
         // The pointer of a test begins in a corner, and must not open the overview when it leaves.
-        let settings = "[org/gnome/mutter]\nexperimental-features=['scale-monitor-framebuffer']\n\n\
+        let settings = "\
+             [org/gnome/mutter]\nexperimental-features=['scale-monitor-framebuffer']\n\n\
              [org/gnome/shell]\nwelcome-dialog-last-shown-version='999'\n\n\
              [org/gnome/desktop/interface]\nenable-animations=false\nenable-hot-corners=false\n\n\
-             [org/gnome/desktop/notifications]\nshow-banners=false\n";
+             [org/gnome/desktop/notifications]\nshow-banners=false\n\n";
+        let settings = format!("{settings}{more}");
         std::fs::write(folder.join("config/glib-2.0/settings/keyfile"), settings).unwrap();
         // Mutter knows a finger's place only as one in a recording of a display, and those go through PipeWire.
         running.push(start(&folder, &mut isolated("pipewire", &folder, "GNOME")));
@@ -200,11 +218,19 @@ impl Desk {
 
     /// KDE's KWin with displays of these scales, next to each other.
     pub fn kde(name: &str, scales: &[f64]) -> Option<Self> {
-        Self::kde_with(name, scales, None)
+        Self::kde_as(name, scales, &Kde::default())
     }
 
     /// The same with an X server, which programs of X11 are shown with. They get the pixels of a display with `x_scale`.
     pub fn kde_with(name: &str, scales: &[f64], x_scale: Option<f64>) -> Option<Self> {
+        let setup = Kde {
+            x_scale,
+            ..Kde::default()
+        };
+        Self::kde_as(name, scales, &setup)
+    }
+
+    pub fn kde_as(name: &str, scales: &[f64], setup: &Kde) -> Option<Self> {
         let kwin = program("MOSAIC_KWIN", "kwin_wayland");
         if !exists(&kwin) || !installed(&["dbus-daemon"]) {
             return None;
@@ -219,6 +245,11 @@ impl Desk {
         // Else the title bar's theme cuts off the lower corners of windows, too.
         let square = "[Common]\nRoundedCorners=false\n";
         std::fs::write(folder.join("config/breezerc"), square).unwrap();
+        for (file, text) in setup.settings {
+            let file = folder.join("config").join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
         // The installed one has a capability, for which a container may not have the permission. A copy has none.
         let kwin = which(&kwin);
         let copy = folder.join("kwin_wayland");
@@ -236,7 +267,7 @@ impl Desk {
             return None;
         }
         let mut command = isolated(copy, &folder, "KDE");
-        if let Some(scale) = x_scale {
+        if let Some(scale) = setup.x_scale {
             let settings = format!("[Xwayland]\nScale={scale}\n");
             std::fs::write(folder.join("config/kwinrc"), settings).unwrap();
             // Without a graphics device it only runs with pictures in shared memory.
@@ -268,7 +299,10 @@ impl Desk {
             // Else only programs that say so in their `.desktop` file may play the user and take pictures.
             .env("KWIN_WAYLAND_NO_PERMISSION_CHECKS", "1")
             .env("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1");
-        if x_scale.is_some() {
+        if let Some(program) = setup.input_method {
+            command.args(["--inputmethod", program]);
+        }
+        if setup.x_scale.is_some() {
             // It says to the programs that it starts where the X server is.
             let file = folder.join(DISPLAY);
             command.arg(format!(

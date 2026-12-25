@@ -652,11 +652,9 @@ impl Wayland {
                 if pressed {
                     let repeats = seat.layout.as_ref().is_none_or(|l| l.repeats(code));
                     if let Some((_, delay)) = seat.repeat.filter(|_| repeats) {
-                        // Counted from when it was pressed, not from when we got to it.
-                        seat.held = Some(Held {
-                            code,
-                            next: time + delay,
-                        });
+                        // Counted from now: when the server is late with this one, it also is with the release.
+                        let next = now() + delay;
+                        seat.held = Some(Held { code, next });
                     }
                 } else if seat.held.as_ref().is_some_and(|h| h.code == code) {
                     seat.held = None;

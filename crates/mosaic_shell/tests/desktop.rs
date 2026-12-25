@@ -18,6 +18,14 @@ fn script(name: &str) -> PathBuf {
         .collect()
 }
 
+/// Starts the portal of the tests on this bus.
+fn play_portal(mut command: Command) -> Probe {
+    command.arg(script("portal.py"));
+    let mut portal = Probe::run(command);
+    portal.wait_for(&["ready"]);
+    portal
+}
+
 #[test]
 fn preferences_and_dialogs_come_from_the_portal() {
     let _alone = alone();
@@ -28,10 +36,7 @@ fn preferences_and_dialogs_come_from_the_portal() {
         return;
     };
     let _bus = x.start_bus();
-    let mut command = x.command(&python);
-    command.arg(script("portal.py"));
-    let mut portal = Probe::run(command);
-    portal.wait_for(&["ready"]);
+    let mut portal = play_portal(x.command(&python));
     let mut probe = x.probe(&[]);
     probe.read = 0;
     // The first picture already has the right colors.
@@ -86,6 +91,12 @@ fn preferences_and_dialogs_come_from_the_portal() {
         save.split('[').next(),
         "both have the same number"
     );
+    // A portal that ends takes its dialogs with it.
+    x.hands(&["key", "ctrl+o"]);
+    portal.wait_for(&["OpenFile"]);
+    probe.wait_for(&["dialog"]);
+    portal.tell("end");
+    probe.wait_for(&["notice Dialog", "[]"]);
 }
 
 #[test]
@@ -98,10 +109,7 @@ fn our_own_title_bar_follows_the_theme() {
         return;
     };
     let _bus = sway.start_bus();
-    let mut command = sway.command(&python);
-    command.arg(script("portal.py"));
-    let mut portal = Probe::run(command);
-    portal.wait_for(&["ready"]);
+    let mut portal = play_portal(sway.command(&python));
     let mut probe = sway.probe(&[("MOSAIC_TITLE_BAR", "own")]);
     // Between the title and the buttons. The window's own content is below.
     let bar = || {
@@ -124,40 +132,98 @@ fn dialogs_come_from_another_program_without_a_portal() {
     };
     let folder = x.folder.join("programs");
     std::fs::create_dir(&folder).unwrap();
-    let program = folder.join("zenity");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/asked\"\nprintf '/one file\\n/two\\n'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Says how it was started, and answers unless it has to wait for the user.
+    let answers = "#!/bin/sh
+printf '%s\\n' \"${0##*/}\" \"started by $DESKTOP_STARTUP_ID.\" \"$@\" > \"$HOME/asked\"
+if [ -e \"$HOME/slow\" ]; then echo $$ > \"$HOME/slow\"; exec sleep 100; fi
+printf '/one file\\n/two\\n'
+";
+    for name in ["zenity", "kdialog"] {
+        let program = folder.join(name);
+        std::fs::write(&program, answers).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let mut path = folder.clone().into_os_string();
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
-    let choose = |x: &x11::Desktop| {
+    let choose = |x: &x11::Desktop, desktop: &str| {
         let mut command = x.command(probe_path(""));
-        command.env("PATH", &path);
+        command
+            .env("PATH", &path)
+            .env("XDG_CURRENT_DESKTOP", desktop)
+            .env("DESKTOP_STARTUP_ID", "somebody");
         let mut probe = Probe::start(command, &[]);
         probe.wait_for(&["frame 1 "]);
         x.hands(&["windowfocus", "--sync", &x.window()]);
         probe.read = 0;
         probe.wait_for(&["Focus(true)"]);
         x.hands(&["key", "ctrl+o"]);
-        probe.wait_for(&["notice Dialog", r#"["/one file", "/two"]"#]);
-        let asked = std::fs::read_to_string(x.folder.join("asked")).unwrap();
-        assert!(
-            asked.contains("--file-selection") && asked.contains("--multiple"),
-            "{asked}"
-        );
+        probe
     };
+    let asked = x.folder.join("asked");
+    let answered = |mut probe: Probe, by: &[&str]| {
+        probe.wait_for(&["notice Dialog", r#"["/one file", "/two"]"#]);
+        let asked = std::fs::read_to_string(&asked).unwrap();
+        for part in by {
+            assert!(asked.contains(part), "{asked}");
+        }
+        assert!(asked.contains("started by .") && asked.contains("--multiple"));
+    };
+    let zenity = ["zenity", "--file-selection"];
     // Without a bus, and with a bus where nobody answers.
-    choose(&x);
+    answered(choose(&x, "GNOME"), &zenity);
+    answered(choose(&x, "KDE"), &["kdialog", "--getopenfilename"]);
     let _bus = x.start_bus();
-    choose(&x);
+    answered(choose(&x, ""), &zenity);
+    // A dialog that is still open when the program ends goes with it.
+    let slow = x.folder.join("slow");
+    std::fs::write(&slow, "").unwrap();
+    let probe = choose(&x, "");
+    let number = || std::fs::read_to_string(&slow).unwrap().trim().to_owned();
+    until("the dialog is open", || !number().is_empty());
+    let what = PathBuf::from("/proc").join(number()).join("cmdline");
+    // It is empty, or gone, once the program has ended.
+    let runs = || std::fs::read(&what).is_ok_and(|words| !words.is_empty());
+    assert!(runs());
+    x.hands(&["key", "ctrl+q"]);
+    probe.finish();
+    until("the dialog is gone", || !runs());
 }
 
 const FILES: [&str; 2] = ["file:///tmp/Gr%C3%B6%C3%9Fe%20a.png", "file:///b"];
 const PATHS: &str = r#"files: ["/tmp/Größe a.png", "/b"], text: None"#;
+
+/// The place of the probe's content on the screen.
+fn place_of(probe: &Probe) -> (i32, i32) {
+    let moved = probe.lines();
+    let moved = moved.iter().rfind(|l| l.contains("Moved(")).unwrap();
+    let number = |name: &str| -> i32 {
+        let rest = moved.split(name).nth(1).unwrap();
+        rest.split('.').next().unwrap().parse().unwrap()
+    };
+    (number("x: "), number("y: "))
+}
+
+/// Drags from the window "Source" at 700, 400 to this place, without letting go.
+fn drag_on_x11(x: &x11::Desktop, to: (i32, i32)) {
+    x.hands(&["mousemove", "800", "500", "mousedown", "1"]);
+    for step in ["780", "700", "600", "400"] {
+        x.hands(&["mousemove", step, "450", "sleep", "0.05"]);
+    }
+    let (to_x, to_y) = (to.0.to_string(), to.1.to_string());
+    x.hands(&["mousemove", &to_x, &to_y, "sleep", "0.2"]);
+}
+
+fn drag_on_wayland(user: &mut User, to: (u32, u32)) {
+    user.move_to(800, 500, wayland::SCREEN);
+    user.button(0x110, true);
+    for step in [780, 700, 600, 400] {
+        user.move_to(step, 450, wayland::SCREEN);
+    }
+    let (x, y) = wayland::at(to.0, to.1);
+    user.move_to(x, y, wayland::SCREEN);
+    std::thread::sleep(Duration::from_millis(200));
+}
 
 #[test]
 fn files_are_dropped_on_x11() {
@@ -176,27 +242,14 @@ fn files_are_dropped_on_x11() {
     let window = x.hands(&["search", "--sync", "--onlyvisible", "--name", "^Source$"]);
     x.hands(&["windowmove", "--sync", window.trim(), "700", "400"]);
     // The window manager has put a title bar above it.
-    let moved = probe.lines();
-    let moved = moved.iter().rfind(|l| l.contains("Moved(")).unwrap();
-    let number = |name: &str| -> i32 {
-        let rest = moved.split(name).nth(1).unwrap();
-        rest.split('.').next().unwrap().parse().unwrap()
-    };
-    let (left, top) = (number("x: "), number("y: "));
-    let drag = |x_: i32, y: i32| {
-        x.hands(&["mousemove", "800", "500", "mousedown", "1"]);
-        for step in ["780", "700", "600", "400"] {
-            x.hands(&["mousemove", step, "450", "sleep", "0.05"]);
-        }
-        x.hands(&["mousemove", &x_.to_string(), &y.to_string(), "sleep", "0.2"]);
-    };
-    drag(left + 60, top + 70);
+    let (left, top) = place_of(&probe);
+    drag_on_x11(&x, (left + 60, top + 70));
     probe.wait_for(&["Drop(Over(Point { x: 60.0, y: 70.0 }))"]);
     x.hands(&["mouseup", "1"]);
     probe.wait_for(&["Drop(Dropped { position: Point { x: 60.0, y: 70.0 }", PATHS]);
     // Copied, so the source keeps its files.
     source.wait_for(&["end copy"]);
-    drag(left + 60, top + 70);
+    drag_on_x11(&x, (left + 60, top + 70));
     probe.wait_for(&["Drop(Over("]);
     x.hands(&["mousemove", "900", "650", "sleep", "0.1", "mouseup", "1"]);
     probe.wait_for(&["Drop(Left)"]);
@@ -224,28 +277,71 @@ fn files_are_dropped_on_wayland() {
     std::thread::sleep(Duration::from_millis(300));
     sway.tell(&["[title=\"^Source$\"]", "move", "position", "700", "400"]);
     let mut user = User::new(&sway.socket(), false);
-    let drag = |user: &mut User| {
-        user.move_to(800, 500, wayland::SCREEN);
-        user.button(0x110, true);
-        for step in [780, 700, 600, 400] {
-            user.move_to(step, 450, wayland::SCREEN);
-        }
-        let (x, y) = wayland::at(60, 70);
-        user.move_to(x, y, wayland::SCREEN);
-        std::thread::sleep(Duration::from_millis(200));
-    };
-    drag(&mut user);
+    drag_on_wayland(&mut user, (60, 70));
     probe.wait_for(&["Drop(Over(Point { x: 60.0, y: 70.0 }))"]);
     user.button(0x110, false);
     probe.wait_for(&["Drop(Dropped { position: Point { x: 60.0, y: 70.0 }", PATHS]);
     source.wait_for(&["end copy"]);
-    drag(&mut user);
+    drag_on_wayland(&mut user, (60, 70));
     probe.wait_for(&["Drop(Over("]);
     user.move_to(900, 650, wayland::SCREEN);
     probe.wait_for(&["Drop(Left)"]);
     user.button(0x110, false);
     let lines = source.lines();
     assert!(!lines.iter().any(|l| l == "delete"), "{lines:?}");
+}
+
+/// A program in a sandbox can't open files of others, so it gets a key and asks the portal for the files.
+#[test]
+fn files_for_a_sandbox_come_from_the_portal() {
+    let _alone = alone();
+    let (Some(source), Some(portal)) = (python(&script("drag.py")), python(&script("portal.py")))
+    else {
+        return;
+    };
+    if !installed(&["dbus-daemon"]) {
+        return;
+    }
+    let sandbox = [("FLATPAK_ID", "org.example.Probe")];
+    let dropped = ["Drop(Dropped { position: Point { x: 60.0, y: 70.0 }", PATHS];
+    if let Some(mut sway) = wayland::Desktop::sway("drop-key", "") {
+        let _bus = sway.start_bus();
+        let _portal = play_portal(sway.command(&portal));
+        let mut probe = sway.probe(&sandbox);
+        for (key, answer) in [("key", &dropped[..]), ("another", &["Drop(Left)"])] {
+            let mut command = sway.command(&source);
+            command.env("GDK_BACKEND", "wayland").arg(script("drag.py"));
+            command.args(["key", key, "file:///hidden"]);
+            let mut source = Probe::run(command);
+            source.wait_for(&["ready"]);
+            std::thread::sleep(Duration::from_millis(300));
+            sway.tell(&["[title=\"^Source$\"]", "move", "position", "700", "400"]);
+            let mut user = User::new(&sway.socket(), false);
+            drag_on_wayland(&mut user, (60, 70));
+            probe.wait_for(&["Drop(Over("]);
+            user.button(0x110, false);
+            probe.wait_for(answer);
+        }
+    }
+    if let Some(mut x) = x11::Desktop::start("x-drop-key", true) {
+        let _bus = x.start_bus();
+        let _portal = play_portal(x.command(&portal));
+        let mut probe = x.probe(&sandbox);
+        for (key, answer) in [("key", &dropped[..]), ("another", &["Drop(Left)"])] {
+            let mut command = x.command(&source);
+            command.arg(script("drag.py"));
+            command.args(["key", key, "file:///hidden"]);
+            let mut source = Probe::run(command);
+            source.wait_for(&["ready"]);
+            let window = x.hands(&["search", "--sync", "--onlyvisible", "--name", "^Source$"]);
+            x.hands(&["windowmove", "--sync", window.trim(), "700", "400"]);
+            let (left, top) = place_of(&probe);
+            drag_on_x11(&x, (left + 60, top + 70));
+            probe.wait_for(&["Drop(Over("]);
+            x.hands(&["mouseup", "1"]);
+            probe.wait_for(answer);
+        }
+    }
 }
 
 /// Vietnamese letters: typing "aa" makes "â", which shows as a composition until it is finished.
