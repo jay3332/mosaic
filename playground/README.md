@@ -13,8 +13,9 @@ node playground/page.mjs --out site          # puts what a server needs into the
 
 | Place | What it is |
 |---|---|
-| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--parts` says where the bytes are |
+| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--fast` makes it for speed instead of size, for the preview in an editor, `--parts` says where the bytes are |
 | `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
+| `preview-speed.mjs` | Says how long a changed letter takes until its picture is there, in the package of about 50 files that `many.mjs` makes out of the examples |
 | `serve.mjs` | A small server for trying it |
 | `index.html`, `style.css`, `page/` | [The page](#the-page) |
 | `programs/` | The small programs to begin with, one idea each. The number in the name is their place in the list, and the first line says what they show |
