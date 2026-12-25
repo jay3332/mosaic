@@ -16,8 +16,13 @@ pub struct Library(*mut c_void);
 impl Library {
     /// Opens it, if it is there.
     pub fn open() -> Option<Self> {
-        let library = NAMES.iter().map(|name| open(name));
-        library.map(Self).find(|library| !library.0.is_null())
+        NAMES.iter().find_map(|name| Self::named(name))
+    }
+
+    /// Opens a library by its name, or by the place where it is.
+    pub fn named(name: &CStr) -> Option<Self> {
+        let library = open(name);
+        (!library.is_null()).then_some(Self(library))
     }
 
     /// Finds a function, or returns null.
