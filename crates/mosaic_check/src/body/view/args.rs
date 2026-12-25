@@ -15,7 +15,7 @@ use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::{OtherId, ParamSig};
 use crate::hash::Map;
 use crate::suggest::{SHOWN, Use as Place, foreign};
-use crate::text::similar;
+use crate::text::{list_of_names, similar};
 
 /// A call of a component.
 pub(super) struct Use<'a> {
@@ -322,7 +322,7 @@ impl<'a> Body<'_, 'a> {
         }
         let of = sig.sig.name;
         let text = name.name.as_str();
-        let every = self.c.every_view();
+        let every = self.c.every_of(sig);
         let mut diagnostic = Diagnostic::error(
             match self.is_template() {
                 true => "template.property",
@@ -388,8 +388,13 @@ impl<'a> Body<'_, 'a> {
                 better,
             );
         } else {
+            let is_gesture = matches!(sig.target, ViewTarget::Gesture(_));
             let own: Vec<String> = own.map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(if own.is_empty() {
+            diagnostic = diagnostic.note(if is_gesture && own.is_empty() {
+                "it has none".to_string()
+            } else if is_gesture {
+                format!("it has {}", own.join(", "))
+            } else if own.is_empty() {
                 "it takes the arguments that every view has, such as `width`, `pad` and `label`"
                     .to_string()
             } else {
@@ -499,10 +504,15 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error(
             "event.unknown",
             name.span,
-            format!(
-                "neither `{}` nor views in general have an event `{text}`",
-                call.sig.sig.name
-            ),
+            match call.sig.target {
+                ViewTarget::Gesture(_) => {
+                    format!("the gesture `{}` has no event `{text}`", call.sig.sig.name)
+                }
+                _ => format!(
+                    "neither `{}` nor views in general have an event `{text}`",
+                    call.sig.sig.name
+                ),
+            },
         );
         let has = |name: &str| {
             let name = Symbol::new(name);
@@ -533,6 +543,10 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             );
+        } else if matches!(call.sig.target, ViewTarget::Gesture(_)) {
+            if !call.sig.events.is_empty() {
+                diagnostic = diagnostic.note(format!("it has {}", list_of_names(own)));
+            }
         } else if call.sig.events.is_empty() {
             diagnostic = diagnostic.note(
                 "every view has `click`, `hover`, `key` and the other events of the pointer and the keyboard",

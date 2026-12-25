@@ -8,8 +8,8 @@
 //! | `access.small_target` | Every call of a control of the library |
 //! | `kernel.refuted`, `kernel.unknown`, `kernel.too_many_inputs` | Every `impl` of a kernel |
 //!
-//! `fits(self)` takes for granted here that whatever is passed to a component fits where the component puts it: whoever passes it is asked
-//! as well.
+//! `fits(self)` takes for granted here that whatever is passed to a component fits where the component puts it and doesn't fill the height:
+//! whoever passes it is asked as well. The window is at least 320 by 256 px.
 
 mod place;
 mod strict;
@@ -30,6 +30,7 @@ use words::{Words, px};
 /// What `fits(self)` takes for granted where nobody wrote a `spec`.
 const TO_FIT: Assumed = Assumed {
     passed_fits: true,
+    usual_window: true,
     usual_texts: false,
 };
 

@@ -275,6 +275,29 @@ component Agree {
     assert forall t in self.transitions where t.event == "click" { t.from.agrees || t.to.agrees }  // proved
     assert no_dead_ends(self)  // proved
     assert forall s in self.states { s.agrees }  // refuted
+    assert forall s in self.states { !s.agrees }  // refuted
+  }
+}
+
+// Items that are chosen, added and removed. After that, the model doesn't know them, but a run does.
+
+component Choice {
+  state items: List<int> = [1, 2]
+  state chosen = 0
+  state has_four = false
+  state is_wrong = false
+  Column {
+    for item in items { Button(on click => chosen = item) { Text("$item") } }
+    Button(on click { items.push(items.count + 10); has_four = items.count == 4 }, disabled: has_four) { "Add" }
+    Button(on click { items = []; has_four = false }) { "Clear" }
+    if items.count > 4 { Button(on click => is_wrong = true) { "Too many" } }
+  }
+  spec {
+    assert forall s in self.states { !s.is_wrong }  // proved
+    assert forall s in self.states { !s.has_four }  // refuted
+    assert forall s in self.states { s.chosen == 0 }  // refuted
+    assert forall s in self.states { s.chosen == 0 || !s.has_four }  // refuted
+    assert forall s in self.states { s.chosen < 10 }  // refuted
   }
 }
 

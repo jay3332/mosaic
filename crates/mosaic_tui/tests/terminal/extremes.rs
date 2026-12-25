@@ -119,6 +119,38 @@ fn check_halves(terminal: &Emulator, about: &str) {
 
 const WIDE: &str = "漢👩‍🚀🇳🇱漢漢👩‍🚀漢";
 
+/// Tmux gives marks for the letter in the last column to the one before, unless lines wrap. Nothing may wrap, though.
+#[test]
+fn marks_in_the_last_column() {
+    let can = Abilities {
+        joins: false,
+        slips: true,
+        ..Abilities::default()
+    };
+    let letters = [
+        ("e\u{301}", 1),
+        ("か\u{3099}", 2),
+        ("ก\u{E34}", 1),
+        ("क\u{94D}", 1),
+        ("e\u{301}\u{323}", 1),
+        ("👩", 2),
+    ];
+    for (letter, wide) in letters {
+        for (before, first) in [("x", 1), ("漢", 2), ("e\u{301}", 1)] {
+            for room in 0..3 {
+                let columns = first + wide + room;
+                let mut world = World::with(columns, 2, can, |c| c);
+                let line = format!("{before}{letter}");
+                world.add(&column().with([text(&line), text(&line).named("words")]));
+                world.check();
+                for y in 0..2 {
+                    assert_eq!(world.terminal.line(y), line, "{room} columns are left");
+                }
+            }
+        }
+    }
+}
+
 /// Cut by the edges of a box, which moves over them.
 #[test]
 fn cut_by_edges() {

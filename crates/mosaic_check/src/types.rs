@@ -141,10 +141,25 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if matches!(
+            def,
+            TypeDef::Component | TypeDef::Plain(TypeTable::VIEW_REF)
+        ) && !self.allows_views
+        {
+            self.report(
+                Diagnostic::error(
+                    "spec.outside",
+                    span,
+                    format!("only parameters of functions for specs can be a `{}`", name.name),
+                )
+                .note("it stands for something finished on the screen, which a `spec` makes statements about"),
+            );
+            return TypeTable::ERROR;
+        }
         let duty = match def {
             TypeDef::Map => Some(Duty::Key(ids[0], args[0].span)),
             TypeDef::Set => Some(Duty::Item(ids[0], args[0].span)),
-            TypeDef::List | TypeDef::Plain(_) => None,
+            TypeDef::List | TypeDef::Plain(_) | TypeDef::Component => None,
             _ if ids.is_empty() => None,
             _ => {
                 let spans = args.iter().map(|a| a.span).collect();
@@ -199,7 +214,7 @@ impl<'a> Checker<'a> {
             TypeDef::Enum(id) => self.program.enums[id].generics.clone(),
             TypeDef::Opaque(id) => self.opaque_decls[id].generics.clone(),
             TypeDef::Alias(id) => self.alias(id).0,
-            TypeDef::Plain(_) => Vec::new(),
+            TypeDef::Plain(_) | TypeDef::Component => Vec::new(),
             TypeDef::List => vec![param("T", Vec::new())],
             TypeDef::Set => vec![param("T", hashable)],
             TypeDef::Map => vec![param("K", hashable), param("V", Vec::new())],
@@ -213,6 +228,7 @@ impl<'a> Checker<'a> {
             TypeDef::Enum(id) => Ty::Enum(id, args),
             TypeDef::Opaque(id) => return self.opaque(id, args),
             TypeDef::Plain(ty) => return ty,
+            TypeDef::Component => return TypeTable::VIEW_REF,
             TypeDef::List => Ty::List(args[0]),
             TypeDef::Set => Ty::Set(args[0]),
             TypeDef::Map => Ty::Map(args[0], args[1]),
@@ -339,8 +355,6 @@ impl<'a> Checker<'a> {
         match entry.def {
             Def::Type(def) => Some(TypeName::Def(def)),
             Def::Error => None,
-            // Types of foreign code get their meaning with it.
-            Def::Other(id) if self.others[id].is_extern() => None,
             other => {
                 if let Some(behind) = self.behind(name.span, other) {
                     return Some(TypeName::Param(behind));
@@ -483,6 +497,7 @@ impl<'a> Checker<'a> {
             Def::Error => "something unknown",
             Def::Type(_) => "a type",
             Def::Trait(_) => "a trait",
+            Def::Func(id) if self.is_foreign_const(id) => "a constant",
             Def::Func(_) => "a function",
             Def::Const(_) => "a constant",
             Def::Module(_) => "a module",

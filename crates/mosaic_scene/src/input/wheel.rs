@@ -202,7 +202,7 @@ impl Scene {
     /// Scrolls what is around the focus. If nothing has it, or only a layer because nothing in there can, it is what was
     /// pressed last, or else the first scroll there is.
     pub(super) fn scroll_by_key(&mut self, key: &Key) -> bool {
-        let front = self.key_layer();
+        let front = self.front_layer().unwrap_or(self.root);
         let around = |ix: u32| self.layer_of(ix) == self.layer_of(front);
         let focused = self.focused_ix().filter(|&ix| !self.nodes[ix].is_layer());
         let from = match focused {

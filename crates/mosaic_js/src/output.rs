@@ -111,6 +111,12 @@ impl Output {
     }
 }
 
+/// The address of a file of the program, as pages use it. `#`, `?` and `%` mean something else in addresses.
+pub(crate) fn asset_address(path: &str) -> String {
+    let path = path.replace('%', "%25").replace('#', "%23");
+    format!("assets/{}", path.replace('?', "%3F"))
+}
+
 /// Generates the files for a program, which must be the result of `mono`, and better also of `opt`. With `sources`, there is a source map.
 ///
 /// # Errors
@@ -160,5 +166,16 @@ fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Out
     Output {
         files,
         packages: script.imports.iter().map(|(_, source)| *source).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asset_address;
+
+    #[test]
+    fn addresses_of_files() {
+        assert_eq!(asset_address("ui/logo.png"), "assets/ui/logo.png");
+        assert_eq!(asset_address("100% #1?.png"), "assets/100%25 %231%3F.png");
     }
 }

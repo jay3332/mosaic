@@ -523,6 +523,10 @@ impl<'a> Body<'_, 'a> {
         };
         let result = match value {
             None if matches!(ret, TypeTable::VOID | TypeTable::ERROR) => None,
+            // Only handlers of keys have a result, and then the key wasn't used.
+            None if self.frame().handler.is_some() && ret == TypeTable::BOOL => {
+                Some(Expr::new(ExprKind::Const(Const::Bool(false)), ret, word))
+            }
             None => {
                 let shown = self.show(ret);
                 self.report(Diagnostic::error(

@@ -148,7 +148,7 @@ fn without_else(stmts: &mut Vec<Stmt>) {
             && !or_else.is_empty()
         {
             if !then.last().is_some_and(leaves) && or_else.last().is_some_and(leaves) {
-                *test = std::mem::replace(test, Expr::Undefined).not();
+                *test = std::mem::replace(test, Expr::Undefined).negated();
                 std::mem::swap(then, or_else);
             }
             if then.last().is_some_and(leaves) {

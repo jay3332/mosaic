@@ -41,6 +41,7 @@ mod position;
 mod proof;
 mod range;
 mod simple;
+mod spec;
 mod stmt;
 mod target;
 mod terms;
@@ -60,7 +61,7 @@ use mosaic_syntax::ast;
 
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
-pub(crate) use view::Styling;
+pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -282,6 +283,8 @@ pub(crate) struct Body<'c, 'a> {
     route: Option<view::InRoute>,
     /// This is the value of a constant, context or token.
     is_constant: bool,
+    /// The code belongs to a `spec`, or to a function that specs use.
+    stating: Option<spec::Stating>,
     /// The code belongs to this theme.
     theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
@@ -345,6 +348,7 @@ impl<'c, 'a> Body<'c, 'a> {
             contexts: Vec::new(),
             test: None,
             route: None,
+            stating: None,
             is_constant: false,
             theme: None,
             needs_wrong: false,
@@ -700,7 +704,9 @@ impl<'c, 'a> Body<'c, 'a> {
     /// The type that stands in the code.
     fn written(&mut self, ty: &'a ast::Type) -> TyId {
         let from = self.c.obligations.len();
+        self.c.allows_views = self.stating.is_some();
         let id = self.c.written(ty, &self.scope);
+        self.c.allows_views = false;
         self.c.duties_since(from, &self.env);
         id
     }

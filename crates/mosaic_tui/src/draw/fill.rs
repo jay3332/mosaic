@@ -3,9 +3,9 @@
 use mosaic_paint::IRect;
 use mosaic_scene::{CellsBox, Paint, Stop};
 
-use super::border::{BLOCKS, is_flat};
+use super::border::is_flat;
 use super::lines::{Arms, THICK, THIN};
-use super::{Drawer, WINDOW, common, contains};
+use super::{Drawer, common, contains};
 use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, mix, stands_out};
 use crate::grid::{Cell, attr, text};
 use crate::screen::{CELL_HEIGHT as HEIGHT, CELL_WIDTH as WIDTH};
@@ -19,15 +19,9 @@ const NEAR: f32 = 1.0 / 16.0;
 
 impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
-        // What floats over others has their colors around it, and shouldn't show parts of those in its frame.
-        let is_floating = self.layer != WINDOW;
-        let area = &if is_floating {
-            *area
-        } else {
-            inside_frame(area)
-        };
         match paint {
             Paint::Solid(color) if is_chip(area) => self.fill_chip(area, *color),
+            Paint::Solid(color) if is_knob(area) => self.draw_knob(area, *color, area.opacity),
             Paint::Solid(color) => {
                 if !self.fill_thin(area, *color) && !(area.leaf && self.fill_parts(area, *color)) {
                     self.fill_cells(area, *color);
@@ -145,6 +139,16 @@ impl Drawer<'_> {
                 if let Some(place) = self.grid.get_mut(x, y) {
                     *place = cell;
                 }
+            }
+        }
+    }
+
+    /// A round thing in two cells takes the middle of them, so that what it is on is seen at both sides.
+    pub(super) fn draw_knob(&mut self, area: &CellsBox, color: u32, opacity: f32) {
+        let e = area.edges;
+        for (x, half) in [(e.left, '▐'), (e.left + 1, '▌')] {
+            if contains(&area.clip, x, e.top) {
+                self.put(x, e.top, half as u32, color, opacity);
             }
         }
     }
@@ -369,20 +373,11 @@ fn is_chip(area: &CellsBox) -> bool {
             .is_some_and(|lines| is_flat(area, lines))
 }
 
-/// The part of a box within the lines of its frame. They are in the middle of their cells, so half of what fills those
-/// would be outside.
-fn inside_frame(area: &CellsBox) -> CellsBox {
-    let mut area = *area;
-    let e = &mut area.edges;
-    if let Some(lines) = &area.lines
-        && lines.room == [true; 4]
-        && lines.widths.iter().all(|w| (0.01..BLOCKS).contains(w))
-        && e.right - e.left >= 2
-        && e.bottom - e.top >= 2
-    {
-        *e = e.grow(-1);
-    }
-    area
+/// Whether a box is round, and as high as a line: what is moved in a switch.
+fn is_knob(area: &CellsBox) -> bool {
+    let e = &area.edges;
+    let is_round = area.radii.iter().all(|r| *r >= WIDTH);
+    area.leaf && area.lines.is_none() && is_round && (e.right - e.left, e.bottom - e.top) == (2, 1)
 }
 
 /// The color of a gradient somewhere in a box of a size.

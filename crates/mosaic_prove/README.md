@@ -232,8 +232,9 @@ How to build on this (states, kernels, wording) is in the documentation of `lib.
 | `key` | Which changes of a program change the key |
 | `kernel::tests` | The graph of a kernel, its columns, its normal form, circuits, the search and its proofs, each against trying all inputs of random calculations. Runs of random functions against the reference evaluator |
 | `kernels` | Kernels in Mosaic with the answers that they should get, every function of `Lanes` against its rule in the specification, mistakes in the kernels of the examples, and what the checker hands over: needs `--features check` |
+| `library` | `mosaic check --strict` for every component of the library and the examples: nothing panics, and most have an answer. `MOSAIC_PROVE_SHOW=1` prints every word: needs `--features check` |
 | `programs` | Functions of the library, compiled by `mosaic_check`: `cargo test -p mosaic_prove --features check` |
 
 `MOSAIC_PROVE_SEEDS` and `MOSAIC_PROVE_FROM` choose the random programs of `layout` and `exec`, and `MOSAIC_PROVE_RUNS` the number of runs in `agree`. `MOSAIC_PROVE_ONLY=lists.Groups` prints the answers of one component of `spec`. Whoever changes the layout engine or adds to the language changes the model too: `layout` and `exec` say what is missing.
 
-The other sources in `tests` go through a small compiler in `tests/small`, which knows just enough of the language. It was needed because `mosaic_check` didn't make components yet.
+The other sources in `tests` go through a small compiler in `tests/small`, which knows just enough of the language. That way a test can say something about code that `mosaic_check` refuses, and doesn't need the library.

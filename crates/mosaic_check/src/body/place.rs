@@ -467,7 +467,9 @@ impl<'a> Body<'_, 'a> {
                     self.c.funcs[func].source,
                     crate::decl::Source::Value(_) | crate::decl::Source::Intrinsic
                 );
-                let what = if is_computed {
+                let what = if self.c.is_foreign_const(func) {
+                    "a constant"
+                } else if is_computed {
                     "a computed value"
                 } else {
                     "the result of a call"

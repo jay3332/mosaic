@@ -401,7 +401,7 @@ A component that declares a property or event with one of these names gets it in
 ```mosaic
 theme Studio {
   color {
-    accent = oklch(0.56, 0.19, 259)
+    accent = oklch(0.5, 0.19, 259)
     on_accent = #ffffff
   }
   space { md = 16px }
@@ -428,7 +428,7 @@ template Tinted(tint: Color) for Button {
 
 component SaveBar {
   event save()
-  Row(pad: space.md, when self.width < 480px { set pad = space.sm }) {
+  Row(width: .fill, pad: space.md, when self.width < 480px { set pad = space.sm }) {
     Button(use Primary, on click => save()) { "Save" }
     Button(use Tinted(raw oklch(0.7, 0.2, 30)), on click => save()) { "Save a copy" }
   }
@@ -576,7 +576,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.
-- `focus.to("id")` of the `focus` service moves the keyboard to a view of the calling component.
+- `focus.to("id")` of the `focus` service moves the keyboard to a view of the calling component. `SearchField(id: "search")` is one too, but not what is inside of it.
 
 **Gestures** are state machines the compiler can analyze, attached with `use`:
 
@@ -719,7 +719,9 @@ extern c "sqlite3.h" link "sqlite3" {
 }
 
 extern rust "image" version "0.25" {
-  pure func decode(bytes: Bytes) -> Result<Bitmap, string> = "|b| image::load_from_memory(b)…"
+  type Picture = "DynamicImage"
+  pure func decode(bytes: Bytes) -> Result<Picture, string> = "load_from_memory"
+  pure func width(picture: Picture) -> uint32 = "|p| p.width()"
 }
 
 extern js "marked" version "18" {
@@ -775,7 +777,7 @@ app Notes {
 A file with no `app` runs its only exported component, or the one called `App`.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
-`system.platform()` is known when compiling, so code for other platforms isn't part of a build.
+`system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build.
 
 **Fidelity** says how alike the targets must be:
 

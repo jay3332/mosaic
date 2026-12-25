@@ -11,6 +11,9 @@ type Percent = int where self >= 0 && self <= 100
 
 extern js "./library.mjs" {
   type Counter close: stop_counter
+  const most: int
+  const least: int = "() => module.most - 1"
+  func moment() -> string
   func start_counter(from: int) -> Counter
   func next(counter: Counter) -> int = "c => ++c.n"
   func stop_counter(counter: Counter) = "stop"
@@ -66,6 +69,7 @@ func ok_each() -> string {
   return each([1, 2, 3], n => n + step).map(n => "$n").join(" ")
 }
 func ok_whole() -> int = echo(5.0)
+func ok_constants() -> string = "${most} ${least} ${moment()}"
 func ok_percent() -> int = int(percent(100))
 func bad_fraction() -> int = echo(1.5)
 func bad_range() -> int = echo(4294967296.0)

@@ -1,6 +1,6 @@
 //! Bytes for a terminal, as few as possible.
 
-use crate::color::{Depth, OWN, ansi, brightness, indexed, readable, stands_out};
+use crate::color::{Depth, OWN, ansi, brightness, indexed, is_tinted, readable, stands_out};
 use crate::draw::Look;
 use crate::grid::{Cell, attr, text};
 
@@ -20,9 +20,14 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         Depth::Ansi => {
             out.fg = numbered(out.fg, ansi);
             out.bg = numbered(out.bg, ansi);
-            // Letters are easier to read on the darker form of a color, except in pictures.
-            if matches!(out.bg >> 8, 9..15) && out.text != '▀' as u32 {
+            if out.text == '▀' as u32 {
+                // A part of a picture.
+            } else if matches!(out.bg >> 8, 9..15) {
+                // Letters are easier to read on the darker form of a color.
                 out.bg -= 8 << 8;
+            } else if out.bg >> 8 == 15 && is_tinted(cell.bg, look.surface) {
+                // What is chosen on white must not be white.
+                out.bg = 7 << 8 | NUMBERED;
             }
             let behind = if out.bg == OWN {
                 numbered(look.bg, ansi)
@@ -47,7 +52,9 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         Depth::None => {
             let bg = if cell.bg == OWN { look.bg } else { cell.bg };
             let page = if page == OWN { look.bg } else { page };
-            if stands_out(bg, page) || cell.attrs & attr::MARK != 0 {
+            let is_chosen = cell.attrs & attr::MARK != 0
+                || cell.bg != OWN && !is_block(cell.text) && is_tinted(bg, look.surface);
+            if stands_out(bg, page) || is_chosen {
                 out.attrs |= attr::REVERSE;
             } else if cell.fg != OWN && (brightness(cell.fg) - brightness(bg)).abs() < 100 {
                 out.attrs |= attr::DIM;

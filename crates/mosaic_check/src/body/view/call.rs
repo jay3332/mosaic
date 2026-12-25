@@ -4,8 +4,10 @@ use std::rc::Rc;
 
 use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    CellId, Code, CompUse, Expr, ExprKind, Handler, HandlerEvent, Node, Ty, TyId, TypeTable, View,
+    CellId, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Node,
+    Ty, TyId, TypeTable, View,
 };
 use mosaic_syntax::ast::{self, ArgMode};
 
@@ -13,11 +15,14 @@ use super::super::infer::{Arg, Callee, Defaults, Given};
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
+use super::fit::Fitter;
 use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
 use super::template::has_use;
+use crate::checker::Checker;
 use crate::comps::{ViewSig, ViewTarget};
 use crate::decl::OtherId;
+use crate::templates::Used;
 
 impl<'a> Body<'_, 'a> {
     /// Shows something that has a name: a built-in view, a component, a layout, a drawing or a platform view.
@@ -69,22 +74,34 @@ impl<'a> Body<'_, 'a> {
                 call.values[own.prop] = Some(own.value.clone());
             }
         }
+        // What the last template says about properties, until another one asks for their values.
+        let mut last = Styling::default();
         if has_templates {
-            styling = self.theme_templates(&mut call);
+            styling = self.theme_templates(&mut call, &mut last);
         }
-        for template in std::mem::take(&mut call.templates) {
-            let template = self.template(&call, template, false);
-            self.weaker_values(&mut call, &template);
-            styling.over(template, &self.c.program.types);
+        for asked in std::mem::take(&mut call.templates) {
+            // `gestures` took the others.
+            if let Some(Used::Template(id)) = self.used(&call, asked) {
+                self.weaker_values(&mut call, &std::mem::take(&mut last));
+                let template = self.template(&call, id, asked, false);
+                last.own.clone_from(&template.own);
+                styling.over(template, &self.c.program.types);
+            }
         }
         arguments.sheet = ranked.sheet(&self.c.program.types);
         styling.over(arguments, &self.c.program.types);
+        if call.rules.iter().any(|(_, styles)| has_use(styles)) {
+            self.weaker_values(&mut call, &last);
+        }
         self.open_rules();
         for (cond, styles) in &call.rules {
             let rule = self.rule(&call, cond, styles, false);
             styling.over(rule, &self.c.program.types);
         }
         self.close_rules();
+        let module = self.env.module;
+        self.c
+            .note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
         let in_text = call.sig.target == ViewTarget::Node(NodeKind::Text);
         let outer = std::mem::replace(&mut self.in_text, in_text);
         let slot = self.children(&mut call, &mut children);
@@ -141,6 +158,9 @@ impl<'a> Body<'_, 'a> {
         usage.outer_rules = styling.sheet.rules;
         usage.outer_handlers = outer_handlers;
         usage.outer_gestures = gestures;
+        if has_templates {
+            self.sized(&mut usage);
+        }
         out.push(View::Comp(Box::new(usage)));
     }
 
@@ -279,8 +299,11 @@ impl<'a> Body<'_, 'a> {
             }
         }
         for value in &call.own {
-            if value.mode == ArgMode::Plain {
-                self.written_out(value.name, value.value);
+            let code = own.iter().find(|own| own.prop == value.prop);
+            if value.mode == ArgMode::Plain
+                && let Some(code) = code
+            {
+                self.written_out(value.name, value.value, &code.value.expr);
             }
         }
         own
@@ -375,46 +398,57 @@ impl<'a> Body<'_, 'a> {
         own: &[Own],
         slot: Option<(usize, Expr)>,
     ) -> Vec<(CellId, Code)> {
-        let mut props = Vec::new();
-        for prop in 0..call.sig.cells.len() {
-            let mut value = match &slot {
-                Some((at, value)) if *at == prop => Some(Code::constant(value.clone())),
-                _ => None,
-            };
-            for own in own.iter().filter(|own| own.prop == prop) {
-                let Some(cond) = &own.cond else {
-                    value = Some(own.value.clone());
-                    continue;
-                };
-                let base = value.take().or_else(|| self.default_here(call, own, prop));
-                let Some(base) = base else {
-                    break;
-                };
-                value = self.only_when(cond, &own.value, base);
-            }
-            if let Some(value) = value {
-                props.push((call.sig.cells[prop], value));
-            }
+        let mut values = vec![None; call.sig.cells.len()];
+        if let Some((at, value)) = slot {
+            values[at] = Some(Code::constant(value));
         }
-        props
+        let mut finals = Finals::new(values, own);
+        for prop in 0..call.sig.cells.len() {
+            self.final_value(call, &mut finals, prop);
+        }
+        let values = call.sig.cells.iter().zip(finals.values);
+        values
+            .filter_map(|(cell, value)| Some((*cell, value?)))
+            .collect()
     }
 
     /// Notes what a template says about properties without an argument, for the templates after it.
     pub(super) fn weaker_values(&mut self, call: &mut Use<'a>, template: &Styling) {
-        for own in &template.own {
-            if call.own.iter().any(|v| v.prop == own.prop) {
-                continue;
-            }
-            let value = match &own.cond {
-                None => Some(own.value.clone()),
-                Some(cond) => {
-                    let base = call.values[own.prop].take();
-                    let base = base.or_else(|| self.default_here(call, own, own.prop));
-                    base.and_then(|base| self.only_when(cond, &own.value, base))
-                }
-            };
-            call.values[own.prop] = value;
+        let mut own = template.own.clone();
+        own.retain(|own| !call.own.iter().any(|v| v.prop == own.prop));
+        if own.is_empty() {
+            return;
         }
+        let mut finals = Finals::new(std::mem::take(&mut call.values), &own);
+        for one in &own {
+            self.final_value(call, &mut finals, one.prop);
+        }
+        call.values = finals.values;
+    }
+
+    /// Puts everything that is said about a property together.
+    fn final_value(&mut self, call: &Use<'a>, finals: &mut Finals<'_>, prop: usize) {
+        if std::mem::replace(&mut finals.is_done[prop], true) {
+            return;
+        }
+        let mut value = finals.values[prop].take();
+        let said: Vec<&Own> = finals.own.iter().filter(|own| own.prop == prop).collect();
+        // What is below a value without a condition never counts.
+        let first = said.iter().rposition(|own| own.cond.is_none());
+        for own in &said[first.unwrap_or(0)..] {
+            let Some(cond) = &own.cond else {
+                value = Some(own.value.clone());
+                continue;
+            };
+            let base = value
+                .take()
+                .or_else(|| self.default_here(call, finals, own.value.expr.span, prop));
+            let Some(base) = base else {
+                break;
+            };
+            value = self.only_when(cond, &own.value, base);
+        }
+        finals.values[prop] = value;
     }
 
     /// A value that only counts while a condition holds.
@@ -433,34 +467,47 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The default of a property as the caller can compute it, for a rule that only sometimes sets the property.
-    fn default_here(&mut self, call: &Use<'a>, own: &Own, prop: usize) -> Option<Code> {
+    fn default_here(
+        &mut self,
+        call: &Use<'a>,
+        finals: &mut Finals<'_>,
+        at: Span,
+        prop: usize,
+    ) -> Option<Code> {
         let comp = call.sig.comp()?;
+        let Some(default) = self.default_code(call, comp, prop) else {
+            // That there is no value was reported, unless it is a slot.
+            let is_slot = call.types[prop] == TypeTable::VIEW;
+            return is_slot.then(|| self.empty_slot(at));
+        };
+        // It can depend on other properties, which are what this call makes them.
+        let mut open = vec![default.clone()];
+        let mut seen = vec![false; call.sig.cells.len()];
+        while let Some(code) = open.pop() {
+            for cell in self.c.cells_read(comp, &code) {
+                let other = call.sig.cells.iter().position(|own| *own == cell);
+                let Some(other) = other.filter(|other| !seen[*other]) else {
+                    continue;
+                };
+                seen[other] = true;
+                self.final_value(call, finals, other);
+                if finals.values[other].is_none() {
+                    open.extend(self.default_code(call, comp, other));
+                }
+            }
+        }
+        let to = self.here();
+        let mut fitter = Fitter::new(self.c, comp, to, at);
+        fitter.values(call, &finals.values);
+        Some(fitter.fitted(&default))
+    }
+
+    /// The default of a property as the component says it.
+    fn default_code(&mut self, call: &Use<'a>, comp: CompId, prop: usize) -> Option<Code> {
         let cell = call.sig.cells[prop];
         self.c.cell_code(comp, cell, call.given.name);
         let props = &self.c.program.comps[comp].props;
-        let default = props.iter().find(|p| p.cell == cell)?.default.clone();
-        let Some(default) = default else {
-            // That there is no value was reported, unless it is a slot.
-            let is_slot = call.types[prop] == TypeTable::VIEW;
-            return is_slot.then(|| self.empty_slot(own.value.expr.span));
-        };
-        if self.c.is_movable(&default) {
-            let mut default = default;
-            if !call.type_args.is_empty() {
-                self.c.fill_params(&mut default, &call.type_args);
-            }
-            return Some(default);
-        }
-        let name = call.sig.sig.params[prop].name;
-        self.report(
-            Diagnostic::error(
-                "style.rule_property",
-                own.value.expr.span,
-                format!("the default of `{name}` depends on other values of `{}`, so there is nothing here to go back to when the condition doesn't hold", call.sig.sig.name),
-            )
-            .note(format!("give `{name}` a value in the arguments too")),
-        );
-        None
+        props.iter().find(|p| p.cell == cell)?.default.clone()
     }
 
     fn empty_slot(&mut self, span: Span) -> Code {
@@ -712,5 +759,52 @@ impl<'a> Body<'_, 'a> {
         };
         let ty = self.c.ty(Ty::Service(service, comp));
         Expr::new(ExprKind::MakeService(comp, values), ty, given.span)
+    }
+}
+
+/// The values of the properties in a call, while they are put together.
+struct Finals<'o> {
+    values: Vec<Option<Code>>,
+    is_done: Vec<bool>,
+    /// What is said about them, the strongest last.
+    own: &'o [Own],
+}
+
+impl<'o> Finals<'o> {
+    fn new(values: Vec<Option<Code>>, own: &'o [Own]) -> Self {
+        Self {
+            is_done: vec![false; values.len()],
+            values,
+            own,
+        }
+    }
+}
+
+impl Checker<'_> {
+    /// The cells of a component that code of it reads, also through its functions.
+    fn cells_read(&self, comp: CompId, code: &Code) -> Vec<CellId> {
+        let mut read = Vec::new();
+        let mut funcs: Vec<FuncId> = Vec::new();
+        let mut look = |e: &Expr, funcs: &mut Vec<FuncId>| {
+            each_expr(e, &mut |e| match &e.kind {
+                ExprKind::Cell(cell) if !read.contains(cell) => read.push(*cell),
+                ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
+                    let owner = self.program.funcs[*func].owner;
+                    if owner.is_some_and(|(of, _)| of == comp) && !funcs.contains(func) {
+                        funcs.push(*func);
+                    }
+                }
+                _ => {}
+            });
+        };
+        look(&code.expr, &mut funcs);
+        let mut at = 0;
+        while let Some(func) = funcs.get(at) {
+            at += 1;
+            if let FuncBody::Expr(body) = &self.program.funcs[*func].body {
+                look(body, &mut funcs);
+            }
+        }
+        read
     }
 }

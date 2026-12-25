@@ -79,7 +79,6 @@ pub(super) enum Does {
 #[derive(Clone, Debug)]
 pub(super) struct PlannedCall {
     pub method: FuncId,
-    pub args: Vec<Fixed>,
     /// The answer, if it is there at once.
     pub answer: Option<Fixed>,
     /// It could have come later.
@@ -93,10 +92,12 @@ pub(super) struct Done {
     pub steps: Vec<Vec<String>>,
     /// The state after each step.
     pub states: Vec<Real>,
+    /// Why there are no more of them, if some are missing.
+    pub failed: Option<Failed>,
 }
 
 /// The cells in a state of a run.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, PartialEq, Default, Debug)]
 pub(super) struct Real {
     /// Those of the component.
     pub cells: Vec<Fixed>,
@@ -131,7 +132,7 @@ struct World {
     /// The answer for a call that was just made.
     answer: Option<Value>,
     /// Calls that were made in this step.
-    calls: Vec<(FuncId, Vec<Value>)>,
+    calls: Vec<FuncId>,
     /// Calls that nobody has answered yet.
     open: Vec<(OperationId, FuncId)>,
     /// The program asked for something that has no answer in the plan.
@@ -217,7 +218,7 @@ impl Platform for Shared {
                 world.answer = answer;
                 return Ok(Value::Bool(world.answer.is_some()));
             }
-            world.calls.push((func, arguments.to_vec()));
+            world.calls.push(func);
             let planned = world.plan.pop_front();
             let planned = planned.filter(|(method, _)| *method == func);
             world.answer = planned.ok_or_else(|| world.surprise(name))?.1;
@@ -245,14 +246,21 @@ impl Stage {
         }
     }
 
-    /// Does what is planned, as long as the program does too.
-    pub fn run(&self, given: &Given, plan: &[Planned]) -> Result<Done, Failed> {
-        let program = &*self.program;
-        let mut run = Run::new(self, given)?;
+    /// Does what is planned, as long as the program makes the calls of the plan. What its cells are is up to the program: the model may know
+    /// less about them.
+    pub fn run(&self, given: &Given, plan: &[Planned]) -> Done {
         let mut done = Done {
             steps: Vec::new(),
             states: Vec::new(),
+            failed: None,
         };
+        done.failed = self.try_all(given, plan, &mut done).err();
+        done
+    }
+
+    fn try_all(&self, given: &Given, plan: &[Planned], done: &mut Done) -> Result<(), Failed> {
+        let program = &*self.program;
+        let mut run = Run::new(self, given)?;
         for (index, step) in plan.iter().enumerate() {
             {
                 let mut world = run.world.borrow_mut();
@@ -278,21 +286,23 @@ impl Stage {
                     words.push(format!("{} at once", self.answers(call.method, answer)));
                 }
             }
-            done.steps.push(words);
             if !run.is_as_planned(step) {
                 return Err(run.failed(index));
             }
+            let mut state = run.state();
             // What the screen brings about by itself has to be planned.
             let next = plan.get(index + 1);
             if !matches!(next, Some(next) if matches!(next.does, Does::Frame)) {
                 run.frame();
-                if !run.is_as_planned(step) {
+                let before = std::mem::replace(&mut state, run.state());
+                if !run.is_as_planned(step) || before.cells != state.cells {
                     return Err(run.failed(index));
                 }
             }
-            done.states.push(run.state());
+            done.steps.push(words);
+            done.states.push(state);
         }
-        Ok(done)
+        Ok(())
     }
 
     fn answers(&self, method: FuncId, value: &Fixed) -> String {
@@ -389,13 +399,6 @@ impl<'a> Run<'a> {
         state
     }
 
-    fn cells(&self) -> Vec<Fixed> {
-        let world = self.world.borrow();
-        let own = world.cells.get(&self.stage.comp);
-        let own = own.and_then(|instances| instances.values().next());
-        own.map_or_else(Vec::new, |cells| self.fixed(self.stage.comp, cells))
-    }
-
     fn fixed(&self, comp: CompId, cells: &[Value]) -> Vec<Fixed> {
         let program = &*self.stage.program;
         let ids = &self.stage.cells[comp.0 as usize];
@@ -416,27 +419,14 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Whether the last step did what was planned, and nothing else.
+    /// Whether the last step made the calls that were planned, and no others.
     fn is_as_planned(&self, step: &Planned) -> bool {
         if self.runtime.stopped().is_some() {
             return false;
         }
-        let program = &*self.stage.program;
         let world = self.world.borrow();
-        let same_calls = world.calls.len() == step.calls.len()
-            && world.calls.iter().zip(&step.calls).all(|(call, planned)| {
-                let interface = &program.funcs[planned.method];
-                let first = interface.captures as usize;
-                let types = interface.locals.iter().skip(first).map(|local| local.ty);
-                let args = call.1.iter().zip(types);
-                let args = args.map(|(arg, ty)| Fixed::from_interp(program, ty, arg));
-                call.0 == planned.method
-                    && args.zip(&planned.args).all(|(arg, plan)| arg.is_near(plan))
-            });
-        let cells = self.cells();
-        same_calls
-            && cells.len() == step.cells.len()
-            && cells.iter().zip(&step.cells).all(|(a, b)| a.is_near(b))
+        let planned = step.calls.iter().map(|call| call.method);
+        world.calls.iter().copied().eq(planned)
     }
 
     /// Does one step, and says in words what that was.

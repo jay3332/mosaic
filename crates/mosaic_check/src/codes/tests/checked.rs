@@ -9,40 +9,7 @@ use crate::codes::{Entry, all, files};
 
 /// Codes that the checker doesn't give for their example yet. This list only gets shorter: a code that works has to be
 /// taken out, and in the end nothing is left but what [`ELSEWHERE`] and [`NOT_SHOWN`] have.
-const NOT_YET: &[&str] = &[
-    "asset.font",
-    "budget.form",
-    "extern.close",
-    "extern.language",
-    "extern.option",
-    "extern.out",
-    "extern.type",
-    "extern.version",
-    "kernel.keep",
-    "kernel.lanes",
-    "kernel.nothing_to_verify",
-    "kernel.over",
-    "kernel.target",
-    "kernel.type",
-    "kernel.unverified",
-    "kernel.verify",
-    "platform.impl",
-    "platform.name",
-    "platform.target",
-    "spec.fact",
-    "spec.given",
-    "spec.outside",
-    "spec.which_state",
-    "template.cycle",
-    "template.duplicate",
-    "template.property",
-    "template.unknown",
-    "theme.contrast",
-    "theme.cycle",
-    "theme.duplicate_token",
-    "theme.missing_token",
-    "theme.pair",
-];
+const NOT_YET: &[&str] = &["asset.font"];
 
 /// Codes whose right example still gets a diagnostic that it shouldn't.
 const RIGHT_NOT_YET: &[&str] = &[];
@@ -58,7 +25,6 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("export.type", "building a library"),
     ("extern.library", "building for a target"),
     ("extern.mismatch", "building for a target"),
-    ("extern.target", "building for a target"),
     ("kernel.refuted", "mosaic_prove"),
     ("kernel.too_many_inputs", "mosaic_prove"),
     ("kernel.unknown", "mosaic_prove"),

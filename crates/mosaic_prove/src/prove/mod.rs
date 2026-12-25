@@ -8,7 +8,7 @@ mod search;
 use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Program};
-use mosaic_solver::{Formula, Outcome, Rational};
+use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
@@ -72,7 +72,7 @@ pub struct Prover<'p> {
     pub options: Options,
     pub(crate) names: Rc<Names>,
     /// What an answer may take for granted.
-    assumed: Assumed,
+    pub(crate) assumed: Assumed,
 }
 
 /// Restrictions of the runs that an answer is about.
@@ -81,9 +81,27 @@ pub(crate) struct Assumed {
     /// What a component gets as `children` fits where the component puts it, stays there, and has a height of its own: a `Scroll` or something
     /// that fills the height could make the component as high as the window, however low that is.
     pub passed_fits: bool,
+    /// The window is one that somebody reads in: see [`Assumed::window_is_usual`].
+    pub usual_window: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
     /// is for finding examples that a person takes seriously.
     pub usual_texts: bool,
+}
+
+/// The least size of a window in px in which people read: 1280 by 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10.
+const LEAST_WINDOW: [i64; 2] = [320, 256];
+
+impl Assumed {
+    /// Whether the window is at least [`LEAST_WINDOW`], and at least as large as what the component gets.
+    fn window_is_usual(window: [&Term; 2], given: [&Term; 2]) -> Formula {
+        let [width, height] = LEAST_WINDOW;
+        Formula::and([
+            window[0].ge(width),
+            window[0].ge(given[0]),
+            window[1].ge(given[1]),
+            given[1].ge(height),
+        ])
+    }
 }
 
 /// The answers to a `spec`.
@@ -234,13 +252,13 @@ impl<'p> Prover<'p> {
         at_once: usize,
         limits: Limits,
     ) -> Case<'p> {
-        self.case_with(comp, givens, at_once, limits, false)
+        self.case_with(comp, givens, at_once, limits, None)
     }
 
     /// Makes a component for the state graph. `may_stop` says that code of its view may stop, which usually only counts in states where it
     /// doesn't.
     pub(crate) fn case_that(&self, comp: CompId, givens: &[Code], may_stop: bool) -> Case<'p> {
-        self.case_with(comp, givens, 1, Limits::default(), may_stop)
+        self.case_with(comp, givens, 1, Limits::default(), Some(may_stop))
     }
 
     fn case_with(
@@ -249,10 +267,11 @@ impl<'p> Prover<'p> {
         givens: &[Code],
         at_once: usize,
         limits: Limits,
-        may_stop: bool,
+        over_time: Option<bool>,
     ) -> Case<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
-        machine.scene.may_stop = may_stop;
+        machine.scene.may_stop = over_time == Some(true);
+        machine.names_answers = over_time.is_none();
         machine.limits = limits;
         machine.limit_solver(self.options.steps);
         machine.more_facts.clone_from(&self.options.more);
@@ -263,6 +282,12 @@ impl<'p> Prover<'p> {
             machine.texts.usual = Some(self.options.measure.clone());
         }
         let scope = machine.show(comp);
+        if self.assumed.usual_window {
+            let g = &mut machine.g;
+            let window = [&g.window.0, &g.window.1];
+            let fact = Assumed::window_is_usual(window, [&g.given_width, &g.given_height]);
+            g.cx.fact(fact);
+        }
         if self.assumed.passed_fits {
             let fits = machine.passed_fits();
             machine.g.cx.fact(fits);

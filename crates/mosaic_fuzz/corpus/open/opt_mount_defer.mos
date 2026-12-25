@@ -1,0 +1,22 @@
+// Chapter 8, "Mounting": a `defer` that stands directly in a `mount` runs when the instance is removed, all others at
+// the end of their block. So a function with a `defer`, or an inner block with one, can't be dissolved there.
+
+func a() { defer print("a") }
+
+component App {
+  mount { a() }
+  mount {
+    if true { defer print("b") }
+  }
+  "hi"
+}
+
+test "script" {
+  let view = render App()
+  print("text: ${view.text.words().join(" ")}")
+}
+
+// prints "a"
+// prints "b"
+// prints "text: hi"
+// ends

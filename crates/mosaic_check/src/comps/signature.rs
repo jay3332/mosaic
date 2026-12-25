@@ -436,11 +436,17 @@ impl<'a> Checker<'a> {
             self.check_reserved(name);
             return;
         }
-        if let Some((_, first)) = members.get(&name.name) {
+        if let Some((before, first)) = members.get(&name.name) {
             let word = self.comp_word(comp);
+            let is_platform = matches!(self.program.comps[comp].kind, CompKind::Platform(_));
+            let is_event = |what: &InstanceName| matches!(what.kind, InstanceKind::Event(..));
+            let code = match is_platform && is_event(before) != is_event(&what) {
+                true => "platform.name",
+                false => "component.duplicate_member",
+            };
             self.report(
                 Diagnostic::error(
-                    "component.duplicate_member",
+                    code,
                     name.span,
                     format!("this {word} already has a member `{}`", name.name),
                 )
@@ -621,6 +627,7 @@ impl<'a> Checker<'a> {
         let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
         self.comps[comp].def = Some(def);
         self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
+        self.comps[comp].specs = &ast.specs;
         let mut members = Members::default();
         let mut declared = Declared::default();
         self.declare_params(comp, &ast.params, def, &mut members, &mut declared);
@@ -726,38 +733,6 @@ impl<'a> Checker<'a> {
                 kind,
             };
             self.add_member(comp, param.name, what, members);
-        }
-    }
-
-    fn platform_signature(
-        &mut self,
-        id: OtherId,
-        ast: &'a ast::Platform,
-        module: ModuleId,
-        def: DefinitionId,
-    ) -> ViewSig {
-        let impls = ast.impls.iter();
-        let impls = impls.map(|(target, path)| (target.name, path.value.clone()));
-        let kind = CompKind::Platform(impls.collect());
-        let env = Env::module(module);
-        let names = TypeParams::from([]);
-        let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
-        self.comps[comp].def = Some(def);
-        self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
-        let written = ast.members.iter().map(|member| Written {
-            member,
-            module,
-            quiet: false,
-        });
-        self.comps[comp].written = written.collect();
-        let declared = self.declare_members(comp, def);
-        ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
-            prop_defs: declared.prop_defs,
-            cells: declared.cells,
-            events: declared.events,
-            def,
-            target: ViewTarget::Canvas(comp, NodeKind::Platform),
         }
     }
 
