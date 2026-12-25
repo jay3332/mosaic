@@ -1,5 +1,5 @@
 # All of Mosaic, tested again and again
-Status: stopped
+Status: handed over
 Updated: 2026-12-25 21:26 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
