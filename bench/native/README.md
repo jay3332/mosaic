@@ -69,7 +69,7 @@ What it uses:
 
 - **Input**, from outside, goes to the display server, not to the program: the XTEST extension on Linux, `CGEvent` on macOS. The program can't tell it from a mouse and a keyboard. From inside, events go to the program's own window.
 - **Pictures**: on Linux, the Damage extension tells when something was drawn into the window, which is how a compositor knows that it has something to do. What is drawn within 2 ms belongs to one picture. On macOS, ScreenCaptureKit gives every picture of the display with the time when it was shown. Then the pixels are compared, so a program that draws the same again has not changed anything. While scrolling on Linux, every drawing counts as a picture.
-- **Processor time and memory** are those of all processes of the program, so the helpers of Electron and WebKit are in them. `probe/usage.c` asks the kernel. The time is that of all threads, in user mode and in the kernel, and includes threads that have ended. The probe from outside and the display server are not in it. The probe inside does hardly more than write down times.
+- **Processor time and memory** are those of all processes of the program, so the helpers of Electron and WebKit are in them. `probe/usage.c` asks the kernel. The time is that of all threads, in user mode and in the kernel, and includes threads that have ended. The probe from outside and the display server are not in it. The probe inside does hardly more than write down times. Memory that several programs share, such as the code of a library, is divided among them. So the same program must not run a second time while its memory is measured, not even for another round of the same script.
 
 What is measured:
 
