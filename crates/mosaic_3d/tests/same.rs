@@ -1,6 +1,7 @@
 //! Both ways to paint a scene give the same picture.
 #![cfg(feature = "gpu")]
 
+mod random;
 mod scenes;
 
 use mosaic_3d::{GpuPainter, Painter, Quality, Scene, View};
@@ -9,8 +10,10 @@ use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Device, Target};
 use mosaic_paint::{IRect, Pixmap};
 
-/// Paints with the device, and reads the picture.
-fn paint(painter: &mut GpuPainter, d: &mut dyn Device, scene: &mut Scene, view: &View) -> Pixmap {
+/// Paints with the device, reads the picture, and gives everything back: a painter that is dropped leaves it on the device,
+/// and many scenes would fill that.
+fn paint(d: &mut dyn Device, scene: &mut Scene, view: &View) -> Pixmap {
+    let mut painter = GpuPainter::new();
     let target = d.texture(&TextureInfo::new(view.width, view.height, Format::Rgba8));
     painter.begin_frame(d);
     painter.paint(d, scene, view, target).unwrap();
@@ -22,6 +25,7 @@ fn paint(painter: &mut GpuPainter, d: &mut dyn Device, scene: &mut Scene, view: 
     };
     let pixels = d.read(Target::Texture(target), area);
     d.free_texture(target);
+    painter.trim(d);
     assert_eq!(d.check(), None);
     Pixmap::from_pixels(view.width, view.height, pixels).unwrap()
 }
@@ -54,7 +58,7 @@ fn compare(a: &Pixmap, b: &Pixmap) -> (f64, f64) {
 fn check(gpu: &Gpu, name: &str, scene: &mut Scene, view: &View, most: f64) -> Option<String> {
     let right = Painter::new().paint(scene, view);
     let is = gpu
-        .with_renderer(|r| paint(&mut GpuPainter::new(), r.device(), scene, view))
+        .with_renderer(|r| paint(r.device(), scene, view))
         .unwrap();
     let (mean, far) = compare(&right, &is);
     println!(
@@ -83,6 +87,26 @@ fn pictures_are_the_same() {
             view.quality = quality;
             wrong.extend(check(&gpu, name, &mut scene, &view, 0.01));
         }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`.
+#[test]
+fn random_scenes_are_the_same() {
+    let number = |name, other| std::env::var(name).map_or(other, |v| v.parse().unwrap());
+    let (first, count) = (number("SEED", 0), number("SCENES", 40));
+    let Some(gpu) = gpu() else { return };
+    let mut wrong = Vec::new();
+    for seed in first..first + count {
+        let (mut scene, view) = random::scene(seed);
+        wrong.extend(check(
+            &gpu,
+            &format!("random {seed}"),
+            &mut scene,
+            &view,
+            0.03,
+        ));
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }

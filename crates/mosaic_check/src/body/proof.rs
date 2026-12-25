@@ -513,6 +513,18 @@ impl<'a> Body<'_, 'a> {
                 )
             };
             diagnostic = diagnostic.note(note);
+        } else if misfit.verdict == Verdict::Sometimes && matches!(value.kind, ExprKind::Binary(..))
+        {
+            let what = match self.c.kind(self.c.underlying(value.ty)) {
+                Ty::Int(_) => Some("a product or quotient of two variables"),
+                Ty::Float | Ty::Float32 | Ty::Dim(_) => Some("a computation with fractions"),
+                _ => None,
+            };
+            if let Some(what) = what {
+                diagnostic = diagnostic.note(format!(
+                    "what {what} can give isn't worked out while compiling"
+                ));
+            }
         }
         let literal = |n: Number| self.number_literal(n, value.ty);
         let mut can_check = false;

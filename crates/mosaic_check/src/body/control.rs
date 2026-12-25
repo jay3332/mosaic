@@ -99,7 +99,7 @@ impl<'a> Body<'_, 'a> {
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
         self.binding = binding;
-        let Lowered { ir, pat } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        let Lowered { ir, pat, .. } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         self.binding = None;
         let span = pattern.span.to(value.span);
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
@@ -665,7 +665,7 @@ impl<'a> Body<'_, 'a> {
             let outer = std::mem::replace(&mut self.block, from);
             let reported = self.c.diagnostics.len();
             self.binding = blocks.map(|b| b[i]);
-            let Lowered { ir, pat } = self.pattern(&arm.pattern, ty, true, Role::Arm);
+            let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
             self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);

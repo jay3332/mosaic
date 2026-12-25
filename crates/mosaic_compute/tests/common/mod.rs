@@ -119,8 +119,8 @@ pub const STOP: u32 = 1000;
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     Words(Vec<u32>),
-    /// The item, the reason, and whether only the card knows it.
-    Stopped(usize, u32, bool),
+    /// The item and the reason.
+    Stopped(usize, u32),
     /// Something else went wrong.
     Trouble(String),
 }
@@ -154,7 +154,7 @@ pub async fn run(compute: &mut Compute, order: &Order) -> Outcome {
     }
     match result {
         Ok(words) => Outcome::Words(words.to_vec()),
-        Err(Error::Stopped { at, code, place }) => Outcome::Stopped(at, code, place == Place::Card),
+        Err(Error::Stopped { at, code }) => Outcome::Stopped(at, code),
         Err(error) => Outcome::Trouble(error.to_string()),
     }
 }
@@ -205,8 +205,8 @@ impl Mail {
                 self.number(0);
                 self.words(words);
             }
-            Outcome::Stopped(at, code, is_card) => {
-                for number in [1, *at, *code as usize, (*is_card).into()] {
+            Outcome::Stopped(at, code) => {
+                for number in [1, *at, *code as usize] {
                     self.number(number);
                 }
             }
@@ -269,7 +269,7 @@ impl Letter<'_> {
     pub fn outcome(&mut self) -> Outcome {
         match self.number() {
             0 => Outcome::Words(self.words()),
-            1 => Outcome::Stopped(self.number(), self.number() as u32, self.number() != 0),
+            1 => Outcome::Stopped(self.number(), self.number() as u32),
             _ => Outcome::Trouble(self.text()),
         }
     }
