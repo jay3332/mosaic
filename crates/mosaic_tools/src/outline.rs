@@ -292,7 +292,10 @@ uses other 0.1.0
         assert!(text.contains("\nmain.mos  The start.\n"), "{text}");
         assert!(text.contains("\nparts/more.mos\n") && text.contains("\nparting.mos\n"));
         let place = path.strip_suffix("main.mos").unwrap();
-        assert!(text.starts_with(&format!("small 1.2.3, 3 files in {place}\n")), "{text}");
+        assert!(
+            text.starts_with(&format!("small 1.2.3, 3 files in {place}\n")),
+            "{text}"
+        );
         let json = outline.json();
         assert_eq!(
             json.at("files.0.declarations.0.parts.0.name")

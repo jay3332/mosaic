@@ -531,7 +531,12 @@ pub(super) struct Taken {
 
 impl Taken {
     /// The statements: `fail` gives what happens with a wrong value, and `drop` ends the one that was made.
-    pub(super) fn text(&self, declare: &str, drop: Option<&str>, fail: &dyn Fn(&str) -> String) -> String {
+    pub(super) fn text(
+        &self,
+        declare: &str,
+        drop: Option<&str>,
+        fail: &dyn Fn(&str) -> String,
+    ) -> String {
         let mut out = String::new();
         for (wrong, what) in &self.before {
             _ = writeln!(out, "  if ({wrong}) {}", fail(what));

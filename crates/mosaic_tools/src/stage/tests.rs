@@ -84,7 +84,10 @@ fn what_is_shown() {
         "{text}"
     );
     let text = refused(&small, "Box1", &[]);
-    assert!(text.contains("Box1"), "{text}");
+    assert!(
+        text.contains("Box1") && text.contains("There are `"),
+        "{text}"
+    );
     let text = refused(&small, "other.mos", &[]);
     assert!(text.contains("no file `other.mos`"), "{text}");
     let text = refused(&small, "/one", &[]);
@@ -194,7 +197,7 @@ component Wrong {
 }
 
 const PEOPLE: &str = "\
-struct Person { name: string  age: int }
+export struct Person { name: string  age: int }
 export component Row1 {
   property person: Person
   property note: string

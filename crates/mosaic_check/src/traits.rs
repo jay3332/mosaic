@@ -36,7 +36,8 @@ impl Checker<'_> {
             Ty::Error | Ty::Never => return true,
             Ty::Param(i, _) => {
                 let param = env.generics.get(*i as usize);
-                return param.is_some_and(|g| has_bound(g, of, args)) || self.may_have_more(ty, env);
+                return param.is_some_and(|g| has_bound(g, of, args))
+                    || self.may_have_more(ty, env);
             }
             Ty::SelfTy => return env.this_trait == Some(of),
             _ => {}

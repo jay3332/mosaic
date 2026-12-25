@@ -9,6 +9,7 @@ reset.css     rules for the browser's own elements
 build.mjs     builds examples: does what the generator will do, with the bundler that bench/web has
 examples/     hello, counter, rows, todo: .mos, app.js, app.css, index.html, parts.json (parts that are used), bench.json (selectors for bench/web)
 tests/        node tests/run.mjs [part of a file name] [part of a test name]
+dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
 Five modules have no section below, only comments: `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
@@ -570,6 +571,7 @@ What several modules use counts for none of them. Everything together is 23.9 kB
 
 Remove a line when it is done.
 
+- The shorter forms of components in section 2: one that is used once is written into its user, and one without state, effects and blocks has no instance.
 - Tokens inside of values that come from outside of a part with another theme have to be set by the program.
 - There is no helper for classes of a parent that follow from children that change (`fx`, `fy`, `s`): see *Classes that change* in [`CSS.md`](CSS.md).
 - A `Text` that is the only child of a `Box` needs no element of its own.

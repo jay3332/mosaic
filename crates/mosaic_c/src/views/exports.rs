@@ -8,8 +8,8 @@ use std::fmt::Write;
 use mosaic_ir::{FuncId, LocalId};
 
 use super::Views;
-use super::flag_of;
 use super::border::{Border, Event, Exported, Taken, number};
+use super::flag_of;
 use super::plan::{How, Plan, Source};
 use super::site::Site;
 use super::text::Text;

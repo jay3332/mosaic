@@ -13,7 +13,7 @@ component Item {
     diary.note("+$name")
     defer { diary.note("-$name") }
   }
-  Button(height: 20px, on click => presses += 1) { "$name: $presses" }
+  Button(height: 24px, on click => presses += 1) { "$name: $presses" }
 }
 
 component Names {

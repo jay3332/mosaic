@@ -245,10 +245,8 @@ func either<T>(a: T, b: T) -> T = a
 func f() -> string = either(1, "a")
 func g(a: string) -> string = either(a, 2)
 func h(items: List<int>) -> List<int> = items.map(x => missing)
->> type.mismatch 2:19 `either(1, "a")`: this is a `string`, and an `int` is expected
->>   note: `int.parse(either(1, "a"))` reads a number, and gives `none` for other texts
->> type.mismatch 2:26 `1`: this is an `int`, and a `string` is expected
->>   fix (likely): write it as a text: 2:26 `1` -> `"1"`
+>> type.mismatch 2:29 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 2:29 `1` -> `"1"`
 >> type.mismatch 3:41 `2`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 3:41 `2` -> `"2"`
 >> warning name.unused 4:51 `x`: nothing uses the parameter `x`
@@ -276,9 +274,15 @@ func two() -> Missing9 {
   let value: Missing9 = json.decode("[]")
   return value
 }
+>> name.unknown 1:20 `Missing9`: there is no type `Missing9` here
+>> name.unknown 3:15 `Missing9`: there is no type `Missing9` here
+>> name.unknown 4:14 `Missing9`: there is no type `Missing9` here
 
 ## the result of a function for a trait
 trait Keyed { func key() -> string }
 struct User { id: int }
 extend User: Keyed { func key() -> int = "user/$id" }
 func main() { print(User(1).key()) }
+>> trait.missing_function 3:36 `int`: the result of `key` must be `string`
+>>   1:20 `key`: `Keyed.key` is declared here
+>>   fix (likely): change it to `string`: 3:36 `int` -> `string`

@@ -219,7 +219,7 @@ impl Build<'_> {
             .and(text);
         let object = cache.path(key, compiler.object_suffix());
         let needed = cache.path(key, "d");
-        if object.exists() && (!unit.includes || cache::is_current(&object, &needed, &unit.name)) {
+        if object.exists() && (!unit.includes || cache::is_current(&object, &needed, unit.name)) {
             cache::touch(&object);
             return Object::of(object, unit);
         }

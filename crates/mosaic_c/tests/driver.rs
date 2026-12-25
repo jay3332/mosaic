@@ -208,7 +208,13 @@ fn a_library_of_the_package() {
     let (object, archive) = (package.join("made.o"), package.join("lib/libtuning.a"));
     std::fs::create_dir_all(archive.parent().unwrap()).expect("a folder");
     let does = |command: &mut Command| assert!(command.status().expect("it runs").success());
-    does(Command::new("cc").arg("-c").arg(&made).arg("-o").arg(&object));
+    does(
+        Command::new("cc")
+            .arg("-c")
+            .arg(&made)
+            .arg("-o")
+            .arg(&object),
+    );
     does(Command::new("ar").arg("rcs").arg(&archive).arg(&object));
     let archived = Link {
         folders: &folders,

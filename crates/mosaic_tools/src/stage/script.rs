@@ -18,7 +18,7 @@ use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
 use super::{Extent, Refusal, Subject, Surroundings};
-use crate::answer::Failure;
+use crate::answer::{Failure, there_are};
 use crate::report::View;
 use crate::workspace::Workspace;
 
@@ -122,7 +122,7 @@ impl Play {
             if !all.iter().any(|(name, _)| name == theme) {
                 let all: Vec<_> = all.iter().map(|(name, _)| format!("`{name}`")).collect();
                 let failure = Failure::usage(format!("there is no theme `{theme}`"));
-                return Err(failure.hint(format!("There is {}.", all.join(", "))).into());
+                return Err(failure.hint(there_are(all.len(), &all.join(", "))).into());
             }
         }
         let mut key = Key::default();
@@ -319,7 +319,7 @@ fn take(
             let names: Vec<_> = all.iter().map(|c| format!("`{}`", c.name)).collect();
             let hint = match names.is_empty() {
                 true => format!("Write one with `service {by} for {service} {{ … }}`."),
-                false => format!("There is {}.", names.join(", ")),
+                false => there_are(names.len(), &names.join(", ")),
             };
             return Err(Failure::usage(format!(
                 "nothing called `{by}` implements the service `{service}`"

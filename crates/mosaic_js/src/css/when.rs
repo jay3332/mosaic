@@ -243,19 +243,25 @@ impl When {
 /// The same without saying of a view that is there at most once that it isn't like something: it is missing, or it is there and something of that isn't so.
 /// `:has` can't be in itself, so a selector can only say such a thing of what has nothing more inside.
 pub(crate) fn unfolded(all: &All) -> When {
-    let within = |id: Marker, once: bool, inside: &When| {
-        let each = |all: &All| When::fact(Fact::Content(id, once, all.clone()));
-        inside.0.iter().map(each).fold(When::never(), When::or)
+    let each = |when: &When, fact: &dyn Fn(All) -> Fact| {
+        let one = |all: &All| When::fact(fact(all.clone()));
+        when.0.iter().map(one).fold(When::never(), When::or)
     };
     let mut out = When::always();
     for term in all {
         let part = match (&term.fact, term.holds) {
-            (Fact::Content(id, once, inside), true) => within(*id, *once, &unfolded(inside)),
+            (Fact::Content(id, once, inside), true) => {
+                each(&unfolded(inside), &|all| Fact::Content(*id, *once, all))
+            }
+            (Fact::Parent(id, around), true) => {
+                each(&unfolded(around), &|all| Fact::Parent(*id, all))
+            }
             (Fact::Content(id, true, inside), false) if !inside.is_empty() => {
                 let missing = Fact::Content(*id, true, Vec::new());
                 let not = When(vec![inside.clone()]).not();
                 let not = not.0.iter().map(unfolded).fold(When::never(), When::or);
-                When::fact(missing).not().or(within(*id, true, &not))
+                let there = each(&not, &|all| Fact::Content(*id, true, all));
+                When::fact(missing).not().or(there)
             }
             _ => When::always().and_term(term),
         };
