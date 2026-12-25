@@ -2,6 +2,7 @@
 
 #[cfg(target_vendor = "apple")]
 mod apple;
+
 mod control;
 mod decode;
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -9,6 +10,7 @@ mod dl;
 mod output;
 mod play;
 mod source;
+mod threads;
 #[cfg(windows)]
 mod windows;
 

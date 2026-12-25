@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Media::Audio::{
@@ -21,6 +21,7 @@ use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl, PCWSTR, PWSTR};
 
 use super::{Device, Fill, Moment};
 use crate::play::Frame;
+use crate::threads;
 use crate::windows::com::{Com, Unused};
 use crate::windows::wide;
 
@@ -301,10 +302,8 @@ pub(super) fn open(name: &str, fill: impl FnOnce() -> Fill) -> Option<Box<dyn De
     let mut fill = fill();
     let is_closing = Arc::new(AtomicBool::new(false));
     let closing = Arc::clone(&is_closing);
-    let thread = thread::Builder::new()
-        .name("speaker".to_owned())
-        .spawn(move || stream.run(&mut fill, &closing))
-        .ok()?;
+    let run = move || stream.run(&mut fill, &closing);
+    let thread = threads::begin("speaker", Box::new(run))?;
     Some(Box::new(Speaker {
         rate,
         devices,

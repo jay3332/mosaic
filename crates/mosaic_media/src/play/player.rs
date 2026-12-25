@@ -3,13 +3,14 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use super::engine::Message;
 use super::feed::{Feeder, Order};
 use super::mix::{Command, Facts};
 use super::track::{Problem, Shared, State, Track};
+use super::within;
+use crate::threads::{self, Sender, channel};
 
 /// Plays long recordings, one after the other and without a gap. No function waits for anything.
 pub struct Player {
@@ -68,7 +69,7 @@ impl Player {
             orders: orders.clone(),
             shared: Arc::clone(&shared),
         };
-        let _ = self.engine.send(begin);
+        self.engine.send(begin);
         shared.jump(from);
         let feeder = Feeder::new(
             lane,
@@ -79,10 +80,7 @@ impl Player {
             from,
             self.speed,
         );
-        let is_there = std::thread::Builder::new()
-            .name("music".to_owned())
-            .spawn(move || feeder.run())
-            .is_ok();
+        let is_there = threads::begin("music", Box::new(move || feeder.run())).is_some();
         if !is_there {
             shared.fail(
                 track.id,
@@ -139,14 +137,14 @@ impl Player {
 
     /// How loud it is, from 0 to 1.
     pub fn set_volume(&mut self, volume: f32) {
-        self.volume = volume.clamp(0.0, 1.0);
+        self.volume = within(volume, 0.0, 1.0);
         self.tell_volume();
     }
 
     /// Ends the sound and forgets the queue.
     pub fn stop(&mut self) {
         if let Some(current) = self.current.take() {
-            let _ = self.engine.send(Message::End { lane: current.lane });
+            self.engine.send(Message::End { lane: current.lane });
         }
         self.is_running = false;
     }
@@ -169,7 +167,7 @@ impl Player {
             .as_ref()
             .and_then(|current| current.orders.as_ref())
         {
-            let _ = orders.send(order);
+            orders.send(order);
         }
     }
 
@@ -179,7 +177,7 @@ impl Player {
         };
         self.is_running = is_running;
         let lane = current.lane;
-        let _ = self.engine.send(Message::Run { lane, is_running });
+        self.engine.send(Message::Run { lane, is_running });
         self.order(Order::Run(is_running));
     }
 
@@ -189,7 +187,7 @@ impl Player {
                 lane,
                 volume: self.volume,
             };
-            let _ = self.engine.send(Message::Mix { lane, command });
+            self.engine.send(Message::Mix { lane, command });
         }
     }
 }

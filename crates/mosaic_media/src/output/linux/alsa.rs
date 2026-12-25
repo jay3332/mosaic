@@ -5,11 +5,12 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
 use crate::dl::library;
 use crate::output::{Device, Fill, Moment};
 use crate::play::Frame;
+use crate::threads;
 
 const RATE: u32 = 48000;
 const PLAYBACK: c_int = 0;
@@ -165,10 +166,7 @@ pub(super) fn open(fill: impl FnOnce() -> Fill) -> Option<Box<dyn Device>> {
             }
         }
     };
-    let thread = thread::Builder::new()
-        .name("sound card".to_owned())
-        .spawn(run)
-        .ok()?;
+    let thread = threads::begin("sound card", Box::new(run))?;
     Some(Box::new(Card {
         is_closing,
         is_lost,

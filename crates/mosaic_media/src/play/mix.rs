@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender};
 
 use super::Frame;
 use super::ring::Ring;
+use super::within;
+use crate::threads::{Entrance, Exit};
 
 /// The most short sounds at once.
 const VOICES: usize = 32;
@@ -124,8 +125,8 @@ pub(super) struct Facts {
 }
 
 pub(super) struct Mixer {
-    commands: Receiver<Command>,
-    used: SyncSender<Used>,
+    commands: Exit<Command>,
+    used: Entrance<Used>,
     facts: Arc<Facts>,
     rate: u32,
     voices: Vec<Voice>,
@@ -140,11 +141,11 @@ pub(super) struct Mixer {
 
 /// Goes one step to a goal.
 fn approach(value: &mut f32, goal: f32, step: f32) {
-    *value += (goal - *value).clamp(-step, step);
+    *value += within(goal - *value, -step, step);
 }
 
 impl Mixer {
-    pub fn new(commands: Receiver<Command>, used: SyncSender<Used>, facts: Arc<Facts>) -> Self {
+    pub fn new(commands: Exit<Command>, used: Entrance<Used>, facts: Arc<Facts>) -> Self {
         Self {
             commands,
             used,
@@ -161,7 +162,7 @@ impl Mixer {
 
     /// Does what the others have asked for.
     pub fn obey(&mut self) {
-        while let Ok(command) = self.commands.try_recv() {
+        while let Some(command) = self.commands.take() {
             match command {
                 Command::Clip { clip, sides, speed } => self.begin(clip, sides, speed),
                 Command::ClipVolume(volume) => self.wanted_clip_volume = volume,
@@ -216,9 +217,9 @@ impl Mixer {
         }
     }
 
-    fn give_back(&self, used: Used) {
+    fn give_back(&mut self, used: Used) {
         // If nobody takes it, it is dropped here after all.
-        let _ = self.used.try_send(used);
+        let _ = self.used.put(used);
     }
 
     /// Takes a player away that has faded out for good.
@@ -354,7 +355,7 @@ impl Mixer {
             if (now == 0.0 || read < block.len())
                 && let Some((ring, _)) = lane.old.take()
             {
-                let _ = self.used.try_send(Used::Ring { _ring: ring });
+                let _ = self.used.put(Used::Ring { _ring: ring });
             }
         }
 
@@ -430,7 +431,7 @@ impl Mixer {
         for (i, frame) in block.iter_mut().enumerate() {
             let gain = from + step * (i + 1) as f32;
             // On the way down it can still be too loud for a moment.
-            *frame = frame.map(|sample| (sample * gain).clamp(-1.0, 1.0));
+            *frame = frame.map(|sample| within(sample * gain, -1.0, 1.0));
         }
         self.gain = to;
     }
@@ -483,21 +484,20 @@ impl Voice {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::sync_channel;
-
     use super::*;
+    use crate::threads::queue;
 
     struct Desk {
-        commands: SyncSender<Command>,
-        used: Receiver<Used>,
+        commands: Entrance<Command>,
+        used: Exit<Used>,
         facts: Arc<Facts>,
         mixer: Mixer,
     }
 
     impl Desk {
         fn new() -> Self {
-            let (commands, receiver) = sync_channel(256);
-            let (sender, used) = sync_channel(256);
+            let (commands, receiver) = queue(256);
+            let (sender, used) = queue(256);
             let facts = Arc::new(Facts::default());
             let mixer = Mixer::new(receiver, sender, Arc::clone(&facts));
             Self {
@@ -508,8 +508,8 @@ mod tests {
             }
         }
 
-        fn say(&self, command: Command) {
-            assert!(self.commands.try_send(command).is_ok(), "there is no room");
+        fn say(&mut self, command: Command) {
+            assert!(self.commands.put(command).is_ok(), "there is no room");
         }
 
         fn hear(&mut self, count: usize) -> Vec<Frame> {
@@ -572,7 +572,7 @@ mod tests {
         }
         assert!(heard[5000..].iter().all(|frame| *frame == [0.0; 2]));
         assert!(jump(&heard) < 0.03);
-        assert!(desk.used.try_recv().is_ok());
+        assert!(desk.used.take().is_some());
         assert!((4000..=5000).contains(&desk.facts.silent.load(Ordering::Relaxed)));
     }
 
@@ -608,7 +608,7 @@ mod tests {
         }
         desk.hear(1000);
         assert_eq!(desk.mixer.voices.len(), 32);
-        assert_eq!(desk.used.try_iter().count(), 8);
+        assert_eq!(std::iter::from_fn(|| desk.used.take()).count(), 8);
         // More than there are places, all in one moment.
         for _ in 0..100 {
             desk.say(Command::Clip {
@@ -677,7 +677,7 @@ mod tests {
         desk.say(Command::End { lane: 7 });
         heard.extend(desk.hear(1000));
         assert!(jump(&heard) < 0.025 && heard[3500..] == [[0.0; 2]; 500]);
-        assert_eq!(desk.used.try_iter().count(), 2);
+        assert_eq!(std::iter::from_fn(|| desk.used.take()).count(), 2);
         assert!(desk.mixer.lanes.is_empty());
     }
 
@@ -731,7 +731,7 @@ mod tests {
         });
         heard.extend(desk.hear(5000));
         assert!(jump(&heard) < 0.1, "{}", jump(&heard));
-        assert_eq!(desk.used.try_iter().count(), 1);
+        assert_eq!(std::iter::from_fn(|| desk.used.take()).count(), 1);
         assert_eq!(heard[5600..], sound[633..5033]);
     }
 

@@ -17,13 +17,13 @@ mod ring;
 mod stretch;
 mod track;
 
+use std::fmt;
 use std::sync::Arc;
-use std::sync::mpsc::{Sender, channel};
 use std::time::Instant;
-use std::{fmt, thread};
 
 use crate::output::Output;
 use crate::source::Source;
+use crate::threads::{self, Sender, channel};
 use engine::{Engine, Message};
 use mix::Facts;
 pub use player::Player;
@@ -31,6 +31,13 @@ pub use track::{Problem, State, Track};
 
 /// One sample for the left ear and one for the right.
 pub type Frame = [f32; 2];
+
+/// The nearest number between these two, and the smaller one for what isn't a number.
+///
+/// `clamp` would bring in all that is needed to print a number, for when the two are the wrong way round.
+fn within(value: f32, least: f32, most: f32) -> f32 {
+    value.max(least).min(most)
+}
 
 /// How a short sound is played.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -78,10 +85,10 @@ impl Sound {
                 for _ in 0..2 {
                     let (done, wait) = channel();
                     if let Some(engine) = engine.upgrade()
-                        && engine.send(Message::Settle(done)).is_ok()
+                        && engine.send(Message::Settle(done))
                     {
                         // Nobody sends anything: everybody drops what it got.
-                        let _ = wait.recv_timeout(limit);
+                        let _ = wait.receive(Some(limit));
                     }
                 }
             });
@@ -89,9 +96,8 @@ impl Sound {
         let facts = Arc::new(Facts::default());
         let (name, shared) = (name.to_owned(), Arc::clone(&facts));
         // Without threads there is no sound, but the program goes on.
-        let _ = thread::Builder::new()
-            .name("sound".to_owned())
-            .spawn(move || Engine::new(name, output, shared).run(&messages));
+        let run = move || Engine::new(name, output, shared).run(&messages);
+        let _ = threads::begin("sound", Box::new(run));
         Self { engine, facts }
     }
 
@@ -104,7 +110,7 @@ impl Sound {
             asked: Instant::now(),
             back: (*self.engine).clone(),
         };
-        let _ = self.engine.send(message);
+        self.engine.send(message);
     }
 
     /// Loads a short sound, so that nothing has to be read when it is played.
@@ -115,14 +121,13 @@ impl Sound {
             asked: Instant::now(),
             back: (*self.engine).clone(),
         };
-        let _ = self.engine.send(message);
+        self.engine.send(message);
     }
 
     /// How loud all short sounds are, from 0 to 1.
     pub fn set_volume(&self, volume: f32) {
-        let _ = self
-            .engine
-            .send(Message::ClipVolume(volume.clamp(0.0, 1.0)));
+        self.engine
+            .send(Message::ClipVolume(within(volume, 0.0, 1.0)));
     }
 
     /// A player for long recordings. `wake` is called from another thread whenever there is something new in its

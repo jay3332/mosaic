@@ -5,7 +5,6 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::Duration;
 
 use super::Frame;
@@ -16,6 +15,7 @@ use super::ring::Ring;
 use super::stretch::Stretcher;
 use super::track::{Heard, Mark, Problem, Shared, Track, What};
 use crate::decode::Decoder;
+use crate::threads::{Nothing, Receiver, Sender};
 
 /// How many frames go through the line at once.
 const PIECE: usize = 1024;
@@ -322,20 +322,14 @@ impl Feeder {
 
     pub fn run(mut self) {
         loop {
-            let mut order = match self.wait() {
-                Some(Duration::ZERO) => self.orders.try_recv(),
-                Some(time) => self.orders.recv_timeout(time).map_err(|error| match error {
-                    RecvTimeoutError::Timeout => TryRecvError::Empty,
-                    RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
-                }),
-                None => self.orders.recv().map_err(|_| TryRecvError::Disconnected),
-            };
-            while let Ok(next) = order {
-                self.obey(next);
-                order = self.orders.try_recv();
-            }
-            if order.is_err_and(|error| error == TryRecvError::Disconnected) {
-                return;
+            let mut wait = self.wait();
+            loop {
+                match self.orders.receive(wait) {
+                    Ok(order) => self.obey(order),
+                    Err(Nothing::Yet) => break,
+                    Err(Nothing::Ever) => return,
+                }
+                wait = Some(Duration::ZERO);
             }
             self.work();
             self.reach();
@@ -362,7 +356,7 @@ impl Feeder {
             let state = self.shared.state();
             if state.is_ended || state.problem.is_some() {
                 self.is_running = false;
-                let _ = self.engine.send(Message::Rest {
+                self.engine.send(Message::Rest {
                     lane: self.lane,
                     runs: self.runs,
                 });
@@ -544,7 +538,7 @@ impl Feeder {
             ring: Arc::new(Ring::new(1, false)),
             same: None,
         };
-        let _ = self.engine.send(Message::Mix {
+        self.engine.send(Message::Mix {
             lane: self.lane,
             command,
         });
@@ -633,7 +627,7 @@ impl Feeder {
             ring,
             same,
         };
-        let _ = self.engine.send(Message::Mix {
+        self.engine.send(Message::Mix {
             lane: self.lane,
             command,
         });

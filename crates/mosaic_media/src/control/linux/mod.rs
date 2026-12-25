@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, process};
 
 use super::{Ask, Changed, Panel, Program, Shown, Wish};
+use crate::threads;
 use bus::{Answer, Bus, Message, Value};
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -103,11 +104,8 @@ impl Mpris {
             // Without a bus nobody can ask for anything, and nothing else is wrong.
             let _ = speaker.run(other);
         };
-        self.thread = Some(
-            thread::Builder::new()
-                .name("media keys".to_owned())
-                .spawn(run)?,
-        );
+        let thread = threads::begin("media keys", Box::new(run));
+        self.thread = Some(thread.ok_or(io::ErrorKind::OutOfMemory)?);
         self.bell = Some(mine);
         Ok(())
     }

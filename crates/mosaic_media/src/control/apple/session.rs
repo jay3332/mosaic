@@ -2,9 +2,8 @@
 
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -13,6 +12,7 @@ use objc2::{class, msg_send, msg_send_id};
 use objc2_foundation::{NSNumber, NSString};
 
 use crate::control::{Ask, Wish};
+use crate::threads::{self, Sender, channel};
 
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {
@@ -75,22 +75,18 @@ fn change() {
     if sender.is_none() {
         let (new, changes) = channel();
         let run = move || {
-            while changes.recv().is_ok() {
+            while changes.receive(None).is_ok() {
                 // Only the last one counts.
-                while changes.try_recv().is_ok() {}
+                while changes.receive(Some(Duration::ZERO)).is_ok() {}
                 apply(IS_TAKEN.load(Ordering::Relaxed));
             }
         };
-        if thread::Builder::new()
-            .name("audio session".to_owned())
-            .spawn(run)
-            .is_ok()
-        {
+        if threads::begin("audio session", Box::new(run)).is_some() {
             *sender = Some(new);
         }
     }
     if let Some(sender) = &*sender {
-        let _ = sender.send(());
+        sender.send(());
     }
 }
 

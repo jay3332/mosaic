@@ -21,43 +21,34 @@ pub(super) fn load(source: &Source, rate: u32) -> Result<Clip, Error> {
     let mut resampler = Resampler::new(info.rate, rate);
     let mut samples = Vec::new();
     let mut part = vec![0.0; 4096 * channels];
+    let mut frames: Vec<Frame> = Vec::new();
     let mut out: Vec<Frame> = Vec::new();
-    let mut add = |frames: &[Frame]| {
-        for frame in frames {
-            samples.extend(
-                frame[..channels]
-                    .iter()
-                    .map(|sample| (sample * 32767.0).round() as i16),
-            );
-        }
-    };
-    while decoder.position() < LONGEST * u64::from(info.rate) {
-        // What came before an error can be heard.
+    loop {
+        let is_short = decoder.position() < LONGEST * u64::from(info.rate);
         let count = match decoder.read(&mut part) {
-            Ok(count) => count,
+            Ok(count) if is_short => count,
             Err(error) if decoder.position() == 0 => return Err(error),
-            Err(_) => 0,
+            // What came before an error can be heard.
+            _ => 0,
         };
+        frames.clear();
+        let new = part[..count].chunks_exact(channels);
+        frames.extend(new.map(|frame| [frame[0], frame[channels - 1]]));
+        if let Some(resampler) = &mut resampler {
+            out.clear();
+            resampler.push(&frames, &mut out);
+            if count == 0 {
+                resampler.finish(&mut out);
+            }
+            std::mem::swap(&mut frames, &mut out);
+        }
+        for frame in &frames {
+            let sides = frame[..channels].iter();
+            samples.extend(sides.map(|sample| (sample * 32767.0).round() as i16));
+        }
         if count == 0 {
             break;
         }
-        let frames: Vec<Frame> = part[..count]
-            .chunks_exact(channels)
-            .map(|frame| [frame[0], frame[channels - 1]])
-            .collect();
-        match &mut resampler {
-            Some(resampler) => {
-                out.clear();
-                resampler.push(&frames, &mut out);
-                add(&out);
-            }
-            None => add(&frames),
-        }
-    }
-    if let Some(resampler) = &mut resampler {
-        out.clear();
-        resampler.finish(&mut out);
-        add(&out);
     }
     samples.shrink_to_fit();
     Ok(Clip {

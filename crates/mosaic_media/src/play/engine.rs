@@ -1,9 +1,7 @@
 //! The thread behind everything that plays: it opens and closes devices, loads short sounds, and speaks to the mixer.
 
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, TryLockError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use super::How;
@@ -11,8 +9,10 @@ use super::clip::{Clips, load};
 use super::feed::Order;
 use super::mix::{Clip, Command, Facts, Mixer, Used};
 use super::track::Shared;
+use super::within;
 use crate::output::{Device, Fill, IsReal, Output};
 use crate::source::Source;
+use crate::threads::{self, Entrance, Exit, Nothing, Receiver, Sender, queue};
 
 /// A short sound that would come later than this is left out.
 const TOO_LATE: Duration = Duration::from_millis(200);
@@ -90,8 +90,8 @@ pub(super) struct Engine {
     output: Output,
     facts: Arc<Facts>,
     mixer: Arc<Mutex<Mixer>>,
-    commands: SyncSender<Command>,
-    used: Receiver<Used>,
+    commands: Entrance<Command>,
+    used: Exit<Used>,
     open: Option<Open>,
     clips: Clips,
     lanes: Vec<Lane>,
@@ -99,8 +99,8 @@ pub(super) struct Engine {
 
 impl Engine {
     pub fn new(name: String, output: Output, facts: Arc<Facts>) -> Self {
-        let (commands, receiver) = sync_channel(512);
-        let (sender, used) = sync_channel(512);
+        let (commands, receiver) = queue(512);
+        let (sender, used) = queue(512);
         let mixer = Mixer::new(receiver, sender, Arc::clone(&facts));
         Self {
             name,
@@ -118,15 +118,10 @@ impl Engine {
     /// Works until nobody is left who could want something.
     pub fn run(mut self, messages: &Receiver<Message>) {
         loop {
-            let message = if self.open.is_some() {
-                messages.recv_timeout(LOOK)
-            } else {
-                messages.recv().map_err(|_| RecvTimeoutError::Disconnected)
-            };
-            match message {
+            match messages.receive(self.open.is_some().then_some(LOOK)) {
                 Ok(message) => self.handle(message),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(Nothing::Yet) => {}
+                Err(Nothing::Ever) => return,
             }
             self.look_after();
         }
@@ -156,7 +151,7 @@ impl Engine {
                 shared,
             } => {
                 if self.open.is_some() {
-                    let _ = orders.send(Order::Rate(self.rate()));
+                    orders.send(Order::Rate(self.rate()));
                 }
                 self.lanes.push(Lane {
                     id: lane,
@@ -193,7 +188,7 @@ impl Engine {
             }
             Message::Settle(done) => {
                 for lane in &self.lanes {
-                    let _ = lane.orders.send(Order::Look(done.clone()));
+                    lane.orders.send(Order::Look(done.clone()));
                 }
             }
         }
@@ -241,7 +236,7 @@ impl Engine {
         let load = move || {
             if let Ok(clip) = load(&source, rate) {
                 let clip = Arc::new(clip);
-                let _ = back.send(Message::Loaded {
+                back.send(Message::Loaded {
                     source,
                     clip,
                     how,
@@ -249,37 +244,32 @@ impl Engine {
                 });
             }
         };
-        let _ = thread::Builder::new()
-            .name("sound loader".to_owned())
-            .spawn(load);
+        let _ = threads::begin("sound loader", Box::new(load));
     }
 
     fn sound(&mut self, clip: Arc<Clip>, how: Option<How>, asked: Instant) {
         let Some(how) = how.filter(|_| asked.elapsed() < TOO_LATE) else {
             return;
         };
-        let volume = how.volume.clamp(0.0, 1.0);
-        let side = how.side.clamp(-1.0, 1.0);
+        let volume = within(how.volume, 0.0, 1.0);
+        let side = within(how.side, -1.0, 1.0);
         self.mix(Command::Clip {
             clip,
             sides: [1.0 - side.max(0.0), 1.0 + side.min(0.0)].map(|side| side * volume),
-            speed: how.speed.clamp(0.1, 10.0),
+            speed: within(how.speed, 0.1, 10.0),
         });
     }
 
     /// Tells the mixer something. While no device asks it, it does so at once.
-    fn mix(&self, command: Command) {
-        let command = match self.commands.try_send(command) {
-            Ok(()) => None,
-            Err(TrySendError::Full(command) | TrySendError::Disconnected(command)) => Some(command),
-        };
+    fn mix(&mut self, command: Command) {
+        let command = self.commands.put(command).err();
         if self.open.is_none() || command.is_some() {
             // Only if the device has hung up does nobody listen although it is open.
             if let Ok(mut mixer) = self.mixer.try_lock() {
                 mixer.obey();
             }
             if let Some(command) = command {
-                let _ = self.commands.try_send(command);
+                let _ = self.commands.put(command);
             }
         }
     }
@@ -312,7 +302,7 @@ impl Engine {
         let rate = device.rate();
         if self.facts.rate.swap(rate, Ordering::Relaxed) != rate {
             for lane in &self.lanes {
-                let _ = lane.orders.send(Order::Rate(rate));
+                lane.orders.send(Order::Rate(rate));
             }
         }
         self.open = Some(Open {
@@ -329,7 +319,7 @@ impl Engine {
 
     /// Everything that has to be done now and then.
     fn look_after(&mut self) {
-        while self.used.try_recv().is_ok() {}
+        while self.used.take().is_some() {}
         for lane in &self.lanes {
             lane.shared.tell();
         }
