@@ -77,6 +77,15 @@ moments('a drag that takes time has a speed', () => {
   advance(o, 0), m.dragBy(el, { $x: 100, $y: 0 }, 200);
   same(o._moved, 200), near(told.at(-1).$velocity.$x, 500, 5);
 });
+moments('finding inside of a view', () => {
+  const { el } = show(false, '<div><button>Save</button><div role="group" aria-label="Answers"><button>Save</button><p data-text>a</p></div><p data-text>empty</p></div>');
+  const [button, group] = ['button', 'group'].map(role => m.ROLES.indexOf(role)), [, answers, empty] = el.children;
+  same(m.findWithin(answers, button, 'Save') === answers.firstChild, true), same(m.findAllWithin(answers, button).length, 1);
+  // The view itself isn't inside of it.
+  same(m.findAllWithin(answers, group).length, 0);
+  stops(() => m.findWithin(answers, button, 'Send'), 'there is no button "Send" in this group "Answers". In it are:\n  button "Save"\n  text "a"');
+  stops(() => m.findWithin(empty, button, ''), 'there is no button in this text "empty". Nothing is in it');
+});
 moments('what never ends is no reason to wait', () => {
   const { view, el } = show(true, '<div style="width:10px;height:10px;animation:moments-turn 100ms linear infinite"></div>');
   document.head.insertAdjacentHTML('beforeend', '<style>@keyframes moments-turn{to{rotate:360deg}}</style>');
