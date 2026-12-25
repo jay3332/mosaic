@@ -1,5 +1,5 @@
 diff --git a/crates/mosaic_tools/src/docs/examples.rs b/crates/mosaic_tools/src/docs/examples.rs
-index fc65bce4..c9ec21e5 100644
+index fc65bce4..72f9f9e7 100644
 --- a/crates/mosaic_tools/src/docs/examples.rs
 +++ b/crates/mosaic_tools/src/docs/examples.rs
 @@ -1,12 +1,15 @@
@@ -22,7 +22,7 @@ index fc65bce4..c9ec21e5 100644
  
  include!(concat!(env!("OUT_DIR"), "/examples.rs"));
  
-@@ -25,101 +28,303 @@ pub struct Example {
+@@ -25,101 +28,302 @@ pub struct Example {
  /// Longer examples aren't quoted.
  const MOST_LINES: usize = 10;
  
@@ -100,10 +100,14 @@ index fc65bce4..c9ec21e5 100644
 -        let first = &page.declarations[0];
 -        let is_of_library = self.project.is_std(first.file);
 -        if first.kind == Kind::Component && is_of_library && self.part(topic).is_none() {
+-            let text = in_gallery(&page.name);
+-            if let Some(text) = text {
 +        let is_component = page.declarations[0].kind == Kind::Component;
 +        if is_component && page.package.is_none() && self.part(topic).is_none() {
-             let text = in_gallery(&page.name);
-             if let Some(text) = text {
++            if page.is_view() {
++                return None;
++            }
++            if let Some(text) = in_gallery(&page.name) {
                  return Some(Example { place: None, text });
              }
          }
@@ -115,16 +119,11 @@ index fc65bce4..c9ec21e5 100644
 -                None => Pattern::Name(page.name.clone()),
 -            },
 -            Some((_, part)) if matches!(part.kind, PartKind::Property | PartKind::Event) => {
-+        if page.is_view() && self.part(topic).is_none() {
-+            return None;
++        let found = self.use_of(&self.wanted(topic, page));
++        if found.is_some() || self.part(topic).is_some() {
++            return found;
 +        }
-+        self.use_of(&self.wanted(topic, page)).or_else(|| {
-+            self.use_of(
-+                &self
-+                    .argument_with(page)
-+                    .filter(|_| self.part(topic).is_none())?,
-+            )
-+        })
++        self.use_of(&self.argument_with(page)?)
 +    }
 +
 +    fn use_of(&self, wanted: &Wanted) -> Option<Example> {
@@ -298,7 +297,9 @@ index fc65bce4..c9ec21e5 100644
 +                Some(at) => at,
 +                None if checked.len() == MOST_FILES => continue,
 +                None => {
-+                    let (file, index) = self.checked(program)?;
++                    let Some((file, index)) = self.checked(program) else {
++                        continue;
++                    };
 +                    checked.push((found.file, file, index));
 +                    checked.len() - 1
 +                }
@@ -389,7 +390,7 @@ index fc65bce4..c9ec21e5 100644
          }
      }
  }
-@@ -138,120 +343,245 @@ fn in_gallery(name: &str) -> Option<String> {
+@@ -138,120 +342,245 @@ fn in_gallery(name: &str) -> Option<String> {
      Some(lines.collect::<Vec<_>>().join("\n"))
  }
  
@@ -721,7 +722,7 @@ index fc65bce4..c9ec21e5 100644
  /// The token that closes the bracket at `open`.
  fn matching(tokens: &[Token], open: usize) -> usize {
      let mut depth = 0i32;
-@@ -283,43 +613,70 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
+@@ -283,43 +612,70 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
      count
  }
  
@@ -821,7 +822,7 @@ index fc65bce4..c9ec21e5 100644
  /// A part of a text whose lines all start as far to the left as possible.
  fn without_indent(text: &str, from: usize, to: usize) -> String {
      let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
-@@ -332,8 +689,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
+@@ -332,8 +688,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
      lines.collect::<Vec<_>>().join("\n")
  }
  
@@ -988,14 +989,10 @@ index dc41ebde..af677214 100644
        )
      }
 diff --git a/crates/mosaic_tools/src/docs/mod.rs b/crates/mosaic_tools/src/docs/mod.rs
-index e3e13feb..6ddbdc7a 100644
+index e3e13feb..49710624 100644
 --- a/crates/mosaic_tools/src/docs/mod.rs
 +++ b/crates/mosaic_tools/src/docs/mod.rs
-@@ -11,10 +11,11 @@ mod words;
- use mosaic_base::diagnostic::closest;
- use mosaic_base::{FileId, SourceMap};
- use mosaic_check::Project;
-+use mosaic_syntax::ast::ItemKind;
+@@ -14,7 +14,7 @@ use mosaic_check::Project;
  
  use crate::answer::Failure;
  use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -1004,7 +1001,7 @@ index e3e13feb..6ddbdc7a 100644
  use crate::workspace::Workspace;
  
  pub use examples::Example;
-@@ -191,7 +192,7 @@ impl<'a> Library<'a> {
+@@ -191,7 +191,7 @@ impl<'a> Library<'a> {
              self.topics.push(Topic::Language(i));
              let index = &mut self.index;
              for name in &entry.names {
@@ -1013,12 +1010,11 @@ index e3e13feb..6ddbdc7a 100644
                  index.add(number, words::for_name(name), 4.0);
              }
              index.add(number, &first_sentence(entry.docs), 2.0);
-@@ -206,8 +207,11 @@ impl<'a> Library<'a> {
+@@ -206,8 +206,10 @@ impl<'a> Library<'a> {
                  Kind::Template => 0.8,
                  _ => 0.7,
              };
-+            let is_for_tests = is_for_tests(self.project, page);
-+            let reach = if is_for_tests { 0.5 } else { 1.0 };
++            let reach = if self.is_for_tests(page) { 0.5 } else { 1.0 };
 +            let importance = importance * reach;
              let index = &mut self.index;
 -            index.add(number, &page.name, 10.0 * importance);
@@ -1026,7 +1022,7 @@ index e3e13feb..6ddbdc7a 100644
              // `text field` is found by `textfield`, too.
              index.add(number, &page.name.to_lowercase(), 10.0 * importance);
              if page.package.is_none() {
-@@ -237,15 +241,19 @@ impl<'a> Library<'a> {
+@@ -237,15 +239,19 @@ impl<'a> Library<'a> {
                      let full = part_name(page, part);
                      // `pad` and `gap` are asked for by themselves, and `web view` means something else.
                      if page.is_built_in {
@@ -1052,7 +1048,7 @@ index e3e13feb..6ddbdc7a 100644
                      }
                  }
              }
-@@ -309,18 +317,78 @@ impl<'a> Library<'a> {
+@@ -309,18 +315,45 @@ impl<'a> Library<'a> {
          if !whole.is_empty() {
              found.retain(|(_, topic)| self.is_built_in(*topic));
          }
@@ -1065,7 +1061,7 @@ index e3e13feb..6ddbdc7a 100644
 -            }
 +            Some(page) if page.package.is_none() && !page.is_view() => match page.is_built_in {
 +                true => 1,
-+                false => 2 + u8::from(self.is_for_tests(*topic)),
++                false => 2 + u8::from(self.is_for_tests(page)),
 +            },
              _ => 0,
          });
@@ -1083,10 +1079,10 @@ index e3e13feb..6ddbdc7a 100644
          found
      }
  
-+    /// Whether only tests use it.
-+    fn is_for_tests(&self, topic: Topic) -> bool {
-+        self.page(topic)
-+            .is_some_and(|page| is_for_tests(self.project, page))
++    /// Whether a page is about something that only tests use.
++    fn is_for_tests(&self, page: &Page) -> bool {
++        let file = page.declarations[0].file;
++        self.sources().file(file).path == "std/core/test.mos"
 +    }
 +
 +    /// Whether two topics have the same name or, as the children of several containers, the same description.
@@ -1099,43 +1095,10 @@ index e3e13feb..6ddbdc7a 100644
 +        package(a) == package(b) && (self.name(a) == self.name(b) || has_same_docs() == Some(true))
 +    }
 +
-+    /// Whether the name of a page means what is on it when it stands in this file, and not something else with that name.
-+    fn is_meant(&self, page: &Page, file: FileId) -> bool {
-+        let declares = |page: &Page| {
-+            let kinds = page.declarations.iter().filter(|d| d.kind != Kind::Extend);
-+            kinds.into_iter().any(|d| d.file == file)
-+        };
-+        if declares(page) {
-+            return true;
-+        }
-+        let items = self.project.parsed(file).module.items.iter();
-+        let imports = items.filter_map(|item| match &item.kind {
-+            ItemKind::Import(import) => Some(import),
-+            _ => None,
-+        });
-+        let mut named = imports.filter(|import| {
-+            let mut names = import.names.iter().flatten();
-+            names.any(|name| name.alias.unwrap_or(name.name).name == *page.name)
-+        });
-+        if let Some(import) = named.next() {
-+            let path: Vec<_> = import
-+                .path
-+                .iter()
-+                .map(|part| part.name.to_string())
-+                .collect();
-+            let path = Some(path.join("."));
-+            let mut files = page.declarations.iter().map(|d| d.file);
-+            return files.any(|from| self.project.import_path(from, file) == path);
-+        }
-+        // The library needs no import.
-+        let mut others = self.pages.iter().filter(|other| other.name == page.name);
-+        page.package.is_none() && !others.any(declares)
-+    }
-+
      /// Whether a topic is an argument or an event of a view that each target implements.
      pub fn is_built_in(&self, topic: Topic) -> bool {
          let page = self.page(topic).filter(|_| topic != topic.whole());
-@@ -331,11 +399,26 @@ impl<'a> Library<'a> {
+@@ -331,11 +364,26 @@ impl<'a> Library<'a> {
      pub fn search(&self, question: &str) -> Vec<Topic> {
          let hits = self.index.search(question);
          let best = hits.first().map_or(0.0, |hit| hit.score);
@@ -1155,9 +1118,9 @@ index e3e13feb..6ddbdc7a 100644
 +            let Some((_, part)) = self.part(*topic) else {
 +                return true;
 +            };
-+            let words = words::for_name(&self.name(*topic));
++            let others = words::for_name(&self.name(*topic));
 +            !pages.contains(&topic.whole())
-+                || [part.name.as_str(), part.docs.as_str(), words]
++                || [part.name.as_str(), part.docs.as_str(), others]
 +                    .iter()
 +                    .any(|text| has_word_of(text, question))
 +        });
@@ -1165,31 +1128,8 @@ index e3e13feb..6ddbdc7a 100644
      }
  
      /// What a name means that other toolkits have: `useState`, `justify-content`, `v-if`, `@Binding`, `Expanded`. A plain
-@@ -433,7 +516,8 @@ impl<'a> Library<'a> {
-         if named.is_empty() && ["token", "tokens"].contains(&question.to_lowercase().as_str()) {
-             return Ok(Docs::tokens(self));
-         }
--        let found = self.search(question);
-+        // `List` is a type, and in some toolkits a view.
-+        let found = [known, self.search(question)].concat();
-         if named.is_empty() && found.is_empty() {
-             let failure = Failure::usage(format!("nothing is documented about `{question}`"));
-             let language = self.language.iter().flat_map(|entry| &entry.names);
-@@ -461,6 +545,12 @@ impl Page {
-     }
- }
- 
-+/// Whether a page is about something that only tests use.
-+fn is_for_tests(project: &Project, page: &Page) -> bool {
-+    let file = page.declarations[0].file;
-+    project.sources().file(file).path == "std/core/test.mos"
-+}
-+
- /// Whether somebody would look for a part without knowing what it belongs to.
- fn stands_alone(page: &Page, part: &Part) -> bool {
-     match part.kind {
 diff --git a/crates/mosaic_tools/src/docs/show.rs b/crates/mosaic_tools/src/docs/show.rs
-index 942c9afc..bc9970a6 100644
+index 942c9afc..af726af7 100644
 --- a/crates/mosaic_tools/src/docs/show.rs
 +++ b/crates/mosaic_tools/src/docs/show.rs
 @@ -6,9 +6,9 @@ use mosaic_base::json::Json;
@@ -1204,7 +1144,7 @@ index 942c9afc..bc9970a6 100644
  
  use super::{Entry, Example, Library, Page, Topic};
  
-@@ -58,40 +58,26 @@ impl<'a> Docs<'a> {
+@@ -58,40 +58,30 @@ impl<'a> Docs<'a> {
          found: Vec<Topic>,
      ) -> Self {
          let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
@@ -1234,8 +1174,9 @@ index 942c9afc..bc9970a6 100644
 +        let mut others = Vec::new();
 +        if let Some(first) = shown.first().copied() {
 +            let is_built_in = library.is_built_in(first);
-+            let is_shown = |topic: &Topic| {
-+                *topic == first || is_whole(topic) || !is_built_in && !library.is_for_tests(*topic)
++            let is_for_tests = |topic: &Topic| {
++                let page = library.page(*topic);
++                page.is_some_and(|page| library.is_for_tests(page))
              };
 -            let others = found.into_iter().filter(is_new).collect();
 -            (named, others)
@@ -1245,6 +1186,9 @@ index 942c9afc..bc9970a6 100644
 -                if !others.contains(&topic) {
 -                    others.push(topic);
 -                }
++            let is_shown = |topic: &Topic| {
++                *topic == first || is_whole(topic) || !is_built_in && !is_for_tests(topic)
++            };
 +            // Many containers have a `gap`, and many types something with the name of an argument. The first one shows what it
 +            // is, and the others get a line.
 +            (shown, others) = shown.into_iter().partition(is_shown);
@@ -1263,7 +1207,7 @@ index 942c9afc..bc9970a6 100644
          let found = others.len();
          others.truncate(if shown.is_empty() {
              RESULTS
-@@ -240,7 +226,7 @@ impl<'a> Docs<'a> {
+@@ -240,7 +230,7 @@ impl<'a> Docs<'a> {
              style.name(&entry.names.join(", ")),
              style.dim("built into the language")
          );
@@ -1272,7 +1216,7 @@ index 942c9afc..bc9970a6 100644
          if let Some(example) = entry.example {
              quote("for example", example, style, &mut out);
          }
-@@ -265,7 +251,7 @@ impl<'a> Docs<'a> {
+@@ -265,7 +255,7 @@ impl<'a> Docs<'a> {
                      style.name(&part.text),
                      style.dim(&owner)
                  ));
@@ -1281,7 +1225,7 @@ index 942c9afc..bc9970a6 100644
                  if part.kind == PartKind::Token {
                      self.versions(&part.name, style, &mut out);
                  }
-@@ -285,7 +271,13 @@ impl<'a> Docs<'a> {
+@@ -285,7 +275,13 @@ impl<'a> Docs<'a> {
                  self.templates(page, style, &mut out);
              }
          }
@@ -1295,7 +1239,7 @@ index 942c9afc..bc9970a6 100644
              && let Some(example) = self.library.example(topic)
              && !quoted.contains(&example)
          {
-@@ -305,7 +297,7 @@ impl<'a> Docs<'a> {
+@@ -305,7 +301,7 @@ impl<'a> Docs<'a> {
              out.push_str(&style.dim(&format!(" in {package}")));
          }
          out.push('\n');
@@ -1304,7 +1248,7 @@ index 942c9afc..bc9970a6 100644
          if d.kind == Kind::Theme {
              out.push_str(&format!(
                  "{} lists its tokens\n",
-@@ -313,16 +305,30 @@ impl<'a> Docs<'a> {
+@@ -313,16 +309,30 @@ impl<'a> Docs<'a> {
              ));
              return;
          }
@@ -1345,19 +1289,20 @@ index 942c9afc..bc9970a6 100644
          out.push_str(&table(&rows, style, 2));
          if page.is_view() {
              let more = style.name("mosaic docs width");
-@@ -338,7 +344,10 @@ impl<'a> Docs<'a> {
+@@ -337,6 +347,12 @@ impl<'a> Docs<'a> {
+     fn templates(&self, page: &Page, style: Style, out: &mut String) {
          let mut rows = Vec::new();
          for other in &self.library.pages {
++            // A package that has a `Button` of its own means that one.
++            let same = self.library.pages.iter().filter(|p| p.name == page.name);
++            let mut packages = same.map(|page| &page.package);
++            if page.package != other.package && packages.any(|package| *package == other.package) {
++                continue;
++            }
              for template in &other.declarations {
--                if template.kind == Kind::Template && template.of.as_deref() == Some(&page.name) {
-+                if template.kind == Kind::Template
-+                    && template.of.as_deref() == Some(&page.name)
-+                    && self.library.is_meant(page, template.file)
-+                {
+                 if template.kind == Kind::Template && template.of.as_deref() == Some(&page.name) {
                      let name = format!("use {}", style.name(&template.name));
-                     rows.push((name, prose(&first_sentence(&template.docs), style)));
-                 }
-@@ -448,8 +457,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
+@@ -448,8 +464,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
  /// An example, under the place that it is from.
  fn quote(place: &str, text: &str, style: Style, out: &mut String) {
      out.push_str(&format!("\n{}\n", style.dim(place)));
@@ -1372,7 +1317,7 @@ index 942c9afc..bc9970a6 100644
          out.push('\n');
      }
  }
-@@ -468,33 +482,39 @@ fn kind_of(page: &Page) -> &'static str {
+@@ -468,33 +489,39 @@ fn kind_of(page: &Page) -> &'static str {
      }
  }
  
@@ -1393,7 +1338,7 @@ index 942c9afc..bc9970a6 100644
 +    for (i, part) in docs.split(FENCE).enumerate() {
 +        if i % 2 == 1 {
 +            // The first line has only the name of the language.
-+            let (_, text) = part.split_once('\n').unwrap_or_default();
++            let text = part.split_once('\n').map_or(part, |(_, text)| text);
              out.push('\n');
 -            paragraph.clear();
 +            code(text.trim_end(), indent + 2, out);
@@ -1435,7 +1380,7 @@ index 942c9afc..bc9970a6 100644
  
  impl Answer for Docs<'_> {
 diff --git a/crates/mosaic_tools/src/docs/tests.rs b/crates/mosaic_tools/src/docs/tests.rs
-index a510af81..82333d67 100644
+index a510af81..91431fb9 100644
 --- a/crates/mosaic_tools/src/docs/tests.rs
 +++ b/crates/mosaic_tools/src/docs/tests.rs
 @@ -99,6 +99,104 @@ fn questions_find_what_they_mean() {
@@ -1626,21 +1571,9 @@ index a510af81..82333d67 100644
  }
  
  #[test]
-@@ -587,21 +732,22 @@ fn every_component_can_be_shown() {
-     let project = Project::new();
-     let library = Library::new(&project);
-     let mut without_example = Vec::new();
--    for (i, page) in library.pages.iter().enumerate() {
--        let topic = Topic::Page(i);
-+    for page in &library.pages {
-         let text = text(&library, &page.name);
-         assert!(
-             text.contains(&page.name) && !text.contains("(abi)") && !text.contains(" abi\n"),
-             "{text}"
-         );
+@@ -597,11 +742,13 @@ fn every_component_can_be_shown() {
          if page.declarations[0].kind == Kind::Component && page.name != "View" {
--            match library.example(topic) {
-+            match library.example(library.named(&page.name)[0]) {
+             match library.example(topic) {
                  Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
 +                // Some have one in their description.
 +                None if text.contains(&format!("\n  {}(", page.name)) => {}
@@ -1653,7 +1586,7 @@ index a510af81..82333d67 100644
      assert!(
          without_example.is_empty(),
          "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
-@@ -677,7 +823,9 @@ fn a_package_comes_before_the_library() {
+@@ -677,7 +824,9 @@ fn a_package_comes_before_the_library() {
          page.starts_with("component Button in small\nOur own button.\n"),
          "{page}"
      );
@@ -1664,7 +1597,7 @@ index a510af81..82333d67 100644
      assert_eq!(names(&library, "whale")[0], "Whale");
      assert_eq!(names(&library, "size of a whale")[0], "Button");
      assert!(library.named("Hidden").is_empty());
-@@ -702,3 +850,143 @@ fn nothing_is_an_answer_that_helps() {
+@@ -702,3 +851,94 @@ fn nothing_is_an_answer_that_helps() {
      assert_eq!(failure.exit, Exit::Usage);
      assert_eq!(failure.hints.len(), 1);
  }
@@ -1679,9 +1612,8 @@ index a510af81..82333d67 100644
 +        let topic = topics.max_by_key(|topic| matches!(topic, Topic::Page(_)));
 +        library.example(topic.unwrap())
 +    };
-+    for page in library.pages.iter().filter(|page| page.name != "View") {
-+        let topic = library.named(&page.name)[0];
-+        let Some(example) = library.example(topic) else {
++    for (i, page) in library.pages.iter().enumerate() {
++        let Some(example) = library.example(Topic::Page(i)) else {
 +            continue;
 +        };
 +        let text = &example.text;
@@ -1699,7 +1631,7 @@ index a510af81..82333d67 100644
 +            assert!(!names.contains(&page.name), "{path}:\n{text}");
 +        }
 +    }
-+    // Programs have an own struct with this name, and a value with this one.
++    // Programs have values, types and modules of their own with these names.
 +    for (name, expected) in [
 +        ("files", "files."),
 +        ("Result", "Result"),
@@ -1718,7 +1650,7 @@ index a510af81..82333d67 100644
 +    let declared = declarations(project.sources(), file, module).into_iter();
 +    let declared = declared.filter(|found| found.kind != Kind::Extend);
 +    let imported = module.items.iter().flat_map(|item| match &item.kind {
-+        ItemKind::Import(import) => {
++        mosaic_syntax::ast::ItemKind::Import(import) => {
 +            let names = import.names.iter().flatten();
 +            let names = names.map(|name| name.alias.unwrap_or(name.name));
 +            let whole = import.names.is_none().then(|| import.path.last().copied());
@@ -1760,56 +1692,8 @@ index a510af81..82333d67 100644
 +    assert_eq!(example("App"), None);
 +    assert_eq!(example("Toast"), None);
 +}
-+
-+#[test]
-+#[ignore]
-+fn scratch_dump() {
-+    let project = Project::new();
-+    let library = Library::new(&project);
-+    if let Ok(path) = std::env::var("QUESTIONS") {
-+        for q in std::fs::read_to_string(path).unwrap().lines() {
-+            let hits = library.index.search(q);
-+            let hits = hits.iter().take(9);
-+            let hits = hits.map(|h| {
-+                let mark = if h.complete { "" } else { "~" };
-+                format!(
-+                    "{}{mark} {:.1}",
-+                    library.name(library.topics[h.thing]),
-+                    h.score
-+                )
-+            });
-+            println!("{q:24} | {}", hits.collect::<Vec<_>>().join(", "));
-+            if library.answer(q).is_ok() {
-+                println!("{:24} > {}", "", names(&library, q).join(", "));
-+            }
-+        }
-+        return;
-+    }
-+    for topic in &library.topics {
-+        if library.entry(*topic).is_some() {
-+            continue;
-+        }
-+        let t = std::time::Instant::now();
-+        let example = library.example(*topic);
-+        println!(
-+            "== {} [{:?}] {:?}",
-+            library.name(*topic),
-+            library.page(*topic).unwrap().declarations[0].kind,
-+            t.elapsed().as_millis()
-+        );
-+        match example {
-+            Some(e) => println!(
-+                "{}\n{}",
-+                e.place
-+                    .map_or("gallery".into(), |(p, l)| format!("{p}:{l}")),
-+                e.text
-+            ),
-+            None => println!("NONE"),
-+        }
-+    }
-+}
 diff --git a/crates/mosaic_tools/src/docs/words.rs b/crates/mosaic_tools/src/docs/words.rs
-index eed78120..658a74c6 100644
+index eed78120..e3f50145 100644
 --- a/crates/mosaic_tools/src/docs/words.rs
 +++ b/crates/mosaic_tools/src/docs/words.rs
 @@ -9,8 +9,13 @@ pub(super) fn for_name(name: &str) -> &'static str {
@@ -1911,9 +1795,8 @@ index eed78120..658a74c6 100644
          "Row.justify",
          "arrangement justifycontent mainaxisalignment",
      ),
--    ("RowList", "listbox items listview selectable"),
+     ("RowList", "listbox items listview selectable"),
 -    ("Scroll", "scrollable scrollview overflow"),
-+    ("RowList", "listbox items listview selectable list"),
 +    ("Scroll", "scrollable scrollview overflow infinite"),
      ("SearchField", "search input filter"),
      ("Segments", "segmented control toggle button group"),
@@ -2110,7 +1993,7 @@ index eed78120..658a74c6 100644
 +    ("window.open_url", "tab browser external link"),
  ];
 diff --git a/crates/mosaic_tools/src/search.rs b/crates/mosaic_tools/src/search.rs
-index b8edd63b..58f546f1 100644
+index b8edd63b..ef0e16ae 100644
 --- a/crates/mosaic_tools/src/search.rs
 +++ b/crates/mosaic_tools/src/search.rs
 @@ -34,6 +34,12 @@ impl Index {
@@ -2120,7 +2003,7 @@ index b8edd63b..58f546f1 100644
 +    /// Adds the words of a name. Each of them says less beside others: who asks for a title means `Title` before `set_title`.
 +    pub fn add_name(&mut self, thing: usize, name: &str, weight: f32) {
 +        let count = words(name).len().max(1);
-+        self.add(thing, name, weight * (0.4 + 0.6 / count as f32));
++        self.add(thing, name, weight * (0.45 + 0.55 / count as f32));
 +    }
 +
      /// Everything that at least one of the words describes, the best first.

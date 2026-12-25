@@ -343,7 +343,7 @@ index e1c9e438..42f30595 100644
  [lints]
  workspace = true
 diff --git a/crates/mosaic_mcp/README.md b/crates/mosaic_mcp/README.md
-index f24a43b5..322a920b 100644
+index f24a43b5..ed272052 100644
 --- a/crates/mosaic_mcp/README.md
 +++ b/crates/mosaic_mcp/README.md
 @@ -9,8 +9,8 @@ let project = mosaic_mcp::Project::new(".".as_ref())?;
@@ -375,11 +375,13 @@ index f24a43b5..322a920b 100644
  | `problems` | What `check` answers |
  | `project` | Open packages, and the folder that nothing leaves |
  | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
-@@ -48,24 +50,29 @@ open. Before each call it is looked which files have changed.
+@@ -47,25 +49,30 @@ after `fix` has to see what `fix` has written. Everything else is answered at on
+ open. Before each call it is looked which files have changed.
  
  **Words are expensive.** The descriptions of all tools are in every request that an agent makes, so they say only what a model can't guess:
- 450 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
+-450 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
 -30 percent less. No answer has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
++800 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
 +30 percent less. No text has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
  
  **Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP
@@ -687,15 +689,16 @@ index c73d09ee..452e747e 100644
  pub use stdio::serve;
 diff --git a/crates/mosaic_mcp/src/seeing.rs b/crates/mosaic_mcp/src/seeing.rs
 new file mode 100644
-index 00000000..39a4c9db
+index 00000000..9dc760ce
 --- /dev/null
 +++ b/crates/mosaic_mcp/src/seeing.rs
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,219 @@
 +//! What a program looks like: as text with `tree`, and as pictures with `render`.
 +
 +use mosaic_base::base64;
 +use mosaic_base::json::Json;
 +use mosaic_base::obj;
++use mosaic_base::{Diagnostic, Severity};
 +use mosaic_tools::stage::{Extent, Play, Refusal, Seen, Stage, Subject, Surroundings};
 +use mosaic_tools::{Answer, Failure, Style, View, Workspace};
 +
@@ -893,10 +896,15 @@ index 00000000..39a4c9db
 +    match refusal {
 +        Refusal::Failure(failure) => failure,
 +        Refusal::Errors(view) => {
-+            let report = workspace.report(View {
++            let mut report = workspace.report(View {
 +                limit: LIMIT,
 +                ..view
 +            });
++            // Warnings are for `check`.
++            let is_error = |problem: &&Diagnostic| problem.severity == Severity::Error;
++            report.problems.retain(is_error);
++            report.omitted = report.errors - report.problems.len();
++            report.warnings = 0;
 +            let problems = problems::text(&report);
 +            Failure::usage(format!(
 +                "nothing is shown as long as the program has errors:\n\n{problems}"
@@ -905,7 +913,7 @@ index 00000000..39a4c9db
 +    }
 +}
 diff --git a/crates/mosaic_mcp/src/tools.rs b/crates/mosaic_mcp/src/tools.rs
-index f2e4c693..292e324f 100644
+index f2e4c693..2aeadce1 100644
 --- a/crates/mosaic_mcp/src/tools.rs
 +++ b/crates/mosaic_mcp/src/tools.rs
 @@ -12,13 +12,14 @@ use mosaic_tools::{Answer, Failure, Style, View};
@@ -951,7 +959,7 @@ index f2e4c693..292e324f 100644
 -enum Kind {
 +impl Parameter {
 +    /// The same without its description, for a tool that points to another one.
-+    const fn as_before(self) -> Self {
++    const fn bare(self) -> Self {
 +        Self { about: "", ..self }
 +    }
 +}
@@ -1011,15 +1019,15 @@ index f2e4c693..292e324f 100644
 +        name: "render",
 +        about: "Shows the same as a picture, to see whether it looks good. Takes what `tree` takes.",
 +        parameters: &[
-+            PATH.as_before(),
-+            COMPONENT.as_before(),
-+            SIZE.as_before(),
-+            DARK.as_before(),
++            PATH.bare(),
++            COMPONENT.bare(),
++            SIZE.bare(),
++            DARK.bare(),
 +            SCALE,
-+            PROPS.as_before(),
-+            WITH.as_before(),
-+            LOCALE.as_before(),
-+            TEXT_SCALE.as_before(),
++            PROPS.bare(),
++            WITH.bare(),
++            LOCALE.bare(),
++            TEXT_SCALE.bare(),
 +        ],
 +        only_reads: true,
 +        run: seeing::render,
@@ -1080,7 +1088,7 @@ index f2e4c693..292e324f 100644
      }
      vec![obj! { "type" => "text", "text" => text }]
 diff --git a/crates/mosaic_mcp/tests/client/client.test.mjs b/crates/mosaic_mcp/tests/client/client.test.mjs
-index 1b32f364..4b8bb163 100644
+index 1b32f364..29cc347e 100644
 --- a/crates/mosaic_mcp/tests/client/client.test.mjs
 +++ b/crates/mosaic_mcp/tests/client/client.test.mjs
 @@ -72,7 +72,7 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
@@ -1092,7 +1100,7 @@ index 1b32f364..4b8bb163 100644
        assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['fix']);
      });
  
-@@ -95,9 +95,20 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+@@ -95,9 +95,23 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
        const found = await call('check', {});
        assert.match(found.text, /src\/main\.mos:6:12 error type\.mismatch/);
        assert.match(found.text, /2 errors/);
@@ -1103,6 +1111,9 @@ index 1b32f364..4b8bb163 100644
        const main = fs.readFileSync(path.join(small.folder, 'src/main.mos'), 'utf8');
        assert.match(main, /name = "0"[^]*Button\(/);
 +      assert.match((await call('tree', { size: '200' })).text, /^App 200x\d+\n[^]*button "Reset"[^]*\nproblems: none$/);
++      for (const args of [{ path: 'src/main.mos', component: 'App' }, { component: 'src/main.mos:App' }]) {
++        assert.match((await call('tree', { ...args, size: '200' })).text, /^App 200x/);
++      }
 +      const { content } = await client.callTool({ name: 'render', arguments: { size: '200x100', dark: 'both' } });
 +      assert.deepEqual(content.map(({ type }) => type), ['text', 'image', 'text', 'image']);
 +      assert.match(content[2].text, /^App 200x100, dark\n/);
@@ -1113,7 +1124,16 @@ index 1b32f364..4b8bb163 100644
      });
  
      test('says what is wrong with a call', async () => {
-@@ -126,6 +137,13 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+@@ -117,6 +131,8 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+     });
+ 
+     test('goes on after a call that was canceled', async () => {
++      // Its answer can be on the way already, and the older client calls that an error.
++      client.onerror = (error) => assert.match(error.message, /unknown message ID/);
+       const abort = new AbortController();
+       const canceled = client.callTool({ name: 'check', arguments: {} }, ...late(client, abort.signal));
+       abort.abort();
+@@ -126,6 +142,13 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
    });
  }
  
@@ -1372,7 +1392,7 @@ index edaf3a37..a490a353 100644
  mod stdio;
  mod tools;
 diff --git a/crates/mosaic_mcp/tests/server/outside.rs b/crates/mosaic_mcp/tests/server/outside.rs
-index 18860463..f2876ec3 100644
+index 18860463..42bb33ec 100644
 --- a/crates/mosaic_mcp/tests/server/outside.rs
 +++ b/crates/mosaic_mcp/tests/server/outside.rs
 @@ -10,7 +10,10 @@ const SECRET: &str = "secret_word_4711";
@@ -1475,16 +1495,22 @@ index 18860463..f2876ec3 100644
          assert!(failed & text.contains("outside"), "{text}");
      }
      // A wider folder has both.
-@@ -120,7 +155,7 @@ fn manifests() {
+@@ -120,8 +155,12 @@ fn manifests() {
              folder.write("other/mosaic.toml", other);
          }
          folder.write("project/mosaic.toml", &format!("{MANIFEST}{project}"));
 -        for (failed, text) in &all(&folder, None)[..3] {
+-            assert!(!failed || text.contains("outside"), "{project}: {text}");
 +        for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
-             assert!(!failed || text.contains("outside"), "{project}: {text}");
++            let has_errors = text.starts_with("nothing is shown as long as the program has errors");
++            assert!(
++                !failed || has_errors || text.contains("outside"),
++                "{project}: {text}"
++            );
          }
      }
-@@ -143,7 +178,7 @@ fn a_linked_lock() {
+ }
+@@ -143,7 +182,7 @@ fn a_linked_lock() {
      );
      std::os::unix::fs::symlink(secret, link).expect("a link");
      let before = folder.read("secret.mos");
@@ -1493,7 +1519,7 @@ index 18860463..f2876ec3 100644
          assert!(failed & text.contains("is outside of"), "{text}");
      }
      assert_eq!(folder.read("secret.mos"), before);
-@@ -172,7 +207,7 @@ fn links() {
+@@ -172,7 +211,7 @@ fn links() {
          let folder = beside();
          symlink(folder.path().join(from), folder.path().join(to)).expect("a link");
          let path = to.strip_prefix("project/");
@@ -1502,7 +1528,7 @@ index 18860463..f2876ec3 100644
              assert!(failed & text.contains("is outside of"), "{to}: {text}");
          }
          // As a part of the program, too.
-@@ -186,10 +221,10 @@ fn links() {
+@@ -186,10 +225,10 @@ fn links() {
          folder.path().join("project/mosaic.toml"),
      )
      .expect("a link");
@@ -1517,7 +1543,7 @@ index 18860463..f2876ec3 100644
  }
 diff --git a/crates/mosaic_mcp/tests/server/seeing.rs b/crates/mosaic_mcp/tests/server/seeing.rs
 new file mode 100644
-index 00000000..ade0fed9
+index 00000000..14e10af2
 --- /dev/null
 +++ b/crates/mosaic_mcp/tests/server/seeing.rs
 @@ -0,0 +1,257 @@
@@ -1598,7 +1624,7 @@ index 00000000..ade0fed9
 +        assert!(!failed && blocks.len() == 1, "{blocks:?}");
 +        blocks[0].clone()
 +    };
-+    // The app where it starts, at an address, and components with their file or without.
++    // The app where it starts and at an address, and a component.
 +    let text = tree(obj! {});
 +    assert!(
 +        text.starts_with("Small 300x200\n") && text.contains("\"This is start\""),
@@ -1612,13 +1638,6 @@ index 00000000..ade0fed9
 +        text.contains(" has 1\"") && text.contains("\nmade up: name = "),
 +        "{text}"
 +    );
-+    for arguments in [
-+        obj! { "path" => "src/cards.mos", "component" => "Card" },
-+        obj! { "path" => "src/cards.mos", "component" => "src/cards.mos:Card" },
-+        obj! { "component" => "src/cards.mos:Card" },
-+    ] {
-+        assert_eq!(tree(arguments), text);
-+    }
 +    let text = tree(obj! { "component" => "Low" });
 +    assert!(text.contains("\nproblems:\n  too small: "), "{text}");
 +    // Something of the library.
@@ -1735,13 +1754,18 @@ index 00000000..ade0fed9
 +#[test]
 +fn says_why_nothing_is_shown() {
 +    let folder = package();
-+    folder.write("src/alone.mos", "export component Alone {\n  Text(1)\n}\n");
++    folder.write(
++        "src/alone.mos",
++        "export component Alone {\n  Column(gap: 8px) { Text(1) }\n}\n",
++    );
 +    // The app doesn't need it.
 +    let (failed, blocks) = ask(&folder, "tree", obj! {});
++    let text = &blocks[0];
 +    assert!(
-+        !failed && blocks[0].contains("left out for their errors: src/alone.mos"),
-+        "{blocks:?}"
++        !failed && text.contains("\nleft out for their errors: "),
++        "{text}"
 +    );
++    assert!(text.ends_with("src/alone.mos"), "{text}");
 +    for tool in ["tree", "render"] {
 +        let refused = |arguments: Json| {
 +            let (failed, blocks) = ask(&folder, tool, arguments);
@@ -1750,7 +1774,9 @@ index 00000000..ade0fed9
 +        };
 +        let text = refused(obj! { "component" => "Alone" });
 +        assert!(text.starts_with("nothing is shown as long as"), "{text}");
-+        assert!(text.contains("src/alone.mos:2:8 error "), "{text}");
++        assert!(text.contains("src/alone.mos:2:27 error "), "{text}");
++        // Its warning can wait.
++        assert!(text.contains("\n\n1 error in small, 3 files"), "{text}");
 +        for (arguments, expected) in [
 +            (obj! { "component" => "Crad" }, "Is it `Card`?"),
 +            (obj! { "component" => "/nowhere" }, "`/users/:id`"),

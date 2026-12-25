@@ -824,7 +824,7 @@ index f739bc9c..76d2f06e 100644
    /// To the nearest whole number, halves to the even one. NaN becomes 0, values outside of `int` its nearest end.
    intrinsic func to_int_clamped() -> Lanes<int>
 diff --git a/std/core/style.mos b/std/core/style.mos
-index 383aa21c..bb8da98e 100644
+index 383aa21c..c94d7489 100644
 --- a/std/core/style.mos
 +++ b/std/core/style.mos
 @@ -15,10 +15,11 @@ export enum Extent {
@@ -1220,7 +1220,7 @@ index 383aa21c..bb8da98e 100644
    case progress
 +  /// Shows what was chosen, and opens a `.list_box` to choose something else. `Select` has it.
    case combo_box
-+  /// A list to choose from, around `.option`s. `ListBox` has it, and a `RowList` that is `selectable`. To read, it is a `.list`.
++  /// A list to choose from, around `.option`s, as a `ListBox` or a `RowList` that is `selectable`. To read, it is a `.list`.
    case list_box
 +  /// Something to choose in a `.list_box`: say with `selected` whether it is chosen.
    case option
