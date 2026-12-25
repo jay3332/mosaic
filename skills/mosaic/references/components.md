@@ -8,11 +8,11 @@
 | Other actions | `Button`, `Button(use Quiet)`, `IconButton(icon: .pencil, label: "Edit")` | A clickable `Text` |
 | Something that is on or off: a filter, a reaction | `Button(active: on, on click => on = !on)`, `IconButton(active: …)` | Two looks with an `if` |
 | Destroying something | `Button(use Danger)` in a `Dialog`, or do it and offer "Undo" in a toast | A dialog for everything |
-| Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, `Button(href: "/pricing")`, `ListRow(href: …)`, `CardButton(href: …)` | `Button` with a `router.push` |
+| Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, and `href:` of `Button`, `ListRow`, `CardButton` | `router.push` in a `Button` |
 | Parts of one page, pages of one list | `Tabs`, with `count: t => …` for a number beside each, or `none` for no number, `Pagination` | "People (9)" as a name |
 | A whole card that can be pressed | `CardButton`, with `active: …` where one is chosen or open. A button in it does only what it does | |
 | Short text | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
-| Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | `TextInput(multiline: true)`, unless it is a page to write on, without an outline |
+| Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | |
 | Yes or no in a form, several of a few things | `Checkbox` | |
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
@@ -25,27 +25,27 @@
 | A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
 | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
 | Something attached to a control | `Popover` | |
-| The name of an icon button | `Tooltip` inside it | Important information in it |
+| A few words about a control | `Tooltip` inside it. An `IconButton` shows its `label` by itself | Important information in it |
 | It worked | `toasts.show("Saved", tone: .success)`, with one `Toasts()` in the app. `key: "cart"` replaces the one before | A dialog |
-| Something on this page needs attention | `Callout(tone: .warning)` | |
+| Something on this page needs attention | `Callout("…", tone: .warning)` | |
 | Loading, first time | `Skeleton(rows: 4)` | A spinner in an empty page |
 | Loading after a press | `Button(busy: saving)` | |
 | Nothing there yet | `EmptyState` with the action that changes it | An empty area |
 | It failed | `ErrorNote(message: …, busy: loading, on retry => …)` | "Something went wrong" |
 | Things with a title and a line of text | `RowList` with `ListRow`, and `selectable` if one can be chosen | A `Table` |
 | Settings, facts about one thing (day, reference, total), or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
-| Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
-| What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
+| Questions and answers, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | |
+| What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | |
 | Several of many, for one action | A `Checkbox` in front of each, and while some are chosen a `Bar(edge: .bottom, title: "2 chosen") { … }` with what can be done | A button in each row alone |
-| Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
+| Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | A second list for phones |
 | One number that matters | `Stat` | A chart |
-| Change over time, comparison | `Chart`, `Sparkline` | `Donut` for more than 5 parts |
-| State of a thing | `Badge(tone: .success)`, `Dot` | Color alone |
+| Change over time, comparison, parts of a whole | `Chart`, `Sparkline`, `Donut` | `Donut` for more than 5 parts |
+| State of a thing | `Badge("Paid", tone: .success)`, `Dot` | Color alone |
 | A frame around related things | `Card` | Cards in cards |
 | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
-| A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom, …)` | A `Row` with a height and a border |
+| A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
 
-**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone, `Steps`, `Tree` for folders.
+**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating`, `SplitPane`, `Steps`, `Tree` for folders. `Icon(.trash)`: `mosaic icons delete` finds the names. Tones are `.neutral .accent .success .warning .danger`.
 
 **Names of controls.** Every control has a `label`. Where the name can be read already, `hide_label: true` keeps it for those who listen:
 
@@ -55,20 +55,20 @@ state weeks = 2
 
 RowGroup {
   Switch(label: "Sounds", hint: "When a message comes", value: bind sounds)
-  ListRow(title: "Weeks to keep") { NumberField(label: "Weeks to keep", hide_label: true, value: bind weeks, low: 1) }
+  ListRow(title: "Weeks to keep") {
+    NumberField(label: "Weeks to keep", hide_label: true, value: bind weeks, low: 1)
+  }
   ListRow(title: "Language", href: "/language") { "English" }
 }
 ```
 
 **Forms.** A button straight in a `Column`, `Section` or `Card` is as wide as it. For one of its own width, put it into a `Row`. Fields next to each other need `Row(align: .start)`, or one with an error moves the others. What may stay empty says so in its label: "Company (optional)". Every control takes a `hint` and an `error`, so nothing needs a `Field` around it, except your own, `Rating`, and a list with a mistake such as "Add at least one thing".
 
-A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`. `form.mos` and `signup.mos` in [`screens/`](../screens) show all of it.
+A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`.
 
-**Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left. A `Spacer()` pushes what follows to the end.
+**Icons.** `mosaic icons delete` finds them by meaning. In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`.
 
-**Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning. In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`.
-
-**Tones.** `.neutral .accent .success .warning .danger`, for `Badge`, `Callout`, `Dot`, `toasts` and others.
+**Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left, so no `Spacer()` stands beside it.
 
 **Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
 
