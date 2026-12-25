@@ -25,6 +25,7 @@ symbols! {
     name = "name",
     from = "from",
     json = "json",
+    url = "url",
     encode = "encode",
     decode = "decode",
     clamp = "clamp",

@@ -171,6 +171,11 @@ fn bytes() {
 }
 
 #[test]
+fn addresses() {
+    check("url.mos", include_str!("library/url.mos"), "");
+}
+
+#[test]
 fn optionals() {
     check("optionals.mos", include_str!("library/optionals.mos"), "");
 }

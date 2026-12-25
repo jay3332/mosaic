@@ -107,6 +107,8 @@ const LIBRARY: &[&str] = &[
     "Tracks",
     "Transition",
     "Tristate",
+    "Url",
+    "UrlQuery",
     "View",
     "Weekday",
     "Wheel",

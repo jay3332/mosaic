@@ -436,6 +436,31 @@ These services are part of every target. Their functions without a body are call
 
 The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
 
+== Addresses <async-addresses>
+
+`Url` is a struct of the library with the parts of an address. `Url.parse(s)` gives them as the URL Standard of the WHATWG says for the text $s$ without a base, and `none` where its parser fails. `u.text()` is the way back, so `Url.parse(s)?.text()` is the address in the form that browsers give it.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Part][What it is for `HTTPS://Ada@Files.dev:8080/a/../my notes?page=2#top`],
+  [`scheme`], [`https`],
+  [`user`, `password`], [`Ada`, and an empty text],
+  [`host`], [`files.dev`. An IPv6 address keeps its brackets],
+  [`port`], [`8080`, or `none` if there is none or if it is that of the scheme],
+  [`path`], [`/my%20notes`],
+  [`query`], [a `UrlQuery` with the `text` `page=2`, and with `pairs`, `get(name)` and `all(name)`, which decode it],
+  [`fragment`], [`top`],
+  [`slashes`], [whether `//` stands behind the scheme, unlike in `mailto:ada@files.dev`],
+)
+
+It differs from the standard in these points:
+- A `?` or a `#` with nothing behind it is dropped.
+- A host with characters outside of ASCII is only put into lower case. It isn't converted to its form with `xn--`, and it isn't tested whether there could be one.
+- `C:` at the start of the path of a `file` address is an ordinary name.
+- A name or a value in a query whose bytes aren't UTF-8 stays as it is written.
+
+`url.encode(s)` writes each byte of the UTF-8 encoding of $s$ as `%` and two digits in upper case, except letters and digits of ASCII and `-`, `.`, `_` and `~`. `url.decode(s)` puts bytes in place of all `%` with two digits, and gives the text with these bytes. It is `none` if a `%` has no two digits behind it, or if the bytes aren't UTF-8. `UrlQuery.from(pairs)` writes names and values like `url.encode`, with `=` and `&` between them. In what `UrlQuery` reads, a `+` is a space.
+
 == Determinism <async-determinism>
 
 Everything that comes from outside enters a program at one of these points: the cause and the time of a turn, the result of an operation, the result of a call to the platform, and the result of a foreign function. A #term[recording] is the sequence of all of them.
