@@ -10,7 +10,7 @@ List_Share f_shares(void) {
   return MOS_LIST_OF(List_Share, t1);
 }
 
-mos_bytes f_bytes(void) {
+mos_bytes f_bytes_2(void) {
   static MOS_LIST_LITERAL(t1, uint8_t, 3) = MOS_ITEMS(3, 1, 2, 250);
   return MOS_LIST_OF(mos_bytes, t1);
 }
