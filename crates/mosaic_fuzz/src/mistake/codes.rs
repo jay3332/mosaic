@@ -85,8 +85,4 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "all tokens of the standard groups have values in `Base`, and a new one has a value where it is declared",
     ),
     ("view.duplicate_key", "it is reported while a program runs"),
-    (
-        "type.too_large",
-        "it needs a type with thousands of parts, which the tests of the checker have",
-    ),
 ];
