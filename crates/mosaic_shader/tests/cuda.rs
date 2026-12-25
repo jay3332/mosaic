@@ -1,6 +1,7 @@
 //! Compiles functions and kernels for CUDA, runs them on a card of NVIDIA, and compares them with the interpreter.
 //!
-//! It needs a card, and NVRTC or `nvcc`, and says so if one of them isn't there. Every piece of work is short, because others use the card, too.
+//! It needs a card, and NVRTC, `nvcc` or clang, and says so if one of them isn't there. Every piece of work is short, because others use the
+//! card, too.
 #![cfg(target_os = "linux")]
 
 mod common;

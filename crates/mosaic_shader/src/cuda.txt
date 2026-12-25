@@ -1,6 +1,24 @@
 // What only CUDA has, in its own words: this is C++ and not the dialect. It takes the place of what has the same name in `library.txt`. As
 // there, a block comes after everything that it uses, and only what a program uses becomes part of it.
 
+// As in the other file. It is here because helpers in this one use it.
+__device__ static inline void mo_stop(mo_Run& run, uint code) {
+  if (run.stop == 0u) { run.stop = code; }
+}
+
+// Whether a sum fits is one comparison if the sign of `b` is known, as in `x + 1`. A long loop takes half the time of the way with bits.
+__device__ static inline int mo_add_int(mo_Run& run, int a, int b, uint site) {
+  int r = (int)((uint)a + (uint)b);
+  if ((r < a) != (b < 0)) { mo_stop(run, site + 1u); }
+  return r;
+}
+
+__device__ static inline int mo_sub_int(mo_Run& run, int a, int b, uint site) {
+  int r = (int)((uint)a - (uint)b);
+  if ((r > a) != (b < 0)) { mo_stop(run, site + 1u); }
+  return r;
+}
+
 // The card's own functions are right for zeros, infinity and NaN, so they have nothing around them.
 __device__ static inline float mo_sin(float v) {
   return sinf(v);

@@ -23,6 +23,7 @@ use crate::dialect::indented;
 use crate::shape::{Shape, Shapes, plain};
 use crate::{Function, Input, Language, Site, Source, library};
 use body::Body;
+pub(crate) use expr::known_float;
 
 /// Something that becomes a function.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -461,12 +462,12 @@ impl<'a> Lower<'a> {
         };
         [
             language.head(),
-            &library::own(&rest, language),
             types,
             &sight[0],
             &buffers,
             end,
             language.run(),
+            &library::own(&rest, language),
             &sight[1],
             &spell(&rest),
         ]

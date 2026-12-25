@@ -266,21 +266,51 @@ func half(a: float32) -> float32 = a * 0.5
     for (is_exact, func) in [
         (true, "it(a: int, b: uint8) -> int = a * int(b)"),
         (true, "it(a: Color, b: Color) -> bool = a == b"),
-        (true, "it(a: Light, by: float32) -> Light = Light(half(a.red), a.green * by)"),
-        (true, "it(a: List<float32>, at: int) -> float32 = a[at] + a[at + 1]"),
-        (true, "it(a: float32, b: float32) -> float32 = a.pow(float(b)) + a.pow(1.0 / gamma)"),
-        (true, "it(a: float32, b: uint8) -> float32 = a.pow(-float(b)) + float(b).to_float32()"),
-        (true, "it(a: int) -> float32 = float(a).to_float32() * 0.1.to_float32()"),
-        (true, "it(a: float32) -> int = if float(a) < 0.5 { float(a).floor() } else { 1 }"),
+        (
+            true,
+            "it(a: Light, by: float32) -> Light = Light(half(a.red), a.green * by)",
+        ),
+        (
+            true,
+            "it(a: List<float32>, at: int) -> float32 = a[at] + a[at + 1]",
+        ),
+        (
+            true,
+            "it(a: float32, b: float32) -> float32 = a.pow(float(b)) + a.pow(1.0 / gamma)",
+        ),
+        (
+            true,
+            "it(a: float32, b: uint8) -> float32 = a.pow(-float(b)) + float(b).to_float32()",
+        ),
+        (
+            true,
+            "it(a: int) -> float32 = float(a).to_float32() * 0.1.to_float32()",
+        ),
+        (
+            true,
+            "it(a: float32) -> int = if float(a) < 0.5 { float(a).floor() } else { 1 }",
+        ),
         // 0.1 is another number with 32 bits, and so are most of these.
         (false, "it(a: float32) -> bool = float(a) <= 0.1"),
         (false, "it(a: float32, b: int) -> float32 = a.pow(float(b))"),
-        (false, "it(a: float32) -> float32 = (float(a) * 3.0 + 0.1).to_float32()"),
-        (false, "it(a: float32) -> float32 = twice(float(a)).to_float32()"),
-        (false, "it(a: float32) -> float32 {\n  let b = float(a)\n  return b.to_float32()\n}"),
+        (
+            false,
+            "it(a: float32) -> float32 = (float(a) * 3.0 + 0.1).to_float32()",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 = twice(float(a)).to_float32()",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 {\n  let b = float(a)\n  return b.to_float32()\n}",
+        ),
         (false, "it(a: float) -> int = 1"),
         (false, "it(a: Place) -> float32 = a.light.red"),
-        (false, "it(a: float32) -> float32 = a.pow(2.4) + float(a).sin().to_float32()"),
+        (
+            false,
+            "it(a: float32) -> float32 = a.pow(2.4) + float(a).sin().to_float32()",
+        ),
         (false, "it(a: Color, b: Color) -> Color = a.covered(b)"),
         (false, "it(a: Color, b: Color) -> Color = a.mix(b)"),
     ] {

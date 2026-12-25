@@ -1,9 +1,7 @@
 //! Expressions.
 
 use mosaic_base::Span;
-use mosaic_ir::{
-    BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Program, Ty, TyId, UnaryOp,
-};
+use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Program, Ty, TyId, UnaryOp};
 
 use super::What;
 use super::body::{Body, Known, Val};

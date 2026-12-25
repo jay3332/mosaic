@@ -1,7 +1,8 @@
-//! A card of NVIDIA through the library of its driver, and compilers for it: the library NVRTC and the program `nvcc`.
+//! A card of NVIDIA through the library of its driver, and compilers for it: the library NVRTC and the programs `nvcc` and `clang++`.
 //!
 //! All of them are looked for when a test runs, so tests can be built and run without them, and then say what is missing. `MOSAIC_NVRTC` and
-//! `MOSAIC_NVCC` are the paths of compilers that aren't where they usually are, and `MOSAIC_CUDA_OPTIONS` has more options for them.
+//! `MOSAIC_NVCC` are the paths of compilers that aren't where they usually are, and `MOSAIC_CUDA_OPTIONS` has more options for them. Clang is
+//! only used if `MOSAIC_CLANG` says where it is, because many can't make programs for cards.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
@@ -99,18 +100,37 @@ pub struct Compiler {
 enum Kind {
     Nvrtc(Nvrtc),
     Nvcc(PathBuf),
+    Clang(PathBuf),
+}
+
+/// What an option for NVRTC and `nvcc` is for clang, which is exact with quotients and roots, and keeps numbers near zero, if nobody says otherwise.
+fn for_clang(option: &str) -> Vec<String> {
+    let own = match option {
+        "-fmad=false" => "-ffp-contract=off",
+        "-fmad=true" => "-ffp-contract=fast",
+        "-ftz=true" => "-fgpu-flush-denormals-to-zero",
+        "-prec-div=false" => "-mllvm -nvptx-prec-divf32=1",
+        "-prec-sqrt=false" => "-mllvm -nvptx-prec-sqrtf32=0",
+        "-ftz=false" | "-prec-div=true" | "-prec-sqrt=true" => "",
+        // What `QUIET` says, and that it doesn't know all of a new version of CUDA.
+        _ if option.starts_with("-diag-suppress") => {
+            "-Wno-unused-function -Wno-unused-but-set-variable -Wno-unknown-cuda-version"
+        }
+        _ => return vec![option.replace("-arch=compute_", "--cuda-gpu-arch=sm_")],
+    };
+    own.split_whitespace().map(String::from).collect()
 }
 
 impl Compiler {
     /// Those that are here.
     pub fn all() -> Vec<Self> {
-        let all: Vec<_> = [Self::nvrtc(), Self::nvcc()]
+        let all: Vec<_> = [Self::nvrtc(), Self::nvcc(), Self::clang()]
             .into_iter()
             .flatten()
             .collect();
         if all.is_empty() {
             println!(
-                "skipped: there is neither NVRTC nor nvcc; MOSAIC_NVRTC and MOSAIC_NVCC can say where they are"
+                "skipped: there is no NVRTC, nvcc or clang; MOSAIC_NVRTC, MOSAIC_NVCC and MOSAIC_CLANG can say where they are"
             );
         }
         all
@@ -149,6 +169,23 @@ impl Compiler {
         })
     }
 
+    fn clang() -> Option<Self> {
+        let path = std::env::var("MOSAIC_CLANG").ok()?;
+        let out = Command::new(&path).arg("--version").output();
+        let text = out.expect("MOSAIC_CLANG is the path of one").stdout;
+        let text = String::from_utf8_lossy(&text);
+        let version = text.split("clang version ").nth(1)?.split_whitespace();
+        Some(Self {
+            name: format!("clang {}", version.take(1).collect::<String>()),
+            kind: Kind::Clang(path.into()),
+        })
+    }
+
+    /// Whether it has to be told for which card.
+    fn is_program(&self) -> bool {
+        !matches!(self.kind, Kind::Nvrtc(_))
+    }
+
     /// Makes PTX, and gives what the compiler says as well.
     ///
     /// # Panics
@@ -156,15 +193,17 @@ impl Compiler {
     pub fn compile(&self, text: &str, options: &[&str]) -> (String, String) {
         let (ptx, log) = match &self.kind {
             Kind::Nvrtc(library) => library.compile(text, options),
-            Kind::Nvcc(path) => in_folder(|folder| {
+            Kind::Nvcc(path) | Kind::Clang(path) => in_folder(|folder| {
                 let (from, to) = (folder.join("kernel.cu"), folder.join("kernel.ptx"));
                 std::fs::write(&from, text).expect("a file");
-                let out = Command::new(path)
-                    .arg("-ptx")
-                    .args(options)
-                    .arg("-o")
-                    .args([&to, &from])
-                    .output();
+                let mut command = Command::new(path);
+                if let Kind::Clang(_) = self.kind {
+                    command.args(["-x", "cuda", "--cuda-device-only", "-S", "-O3", "-Wall"]);
+                    command.args(options.iter().flat_map(|option| for_clang(option)));
+                } else {
+                    command.arg("-ptx").args(options);
+                }
+                let out = command.arg("-o").args([&to, &from]).output();
                 let out = out.expect("it was there a moment ago");
                 let log = [out.stderr, out.stdout]
                     .map(|text| String::from_utf8_lossy(&text).into_owned());
@@ -339,15 +378,15 @@ impl Card {
         })
     }
 
-    /// Compiles a text, and has the driver make programs for the card of it. `nvcc` makes PTX for this card, and NVRTC what it makes if nobody says
-    /// for which one, which is for much older ones. Options in `more` take the place of those of [`CUDA_OPTIONS`] with the same name.
+    /// Compiles a text, and has the driver make programs for the card of it. `nvcc` and clang make PTX for this card, and NVRTC what it makes if
+    /// nobody says for which one, which is for much older ones. Options in `more` take the place of those of [`CUDA_OPTIONS`] with the same name.
     pub fn compile(&self, compiler: &Compiler, text: &str, more: &[&str]) -> Program<'_> {
         let name = |option: &str| option.split('=').next().map(String::from);
         let from_outside = std::env::var("MOSAIC_CUDA_OPTIONS").unwrap_or_default();
         let own = format!("-arch={}", self.architecture);
         let mut options = more.to_vec();
         options.extend(from_outside.split_whitespace());
-        if compiler.name.starts_with("nvcc") {
+        if compiler.is_program() {
             options.push(&own);
         }
         for usual in CUDA_OPTIONS.iter().chain(QUIET) {

@@ -7,7 +7,10 @@
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{FuncId, IntTy, Program};
 
-use crate::{Function, Language, MOST_CARD_ROUNDS, Module, Stopped, Type, lower, translate_for};
+use crate::{
+    Function, Language, MOST_CARD_ROUNDS, Module, Stopped, Type, is_exact_with_cuda, lower,
+    translate_for,
+};
 
 /// Words that a kernel can be given for the parameters that are the same for all items.
 const MOST_WORDS: usize = 60;

@@ -102,7 +102,8 @@ impl<'a> Search<'a> {
             ExprKind::Unary(UnaryOp::Neg, a) => self.operand(a, is_rounded),
             ExprKind::Convert(Conversion::FloatToFloat, a) => self.expr(a),
             ExprKind::Convert(Conversion::IntToFloat, a) => {
-                let is_short = matches!(self.program.types.get(a.ty), Ty::Int(ty) if ty.bits() <= 16);
+                let is_short =
+                    matches!(self.program.types.get(a.ty), Ty::Int(ty) if ty.bits() <= 16);
                 self.is_exact &= is_rounded || is_short;
                 self.expr(a);
             }
