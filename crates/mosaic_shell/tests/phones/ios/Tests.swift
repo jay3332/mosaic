@@ -1,3 +1,5 @@
+import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
 /// Plays the user of the probe, reads what the probe writes, and compares what is on the screen with what it should have drawn.
@@ -435,6 +437,133 @@ final class Tests: XCTestCase {
         tell("withdraw 3")
         until("it is gone") { !banner.exists }
         XCTAssertNil(find(["notice Notification"], 1))
+    }
+
+    /// What the probe says for these bytes.
+    private func sum(_ bytes: Data) -> String {
+        let sum = bytes.reduce(UInt32(1)) { $0 &* 31 &+ UInt32(bitPattern: Int32(Int8(bitPattern: $1))) }
+        return "content \(bytes.count) bytes, sum \(sum)"
+    }
+
+    /// The system asks when a program reads what another one has copied.
+    private var allow: XCUIElement { XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"] }
+
+    /// Reads something in the program with the tests, which has to be in front for that.
+    private func paste(_ type: String) -> Data? {
+        final class Answer: @unchecked Sendable {
+            let lock = NSLock()
+            var data: Data??
+        }
+        let answer = Answer()
+        // The question of the system holds up whoever asks for more than the names of the types.
+        DispatchQueue.global().async {
+            let items = UIPasteboard.general.itemProviders
+            let bring = { (data: Data?) in answer.lock.withLock { answer.data = .some(data) } }
+            guard let item = items.first(where: { $0.registeredTypeIdentifiers.contains(type) }) else {
+                return bring(nil)
+            }
+            _ = item.loadDataRepresentation(forTypeIdentifier: type) { data, _ in bring(data) }
+        }
+        until("\(type) is there") {
+            if allow.exists {
+                allow.tap()
+            }
+            return answer.lock.withLock { answer.data != nil }
+        }
+        return answer.data ?? nil
+    }
+
+    /// Does something in the program with the tests, in front of the probe, and goes back.
+    private func elsewhere(_ use: () -> Void) {
+        let own = XCUIApplication(bundleIdentifier: Bundle.main.bundleIdentifier!)
+        own.activate()
+        XCTAssert(own.wait(for: .runningForeground, timeout: patience))
+        use()
+        app.activate()
+        waitFor("Focus(true)")
+    }
+
+    func testClipboard() {
+        start()
+        let own = UTType(mimeType: "application/x-own")!.identifier
+        tell("offer html=<b>bold</b>|later:500:png=64x48|text=plain|application/x-own=one")
+        waitFor("done offer")
+        // What it has copied itself.
+        tell("forms")
+        waitFor("ClipboardForms", "[Html, Png, Text, Other(\"application/x-own\")]")
+        tell("read text")
+        waitFor("ClipboardContent", "Text(\"plain\")")
+        XCTAssertFalse(lines().contains { $0.contains("makes png") }, "nobody has asked for the picture yet")
+        elsewhere {
+            let types = UIPasteboard.general.types
+            print("a clipboard has \(types)")
+            for type in ["public.html", "public.png", "public.utf8-plain-text", own] {
+                XCTAssert(types.contains(type), type)
+            }
+            XCTAssertEqual(paste("public.utf8-plain-text"), Data("plain".utf8))
+            XCTAssertEqual(paste(own), Data("one".utf8))
+            XCTAssert(String(decoding: paste("public.html") ?? Data(), as: UTF8.self).contains("<b>bold</b>"))
+            let picture = UIImage(data: paste("public.png") ?? Data())
+            XCTAssertEqual(picture?.size, CGSize(width: 64, height: 48))
+        }
+        print("a clipboard says: \(lines().last { $0.contains("makes png") } ?? "nothing")")
+
+        // What others have copied.
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 20)).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 5, y: 5, width: 10, height: 10))
+        }
+        elsewhere {
+            let html = Data("<i>small</i>".utf8)
+            UIPasteboard.general.items = [["public.png": picture, "public.html": html, "public.utf8-plain-text": "small", own: Data([7, 0, 9])]]
+        }
+        tell("forms")
+        let forms = waitFor("ClipboardForms", "Png")
+        for form in ["Html", "Text", "Other(\"application/x-own\")"] {
+            XCTAssert(forms.contains(form), forms)
+        }
+        XCTAssertFalse(allow.waitForExistence(timeout: 2), "it asks although nothing is read")
+        for (form, content) in [
+            ("png", sum(picture)), ("text", "Text(\"small\")"), ("html", "<i>small</i>"), ("application/x-own", sum(Data([7, 0, 9]))), ("image/jpeg", "None"),
+        ] {
+            tell("read " + form)
+            until("the answer for \(form)") {
+                if allow.exists {
+                    allow.tap()
+                }
+                return find([content], 0) != nil
+            }
+        }
+
+        // Files.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("a file.txt")
+        try? Data("in the file".utf8).write(to: file)
+        elsewhere {
+            UIPasteboard.general.itemProviders = [NSItemProvider(contentsOf: file)!]
+        }
+        tell("read files")
+        until("the file") {
+            if allow.exists {
+                allow.tap()
+            }
+            return find(["ClipboardContent", "a file.txt"], 0) != nil
+        }
+
+        // A program that never gives what it has promised holds nothing up.
+        elsewhere {
+            let silent = NSItemProvider()
+            silent.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { _ in nil }
+            UIPasteboard.general.itemProviders = [silent]
+        }
+        tell("read png")
+        if allow.waitForExistence(timeout: 5) {
+            allow.tap()
+        }
+        let begin = Date()
+        tell("title still here")
+        waitFor("done title")
+        XCTAssertNotNil(find(["ClipboardContent", "None"], 130))
+        print("a clipboard that gives nothing: the answer has come after \(Date().timeIntervalSince(begin)) s")
     }
 
     func testAccessibility() {

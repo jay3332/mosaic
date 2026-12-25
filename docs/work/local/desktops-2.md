@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 15:50 UTC
+Updated: 2026-12-25 16:55 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
