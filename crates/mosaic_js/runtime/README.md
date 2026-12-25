@@ -344,6 +344,8 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 
 `follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16, `can_hover` 32. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`, `_hovers`. Prefer CSS.
 
+*Directions.* `direction: d` on a view is `dir="rtl"` or `dir="ltr"` in its markup, or `setDirection(n1, d)` if `d` can change; `undefined` takes it away. What code reads as `direction` inside comes from a context, which the generator provides around the view. A program with such a view has the part `WAYS`: then `isMirrored(el)` asks the nearest `dir` around an element, in place of the page's, for keys, pointers, scrolling, layers and children of a `layout`.
+
 *Themes.* `theme: Night` on a view is `setTheme(n1, Night)`, for its styles; the rules are in CSS.md. The value of a `Theme` is an object that the program has once for each, with the name of its rule and what code reads of it: `const Night = { _name: 'night', _dark: true, _accent: 0x5b8cffff }`. `none` is `undefined`. Only a program whose code reads values of the theme (`dark` as a cell, tokens in `draw`) needs the rest, and has the part `THEME`:
 
 ```js

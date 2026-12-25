@@ -130,7 +130,7 @@ impl Scene {
             }
             let mut extra = Extra::default();
             if let Some(going) = moving.going.as_ref().filter(|going| going.repeats()) {
-                going.add_to(&mut extra, self.now, self.rtl, true);
+                going.add_to(&mut extra, self.now, node.is_rtl(), true);
             }
             let room = node.room();
             let extra = (extra != Extra::default()).then(|| Box::new(extra));
@@ -220,7 +220,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: Some(RefCell::new(host)),
             ran: None,
         };
@@ -235,7 +234,7 @@ impl Scene {
                 continue;
             }
             let (viewport, content) = self.scroll_sizes(ix);
-            let (axis, rtl) = (self.nodes[ix].layout.axis, self.rtl);
+            let (axis, rtl) = (self.nodes[ix].layout.axis, self.nodes[ix].is_rtl());
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };

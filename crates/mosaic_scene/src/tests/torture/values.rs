@@ -278,7 +278,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::Overflow if kind == NodeKind::Text => Value::Enum(r.below(3) as u8),
         P::Text | P::MaxLines | P::Overflow => Value::Unset,
         P::Wrap => Value::Enum(r.below(3) as u8),
-        P::TextDirection => Value::Enum(r.below(2) as u8),
+        P::TextDirection | P::Direction => Value::Enum(r.below(2) as u8),
         P::Raise if any && one_in(r, 5) => f(wild(r)),
         P::Raise => f(r.below(12) as f32 - 4.0),
         P::Underline | P::Strikethrough | P::Selectable if texts => Value::Bool(one_in(r, 2)),

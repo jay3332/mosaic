@@ -365,7 +365,7 @@ fn span_bounds(scene: &Scene, ix: u32, found: &Located) -> Rect {
         .iter()
         .filter(|&&child| scene.nodes[child].kind == NodeKind::Span)
         .position(|&child| child == ix);
-    let [top, right, _, left] = geometry.insets(&text.layout);
+    let [top, right, _, left] = geometry.insets(text);
     let width = text.rect().width - left - right;
     content.block.settle(&mut scene.fonts.borrow_mut(), width);
     let s = geometry.scale;

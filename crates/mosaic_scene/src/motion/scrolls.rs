@@ -334,11 +334,12 @@ impl Scene {
             });
         };
         let far = f32::MAX;
+        let rtl = self.nodes[ix].is_rtl();
         Some(Place {
             offset: scroll.offset,
             pull: scroll.pull,
-            low: scroll.clamped(offset(-far, -far), self.rtl),
-            high: scroll.clamped(offset(far, far), self.rtl),
+            low: scroll.clamped(offset(-far, -far), rtl),
+            high: scroll.clamped(offset(far, far), rtl),
             gives: true,
         })
     }
@@ -531,7 +532,7 @@ pub(crate) fn glide(scene: &mut Scene, ix: u32, to: Point) {
 /// beyond the end goes back by that, and the rest of it by itself.
 pub(crate) fn push(scene: &mut Scene, ix: u32, by: Point) {
     hold(scene, ix);
-    let rtl = scene.rtl;
+    let rtl = scene.nodes[ix].is_rtl();
     let Some(scroll) = scene.nodes[ix].scroll() else {
         return;
     };

@@ -14,7 +14,7 @@ use super::names::Names;
 use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
 use super::selector::{GroupMeaning, Selectors};
-use super::setting::{queries, settings, usual_motion};
+use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
@@ -689,6 +689,23 @@ impl Page<'_, '_, '_> {
             if !used.is_empty() {
                 out.rule("[dir=rtl]", &decls(&|side| side.2.into()));
                 out.rule("[dir=rtl] [dir=ltr]", &decls(&|side| side.1.into()));
+            }
+            if turns(self.css) {
+                // What is inherited is a side already, so it has to be found out again.
+                let is_given = has("--al:");
+                for (way, side, align, last) in [
+                    ("ltr", "left", "--al", "--ll"),
+                    ("rtl", "right", "--ar", "--lr"),
+                ] {
+                    let mut decls = vec![match is_given {
+                        true => ("text-align".into(), format!("var({align},{side})")),
+                        false => ("text-align".into(), side.into()),
+                    }];
+                    if has("--ll:") {
+                        decls.push(("text-align-last".into(), format!("var({last},auto)")));
+                    }
+                    out.rule(&format!("[dir={way}]"), &decls);
+                }
             }
         }
         let animates = self.css.views.iter().any(|view| {

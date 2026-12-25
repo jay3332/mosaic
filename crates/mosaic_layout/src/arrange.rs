@@ -73,22 +73,23 @@ impl<I: Copy + Eq> Layout<I> {
             let children_from = self.order.len();
             self.place_children(tree, id);
             self.order[children_from..].reverse();
-            self.mark_arranged(tree.cache(id));
+            self.mark_arranged(tree.cache(id), tree.is_rtl(id, self.rtl));
         }
     }
 
     #[inline]
-    fn mark_arranged(&self, cache: &NodeCache) {
+    fn mark_arranged(&self, cache: &NodeCache, rtl: bool) {
         let flags = cache.flags.get();
         let kept = flags.without(Flags::BASELINE.and(Flags::RTL));
-        let rtl = if_so(self.rtl, Flags::RTL);
-        cache.flags.set(kept.and(Flags::ARRANGED).and(rtl));
+        let turned = if_so(rtl, Flags::RTL);
+        cache.flags.set(kept.and(Flags::ARRANGED).and(turned));
     }
 
     /// Records the box of a node, and the height that what is inside is placed for. Returns true if that has to be placed again.
     #[inline]
-    pub(crate) fn give_box(
+    pub(crate) fn give_box<T: Tree<Id = I>>(
         &mut self,
+        tree: &T,
         id: I,
         cache: &NodeCache,
         rect: Rect,
@@ -112,7 +113,7 @@ impl<I: Copy + Eq> Layout<I> {
         if old.width != rect.width
             || old_height != height
             || flags.has(Flags::GIVEN) != given
-            || flags.has(Flags::RTL) != self.rtl
+            || flags.has(Flags::RTL) != tree.is_rtl(id, self.rtl)
         {
             flags = flags
                 .without(Flags::ARRANGED.and(Flags::GIVEN))
@@ -126,14 +127,15 @@ impl<I: Copy + Eq> Layout<I> {
     #[inline]
     fn place<T: Tree<Id = I>>(
         &mut self,
+        tree: &T,
         child: &Child<'_, T>,
         rect: Rect,
         height: f32,
         given: bool,
     ) {
-        if self.give_box(child.id, child.cache, rect, height, given) {
+        if self.give_box(tree, child.id, child.cache, rect, height, given) {
             if child.cache.has(Flags::LEAF) {
-                self.mark_arranged(child.cache);
+                self.mark_arranged(child.cache, tree.is_rtl(child.id, self.rtl));
             } else {
                 self.order.push((child.id, false));
             }
@@ -155,7 +157,7 @@ impl<I: Copy + Eq> Layout<I> {
             width: full.width,
             height: full.height,
             given: cache.has(Flags::GIVEN) || model.scrolls(),
-            rtl: self.rtl,
+            rtl: tree.is_rtl(id, self.rtl),
         };
         if !cache.has(Flags::BARE) {
             room.lead_x = style.lead_x();
@@ -173,7 +175,7 @@ impl<I: Copy + Eq> Layout<I> {
                 let align = align_of(model, style);
                 let cell = Rect::new(0.0, 0.0, room.width, room.height);
                 for child in inside(tree, id) {
-                    self.place_in_cell(&child, align, room, cell, 0.0);
+                    self.place_in_cell(tree, &child, align, room, cell, 0.0);
                 }
             }
             Model::Grid => self.place_grid(tree, id, room),
@@ -181,7 +183,7 @@ impl<I: Copy + Eq> Layout<I> {
                 // At its own height, its children are where they were when that was found, unless it ran again since.
                 if full.height != cache.natural_height.get() || cache.has(Flags::UNBOUNDED) {
                     self.run_custom(tree, id, room.width, room.height);
-                } else if cache.has(Flags::RUNS_AGAIN) || cache.has(Flags::RTL) != self.rtl {
+                } else if cache.has(Flags::RUNS_AGAIN) || cache.has(Flags::RTL) != room.rtl {
                     self.run_custom(tree, id, room.width, UNLIMITED);
                 }
                 for child in inside(tree, id) {
@@ -251,7 +253,7 @@ impl<I: Copy + Eq> Layout<I> {
                 let (before, after) = gaps(part);
                 x += before * gap;
                 let rect = room.rect(x as f32, top as f32 + y, width, height);
-                self.place(&child, rect, height, given);
+                self.place(tree, &child, rect, height, given);
                 x += f64::from(width) + after * gap;
             }
             top += f64::from(line.height) + f64::from(style.line_gap());
@@ -293,7 +295,7 @@ impl<I: Copy + Eq> Layout<I> {
             if child.is_apart() {
                 let (y, height) = (tree.apart(child.id).unwrap_or(0.0), child.own_height());
                 let given = child.wants.gives_height();
-                self.place(&child, room.rect(x, y, width, height), height, given);
+                self.place(tree, &child, room.rect(x, y, width, height), height, given);
                 continue;
             }
             let height = if hugs {
@@ -306,7 +308,7 @@ impl<I: Copy + Eq> Layout<I> {
             let (before, after) = gaps(part);
             y += before * gap;
             let rect = room.rect(x, y as f32, width, height * part);
-            self.place(&child, rect, height, given);
+            self.place(tree, &child, rect, height, given);
             y += f64::from(rect.height) + after * gap;
             i += 1;
         }
@@ -315,6 +317,7 @@ impl<I: Copy + Eq> Layout<I> {
     /// Places a child in a box, or in a cell of a grid, given relative to the content box of the parent.
     fn place_in_cell<T: Tree<Id = I>>(
         &mut self,
+        tree: &T,
         child: &Child<'_, T>,
         align: Align,
         room: Room,
@@ -336,7 +339,7 @@ impl<I: Copy + Eq> Layout<I> {
         let width = child.cache.width.get();
         let x = child.place_x(align).offset(cell.width - width);
         let rect = room.rect(cell.x + x, cell.y + y, width, taken);
-        self.place(child, rect, height, given);
+        self.place(tree, child, rect, height, given);
     }
 
     fn place_grid<T: Tree<Id = I>>(&mut self, tree: &T, id: I, room: Room) {
@@ -350,7 +353,7 @@ impl<I: Copy + Eq> Layout<I> {
         for child in inside(tree, id) {
             let cell = self.cell_of(&child, style);
             let shift = self.shift_to_baseline(tree, &child, align);
-            self.place_in_cell(&child, align, room, cell, shift);
+            self.place_in_cell(tree, &child, align, room, cell, shift);
         }
     }
 }
