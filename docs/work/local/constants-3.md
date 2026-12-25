@@ -18,7 +18,14 @@ warning[const.too_much]: the constant `f` is too much work to compute before the
 
 It also comes for constants that need functions of traits. The page of the code and the rule in chapter 5 say so.
 
-**`(?i)é(` is found ahead.** The case of a letter was only computed ahead for ASCII, because it depends on the version of Unicode. Now it is for U+0000 to U+017F and U+0400 to U+045F too, which is Latin for most of Europe, and Cyrillic. This also helps every other constant with `upper`, `lower` and `is_letter`. All other letters stay as they were, such as Greek ones: the mistake in `(?i)λ(` is found when the program runs.
+**`(?i)é(` is found ahead, and so is `(?i)λ(`.** The case of a letter was only computed ahead for ASCII, because it depends on the version of Unicode. Now it is for all characters except a few.
+
+- The tables of `mosaic_locale` that I was to use don't exist: there is nothing about upper and lower case in it, here or on the shared branch, only calls of Rust's own functions. The evaluator calls these functions too, as the interpreter and compiled C do. What was missing is which letters are the same in a browser, and that is a short list.
+- Between Unicode 12.1, from 2019, and 17 the case of 196 characters has changed or is new, such as `ƛ`, which got a capital letter. These are left to the running program, as before. For them, a mistake in a pattern that ignores case is found when it runs.
+- `lower` of a text with a `Σ` in it is left to the program too, because the end of a word decides between `σ` and `ς`. A pattern asks for each letter alone, so this doesn't matter there.
+- `is_letter` is computed ahead for Latin up to U+017F and for Cyrillic. I had no older version to compare the rest with.
+
+This also helps every other constant with these functions.
 
 **Functions of the library that stop because of an argument.** I looked at everything in `std/core` that calls `panic`, whose comment says that it stops, or that calculates with `int`, and at the exported functions of `std/ui`.
 
@@ -58,12 +65,12 @@ On the Apple M1 Max, beside other builds. "The shared branch" is a copy of its c
 
 **What passes**
 
-- `const_funcs.txt` has five new cases: constants that are too much work, each with one warning and none for those that need them; the same with functions of traits; `(?i)é(` and `(?i)ж(`; and the three functions of numbers.
-- The completion has seven new places. `evaluate.rs` computes `"straße éÿ жё".upper()`, and leaves a Georgian letter alone.
-- For all 480 characters whose case is computed ahead now, `upper`, `lower` and `is_letter` are the same in Rust and in Node (Unicode 17). I compared them once, there is no test for it.
+- `const_funcs.txt` has four new cases: constants that are too much work, each with one warning and none for those that need them; the same with functions of traits; patterns that ignore case, with Latin, Cyrillic, Greek and Georgian letters; and the three functions of numbers.
+- The completion has seven new places. `evaluate.rs` computes `"straße éÿ жё λς ა".upper()`, and leaves `ƛ`, and `ΑΣ` in lower case, to the program.
+- I compared the upper and lower case of every character once: Rust and Node, both with Unicode 17, agree on all of them, and Python 3.8 with Unicode 12.1 on all but the 196. There is no test that does this. `is_letter` is the same in Rust and Node for all 480 characters that are computed ahead.
 - `mosaic_ir`, `mosaic_lsp`, `mosaic_fuzz`; `library` and `blocks` of `mosaic_interp --features check`; `tests` and `library` of `mosaic_js`; `blocks_of_the_library` of `mosaic_c`, with one thread.
 - `mosaic check` for the 42 programs and packages in `examples` and `site`: no error, and none has the new warning.
-- Clippy for `mosaic_ir`, `mosaic_check` and `mosaic_lsp`. `spec/check_grammar.py`, `spec/diagnostics.py --check`, `spec/properties.py --check`. `mosaic fmt --check` for `numbers.mos`.
+- Clippy for `mosaic_ir`, `mosaic_check`, `mosaic_lsp` and `mosaic_fuzz`. `spec/check_grammar.py`, `spec/diagnostics.py --check`, `spec/properties.py --check`. `mosaic fmt --check` for `numbers.mos`.
 
 RED
 
@@ -80,7 +87,6 @@ RED
 I changed none of the three, because programs could see it.
 
 - In `mosaic_fuzz` I changed how random programs use `pow`: the number before the dot is at most 215 now. A power of constants that is too large is a mistake since today, and the test for random interfaces came upon one. So these programs no longer try a power that stops while they run.
-- Clippy with `-D warnings` has something against `crates/mosaic_fuzz/src/shrink/text.rs:77`, `.map_or(i, |close| close)`. It isn't from me, and I left it.
 
 ## To go on
 The tests, and what they find.
