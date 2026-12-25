@@ -148,7 +148,7 @@ component Save {
 
 ## import, as, export
 
-A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import.
+A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import, except for `markdown`: `import markdown.{Markdown}`.
 
 ```mosaic
 export struct Song { title: string }
