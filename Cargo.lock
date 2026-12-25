@@ -760,6 +760,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_js",
  "mosaic_locale",
  "mosaic_package",
  "mosaic_paint",
