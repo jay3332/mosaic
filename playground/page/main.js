@@ -822,7 +822,8 @@ showTheme();
 
 get('help-button').onclick = () => get('help').showModal();
 if (isMac) {
-  for (const key of document.querySelectorAll('kbd')) key.textContent = (key.textContent ?? '').replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧');
+  // Command and the space bar are the search of the system.
+  for (const key of document.querySelectorAll('kbd')) key.textContent = (key.textContent ?? '').replace(/^Ctrl Space$/, '⌃ Space').replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧');
   get('format').title = '⌘ S';
 }
 addEventListener('keydown', event => {
