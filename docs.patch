@@ -1,5 +1,5 @@
 diff --git a/crates/mosaic_tools/src/docs/examples.rs b/crates/mosaic_tools/src/docs/examples.rs
-index fc65bce4..010d7f29 100644
+index fc65bce4..c9ec21e5 100644
 --- a/crates/mosaic_tools/src/docs/examples.rs
 +++ b/crates/mosaic_tools/src/docs/examples.rs
 @@ -1,12 +1,15 @@
@@ -389,7 +389,7 @@ index fc65bce4..010d7f29 100644
          }
      }
  }
-@@ -138,120 +343,205 @@ fn in_gallery(name: &str) -> Option<String> {
+@@ -138,120 +343,245 @@ fn in_gallery(name: &str) -> Option<String> {
      Some(lines.collect::<Vec<_>>().join("\n"))
  }
  
@@ -438,6 +438,36 @@ index fc65bce4..010d7f29 100644
 +        let start = (0..at).rev().find(|at| !is_part(self.kind(*at)));
 +        start.is_some_and(|start| self.kind(start) == T::Import)
 +            && !matches!(self.kind(at + 1), T::Dot | T::As)
++    }
++
++    /// What is called with the arguments among which a word stands: `Row` for both words in `Row(gap: 4px, on click => go())`.
++    fn called(self, at: usize) -> Option<usize> {
++        let mut depth = 0;
++        for at in (0..at).rev() {
++            match self.kind(at) {
++                T::RParen | T::RBrace | T::RBracket | T::StrClose => depth += 1,
++                T::LParen if depth == 0 => return at.checked_sub(1),
++                T::LBrace | T::LBracket | T::StrOpen if depth == 0 => return None,
++                T::LParen | T::LBrace | T::LBracket | T::StrOpen => depth -= 1,
++                _ => {}
++            }
++        }
++        None
++    }
++
++    /// From the name of a view to the end of its arguments and children, and how many there are.
++    fn view(self, name: usize) -> ((usize, usize), usize) {
++        let mut end = name;
++        let mut count = 0;
++        if self.kind(name + 1) == T::LParen {
++            end = matching(self.1, name + 1);
++            count = count_arguments(self.1, name + 1, end);
++        }
++        if self.kind(end + 1) == T::LBrace {
++            end = matching(self.1, end + 1);
++            count += 1;
++        }
++        ((name, end), count)
 +    }
 +
 +    /// The values in this file that are written with a type: `names` in `names: List<string>`.
@@ -497,35 +527,48 @@ index fc65bce4..010d7f29 100644
                  if !is_view {
                      continue;
                  }
-                 let mut end = at;
-                 let mut names = 0;
+-                let mut end = at;
+-                let mut names = 0;
 -                if kind(at + 1) == T::LParen {
-+                if after == T::LParen {
-                     end = matching(tokens, at + 1);
-                     names = count_arguments(tokens, at + 1, end);
-                 }
+-                    end = matching(tokens, at + 1);
+-                    names = count_arguments(tokens, at + 1, end);
+-                }
 -                if kind(end + 1) == T::LBrace {
-+                if words.kind(end + 1) == T::LBrace {
-                     end = matching(tokens, end + 1);
-                     names += 1;
-                 }
+-                    end = matching(tokens, end + 1);
+-                    names += 1;
+-                }
 -                (at, end, names.min(4))
-+                ((at, end), names.min(4))
++                let (place, count) = words.view(at);
++                (place, count.min(4))
              }
 -            Pattern::Name(name) if word(at) == name && !is_declared && before_kind != T::Dot => {
 -                let Some(line) = line_around(text, tokens, at) else {
--                    continue;
--                };
++            // An argument on a line of its own doesn't show whose it is.
++            Pattern::Argument(_, views) => {
++                let is_event = before == T::On;
++                let is_first = matches!(before, T::LParen | T::Comma);
++                let Some(view) = words.called(at) else {
+                     continue;
+                 };
 -                (line.0, line.1, usize::from(before_kind != T::Colon))
 -            }
 -            Pattern::Service(name)
 -                if word(at) == name && kind(at + 1) == T::Dot && before_kind != T::Dot =>
 -            {
 -                let Some(line) = line_around(text, tokens, at) else {
--                    continue;
++                if !views.contains(&words.word(view))
++                    || !is_event && !(is_first && after == T::Colon)
++                {
+                     continue;
 -                };
 -                (line.0, line.1, usize::from(kind(at + 3) == T::LParen))
--            }
++                }
++                if is_event {
++                    // Events are known by the view that tells them.
++                    name = view;
++                }
++                (words.view(view).0, 1)
+             }
 -            Pattern::Member(owner, name)
 -                if word(at) == name
 -                    && matches!(before_kind, T::Dot | T::QuestionDot)
@@ -534,8 +577,13 @@ index fc65bce4..010d7f29 100644
 -                        .is_none_or(|owner| at >= 2 && word(at - 2) == owner) =>
 -            {
 -                let Some(line) = line_around(text, tokens, at) else {
--                    continue;
--                };
++            _ => {
++                if is_declaring(before) {
++                    continue;
++                }
++                let Some(line) = line_around(words, at) else {
+                     continue;
+                 };
 -                (line.0, line.1, usize::from(kind(at + 1) == T::LParen))
 -            }
 -            Pattern::Argument(name, views) if word(at) == name => {
@@ -543,21 +591,18 @@ index fc65bce4..010d7f29 100644
 -                    matches!(before_kind, T::LParen | T::Comma) && kind(at + 1) == T::Colon;
 -                let is_event = before.is_some_and(|before| word(before) == "on");
 -                if !is_argument && !is_event {
-+            _ => {
-+                if is_declaring(before) {
++                // `color.accent` alone says nothing.
++                if line.1 - line.0 < 3 {
                      continue;
                  }
 -                // An argument on a line of its own doesn't show whose it is.
 -                let line = line_around(text, tokens, at);
 -                let Some(line) = line.filter(|line| views.iter().any(|v| v == word(line.0))) else {
-+                let Some(line) = line_around(words, at) else {
-                     continue;
-                 };
--                (line.0, line.1, 1)
+-                    continue;
 +                let first = words.kind(line.0);
 +                let is_after_dot = matches!(before, T::Dot | T::QuestionDot);
 +                let richness = match pattern {
-+                    Pattern::View(_) => continue,
++                    Pattern::View(_) | Pattern::Argument(..) => continue,
 +                    Pattern::Service(_) if after == T::Dot && !is_after_dot => {
 +                        usize::from(words.kind(at + 3) == T::LParen)
 +                    }
@@ -576,23 +621,20 @@ index fc65bce4..010d7f29 100644
 +                        let receiver = at.checked_sub(2).map_or("", |at| words.word(at));
 +                        let is_likely =
 +                            values.contains(&receiver) || wanted.owner == Some(receiver);
-+                        usize::from(after == T::LParen) + if is_likely { 100 } else { 0 }
-+                    }
-+                    Pattern::Argument(_, views) => {
-+                        // An argument on a line of its own doesn't show whose it is.
-+                        if !views.contains(&words.word(line.0)) {
-+                            continue;
-+                        }
-+                        if words.word(at.saturating_sub(1)) == "on" {
-+                            // Events are known by the view that tells them.
-+                            name = line.0;
-+                        } else if !matches!(before, T::LParen | T::Comma) || after != T::Colon {
-+                            continue;
-+                        }
-+                        1
++                        let call = after == T::LParen;
++                        // `names.map(n => n.length)` says more than `names.map(change)`.
++                        let end = match words.kind(at + 2) {
++                            T::LParen => matching(tokens, at + 2),
++                            _ => at + 2,
++                        };
++                        let has_function = call && words.kind(end + 1) == T::FatArrow;
++                        usize::from(call)
++                            + usize::from(has_function)
++                            + if is_likely { 100 } else { 0 }
 +                    }
 +                    _ => continue,
-+                };
+                 };
+-                (line.0, line.1, 1)
 +                (line, richness)
              }
 -            _ => continue,
@@ -618,8 +660,9 @@ index fc65bce4..010d7f29 100644
 -            *best = Some((score, example));
 -        }
 +        let length = without_indent(text, from, to).len();
-+        // One of several arguments leaves open what they are for.
-+        let is_part = matches!(words.before(start), T::LParen | T::LBracket | T::Comma);
++        // One of several arguments leaves open what they are for, and a case what it is a case of.
++        let is_part = matches!(words.before(start), T::LParen | T::LBracket | T::Comma)
++            || tokens[start].kind == T::Case;
 +        uses.push(Use {
 +            // Many arguments teach more, and long lines are hard to read.
 +            score: (richness * 40) as i64
@@ -678,7 +721,7 @@ index fc65bce4..010d7f29 100644
  /// The token that closes the bracket at `open`.
  fn matching(tokens: &[Token], open: usize) -> usize {
      let mut depth = 0i32;
-@@ -283,22 +573,20 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
+@@ -283,43 +613,70 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
      count
  }
  
@@ -696,65 +739,89 @@ index fc65bce4..010d7f29 100644
 -            break;
 -        }
 -        last += 1;
-+/// The first and last token of the line around a token, with what is opened in it. `None` if it can't be understood alone.
++/// The first and last token of the line around a token, with what is opened in it and the lines that go on from it. `None` if it
++/// can't be understood alone.
 +fn line_around(words: Words, at: usize) -> Option<(usize, usize)> {
 +    let tokens = words.1;
 +    let first = (0..=at).rev().find(|at| tokens[*at].newline_before)?;
 +    // What a file imports shows nothing of how it is used.
-+    if matches!(words.kind(first), T::Import) || goes_on(words.kind(first)) {
++    if words.kind(first) == T::Import || goes_on(words.kind(first)) {
 +        return None;
      }
 -    // A line that is only a part of something can't be understood alone.
-+    let ends = |at: &usize| {
-+        tokens
-+            .get(at + 1)
-+            .is_none_or(|t| t.newline_before || t.kind == T::Eof)
-+    };
-+    let mut last = (at..).find(ends)?;
-     let mut depth = 0i32;
-     for token in &tokens[first..=last] {
-         match token.kind {
-@@ -312,14 +600,38 @@ fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)
-     }
-     if depth > 0 {
-         let open = (first..=last).find(|at| {
--            matches!(tokens[*at].kind, T::LParen | T::LBrace | T::LBracket)
-+            matches!(words.kind(*at), T::LParen | T::LBrace | T::LBracket)
-                 && matching(tokens, *at) > last
-         })?;
-         last = matching(tokens, open);
-     }
-+    if goes_on(words.kind(last + 1)) {
+-    let mut depth = 0i32;
+-    for token in &tokens[first..=last] {
+-        match token.kind {
+-            T::LParen | T::LBrace | T::LBracket => depth += 1,
+-            T::RParen | T::RBrace | T::RBracket => depth -= 1,
+-            _ => {}
++    if first > 0 && awaits_more(words.kind(first - 1)) {
 +        return None;
 +    }
++    let mut last = at;
++    loop {
++        last = (last..).find(|at| {
++            let next = tokens.get(at + 1);
++            next.is_none_or(|next| next.newline_before || next.kind == T::Eof)
++        })?;
++        let mut open = Vec::new();
++        for at in first..=last {
++            match words.kind(at) {
++                T::LParen | T::LBrace | T::LBracket => open.push(at),
++                T::RParen | T::RBrace | T::RBracket => _ = open.pop()?,
++                _ => {}
++            }
+         }
+-        if depth < 0 {
+-            return None;
++        if let Some(open) = open.first() {
++            last = matching(tokens, *open);
++        } else if awaits_more(words.kind(last)) || goes_on(words.kind(last + 1)) {
++            last += 1;
++        } else {
++            break;
+         }
+     }
+-    if depth > 0 {
+-        let open = (first..=last).find(|at| {
+-            matches!(tokens[*at].kind, T::LParen | T::LBrace | T::LBracket)
+-                && matching(tokens, *at) > last
+-        })?;
+-        last = matching(tokens, open);
 +    // It ends one of several arguments.
 +    if words.kind(last) == T::Comma {
 +        last -= 1;
-+    }
+     }
      Some((first, last))
  }
  
 +/// Whether a line that starts with this belongs to the one before.
 +fn goes_on(kind: T) -> bool {
++    matches!(kind, T::Dot | T::QuestionDot | T::Else) || awaits_more(kind)
++}
++
++/// Whether a line that ends with this belongs to the one after.
++fn awaits_more(kind: T) -> bool {
 +    matches!(
 +        kind,
-+        T::Dot
-+            | T::QuestionDot
++        T::Eq
++            | T::FatArrow
 +            | T::QuestionQuestion
 +            | T::AmpAmp
 +            | T::PipePipe
++            | T::EqEq
++            | T::NotEq
 +            | T::Plus
 +            | T::Minus
 +            | T::Star
 +            | T::Slash
-+            | T::Else
 +    )
 +}
 +
  /// A part of a text whose lines all start as far to the left as possible.
  fn without_indent(text: &str, from: usize, to: usize) -> String {
      let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
-@@ -332,8 +644,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
+@@ -332,8 +689,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
      lines.collect::<Vec<_>>().join("\n")
  }
  
@@ -767,7 +834,7 @@ index fc65bce4..010d7f29 100644
 +    EXAMPLES
  }
 diff --git a/crates/mosaic_tools/src/docs/gallery.mos b/crates/mosaic_tools/src/docs/gallery.mos
-index dc41ebde..290d39ff 100644
+index dc41ebde..af677214 100644
 --- a/crates/mosaic_tools/src/docs/gallery.mos
 +++ b/crates/mosaic_tools/src/docs/gallery.mos
 @@ -17,7 +17,8 @@ component Gallery {
@@ -847,7 +914,19 @@ index dc41ebde..290d39ff 100644
        ],
      )
  
-@@ -125,14 +126,24 @@ component Gallery {
+@@ -112,6 +113,11 @@ component Gallery {
+       on select(id) => chosen = id,
+     )
+ 
++    // Bar
++    Bar(title: "Fern & Fold") {
++      Button(use Quiet, icon: .shopping_cart, href: "/cart") { "Cart" }
++    }
++
+     // Breadcrumbs
+     Breadcrumbs(items: [("Home", "/"), ("Trips", "/trips"), ("Lisbon", "/trips/1")])
+ 
+@@ -125,14 +131,24 @@ component Gallery {
      Rating(label: "Your rating", value: bind stars)
  
      // DropZone
@@ -874,7 +953,7 @@ index dc41ebde..290d39ff 100644
      // Popover
      Button(on click => is_open = !is_open) {
        "Details"
-@@ -142,10 +153,10 @@ component Gallery {
+@@ -142,10 +158,10 @@ component Gallery {
      }
  
      // MenuButton, MenuItem, MenuLine
@@ -888,7 +967,7 @@ index dc41ebde..290d39ff 100644
      }
  
      // Menu
-@@ -153,8 +164,8 @@ component Gallery {
+@@ -153,8 +169,8 @@ component Gallery {
        "Sort"
        if is_open {
          Menu(on close => is_open = false) {
@@ -899,7 +978,7 @@ index dc41ebde..290d39ff 100644
          }
        }
      }
-@@ -171,7 +182,7 @@ component Gallery {
+@@ -171,7 +187,7 @@ component Gallery {
      // CommandPalette
      if is_searching {
        CommandPalette(
@@ -909,10 +988,10 @@ index dc41ebde..290d39ff 100644
        )
      }
 diff --git a/crates/mosaic_tools/src/docs/mod.rs b/crates/mosaic_tools/src/docs/mod.rs
-index e3e13feb..98368d4e 100644
+index e3e13feb..6ddbdc7a 100644
 --- a/crates/mosaic_tools/src/docs/mod.rs
 +++ b/crates/mosaic_tools/src/docs/mod.rs
-@@ -11,6 +11,7 @@ mod words;
+@@ -11,10 +11,11 @@ mod words;
  use mosaic_base::diagnostic::closest;
  use mosaic_base::{FileId, SourceMap};
  use mosaic_check::Project;
@@ -920,6 +999,11 @@ index e3e13feb..98368d4e 100644
  
  use crate::answer::Failure;
  use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
+-use crate::search::{Index, words};
++use crate::search::{Index, has_word_of, words};
+ use crate::workspace::Workspace;
+ 
+ pub use examples::Example;
 @@ -191,7 +192,7 @@ impl<'a> Library<'a> {
              self.topics.push(Topic::Language(i));
              let index = &mut self.index;
@@ -1051,22 +1135,47 @@ index e3e13feb..98368d4e 100644
      /// Whether a topic is an argument or an event of a view that each target implements.
      pub fn is_built_in(&self, topic: Topic) -> bool {
          let page = self.page(topic).filter(|_| topic != topic.whole());
-@@ -331,10 +399,12 @@ impl<'a> Library<'a> {
+@@ -331,11 +399,26 @@ impl<'a> Library<'a> {
      pub fn search(&self, question: &str) -> Vec<Topic> {
          let hits = self.index.search(question);
          let best = hits.first().map_or(0.0, |hit| hit.score);
 -        let is_complete = hits.iter().any(|hit| hit.complete);
-+        // What has all the words is meant, unless they stand somewhere in a text and a name says more.
++        // What has all the words is meant, unless they stand somewhere in a text and something else says much more.
 +        let complete = hits.iter().find(|hit| hit.complete);
-+        let complete = complete.map_or(0.0, |hit| hit.score);
++        let enough = complete.map_or(0.0, |hit| hit.score * 2.0);
          let good = hits
              .iter()
 -            .filter(|hit| hit.score > best * 0.2 && (hit.complete || !is_complete));
-+            .filter(|hit| hit.score > best * 0.2 && (hit.complete || hit.score > complete));
-         good.map(|hit| self.topics[hit.thing]).collect()
+-        good.map(|hit| self.topics[hit.thing]).collect()
++            .filter(|hit| hit.score > best * 0.2 && (hit.complete || hit.score > enough));
++        let mut found: Vec<_> = good.map(|hit| self.topics[hit.thing]).collect();
++        // A page stands for all of its functions, unless one of them says something about the question itself.
++        let pages: Vec<_> = found.iter().copied().filter(|t| *t == t.whole()).collect();
++        found.retain(|topic| {
++            let Some((_, part)) = self.part(*topic) else {
++                return true;
++            };
++            let words = words::for_name(&self.name(*topic));
++            !pages.contains(&topic.whole())
++                || [part.name.as_str(), part.docs.as_str(), words]
++                    .iter()
++                    .any(|text| has_word_of(text, question))
++        });
++        found
      }
  
-@@ -461,6 +531,12 @@ impl Page {
+     /// What a name means that other toolkits have: `useState`, `justify-content`, `v-if`, `@Binding`, `Expanded`. A plain
+@@ -433,7 +516,8 @@ impl<'a> Library<'a> {
+         if named.is_empty() && ["token", "tokens"].contains(&question.to_lowercase().as_str()) {
+             return Ok(Docs::tokens(self));
+         }
+-        let found = self.search(question);
++        // `List` is a type, and in some toolkits a view.
++        let found = [known, self.search(question)].concat();
+         if named.is_empty() && found.is_empty() {
+             let failure = Failure::usage(format!("nothing is documented about `{question}`"));
+             let language = self.language.iter().flat_map(|entry| &entry.names);
+@@ -461,6 +545,12 @@ impl Page {
      }
  }
  
@@ -1080,19 +1189,22 @@ index e3e13feb..98368d4e 100644
  fn stands_alone(page: &Page, part: &Part) -> bool {
      match part.kind {
 diff --git a/crates/mosaic_tools/src/docs/show.rs b/crates/mosaic_tools/src/docs/show.rs
-index 942c9afc..64e22589 100644
+index 942c9afc..bc9970a6 100644
 --- a/crates/mosaic_tools/src/docs/show.rs
 +++ b/crates/mosaic_tools/src/docs/show.rs
-@@ -8,7 +8,7 @@ use mosaic_base::obj;
+@@ -6,9 +6,9 @@ use mosaic_base::json::Json;
+ use mosaic_base::obj;
+ 
  use crate::answer::Answer;
- use crate::declarations::{Declaration, Kind, Part, PartKind, first_sentence};
+-use crate::declarations::{Declaration, Kind, Part, PartKind, first_sentence};
++use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
  use crate::outline::head;
 -use crate::style::{Style, prose, table};
 +use crate::style::{Style, printable, prose, table};
  
  use super::{Entry, Example, Library, Page, Topic};
  
-@@ -58,40 +58,27 @@ impl<'a> Docs<'a> {
+@@ -58,40 +58,26 @@ impl<'a> Docs<'a> {
          found: Vec<Topic>,
      ) -> Self {
          let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
@@ -1143,16 +1255,15 @@ index 942c9afc..64e22589 100644
 -        };
 +        }
 +        for topic in found {
-+            let is_known =
-+                |known: &Topic| *known == topic.whole() || library.says_same(*known, topic);
-+            if !shown.iter().chain(&others).any(is_known) {
++            let is_known = |known: &Topic| library.says_same(*known, topic);
++            if !shown.contains(&topic.whole()) && !shown.iter().chain(&others).any(is_known) {
 +                others.push(topic);
 +            }
 +        }
          let found = others.len();
          others.truncate(if shown.is_empty() {
              RESULTS
-@@ -240,7 +227,7 @@ impl<'a> Docs<'a> {
+@@ -240,7 +226,7 @@ impl<'a> Docs<'a> {
              style.name(&entry.names.join(", ")),
              style.dim("built into the language")
          );
@@ -1161,7 +1272,7 @@ index 942c9afc..64e22589 100644
          if let Some(example) = entry.example {
              quote("for example", example, style, &mut out);
          }
-@@ -265,7 +252,7 @@ impl<'a> Docs<'a> {
+@@ -265,7 +251,7 @@ impl<'a> Docs<'a> {
                      style.name(&part.text),
                      style.dim(&owner)
                  ));
@@ -1170,7 +1281,21 @@ index 942c9afc..64e22589 100644
                  if part.kind == PartKind::Token {
                      self.versions(&part.name, style, &mut out);
                  }
-@@ -305,7 +292,7 @@ impl<'a> Docs<'a> {
+@@ -285,7 +271,13 @@ impl<'a> Docs<'a> {
+                 self.templates(page, style, &mut out);
+             }
+         }
++        let docs = match self.library.part(topic) {
++            Some((_, part)) => &part.docs,
++            None => &page.declarations[0].docs,
++        };
++        // Whoever described it has often given one already.
+         if let Some(quoted) = quoted
++            && !docs.contains(FENCE)
+             && let Some(example) = self.library.example(topic)
+             && !quoted.contains(&example)
+         {
+@@ -305,7 +297,7 @@ impl<'a> Docs<'a> {
              out.push_str(&style.dim(&format!(" in {package}")));
          }
          out.push('\n');
@@ -1179,7 +1304,7 @@ index 942c9afc..64e22589 100644
          if d.kind == Kind::Theme {
              out.push_str(&format!(
                  "{} lists its tokens\n",
-@@ -313,16 +300,30 @@ impl<'a> Docs<'a> {
+@@ -313,16 +305,30 @@ impl<'a> Docs<'a> {
              ));
              return;
          }
@@ -1220,7 +1345,7 @@ index 942c9afc..64e22589 100644
          out.push_str(&table(&rows, style, 2));
          if page.is_view() {
              let more = style.name("mosaic docs width");
-@@ -338,7 +339,10 @@ impl<'a> Docs<'a> {
+@@ -338,7 +344,10 @@ impl<'a> Docs<'a> {
          let mut rows = Vec::new();
          for other in &self.library.pages {
              for template in &other.declarations {
@@ -1232,7 +1357,7 @@ index 942c9afc..64e22589 100644
                      let name = format!("use {}", style.name(&template.name));
                      rows.push((name, prose(&first_sentence(&template.docs), style)));
                  }
-@@ -448,8 +452,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
+@@ -448,8 +457,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
  /// An example, under the place that it is from.
  fn quote(place: &str, text: &str, style: Style, out: &mut String) {
      out.push_str(&format!("\n{}\n", style.dim(place)));
@@ -1247,7 +1372,7 @@ index 942c9afc..64e22589 100644
          out.push('\n');
      }
  }
-@@ -468,33 +477,39 @@ fn kind_of(page: &Page) -> &'static str {
+@@ -468,33 +482,39 @@ fn kind_of(page: &Page) -> &'static str {
      }
  }
  
@@ -1310,7 +1435,7 @@ index 942c9afc..64e22589 100644
  
  impl Answer for Docs<'_> {
 diff --git a/crates/mosaic_tools/src/docs/tests.rs b/crates/mosaic_tools/src/docs/tests.rs
-index a510af81..28917759 100644
+index a510af81..82333d67 100644
 --- a/crates/mosaic_tools/src/docs/tests.rs
 +++ b/crates/mosaic_tools/src/docs/tests.rs
 @@ -99,6 +99,104 @@ fn questions_find_what_they_mean() {
@@ -1322,7 +1447,7 @@ index a510af81..28917759 100644
 +        ("center text", "View.text_align"),
 +        ("absolute position", "View.align_self"),
 +        ("flexbox", "Row"),
-+        ("two columns", "Grid"),
++        ("two columns", "Grid.columns"),
 +        ("equal width columns", "Grid"),
 +        ("space between items", "Row.gap"),
 +        ("full width", "View.width"),
@@ -1339,7 +1464,7 @@ index a510af81..28917759 100644
 +        ("hover effect", "when"),
 +        ("fade out", "Transition.fade"),
 +        ("spring animation", "spring"),
-+        ("bold text", "Font"),
++        ("bold text", "Font.bold"),
 +        ("rich text", "Span"),
 +        ("truncate text", "Text.overflow"),
 +        ("line clamp", "Text.max_lines"),
@@ -1489,7 +1614,37 @@ index a510af81..28917759 100644
          "on click()",
          "use Primary",
          "The main action of a screen.",
-@@ -601,7 +745,7 @@ fn every_component_can_be_shown() {
+@@ -555,8 +699,9 @@ fn a_type_has_all_its_functions() {
+         page.contains("func sorted() -> List<T> in extend<T: Comparable> List<T>"),
+         "{page}"
+     );
+-    // One example is enough for both.
+-    assert_eq!(page.matches("examples/").count(), 1, "{page}");
++    // Each of the two is shown by its own example.
++    assert_eq!(page.matches("\nexamples/").count(), 2, "{page}");
++    assert!(page.contains(".sorted()\n"), "{page}");
+ }
+ 
+ #[test]
+@@ -587,21 +732,22 @@ fn every_component_can_be_shown() {
+     let project = Project::new();
+     let library = Library::new(&project);
+     let mut without_example = Vec::new();
+-    for (i, page) in library.pages.iter().enumerate() {
+-        let topic = Topic::Page(i);
++    for page in &library.pages {
+         let text = text(&library, &page.name);
+         assert!(
+             text.contains(&page.name) && !text.contains("(abi)") && !text.contains(" abi\n"),
+             "{text}"
+         );
+         if page.declarations[0].kind == Kind::Component && page.name != "View" {
+-            match library.example(topic) {
++            match library.example(library.named(&page.name)[0]) {
+                 Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
++                // Some have one in their description.
++                None if text.contains(&format!("\n  {}(", page.name)) => {}
+                 None => without_example.push(page.name.as_str()),
              }
          }
      }
@@ -1498,16 +1653,18 @@ index a510af81..28917759 100644
      assert!(
          without_example.is_empty(),
          "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
-@@ -677,7 +821,7 @@ fn a_package_comes_before_the_library() {
+@@ -677,7 +823,9 @@ fn a_package_comes_before_the_library() {
          page.starts_with("component Button in small\nOur own button.\n"),
          "{page}"
      );
 -    assert!(page.contains("Does something when pressed."), "{page}");
 +    assert!(page.contains("Does something when pressed"), "{page}");
++    // The looks of the library are for its own button.
++    assert_eq!(page.matches("\n  use Primary  ").count(), 1, "{page}");
      assert_eq!(names(&library, "whale")[0], "Whale");
      assert_eq!(names(&library, "size of a whale")[0], "Button");
      assert!(library.named("Hidden").is_empty());
-@@ -702,3 +846,125 @@ fn nothing_is_an_answer_that_helps() {
+@@ -702,3 +850,143 @@ fn nothing_is_an_answer_that_helps() {
      assert_eq!(failure.exit, Exit::Usage);
      assert_eq!(failure.hints.len(), 1);
  }
@@ -1542,9 +1699,8 @@ index a510af81..28917759 100644
 +            assert!(!names.contains(&page.name), "{path}:\n{text}");
 +        }
 +    }
-+    // One of them calls a struct like that, one imports something else, and in one it is a value.
++    // Programs have an own struct with this name, and a value with this one.
 +    for (name, expected) in [
-+        ("Regex", "Regex"),
 +        ("files", "files."),
 +        ("Result", "Result"),
 +        ("Axis", "axis: ."),
@@ -1610,6 +1766,25 @@ index a510af81..28917759 100644
 +fn scratch_dump() {
 +    let project = Project::new();
 +    let library = Library::new(&project);
++    if let Ok(path) = std::env::var("QUESTIONS") {
++        for q in std::fs::read_to_string(path).unwrap().lines() {
++            let hits = library.index.search(q);
++            let hits = hits.iter().take(9);
++            let hits = hits.map(|h| {
++                let mark = if h.complete { "" } else { "~" };
++                format!(
++                    "{}{mark} {:.1}",
++                    library.name(library.topics[h.thing]),
++                    h.score
++                )
++            });
++            println!("{q:24} | {}", hits.collect::<Vec<_>>().join(", "));
++            if library.answer(q).is_ok() {
++                println!("{:24} > {}", "", names(&library, q).join(", "));
++            }
++        }
++        return;
++    }
 +    for topic in &library.topics {
 +        if library.entry(*topic).is_some() {
 +            continue;
@@ -1634,7 +1809,7 @@ index a510af81..28917759 100644
 +    }
 +}
 diff --git a/crates/mosaic_tools/src/docs/words.rs b/crates/mosaic_tools/src/docs/words.rs
-index eed78120..ff457394 100644
+index eed78120..658a74c6 100644
 --- a/crates/mosaic_tools/src/docs/words.rs
 +++ b/crates/mosaic_tools/src/docs/words.rs
 @@ -9,8 +9,13 @@ pub(super) fn for_name(name: &str) -> &'static str {
@@ -1674,10 +1849,15 @@ index eed78120..ff457394 100644
      ("DateField", "datepicker date picker input"),
      (
          "Dialog",
-@@ -63,27 +71,34 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -62,28 +70,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+     ("Duration", "seconds milliseconds interval"),
      ("EmptyState", "placeholder blank nothing results"),
      ("Equatable", "compare equal equality"),
-     ("ErrorNote", "alert error message failure errorboundary"),
+-    ("ErrorNote", "alert error message failure errorboundary"),
++    (
++        "ErrorNote",
++        "alert error message failure errorboundary boundary",
++    ),
 +    ("Field", "form validation error label"),
      ("Flow", "wrap flex chips tags flexwrap flowrow"),
      ("Flow.justify", "justifycontent"),
@@ -1695,7 +1875,7 @@ index eed78120..ff457394 100644
 +    ("Key.shortcut", "keyboard hotkey"),
      ("Keys", "keyboard shortcut kbd"),
      ("Layer", "overlay portal popup modal createportal teleport"),
-+    ("Layer.dismiss", "escape outside"),
++    ("Layer.dismiss", "escape outside close"),
 +    ("Layer.modal", "focus trap"),
      (
          "Link",
@@ -1710,7 +1890,7 @@ index eed78120..ff457394 100644
      ("Map", "dictionary hash object table"),
      ("Menu", "dropdown context right click actions"),
      ("MenuButton", "dropdown kebab more"),
-@@ -101,19 +116,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -101,19 +119,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("RadioGroup", "radio button options choice"),
      ("Rating", "stars score review"),
      ("Ratio", "percent percentage fraction share"),
@@ -1718,7 +1898,7 @@ index eed78120..ff457394 100644
 +    ("Regex", "regexp regular expression pattern"),
 +    (
 +        "Result",
-+        "error failure try success catch errorboundary throw throws exception raise",
++        "error failure try success catch errorboundary throw throws exception raise boundary",
 +    ),
      (
          "Row",
@@ -1731,13 +1911,14 @@ index eed78120..ff457394 100644
          "Row.justify",
          "arrangement justifycontent mainaxisalignment",
      ),
-     ("RowList", "listbox items listview selectable"),
+-    ("RowList", "listbox items listview selectable"),
 -    ("Scroll", "scrollable scrollview overflow"),
++    ("RowList", "listbox items listview selectable list"),
 +    ("Scroll", "scrollable scrollview overflow infinite"),
      ("SearchField", "search input filter"),
      ("Segments", "segmented control toggle button group"),
      ("Select", "dropdown picker choice option"),
-@@ -126,6 +145,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -126,6 +148,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("Skeleton", "loading placeholder shimmer"),
      ("Slider", "range track volume"),
      ("Spacer", "gap push flexible space"),
@@ -1745,7 +1926,7 @@ index eed78120..ff457394 100644
      ("Sparkline", "mini chart trend graph"),
      (
          "Spinner",
-@@ -137,12 +157,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -137,12 +160,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("Switch", "toggle on off"),
      ("Table", "grid data spreadsheet"),
      ("Tabs", "tab bar"),
@@ -1763,7 +1944,7 @@ index eed78120..ff457394 100644
      ("TimeField", "timepicker time picker hour minute input"),
      ("Toasts", "snackbar notification"),
      ("Tooltip", "hint hover title"),
-@@ -170,12 +195,21 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -170,25 +198,36 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "expanded flexible flexgrow fillmaxwidth modifierweight",
      ),
      ("View.focus_ring", "outline"),
@@ -1784,14 +1965,15 @@ index eed78120..ff457394 100644
 +    ("View.role", "aria accessibility semantic"),
      ("View.rotate", "transform rotationeffect"),
      ("View.scale", "transform scaleeffect"),
-     ("View.shadow", "boxshadow elevation"),
-@@ -183,12 +217,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+-    ("View.shadow", "boxshadow elevation"),
++    ("View.shadow", "boxshadow elevation drop"),
+     (
          "View.shared",
          "hero matchedgeometryeffect crossfade layoutid sharedelement sharedtransitionlayout",
      ),
 -    ("View.width", "frame sizedbox"),
 +    ("View.sticky", "pinned"),
-+    ("View.text_align", "center centered textalign"),
++    ("View.text_align", "centered textalign"),
 +    ("View.width", "frame sizedbox full fullwidth"),
      ("View.z", "zindex"),
      ("ago", "relative time date"),
@@ -1802,7 +1984,7 @@ index eed78120..ff457394 100644
      ),
      ("async", "promise future concurrent"),
      (
-@@ -201,8 +237,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -201,8 +240,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ),
      ("children", "child content slot snippet viewbuilder"),
      ("clipboard", "copy paste"),
@@ -1820,7 +2002,7 @@ index eed78120..ff457394 100644
      (
          "component",
          "widget view function composable fragment statefulwidget statelesswidget",
-@@ -225,12 +268,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -225,12 +271,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("extend", "extension impl method"),
      ("extern", "ffi foreign native bindings"),
      ("files", "disk filesystem folder directory"),
@@ -1829,18 +2011,18 @@ index eed78120..ff457394 100644
          "focus",
 -        "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref",
 +        "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref input field",
-     ),
--    ("for", "loop repeat iterate each foreach vfor valuekey"),
--    ("func", "function method fn define usecallback"),
++    ),
 +    (
 +        "for",
 +        "loop repeat iterate each foreach vfor valuekey list rendering render",
-+    ),
+     ),
+-    ("for", "loop repeat iterate each foreach vfor valuekey"),
+-    ("func", "function method fn define usecallback"),
 +    ("func", "function method fn define usecallback generic"),
      (
          "gesture",
          "recognizer swipe touch gesturedetector pointerinput",
-@@ -242,12 +289,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -242,12 +292,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "condition conditional ternary display hide velse vif visibility vshow",
      ),
      ("import", "module include require"),
@@ -1856,7 +2038,7 @@ index eed78120..ff457394 100644
      ("match", "switch pattern"),
      (
          "mount",
-@@ -260,21 +309,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -260,21 +312,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "click handler onchange onclick onpressed ontap ontapgesture von",
      ),
      ("optional", "nullable maybe null"),
@@ -1870,7 +2052,7 @@ index eed78120..ff457394 100644
 -        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter",
 +        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter param params",
      ),
-+    ("router.back", "previous"),
++    ("router.back", "previous go"),
      (
          "self.width",
          "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery responsive screen",
@@ -1882,7 +2064,7 @@ index eed78120..ff457394 100644
      ),
      ("spec", "prove verify invariant"),
      ("spring", "animation bounce"),
-@@ -286,24 +337,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -286,24 +340,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "storage",
          "save persist preferences localstorage database appstorage asyncstorage remembersaveable sharedpreferences userdefaults",
      ),
@@ -1928,27 +2110,55 @@ index eed78120..ff457394 100644
 +    ("window.open_url", "tab browser external link"),
  ];
 diff --git a/crates/mosaic_tools/src/search.rs b/crates/mosaic_tools/src/search.rs
-index b8edd63b..c9c67539 100644
+index b8edd63b..58f546f1 100644
 --- a/crates/mosaic_tools/src/search.rs
 +++ b/crates/mosaic_tools/src/search.rs
-@@ -34,6 +34,16 @@ impl Index {
+@@ -34,6 +34,12 @@ impl Index {
          }
      }
  
 +    /// Adds the words of a name. Each of them says less beside others: who asks for a title means `Title` before `set_title`.
 +    pub fn add_name(&mut self, thing: usize, name: &str, weight: f32) {
-+        let words = words(name).into_iter().filter(|word| !is_filler(word));
-+        self.add(
-+            thing,
-+            name,
-+            weight * (0.5 + 0.5 / words.count().max(1) as f32),
-+        );
++        let count = words(name).len().max(1);
++        self.add(thing, name, weight * (0.4 + 0.6 / count as f32));
 +    }
 +
      /// Everything that at least one of the words describes, the best first.
      pub fn search(&self, question: &str) -> Vec<Hit> {
          let mut asked = words(question);
-@@ -157,7 +167,9 @@ fn is_filler(word: &str) -> bool {
+@@ -62,12 +68,13 @@ impl Index {
+             if fitting.is_empty() {
+                 fitting.extend(self.similar(asked).map(|word| (word, 0.6)));
+             }
++            // A word that describes little says more.
++            let found = fitting.iter().map(|(word, _)| self.words[*word].len());
++            let found: usize = found.sum();
++            let rarity = (1.0 + self.count as f32 / found as f32).ln();
+             let mut best: HashMap<usize, f32> = HashMap::new();
+             for (word, how_well) in fitting {
+-                let found = &self.words[word];
+-                // A word that describes little says more.
+-                let rarity = (1.0 + self.count as f32 / found.len() as f32).ln();
+-                for (thing, weight) in found {
++                for (thing, weight) in &self.words[word] {
+                     let score = weight * rarity * how_well;
+                     let best = best.entry(*thing).or_insert(0.0);
+                     *best = best.max(score);
+@@ -106,6 +113,13 @@ impl Index {
+     }
+ }
+ 
++/// Whether a text has a word of a question, or one that starts like it.
++pub(crate) fn has_word_of(text: &str, question: &str) -> bool {
++    let stems = |text| words(text).into_iter().map(|word| stem(&word));
++    let asked: Vec<_> = stems(question).filter(|word| !is_filler(word)).collect();
++    stems(text).any(|word| asked.iter().any(|asked| word.starts_with(asked.as_str())))
++}
++
+ /// The words of a text or name in lower case: `TextField`, `text_field` and `text field` have the same two.
+ pub(crate) fn words(text: &str) -> Vec<String> {
+     let mut words = Vec::new();
+@@ -157,7 +171,9 @@ fn is_filler(word: &str) -> bool {
          "that",
          "the",
          "this",
@@ -1958,3 +2168,17 @@ index b8edd63b..c9c67539 100644
          "use",
          "what",
          "when",
+@@ -249,6 +265,13 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_text_has_words_of_a_question() {
++        assert!(has_word_of("Sorted by what it gives", "sorting an array"));
++        assert!(has_word_of("the configuration", "config"));
++        assert!(!has_word_of("an item", "sorting an array"));
++    }
++
+     #[test]
+     fn the_best_comes_first() {
+         let mut index = Index::default();

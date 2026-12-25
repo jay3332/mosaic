@@ -905,7 +905,7 @@ index 00000000..39a4c9db
 +    }
 +}
 diff --git a/crates/mosaic_mcp/src/tools.rs b/crates/mosaic_mcp/src/tools.rs
-index f2e4c693..5a3c87ae 100644
+index f2e4c693..292e324f 100644
 --- a/crates/mosaic_mcp/src/tools.rs
 +++ b/crates/mosaic_mcp/src/tools.rs
 @@ -12,13 +12,14 @@ use mosaic_tools::{Answer, Failure, Style, View};
@@ -925,7 +925,7 @@ index f2e4c693..5a3c87ae 100644
  
  /// The longest text that a tool takes, in bytes. Looking for something takes longer the more words there are.
  const LONGEST: usize = 1000;
-@@ -38,30 +39,37 @@ pub struct Tool {
+@@ -38,30 +39,44 @@ pub struct Tool {
      run: fn(&mut Project, &Arguments) -> Result<Blocks, Failure>,
  }
  
@@ -949,6 +949,13 @@ index f2e4c693..5a3c87ae 100644
  
 -#[derive(Clone, Copy)]
 -enum Kind {
++impl Parameter {
++    /// The same without its description, for a tool that points to another one.
++    const fn as_before(self) -> Self {
++        Self { about: "", ..self }
++    }
++}
++
 +#[derive(Clone, Copy, PartialEq, Eq)]
 +pub enum Kind {
      Text,
@@ -974,7 +981,7 @@ index f2e4c693..5a3c87ae 100644
          }
      }
  
-@@ -69,7 +77,13 @@ impl Kind {
+@@ -69,7 +84,13 @@ impl Kind {
          match self {
              Self::Text => value.as_str().is_some(),
              Self::Number => value.as_i64().is_some_and(|number| number > 0),
@@ -988,7 +995,7 @@ index f2e4c693..5a3c87ae 100644
          }
      }
  }
-@@ -134,6 +148,23 @@ pub const TOOLS: &[Tool] = &[
+@@ -134,6 +155,31 @@ pub const TOOLS: &[Tool] = &[
          only_reads: false,
          run: fix,
      },
@@ -1002,9 +1009,17 @@ index f2e4c693..5a3c87ae 100644
 +    },
 +    Tool {
 +        name: "render",
-+        about: "The same as a picture, to see whether it looks good.",
++        about: "Shows the same as a picture, to see whether it looks good. Takes what `tree` takes.",
 +        parameters: &[
-+            PATH, COMPONENT, SIZE, DARK, SCALE, PROPS, WITH, LOCALE, TEXT_SCALE,
++            PATH.as_before(),
++            COMPONENT.as_before(),
++            SIZE.as_before(),
++            DARK.as_before(),
++            SCALE,
++            PROPS.as_before(),
++            WITH.as_before(),
++            LOCALE.as_before(),
++            TEXT_SCALE.as_before(),
 +        ],
 +        only_reads: true,
 +        run: seeing::render,
@@ -1012,7 +1027,7 @@ index f2e4c693..5a3c87ae 100644
      Tool {
          name: "explain",
          about: "Explains a code from `check`, with a wrong and a right example.",
-@@ -236,11 +267,15 @@ impl Tool {
+@@ -236,11 +282,15 @@ impl Tool {
                  let kind = match parameter.kind {
                      Kind::Text => "a text",
                      Kind::Number => "a whole number above 0",
@@ -1029,7 +1044,7 @@ index f2e4c693..5a3c87ae 100644
                  let message = format!("`{name}` can have {LONGEST} letters at most");
                  return Err(Failure::usage(message));
              }
-@@ -259,20 +294,21 @@ impl Tool {
+@@ -259,20 +309,21 @@ impl Tool {
  }
  
  /// What a tool was called with, checked.
@@ -1055,7 +1070,7 @@ index f2e4c693..5a3c87ae 100644
      let mut text = text.trim_end().to_owned();
      if text.len() > ROOM {
          // The last line that ends before.
-@@ -285,7 +321,7 @@ fn text(text: &str) -> Blocks {
+@@ -285,7 +336,7 @@ fn text(text: &str) -> Blocks {
          }));
          let count = rest.trim_start().lines().count();
          text.push_str(&format!(
@@ -1144,11 +1159,29 @@ index fc5b3354..5753262f 100644
  }
  
  console.log('\nGuides');
+diff --git a/crates/mosaic_mcp/tests/server/common.rs b/crates/mosaic_mcp/tests/server/common.rs
+index a82c475a..c8f06295 100644
+--- a/crates/mosaic_mcp/tests/server/common.rs
++++ b/crates/mosaic_mcp/tests/server/common.rs
+@@ -11,7 +11,7 @@ use mosaic_mcp::Project;
+ 
+ pub const MANIFEST: &str = "name = \"small\"\nversion = \"1.0.0\"\n";
+ /// A module with a mistake that has a certain fix.
+-pub const MAIN: &str = "// A name\nfunc name() -> string = 1\n";
++pub const MAIN: &str = "// A number\nfunc number() -> int = 1.0\n";
+ 
+ /// A folder that is there as long as this value.
+ pub struct Folder(PathBuf);
 diff --git a/crates/mosaic_mcp/tests/server/http.rs b/crates/mosaic_mcp/tests/server/http.rs
-index 5509e489..ab842c7e 100644
+index 5509e489..2cad1443 100644
 --- a/crates/mosaic_mcp/tests/server/http.rs
 +++ b/crates/mosaic_mcp/tests/server/http.rs
-@@ -8,16 +8,21 @@ use std::time::Duration;
+@@ -4,25 +4,36 @@ use std::io::{ErrorKind, Read, Write};
+ use std::net::{Shutdown, TcpListener, TcpStream};
+ use std::sync::LazyLock;
+ use std::thread;
+-use std::time::Duration;
++use std::time::{Duration, Instant};
  
  use mosaic_base::json::Json;
  use mosaic_base::obj;
@@ -1160,7 +1193,10 @@ index 5509e489..ab842c7e 100644
 +const KEY: &str = "a-word_4711";
 +
  /// One server for all tests, as there would be for all agents. It ends with them.
- static PORT: LazyLock<u16> = LazyLock::new(|| {
+-static PORT: LazyLock<u16> = LazyLock::new(|| {
++static PORT: LazyLock<u16> = LazyLock::new(start);
++
++fn start() -> u16 {
      static FOLDER: LazyLock<Folder> = LazyLock::new(Folder::package);
      let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
      let port = listener.local_addr().expect("an address").port();
@@ -1169,9 +1205,20 @@ index 5509e489..ab842c7e 100644
 +    let key = Key::new(KEY).expect("a word");
 +    thread::spawn(move || mosaic_mcp::serve_http(&listener, &key, project));
      port
- });
+-});
++}
  
-@@ -59,7 +64,7 @@ fn bytes(headers: &[(&str, String)], body: &str) -> String {
+ fn connect() -> TcpStream {
+-    let stream = TcpStream::connect(("127.0.0.1", *PORT)).expect("it listens");
++    connect_to(*PORT)
++}
++
++fn connect_to(port: u16) -> TcpStream {
++    let stream = TcpStream::connect(("127.0.0.1", port)).expect("it listens");
+     let wait = Some(Duration::from_secs(20));
+     stream.set_read_timeout(wait).expect("a time");
+     stream
+@@ -59,7 +70,7 @@ fn bytes(headers: &[(&str, String)], body: &str) -> String {
          .map(|(name, value)| format!("{name}: {value}\r\n"))
          .collect();
      format!(
@@ -1180,7 +1227,7 @@ index 5509e489..ab842c7e 100644
          body.len()
      )
  }
-@@ -182,7 +187,7 @@ fn only_this_computer() {
+@@ -182,7 +193,7 @@ fn only_this_computer() {
      // What a page can send without asking first.
      assert_eq!(with(&message, &[("Content-Type", "text/plain")]).0, 415);
      let options = format!(
@@ -1189,7 +1236,7 @@ index 5509e489..ab842c7e 100644
      );
      assert_eq!(send(options).0, 403);
  }
-@@ -191,7 +196,9 @@ fn only_this_computer() {
+@@ -191,7 +202,9 @@ fn only_this_computer() {
  fn never_on_other_addresses() {
      let listener = TcpListener::bind(("0.0.0.0", 0)).expect("a port");
      let folder = Folder::package();
@@ -1200,7 +1247,7 @@ index 5509e489..ab842c7e 100644
      assert_eq!(error.kind(), ErrorKind::InvalidInput);
  }
  
-@@ -231,17 +238,48 @@ fn statuses() {
+@@ -231,17 +244,48 @@ fn statuses() {
      assert_eq!((status, code(&answer)), (200, Some(-32601)));
      let host = format!("Host: 127.0.0.1:{}\r\n", *PORT);
      for method in ["GET", "DELETE", "PUT"] {
@@ -1255,7 +1302,7 @@ index 5509e489..ab842c7e 100644
  #[test]
  fn damaged_requests() {
      let host = format!(
-@@ -266,7 +304,7 @@ fn damaged_requests() {
+@@ -266,7 +310,7 @@ fn damaged_requests() {
          ("Content-Length: 0\r\n\r\n", 400),
          ("no colon\r\n\r\n", 400),
      ] {
@@ -1264,7 +1311,7 @@ index 5509e489..ab842c7e 100644
          assert_eq!(send(&sent).0, status, "{rest}");
      }
      for start in [
-@@ -277,7 +315,7 @@ fn damaged_requests() {
+@@ -277,7 +321,7 @@ fn damaged_requests() {
          assert_eq!(send(start).0, 400, "{start}");
      }
      let long = format!(
@@ -1273,6 +1320,46 @@ index 5509e489..ab842c7e 100644
          "x".repeat(100_000)
      );
      assert_eq!(send(long).0, 431);
+@@ -358,12 +402,14 @@ fn many_at_once() {
+ 
+ #[test]
+ fn clients_that_wait_or_leave() {
++    // A server of its own, because others get no place in it as long as those who have left aren't noticed.
++    let port = start();
+     let listen = request(
+         "a",
+         "subscriptions/listen",
+         obj! { "notifications" => obj! {} },
+     );
+-    let mut stream = connect();
++    let mut stream = connect_to(port);
+     stream
+         .write_all(bytes(&headers(&listen), &listen.to_string()).as_bytes())
+         .expect("it reads");
+@@ -382,12 +428,19 @@ fn clients_that_wait_or_leave() {
+     drop(stream);
+     // Those who go without their answer don't take anything with them.
+     let message = call(1, "check", obj! {});
+-    for _ in 0..100 {
+-        let mut stream = connect();
++    let ask = || {
++        let mut stream = connect_to(port);
+         stream
+             .write_all(bytes(&headers(&message), &message.to_string()).as_bytes())
+             .expect("it reads");
++        stream
++    };
++    for _ in 0..100 {
++        ask();
++    }
++    let until = Instant::now() + Duration::from_secs(20);
++    while read(&mut ask()).0 != 200 {
++        assert!(Instant::now() < until, "there is no place for others");
++        thread::sleep(Duration::from_millis(100));
+     }
+-    thread::sleep(Duration::from_millis(500));
+-    assert_eq!(with(&message, &[]).0, 200);
+ }
 diff --git a/crates/mosaic_mcp/tests/server/main.rs b/crates/mosaic_mcp/tests/server/main.rs
 index edaf3a37..a490a353 100644
 --- a/crates/mosaic_mcp/tests/server/main.rs
@@ -1430,10 +1517,10 @@ index 18860463..f2876ec3 100644
  }
 diff --git a/crates/mosaic_mcp/tests/server/seeing.rs b/crates/mosaic_mcp/tests/server/seeing.rs
 new file mode 100644
-index 00000000..d390af44
+index 00000000..ade0fed9
 --- /dev/null
 +++ b/crates/mosaic_mcp/tests/server/seeing.rs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,257 @@
 +//! What `tree` and `render` answer.
 +
 +use mosaic_base::base64;
@@ -1455,7 +1542,7 @@ index 00000000..d390af44
 +
 +export component Cells {
 +  Column {
-+    for i in 0..<900 { Text(\"cell $i\", key: i, width: float(i % 300 + 1) * 1px) }
++    for i in 0..<900 { \"cell $i\" }
 +  }
 +}
 +";
@@ -1533,7 +1620,7 @@ index 00000000..d390af44
 +        assert_eq!(tree(arguments), text);
 +    }
 +    let text = tree(obj! { "component" => "Low" });
-+    assert!(text.contains("\nproblems:\n  small target: "), "{text}");
++    assert!(text.contains("\nproblems:\n  too small: "), "{text}");
 +    // Something of the library.
 +    assert!(tree(obj! { "component" => "Calendar" }).starts_with("Calendar 390x"));
 +}
@@ -1600,7 +1687,7 @@ index 00000000..d390af44
 +    // As high as needed.
 +    let blocks = render(obj! { "component" => "Low", "size" => "100" });
 +    assert_eq!(blocks[1], "100x10");
-+    assert!(blocks[0].contains("small target"), "{blocks:?}");
++    assert!(blocks[0].contains("too small"), "{blocks:?}");
 +}
 +
 +/// What nobody could look at, or has no room.
@@ -1630,18 +1717,15 @@ index 00000000..d390af44
 +        "{blocks:?}"
 +    );
 +
-+    // The problems of a long tree are at its end, and have to be seen.
-+    let (_, blocks) = ask(
-+        &folder,
-+        "tree",
-+        obj! { "component" => "Cells", "size" => "100" },
-+    );
++    // The problems are at the end of each tree, and have to be seen when there is no room for all of it.
++    let sizes: Vec<String> = (100..160).map(|width| width.to_string()).collect();
++    let arguments = obj! { "component" => "Cells", "size" => sizes.join(",") };
++    let (_, blocks) = ask(&folder, "tree", arguments);
 +    let text = &blocks[0];
 +    assert!((30_000..33_000).contains(&text.len()), "{}", text.len());
-+    assert!(
-+        text.starts_with("Cells 100x") && text.contains("\nproblems:"),
-+        "{text}"
-+    );
++    let (problems, _) = text.split_once("\n  Column 0,0 ").expect("a tree");
++    assert!(problems.starts_with("Cells 100x"), "{problems}");
++    assert_eq!(problems.matches("\nproblems:\n  outside: ").count(), 60);
 +    assert!(
 +        text.ends_with(" more lines. Ask for less, such as one file or component."),
 +        "{text}"
@@ -1707,6 +1791,36 @@ index f33ae72a..622d4707 100644
      let guide = answer(&answers, 3)
          .at("result.contents.0.text")
          .and_then(Json::as_str);
+diff --git a/crates/mosaic_mcp/tests/server/tools.rs b/crates/mosaic_mcp/tests/server/tools.rs
+index 2f6375a5..e4b2e031 100644
+--- a/crates/mosaic_mcp/tests/server/tools.rs
++++ b/crates/mosaic_mcp/tests/server/tools.rs
+@@ -19,10 +19,13 @@ fn problems_are_short() {
+         !failed,
+         "problems in a program are an answer, not a failure"
+     );
+-    let place = text.find("src/main.mos:2:25 error type.mismatch: ");
++    let place = text.find("src/main.mos:2:24 error type.mismatch: ");
+     assert!(place.is_some(), "{text}");
+-    assert!(text.contains("\n  | func name() -> string = 1\n"), "{text}");
+-    assert!(text.contains(": `1` -> `\"1\"`"), "{text}");
++    assert!(
++        text.contains("\n  | func number() -> int = 1.0\n"),
++        "{text}"
++    );
++    assert!(text.contains(": `1.0` -> `1`"), "{text}");
+     assert!(
+         text.ends_with("1 error in small, 1 file; `fix` repairs 1"),
+         "{text}"
+@@ -35,7 +38,7 @@ fn fixes_and_checks_again() {
+     let (failed, text) = ask(&folder, "fix", obj! {});
+     assert!(!failed && text.starts_with("fixed "), "{text}");
+     assert!(text.ends_with("no problems in small, 1 file"), "{text}");
+-    assert_eq!(folder.read("src/main.mos"), MAIN.replace('1', "\"1\""));
++    assert_eq!(folder.read("src/main.mos"), MAIN.replace("1.0", "1"));
+     let (_, text) = ask(&folder, "fix", obj! {});
+     assert!(text.starts_with("nothing has a certain fix"), "{text}");
+ }
 diff --git a/crates/mosaic_tools/src/icons.rs b/crates/mosaic_tools/src/icons.rs
 index 3cbf4b8b..366eef7a 100644
 --- a/crates/mosaic_tools/src/icons.rs

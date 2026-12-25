@@ -795,7 +795,7 @@ index ec79dd5a..1ff809fe 100644
  | The cells of a `Grid` are narrow or cut off | `align: .start` in a `Grid` is for both directions. Leave it out |
  | A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |
 diff --git a/skills/mosaic/references/state.md b/skills/mosaic/references/state.md
-index 55a3254d..26b52871 100644
+index 55a3254d..0ef980d4 100644
 --- a/skills/mosaic/references/state.md
 +++ b/skills/mosaic/references/state.md
 @@ -17,9 +17,9 @@ component Stepper {
@@ -941,7 +941,7 @@ index 55a3254d..26b52871 100644
 -- That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
 -- `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
 +- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
-+- Everything a component started stops when it goes away, also inside an `async` function of a service. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
++- What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
  - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
 -- A component that only does something needs a view that takes no place: `mount { … }` and `if false { Spacer() }`. A box of 0px counts for the `gap` around it.
  - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
