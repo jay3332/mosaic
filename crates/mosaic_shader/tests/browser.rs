@@ -15,7 +15,7 @@ use common::random::{random_cases, seeds};
 use common::rounds::random_loops;
 use common::{Case, Judge, translated};
 use mosaic_ir::Program;
-use mosaic_shader::{Language, translate};
+use mosaic_shader::Language;
 
 const PAGE: &str = include_str!("browser.html");
 
