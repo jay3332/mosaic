@@ -26,7 +26,7 @@ large stack, because syntax trees can be deep.
 | `declared`, `facts`, `pictures`, `theme` | Signatures and documentation, what `spec` can ask about, squares of colors and pictures of icons, the colors of tokens |
 | `definition`, `references`, `highlight`, `rename`, `symbols`, `fuzzy` | From names to places |
 | `actions` | Fixes, imports, types, containers around one or several views |
-| `folding`, `selection`, `formatting`, `colors` | What only needs the syntax |
+| `folding`, `selection`, `formatting`, `closed`, `colors` | What only needs the syntax |
 | `walk` | Every node of a syntax tree |
 
 ## How it works

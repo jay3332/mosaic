@@ -1,7 +1,7 @@
 //! Formatting, as few and small changes, so that cursors stay where they are.
 
-use mosaic_base::json::Json;
 use mosaic_base::Span;
+use mosaic_base::json::Json;
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
 

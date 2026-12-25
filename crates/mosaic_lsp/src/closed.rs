@@ -38,21 +38,20 @@ pub fn closed(text: &str, parsed: &Parsed, closing: Span) -> Option<String> {
     };
     let mut out = String::with_capacity(text.len() + whole.len() / 8);
     out.push_str(&text[..line.start]);
-    out.push_str(&" ".repeat(indent));
-    out.push_str(&text[line.start + line.indent..old.list[first].start]);
+    out.push_str(indent);
+    out.push_str(&text[line.start + line.indent.len()..old.list[first].start]);
 
     // The rest moves with it.
     let mut before: Option<usize> = None;
     let mut shift = 0;
     for (at, pair) in (first..=last).zip(&pairs[first..=last]) {
-        // Parentheses that nobody needs.
         let Some(pair) = *pair else { continue };
         match before {
             Some(before) => {
                 let gap = &whole[new.list[before].end..new.list[pair].start];
                 push_moved(&mut out, gap, shift);
             }
-            None => shift = indent as isize - new.line_of(pair).indent as isize,
+            None => shift = indent.len() as isize - new.line_of(pair).indent.len() as isize,
         }
         // A string of several lines moves with the code, which only the formatter knows how to do.
         out.push_str(match shift {
@@ -114,6 +113,14 @@ fn push_moved(out: &mut String, gap: &str, shift: isize) {
     out.push_str(code);
 }
 
+/// What the formatter takes away where nobody needs it: `(x) => x`, and `on drag(x) => { … }`.
+fn can_be_left_out(kind: TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::LParen | TokenKind::RParen | TokenKind::FatArrow
+    )
+}
+
 /// A token, a comment, or a whole string with the values in it.
 #[derive(Clone, Copy)]
 struct Piece {
@@ -130,10 +137,10 @@ struct Pieces<'a> {
 }
 
 /// A line of the text.
-struct Line {
+struct Line<'a> {
     start: usize,
-    /// How many bytes of white space it begins with.
-    indent: usize,
+    /// The white space that it begins with.
+    indent: &'a str,
     /// The first piece that begins in it.
     first: usize,
 }
@@ -189,13 +196,13 @@ impl<'a> Pieces<'a> {
     }
 
     /// The line in which a piece begins.
-    fn line_of(&self, at: usize) -> Line {
+    fn line_of(&self, at: usize) -> Line<'a> {
         let offset = self.list[at].start;
         let start = self.text[..offset].rfind('\n').map_or(0, |at| at + 1);
         let line = &self.text[start..offset];
         Line {
             start,
-            indent: line.len() - line.trim_start_matches([' ', '\t']).len(),
+            indent: &line[..line.len() - line.trim_start_matches([' ', '\t']).len()],
             first: self.list.partition_point(|piece| piece.start < start),
         }
     }
@@ -203,10 +210,10 @@ impl<'a> Pieces<'a> {
     /// Whether a piece is the first thing in its line.
     fn leads(&self, at: usize) -> bool {
         let line = self.line_of(at);
-        line.start + line.indent == self.list[at].start
+        line.start + line.indent.len() == self.list[at].start
     }
 
-    /// The same pieces in another text, or `None` if it has others. Parentheses that are left out there have no pair.
+    /// The same pieces in another text, or `None` if it has others. What is left out there has no pair.
     fn pairs(&self, other: &Self) -> Option<Vec<Option<usize>>> {
         let mut out = Vec::with_capacity(self.list.len());
         let mut next = 0;
@@ -214,7 +221,7 @@ impl<'a> Pieces<'a> {
             if next < other.list.len() && self.is_same(at, other, next) {
                 out.push(Some(next));
                 next += 1;
-            } else if matches!(piece.kind, Some(TokenKind::LParen | TokenKind::RParen)) {
+            } else if piece.kind.is_some_and(can_be_left_out) {
                 out.push(None);
             } else {
                 return None;
@@ -231,8 +238,8 @@ impl<'a> Pieces<'a> {
                 // The lines and the values in it can move. What it says is compared with the tree.
                 Some(TokenKind::Str | TokenKind::StrStart) => true,
                 None => a == b || a.replace("\r\n", "\n") == b.replace("\r\n", "\n"),
-                // `0xFF` is written as `0xff`.
-                Some(TokenKind::Number) => a.eq_ignore_ascii_case(b),
+                // `0xFF` is written as `0xff`, and `#FFF` as `#fff`.
+                Some(TokenKind::Number | TokenKind::Color) => a.eq_ignore_ascii_case(b),
                 Some(_) => a == b,
             }
     }

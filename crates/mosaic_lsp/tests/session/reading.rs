@@ -501,6 +501,11 @@ fn formatting_while_typing() {
             "component A {\n  Row{\n  \"a\"\n  \"b\"\n  }‸\n}\n",
             "component A {\n  Row {\n    \"a\"\n    \"b\"\n  }\n}\n",
         ),
+        // What is around it is written in another way, and all of it stays.
+        (
+            "func f(\n  a: int) -> int {\n  let b = [1,\n    2].map(x => {\n  let c=x\n  c }‸)\n  a }\n",
+            "func f(\n  a: int) -> int {\n  let b = [1,\n    2].map(x => {\n      let c = x\n      c\n    })\n  a }\n",
+        ),
     ] {
         let (text, at) = cursor(typed);
         session.replace(&text);

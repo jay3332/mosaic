@@ -1,12 +1,12 @@
 //! A `}` is typed in good, odd and random programs. What is said about them has to stay the same every time.
 
 use mosaic_base::{FileId, Span};
-use mosaic_syntax::ast::Module;
+use mosaic_syntax::ast::{ItemKind, Module};
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
 use mosaic_syntax::tree::Tree;
 
-use super::closed;
+use super::{Pieces, beginning, closed};
 use crate::common::{Random, mos_files, parse_text};
 
 #[path = "../../../mosaic_syntax/tests/format/generate/mod.rs"]
@@ -67,11 +67,13 @@ fn typed_in(text: &str, closing: Span) -> Result<Option<String>, String> {
     Ok(Some(new))
 }
 
-/// A text without all that the formatter may change: `0xFF` becomes `0xff`, and `(x) => x` loses its parentheses.
+/// A text without all that the formatter may change: `0xFF` becomes `0xff`, `(x) => x` loses its parentheses, and
+/// `on drag(x) => { … }` the `=>`.
 fn bare(text: &str) -> String {
     let stays = |c: &char| !c.is_whitespace() && !matches!(c, ',' | ';' | '(' | ')');
     let stay = text.chars().filter(stays);
-    stay.map(|c| c.to_ascii_lowercase()).collect()
+    let all: String = stay.map(|c| c.to_ascii_lowercase()).collect();
+    all.replace("=>{", "{")
 }
 
 fn meaning(module: &Module) -> String {
@@ -87,7 +89,7 @@ fn what_is_around_is_written_in_another_way() {
     );
     gives(
         "func f(\n  a: int) {\n  g(a,\n    b); if a {\n  b\n  c\n      }‸\n  d }\n",
-        "func f(\n  a: int) {\n  g(a,\n    b); if a {\n    b\n    c\n  }\n  d }\n",
+        "func f(\n  a: int) {\n  g(a,\n    b); if a {\n      b\n      c\n    }\n  d }\n",
     );
 }
 
@@ -169,35 +171,34 @@ struct Count {
 }
 
 impl Count {
-    /// Types some of the `}` in a text.
+    /// Types some of the `}` in a text. In an import the formatter also moves names and comments, so it often stays.
     fn type_in(&mut self, name: &str, text: &str, random: &mut Random, most: usize) {
         let mut places = braces(text);
         while places.len() > most {
             places.swap_remove(random.below(places.len()));
         }
+        let items = parse_text(text).module.items;
         for place in places {
+            let mut around = items.iter().filter(|item| item.span.end >= place.end);
+            let is_import = around
+                .next()
+                .is_some_and(|item| matches!(item.kind, ItemKind::Import(_)));
             match typed_in(text, place) {
                 Err(error) => panic!("{name}: {error}"),
                 Ok(Some(new)) if new == text => self.tidy += 1,
                 Ok(Some(_)) => self.changed += 1,
                 Ok(None) => match format_range(text, place.start..place.end) {
-                    Ok(Some(_)) => {
-                        self.left += 1;
-                        if let Ok(file) = std::env::var("SHOW_LEFT") {
-                            let n = self.left;
-                            std::fs::write(format!("{file}/{}-{n}", text.len()), format!("{name} {place:?}\n{text}")).unwrap();
-                        }
-                    }
+                    Ok(Some(_)) if !is_import => self.left += 1,
                     _ => self.tidy += 1,
                 },
             }
         }
     }
 
-    /// Nearly always something can be done.
+    /// Nearly always something can be done. Where an item has `static async`, which the formatter turns around, it can't.
     fn is_useful(&self) {
         println!("{self:?}");
-        assert!(self.changed > 20 * self.left, "{self:?}");
+        assert!(self.changed > 50 * self.left, "{self:?}");
     }
 }
 
@@ -253,4 +254,50 @@ fn what_is_tidy_stays() {
             assert_eq!(new.as_ref().unwrap_or(&text), &text, "seed {seed}");
         }
     }
+}
+
+/// The usual case: only the lines of the closed thing are in the wrong column, and all of them come right.
+#[test]
+fn only_the_indentation_is_wrong() {
+    let mut count = 0;
+    let texts = (0..1000).map(|seed| generate::program(&mut Random::new(seed + 1)));
+    let library = mos_files("std").into_iter().map(|(_, text)| text);
+    let mut random = Random::new(3);
+    for text in texts.chain(library.filter(|text| text.len() < 6000)) {
+        let Ok(tidy) = format(&text) else {
+            continue;
+        };
+        let parsed = parse_text(&tidy);
+        let pieces = Pieces::of(&tidy, &parsed);
+        for place in braces(&tidy).into_iter().take(20) {
+            let inside = beginning(&parsed, place) as usize..place.end as usize;
+            let inside = pieces.list.iter().filter(|p| inside.contains(&p.start));
+            let mut typed = String::new();
+            let mut at = 0;
+            let mut is_simple = true;
+            for piece in inside {
+                let before = tidy[at..piece.start].trim_end_matches(' ');
+                typed.push_str(before);
+                let columns = match before.ends_with('\n') {
+                    true => random.below(12),
+                    false => piece.start - at - before.len(),
+                };
+                typed.push_str(&" ".repeat(columns));
+                typed.push_str(&tidy[piece.start..piece.end]);
+                at = piece.end;
+                // The other lines of a string or comment don't move with its first one.
+                is_simple &= !tidy[piece.start..piece.end].contains('\n');
+            }
+            if !is_simple {
+                continue;
+            }
+            let end = typed.len() as u32;
+            typed.push_str(&tidy[at..]);
+            let new = typed_in(&typed, Span::new(FileId::default(), end - 1, end)).unwrap();
+            let wanted = Some(&tidy).filter(|tidy| **tidy != typed);
+            assert_eq!(new.as_ref(), wanted, "{typed}");
+            count += 1;
+        }
+    }
+    assert!(count > 1000, "{count}");
 }
