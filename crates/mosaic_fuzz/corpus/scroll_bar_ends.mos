@@ -1,4 +1,4 @@
-// Chapter 19, "Rendering": motion takes no time in a test. The scroll bar that shows while the button comes into view went on fading, so the
+// Chapter 19, "Running tests": motion takes no time in a test. The scroll bar that shows while the button comes into view went on fading, so the
 // test stopped with `turn.endless` 800 ms later.
 
 component App {
