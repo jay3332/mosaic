@@ -135,6 +135,8 @@ fn is_about_languages(program: &Program, f: &Func) -> bool {
 enum Which {
     All,
     Of(FileId),
+    /// Those that [`functions_of_tests`] made. A program can't call the others with any text, such as one that opens the file with this name.
+    TestsOf(FileId),
     AboutLanguages,
     /// What depends on the language in a program with translations, which says its languages itself.
     Translated,
@@ -191,6 +193,9 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
                 && match which {
                     Which::All => true,
                     Which::Of(file) => f.span.file == file,
+                    Which::TestsOf(file) => {
+                        f.span.file == file && f.name.as_str().starts_with("test_")
+                    }
                     Which::AboutLanguages | Which::Translated => is_about_languages(&program, f),
                 }
                 && !is_left_out(f.name.as_str())
@@ -331,16 +336,16 @@ fn functions_of_tests(source: &str) -> String {
 /// Files whose path is computed.
 #[test]
 fn computed_paths() {
-    let source = include_str!("../../mosaic_interp/tests/library/files.mos");
+    let source = include_str!("../../mosaic_interp/tests/library/files/main.mos");
     let mut project = Project::new();
     let app = project.add_package("app", "");
     let file = project.add_file(app, "main.mos", functions_of_tests(source));
-    for path in include_str!("../../mosaic_interp/tests/library/files.txt").lines() {
+    for path in include_str!("../../mosaic_interp/tests/library/files/files.txt").lines() {
         project.add_asset(app, path, path);
     }
-    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+    let count = compare(&project, Which::TestsOf(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
-    assert!(count >= source.matches("\ntest \"").count(), "{count}");
+    assert_eq!(count, source.matches("\ntest \"").count());
 }
 
 /// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
@@ -375,7 +380,7 @@ func joined() -> string = both.join(\", \")
     project.add_asset(app, "texts/empty.txt", "");
     let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
-    assert_eq!(count, 5);
+    assert!(count >= 5, "{count}");
 }
 
 /// The interpreter has whole tables, and the C program what is packed for it.

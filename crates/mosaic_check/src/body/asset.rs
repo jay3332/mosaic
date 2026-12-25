@@ -109,11 +109,7 @@ impl<'a> Body<'_, 'a> {
 
 /// For one of the functions without a path.
 pub(super) fn not_called(wanted: Wanted, span: Span) -> Diagnostic {
-    let name = match wanted {
-        Wanted::Picture | Wanted::Icon => "asset",
-        Wanted::Text => "asset.text",
-        Wanted::Names => "asset.names",
-    };
+    let name = crate::paths::called(wanted);
     let message = format!("`{name}` is called with a path, and can't be a value itself");
     let lambda = format!("name => {name}(name)");
     Diagnostic::error("asset.constant", span, message).fix(

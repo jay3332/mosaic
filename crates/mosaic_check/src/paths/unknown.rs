@@ -88,15 +88,11 @@ impl Checker<'_> {
 
     /// What to write instead.
     fn instead(&self, what: &What, wanted: Wanted, is_choice: bool) -> String {
-        let (call, given) = match wanted {
-            Wanted::Picture | Wanted::Icon => ("asset", "picture"),
-            Wanted::Text => ("asset.text", "text"),
-            Wanted::Names => ("asset.names", "list of names"),
-        };
-        let (one, other) = match wanted {
-            Wanted::Picture | Wanted::Icon => ("night.png", "day.png"),
-            Wanted::Text => ("long.md", "short.md"),
-            Wanted::Names => ("new", "old"),
+        let call = super::called(wanted);
+        let (given, one, other) = match wanted {
+            Wanted::Picture | Wanted::Icon => ("picture", "night.png", "day.png"),
+            Wanted::Text => ("text", "long.md", "short.md"),
+            Wanted::Names => ("list of names", "new", "old"),
         };
         match what {
             What::Constant(_) | What::Work | What::Many => {

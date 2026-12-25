@@ -174,6 +174,16 @@ fn is_around(outer: Span, inner: Span) -> bool {
     outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
 }
 
+/// How the function is called that opens something.
+pub(crate) fn called(wanted: Wanted) -> String {
+    let member = match wanted {
+        Wanted::Picture | Wanted::Icon => "",
+        Wanted::Text => ".text",
+        Wanted::Names => ".names",
+    };
+    format!("asset{member}")
+}
+
 /// What a function gives for a path that is known. Files that the program has to come with are added to `assets`.
 pub(crate) fn read(
     func: FuncId,
