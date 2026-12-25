@@ -148,8 +148,7 @@ impl<'a> Body<'_, 'a> {
     fn pass_value(&mut self, value: Expr, passing: Option<Passing>, span: Span) -> Expr {
         if let Some(passing) = passing
             && passing.must_be_pure
-            && let Ty::Func { is_async, ret, .. } = *self.c.kind(value.ty)
-            && (is_async || ret == TypeTable::VOID)
+            && self.c.is_action(value.ty)
         {
             let shown = self.show(value.ty);
             self.report(

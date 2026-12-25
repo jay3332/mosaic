@@ -199,6 +199,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
   has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda is still there), and they can't assign it.
   A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
+  One that takes a `Canvas` must be pure too, also if it gives nothing: `(Canvas) -> void` only paints.
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
 - `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing.
@@ -228,6 +229,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 - Parameters may have defaults, which can use names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
 - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
   Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
+- Painting and arranging are pure, except that `paint` paints on its canvas and `arrange` calls `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one: `func dot(canvas: Canvas)`.
 - The parameters and result type of a `func` are always written.
 
 ## 6 Items

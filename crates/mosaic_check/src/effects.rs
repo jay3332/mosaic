@@ -11,6 +11,7 @@ use mosaic_ir::{FuncId, TokenId};
 use crate::checker::Checker;
 use crate::comps::Sort;
 use crate::decl::{Needed, Owner, Source};
+use crate::painters::WHY_PURE;
 
 /// Something that code does besides giving its value, or that constants can't do.
 #[derive(Clone, Copy, Debug)]
@@ -248,10 +249,17 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let is_lambda = self.funcs[passed.func].owner == Owner::Made;
+            let text = self.text(passed.span);
+            // An event is a function of its own, too.
+            let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
             let mut diagnostic = Diagnostic::error(
                 "effect.hidden",
                 passed.span,
-                if is_lambda {
+                if is_lambda && is_name {
+                    format!(
+                        "`{text}` has effects, and the type that is expected here is for functions without"
+                    )
+                } else if is_lambda {
                     "this lambda has effects, and the type that is expected here is for functions without".to_string()
                 } else {
                     format!(
@@ -268,6 +276,7 @@ impl<'a> Checker<'a> {
                         self.func_name(to)
                     ));
                 }
+                None if self.has_canvas(passed.func) => diagnostic = diagnostic.note(WHY_PURE),
                 None => {
                     diagnostic = diagnostic
                         .note("only the types `(…) -> void` and `async (…) -> T` allow effects");
@@ -363,6 +372,8 @@ impl<'a> Checker<'a> {
             (Owner::Component(comp), _) => {
                 diagnostic = diagnostic.note(self.why_pure_drawing(comp));
             }
+            // With `needs`, nothing that paints could call it.
+            _ if self.has_canvas(id) => diagnostic = diagnostic.note(WHY_PURE),
             _ => {
                 let name = self.func_name(id);
                 diagnostic = diagnostic.note(format!(

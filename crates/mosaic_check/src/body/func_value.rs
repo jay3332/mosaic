@@ -129,7 +129,7 @@ impl<'a> Body<'_, 'a> {
             params: params.clone(),
             ret,
         });
-        if passing.is_some_and(|p| p.must_be_pure) || !sig.is_async && ret != TypeTable::VOID {
+        if passing.is_some_and(|p| p.must_be_pure) || !self.c.is_action(ty) {
             self.c.passed.push(Passed {
                 func,
                 span,
@@ -205,6 +205,13 @@ impl<'a> Body<'_, 'a> {
             params,
             ret: TypeTable::VOID,
         });
+        if !self.c.is_action(ty) {
+            self.c.passed.push(Passed {
+                func: id,
+                span,
+                directly_to: None,
+            });
+        }
         Expr::new(ExprKind::Closure(id, Vec::new()), ty, span)
     }
 

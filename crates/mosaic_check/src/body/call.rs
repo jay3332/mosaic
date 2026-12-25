@@ -459,6 +459,7 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return self.error(given.span);
         };
+        let is_action = self.c.is_action(value.ty);
         let name = Symbol::new(&self.shorten(given.name));
         let sig = Sig {
             name,
@@ -481,14 +482,10 @@ impl<'a> Body<'_, 'a> {
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
-            direct: if is_async || ret == TypeTable::VOID {
-                Direct::No
-            } else {
-                Direct::Pure
-            },
+            direct: if is_action { Direct::No } else { Direct::Pure },
         };
         let called = self.call_with(&callee, given, want);
-        if is_async || ret == TypeTable::VOID {
+        if is_action {
             self.effect(EffectKind::Action, given.name);
         }
         let expr = Expr::new(

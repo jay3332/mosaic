@@ -106,8 +106,7 @@ impl<'a> Body<'_, 'a> {
         if is_wrong {
             return self.error(span);
         }
-        let hides = !shape.is_async && ret != TypeTable::VOID;
-        if hides
+        if !self.c.is_action(value.ty)
             && !passing.is_some_and(|p| p.must_be_pure)
             && let ExprKind::Closure(func, _) = &value.kind
         {

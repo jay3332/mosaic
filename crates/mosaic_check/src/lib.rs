@@ -25,6 +25,7 @@ mod members;
 mod names;
 mod needed;
 pub mod package;
+mod painters;
 pub mod patterns;
 mod primitives;
 mod project;

@@ -22,6 +22,8 @@ pub(crate) struct Lang {
     pub image: Option<OpaqueDeclId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
+    /// `Canvas`, on which a `draw` paints.
+    pub canvas: Option<OpaqueDeclId>,
     /// Paints a shader without a graphics card.
     pub paint_pixels: Option<FuncId>,
     pub panic: Option<FuncId>,
@@ -85,11 +87,14 @@ impl Checker<'_> {
                 _ => {}
             }
         }
-        let layer = self
-            .opaque_decls
-            .iter_enumerated()
-            .find(|(_, of)| of.name.as_str() == "Layer" && self.modules[of.module].is_std);
-        lang.layer = layer.map(|(id, _)| id);
+        let opaque = |name: &str| {
+            let mut all = self.opaque_decls.iter_enumerated();
+            let found =
+                all.find(|(_, of)| of.name.as_str() == name && self.modules[of.module].is_std);
+            found.map(|(id, _)| id)
+        };
+        lang.layer = opaque("Layer");
+        lang.canvas = opaque("Canvas");
         let mut library = self.modules.iter().filter(|module| module.is_std);
         lang.paint_pixels =
             library.find_map(

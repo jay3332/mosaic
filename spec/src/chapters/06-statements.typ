@@ -269,6 +269,7 @@ An #term[effect] is something that a piece of code does besides giving its value
 + `await`, `spawn`, and starting a task by calling an `async` function.
 
 Reading a state, a context or a token, writing a local `var`, and making a lambda aren't effects. `panic` isn't one either.
+Painting on a `Canvas` isn't one, and neither is calling `place` of a child of a `layout`. A canvas exists only while something is painted, and only `paint` of a `draw` is given one (#sec("layout-custom")). So whoever calls a function with a parameter `Canvas` has got one, and such a function needs no `needs`.
 `print` isn't an effect, but it isn't allowed in constants, conditions of refinement types and specs.
 
 Code is _pure_ if it has no effects. Its value then depends only on the names in it and on the states that it reads.
@@ -297,7 +298,7 @@ A service that is used without any declaration is the error #code-ref("context.n
 
 Whoever calls a function value doesn't know which function it is. So the type says whether it can have effects: calling an #t("action")[action] always counts as an effect, and calling any other function value never does. For this to be true, a value of any other function type must be pure:
 
-- A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call.
+- A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call. If a type argument makes a type of functions with a `Canvas` out of a type of actions in the result of a call, as `Canvas` does with `() -> (T) -> void`, the call is wrong.
 - There is one exception. A lambda with effects may be written directly as an argument for a parameter with any function type, if the function that is called is pure, and its result type, with the type arguments put in, contains neither a function type nor `View`. Such a call has the effects of the lambda.
 
 The exception is safe because a pure function can use the lambda only while it runs.
