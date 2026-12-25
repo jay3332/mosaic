@@ -79,7 +79,10 @@ pub(crate) fn read(format: Format, file: FileId, text: &str) -> Result<Data<'_>,
             let before = text.len() - json.len();
             match Tape::new(json) {
                 Ok(tape) => Ok(Json { file, before, tape }.part(0)),
-                Err(wrong) => Err(vec![not_json(file, text, before + wrong.at, &wrong.message)]),
+                Err(wrong) => {
+                    let at = before + wrong.at;
+                    Err(vec![not_json(file, text, at, &wrong.message)])
+                }
             }
         }
         Format::Toml => {
