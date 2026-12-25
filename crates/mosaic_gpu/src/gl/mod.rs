@@ -19,6 +19,7 @@ use crate::device::{
     MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive, Target, Texture,
     TextureInfo,
 };
+use crate::record::bytes;
 use crate::slots::Slots;
 use api::{Api, Enum, Int, Name, c};
 
@@ -492,15 +493,13 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         c::ARRAY_BUFFER
     }
 
-    /// The framebuffer for painting on a target, and its size.
-    fn framebuffer(&mut self, target: Target) -> (Name, (u32, u32)) {
+    /// The framebuffer for painting on a target, and its size. Nothing if the texture is gone, because 0 would be the window.
+    fn framebuffer(&mut self, target: Target) -> Option<(Name, (u32, u32))> {
         let texture = match target {
-            Target::Window(width, height) => return (0, (width, height)),
+            Target::Window(width, height) => return Some((0, (width, height))),
             Target::Texture(texture) => texture,
         };
-        let Some(t) = self.textures.get(texture.0) else {
-            return (0, (0, 0));
-        };
+        let t = self.textures.get(texture.0)?;
         let size = (t.info.width, t.info.height);
         if t.framebuffer == 0 {
             let mut framebuffer = 0;
@@ -539,9 +538,9 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
                 gl!(self.glBindFramebuffer(c::READ_FRAMEBUFFER, framebuffer));
                 gl!(self.glReadBuffer(c::NONE));
             }
-            return (framebuffer, size);
+            return Some((framebuffer, size));
         }
-        (t.framebuffer, size)
+        Some((t.framebuffer, size))
     }
 
     fn use_framebuffer(&mut self, name: Name) {
@@ -972,7 +971,8 @@ impl Device for Gl {
             cull: info.cull,
             attributes,
             bound: vec![(0, 0); info.layouts.len()],
-            values: [[f32::NAN; 4]; MAX_UNIFORMS],
+            // Nobody sends these bits, so the first numbers are always sent.
+            values: [[f32::from_bits(u32::MAX); 4]; MAX_UNIFORMS],
             flipped: [0.0; 4],
         })))
     }
@@ -988,7 +988,9 @@ impl Device for Gl {
 
     fn begin(&mut self, pass: &Pass) {
         let Some(place) = pass.place() else { return };
-        let (name, (width, height)) = self.framebuffer(place);
+        let Some((name, (width, height))) = self.framebuffer(place) else {
+            return;
+        };
         self.use_framebuffer(name);
         if let Some(Target::Texture(texture)) = pass.target {
             self.attach_depth(texture, pass.depth);
@@ -1076,7 +1078,8 @@ impl Device for Gl {
             unsafe { (api.glUniform4fv)(p.target, 1, flipped.as_ptr()) };
         }
         let n = draw.uniforms.len().min(MAX_UNIFORMS);
-        if n > 0 && p.values[..n] != draw.uniforms[..n] {
+        // The two zeros are equal, but not for a shader.
+        if n > 0 && bytes(&p.values[..n]) != bytes(&draw.uniforms[..n]) {
             p.values[..n].copy_from_slice(&draw.uniforms[..n]);
             // SAFETY: as in `gl!`, with four times `n` numbers to read.
             unsafe { (api.glUniform4fv)(p.uniforms, n as Int, draw.uniforms.as_ptr().cast()) };
@@ -1148,8 +1151,11 @@ impl Device for Gl {
         if area.is_empty() {
             return;
         }
-        let source = self.framebuffer(from).0;
-        let destination = self.framebuffer(to).0;
+        let (Some((source, _)), Some((destination, _))) =
+            (self.framebuffer(from), self.framebuffer(to))
+        else {
+            return;
+        };
         self.use_framebuffer(destination);
         let target = IRect::new(at.0, at.1, area.width() as i32, area.height() as i32);
         self.scissor(to, &target);
@@ -1176,7 +1182,9 @@ impl Device for Gl {
 
     fn read(&mut self, from: Target, area: IRect) -> Vec<u32> {
         let mut out = vec![0; area.width() * area.height()];
-        let source = self.framebuffer(from).0;
+        let Some((source, _)) = self.framebuffer(from) else {
+            return out;
+        };
         gl!(self.glBindFramebuffer(c::READ_FRAMEBUFFER, source));
         let [x, y, width, height] = Self::flip(from, &area);
         // Four bytes for each pixel, which is what `out` has room for.
