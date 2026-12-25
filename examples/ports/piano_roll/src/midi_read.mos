@@ -1,0 +1,240 @@
+//! From the bytes of a standard MIDI file to its messages.
+
+import bytes.{MidiError, Reader, low_byte}
+import midi.{ChannelMessage, Message, MetaMessage, MidiEvent, MidiFile, SmpteOffset, TextKind, TimeSignature}
+
+/// Reads events one after another. A status byte may be left out when it is that of the channel message before,
+/// and as in the original that also goes over the end of a track.
+struct EventReader {
+  reader: Reader
+  status: int = 0
+
+  mutating func event() -> Result<MidiEvent, MidiError> {
+    let delta = reader.variable()?
+    return .ok(MidiEvent(delta: delta, message: message()?))
+  }
+
+  mutating func message() -> Result<Message, MidiError> {
+    let first = reader.byte()?
+    if first == 0xff { return .ok(.meta(meta()?)) }
+    if first == 0xf0 { return .ok(.sysex(data()?)) }
+    if first == 0xf7 { return .ok(.divided_sysex(data()?)) }
+    if first > 0xf0 {
+      return .ok(.system(status: first, data: reader.bytes(system_length(first)?)?))
+    }
+    if first >= 0x80 {
+      status = first
+      return channel(value()?)
+    }
+    if status == 0 { return .error(.no_status) }
+    return channel(first)
+  }
+
+  mutating func data() -> Result<Bytes, MidiError> {
+    let count = reader.variable()?
+    return reader.bytes(count)
+  }
+
+  /// A number in a channel message. It has seven bits, and what a broken file has above them doesn't count, because
+  /// there are only 128 keys.
+  mutating func value() -> Result<int, MidiError> = .ok(reader.byte()? & 127)
+
+  mutating func channel(first: int) -> Result<Message, MidiError> {
+    let message: ChannelMessage = match status >> 4 {
+      case 0x8 => .note_off(number: first, velocity: value()?)
+      case 0x9 => note(first, value()?)
+      case 0xa => .note_aftertouch(number: first, amount: value()?)
+      case 0xb => .controller(number: first, value: value()?)
+      case 0xc => .program_change(first)
+      case 0xd => .channel_aftertouch(first)
+      case _ => .pitch_bend(first + value()? * 128)
+    }
+    return .ok(.channel(status & 15, message))
+  }
+
+  mutating func meta() -> Result<MetaMessage, MidiError> {
+    let kind = reader.byte()?
+    let length = reader.variable()?
+    if let words = TextKind.cases.get(kind - 1) { return .ok(.words(words, reader.text(length)?)) }
+    if let (name, expected) = fixed_lengths[kind], length != expected {
+      return .error(.wrong_length(event: name, expected: expected, got: length))
+    }
+    return .ok(match kind {
+      case 0x00 => .sequence_number(reader.word()?)
+      case 0x20 => .channel_prefix(reader.byte()?)
+      case 0x21 => .port_prefix(reader.byte()?)
+      case 0x2f => .end_of_track
+      case 0x51 => .set_tempo(reader.three_bytes()?)
+      case 0x54 => .smpte_offset(smpte()?)
+      case 0x58 => .time_signature(TimeSignature(
+        numerator: reader.byte()?,
+        denominator: 2.pow(min(reader.byte()?, 30)),
+        metronome: reader.byte()?,
+        thirtyseconds: reader.byte()?,
+      ))
+      case 0x59 => .key_signature(key: reader.signed_byte()?, scale: reader.byte()?)
+      case 0x7f => .sequencer_specific(reader.bytes(length)?)
+      case _ => .unknown(kind: kind, data: reader.bytes(length)?)
+    })
+  }
+
+  /// The two high bits of the hour say how many pictures a second has.
+  mutating func smpte() -> Result<SmpteOffset, MidiError> {
+    let hour = reader.byte()?
+    return .ok(SmpteOffset(
+      frame_rate: frame_rates[(hour >> 5) & 3],
+      hour: hour & 31,
+      minute: reader.byte()?,
+      second: reader.byte()?,
+      frame: reader.byte()?,
+      subframe: reader.byte()?,
+    ))
+  }
+}
+
+export const frame_rates: List<int> = [24, 25, 29, 30]
+
+/// Messages about the song that always have the same length, with their names in errors.
+const fixed_lengths: Map<int, (string, int)> = [
+  0x00: ("sequenceNumber", 2),
+  0x20: ("midiChannelPrefix", 1),
+  0x21: ("portPrefix", 1),
+  0x2f: ("endOfTrack", 0),
+  0x51: ("setTempo", 3),
+  0x54: ("smpteOffset", 5),
+  0x58: ("timeSignature", 4),
+  0x59: ("keySignature", 2),
+]
+
+/// A note that begins with no velocity is one that ends.
+func note(number: int, velocity: int) -> ChannelMessage = if velocity == 0 {
+  .note_off(number: number, velocity: 0)
+} else {
+  .note_on(number: number, velocity: velocity)
+}
+
+func system_length(status: int) -> Result<int, MidiError> = match status {
+  case 0xf1 | 0xf3 => .ok(1)
+  case 0xf2 => .ok(2)
+  case 0xf6 | 0xf8 | 0xfa | 0xfb | 0xfc | 0xfe => .ok(0)
+  case _ => .error(.unknown_system(status))
+}
+
+/// Reads a whole file.
+export func read_midi(data: Bytes) -> Result<MidiFile, MidiError> {
+  var reader = Reader(data)
+  let (header_name, header) = chunk(reader)?
+  if header_name != "MThd" || header.count != 6 { return .error(.no_header) }
+  reader.at += 8 + header.count
+  var numbers = Reader(header)
+  let format = numbers.word()?
+  let count = numbers.word()?
+  let timebase = numbers.word()?
+  if timebase >= 0x8000 { return .error(.smpte) }
+
+  var tracks: List<List<MidiEvent>> = []
+  var status = 0
+  for _ in 0..<count {
+    let (name, body) = chunk(reader)?
+    if name != "MTrk" { return .error(.wrong_chunk(name)) }
+    reader.at += 8 + body.count
+    var events = EventReader(Reader(body), status: status)
+    var track: List<MidiEvent> = []
+    while !events.reader.is_at_end { track.push(events.event()?) }
+    status = events.status
+    tracks.push(track)
+  }
+  return .ok(MidiFile(format: format, timebase: timebase, tracks: tracks))
+}
+
+/// The name and the contents of the part that begins here.
+func chunk(at: Reader) -> Result<(string, Bytes), MidiError> {
+  var reader = at
+  if reader.data.count - reader.at < 8 {
+    return .error(if reader.at == 0 { .no_header } else { .cut_off })
+  }
+  let name = reader.text(4)?
+  // Another kind of file would say something about its length that isn't one.
+  if at.at == 0 && name != "MThd" { return .error(.no_header) }
+  let length = reader.long()?
+  return .ok((name, reader.bytes(length)?))
+}
+
+/// Reads one event with its time.
+export func read_event(data: Bytes) -> Result<MidiEvent, MidiError> {
+  var reader = EventReader(Reader(data))
+  return reader.event()
+}
+
+/// An event without a delay.
+func at_once(bytes: Bytes) -> Bytes = [low_byte(0)].concat(bytes)
+
+test "deserialize single event" {
+  expect read_event([0, 144, 45, 110])
+    == .ok(MidiEvent(message: .channel(0, .note_on(number: 45, velocity: 110))))
+}
+
+test "each kind of channel message" {
+  let messages: List<(Bytes, ChannelMessage)> = [
+    ([0x83, 60, 64], .note_off(number: 60, velocity: 64)),
+    ([0x93, 60, 0], .note_off(number: 60, velocity: 0)),
+    ([0xa3, 60, 5], .note_aftertouch(number: 60, amount: 5)),
+    ([0xb3, 7, 100], .controller(number: 7, value: 100)),
+    ([0xc3, 40], .program_change(40)),
+    ([0xd3, 9], .channel_aftertouch(9)),
+    ([0xe3, 0x00, 0x40], .pitch_bend(0x2000)),
+    ([0xe3, 0x7f, 0x7f], .pitch_bend(0x3fff)),
+  ]
+  for (bytes, message) in messages {
+    expect read_event(at_once(bytes)) == .ok(MidiEvent(message: .channel(3, message)))
+  }
+}
+
+test "each kind of message about the song" {
+  let messages: List<(Bytes, MetaMessage)> = [
+    ([0x00, 2, 1, 4], .sequence_number(260)),
+    ([0x01, 2, 0x48, 0x69], .words(.text, "Hi")),
+    ([0x03, 0], .words(.track_name, "")),
+    ([0x07, 1, 0x21], .words(.cue_point, "!")),
+    ([0x20, 1, 9], .channel_prefix(9)),
+    ([0x21, 1, 2], .port_prefix(2)),
+    ([0x2f, 0], .end_of_track),
+    ([0x51, 3, 0x07, 0xa1, 0x20], .set_tempo(500000)),
+    ([0x58, 4, 6, 3, 24, 8], .time_signature(TimeSignature(numerator: 6, denominator: 8))),
+    ([0x59, 2, 0xfd, 1], .key_signature(key: -3, scale: 1)),
+    ([0x7f, 2, 0x43, 0x7b], .sequencer_specific([0x43, 0x7b])),
+    ([0x60, 1, 5], .unknown(kind: 0x60, data: [5])),
+  ]
+  for (bytes, message) in messages {
+    expect read_event(at_once([0xff]).concat(bytes)) == .ok(MidiEvent(message: .meta(message)))
+  }
+}
+
+test "messages for a device and clocks" {
+  expect read_event([5, 0xf0, 3, 0x7e, 0x7f, 0xf7])
+    == .ok(MidiEvent(delta: 5, message: .sysex([0x7e, 0x7f, 0xf7])))
+  expect read_event([0, 0xf7, 1, 0xf8]) == .ok(MidiEvent(message: .divided_sysex([0xf8])))
+  expect read_event([0, 0xf2, 1, 2]) == .ok(MidiEvent(message: .system(status: 0xf2, data: [1, 2])))
+  expect read_event([0, 0xf8]) == .ok(MidiEvent(message: .system(status: 0xf8, data: [])))
+  expect read_event([0, 0xf4]) == .error(.unknown_system(0xf4))
+}
+
+test "a value has seven bits" {
+  expect read_event([0, 0x90, 0xbc, 0xff])
+    == .ok(MidiEvent(message: .channel(0, .note_on(number: 60, velocity: 127))))
+  expect read_event([0, 0x90, 60, 0x80])
+    == .ok(MidiEvent(message: .channel(0, .note_off(number: 60, velocity: 0))))
+}
+
+test "the first message needs a status" {
+  let answer = read_event([0, 60, 100])
+  expect answer == .error(.no_status)
+}
+
+test "a message about the song with a wrong length is an error" {
+  let answer = read_event([0, 0xff, 0x51, 2, 1, 2])
+  expect answer == .error(.wrong_length(event: "setTempo", expected: 3, got: 2))
+  if let .error(e) = answer {
+    expect e.message == "Expected length for setTempo event is 3, got 2"
+  }
+}

@@ -714,7 +714,13 @@ impl Parser<'_> {
         let comma = self.tok.span;
         let mut provided = Vec::new();
         let mut edits = Vec::new();
+        let depth = self.depth;
         while self.at(T::Comma) && self.same_line_name(1) {
+            if self.depth >= super::MAX_DEPTH {
+                self.too_deep();
+                break;
+            }
+            self.depth += 1;
             let start = self.tok.span;
             edits.push(self.edit(start.start, start.end, " { provide"));
             self.bump();
@@ -722,6 +728,8 @@ impl Parser<'_> {
             provided.push((start.start, name, value));
         }
         let mut block = self.beside(Self::block);
+        self.height += self.depth - depth;
+        self.depth = depth;
         let end = self.prev.span.end;
         edits.push(self.edit(end, end, " }".repeat(provided.len())));
         self.report(
@@ -792,6 +800,11 @@ impl Parser<'_> {
             .any(|t| t.newline_before || t.kind == T::LBrace)
             || self.pos != close + 1
         {
+            return;
+        }
+        // What is wrong inside could mean something else without them.
+        let mut found = self.diagnostics.iter().rev().take(16);
+        if found.any(|d| d.is_error() && d.span.start >= first.end && d.span.end <= last.start) {
             return;
         }
         let glued = open > 0 && self.tokens[open - 1].span.end == first.start;

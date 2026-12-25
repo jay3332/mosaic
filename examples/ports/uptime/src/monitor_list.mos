@@ -1,0 +1,319 @@
+//! The list of monitors: search, filters, groups that open, and choosing several at once.
+
+import config.{config}
+import monitor_row.{MonitorRow, row_height}
+import monitoring.{monitoring}
+import pieces.{Commands, Confirm, StatusPill, TagChip}
+import places.{Place, go}
+import status.{Status}
+import tags.{Label}
+import texts
+import tree.{Filter, Line, lines}
+
+/// What is asked before it happens to all chosen monitors.
+enum Asking { case pause  case delete }
+
+export component MonitorList {
+  /// Lines can be put into groups with a mouse.
+  property can_lift: bool = true
+  consume config, monitoring, router, toasts
+  state filter = Filter()
+  /// None while nothing is being chosen.
+  state chosen: List<int>? = none
+  state asking: Asking? = none
+  /// Groups that were closed while something is looked for. They are open again when it is something else.
+  state shut: List<int> = []
+  /// The group that something is held over.
+  state target: int? = none
+
+  computed shown: List<Line> = lines(
+    config.tree,
+    filter,
+    open: config.settings.open_groups,
+    shut: shut,
+    status_of: id => monitoring.status(id),
+    tag_name: id => config.tags.find(t => t.id == id)?.name ?? "",
+  )
+  computed groups: List<int> =
+    config.tree.children(none).filter(m => !config.tree.children(m.id).is_empty).map(m => m.id)
+  computed all_open: bool = groups.all(g => config.settings.open_groups.contains(g))
+  computed all_chosen: bool = shown.filter(l => l.depth == 0).all(l => (chosen ?? []).contains(l.id))
+
+  mount { show_here() }
+  watch router.path { show_here() }
+  watch filter {
+    shut = []
+    // What can't be seen any more shouldn't be deleted by accident
+    if let some = chosen { chosen = some.filter(id => shown.any(l => l.id == id)) }
+  }
+
+  /// Opens the groups around the monitor that is shown.
+  func show_here() {
+    if let .monitor(id) = Place.of(router.path) {
+      let closed = config.tree.above(id).filter(g => !config.settings.open_groups.contains(g))
+      if !closed.is_empty { config.open_groups(closed, true) }
+    }
+  }
+
+  func turn(group: int, is_open: bool) {
+    if filter.is_empty {
+      config.open_groups([group], is_open)
+    } else {
+      shut = shut.filter(g => g != group).concat(if is_open { [] } else { [group] })
+    }
+  }
+
+  func turn_all() {
+    if all_open, let .monitor(id) = Place.of(router.path), let root = config.tree.above(id).last {
+      // The monitor that is shown would vanish from the list, so its group is shown instead
+      go(.monitor(root))
+    }
+    config.open_groups(config.monitors.filter(m => m.kind is .group).map(m => m.id), !all_open)
+  }
+
+  func toggle(id: int) {
+    let some = chosen ?? []
+    chosen = if some.contains(id) { some.filter(c => c != id) } else { some.concat([id]) }
+  }
+
+  func set_active(is_active: bool) {
+    let some = (chosen ?? []).filter(id => config.tree.get(id)?.is_active == !is_active)
+    config.set_active(some, is_active)
+    let text = if is_active { texts.resumed_many(some.count) } else { texts.paused_many(some.count) }
+    toasts.show(text, tone: if some.is_empty { .danger } else { .success })
+    // Whoever chose the wrong ones can go on choosing
+    if !some.is_empty { chosen = none }
+  }
+
+  func delete_chosen() {
+    let some = chosen ?? []
+    chosen = none
+    if let .monitor(id) = Place.of(router.path), some.contains(id) { go(.dashboard) }
+    for id in some { let _ = config.delete_monitor(id, with_children: false) }
+    toasts.show(texts.deleted_many(some.count), tone: .success)
+  }
+
+  func look_for_target(line: Line, y: px) {
+    target = none
+    let below = line_at(shown.map(l => height_of(l)), y, from: shown.find_index(l => l == line) ?? 0)
+    if let i = below, let group = config.tree.get(shown[i].id), group.kind is .group && group.id != line.id {
+      target = group.id
+    }
+  }
+
+  func drop(id: int) {
+    let group = target else { return }
+    target = none
+    if config.tree.get(id)?.parent == group { return }
+    if config.move_monitor(id, into: group) {
+      config.open_groups([group], true)
+      toasts.show(texts.saved, tone: .success)
+    } else {
+      toasts.show(texts.no_own_subgroup, tone: .danger)
+    }
+  }
+
+  func height_of(line: Line) -> px =
+    config.tree.get(line.id).map(m => row_height(m, config.settings.bar_place)) ?? 0px
+
+  Column(width: .fill, height: .fill) {
+    Column(pad: space.md, gap: space.sm, border_bottom: color.line) {
+      SearchField(value: filter.words, label: texts.search, on change(words) => filter.words = words)
+      if let some = chosen {
+        Row(gap: space.xs, min_height: control.small) {
+          Checkbox(
+            label: texts.select_all,
+            value: all_chosen,
+            mixed: !some.is_empty && !all_chosen,
+            on change(all) =>
+              chosen = if all { shown.filter(l => l.depth == 0).map(l => l.id) } else { none },
+          )
+          Text(
+            texts.selected(some.count),
+            fill: true,
+            text_align: .end,
+            font: font.caption,
+            color: color.text_muted,
+            live: .polite,
+          )
+          Commands(label: texts.actions, shows_label: true, disabled: some.is_empty) {
+            MenuItem(text: texts.pause, icon: .pause, on click => asking = .pause)
+            MenuItem(text: texts.resume, icon: .play, on click => set_active(true))
+            MenuLine()
+            MenuItem(text: texts.delete, icon: .trash, danger: true, on click => asking = .delete)
+          }
+          IconButton(icon: .x, label: texts.cancel, on click => chosen = none)
+        }
+      } else {
+        Row(gap: space.xs, min_height: control.small) {
+          StatusFilter(filter: bind filter)
+          TagFilter(filter: bind filter)
+          if !filter.is_empty {
+            IconButton(icon: .x, label: texts.clear_filters, on click => filter = Filter())
+          }
+          Spacer()
+          if groups.count > 1 && filter.is_empty {
+            IconButton(
+              icon: if all_open { .chevrons_down_up } else { .chevrons_up_down },
+              label: if all_open { texts.collapse_all } else { texts.expand_all },
+              on click => turn_all(),
+            )
+          }
+          IconButton(
+            icon: .list_checks,
+            label: texts.select,
+            on click => chosen = shown.filter(l => l.depth == 0).map(l => l.id),
+          )
+        }
+      }
+    }
+    Scroll(fill: true, pad: space.sm) {
+      if config.monitors.is_empty {
+        EmptyState(title: texts.no_monitors, text: texts.no_monitors_text, icon: .radar) {
+          Button(use Primary, icon: .plus, on click => go(.add)) { texts.add_monitor }
+        }
+      } else if shown.is_empty {
+        EmptyState(title: texts.no_match, icon: .search_x) {
+          Button(on click => filter = Filter()) { texts.clear_filters }
+        }
+      }
+      Column(role: .list, label: texts.monitors, focus_group: .vertical) {
+        for line in shown key line.id {
+          if let monitor = config.tree.get(line.id) {
+            MonitorRow(
+              line,
+              monitor: monitor,
+              is_chosen: chosen.map(some => some.contains(line.id)),
+              is_target: target == line.id,
+              can_lift: can_lift && chosen == none,
+              on toggle => toggle(line.id),
+              on turn(is_open) => turn(line.id, is_open),
+              on lift(y) => look_for_target(line, y),
+              on drop => drop(line.id),
+              on cancel => target = none,
+            )
+          }
+        }
+      }
+    }
+    match asking {
+      case pause => Confirm(
+        title: texts.pause,
+        text: texts.ask_pause_many,
+        danger: false,
+        on answer => set_active(false),
+        on close => asking = none,
+      )
+      case delete => Confirm(
+        title: texts.delete,
+        text: texts.ask_delete_many,
+        action: texts.delete,
+        on answer => delete_chosen(),
+        on close => asking = none,
+      )
+      case none {}
+    }
+  }
+}
+
+/// Which line is under a point that is `y` below the top of the line `from`.
+func line_at(heights: List<px>, y: px, from: int) -> int? {
+  var top = 0px
+  for i in 0..<from { top += heights[i] }
+  let at = top + y
+  if at < 0px { return none }
+  var end = 0px
+  for (i, height) in heights.enumerated() {
+    end += height
+    if at < end { return i }
+  }
+  return none
+}
+
+/// Up, down and so on with their numbers, and below them running and paused.
+component StatusFilter {
+  property filter: Filter
+  event filter_change(filter: Filter)
+  consume monitoring
+  state is_open = false
+  computed tally = monitoring.tally
+  computed statuses: List<Status> = [.up, .down, .pending, .maintenance]
+  computed count = filter.statuses.count + filter.running.count
+
+  Button(use Small, label: texts.filter_status, on click => is_open = !is_open) {
+    if filter.running.is_empty && filter.statuses.count == 1 {
+      StatusPill(filter.statuses[0])
+    } else if filter.statuses.is_empty && filter.running.count == 1 {
+      if filter.running[0] { texts.running } else { texts.paused }
+    } else {
+      texts.filter_status
+      if count > 0 { Badge("$count", tone: .accent) }
+    }
+    Icon(.chevron_down, size: 14px)
+    if is_open {
+      Menu(label: texts.filter_status, width: 220px, on close => is_open = false) {
+        for status in statuses key status.name {
+          MenuItem(
+            text: texts.status_name(status),
+            keys: "${tally.of(status)}",
+            checked: filter.statuses.contains(status),
+            on click => filter_change(filter.with(statuses: toggled(filter.statuses, status))),
+          )
+        }
+        MenuLine()
+        for is_running in [true, false] {
+          MenuItem(
+            text: if is_running { texts.running } else { texts.paused },
+            keys: "${if is_running { tally.running } else { tally.paused }}",
+            checked: filter.running.contains(is_running),
+            on click => filter_change(filter.with(running: toggled(filter.running, is_running))),
+          )
+        }
+      }
+    }
+  }
+}
+
+component TagFilter {
+  property filter: Filter
+  event filter_change(filter: Filter)
+  consume config
+  state is_open = false
+
+  Button(use Small, label: texts.filter_tags, on click => is_open = !is_open) {
+    if filter.tags.count == 1, let tag = config.tags.find(t => t.id == filter.tags[0]) {
+      TagChip(Label(tag.id, name: tag.name, color: tag.color))
+    } else {
+      texts.filter_tags
+      if !filter.tags.is_empty { Badge("${filter.tags.count}", tone: .accent) }
+    }
+    Icon(.chevron_down, size: 14px)
+    if is_open {
+      Menu(label: texts.filter_tags, width: 220px, on close => is_open = false) {
+        if config.tags.is_empty {
+          Text(texts.no_tags_found, pad: space.md, font: font.small, color: color.text_muted)
+        }
+        for tag in config.tags key tag.id {
+          MenuItem(
+            text: tag.name,
+            keys: "${config.monitors.count_where(m => m.tags.any(u => u.tag == tag.id))}",
+            checked: filter.tags.contains(tag.id),
+            on click => filter_change(filter.with(tags: toggled(filter.tags, tag.id))),
+          )
+        }
+      }
+    }
+  }
+}
+
+func toggled<T: Equatable>(items: List<T>, item: T) -> List<T> =
+  if items.contains(item) { items.filter(i => i != item) } else { items.concat([item]) }
+
+test "the line under a point" {
+  let heights = [40px, 60px, 40px]
+  expect line_at(heights, 10px, from: 1) == 1
+  expect line_at(heights, -1px, from: 1) == 0
+  expect line_at(heights, 100px, from: 0) == 2
+  expect line_at(heights, 41px, from: 2) == none
+  expect line_at(heights, -1px, from: 0) == none
+}

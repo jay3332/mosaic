@@ -1,0 +1,47 @@
+/// `Panel` uses only its width. After the click its height changes first, which is no new size for it. So it hears of the width that changes
+/// because of that in the same frame, before anything is mounted.
+component App {
+  state high = 100px
+  state wide = 200px
+  Column {
+    Text("grow", on click => high = 150px)
+    Box(width: wide) {
+      Panel {
+        Low(high, on told => wide = 300px)
+      }
+    }
+    if high > 100px { New() }
+  }
+}
+
+component Panel {
+  property children: View
+  Box(width: 100%) { children }
+  watch self.width { print("panel is ${(self.width / 1px).round()} wide") }
+}
+
+component Low {
+  property high: px
+  event told()
+  Box(width: 100%, height: high)
+  watch self.height {
+    print("low is ${(self.height / 1px).round()} high")
+    told()
+  }
+}
+
+component New {
+  Text("new")
+  mount { print("new is mounted") }
+}
+
+test "a height that nobody uses" {
+  let view = render App()
+  view.find(.button, "grow").click()
+}
+
+/* log
+low is 150 high
+panel is 300 wide
+new is mounted
+*/

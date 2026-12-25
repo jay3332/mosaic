@@ -6,7 +6,7 @@
 - `end` ends it, whatever is open.
 - `stranger <line>` lets another program on the bus try to do the same. `stranger lost` says that the portal is gone.
 
-With the argument `replace` it takes the place of the one that runs. With `silent` it says nothing about preferences until the line `speak`. It also gives files for keys that are dropped: for `key` the two that the tests ask for.
+With the argument `replace` it takes the place of the one that runs. With `silent` it says nothing about preferences until the line `speak`, and never answers a call for a dialog. It also gives files for keys that are dropped: for `key` the two that the tests ask for.
 """
 
 import os
@@ -77,6 +77,8 @@ def called(_bus, sender, _path, _interface, method, parameters, invocation):
     else:
         parent, title, options = parameters.unpack()
         say(f"{method} parent={parent.split(':')[0]} title={title} " + " ".join(f"{k}={options[k]}" for k in sorted(options)))
+        if "silent" in sys.argv:
+            return
         path = f"{PATH}/request/{sender[1:].replace('.', '_')}/{options['handle_token']}"
         dialogs.append((sender, path))
         if early:

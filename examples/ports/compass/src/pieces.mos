@@ -98,6 +98,7 @@ export component SearchBar {
     label: if text == "" { hint } else { text },
     height: 56px,
     width: .fill,
+    min_width: 0px,
     pad_x: space.lg,
     gap: space.md,
     radius: radius.xl,

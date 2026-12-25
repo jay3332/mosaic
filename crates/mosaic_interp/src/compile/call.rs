@@ -159,6 +159,11 @@ impl<'p> Compiler<'p> {
             });
             return self.result_at(window, 0, ty, want);
         }
+        if self.source.facts.quick_math
+            && let Some(quick) = intrinsics::quick_math(func.name.as_str())
+        {
+            return self.call_native(id, quick, args, ty, want);
+        }
         match &func.body {
             FuncBody::Intrinsic(name) => self.call_library(id, name.as_str(), args, ty, want),
             FuncBody::Kernel(kernel) => {
@@ -230,10 +235,10 @@ impl<'p> Compiler<'p> {
         ty: TyId,
         want: Option<Register>,
     ) -> Register {
-        let start = self.top;
         let name = normalized(name);
         // Those worth an instruction of their own.
         if let [a, rest @ ..] = args {
+            let start = self.top;
             let d = want.unwrap_or_else(|| self.fresh(self.repr(ty)));
             let mark = self.top;
             if self.instruction(&name, a, rest, d) {
@@ -246,6 +251,18 @@ impl<'p> Compiler<'p> {
             self.broken(&format!("the library function `{name}` doesn't exist"));
             return want.unwrap_or_else(|| self.fresh(self.repr(ty)));
         };
+        self.call_native(id, what, args, ty, want)
+    }
+
+    fn call_native(
+        &mut self,
+        id: FuncId,
+        what: Intrinsic,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
+        let start = self.top;
         let (v, n) = self.values_in_a_row(args);
         let k = self.library_index(id, what);
         self.emit(Op::Library { k, v, n });

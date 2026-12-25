@@ -1,0 +1,222 @@
+//! JSON as a value. Files can hold more than this program knows, and nothing of it may get lost.
+
+export enum Json {
+  case nothing
+  case flag(bool)
+  case number(float)
+  case text(string)
+  case list(List<Json>)
+  case object(Map<string, Json>)
+
+  /// What an object has under a name, or `nothing`.
+  func at(key: string) -> Json = if let .object(all) = self { all[key] ?? .nothing } else { .nothing }
+
+  computed as_flag: bool? = if let .flag(value) = self { value } else { none }
+  computed as_number: float? = if let .number(value) = self { value } else { none }
+  computed as_text: string? = if let .text(value) = self { value } else { none }
+  computed items: List<Json> = if let .list(all) = self { all } else { [] }
+
+  /// The text of it. Each level is moved in by two spaces.
+  func written(level: int = 0) -> string {
+    let inner = "\n" + "  ".repeated(level + 1)
+    let outer = "\n" + "  ".repeated(level)
+    return match self {
+      case nothing => "null"
+      case flag(value) => if value { "true" } else { "false" }
+      case number(value) => number_text(value)
+      case text(value) => quoted(value)
+      case list(all) {
+        if all.is_empty { return "[]" }
+        return "[" + all.map(v => inner + v.written(level + 1)).join(",") + outer + "]"
+      }
+      case object(all) {
+        if all.is_empty { return "{}" }
+        let parts = all.entries.map(e => inner + quoted(e.0) + ": " + e.1.written(level + 1))
+        return "{" + parts.join(",") + outer + "}"
+      }
+    }
+  }
+}
+
+export func json_texts(all: List<string>) -> Json = .list(all.map(t => Json.text(t)))
+
+/// Whole numbers have no point, as JavaScript writes them.
+func number_text(value: float) -> string {
+  if !(value.abs() < float.infinity) { return "null" }
+  return if value.floored() == value && value.abs() < 1000000000000000.0 { value.fixed(0) } else { "$value" }
+}
+
+func quoted(text: string) -> string {
+  var out = "\""
+  var from = 0
+  let chars = text.chars()
+  for (i, c) in chars.enumerated() {
+    let code = c.code
+    if code >= 32 && c != '"' && c != '\\' { continue }
+    out += text.slice(from, i)
+    from = i + 1
+    out += match c {
+      case '"' => "\\\""
+      case '\\' => "\\\\"
+      case '\n' => "\\n"
+      case '\t' => "\\t"
+      case '\r' => "\\r"
+      case _ => "\\u00" + hex_digit(code / 16) + hex_digit(code % 16)
+    }
+  }
+  return out + text.slice(from) + "\""
+}
+
+func hex_digit(value: int) -> string = "0123456789abcdef".slice(value, value + 1)
+
+/// Reads a text, or gives `none` if it isn't JSON.
+export func read_json(text: string) -> Json? {
+  var reader = Reader(text.chars())
+  let value = reader.value() else { return none }
+  reader.skip()
+  return if reader.at == reader.chars.count { value } else { none }
+}
+
+struct Reader {
+  chars: List<char>
+  at: int = 0
+
+  computed next: char = chars.get(at) ?? ' '
+  computed is_done: bool = at >= chars.count
+
+  mutating func skip() {
+    while at < chars.count && chars[at].is_space() { at += 1 }
+  }
+
+  /// Goes past a character, if it is there.
+  mutating func takes(c: char) -> bool {
+    skip()
+    if is_done || next != c { return false }
+    at += 1
+    return true
+  }
+
+  mutating func word(word: string, value: Json) -> Json? {
+    if string.from_chars(chars.slice(at, at + word.count)) != word { return none }
+    at += word.count
+    return value
+  }
+
+  mutating func value() -> Json? {
+    skip()
+    if is_done { return none }
+    return match next {
+      case '{' => object()
+      case '[' => list()
+      case '"' => if let words = quoted() { .text(words) } else { none }
+      case 't' => word("true", .flag(true))
+      case 'f' => word("false", .flag(false))
+      case 'n' => word("null", .nothing)
+      case _ => number()
+    }
+  }
+
+  mutating func object() -> Json? {
+    at += 1
+    var out: Map<string, Json> = [:]
+    if takes('}') { return .object(out) }
+    while true {
+      skip()
+      if next != '"' { return none }
+      let key = quoted() else { return none }
+      if !takes(':') { return none }
+      let item = value() else { return none }
+      out[key] = item
+      if takes(',') { continue }
+      return if takes('}') { .object(out) } else { none }
+    }
+  }
+
+  mutating func list() -> Json? {
+    at += 1
+    var out: List<Json> = []
+    if takes(']') { return .list(out) }
+    while true {
+      let item = value() else { return none }
+      out.push(item)
+      if takes(',') { continue }
+      return if takes(']') { .list(out) } else { none }
+    }
+  }
+
+  mutating func number() -> Json? {
+    let from = at
+    while !is_done && "+-0123456789.eE".contains("$next") { at += 1 }
+    let value = float.parse(string.from_chars(chars.slice(from, at))) else { return none }
+    // "1e999" can be read, but not written.
+    return if value.abs() < float.infinity { .number(value) } else { .nothing }
+  }
+
+  mutating func quoted() -> string? {
+    at += 1
+    var out: List<char> = []
+    while !is_done {
+      let c = next
+      at += 1
+      if c == '"' { return string.from_chars(out) }
+      if c != '\\' {
+        out.push(c)
+        continue
+      }
+      let escaped = next
+      at += 1
+      match escaped {
+        case 'n' => out.push('\n')
+        case 't' => out.push('\t')
+        case 'r' => out.push('\r')
+        case 'b' => out.push(char.from_code(8) ?? ' ')
+        case 'f' => out.push(char.from_code(12) ?? ' ')
+        case 'u' {
+          var code = four_digits() else { return none }
+          // Characters beyond the first 65,536 are written as two.
+          if code >= 0xd800 && code < 0xdc00 && next == '\\' && chars.get(at + 1) == 'u' {
+            at += 2
+            let low = four_digits() else { return none }
+            code = 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
+          }
+          out.push(char.from_code(code) ?? '?')
+        }
+        case _ => out.push(escaped)
+      }
+    }
+    return none
+  }
+
+  mutating func four_digits() -> int? {
+    var out = 0
+    for _ in 0..<4 {
+      let digit = "0123456789abcdef".index_of("${next.lower()}") else { return none }
+      out = out * 16 + digit
+      at += 1
+    }
+    return out
+  }
+}
+
+test "JSON is read and written the same" {
+  let text =
+    "{\n  \"a\": [\n    1,\n    -2.5,\n    true,\n    null\n  ],\n  \"b\": {},\n  \"c\": \"x\\\"y\\\\\\n\"\n}"
+  expect read_json(text)?.written() == text
+}
+
+test "small and large numbers" {
+  let numbers = read_json("[1e3, 0.1, -0, 1E-2, 1735689600000]")?.items.compact_map(n => n.as_number)
+  expect numbers == [1000.0, 0.1, -0.0, 0.01, 1735689600000.0]
+  expect Json.number(1735689600000.0).written() == "1735689600000"
+  expect Json.number(0.1).written() == "0.1"
+  expect read_json("1e999") == Json.nothing
+}
+
+test "characters that are written as numbers" {
+  expect read_json("\"\\u00e9\\ud83d\\ude00\"")?.as_text == "é😀"
+  expect read_json(Json.text("é😀\u{1}").written())?.as_text == "é😀\u{1}"
+}
+
+test "what isn't JSON" {
+  for text in ["", "{", "[1,]", "{\"a\" 1}", "tru", "1 2", "\"a", "[1 2]"] { expect read_json(text) == none }
+}

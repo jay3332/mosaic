@@ -196,7 +196,7 @@ const t4 = eq("${Percent.clamp(300)} ${Percent.from(-1) ?? 7} ${Percent.from(50)
 func plus(p: Percent) -> int = p + 1
 const t5 = eq("${plus(100)}", "101")
 >> type.operator 6:38 `a + b`: `+` doesn't work between a `uint8` and an `int`
->>   fix (certain): make both an `int`: 6:38 `a` -> `int(a)`
+>>   fix (likely): make both an `int`: 6:38 `a` -> `int(a)`
 
 ## ranges, in and lists
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }

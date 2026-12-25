@@ -1,0 +1,19 @@
+export extern js "date-fns" version "4" {
+  /// JavaScript's `Date`.
+  type JsDate = "Date"
+
+  struct Week { weekStartsOn: float? = none }
+  struct Interval { start: JsDate, end: JsDate }
+
+  func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
+  func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
+
+  /// Adds days. The time of the day stays.
+  func addDays(date: JsDate, amount: float) -> JsDate
+  func differenceInDays(later: JsDate, earlier: JsDate) -> float
+  func format(date: JsDate, pattern: string) -> string
+  func isValid(date: JsDate) -> bool
+  func max(dates: List<JsDate>) -> JsDate
+  func startOfWeek(date: JsDate, options: Week? = none) -> JsDate
+  func eachDayOfInterval(interval: Interval) -> List<JsDate>
+}

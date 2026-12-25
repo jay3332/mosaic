@@ -26,6 +26,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | decided, not built | 1 | medium |
 | [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly built | 1 | medium |
 | [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | decided, not built | 1 | large |
+| [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | decided, not built | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -794,20 +795,70 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 
 **Not added.** `gap`, `align` and `justify` that every component with a column passes on by itself (71): a component says what can be changed about it. `Card` gets a `gap`. A component that is two views (72): then nobody could say what its `width` is.
 
+## 20 What four more programs asked for
+
+A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
+
+**Rules that change**, for all runtimes:
+
+| | Rule | Why |
+| --- | --- | --- |
+| What can be hit (146, L 22) | A view that paints nothing and hears nothing isn't hit: a press on the empty part of a `Column` goes to what lies below. A view is hit if it has a background, a border, a shadow, a handler, a `cursor`, a `tooltip`, a role that can be pressed, or a look for `hovered` or `pressed`. A `Text`, a picture and a `Canvas` paint. `hit: .children` lets presses through a view that paints, such as a fade over the edge of a table, and `hit: .all` stops them at one that paints nothing | Panels over a map, a game or a drawing are written as a `Column` with a `Spacer` by everybody. SwiftUI and Flutter do the same. On the web it is `pointer-events`, and only where views can lie on top of each other |
+| Focus that goes away (169) | A view that is removed with the focus in it gets `blur` first, if the component with the handler stays. Views around it that stay get none, as decided for 76 in [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for). The question behind both is answered by `focus.is_typing`: whether the focus is in something that takes text, with a value that can be read in views | Shortcuts of an editor must neither fire while somebody types nor stay dead when the field is gone |
+| Extensions and names (147, question 1 of `hunt`) | Without `self.`, a function in an `extend` finds the members that the type itself has, and those of extensions that its own module can see. Everything else needs `self.`. An extension in a program never changes what a call in the library or in another package means | A trait with a function `times` gave `3.0.pow(2.5) == 1` |
+| `-x` for a `uint8` (question 2 of `hunt`) | An error of the checker, as it is. T-Neg in chapter 5 is only for types with negative numbers | Found while writing instead of while running |
+| Functions of a service without a body (152) | One that gives a value has no effects, unless it says `needs { … }` or `async`. Then no implementation can have any. One that gives no value has them, as before | It is the rule for 20, for the case where nobody has said anything |
+| Components without a view (154) | A component with `mount`, `watch` or `on` needs no view. It takes no place, and a `gap` doesn't count it | |
+| `match` on a name (153) | After `case none`, the name isn't `none` in the arms below. The same for the cases of an enum, where it saves a question | |
+| Written lists beside `==` (151) | `==` gives its right side the type of the left one, also inside of lists, tuples, sets and maps. If the left side is written out and the right one isn't, the other way round | `language.md` says so already |
+| `bool?` for a `Tristate` (161) | `none` becomes `.unset` | As `MenuItem(checked:)` has it |
+
+**Changes of the language**
+
+- Names in the type of a function: `cell: (left: T, right: T, at: int) -> R` (156). They mean nothing to the checker, and are shown by `mosaic docs` and in editors.
+- **The last moment** (150): `on stop(problem) { … }` in the `app`. It runs once after the program has stopped, before the window closes, with the states as the stopped code left them. It can read services and write with `files` and `storage`, and nothing else in the program runs any more. It isn't `async`, and if it stops too, that is the end. On the web, the page then shows what it shows today. Chapter 1 stays true: nobody can catch a stop. The guide gets a page about data from outside: `max(n, 1)` before a division, `int.from`, and a test with broken files.
+- **Kernels that read anywhere** (148): a list that is one value for all items is a buffer, and `field[at - 1]` reads it. This is what Metal, WGSL and CUDA have. An index outside of the list stops the program, as everywhere. On a card, the read gives 0, a flag is set, and the program stops when the results come back. A card without such buffers (WebGL 2) leaves the work to the processor.
+- **`pixel` reads pictures** (149): `picture.at(x, y)` for a property of the type `image`, with parts of its width and height, smooth between the pixels, and `smooth: false` for cells. `image.pixels` also takes a `List<float32>`, one number for each pixel, which `picture.value(x, y)` reads: for heat maps, terrains, sound, and light that is brighter than white.
+
+**Events**
+
+- `Wheel` gets `position`, `modifiers` and `is_precise`, which is true for a touchpad (170).
+- `Drag` gets `modifiers` and `button`. A drag begins with the main button, unless `drag_buttons: [.primary, .secondary]` says more (171).
+- `click` of `Button`, `IconButton` and `MenuItem` brings a `Pointer`, like that of any view (171).
+- An event of a component in a `defer` of its `mount`, or in its `on disappear`, gets a warning: nobody hears it (169).
+
+**The library**, each with a test:
+
+- `font.measure(text, width: 200px)` gives a `TextSize` with `width`, `height` and `lines`, in the same way as a `Text` breaks it (165). It is pure, so it can stand in a `computed`, and is worked out again when a font arrives. `Font` says in its description that widths don't grow evenly with the size.
+- `sounds.play(…, at: clock.now() + 37ms)` begins at that moment, by the clock of the sound device. It gives a `Playing` with `stop(fade: 20ms)` (166). `background_sound = true` in the `app` lets sounds go on while no window is visible, as `background: true` does for a player: that was open in [15](#15-sound). MIDI is for a package.
+- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). `json.decode` also takes a `Json`.
+- `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
+- `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
+- `Random(seed: 1)`, a struct with the members of `random`, by the algorithm of chapter 19 (174).
+- `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes one wherever it takes a text. `Method.options`, `Request(redirects:)` and `Response.url` (176).
+- `SplitPane(keep: .first)`, `.second` or `.share`: what stays when the window changes (175). A `Menu` is as high as its entries if there is room, and `max_height` counts.
+- `canvas.clip` takes a `Path`, and both `clip` and `fill_path` take a `fill_rule` (172). A hole is a path with a second outline and `.even_odd`.
+- An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). There is no type `int??` that it could be.
+- `mosaic docs` says for `Map` that the order doesn't count for `==`, and for `fill_rect` that edges between pixels are blended, so tiles are rounded to whole pixels (177, 180).
+
+**Speed** (178, 179). Whether something has *changed* is first answered by a look at the memory: a list, struct or text that is the same block is unchanged. `==` may do this too, but not for types with a `float` in them, since `nan == nan` is false. Sorting by a tuple compares its parts without making the tuples. `float32` has its own `pow`, `sin` and `exp`, which are worked out with one `float` and rounded, so they are right for all but a few numbers in a billion, and equal everywhere.
+
+**Later**: when a certificate ends (176), a name for the last arm of a `match` on an enum (153).
+
 ## What is appended to the ABI
 
 Numbers are in compiled programs: append, never reorder. Whoever builds first appends first.
 
 | Kind | New |
 | --- | --- |
-| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), and percentages for the four limits |
+| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), `Hit` (Enum, Meaning), `DragButtons` (Enum, Meaning), and percentages for the four limits |
 | `ValueKind` | `Position` |
 | `EventId` | `KeyUp`. `Scroll` stays, although it is called `change` in a program |
 | `Interaction` | `Carried`, `Targeted`, `SelfHovered`, `SelfPressed`, `SelfFocused` |
 | `PointerKind` | `Keyboard`, `Assistive` |
 | `AssistAction` | `Move` |
 | `Host` and scene | `item`, `names`, `may_drop`; the list of types beside `listen(node, Drop)` |
-| Data of events | `Scroll` gets `names`, `past`, `axis`, `by_person`, `at_start`, `at_end`. `Drop` gets `Carried { from, before, handler }` |
+| Data of events | `Scroll` gets `names`, `past`, `axis`, `by_person`, `at_start`, `at_end`. `Drop` gets `Carried { from, before, handler }`. `Wheel` gets `position`, `modifiers`, `is_precise`. `Drag` gets `modifiers` and `button` |
 
 ## Decisions to look at
 
@@ -822,6 +873,9 @@ Each is decided as written above. These are the ones that change what people fee
 7. **`storage.get` and `set` keep values, and text moves to `read` and `write`** ([10](#10-storage-keeps-values)). *Recommended* before anything is released: later it would lose what people have stored.
 8. **Moving without dragging.** WCAG 2.5.7 wants a way with single presses for whatever can be carried. A `Grip` or a menu entry with `grip: true` is one. *Recommended*: a warning only with `mosaic check --strict`, and a line in the skill. As an ordinary warning it would be in the way of every first try.
 9. **Linux plays AAC and H.264 only if GStreamer is installed** ([16](#16-later-steps)). *Recommended*: own decoders mean patents and security work.
+
+10. **What paints nothing and hears nothing can't be hit** ([20](#20-what-four-more-programs-asked-for)). It reverses a sentence of chapter 13, where every view stops a press. *Recommended*: the panels of every map, game and drawing board depend on it. The cost is one more thing to know when a press goes through a gap.
+11. **A last moment to save after a stop** ([20](#20-what-four-more-programs-asked-for)). The states can be half changed when `on stop` runs. *Recommended* nevertheless: somebody's work in a second file is better than none.
 
 ## What is still missing
 

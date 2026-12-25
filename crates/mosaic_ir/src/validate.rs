@@ -2,12 +2,14 @@
 //!
 //! [`validate`] gives every violation as a sentence that says where it is. An empty list means that a backend can rely on everything the
 //! documentation of the IR says: ids refer to something, types agree, locals are set before they are read, cells are used where they
-//! exist, patterns fit, dependencies and effects are complete, and nothing generic is left after [`crate::mono`].
+//! exist, patterns fit, dependencies and effects are complete, and nothing generic is left after [`crate::mono`]. What the
+//! [text](crate::text) decides has to cover what is still there; whether it says more than the text did can't be seen anymore.
 //!
 //! Meant for tests, fuzzers and debug builds after each pass; it recomputes all effects.
 
 mod code;
 mod decls;
+mod text;
 mod views;
 
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
@@ -45,6 +47,9 @@ pub fn validate(program: &Program, stage: Stage) -> Vec<String> {
     }
     for id in program.comps.indices() {
         v.component(id);
+        if stage == Stage::Mono {
+            v.text(id);
+        }
     }
     v.effects();
     v.errors

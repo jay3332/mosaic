@@ -1,0 +1,381 @@
+//! How long the answers took: the average as a line, and around it a band from the fastest to the slowest.
+
+import chart_points.{Mark, Period, Reading, period_points, recent_points, round_steps, time_marks}
+import config.{config}
+import monitor.{Monitor}
+import monitoring.{monitoring}
+import texts
+import wall.{wall}
+import wording.{milliseconds}
+
+/// The three lines, which can be switched off one by one.
+enum Curve {
+  case lowest
+  case average
+  case highest
+
+  func of(reading: Reading) -> float? = match self {
+    case lowest => reading.lowest
+    case average => reading.average
+    case highest => reading.highest
+  }
+}
+
+func curve_name(curve: Curve) -> string = match curve {
+  case lowest => texts.least
+  case average => texts.middle
+  case highest => texts.most
+}
+
+func curve_color(curve: Curve) -> Color = match curve {
+  case lowest => color.fastest
+  case average => color.up
+  case highest => color.slowest
+}
+
+func mark_color(mark: Mark) -> Color = match mark {
+  case nothing => .clear
+  case down => color.down
+  case mixed => color.pending
+  case maintenance => color.maintained
+}
+
+/// Where values and moments are in the drawing.
+struct Frame {
+  first: float
+  last: float
+  highest: float
+
+  func x(at: Instant, width: px) -> px =
+    if last > first { width * ((at.ms - first) / (last - first)) } else { width / 2 }
+  func y(value: float, height: px) -> px = height * (1.0 - value / highest)
+}
+
+/// Parts of a line without gaps.
+func runs(readings: List<Reading>, curve: Curve) -> List<List<Reading>> {
+  var parts: List<List<Reading>> = []
+  var part: List<Reading> = []
+  for reading in readings {
+    if curve.of(reading) != none {
+      part.push(reading)
+    } else if !part.is_empty {
+      parts.push(part)
+      part = []
+    }
+  }
+  return if part.is_empty { parts } else { parts.concat([part]) }
+}
+
+draw Curves(
+  readings: List<Reading>,
+  frame: Frame,
+  steps: List<float>,
+  curves: List<Curve>,
+  marked: Reading?,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    for step in steps {
+      let y = frame.y(step, size.height).rounded()
+      canvas.line(Point(0px, y), Point(size.width, y), Stroke(1px, color.line))
+    }
+    // Times that were not good stand behind the lines from top to bottom
+    let bar = (size.width / max(readings.count, 1)).clamp(3px, 32px)
+    for reading in readings.filter(r => !(r.mark is .nothing)) {
+      let x = frame.x(reading.at, size.width)
+      canvas.fill_rect(Rect(x - bar / 2, 0px, bar, size.height), mark_color(reading.mark).faded(35%))
+    }
+    if curves.contains(.lowest) && curves.contains(.highest) {
+      for part in runs(readings, .highest) {
+        var band = trace(part, .highest, size)
+        for reading in part.reversed() { band.line_to(place(reading, .lowest, size)) }
+        band.close()
+        canvas.fill_path(band, color.up.faded(20%))
+      }
+    }
+    for curve in curves {
+      for part in runs(readings, curve) {
+        let (tint, thick) = (curve_color(curve), if curve is .average { 2px } else { 1px })
+        if part.count == 1 { canvas.fill_circle(place(part[0], curve, size), 2px, tint) }
+        canvas.stroke_path(trace(part, curve, size), Stroke(thick, tint, cap: .round))
+        if curve is .average && !curves.contains(.lowest) {
+          var area = trace(part, curve, size)
+          area.line_to(Point(frame.x(part[part.count - 1].at, size.width), size.height))
+          area.line_to(Point(frame.x(part[0].at, size.width), size.height))
+          area.close()
+          canvas.fill_path(area, gradient([tint.faded(25%), tint.faded(2%)]))
+        }
+      }
+    }
+    if let reading = marked {
+      let x = frame.x(reading.at, size.width)
+      canvas.line(Point(x, 0px), Point(x, size.height), Stroke(1px, color.text_muted))
+      for curve in curves.filter(c => c.of(reading) != none) {
+        canvas.fill_circle(place(reading, curve, size), 5px, color.surface_raised)
+        canvas.fill_circle(place(reading, curve, size), 3.5px, curve_color(curve))
+      }
+    }
+  }
+
+  func place(reading: Reading, curve: Curve, size: Size) -> Point =
+    Point(frame.x(reading.at, size.width), frame.y(curve.of(reading) ?? 0.0, size.height))
+
+  func trace(part: List<Reading>, curve: Curve, size: Size) -> Path {
+    var line = Path()
+    for (i, reading) in part.enumerated() {
+      let p = place(reading, curve, size)
+      if i == 0 { line.move_to(p) } else { line.line_to(p) }
+    }
+    return line
+  }
+}
+
+const plot_height: px = 250px
+/// Of a line in `font.caption`.
+const word_height: px = 16px
+
+export component PingChart {
+  property monitor: Monitor
+  consume config, monitoring, wall
+  state hidden_curves: List<Curve> = []
+
+  computed period: Period = config.settings.period
+  computed readings: List<Reading> = run(() => {
+    let record = monitoring.record(monitor.id)
+    return if period is .recent {
+      recent_points(record.beats, interval: monitor.pace.interval)
+    } else {
+      period_points(
+        record.calculator,
+        period,
+        interval: monitor.pace.interval,
+        now: record.last?.at ?? wall.now,
+      )
+    }
+  })
+  /// One beat has no fastest and slowest.
+  computed curves: List<Curve> =
+    if period is .recent { [Curve.average] } else { Curve.cases.filter(c => !hidden_curves.contains(c)) }
+
+  computed is_wide = self.width >= 400px
+
+  func choose(period: Period) { config.set_settings(config.settings.with(period: period)) }
+
+  Column(width: .fill, gap: space.md) {
+    Flow(gap: space.md, justify: .between, align: .center) {
+      if !(period is .recent) {
+        Row(gap: space.xs) {
+          for curve in Curve.cases key curve.name {
+            CurveSwitch(
+              curve,
+              is_on: curves.contains(curve),
+              on toggle => hidden_curves = if hidden_curves.contains(curve) {
+                hidden_curves.filter(c => c != curve)
+              } else {
+                hidden_curves.concat([curve])
+              },
+            )
+          }
+        }
+      } else if is_wide {
+        Text(texts.chart_unit, font: font.small, color: color.text_muted)
+      }
+      if is_wide {
+        Segments(
+          label: texts.chart_label,
+          options: Period.cases,
+          name: p => texts.period_name(p),
+          value: period,
+          min_width: 290px,
+          on change(p) => choose(p),
+        )
+      } else {
+        Select(
+          label: texts.chart_label,
+          options: Period.cases,
+          name: p => texts.period_name(p),
+          value: period,
+          fill: true,
+          on change(p) => choose(p),
+        )
+      }
+    }
+    if readings.any(r => r.average != none || !(r.mark is .nothing)) {
+      Plot(readings, curves: curves)
+    } else {
+      Box(height: plot_height, align: .center) { Text(texts.no_data, color: color.text_muted) }
+    }
+  }
+}
+
+component CurveSwitch {
+  property curve: Curve
+  property is_on: bool
+  event toggle()
+  Row(
+    role: .checkbox,
+    label: curve_name(curve),
+    checked: is_on,
+    height: control.small,
+    pad_x: space.sm,
+    gap: space.xs,
+    radius: radius.sm,
+    font: font.small,
+    color: if is_on { color.text } else { color.text_muted },
+    cursor: .pointer,
+    when hovered { set background = color.hover },
+    on click => toggle(),
+  ) {
+    Box(size: 10px, radius: radius.full, background: if is_on { curve_color(curve) } else { color.nothing })
+    Text(curve_name(curve), overflow: .clip)
+  }
+}
+
+component Plot {
+  property readings: List<Reading>
+  property curves: List<Curve>
+  consume wall
+  state marked: Reading? = none
+
+  computed first = readings[0].at
+  computed last = readings[readings.count - 1].at
+  computed highest: float =
+    readings.map(r => curves.map(c => c.of(r) ?? 0.0).fold(0.0, (a, b) => max(a, b))).max()
+  computed steps: List<float> = round_steps(highest)
+  computed frame = Frame(first.ms, last: last.ms, highest: steps[steps.count - 1])
+
+  /// The one that is next to the pointer.
+  func nearest(part: float) -> Reading? {
+    let at = first.ms + (last.ms - first.ms) * part
+    let some = readings.filter(r => r.average != none || !(r.mark is .nothing))
+    return some.sorted(r => (r.at.ms - at).abs()).first
+  }
+
+  func turn(k: Key) -> bool {
+    let some = readings.filter(r => r.average != none || !(r.mark is .nothing))
+    let here = marked.map(m => some.find_index(r => r == m) ?? 0) ?? some.count
+    if k.is(.left) {
+      marked = some.get(max(here - 1, 0))
+    } else if k.is(.right) {
+      marked = some.get(min(here + 1, some.count - 1))
+    } else {
+      return false
+    }
+    return true
+  }
+
+  Row(gap: space.sm, align: .stretch, width: .fill) {
+    // Half a word stands out above and below, so that each is level with its line
+    Column(
+      height: plot_height + word_height,
+      justify: .between,
+      text_align: .end,
+      font: font.caption.numeric,
+      color: color.text_muted,
+      offset_y: -word_height / 2,
+      hidden: true,
+    ) {
+      for step in steps.reversed() { Text(milliseconds(step), overflow: .clip) }
+    }
+    Column(fill: true, min_width: 0px, gap: space.sm) {
+      Box(
+        width: .fill,
+        height: plot_height,
+        role: .image,
+        label: texts.chart_label,
+        value_text: marked.map(m => describe(m)) ?? "${texts.most} ${milliseconds(highest)}",
+        focusable: true,
+        radius: radius.xs,
+        on pointer_move(p) => marked = nearest((p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
+        on hover(inside) => if !inside { marked = none },
+        on blur => marked = none,
+        on key(k) => turn(k),
+      ) {
+        Curves(
+          readings,
+          frame: frame,
+          steps: steps,
+          curves: curves,
+          marked: marked,
+          width: .fill,
+          height: .fill,
+        )
+        if let reading = marked {
+          ReadingNote(reading, curves: curves, is_late: reading.at.ms * 2.0 > first.ms + last.ms)
+        }
+      }
+      TimeMarks(first, last: last)
+    }
+  }
+
+  func describe(reading: Reading) -> string {
+    let values = curves.map(c => "${curve_name(c)} ${milliseconds(c.of(reading))}")
+    return "${wall.text(reading.at)}: ${values.join(", ")}"
+  }
+}
+
+/// The moment and its numbers, on the side where the pointer isn't.
+component ReadingNote {
+  property reading: Reading
+  property curves: List<Curve>
+  property is_late: bool
+  consume wall
+  Column(
+    align_self: if is_late { .top_start } else { .top_end },
+    width: 172px,
+    pad: space.md,
+    gap: space.xs,
+    radius: radius.md,
+    background: color.surface_raised,
+    border: color.line,
+    shadow: shadow.md,
+    font: font.caption,
+    hidden: true,
+  ) {
+    Text(wall.text(reading.at), font: font.caption.numeric.semibold)
+    match reading.mark {
+      case nothing {}
+      case maintenance => Text(texts.status_name(.maintenance), color: color.text_maintained)
+      case _ => Text(texts.status_name(.down), color: color.text_down)
+    }
+    for curve in curves {
+      if let value = curve.of(reading) {
+        Row(gap: space.xs) {
+          Box(size: 8px, radius: radius.full, background: curve_color(curve))
+          Text(curve_name(curve), color: color.text_muted, fill: true)
+          Text(milliseconds(value), font: font.caption.numeric)
+        }
+      }
+    }
+  }
+}
+
+component TimeMarks {
+  property first: Instant
+  property last: Instant
+  consume wall
+  computed marks: List<Instant> =
+    time_marks(first, last, offset: wall.offset(last), about: max((self.width / 90px).floor(), 1))
+  computed is_long = last.since(first) > 24h
+
+  func text(at: Instant) -> string {
+    let words = wall.text(at)
+    return if is_long { words.slice(5, 16) } else { words.slice(11, 16) }
+  }
+
+  Box(width: .fill, height: 16px, font: font.caption.numeric, color: color.text_muted, hidden: true) {
+    for at in marks {
+      let x = self.width * ((at.ms - first.ms) / max(last.ms - first.ms, 1.0))
+      // Those at the edges would stick out
+      if x >= 16px && x <= self.width - 16px {
+        Text(text(at), offset_x: x - 45px, width: 90px, text_align: .center, overflow: .clip)
+      }
+    }
+  }
+}
+
+test "a line has parts between its gaps" {
+  let at = (i: int, ping: float?) => Reading(Instant(float(i)), average: ping)
+  let readings = [at(0, none), at(1, 5.0), at(2, 6.0), at(3, none), at(4, none), at(5, 7.0)]
+  expect runs(readings, .average).map(p => p.count) == [2, 1]
+  expect runs(readings, .lowest) == []
+}

@@ -1,0 +1,212 @@
+//! The tracks at the side. They can be chosen, silenced, colored and put into another order.
+
+import commands.{commands}
+import desk.{desk}
+import editor.{editor}
+import instruments.{category_of, instrument_name}
+import patch.{Patch}
+import playback.{playback}
+import popup.{PointMenu}
+import track.{Track}
+import track_colors.{track_tint}
+import track_names.{track_name}
+
+const row_height: px = 76px
+
+/// A track that is dragged, and how far.
+struct Carried {
+  id: int
+  by: px
+}
+
+/// Where a row goes: the number of the row that it is over.
+export func row_over(index: int, by: px, count: int) -> int =
+  (index + (by / row_height).round()).clamp(0, max(count - 1, 0))
+
+export component TrackList {
+  consume editor
+
+  state carried: Carried? = none
+
+  // The conductor has the tempo and the time signatures, and they have their own places.
+  computed tracks: List<Track> = editor.song.tracks.filter(t => !t.is_conductor)
+
+  func drag(track: Track, d: Drag) {
+    match d.phase {
+      case started {}
+      case moved {
+        editor.select_track(track.id)
+        carried = Carried(id: track.id, by: d.offset.y)
+      }
+      case ended => drop(track)
+      case cancelled => carried = none
+    }
+  }
+
+  func drop(track: Track) {
+    let now = carried else { return }
+    carried = none
+    let index = tracks.find_index(t => t.id == track.id) ?? 0
+    let over = tracks[row_over(index, now.by, tracks.count)]
+    if over.id != track.id { editor.move_track(track.id, over: over.id) }
+  }
+
+  /// How far a row makes room for the one that is dragged.
+  func shift(index: int) -> px {
+    let now = carried else { return 0px }
+    let from = tracks.find_index(t => t.id == now.id) ?? 0
+    let to = row_over(from, now.by, tracks.count)
+    if index == from { return now.by }
+    if index > from && index <= to { return -row_height }
+    if index < from && index >= to { return row_height }
+    return 0px
+  }
+
+  Scroll(fill: true, width: .fill) {
+    Column(width: .fill, pad: space.sm) {
+      Column(width: .fill, role: .list, label: "Tracks") {
+        for (index, track) in tracks.enumerated() key track.id {
+          TrackRow(
+            track: track,
+            is_chosen: track.id == editor.track_id,
+            is_carried: track.id == carried?.id,
+            offset_y: shift(index),
+            z: if carried?.id == track.id { 1 } else { 0 },
+            animate: if carried == none || carried?.id == track.id { .instant } else { motion.quick },
+            on drag(d) => drag(track, d),
+          )
+        }
+      }
+      Button(use Quiet, icon: .plus, width: .fill, on click => editor.add_track()) { "Add Track" }
+    }
+  }
+}
+
+component TrackRow {
+  property track: Track
+  property is_chosen: bool
+  property is_carried: bool
+  consume commands
+  consume desk
+  consume editor
+  consume playback
+
+  state menu: Point? = none
+  state has_alt = false
+
+  computed patch: Patch = track.patch_at(playback.position)
+  computed is_muted: bool = !playback.mute.plays(track.id)
+  computed is_solo: bool = playback.mute.solo.contains(track.id)
+  computed is_ghost: bool = !desk.hidden.contains(track.id)
+  computed name: string = track_name(track)
+
+  func open_browser() { desk.ask(.instrument(track: track.id, event: none)) }
+
+  Row(
+    width: .fill,
+    height: row_height,
+    pad: space.sm,
+    gap: space.md,
+    align: .center,
+    radius: radius.md,
+    role: .list_item,
+    label: name,
+    selected: is_chosen,
+    focusable: true,
+    background: if is_chosen { color.hover } else { .clear },
+    when hovered { set background = if is_chosen { color.press } else { color.hover } },
+    // The row that it is over isn't seen through it.
+    when is_carried { set background = color.surface_raised  set shadow = shadow.md },
+    on click => editor.select_track(track.id),
+    on context_menu(p) {
+      editor.select_track(track.id)
+      menu = p.position
+    },
+    on key(k) {
+      if k.is(.menu) { menu = Point(40px, 40px) }
+      return k.is(.menu)
+    },
+  ) {
+    Box(
+      size: 40px,
+      align: .center,
+      radius: radius.full,
+      background: color.surface_sunken,
+      border: Border(track_tint(track, color.line), 2px),
+      color: if is_chosen { color.text } else { color.text_muted },
+      on double_click => open_browser(),
+    ) {
+      Icon(category_of(patch.program, track.is_rhythm).icon, size: 18px)
+    }
+    Column(fill: true, gap: space.xxs) {
+      Row(gap: space.sm, align: .baseline, width: .fill) {
+        Text(name, font: font.small.semibold, max_lines: 1, overflow: .ellipsis, max_width: 110px)
+        Text(
+          instrument_name(patch, track.is_rhythm),
+          font: font.caption,
+          color: color.text_muted,
+          fill: true,
+          max_lines: 1,
+          overflow: .ellipsis,
+        )
+      }
+      Row(gap: space.xxs, align: .center) {
+        IconButton(
+          use Small,
+          icon: .headphones,
+          label: "Solo",
+          active: is_solo,
+          on click => playback.toggle_solo(track.id),
+        )
+        IconButton(
+          use Small,
+          icon: if is_muted { .volume_x } else { .volume_2 },
+          label: "Mute",
+          active: is_muted,
+          on click => playback.toggle_mute(track.id),
+        )
+        IconButton(
+          use Small,
+          icon: if is_ghost { .eye } else { .eye_off },
+          label: if is_ghost { "Hide behind other notes" } else { "Show behind other notes" },
+          // The click of a button doesn't tell which keys are held.
+          on pointer_down(p) => has_alt = p.modifiers.alt,
+          on click {
+            if has_alt { desk.toggle_all_ghosts() } else { desk.toggle_ghost(track.id) }
+            has_alt = false
+          },
+        )
+        if let channel = track.channel {
+          Button(
+            use Quiet,
+            use Small,
+            label: "Channel ${channel + 1}",
+            on click {
+              editor.select_track(track.id)
+              desk.ask(.track(track.id))
+            },
+          ) { Text("CH ${channel + 1}", font: font.caption.numeric) }
+        }
+      }
+    }
+    if let at = menu {
+      PointMenu(at: at, label: name, on close => menu = none) {
+        MenuItem(text: "Add Track", on click => editor.add_track())
+        MenuItem(
+          text: "Delete Track",
+          disabled: !editor.song.can_remove(track.id),
+          on click => commands.remove_track(track.id),
+        )
+        MenuItem(text: "Property…", on click => desk.ask(.track(track.id)))
+        MenuItem(text: "Change Track Color…", on click => desk.ask(.color(track.id)))
+      }
+    }
+  }
+}
+
+test "a row goes over the nearest other one" {
+  expect row_over(1, 0px, 4) == 1
+  expect row_over(1, 40px, 4) == 2
+  expect row_over(1, -100px, 4) == 0
+  expect row_over(1, 900px, 4) == 3
+}

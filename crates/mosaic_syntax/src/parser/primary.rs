@@ -5,8 +5,8 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::Parser;
 use super::recover::is_closer;
 use crate::ast::{Arm, Block, Expr, ExprKind, Ident, Match, Render, Stmt, StmtKind, StrPart};
-use crate::lexer::{color_value, dedent, number_value, unescape};
-use crate::token::TokenKind as T;
+use crate::lexer::{Marks, color_value, dedent, line_breaks, number_value, unescape};
+use crate::token::{Token, TokenKind as T};
 
 impl Parser<'_> {
     pub(super) fn primary(&mut self) -> Expr {
@@ -145,6 +145,9 @@ impl Parser<'_> {
             let token = self.tok;
             let raw = self.slice(token.span);
             self.bump();
+            if let Some(marks) = Marks::at_start_of(raw) {
+                return raw_string(token, raw, marks);
+            }
             let triple = raw.starts_with("\"\"\"");
             // Curly quotes are longer than one byte.
             let first = raw.chars().next().map_or(1, char::len_utf8);
@@ -156,14 +159,7 @@ impl Parser<'_> {
             } else {
                 unescaped(raw)
             };
-            return Expr {
-                span: token.span,
-                kind: ExprKind::Str(if text.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![StrPart::Text(text)]
-                }),
-            };
+            return text_expr(token.span, text);
         }
         let triple = self.tok.span.len() == 3;
         self.bump();
@@ -424,7 +420,7 @@ impl Parser<'_> {
         let from = self.tok.span.start;
         let filter = (self.pos..self.tokens.len())
             .map(|i| self.tokens[i])
-            .take_while(|t| !is_closer(t.kind))
+            .take_while(|t| !is_closer(t.kind) && t.kind != T::Comma)
             .find(|t| t.kind == T::If);
         while !(is_closer(self.tok.kind) || self.at(T::Comma)) {
             self.skip_one();
@@ -830,6 +826,35 @@ impl Parser<'_> {
             span: self.span_from(start),
             kind: ExprKind::Render(Box::new(Render { view, with, at })),
         }
+    }
+}
+
+/// The string `#"…"#`, whose source is `raw`.
+fn raw_string(token: Token, raw: &str, marks: Marks) -> Expr {
+    let inside = &raw[marks.len()..];
+    let inside = if token.broken {
+        // Without its end, or with too few `#`.
+        let end = inside.trim_end_matches('#');
+        end.strip_suffix(marks.quotes()).unwrap_or(inside)
+    } else {
+        &inside[..inside.len() - marks.len()]
+    };
+    let text = match marks.is_long {
+        true => line_breaks(&dedent(&[inside])[0]),
+        false => inside.to_owned(),
+    };
+    text_expr(token.span, text)
+}
+
+fn text_expr(span: Span, text: String) -> Expr {
+    let parts = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![StrPart::Text(text)]
+    };
+    Expr {
+        span,
+        kind: ExprKind::Str(parts),
     }
 }
 

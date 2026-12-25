@@ -1,0 +1,29 @@
+//! A theme of your own: a few numbers, and everything follows.
+
+theme Orchard {
+  look {
+    // 0 to 360: 25 is red, 80 amber, 140 green, 260 blue.
+    hue = 140.0
+    roundness = 1.6
+  }
+}
+
+app Garden {
+  title = "Garden"
+  theme = Orchard
+  window Main { Home() }
+}
+
+component Home {
+  Column(pad: space.xl, gap: space.lg, max_width: 420px) {
+    Text("Apples", font: font.title)
+    Card {
+      Text("Twelve trees, and the first ones are ripe.")
+      Progress(label: "Picked", value: 35%)
+    }
+    Row(gap: space.sm) {
+      Badge("Ripe", tone: .success)
+      Badge("Tart")
+    }
+  }
+}

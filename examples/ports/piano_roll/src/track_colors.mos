@@ -1,0 +1,40 @@
+//! The 24 colors that a track can have: eight hues in three strengths.
+
+import track.{Track, TrackColor}
+
+export const hues: List<int> = [355, 25, 45, 155, 190, 230, 260, 335]
+
+export const track_colors: List<TrackColor> =
+  [65, 55, 39].flat_map(light => hues.map(hue => from_hsl(hue, 70, light)))
+
+/// A color from its hue in degrees, and its strength and lightness in percent.
+export func from_hsl(hue: int, strength: int, light: int) -> TrackColor {
+  let l = float(light) / 100.0
+  let reach = float(strength) / 100.0 * min(l, 1.0 - l)
+  let channel = (start: int) => {
+    let k = (start + hue / 30) % 12
+    let place = float(k) + float(hue % 30) / 30.0
+    return ((l - reach * min(min(place - 3.0, 9.0 - place), 1.0).clamp(-1.0, 1.0)) * 255.0 + 0.001).floor()
+  }
+  return TrackColor(red: channel(0), green: channel(8), blue: channel(4), alpha: 255)
+}
+
+/// The color of a track, or that of the window.
+export func track_tint(track: Track, usual: Color) -> Color =
+  track.color.map(c => Color.from_channels(c.red, c.green, c.blue, 255)) ?? usual
+
+/// Chosen notes stand out from the others in both looks.
+export func chosen_tint(tint: Color, is_dark: bool) -> Color =
+  if is_dark { tint.mix(Color.white, 48%) } else { tint.darker(0.2) }
+
+test "colors of hues" {
+  expect from_hsl(0, 100, 50) == TrackColor(red: 255, green: 0, blue: 0, alpha: 255)
+  expect from_hsl(120, 100, 25) == TrackColor(red: 0, green: 127, blue: 0, alpha: 255)
+  expect from_hsl(230, 70, 55) == TrackColor(red: 59, green: 86, blue: 220, alpha: 255)
+  expect from_hsl(45, 100, 50) == TrackColor(red: 255, green: 191, blue: 0, alpha: 255)
+}
+
+test "there are 24, and no two are the same" {
+  expect track_colors.count == 24
+  expect track_colors.unique() == track_colors
+}

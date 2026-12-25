@@ -3,7 +3,31 @@
 mod common;
 
 use common::{apply_fixes, check_invariants, golden, parse_text, show_diagnostics};
+use mosaic_base::FixStatus;
 use mosaic_syntax::tree::Tree;
+
+/// Mistakes that are easily misunderstood, with what `mosaic fix` makes of them: it asks nobody, so what comes out
+/// must still say what was meant.
+#[test]
+fn certain() {
+    golden("certain.txt", |source| {
+        let parsed = parse_text(source);
+        if let Err(error) = check_invariants(source, &parsed) {
+            return format!("BROKEN {error}");
+        }
+        let mut out = show_diagnostics(source, &parsed.diagnostics);
+        let mut diagnostics = parsed.diagnostics;
+        for d in &mut diagnostics {
+            d.fixes.retain(|f| f.status == FixStatus::Certain);
+        }
+        let fixed = apply_fixes(source, &diagnostics);
+        if fixed != source {
+            out.push_str(&format!("---\n{fixed}\n"));
+            out.push_str(&show_diagnostics(&fixed, &parse_text(&fixed).diagnostics));
+        }
+        out
+    });
+}
 
 /// Correct sources give these trees and no diagnostics.
 #[test]

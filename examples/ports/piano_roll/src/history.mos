@@ -1,0 +1,136 @@
+//! What can be undone and redone. Each state of the song has a number, so it is known which one was saved.
+
+export struct Step<T> {
+  value: T
+  revision: int
+}
+
+export struct History<T> {
+  past: List<Step<T>> = []
+  future: List<Step<T>> = []
+  /// How everything was when an edit began, until something really changes.
+  pending: T? = none
+  /// The number of the state that is seen.
+  revision: int = 0
+  last: int = 0
+  saved: int = 0
+
+  computed can_undo: bool = !past.is_empty
+  computed can_redo: bool = !future.is_empty
+  computed is_saved: bool = revision == saved
+
+  /// To be called before an edit. A click that may become a drag can call it right away: only a real change makes a
+  /// step of it, and all changes until the next call are one step.
+  mutating func begin(now: T) { pending = now }
+
+  mutating func changed() {
+    if let before = pending {
+      past.push(Step(value: before, revision: revision))
+      future = []
+      pending = none
+    }
+    last += 1
+    revision = last
+  }
+
+  /// Gives what was before, or nothing when there is nothing.
+  mutating func undo(now: T) -> T? {
+    pending = none
+    let step = past.pop() else { return none }
+    future.push(Step(value: now, revision: revision))
+    revision = step.revision
+    return step.value
+  }
+
+  mutating func redo(now: T) -> T? {
+    pending = none
+    let step = future.pop() else { return none }
+    past.push(Step(value: now, revision: revision))
+    revision = step.revision
+    return step.value
+  }
+
+  mutating func save() { saved = revision }
+}
+
+/// A list of numbers with its history, as a song would have it.
+struct Tried {
+  history: History<List<int>> = History()
+  notes: List<int> = []
+
+  mutating func add(note: int) {
+    notes.push(note)
+    history.changed()
+  }
+
+  mutating func edit(notes: List<int>) {
+    history.begin(self.notes)
+    for note in notes { add(note) }
+  }
+
+  mutating func undo() { notes = history.undo(notes) ?? notes }
+  mutating func redo() { notes = history.redo(notes) ?? notes }
+}
+
+test "takes back a change made after pushHistory" {
+  var it = Tried()
+  it.edit([480])
+  expect it.history.can_undo
+  it.undo()
+  expect it.notes.is_empty
+  it.redo()
+  expect it.notes == [480]
+}
+
+test "adds one step for many changes after one pushHistory" {
+  var it = Tried()
+  it.edit([480, 960])
+  it.undo()
+  expect it.notes.is_empty
+  expect !it.history.can_undo
+}
+
+test "adds no step when nothing changes, and keeps what can be redone" {
+  var it = Tried()
+  it.edit([480])
+  it.undo()
+  it.edit([])
+  expect !it.history.can_undo
+  expect it.history.can_redo
+  it.redo()
+  expect it.notes == [480]
+}
+
+test "a new step drops what could be redone" {
+  var it = Tried()
+  it.edit([480])
+  it.undo()
+  it.edit([960])
+  expect !it.history.can_redo
+  it.undo()
+  it.undo()
+  expect it.notes.is_empty
+}
+
+test "counts the state before a saved change as unsaved" {
+  var it = Tried()
+  expect it.history.is_saved
+  it.edit([480])
+  expect !it.history.is_saved
+  it.history.save()
+  it.undo()
+  expect !it.history.is_saved
+  it.redo()
+  expect it.history.is_saved
+}
+
+test "counts only the state saved last as saved" {
+  var it = Tried()
+  it.edit([480])
+  it.history.save()
+  it.edit([960])
+  it.undo()
+  expect it.history.is_saved
+  it.undo()
+  expect !it.history.is_saved
+}

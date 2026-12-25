@@ -1,0 +1,149 @@
+//! What a player reads from a song. The messages of a track are only made again when that track has changed.
+
+import measures.{Measure, beats_in}
+import midi.{Message}
+import output_order.{messages}
+import routing.{metronome}
+import schedule.{Cue, Score}
+import song.{Song, empty_song}
+import track.{Note, Track, TrackEvent}
+
+/// A track and its messages.
+export struct Part {
+  track: Track
+  cues: List<Cue>
+}
+
+export struct SongScore {
+  parts: List<Part> = []
+  measures: List<Measure> = []
+  ticks: int = 480
+  last: int = 0
+
+  mutating func take(song: Song) {
+    let old = parts
+    parts = song.tracks.map(t => old.find(p => p.track == t) ?? Part(track: t, cues: cues_of(t)))
+    measures = song.measures
+    ticks = song.timebase
+    last = song.end
+  }
+}
+
+func cues_of(track: Track) -> List<Cue> =
+  messages(track).map(e => Cue(tick: e.tick, track: track.id, message: e.message))
+
+/// Where the first cue at a tick or after it is.
+func first_at(cues: List<Cue>, tick: int) -> int {
+  var low = 0
+  var high = cues.count
+  while low < high {
+    let middle = (low + high) / 2
+    if cues[middle].tick < tick { low = middle + 1 } else { high = middle }
+  }
+  return low
+}
+
+extend SongScore: Score {
+  func timebase() -> int = ticks
+  func end() -> int = last
+
+  func between(from: int, to: int) -> List<Cue> {
+    let notes = parts.flat_map(p => p.cues.slice(first_at(p.cues, from), first_at(p.cues, to)))
+    let beats = beats_in(measures, ticks, from, to).filter(b => b.tick >= from && b.tick < to)
+    return notes.concat(beats.map(
+      b => Cue(
+        tick: b.tick,
+        track: metronome,
+        message: .channel(
+          9,
+          if b.beat == 0 { .note_on(number: 76, velocity: 100) } else { .note_on(number: 77, velocity: 70) },
+        ),
+      ),
+    ))
+  }
+
+  func state_at(tick: int) -> List<Cue> = parts.flat_map(
+    p => state(p.track, tick).map(
+      e => Cue(tick: tick, track: p.track.id, message: on_channel(e.message, p.track.channel ?? 0)),
+    ),
+  )
+}
+
+func on_channel(message: Message, channel: int) -> Message = match message {
+  case channel(_, inner) => .channel(channel, inner)
+  case _ => message
+}
+
+/// What an instrument keeps: the last value of each controller, the tempo, the program and the pitch bend.
+func state(track: Track, tick: int) -> List<TrackEvent> {
+  let before = track.events.filter(e => e.tick <= tick)
+  let controllers = before.compact_map(e => e.controller).unique()
+  return controllers
+    .compact_map(c => before.filter(e => e.controller == c).last)
+    .concat(
+      [
+        before.filter(e => e.tempo != none).last,
+        before.filter(e => e.program != none).last,
+        before.filter(e => e.is_bend).last,
+      ].compact_map(e => e),
+    )
+}
+
+extend TrackEvent {
+  computed controller: int? = match message {
+    case channel(_, .controller(number, _)) => number
+    case _ => none
+  }
+
+  computed is_bend: bool = match message {
+    case channel(_, .pitch_bend(_)) => true
+    case _ => false
+  }
+}
+
+func small_song() -> Song {
+  var song = empty_song()
+  let track = song.tracks[1].id
+  var changed = song.track(track) ?? song.tracks[1]
+  changed.add_note(Note(id: 0, tick: 480, duration: 240, number: 60, velocity: 90))
+  changed.add_event(960, .channel(0, .controller(number: 7, value: 40)))
+  changed.add_event(960, .channel(0, .pitch_bend(9000)))
+  song.update(changed)
+  return song
+}
+
+test "notes and beats of a song" {
+  var score = SongScore()
+  score.take(small_song())
+  let cues = score.between(480, 960)
+  expect cues.map(c => (c.tick, c.message))
+    == [
+      (480, .channel(0, .note_on(number: 60, velocity: 90))),
+      (720, .channel(0, .note_off(number: 60, velocity: 0))),
+      (480, .channel(9, .note_on(number: 77, velocity: 70))),
+    ]
+  expect cues.map(c => c.track)[2] == metronome
+  expect score.between(0, 1).last?.message == .channel(9, .note_on(number: 76, velocity: 100))
+}
+
+test "what an instrument has to know at a tick" {
+  var score = SongScore()
+  score.take(small_song())
+  expect score.state_at(959).any(c => c.message == .channel(0, .controller(number: 7, value: 100)))
+  expect score.state_at(960).any(c => c.message == .channel(0, .controller(number: 7, value: 40)))
+  expect !score.state_at(960).any(c => c.message == .channel(0, .controller(number: 7, value: 100)))
+  expect score.state_at(960).any(c => c.message == .channel(0, .pitch_bend(9000)))
+  expect score.state_at(960).any(c => c.message == .meta(.set_tempo(500000)))
+}
+
+test "only a track that has changed is read again" {
+  var song = small_song()
+  var score = SongScore()
+  score.take(song)
+  var changed = song.tracks[1]
+  changed.update_notes([changed.notes[0].with(tick: 0)])
+  song.update(changed)
+  score.take(song)
+  expect score.parts.count == 2
+  expect score.between(0, 1).any(c => c.message == .channel(0, .note_on(number: 60, velocity: 90)))
+}

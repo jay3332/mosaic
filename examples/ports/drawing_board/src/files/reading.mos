@@ -1,0 +1,295 @@
+//! Opens files of the original, also old and damaged ones.
+
+import elements.board.{Board}
+import elements.copies.{Dice}
+import elements.element.{Binding, Element, Look, Meeting, Pressing, Words, normalized, size_of}
+import elements.targets.{tidy_place}
+import elements.text.{Letters, line_height_of}
+import files.json.{Json, read_json}
+import files.names.{
+  across_named, dash_named, down_named, fill_named, head_named, kind_named, roundness_numbered,
+}
+import vec.{Vec}
+
+/// What a file has.
+export struct Opened {
+  board: Board
+  background: string? = none
+  grid: int? = none
+  has_grid: bool = false
+  /// Groups that were only made to lock several things as one.
+  lock_groups: Set<string> = []
+  /// The data of pictures. They can't be shown here, but belong to the drawing.
+  pictures: Map<string, Json> = [:]
+  /// How many elements this program can't show.
+  hidden: int = 0
+}
+
+/// Reads a file, or what was copied. `none` if it isn't one.
+export func open_text(text: string, letters: Letters, dice: Dice) -> Opened? {
+  let file = read_json(text) else { return none }
+  let sort = file.at("type").as_text ?? ""
+  if sort != "excalidraw" && sort != "excalidraw/clipboard" { return none }
+  let elements = read_elements(file.at("elements").items, dice)
+  let state = file.at("appState")
+  let grid = state.at("gridSize").as_number
+  return Opened(
+    board: repaired(Board.of(elements, letters: letters)),
+    background: state.at("viewBackgroundColor").as_text,
+    grid: if let size = grid { size.clamp(1.0, 100.0).round() } else { none },
+    has_grid: state.at("gridModeEnabled").as_flag == true,
+    lock_groups: if let .object(all) = state.at("lockedMultiSelections") { Set.from(all.keys) } else { [] },
+    pictures: if let .object(all) = file.at("files") { all } else { [:] },
+    hidden: elements.count_where(e => e.kind == .unknown),
+  )
+}
+
+/// The elements that aren't deleted, and that can be seen. Two with the same name get different ones.
+func read_elements(all: List<Json>, dice: Dice) -> List<Element> {
+  var out: List<Element> = []
+  var known: Set<string> = []
+  var dice = dice
+  for item in all {
+    if item.at("isDeleted").as_flag == true || item.at("type").as_text == none { continue }
+    let element = read_element(item)
+    if element.kind != .unknown && element.is_nothing { continue }
+    if element.kind == .text && element.words.text == "" { continue }
+    let id = if element.id == "" || known.contains(element.id) { dice.id() } else { element.id }
+    known.insert(id)
+    out.push(element.with(id: id, kind: if is_beyond(element) { .unknown } else { element.kind }))
+  }
+  return out
+}
+
+/// Whether its numbers are so large that drawing it would take minutes. Such an element stays in the file, unseen.
+func is_beyond(e: Element) -> bool {
+  let is_drawable =
+    max(e.width, e.height) <= 75000.0
+    && max(e.x.abs(), e.y.abs()) <= 1000000000.0
+    && e.look.roughness <= 1000.0
+    && e.words.size > 0.0
+    && e.words.size <= 75000.0
+  return !is_drawable
+}
+
+func read_element(item: Json) -> Element {
+  let number = (key: string) => item.at(key).as_number
+  let text = (key: string) => item.at(key).as_text
+  let color = (key: string) => if text(key) == "" { none } else { text(key) }
+  let width = number("strokeWidth") ?? 0.0
+  let kind = kind_named(text("type"))
+  let round = item.at("roundness")
+  let is_round = text("strokeSharpness") == "round"
+  let old_arrows = item.at("boundElementIds").items.compact_map(b => b.as_text)
+  let bound = item.at("boundElements").items
+  let label = bound.find(b => b.at("type").as_text == "text")?.at("id").as_text
+  let arrows = bound.filter(b => b.at("type").as_text == "arrow").compact_map(b => b.at("id").as_text)
+  let element = Element(
+    id: text("id") ?? "",
+    kind: kind,
+    x: number("x") ?? 0.0,
+    y: number("y") ?? 0.0,
+    width: number("width") ?? 0.0,
+    height: number("height") ?? 0.0,
+    angle: number("angle") ?? 0.0,
+    look: Look(
+      stroke: color("strokeColor") ?? "#1e1e1e",
+      background: color("backgroundColor") ?? "transparent",
+      fill: fill_named(text("fillStyle")),
+      width: if width == 0.0 { 2.0 } else { width },
+      dash: dash_named(text("strokeStyle")),
+      roughness: number("roughness") ?? 1.0,
+      opacity: number("opacity") ?? 100.0,
+    ),
+    roundness: roundness_numbered(
+      round.at("type").as_number
+        ?? (if is_round {
+          if kind == .rectangle { 1.0 } else { 2.0 }
+        } else {
+          0.0
+        }),
+      round.at("value").as_number,
+    ),
+    seed: whole(number("seed") ?? 1.0),
+    version: whole(number("version") ?? 1.0),
+    groups: item.at("groupIds").items.compact_map(g => g.as_text),
+    arrows: old_arrows.concat(arrows),
+    label: label,
+    is_locked: item.at("locked").as_flag ?? false,
+    link: text("link"),
+    source: item.written(),
+  )
+  if kind.has_points { return read_points(element, item) }
+  if kind == .text {
+    return element.with(words: read_words(item, element.height))
+  }
+  if kind == .unknown { return element }
+  return upright(element)
+}
+
+/// A size below 0 is a corner on the other side.
+func upright(e: Element) -> Element = e.with(
+  x: e.x + min(0.0, e.width),
+  y: e.y + min(0.0, e.height),
+  width: e.width.abs(),
+  height: e.height.abs(),
+)
+
+/// Numbers of files can be larger than ours. The seed keeps the bits that count.
+func whole(value: float) -> int = (value - (value / 2147483648.0).floored() * 2147483648.0).floor()
+
+func read_points(element: Element, item: Json) -> Element {
+  let pressures = item.at("pressures").items
+  var points: List<Vec> = []
+  var values: List<float> = []
+  for (i, p) in item.at("points").items.enumerated() {
+    let x = p.items.get(0)?.as_number else { continue }
+    let y = p.items.get(1)?.as_number else { continue }
+    points.push(Vec(x, y))
+    if let value = pressures.get(i) { values.push(value.as_number ?? 0.5) }
+  }
+  if element.kind == .freehand {
+    let options = item.at("strokeOptions")
+    return element.with(
+      points: points,
+      pressing: Pressing(
+        is_constant: options.at("variability").as_text == "constant",
+        streamline: options.at("streamline").as_number ?? 0.5,
+        is_simulated: item.at("simulatePressure").as_flag ?? false,
+        values: values,
+      ),
+    )
+  }
+  if points.count < 2 { points = [.zero, Vec(element.width, element.height)] }
+  let (line, shift) = normalized(points)
+  let size = size_of(line)
+  let is_arrow = element.kind == .arrow
+  let is_loop = line.count > 3 && line[0] == line[line.count - 1]
+  let end = item.at("endArrowhead")
+  return element.with(
+    x: element.x + shift.x,
+    y: element.y + shift.y,
+    width: size.x,
+    height: size.y,
+    points: line,
+    start: if is_arrow { read_binding(item.at("startBinding")) } else { none },
+    end: if is_arrow { read_binding(item.at("endBinding")) } else { none },
+    start_head: head_named(item.at("startArrowhead").as_text),
+    // Old arrows didn't say that they have a head.
+    end_head: if is_arrow && !has(item, "endArrowhead") { .arrow } else { head_named(end.as_text) },
+    is_polygon: is_loop && !is_arrow && (item.at("polygon").as_flag ?? false),
+    is_elbow: is_arrow && (item.at("elbowed").as_flag ?? false),
+  )
+}
+
+func has(item: Json, key: string) -> bool = if let .object(all) = item { all.contains(key) } else { false }
+
+/// Bindings of old files say how far away the arrow is, and not where it points. Those are worked out later.
+func read_binding(item: Json) -> Binding? {
+  let to = item.at("elementId").as_text else { return none }
+  let place = item.at("fixedPoint").items.compact_map(n => n.as_number)
+  let mode = item.at("mode").as_text
+  if mode == none || place.count != 2 { return Binding(to: to, place: unknown_place) }
+  return Binding(to, tidy_place(Vec(place[0], place[1])), if mode == "orbit" { .orbit } else { .inside })
+}
+
+/// Stands for a place that has to be worked out.
+const unknown_place = Vec(-99.0, -99.0)
+
+func read_words(item: Json, height: float) -> Words {
+  // "20px Virgil" is how old files write it.
+  let old = (item.at("font").as_text ?? "").split(" ")
+  let text = item.at("text").as_text ?? ""
+  let named = match old.get(1) ?? "" {
+    case "Virgil" => 1
+    case "Helvetica" => 2
+    case "Cascadia" => 3
+    case _ => 5
+  }
+  let size = item.at("fontSize").as_number ?? float.parse(old[0].trim_suffix("px")) ?? 20.0
+  let font = if let number = item.at("fontFamily").as_number { number.round() } else { named }
+  let lines = float(text.split("\n").count)
+  let measured = if height > 0.0 { height / lines / size } else { line_height_of(font) }
+  let line_height = item.at("lineHeight").as_number ?? 0.0
+  let original = item.at("originalText").as_text ?? ""
+  return Words(
+    text: text,
+    original: if original == "" { text } else { original },
+    size: size,
+    font: font,
+    across: across_named(item.at("textAlign").as_text),
+    down: down_named(item.at("verticalAlign").as_text),
+    line_height: if line_height == 0.0 { measured } else { line_height },
+    is_loose: item.at("autoResize").as_flag ?? true,
+    container: item.at("containerId").as_text,
+    along: if let along = item.at("labelPosition").as_number { along.clamp(0.0, 1.0) } else { none },
+  )
+}
+
+/// Makes elements agree about what belongs to what, and puts texts right above their shapes.
+func repaired(board: Board) -> Board {
+  var out = board
+  for e in board.all {
+    // A text knows its shape, or the shape knows its text. Both should.
+    if let label = board.get(e.label) {
+      if label.kind == .text && label.words.container == none {
+        out.change(label.id, l => l.with(words: l.words.with(container: e.id)))
+      }
+    }
+    if let id = e.words.container {
+      if e.kind == .text && board.get(id)?.kind.holds_text == true {
+        out.change(id, c => c.with(label: e.id))
+      }
+    }
+  }
+  for e in out.all {
+    let is_text = out.get(e.label)?.kind == .text
+    let holder = out.get(e.words.container)
+    let arrows = e.arrows.unique().filter(a => out.get(a)?.is_bound_to(e.id) == true)
+    out.change(
+      e.id,
+      e => e.with(
+        label: if is_text { e.label } else { none },
+        arrows: arrows,
+        words: if holder?.label == e.id { e.words } else { e.words.with(container: none) },
+      ),
+    )
+  }
+  for e in out.all {
+    for at_start in [true, false] {
+      let binding = e.binding(at_start) else { continue }
+      let target = out.get(binding.to)
+      if target?.is_target != true {
+        out.change(e.id, e => e.with_binding(at_start, none))
+        continue
+      }
+      let (place, meeting) = if binding.place == unknown_place {
+        worked_out(out, e, binding.to, at_start)
+      } else {
+        (binding.place, binding.meeting)
+      }
+      out.put_binding(e.id, at_start, Binding(binding.to, place, meeting))
+    }
+  }
+  let order =
+    out.all.filter(e => !e.is_label).flat_map(e => [e].concat([out.label_of(e)].compact_map(l => l)))
+  return relabeled(out.ordered(order))
+}
+
+func worked_out(board: Board, arrow: Element, to: string, at_start: bool) -> (Vec, Meeting) {
+  let target = board.get(to) ?? arrow
+  let end = board.on_board(arrow, arrow.points[if at_start { 0 } else { arrow.points.count - 1 }])
+  if board.is_inside(target, end) { return (board.share_of(target, end), .inside) }
+  let loose = arrow.with(start: none, end: none)
+  let focus = board.aim(loose, end, target, at_start, zoom: 1.0, snaps: true)
+  return (board.share_of(target, focus), .orbit)
+}
+
+/// Measures all texts again, as the fonts here aren't those that a file was made with.
+func relabeled(board: Board) -> Board {
+  var out = board
+  for e in board.all {
+    if e.kind == .text { out.remeasure(e.id) }
+  }
+  return out
+}

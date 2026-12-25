@@ -413,6 +413,7 @@ impl<'a> Body<'_, 'a> {
                     locals: locals.clone(),
                     expr: Expr::new(ExprKind::Match(Box::new(whole), vec![arm]), ty, span),
                     deps: Default::default(),
+                    needs_size: false,
                 }
             };
             let cell = self.block_cell(block, name, ty, CellKind::Let(code));

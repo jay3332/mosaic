@@ -1,0 +1,98 @@
+//! A record as a short text, to keep it between runs. As JSON it would be ten times as long, and browsers keep only 5 MB of a page.
+
+import json
+import record.{Record, Stats}
+import status.{Beat, Status}
+import uptime_calculator.{Bucket, Unit, UptimeCalculator}
+import wording.{short}
+
+/// Beats as JSON on one line, and then a line for each kind of bucket.
+export func write_record(record: Record) -> string {
+  let buckets = Unit.cases.map(unit => write_buckets(record.calculator.buckets(unit), unit))
+  return [json.encode(record.beats), json.encode(record.events)].concat(buckets).join("\n")
+}
+
+/// None when the text was made by something else.
+export func read_record(text: string, now: Instant) -> Record? {
+  let lines = text.split("\n")
+  if lines.count != 5 { return none }
+  let beats = json.decode<List<Beat>>(lines[0]).value?
+  let events = json.decode<List<Beat>>(lines[1]).value?
+  let calculator = UptimeCalculator(
+    read_buckets(lines[2], .minute)?,
+    hours: read_buckets(lines[3], .hour)?,
+    days: read_buckets(lines[4], .day)?,
+  )
+  return Record(beats, events: events, calculator: calculator, stats: Stats.of(calculator, now))
+}
+
+/// `28000000 1 0 0 12.5 10 14;1 …`: when it begins, counted in units from the one before, then the counts, and then the pings if it was up.
+func write_buckets(buckets: List<Bucket>, unit: Unit) -> string {
+  var last = 0
+  var parts: List<string> = []
+  for b in buckets {
+    let start = b.start / unit.seconds
+    let pings = if b.up > 0 {
+      " ${short(b.average_ping, 3)} ${short(b.lowest_ping)} ${short(b.highest_ping)}"
+    } else {
+      ""
+    }
+    parts.push("${start - last} ${b.up} ${b.down} ${b.maintenance}$pings")
+    last = start
+  }
+  return parts.join(";")
+}
+
+func read_buckets(line: string, unit: Unit) -> List<Bucket>? {
+  if line == "" { return [] }
+  var last = 0
+  var buckets: List<Bucket> = []
+  for part in line.split(";") {
+    let words = part.split(" ")
+    if words.count != 4 && words.count != 7 { return none }
+    let ping = (i: int) => if let word = words.get(i) { float.parse(word) ?? 0.0 } else { 0.0 }
+    let count = (i: int) => int.parse(words[i])
+    last += count(0)?
+    buckets.push(Bucket(
+      last * unit.seconds,
+      up: count(1)?,
+      down: count(2)?,
+      maintenance: count(3)?,
+      average_ping: ping(4),
+      lowest_ping: ping(5),
+      highest_ping: ping(6),
+    ))
+  }
+  return buckets
+}
+
+test "a record can be read again" {
+  let noon = Instant(1760011200000.0)
+  var record = Record()
+  for i in 0..<300 {
+    let status: Status = if i % 50 == 7 { .down } else if i % 90 == 1 { .maintenance } else { .up }
+    let ping = if status is .up { run<float?>(() => 10.25 + float(i % 7)) } else { none }
+    record.take(Beat(
+      status,
+      at: noon.plus(7min * i),
+      message: "a \"b\"\nc",
+      ping: ping,
+      important: i % 40 == 0,
+    ))
+  }
+  let text = write_record(record)
+  let again = read_record(text, noon.plus(7min * 299))
+  expect again?.beats == record.beats
+  expect again?.events == record.events
+  expect again?.calculator.minutes == record.calculator.minutes
+  expect again?.calculator.days.map(d => (d.start, d.up, d.down, d.maintenance))
+    == record.calculator.days.map(d => (d.start, d.up, d.down, d.maintenance))
+  expect again?.stats.day?.share == record.stats.day?.share
+}
+
+test "another text is no record" {
+  for text in ["", "{}", "a\nb\nc\nd\ne", "[]\n[]\n1 2\n\n", "[]\n[]\n1 a 2 3\n\n"] {
+    expect read_record(text, Instant(0.0)) == none
+  }
+  expect read_record("[]\n[]\n\n\n", Instant(0.0)) == Record()
+}

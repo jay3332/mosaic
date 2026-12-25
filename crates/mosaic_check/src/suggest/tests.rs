@@ -13,6 +13,7 @@ const ALL: &[(&str, &[Foreign])] = &[
     ("events", views::EVENTS),
     ("values", values::VALUES),
     ("members", values::MEMBERS),
+    ("constants", values::CONSTANTS),
 ];
 
 /// The names that the library declares, by the word in front of them. Fields are under `:`.
@@ -100,9 +101,10 @@ fn what_is_offered_exists() {
             "arguments" => &["property"],
             "events" => &["event"],
             "values" => &["func", "self"],
+            "constants" => &["const"],
             _ => &["func", "computed"],
         };
-        for entry in entries.iter().filter(|entry| entry.same) {
+        for entry in entries.iter().filter(|entry| entry.fix.is_some()) {
             if !has(words, entry.write) && entry.write != "self" {
                 wrong.push(format!("{table}: {} -> {}", entry.name, entry.write));
             }
@@ -132,7 +134,7 @@ fn every_name_is_there_once() {
                 entry.name
             );
             assert!(
-                !entry.same || entry.hint.is_empty(),
+                entry.fix.is_none() || entry.hint.is_empty(),
                 "{table}: {}",
                 entry.name
             );
@@ -246,31 +248,46 @@ fn hints_are_written_in_mosaic() {
 
 #[test]
 fn words_from_elsewhere() {
-    let write = |name, used| foreign(name, used).map(|found| (found.write, found.same));
-    assert_eq!(write("VStack", Use::Component), Some(("Column", true)));
-    assert_eq!(write("println", Use::Value), Some(("print", true)));
+    use FixStatus::{Certain, Likely};
+    let write = |name, used| foreign(name, used).map(|found| (found.write, found.fix));
+    assert_eq!(
+        write("VStack", Use::Component),
+        Some(("Column", Some(Certain)))
+    );
+    assert_eq!(write("println", Use::Value), Some(("print", Some(Certain))));
     assert_eq!(
         write("background_color", Use::Argument),
-        Some(("background", true))
+        Some(("background", Some(Certain)))
     );
     assert_eq!(
         write("background-color", Use::Argument),
-        Some(("background", true))
+        Some(("background", Some(Certain)))
     );
-    assert_eq!(write("toUpperCase", Use::Member), Some(("upper", true)));
-    assert_eq!(write("to_upper_case", Use::Member), Some(("upper", true)));
-    assert_eq!(write("i32", Use::Type), Some(("int", true)));
+    assert_eq!(
+        write("toUpperCase", Use::Member),
+        Some(("upper", Some(Certain)))
+    );
+    assert_eq!(
+        write("to_upper_case", Use::Member),
+        Some(("upper", Some(Certain)))
+    );
+    assert_eq!(write("i32", Use::Type), Some(("int", Some(Certain))));
     assert_eq!(
         write("mouseenter", Use::Event),
-        Some(("hover(inside)", false))
+        Some(("hover(inside)", None))
     );
-    // Names with a capital are looked for among both.
+    // Where a view can stand, other calls can too.
     assert!(
         foreign("Math", Use::Component)
             .unwrap()
             .hint
             .contains("x.sqrt()")
     );
+    assert_eq!(
+        write("Title", Use::Component),
+        Some(("Heading", Some(Likely)))
+    );
+    assert_eq!(foreign("Title", Use::Value), None);
     assert_eq!(foreign("Track", Use::Component), None);
     assert_eq!(foreign("", Use::Value), None);
 }

@@ -5,6 +5,8 @@ use crate::choose::Tag;
 use crate::table::base;
 
 const TABLES: &str = include_str!("../data/cldr.txt");
+/// Only which languages and regions there are, and the forms of texts. The checker needs no more, and so it stays small.
+const FORMS: &str = include_str!("../data/forms.txt");
 const NAMES: &str = include_str!("../data/names.txt");
 const ENGLISH: &str = include_str!("../data/english.txt");
 const RULES: &str = include_str!("../data/matching.txt");
@@ -66,13 +68,13 @@ impl Use<'_> {
 
 /// All languages with a table: `af`, `ak`, …, `zh-Hant`.
 pub fn languages() -> impl Iterator<Item = &'static str> {
-    TABLES.lines().filter_map(|line| line.strip_prefix('='))
+    FORMS.lines().filter_map(|line| line.strip_prefix('='))
 }
 
 /// The regions that a language has formats for: `AT`, `BE`, `CH`, ….
 pub fn regions(language: &str) -> Vec<&'static str> {
-    let table = table(language).unwrap_or("");
-    table
+    let forms = forms(language).unwrap_or("");
+    forms
         .lines()
         .filter_map(|line| line.strip_prefix('@'))
         .flat_map(|line| line.split('<').next().unwrap_or("").split(' '))
@@ -107,7 +109,7 @@ pub fn language_of_region(region: &str) -> Option<&'static str> {
 /// Whether there is a region with this code.
 pub fn is_region(region: &str) -> bool {
     let has = |list: &str| list.split([' ', '-']).any(|word| word == region);
-    let of_tables = || TABLES.lines().filter_map(|line| line.strip_prefix('@'));
+    let of_tables = || FORMS.lines().filter_map(|line| line.strip_prefix('@'));
     region.len() > 1
         && (RULES.lines().any(has)
             || crate::region::SHARED.lines().any(has)
@@ -116,14 +118,24 @@ pub fn is_region(region: &str) -> bool {
 
 /// The whole table of a language.
 pub fn table(tag: &str) -> Option<&'static str> {
-    let language = language_of(tag)?;
-    let start = TABLES
+    of_language(TABLES, language_of(tag)?)
+}
+
+/// The table of a language with only its regions and the forms of its texts.
+pub fn forms(tag: &str) -> Option<&'static str> {
+    of_language(FORMS, language_of(tag)?)
+}
+
+fn of_language(tables: &'static str, language: &str) -> Option<&'static str> {
+    let start = tables
         .find(&["\n=", language, "\n"].concat())
         .map(|at| at + 1)
         .unwrap_or(0);
-    let rest = &TABLES[start..];
-    let rest = &rest[rest.find('\n')? + 1..];
-    Some(rest.find("\n=").map_or(rest, |end| &rest[..=end]))
+    let rest = &tables[start..];
+    // The line break before the next language can be that of the name, if nothing is said about this one.
+    let rest = &rest[rest.find('\n')?..];
+    let end = rest.find("\n=").map_or(rest.len(), |end| end + 1);
+    Some(&rest[1..end])
 }
 
 /// The one of `tags` from which a language takes what it doesn't have itself: `de` for `de-AT`, `es-419` before `es` for `es-MX`.
@@ -403,6 +415,20 @@ mod tests {
         assert_eq!(name("de-AT"), Some("Österreichisches Deutsch"));
         assert_eq!(name("pt-BR"), Some("Português"));
         assert!(regions("de").contains(&"AT"));
+    }
+
+    #[test]
+    fn the_short_tables_say_the_same() {
+        let is_in = |line: &&str| line.starts_with(['=', '@', 'p', 'o']);
+        let lines = |text: &'static str| text.lines().filter(is_in).collect::<Vec<_>>();
+        assert_eq!(FORMS.lines().collect::<Vec<_>>(), lines(TABLES));
+        // Some have no forms at all.
+        for language in languages() {
+            let all = table(language).unwrap();
+            let forms: Vec<&str> = forms(language).unwrap().lines().collect();
+            assert_eq!(forms, lines(all), "{language}");
+        }
+        assert_eq!(forms("tlh"), None);
     }
 
     /// `en-US` is written as `en`, and not as English is in the rest of the world.

@@ -22,6 +22,9 @@ pub(crate) struct Facts {
     /// For each component, how many cells an instance has, and an instance of each of its blocks. The root block has none of its own: its
     /// cells belong to the instance.
     pub sizes: IndexVec<CompId, (u16, IndexVec<BlockId, u16>)>,
+    /// Whether functions such as `float.sin` run as Rust, which gives the same bits: for pixels, of which there are many. Otherwise the code
+    /// of the library runs, because it says what the functions are.
+    pub quick_math: bool,
     /// The styles of the views that were prepared so far.
     pub styles: RefCell<Styles>,
 }
@@ -69,6 +72,7 @@ impl Facts {
             opaque,
             places,
             sizes,
+            quick_math: false,
             styles: RefCell::new(Styles::new(program)),
         }
     }

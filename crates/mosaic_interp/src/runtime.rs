@@ -13,6 +13,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod pixels;
 mod remove;
 mod routes;
 mod services;
@@ -25,6 +26,7 @@ mod turns;
 mod update;
 mod windows;
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::rc::{Rc, Weak};
@@ -95,6 +97,10 @@ pub struct Runtime {
     globals: Vec<Global>,
     images: Images,
     speech: locale::Speech,
+    shaders: pixels::Shaders,
+    shader_runner: Option<&'static (dyn Any + Send + Sync)>,
+    /// What tokens are for the drawing whose pixels are being computed.
+    given_tokens: Rc<[(TokenId, Value)]>,
 
     // The tree
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
@@ -153,6 +159,8 @@ pub struct Runtime {
     /// An empty scene that takes its place.
     spare: Option<Scene>,
     frame_rounds: u32,
+    /// How many frames there were, in all windows.
+    frame_count: u64,
     /// The turn in which instances hear of new sizes has begun.
     is_sizing: bool,
     just_sized: Vec<Rc<Scope>>,
@@ -195,6 +203,8 @@ pub struct Options {
     pub stack_limit: usize,
     /// What the person prefers.
     pub look: Look,
+    /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
+    pub shaders: Option<&'static (dyn Any + Send + Sync)>,
 }
 
 impl Default for Options {
@@ -210,6 +220,7 @@ impl Default for Options {
                 reduced_motion: false,
                 rtl: false,
             },
+            shaders: None,
         }
     }
 }
@@ -289,6 +300,9 @@ impl Runtime {
             globals: program.globals.iter().map(|_| Global::default()).collect(),
             images: Images::default(),
             speech: locale::Speech::default(),
+            shaders: pixels::Shaders::default(),
+            shader_runner: options.shaders,
+            given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
             root: Level::outermost(None, Vec::new()),
@@ -332,6 +346,7 @@ impl Runtime {
             lent: None,
             spare: None,
             frame_rounds: 0,
+            frame_count: 0,
             is_sizing: false,
             just_sized: Vec::new(),
             usual: drive::Usual::default(),
@@ -383,7 +398,8 @@ impl Runtime {
     }
 
     /// What is probably wrong with the program.
-    pub fn warnings(&self) -> &[Warning] {
+    pub fn warnings(&mut self) -> &[Warning] {
+        self.take_pixel_stops();
         &self.warnings
     }
 
