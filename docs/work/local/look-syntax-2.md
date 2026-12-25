@@ -1,6 +1,6 @@
 # Corrections of the second look at the syntax
 Status: working
-Updated: 2026-12-25 18:39 UTC
+Updated: 2026-12-25 18:50 UTC
 Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/traits.rs`, `crates/mosaic_base/src/render.rs`, and for the board's answers `crates/mosaic_syntax`, `crates/mosaic_fuzz/src/grammar`, `crates/mosaic_check/src/codes/syntax.rs`, chapters 2 and 3 of `spec`, `spec/check_grammar.py`, `spec/diagnostics.py`, `crates/mosaic_bind/src/write.rs`, `docs/design/language.md` and `docs/guide/02-views.md`, their tests, and this report.
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and what the board has answered. B1, B3 and C4 are the places in the lists there. Then somebody else tried to break it, and found three more mistakes: they are marked with **second look**.
@@ -22,7 +22,10 @@ What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and
 With the shared branch of 17:58 (`297bb270`) in it, on Linux, beside the work of others (load 25 to 45 on 4 cores):
 
 - `cargo test -p mosaic_lsp -p mosaic_base`: all pass, 31 tests in the modules, 89 sessions, and 16 of `mosaic_base`.
-- `cargo test -p mosaic_check`: still running.
+- `cargo test -p mosaic_check`, not complete, because the machine was switched off. These pass: the 91 tests in the modules, `certain`, `described`, `documents`, `examples`, `index`, `index_components`, `index_look`, `large`, `library`, `look`, `nesting` and `stacks`.
+- **Not run to the end on this state**: `golden`, `precedence`, `random_packages` and `spec`, which were stopped by a limit of time, so nothing is known about them, and `lowered`, `random`, `targets`, `themes` and `words`, which weren't begun. `golden` is the most important: on the shared branch of 15:51, before the change in `traits.rs`, it passed with `CASES=templates,components,views,habits`. On the shared branch it fails in six cases (`Whole`, 51823602025, at `60309659`): `gestures, keys`, four in `habits` (`borders`, `fonts`, `percentages as text`, `tokens as texts`) and `services, an implementation that does more than its service says`. Compare with those.
+- `cargo fmt --check` for `mosaic_lsp`, `mosaic_base`, `mosaic_check` and `mosaic_syntax`: clean. **Clippy didn't get as far as `mosaic_check` and `mosaic_lsp`** after the second look; it was clean before that. Run `cargo clippy -p mosaic_base -p mosaic_check -p mosaic_lsp --all-targets --no-deps -- -D warnings`, and look at `traits.rs`, `formatting.rs`, `tests/session/typing.rs`, `tests/nesting.rs` and the tests in `render.rs`.
+- The last commit in `tests/nesting.rs` takes away two lines that did nothing, and wasn't compiled.
 
 - `src/closed/tests.rs` types `}` in 1,500 random programs and in items from all files of `std` and `examples`, with the lines around it broken in odd ways: about 10,500 places. The check asks neither the lexer nor `closed.rs`.
 - **Second look**, `tests/session/typing.rs`: an editor types letter by letter over the real protocol, makes the changes that come back, and goes on. Once as a plain one and once as one that closes brackets by itself, with five kinds of indentation, both kinds of line breaks, from nothing and in the middle of a file that is there, which is broken somewhere in a quarter of the cases. After each `}` the cursor is behind it, nothing behind it has changed, and it is the same program; at the end it is the program that was typed. The programs are three of its own, with braces in strings, comments, templates and matches beside letters of six scripts, random ones, and parts of `std` and `examples`. `MOSAIC_ROUNDS=15000 cargo test -p mosaic_lsp --test session typing`: nothing was wrong. That is up to 15,000 programs and 15,000 selections; those longer than 4,000 bytes are left out. Each run of the tests does 60 of both.
@@ -63,6 +66,7 @@ With the shared branch of 17:58 (`297bb270`) in it, on Linux, beside the work of
 ## To go on
 
 - **Finished**: the corrections above, each with its test.
+- **First**: the tests and clippy that didn't run to the end, see *How it was tested*.
 - **Next: fixes and completion keep the line breaks of the file.** The board has decided it, and nothing of it is there yet. In `crates/mosaic_lsp/src`:
   - `with_breaks(text, line_break(&file.text))` from `mosaic_tools::files` does it. Nearly all goes through `protocol.rs`, `text_edit`, which knows the file: the fixes in `actions.rs` (`edit_of`, `fix_all`, `views`, `contain`) and the lines for imports in `completion/entry.rs`, `json`.
   - The one other place is `completion/entry.rs`, `json`: with `client.insert_replace` it writes `newText` itself. The texts with `\n` come from `completion/words.rs`, `values.rs`, `mod.rs` and `imports.rs`.
