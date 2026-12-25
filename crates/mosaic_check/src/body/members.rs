@@ -423,6 +423,7 @@ impl<'a> Body<'_, 'a> {
                         let args = known_types(&args);
                         let ret = self.c.program.funcs[func].ret;
                         let ty = self.c.subst(ret, &args, None);
+                        self.c.no_painter_from_computed(name.span, ret, &args);
                         self.effect(EffectKind::Call(func), name.span);
                         self.mention(Mention::Func(func), name.span);
                         Target::Value(Expr::new(ExprKind::Call(func, args, vec![value]), ty, span))

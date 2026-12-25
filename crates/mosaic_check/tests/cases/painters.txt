@@ -128,3 +128,20 @@ component Page {
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
 >> effect.hidden 14:21 `Held`: this gives a `(Canvas) -> void`, and `Held` doesn't promise that it has no effects
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+
+## nor does a computed value
+func shout() needs { } { }
+struct Held<T> {
+  first: T
+  computed act: (T) -> void = _ => shout()
+  computed paint: (Canvas) -> void = canvas => canvas.save()
+}
+draw Dot() {
+  func paint(canvas: Canvas, size: Size) {
+    Held(canvas).act(canvas)
+    Held(1).paint(canvas)
+  }
+}
+component Page { Dot() }
+>> effect.hidden 9:18 `act`: this gives a `(Canvas) -> void`, and `act` doesn't promise that it has no effects
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed

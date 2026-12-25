@@ -43,6 +43,14 @@ impl Checker<'_> {
         }
     }
 
+    /// The same for a computed value of a type with type parameters.
+    pub fn no_painter_from_computed(&mut self, name: Span, ret: TyId, type_args: &[TyId]) {
+        let numbers = 0..type_args.len() as u32;
+        let unknowns: Vec<_> = numbers.map(|i| self.ty(Ty::Infer(i))).collect();
+        let ret = self.subst(ret, &unknowns, None);
+        self.no_painter_from_action(name, ret, type_args);
+    }
+
     fn painter_from_action(
         &mut self,
         ty: TyId,
