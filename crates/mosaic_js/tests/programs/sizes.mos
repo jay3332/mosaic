@@ -1,4 +1,4 @@
-//! What a browser finds out by itself: how high a text without letters is, and which of many conditions hold.
+//! What a browser finds out by itself: how high a text without letters is, and which conditions hold when there are many, or some about two components.
 
 component Lines {
   property name: string
@@ -69,4 +69,111 @@ test "a text without letters is as high as one line" {
   expect places(view) == empty
   view.find(.button, "None").click()
   expect places(view) == empty
+}
+
+component Holder {
+  property children: View
+
+  Column(width: .fill) {
+    Scroll(id: "holder", height: 100px, when self.width < 300px { set axis = .horizontal }) { children }
+  }
+}
+
+/// What the box fills depends on the width of this component, and how it does that on the width of the other one.
+component Given {
+  property part: Ratio = 50%
+
+  Column(width: .fill) {
+    Box(width: part) {
+      Holder {
+        Box(id: "given", width: 50px, height: 20px, when self.width < 700px { set height = .fill })
+      }
+    }
+  }
+}
+
+test "a rule can be about the widths of two components" {
+  for part in [50%, 25%] {
+    let view = render Given(part: part)
+    for width in [1300px, 1000px, 650px, 500px] {
+      view.resize(width: width, height: 600px)
+      print("$part of $width: ${view.by_id("given").bounds.height}")
+    }
+  }
+}
+
+/// Fifteen widths, of which some fill the row and some don't.
+component Steps {
+  Row(width: .fill) {
+    Box(
+      id: "step",
+      width: 10px,
+      height: 10px,
+      when self.width < 1000px { set width = 11px },
+      when self.width < 950px { set width = 12px },
+      when self.width < 900px { set width = .fill },
+      when self.width < 850px { set width = 14px },
+      when self.width < 800px { set width = 50% },
+      when self.width < 750px { set width = 16px },
+      when self.width < 700px { set width = .fill },
+      when self.width < 650px { set width = 18px },
+      when self.width < 600px { set width = 19px },
+      when self.width < 550px { set width = .fill },
+      when self.width < 500px { set width = 21px },
+      when self.width < 450px { set width = 25% },
+      when self.width < 400px { set width = .fill },
+      when self.width < 350px { set width = 24px },
+      when self.width < 300px { set width = .fill },
+    )
+    Box(id: "beside", width: 5px, height: 10px)
+  }
+}
+
+/// One of these fills what is left, so everything around it does.
+component Switches {
+  property on: int
+  property inside: int = 0
+
+  Row {
+    Column(
+      id: "around",
+      when on == 1 { set pad = 1px },
+      when on == 2 { set pad = 2px },
+    ) {
+      Box(
+        id: "switched",
+        width: 10px,
+        height: 10px,
+        when on == 1 { set width = 21px },
+        when on == 2 { set width = 22px },
+        when on == 3 { set width = 23px },
+        when on == 4 { set width = 24px },
+        when on == 5 { set width = 25px },
+        when on == 6 { set width = 26px },
+        when on == 7 { set width = 27px },
+        when on == 8 { set width = 28px },
+        when on == 9 { set width = 29px },
+        when on == 10 { set width = 30px },
+        when on == 11 { set width = 31px },
+        when on == 12 { set width = 32px },
+        when on == 13 { set width = .fill },
+        when on == 14 { set width = 34px },
+        when inside > 0 { set width = .fill },
+      )
+    }
+  }
+}
+
+test "the last of many conditions counts" {
+  let steps = render Steps()
+  for width in [1020px, 960px, 920px, 860px, 820px, 760px, 720px, 660px, 620px, 560px, 520px, 460px, 420px, 360px, 320px, 260px] {
+    steps.resize(width: width, height: 600px)
+    print("$width: ${steps.by_id("step").bounds.width}, ${steps.by_id("beside").bounds.x}")
+  }
+  for on in 0..14 {
+    let view = render Switches(on: on)
+    print("$on: ${view.by_id("switched").bounds.width} in ${view.by_id("around").bounds.width}")
+  }
+  let view = render Switches(on: 3, inside: 1)
+  print("both: ${view.by_id("switched").bounds.width}")
 }

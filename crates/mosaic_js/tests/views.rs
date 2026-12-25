@@ -76,6 +76,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_js/tests/programs/sizes.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
