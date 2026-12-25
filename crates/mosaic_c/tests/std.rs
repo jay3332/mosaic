@@ -336,6 +336,29 @@ fn drawing() {
     assert!(count >= source.matches("\ntest \"").count(), "{count}");
 }
 
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+";
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", source);
+    project.add_asset(app, "texts/odd.txt", ODD);
+    project.add_asset(app, "texts/empty.txt", "");
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert_eq!(count, 5);
+}
+
 /// The interpreter has whole tables, and the C program what is packed for it.
 #[test]
 fn texts_in_many_languages() {

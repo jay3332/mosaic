@@ -256,10 +256,12 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-A module of the library whose names are too common for that, `code` with its `parts` and `markdown` with its `parse`, has to be imported, and its parts, such as `ui.markdown_blocks`, can't be.
+Three parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
 Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
+
+**Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, and `asset.names("chapters")` a `List<string>` with the names of the files in a folder, sorted by code points, without folders and without names that start with `.`. All three are constants, and their path is a string without computed parts. It starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link. `""` is the folder itself, for `asset.names`. Texts and names are read while compiling and are part of the program, so nothing is read while it runs. A text is UTF-8 and has at most 1 MB; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 

@@ -126,6 +126,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `json` is `core/json.mos`. Its functions are `json.encode` and `json.decode`. Its name belongs to the prelude, so they work everywhere; `import json` is allowed and changes nothing. Its other items are in the prelude.
 - `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
+- `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 
 The icons are constants of `IconData`, so `.star` works where one is expected.
 

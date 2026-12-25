@@ -91,7 +91,7 @@ func tags(block: Block, usual: View) -> View = match block {
 
 `markdown.parse`, `markdown.summary` and `markdown.parts` give the blocks, a short plain text, and the parts under each heading.
 
-**Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning. In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`.
+**Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning. In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`. A picker for icons: `import std.icons.all.{icons}` is a `List<IconData>` of all of them, with `icon.name`.
 
 **Tones.** `.neutral .accent .success .warning .danger`, for `Badge`, `Callout`, `Dot`, `toasts` and others.
 

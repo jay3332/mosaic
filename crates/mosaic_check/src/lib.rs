@@ -56,7 +56,7 @@ mod unused;
 mod used;
 
 pub use apps::start;
-pub use assets::Asset;
+pub use assets::{Asset, Seen};
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
 pub use library::{Reach, reach};
