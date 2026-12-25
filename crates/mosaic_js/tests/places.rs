@@ -106,7 +106,11 @@ fn a_page_and_its_history() {
     }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/places.js");
     for (base_path, is_dev) in [("/", true), ("/shop/", false)] {
-        common::node(&page(APP, "places", base_path, is_dev), script, &[base_path]);
+        common::node(
+            &page(APP, "places", base_path, is_dev),
+            script,
+            &[base_path],
+        );
     }
 }
 
