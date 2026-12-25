@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<script type="module">
+import { connect } from "/compute.js";
+const send = (path, body) => fetch(path, { method: "POST", body });
+const [only, isCard] = location.search.slice(1).split("&");
+try {
+  const compute = connect(only);
+  let memory;
+  let saying = Promise.resolve();
+  // One after the other, so that they arrive in this order.
+  const sender = (path) => (at, length) => {
+    const bytes = new Uint8Array(memory.buffer, at, length).slice();
+    saying = saying.then(() => send(path, bytes));
+  };
+  const test = { say: sender("/say"), send: sender("/outcomes"), now: () => performance.now(), kill: () => compute.card.close() };
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("/web.wasm"), { mosaic_compute: compute.imports, test });
+  ({ memory } = instance.exports);
+  compute.memory = memory;
+  const mail = new Uint8Array(await (await fetch("/orders")).arrayBuffer());
+  const at = instance.exports.room(mail.length);
+  new Uint8Array(memory.buffer, at, mail.length).set(mail);
+  instance.exports.start(Number(isCard));
+  // Returns to the browser without the pause of a timer.
+  const channel = new MessageChannel();
+  await new Promise((resolve, reject) => {
+    channel.port1.onmessage = () => {
+      try {
+        if (instance.exports.go()) resolve();
+        else channel.port2.postMessage(0);
+      } catch (error) {
+        saying.then(() => reject(error));
+      }
+    };
+    channel.port2.postMessage(0);
+  });
+  await saying;
+  await send("/done", "");
+} catch (error) {
+  await send("/failed", String(error.stack || error));
+}
+</script>
