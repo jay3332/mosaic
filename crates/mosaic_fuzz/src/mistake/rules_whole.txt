@@ -22,7 +22,7 @@ async func alpha() -> int { return 1 }
 === async.no_wait
 async func alpha() -> int { return 1 }
 component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; Button("$n", on click => { ‹spawn ¦›go_on() }) }
-=== async.forgotten open
+=== async.forgotten
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
 === async.old_value warning
@@ -173,7 +173,7 @@ component Alpha { property a: int = 1; "$a" }
 explore Alpha { judge ‹contrast¦beauty› }
 === app.setting
 app Alpha { ‹title¦colour› = "Alpha"; window Main() { "alpha" } }
-=== app.setting open
+=== type.mismatch
 app Alpha { title = ‹"Alpha"¦2›; window Main() { "alpha" } }
 === app.setting
 app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } }

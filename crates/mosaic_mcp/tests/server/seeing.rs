@@ -14,7 +14,8 @@ export component Card {
 }
 
 export component Low {
-  Button(on click {}, height: 10px) { \"Save\" }
+  property height: px = 10px
+  Button(on click {}, height: height) { \"Save\" }
 }
 
 export component Photo {

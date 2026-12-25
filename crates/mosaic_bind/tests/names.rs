@@ -5,7 +5,7 @@ mod common;
 use mosaic_bind::model::{
     Effect, Enum, Field, Func, Group, Handle, ItemKind, Library, Origin, Param, Pass, Struct, Type,
 };
-use mosaic_bind::names::{Names, Params, is_case, is_usable};
+use mosaic_bind::names::{Names, Params, is_case, is_field, is_usable};
 use mosaic_bind::write;
 
 const WORDS: &[&str] = &[
@@ -220,8 +220,8 @@ fn accepted() {
             .item(),
         );
     }
-    let usable = WORDS.iter().filter(|word| is_usable(word));
-    let fields = usable
+    let fields = (WORDS.iter())
+        .filter(|word| is_usable(word) && is_field(word))
         .map(|word| Field {
             name: (*word).into(),
             ty: Type::Float,
