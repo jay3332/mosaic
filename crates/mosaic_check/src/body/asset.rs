@@ -77,7 +77,7 @@ impl<'a> Body<'_, 'a> {
                 ExprKind::List(names.collect())
             }),
             Wanted::Picture | Wanted::Icon => match place.problem() {
-                Some(problem) => Err(problem),
+                Some(problem) => Err(Box::new(problem)),
                 None => {
                     let name = self.shipped(package, path);
                     let name = constant(name, written.span);
@@ -88,7 +88,7 @@ impl<'a> Body<'_, 'a> {
         match made {
             Ok(made) => Expr::new(made, called.ret, span),
             Err(problem) => {
-                self.report(problem);
+                self.report(*problem);
                 wrong
             }
         }

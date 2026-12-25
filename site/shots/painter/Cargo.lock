@@ -92,7 +92,9 @@ dependencies = [
  "mosaic_abi",
  "mosaic_base",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_package",
+ "mosaic_shader",
  "mosaic_solver",
  "mosaic_syntax",
 ]
@@ -109,8 +111,10 @@ dependencies = [
  "mosaic_base",
  "mosaic_image",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_shader",
  "mosaic_text",
 ]
 
@@ -127,6 +131,15 @@ name = "mosaic_layout"
 version = "0.1.0"
 dependencies = [
  "mosaic_abi",
+]
+
+[[package]]
+name = "mosaic_locale"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_package",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -152,6 +165,14 @@ dependencies = [
  "mosaic_layout",
  "mosaic_paint",
  "mosaic_text",
+]
+
+[[package]]
+name = "mosaic_shader"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_ir",
 ]
 
 [[package]]

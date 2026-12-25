@@ -139,9 +139,9 @@ impl Written<'_> {
     }
 
     /// The text of the file, or what is wrong.
-    pub fn read_text(self) -> Result<Symbol, Diagnostic> {
+    pub fn read_text(self) -> Result<Symbol, Box<Diagnostic>> {
         if let Some(problem) = self.problem() {
-            return Err(problem);
+            return Err(Box::new(problem));
         }
         let path = self.path;
         let error = |message| Diagnostic::error("asset.unreadable", self.literal, message);
@@ -149,7 +149,7 @@ impl Written<'_> {
             Ok(text) => return Ok(Symbol::new(&text)),
             Err(why) => why,
         };
-        Err(match why {
+        Err(Box::new(match why {
             Unreadable::Long(size) => error(format!(
                 "`{path}` has {:.1} MB, and a text in a program has at most 1 MB",
                 (size as f64 / 1e5).ceil() / 10.0
@@ -163,13 +163,13 @@ impl Written<'_> {
                 }
             }
             Unreadable::Failed(why) => error(format!("`{path}` can't be read: {why}")),
-        })
+        }))
     }
 
     /// The names of the files in the folder, or what is wrong.
-    pub fn read_names(self) -> Result<Vec<Symbol>, Diagnostic> {
+    pub fn read_names(self) -> Result<Vec<Symbol>, Box<Diagnostic>> {
         if let Some(problem) = self.problem() {
-            return Err(problem);
+            return Err(Box::new(problem));
         }
         let package = &self.project.packages[self.package];
         let names = match &package.place {
@@ -178,7 +178,8 @@ impl Written<'_> {
         };
         let path = self.path;
         let error = |message| Diagnostic::error("asset.unreadable", self.literal, message);
-        let names = names.map_err(|why| error(format!("`{path}` can't be read: {why}")))?;
+        let names =
+            names.map_err(|why| Box::new(error(format!("`{path}` can't be read: {why}"))))?;
         Ok(names.iter().map(|name| Symbol::new(name)).collect())
     }
 }
