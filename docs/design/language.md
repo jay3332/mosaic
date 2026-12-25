@@ -569,7 +569,7 @@ It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with par
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
 The corners of a line are pointed. `Stroke(2px, tint, join: .round)` rounds them, `.bevel` cuts them off, and `dash_offset` says where in its `dash` a line begins.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
-`font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width.
+`font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width, in browsers to within a pixel.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.

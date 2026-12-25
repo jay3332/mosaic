@@ -45,6 +45,13 @@ test('numbers that make no sense', () => {
     near(found[1], laid('a few words', font({ $line: Math.max(line, 0) }), width, 0).height, line);
   }
 });
+test('a line has the same width in a drawing', () => {
+  const { below, pick, chance } = dice(7), c = document.createElement('canvas').getContext('2d'), latin = words.filter(w => /^[ -ÿŁ—…]+$/.test(w));
+  for (let i = 0; i < 300; i++) {
+    const text = Array.from({ length: below(8) }, () => pick(latin)).join(' '), f = font({ $family: pick(['system', 'system_mono', 'system_serif']), $size: pick([11, 12.5, 14, 17.3, 32]), $weight: pick([400, 700]), $tracking: pick([0, 0, .3, -.5, 2]), $italic: chance(.2) });
+    near(m.measureText(c, text, f), m.textSize(text, f, undefined, 0).$width, JSON.stringify([text, f]));
+  }
+});
 test('answers are kept until fonts arrive', async () => {
   let seen = 0, o;
   const stage = page('<p> </p>', p => {
