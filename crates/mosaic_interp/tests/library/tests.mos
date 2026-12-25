@@ -287,6 +287,22 @@ test "a window that was opened again is the last one" {
   expect one.text.contains("1 steps") && two.text.contains("1 steps")
 }
 
+service sizes {
+  computed is_wide = window.width > 500px
+}
+
+component Wide {
+  consume sizes
+  Text(if sizes.is_wide { "wide" } else { "narrow" })
+}
+
+test "a view follows a service that follows the window" {
+  let view = render Wide() at (400px, 100px)
+  expect view.text == "narrow"
+  view.resize(600px, 100px)
+  expect view.text == "wide"
+}
+
 test "the numbers of a seed" {
   let random = TestRandom(seed: 7)
   let (a, b, c) = (random.float(), random.int(1, 6), random.id())
