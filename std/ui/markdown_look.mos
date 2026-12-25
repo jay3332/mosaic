@@ -116,8 +116,10 @@ component One {
     case picture(picture, label) => Image(
       picture,
       label: if label == "" { .decorative } else { .text(label) },
-      fit: .natural,
+      fit: .contain,
       radius: radius.sm,
+      // At its own size, or as wide as there is room.
+      align_self: .start,
     )
     case line => Divider()
     case tag(_, _, blocks) => Blocks(blocks, style: style)
@@ -178,7 +180,7 @@ component Items {
       Row(role: .list_item, align: .start, gap: style.face.size * 0.5) {
         Box(width: margin, align: if first == none { .start } else { .end }) {
           if let done = item.done {
-            Done(done, height: style.face.line)
+            Done(done, pad_top: (style.face.line - 16px) / 2)
           } else if let first = first {
             Text("${first + i}.", font: style.face.numeric)
           } else {
@@ -227,19 +229,23 @@ component Cells {
     .map(
       column => run(() => {
         let counts = [head].concat(rows).map(row => row[column.0].map(piece => width_of(piece.text)).sum())
-        return style.face.size * 0.5 * float(min(max(counts.max_by(count => count) ?? 0, 4), 40))
+        return style.face.size * 0.56 * float(min(max(counts.max_by(count => count) ?? 0, 4), 40))
       }),
     )
+  /// A long text can have more lines instead. Where there is less room than this, the table scrolls sideways.
+  computed least = around(widths.map(width => min(width, style.face.size * 12)))
   /// A small table isn't pulled apart in a wide window.
-  computed widest =
-    (widths.fold(0px, (sum, width) => sum + width) + space.lg * columns.count + space.sm) * 1.6
+  computed widest = around(widths) * 1.6
+
+  func around(widths: List<px>) -> px =
+    widths.fold(space.md * 2 - space.lg, (sum, width) => sum + width + space.lg)
 
   func line(cells: List<List<Piece>>, is_head: bool) -> View {
     for (i, cell) in cells.enumerated() key i {
       Box(
         role: if is_head { .column_header } else { .cell },
         fill: 1fr * (widths[i] / 1px),
-        min_width: min(widths[i], 180px),
+        min_width: min(widths[i], style.face.size * 12),
         align: match columns[i] { case end => .end  case center => .center  case _ => .start },
         text_align: match columns[i] { case end => .end  case center => .center  case _ => .start },
       ) {
@@ -260,8 +266,8 @@ component Cells {
     border: color.line,
     radius: radius.md,
   ) {
-    Column(role: .table, width: .fill) {
-      Row(role: .table_row, gap: space.lg, pad_x: space.md, pad_y: space.sm, background: color.fill) {
+    Column(role: .table, min_width: least, width: .fill) {
+      Row(role: .table_row, gap: space.lg, pad_x: space.md, pad_y: raw 7px, background: color.fill) {
         line(head, is_head: true)
       }
       for (i, row) in rows.enumerated() key i {
@@ -270,7 +276,7 @@ component Cells {
           align: .start,
           gap: space.lg,
           pad_x: space.md,
-          pad_y: space.sm,
+          pad_y: raw 7px,
           border_top: color.line,
         ) { line(row, is_head: false) }
       }

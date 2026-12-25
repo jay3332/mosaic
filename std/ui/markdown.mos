@@ -1,4 +1,14 @@
-//! Reads Markdown, and shows it.
+//! Shows and reads Markdown: the answer in a chat, a page of documentation, a text that somebody typed.
+//!
+//! ```mosaic
+//! import markdown.{Markdown}
+//!
+//! Markdown("Wash the rice **three** times, and see [the long version](/rice).")
+//! ```
+//!
+//! It reads CommonMark with what GitHub adds to it: tables, boxes for things to do, `~~`, addresses without brackets, and notes such as `> [!TIP]`.
+//! `::name{a="1"}` in a line of its own, or `:::name` up to `:::`, is a tag, which can be any component. HTML is shown as the text that it is, and a link
+//! leads only to where any `href` can, so a text from a stranger does no harm.
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
@@ -6,11 +16,20 @@ import ui.markdown_look.{Blocks, Note, Style}
 import ui.markdown_signs.{entity_name, slug, unescaped}
 
 /// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
+///
+/// It is as wide as what is around it. Lines of more than about 70 letters are hard to read, so give it a `max_width` in a wide window.
+///
+/// ```
+/// Markdown(answer, font: font.small)
+/// Markdown(question, color: color.on_accent)
+/// Markdown(guide, link: to => "/guide/$to", max_width: 680px)
+/// ```
 export component Markdown {
   property text: string
   /// Where a link leads. It gets the address as it stands in the text.
   property link: (string) -> string = to => to
-  /// Gets each block and its usual view, and gives the one that is shown.
+  /// Gets each block and its usual view, and gives the one that is shown. The usual view of a tag is what stands in it. One's own ends with
+  /// `case _ => markdown.notes(block, usual)`, so that the notes of GitHub stay what they are.
   property show: (Block, View) -> View = notes
   /// Of the paragraphs. Headings, tables and all else are as much larger or smaller as it is.
   property font: Font = font.body
@@ -23,7 +42,14 @@ export component Markdown {
   )
 }
 
-/// Shows the notes of GitHub, `> [!TIP]`, as a `Callout`, and all else as usual.
+/// Shows the notes of GitHub, such as `> [!TIP]`, as a `Callout`, and all else as usual. This is what a `Markdown` without a `show` does.
+///
+/// ```
+/// func own(block: Block, usual: View) -> View = match block {
+///   case tag("forecast", values, _) => Forecast(city: values["city"] ?? "")
+///   case _ => markdown.notes(block, usual)
+/// }
+/// ```
 export func notes(block: Block, usual: View) -> View {
   if let .tag(name, values, _) = block, let tone = tone_of(name) {
     Note(values["title"] ?? name.capitalized(), tone: tone) { usual }
@@ -78,7 +104,7 @@ export struct Piece {
   href: string? = none
 }
 
-/// The blocks of a text, for a program that draws all of it itself.
+/// The blocks of a text, for a program that draws all of it itself. It takes any text, also half of one, and the time grows with its length alone.
 export func parse(text: string) -> List<Block> {
   let found = draft(lines_of(text))
   var reader = Finisher(found.references)
@@ -452,4 +478,41 @@ test "a new address is read as what it is" {
     }
   }
   expect with_links("[x](y)", link: _ => "") == "[x](<>)"
+}
+
+func own(block: Block, usual: View) -> View = match block {
+  case tag("box", values, _) => Column(role: .group, label: values["title"] ?? "") { usual }
+  case _ => notes(block, usual)
+}
+
+test "what a screen reader gets" {
+  let view = render Markdown(
+    "# Rice\n- [x] *Wash* it\n- Eat\n\n|a|b|\n|-|-|\n|c|d|\n\n[more](long.md)",
+    link: to => "/guide/$to",
+  ) at (600px, 800px)
+  expect view.find(.heading).label == "Rice"
+  expect view.by_id("rice").text == "Rice"
+  expect view.find(.list).find_all(.list_item).map(item => item.text.replace("\n", with: " "))
+    == ["Wash it", "Eat"]
+  expect view.find(.checkbox).checked
+  expect view.find(.table).find_all(.table_row).count == 2
+  expect view.find(.table).find_all(.cell).map(cell => cell.text) == ["c", "d"]
+  expect view.has(.link, "more")
+}
+
+test "notes and tags are views" {
+  let text = "> [!TIP]\n> Salt\n\n:::box{title=\"Mine\"}\nInside\n:::\n\n:::other\nStays\n:::"
+  let view = render Markdown(text, show: own) at (600px, 800px)
+  expect view.find(.group, "Tip").text.contains("Salt")
+  expect view.find(.group, "Mine").text == "Inside"
+  expect view.text.contains("Stays")
+  expect !view.text.contains("other")
+}
+
+test "a text that is still being written can be shown" {
+  let text = "# a\n- b\n  ```c\n  d\n\n|e|f|\n|-|-|\n|g|\n\n> [!NOTE]\n> [h](/i) **j"
+  for i in 3..text.count {
+    let view = render Markdown(text.slice(0, i)) at (300px, 600px)
+    expect view.text != ""
+  }
 }
