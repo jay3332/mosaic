@@ -52,8 +52,6 @@ pub(super) struct Views<'p> {
     listeners: BTreeSet<events::Listener>,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
-    /// Views that are values and were made already, by the address of their expression.
-    made: HashMap<usize, js::Expr>,
     /// Views for calls in functions, by the address of the call.
     calls: HashMap<usize, Var>,
     /// The view of a text.
@@ -122,6 +120,9 @@ pub(super) struct Frame {
     holes: Vec<(Var, Hole)>,
     /// `let`s with functions that compute them at any time.
     lets: Vec<(CellId, Var, Rc<std::cell::Cell<bool>>)>,
+    /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
+    /// doesn't see these.
+    made: HashMap<usize, js::Expr>,
 }
 
 impl Frame {
@@ -216,6 +217,7 @@ impl<'p> Gen<'p> {
             knows_size,
             holes: Vec::new(),
             lets: Vec::new(),
+            made: HashMap::new(),
         });
         let result = f(self);
         self.declare_lets();

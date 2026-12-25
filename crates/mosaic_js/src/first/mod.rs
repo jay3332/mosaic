@@ -1,18 +1,24 @@
 //! What a program shows at first, as HTML: by section 16 of the runtime's README.
 //!
 //! The generated script itself is run here, with a page that has no layout, until it has made its views. So the HTML has the same nodes as the browser would
-//! make, and nothing is written down twice. What depends on the visitor, such as the time, what is stored, or the size of the window, isn't known here: a
-//! program that asks for it before its first screen has no HTML, and makes everything in the browser.
+//! make, and nothing is written down twice. What depends on the visitor isn't known here, see [`visitor`]: a program that has to know the time before its first
+//! screen has no HTML, and makes everything in the browser.
 //!
-//! The parts: [`value`] has the values of JavaScript, [`run`] expressions and statements, [`library`] what the language has for lists and texts, [`dom`] nodes,
+//! The parts: [`value`] has the values of JavaScript, [`run`] calls, expressions and statements, [`ops`] operators, [`library`], [`text`] and [`regex`] what the language has for lists, numbers and texts, [`dom`] nodes,
 //! [`page`] what programs see of them, and [`html`] reads and writes them.
 
 mod dom;
 mod html;
 mod library;
+mod ops;
 mod page;
+mod regex;
 mod run;
+#[cfg(test)]
+mod tests;
+mod text;
 mod value;
+mod visitor;
 
 use mosaic_base::Symbol;
 
@@ -29,10 +35,15 @@ pub struct Screen {
     pub html: String,
     /// Whether anything can happen after it.
     pub needs_script: bool,
+    /// JavaScript about the visitor. The HTML is right only for those for whom all of it is true.
+    pub conditions: Vec<String>,
 }
 
 /// Room for as many calls inside of each other as the script may have here.
 const STACK: usize = 256 << 20;
+
+/// How many bytes of HTML a first screen can have. A larger one arrives later than the program that makes it.
+const LARGEST: usize = 1 << 20;
 
 /// Runs a script that ends with `runAdopted`, and wasn't made small yet, until its first screen is there. `place` is the path that the browser would be at.
 ///
@@ -44,6 +55,7 @@ pub fn show(script: &Script, place: &str) -> std::result::Result<Screen, String>
             screen(script, place).map_err(|stop| match stop {
                 Stop::Asks(what) => what,
                 Stop::Throws(_) => "an exception".to_owned(),
+                Stop::Waits(_) => "something that happens later".to_owned(),
             })
         };
         let thread = std::thread::Builder::new().stack_size(STACK);
@@ -63,6 +75,7 @@ fn screen<'a>(script: &'a Script, place: &str) -> Result<'a, Screen> {
         return asks("a root that isn't made from HTML");
     }
     let html = marked(&first)?;
+    let conditions = first.assumed.borrow().clone();
 
     // A program that waits for nothing now never does anything again.
     let is_done = || -> Result<'a, bool> {
@@ -73,12 +86,13 @@ fn screen<'a>(script: &'a Script, place: &str) -> Result<'a, Screen> {
         }
         Ok(!first.waits.get())
     };
-    if is_done().unwrap_or(false) {
+    if conditions.is_empty() && is_done().unwrap_or(false) {
         let mut html = String::new();
         if html::write(&first.dom.borrow(), first.body, None, &mut html).is_some() {
             return Ok(Screen {
                 html,
                 needs_script: false,
+                conditions,
             });
         }
     }
@@ -88,6 +102,7 @@ fn screen<'a>(script: &'a Script, place: &str) -> Result<'a, Screen> {
     Ok(Screen {
         html,
         needs_script: true,
+        conditions,
     })
 }
 
@@ -137,6 +152,7 @@ fn marked<'a>(browser: &Browser<'a>) -> Result<'a, String> {
     }
     let mut out = String::new();
     match html::write(&dom, browser.body, Some(&marks), &mut out) {
+        Some(()) if out.len() > LARGEST => asks("a page of more than a megabyte"),
         Some(()) => Ok(out),
         None => asks("a page that isn't read as it was written"),
     }

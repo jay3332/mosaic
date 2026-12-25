@@ -704,4 +704,6 @@ pub(crate) enum Wanted {
     Value,
     /// A service or context.
     Need,
+    /// A template or gesture.
+    Used,
 }

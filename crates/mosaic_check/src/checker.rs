@@ -378,6 +378,7 @@ impl<'a> Checker<'a> {
             self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
+            self.type_circles();
             self.constants();
             self.tell_handled();
             self.finish_sized();
@@ -392,7 +393,6 @@ impl<'a> Checker<'a> {
             self.check_themes();
             self.idle_watches();
             self.unheard_events();
-            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -435,6 +435,20 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
+    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        for diagnostic in &mut self.diagnostics[reported..] {
+            let is_it = [value.span, inner.span].contains(&diagnostic.span);
+            if is_it && diagnostic.code == "type.mismatch" {
+                diagnostic.code = code;
+            }
+        }
     }
 
     /// The text of a place in the program.

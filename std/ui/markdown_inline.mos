@@ -3,7 +3,7 @@
 //! The rules are those of CommonMark. What comes out is flat, so nothing here goes deeper with each `*` or `[`, and every step looks at a character a fixed
 //! number of times at most: the time grows with the length of the text, however it is written.
 
-import ui.markdown.{Block, Piece}
+import ui.markdown.{Block, Piece, Pictures}
 import ui.markdown_signs.{entity, entity_name, is_escapable, is_plain, is_sign, unescaped}
 
 /// Reads the text of a block. `references` has addresses by the names of [reference_name].
@@ -13,9 +13,9 @@ export func read_pieces(text: string, references: Map<string, string>) -> List<P
 }
 
 /// The paragraph with this text, or the pictures if there is nothing else in it.
-export func read_paragraph(text: string, references: Map<string, string>) -> List<Block> {
+export func read_paragraph(text: string, references: Map<string, string>, pictures: Pictures) -> List<Block> {
   let scanner = scanned(text, references)
-  if text.starts_with("!["), let pictures = only_pictures(scanner.nodes, scanner.marks) { return pictures }
+  if text.starts_with("!["), let found = only_pictures(scanner.nodes, scanner.marks, pictures) { return found }
   return [.paragraph(flat(scanner.nodes, scanner.marks))]
 }
 
@@ -801,12 +801,13 @@ func flat(nodes: List<Leaf>, marks: List<Mark>) -> List<Piece> {
   return pieces
 }
 
-/// The pictures of a paragraph in which nothing else is.
-func only_pictures(nodes: List<Leaf>, marks: List<Mark>) -> List<Block>? {
+/// The pictures of a paragraph in which nothing else is. One that isn't loaded is a link with its label, and links next to each other are one sentence.
+func only_pictures(nodes: List<Leaf>, marks: List<Mark>, pictures: Pictures) -> List<Block>? {
   var found: List<Block> = []
   var depth = 0
   var start = 0
   var address = ""
+  var links: List<Piece> = []
   for (i, node) in nodes.enumerated() {
     match node {
       case picture(to) {
@@ -820,7 +821,16 @@ func only_pictures(nodes: List<Leaf>, marks: List<Mark>) -> List<Block>? {
         depth -= 1
         if depth == 0 {
           let label = flat(nodes.slice(start, i), marks).map(piece => piece.text).join("")
-          found.push(.picture(picture: image.url(address), label: label))
+          if pictures == .all || pictures == .own && is_own(address) {
+            if !links.is_empty { found.push(.paragraph(links)) }
+            links = []
+            found.push(.picture(picture: image.url(address), label: label))
+          } else if label != "" || address != "" {
+            if !links.is_empty { links.push(Piece(" ")) }
+            links.push(
+              Piece(if label == "" { address } else { label }, href: if address == "" { none } else { address }),
+            )
+          }
         }
       }
       case line_break {}
@@ -829,5 +839,17 @@ func only_pictures(nodes: List<Leaf>, marks: List<Mark>) -> List<Block>? {
       case _ => return none
     }
   }
+  if !links.is_empty { found.push(.paragraph(links)) }
   return found
 }
+
+/// Whether an address leads to nothing outside of the program: it names no scheme and no host. Browsers leave out some signs and read `\` as `/`, so this
+/// does it too.
+func is_own(address: string) -> bool {
+  let signs = address.chars().filter(sign => sign.code > 0x20)
+  if signs.count > 1 && is_slash(signs[0]) && is_slash(signs[1]) { return false }
+  return signs.find(sign => sign == ':' || is_slash(sign) || sign == '?' || sign == '#') != ':'
+}
+
+func is_slash(sign: char) -> bool = sign == '/' || sign == '\\'
+

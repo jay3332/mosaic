@@ -175,6 +175,12 @@ fn compare(program: &Program, cases: &[Case]) {
             }
         }
     }
+    // Functions first: when one of them takes the graphics card away, everything after it fails, too.
+    let failed: Vec<_> = judges
+        .into_iter()
+        .filter_map(|(judge, _)| std::panic::catch_unwind(|| judge.finish()).err())
+        .collect();
+    assert!(failed.is_empty(), "see above");
     for ((picture, draw), result) in draws().zip(&results[2 * cases.len()..]) {
         let name = picture.name;
         match result {
@@ -182,9 +188,4 @@ fn compare(program: &Program, cases: &[Case]) {
             Err(error) => panic!("{name}: {error}"),
         }
     }
-    let failed: Vec<_> = judges
-        .into_iter()
-        .filter_map(|(judge, _)| std::panic::catch_unwind(|| judge.finish()).err())
-        .collect();
-    assert!(failed.is_empty(), "see above");
 }
