@@ -1,13 +1,15 @@
 # The renderer for `Scene3D`
 Taken over by the Mac, 2026-12-25 20:15 UTC
 
-Status: working
-Updated: 2026-12-25 20:20 UTC
+Status: handed over
+Updated: 2026-12-25 22:05 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
 
 **`local/nvidia` is taken in** up to `cf76eca0`, and the shared branch of 14:55 UTC (`dd972407`). Both had changed the table of compilers in the README of `mosaic_shader`: the rows are those of the shared branch, and the paragraph after it that of `local/nvidia`. Four places in `mosaic_3d` were changed on `local/nvidia` and here: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
+
+**How to go on**, in this order: take in `local/space` again, which now has the shared branch of 20:55 UTC; run `python3 ci/spirv.py` where the Vulkan SDK is, because Vulkan is broken on this branch until then; correct two tests in `slow.rs` that fail by their own mistakes; run the scene tests of the interpreter with the new renderer, and Clippy.
 
 ## Done
 What there is now, by the numbers of the list:
