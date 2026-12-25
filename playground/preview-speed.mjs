@@ -2,10 +2,15 @@
 // Chromium, where it is the time until the canvas of a `Stage` has the picture.
 //
 //     node playground/build.mjs --show --fast && NODE_PATH=<folder with playwright> node playground/preview-speed.mjs [times] [module]
-import { readFileSync } from 'node:fs';
+//
+// With `MOSAIC_PROGRAM=<mosaic>` also the way of a panel in an editor: a letter goes to `mosaic lsp`, and its answer to `show.wasm`.
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { loadavg } from 'node:os';
+import { loadavg, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { open } from './compiler/module.js';
 import { many } from './many.mjs';
 
@@ -44,6 +49,73 @@ for (const [component, path] of [[null, 'player/main.mos'], ['board.columns.Colu
   }
   const say = Object.entries(all).map(([name, ms]) => `${name} ${Math.min(...ms).toFixed(1).padStart(6)} ${middle(ms)}`);
   console.log(`${(component ?? 'the app').padEnd(24)} first ${first.toFixed(0).padStart(5)}   ${say.join('   ')}   ${(player.memory / 1e6).toFixed(0)} MB`);
+}
+
+/** Asks the language server as an editor does. */
+const editor = program => {
+  const child = spawn(program, ['lsp'], { stdio: ['pipe', 'pipe', 'inherit'] }), waiting = new Map();
+  let read = Buffer.alloc(0), last = 0;
+  const send = message => {
+    const text = JSON.stringify({ jsonrpc: '2.0', ...message });
+    child.stdin.write(`Content-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`);
+  };
+  child.stdout.on('data', data => {
+    read = Buffer.concat([read, data]);
+    for (let end; (end = read.indexOf('\r\n\r\n')) >= 0;) {
+      const from = end + 4, to = from + +/Content-Length: (\d+)/i.exec(read.subarray(0, end))[1];
+      if (read.length < to) break;
+      const message = JSON.parse(read.subarray(from, to));
+      read = read.subarray(to);
+      if (message.method && message.id != null) send({ id: message.id, result: null });
+      else waiting.get(message.id)?.(message);
+    }
+  });
+  return {
+    notify: (method, params) => send({ method, params }),
+    ask: (method, params) => new Promise((done, fail) => {
+      waiting.set(++last, ({ result, error }) => error ? fail(Error(error.message)) : done(result));
+      send({ id: last, method, params });
+    }),
+    end: () => child.kill(),
+  };
+};
+
+if (process.env.MOSAIC_PROGRAM) {
+  const folder = mkdtempSync(join(tmpdir(), 'many-')), uri = path => pathToFileURL(join(folder, 'src', path)).href;
+  const server = editor(process.env.MOSAIC_PROGRAM), player = open(compiled);
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(folder, 'src', path)), { recursive: true });
+      writeFileSync(join(folder, 'src', path), text);
+    }
+    writeFileSync(join(folder, 'mosaic.toml'), 'name = "many"\n');
+    await server.ask('initialize', { processId: process.pid, rootUri: pathToFileURL(folder).href, capabilities: {} });
+    server.notify('initialized', {});
+    const path = 'board/columns.mos', textDocument = { uri: uri(path) }, all = { server: [], show: [], frame: [], all: [] };
+    const line = files[path].split('\n').findIndex(line => line.includes('component Columns')) + 1;
+    server.notify('textDocument/didOpen', { textDocument: { ...textDocument, languageId: 'mosaic', version: 0, text: files[path] } });
+    for (let i = 0, have; i <= times; i++) {
+      // As fast as somebody writes, so that the check of the last letter still runs, too.
+      await new Promise(done => setTimeout(done, 150));
+      const start = performance.now(), text = `${files[path]}\nfunc typed${'x'.repeat(i % 20)}() -> int = ${i}\n`;
+      server.notify('textDocument/didChange', { textDocument: { ...textDocument, version: i + 1 }, contentChanges: [{ text }] });
+      const said = await server.ask('mosaic/preview', { textDocument, position: { line, character: 0 }, have });
+      if (said.component !== 'board.columns.Columns' || i && said.files.length !== 1) throw Error(`${said.component} and ${said.files.length} files`);
+      have = said.revision;
+      const heard = performance.now(), { files: changed, gone, packages, component } = said;
+      const answer = player.ask({ do: 'show', stage: true, files: changed, gone, packages, component, now: 150 * i });
+      if (!answer.ok) throw Error(JSON.stringify(answer));
+      const shown = performance.now();
+      player.ask({ do: 'frame', now: 150 * i });
+      const end = performance.now();
+      if (i) all.server.push(heard - start), all.show.push(shown - heard), all.frame.push(end - shown), all.all.push(end - start);
+      else console.log(`With the language server   first ${(end - start).toFixed(0).padStart(5)}`);
+    }
+    console.log(`After it                 ${Object.entries(all).map(([name, ms]) => `${name} ${Math.min(...ms).toFixed(1).padStart(6)} ${middle(ms)}`).join('   ')}`);
+  } finally {
+    server.end();
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** Runs in the page. A square in the corner has another color after each change, so that it can be seen when the picture is there. */
