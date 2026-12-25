@@ -60,22 +60,20 @@ struct Choosing {
       if is_on { now.insert(keys[i]) } else { now.remove(keys[i]) }
     }
     last = keys[at]
+    to = ""
     return now
   }
 
-  /// Shift and an arrow key go from one place to the next. On the way back, what is left behind isn't chosen any more.
+  /// Shift and an arrow key go from one place to another. All from where that began to there are chosen. What is left behind on the way back
+  /// isn't chosen any more.
   mutating func walk(here: int, next: int, chosen: Set<string>, keys: List<string>) -> Set<string> {
     if to != keys[here] { from = keys[here] }
     to = keys[next]
     last = to
     let start = keys.index_of(from) ?? here
     var now = chosen
-    if (next - start).abs() < (here - start).abs() {
-      now.remove(keys[here])
-    } else {
-      now.insert(keys[here])
-      now.insert(to)
-    }
+    for i in min(start, here)..max(start, here) { now.remove(keys[i]) }
+    for i in min(start, next)..max(start, next) { now.insert(keys[i]) }
     return now
   }
 }
@@ -291,6 +289,241 @@ export component RowList<T> {
               row(item)
             }
           }
+        }
+      }
+    }
+  }
+}
+
+/// Pictures, files and other things side by side, as many in a row as there is room for.
+///
+/// ```mosaic
+/// TileList(
+///   items: photos,
+///   key: p => p.id,
+///   name: p => p.title,
+///   tile: p => Image(p.source, aspect: 1.0, fit: .cover),
+///   chosen: bind picked,
+///   selectable: true,
+///   on select(p) => open(p),
+/// )
+/// ```
+export component TileList<T> {
+  property items: List<T>
+  property key: (T) -> string
+  /// What stands in a tile: an `Image`, a `Card`, or a `Column` of a picture and its name. It gets round corners, and no padding.
+  property tile: (T) -> View
+  /// Tiles are at least this wide, and share the room that is left.
+  property least: px = 160px
+  property gap: px = space.md
+  /// Shown when there are no items, usually an `EmptyState`.
+  property empty: View? = none
+  /// Makes tiles pressable, and sends `select`. A button in a tile still does only what it does.
+  property selectable: bool = false
+  /// Lets people choose several tiles, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. The box of a tile
+  /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen.
+  property chosen: Set<string>? = none
+  /// What a tile is called, for assistive technology: "Choose The lake at noon". Without it, the tiles are numbered.
+  property name: ((T) -> string)? = none
+  event select?(item: T)
+  event chosen_change?(chosen: Set<string>)
+  consume focus, system
+  state choosing = Choosing()
+  state width = 0px
+  state touched = false
+  /// The tile that Shift and an arrow key have just left.
+  state left: int? = none
+  state by_one = false
+  computed pressable = selectable || chosen != none
+  computed columns = if width > 0px { max(((width + gap) / (max(least, 1px) + gap)).floor(), 1) } else { 1 }
+  computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
+  computed shown = some || touched || system.platform() is "ios" | "android"
+
+  func keys() -> List<string> = items.map(key)
+
+  func turn(at: int, shift: bool) {
+    chosen_change(choosing.turn(at, shift: shift, chosen: chosen ?? [], keys: keys()))
+  }
+
+  func walk(here: int, next: int) {
+    if let before = chosen {
+      chosen_change(choosing.walk(here, next: next, chosen: before, keys: keys()))
+    }
+  }
+
+  func go(at: int, down: bool, shift: bool) {
+    let next = tile_beside(at, down: down, columns: columns, count: items.count)
+    if shift && next != at { walk(at, next: next) }
+    focus.to("tile-${key(items[next])}")
+  }
+
+  /// A tile has got the keyboard.
+  func arrive(at: int) {
+    if let from = left {
+      left = none
+      if !by_one || (from - at).abs() == 1 {
+        walk(from, next: at)
+      } else {
+        // Shift doesn't go around from the last tile to the first.
+        focus.to("tile-${key(items[from])}")
+      }
+    }
+  }
+
+  Column(on pointer_down(p) => touched = p.kind is .touch) {
+    if items.is_empty { Nothing(shown: empty) }
+    Grid(
+      role: if pressable { .list_box } else { .list },
+      focus_group: if pressable { .both } else { none },
+      columns: .fit(min: least),
+      gap: gap,
+      on resize(size) => width = size.width,
+    ) {
+      for (i, item) in items.enumerated() key key(item) {
+        if pressable {
+          Tile(
+            id: "tile-${key(item)}",
+            name: if let words = name { words(item) } else { "tile ${i + 1}" },
+            chosen: if let keys_of = chosen { keys_of.contains(key(item)) } else { none },
+            opens: selectable,
+            shown: shown,
+            some: some,
+            on open => select(item),
+            on turn(shift) => turn(i, shift: shift),
+            on go(down, shift) => go(i, down: down, shift: shift),
+            on leave(to_side) {
+              left = i
+              by_one = to_side
+            },
+            on arrive => arrive(i),
+            on all => chosen_change(with_all(keys(), chosen: chosen ?? [])),
+            on clear => chosen_change([]),
+          ) { tile(item) }
+        } else {
+          Box(role: .list_item, radius: radius.lg, clip: true) { tile(item) }
+        }
+      }
+    }
+  }
+}
+
+/// Where Up and Down lead to in rows of this many. Below a last row that is shorter, Down goes to its end.
+func tile_beside(at: int, down: bool, columns: int, count: int) -> int {
+  if !down {
+    return if at >= columns { at - columns } else { at }
+  }
+  let last_row = (count - 1) / columns
+  return if at / columns == last_row { at } else { min(at + columns, count - 1) }
+}
+
+/// A tile that can be pressed or chosen.
+component Tile {
+  property name: string
+  /// `none` where only one can be opened.
+  property chosen: bool?
+  property opens: bool
+  /// The box is always seen.
+  property shown: bool
+  /// Some tiles are chosen, so Escape has something to do.
+  property some: bool
+  property children: View
+  event open()
+  event turn(shift: bool)
+  /// Up or Down.
+  event go(down: bool, shift: bool)
+  /// Shift and another arrow key are about to take the keyboard to another tile. Only the engine knows which way the language goes, so the
+  /// next `arrive` says where to. Home and End go further than to the one beside it.
+  event leave(to_side: bool)
+  /// The keyboard has come to it.
+  event arrive()
+  event all()
+  event clear()
+  state over = false
+  state focused_in = false
+  /// The keyboard is at a button in the tile, which gets its keys for itself.
+  state within = false
+  state shift = false
+  /// The press began at the box.
+  state at_box = false
+  /// The press began where nobody could see the box yet.
+  state unseen = false
+  computed seen = chosen != none && (shown || over || focused_in)
+
+  func press(k: Key) -> bool {
+    if within { return false }
+    if k.named is .up | .down && !k.command && !k.modifiers.alt {
+      go(k.named is .down, k.modifiers.shift)
+      return true
+    }
+    if chosen == none { return false }
+    if k.modifiers.shift && k.named is .left | .right | .home | .end {
+      leave(k.named is .left | .right)
+      return false
+    }
+    if k.named is .space && !k.command {
+      turn(k.modifiers.shift)
+    } else if k.shortcut("a") {
+      all()
+    } else if k.is(.escape) && some {
+      clear()
+    } else {
+      return false
+    }
+    return true
+  }
+
+  Box(
+    role: .option,
+    checked: if let on = chosen { on } else { .unset },
+    focus_group: .horizontal,
+    align: .stretch,
+    radius: radius.lg,
+    cursor: .pointer,
+    on hover(inside) => over = inside,
+    on focus {
+      focused_in = true
+      arrive()
+    },
+    on blur => focused_in = false,
+    on key(k) => press(k),
+    on pointer_down(p) {
+      shift = p.modifiers.shift
+      unseen = !seen
+      at_box = seen && p.position.x < 44px && p.position.y < 44px
+    },
+    on click(p) {
+      if opens && !at_box { open() } else { turn(p.modifiers.shift) }
+      at_box = false
+    },
+  ) {
+    Box(radius: radius.lg, clip: true, on focus => within = true, on blur => within = false) { children }
+    // Over the picture, so that it is seen on any.
+    if chosen == true {
+      Box(radius: radius.lg, border: Border(color.accent, 3px), enter: .fade, exit: .fade) {
+        Box(radius: radius.lg, border: if look.ruled { Border(color.surface_raised) } else { .off })
+      }
+    }
+    if let on = chosen {
+      Box(align_self: .top_start, pad: space.sm, hidden: !opens) {
+        Box(opacity: if seen { 100% } else { 0% }, animate: motion.quick, align: .center) {
+          // An edge, which it needs on a dark picture and on one of its own color. In a terminal it would fill cells.
+          Box(
+            size: if look.ruled { choice_box + 4px } else { 0px },
+            radius: min(radius.xs, 5px) + 2px,
+            background: color.surface_raised,
+            shadow: shadow.sm,
+          )
+          Checkbox(
+            label: "Choose $name",
+            hide_label: true,
+            value: on,
+            tab_index: -1,
+            on change(_) {
+              if unseen && opens { open() } else { turn(shift) }
+              shift = false
+              unseen = false
+            },
+          )
         }
       }
     }
@@ -1347,4 +1580,88 @@ test "Escape in a bar lets go of what is chosen" {
   view.find(.button, "Archive").focus()
   view.press(.escape)
   expect view.text.contains("0 selected")
+}
+
+component Album {
+  property opens: bool = true
+  event open(name: string)
+  state picked: Set<string> = []
+  computed names = ["a", "b", "c", "d", "e", "f", "g", "h"]
+  Column {
+    Text("chosen: ${names.filter(n => picked.contains(n)).join(" ")}")
+    TileList(
+      items: names,
+      key: n => n,
+      name: n => n,
+      least: 100px,
+      gap: 10px,
+      tile: n => Box(height: 100px, align: .center) { n },
+      selectable: opens,
+      chosen: bind picked,
+      on select(n) => open(n),
+    )
+  }
+}
+
+test "a press opens a tile, and one on its box chooses it" {
+  let view = render Album() at (340px, 600px)
+  view.find(.option, "b").click()
+  expect view.events == [.open("b")]
+  view.find(.checkbox, "Choose c").click()
+  view.find(.option, "a").click()
+  expect view.text.contains("chosen: c\n")
+  expect view.events == [.open("b"), .open("a")]
+  expect view.find(.option, "c").checked
+}
+
+test "where nothing opens, a press on a tile chooses it" {
+  let view = render Album(opens: false) at (340px, 600px)
+  view.find(.option, "b").click()
+  view.find(.option, "d").click()
+  expect view.text.contains("chosen: b d")
+}
+
+test "the arrow keys go to the tile that is there on the screen" {
+  // Three in a row: a b c, d e f, g h.
+  let view = render Album() at (340px, 600px)
+  view.find(.option, "b").focus()
+  view.press(.down)
+  expect view.find(.option, "e").focused
+  view.press(.right)
+  view.press(.down)
+  expect view.find(.option, "h").focused
+  view.press(.down)
+  expect view.find(.option, "h").focused
+  view.press(.up)
+  view.press(.up)
+  view.press(.up)
+  expect view.find(.option, "b").focused
+  // Four in a row.
+  view.resize(width: 430px, height: 600px)
+  view.press(.down)
+  expect view.find(.option, "f").focused
+}
+
+test "Shift and the arrow keys choose tiles" {
+  let view = render Album() at (340px, 600px)
+  view.find(.option, "b").focus()
+  view.press(.space)
+  view.press(.down, Modifiers(shift: true))
+  expect view.text.contains("chosen: b c d e\n")
+  view.press(.right, Modifiers(shift: true))
+  expect view.text.contains("chosen: b c d e f\n")
+  view.press(.up, Modifiers(shift: true))
+  expect view.text.contains("chosen: b c\n")
+  view.press(.home, Modifiers(shift: true))
+  expect view.text.contains("chosen: a b\n")
+  // Not around to the last one.
+  view.press(.left, Modifiers(shift: true))
+  expect view.text.contains("chosen: a b\n")
+  expect view.find(.option, "a").focused
+  view.shortcut("a")
+  expect view.text.contains("chosen: a b c d e f g h\n")
+  view.press(.escape)
+  expect view.text.contains("chosen: \n")
+  view.press(.enter)
+  expect view.events == [.open("a")]
 }
