@@ -33,7 +33,8 @@ const LOOKS: Fx = Fx {
 /// What the program can do to a canvas, with the types that the library takes: `*` for a pointer to a value, and a name for a struct.
 const CANVAS: &[(&str, &[&str])] = &[
     ("arc", &["mos_point", "", "", "", "*mos_stroke"]),
-    ("clip", &["*mos_rect", ""]),
+    ("clip_path", &["path", ""]),
+    ("clip_rect", &["*mos_rect", ""]),
     ("fill_circle", &["mos_point", "", "*mos_paint"]),
     ("fill_path", &["path", "*mos_paint"]),
     ("fill_rect", &["*mos_rect", "*mos_paint", ""]),
