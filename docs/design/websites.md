@@ -1466,7 +1466,7 @@ Each is decided as written above.
 - **`asset.value` with a computed path** works, too. What is in one file can say which other one is read.
 - The empty lines at the start of `text` are left out.
 - **A large folder costs little.** The checker cuts each text at places where Markdown can't hang together: a line that isn't indented, behind an empty one. `markdown.mos` reads only the parts that have a link or a picture whose address changes. Where the checker isn't sure, because an address has a name (`[a]: b.md`) or a program stands in a quote, the text is read as a whole. A test compares both ways with 600 random texts.
-- **The list is data in the program** afterwards, on every target. The limit of 50,000 parts doesn't count for what is no larger than the texts that it is made of.
+- **The list is data in the program** afterwards, on every target. Only a picture in a head is still a call. The limit of 50,000 parts doesn't count for what is no larger than the texts that it is made of. A title in a rare script, such as Georgian, is the exception: the case of its letters depends on the version of Unicode, so the program makes the list when it needs it for the first time.
 
 Measured like the table in [section 3](#3-contents), for checker and optimizer together:
 

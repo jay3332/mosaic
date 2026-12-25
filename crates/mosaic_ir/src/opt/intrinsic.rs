@@ -1,7 +1,7 @@
 //! Pure intrinsics on known values.
 //!
-//! What gives different results on different backends, such as the case of letters outside of ASCII (which depends on the version of
-//! Unicode), is left to the program.
+//! What gives different results on different backends, such as the case of rare letters (which depends on the version of Unicode), is left to the
+//! program.
 
 use std::sync::Arc;
 
@@ -12,6 +12,32 @@ use crate::{IntTy, Ty, const_intrinsics as c, intrinsics::normalized};
 
 /// Longest text and list made while compiling. Whoever has less time stops before that, because every item is work.
 pub(super) const LONGEST: usize = 10_000_000;
+
+/// Characters whose case is the same in every version of Unicode from 10 to 17, and whether they are letters: Latin, Greek, Cyrillic, Hebrew, Arabic,
+/// Hindi, Thai, Chinese, Japanese and Korean, with the signs and pictures that people write between them.
+const SETTLED: [(char, char); 16] = [
+    ('\0', '\u{17f}'),
+    ('\u{300}', '\u{344}'),
+    ('\u{386}', '\u{3ce}'),
+    ('\u{400}', '\u{4ff}'),
+    ('\u{5d0}', '\u{5ea}'),
+    ('\u{60c}', '\u{6ff}'),
+    ('\u{900}', '\u{97f}'),
+    ('\u{e00}', '\u{e5b}'),
+    ('\u{1e00}', '\u{1eff}'),
+    ('\u{2010}', '\u{205e}'),
+    ('\u{20a0}', '\u{20bf}'),
+    ('\u{2190}', '\u{23ff}'),
+    ('\u{3000}', '\u{30ff}'),
+    ('\u{4e00}', '\u{9fa5}'),
+    ('\u{ac00}', '\u{d7a3}'),
+    ('\u{1f300}', '\u{1f64f}'),
+];
+
+fn is_settled(c: char) -> bool {
+    let mut ranges = SETTLED.iter();
+    ranges.any(|(first, last)| (*first..=*last).contains(&c))
+}
 
 fn i32_of(value: i128) -> Result<i32> {
     i32::try_from(value).map_err(|_| Stop::Unknown)
@@ -146,7 +172,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::option(value.map(Char)))
         }
         ("char.is_space", [Char(a)]) => Ok(Value::Bool(c::is_space(*a))),
-        ("char.is_letter", [Char(a)]) if a.is_ascii() => Ok(Value::Bool(c::is_letter(*a))),
+        ("char.is_letter", [Char(a)]) if is_settled(*a) => Ok(Value::Bool(c::is_letter(*a))),
 
         ("string.count", [Str(s)]) => int(c::count(s)),
         ("string.chars", [Str(s)]) => {
@@ -166,8 +192,8 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             let found = c::index_of(s, part, i32_of(*from)?);
             Ok(Value::option(found.map(|i| Int(i as i128))))
         }
-        ("string.upper", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::upper(s))),
-        ("string.lower", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::lower(s))),
+        ("string.upper", [Str(s)]) if s.chars().all(is_settled) => Ok(Value::text(c::upper(s))),
+        ("string.lower", [Str(s)]) if s.chars().all(is_settled) => Ok(Value::text(c::lower(s))),
         ("string.replace", [Str(s), Str(part), Str(with)]) => {
             // Never more pieces than characters, each at most as long as `with`.
             if s.len().saturating_mul(with.len().max(1)) > LONGEST * 16 {
@@ -181,6 +207,23 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::list(pieces.into_iter().map(Value::text).collect()))
         }
         ("string.trim", [Str(s)]) => Ok(Value::text(c::trim(s))),
+        ("string.to_bytes", [Str(s)]) => {
+            eval.go_through(s.len())?;
+            Ok(Value::bytes(s.as_bytes()))
+        }
+        ("string.from_bytes", [List(bytes)]) => {
+            eval.go_through(bytes.len())?;
+            let byte = |v: &Value| {
+                if let Int(b) = v {
+                    u8::try_from(*b).ok()
+                } else {
+                    None
+                }
+            };
+            let all: Option<Vec<u8>> = bytes.iter().map(byte).collect();
+            let found = String::from_utf8(all.ok_or(Stop::Unknown)?);
+            Ok(Value::option(found.ok().map(Value::text)))
+        }
 
         ("list.count", [List(items)]) => int(items.len()),
         ("set.count", [Set(items)]) => int(items.len()),
