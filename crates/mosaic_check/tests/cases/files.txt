@@ -231,6 +231,13 @@ app Demo {
 export component Part {
   property side: px = 80px
   property text: string = "part"
+  Own(text: text)
+  Box(size: side) { text }
+}
+
+component Own {
+  property side: px = 80px
+  property text: string = "own"
   Box(size: side) { text }
 }
 
@@ -277,6 +284,60 @@ export theme Look: Base {
 >>   fix (likely): remove it: parts.mos:21:1 `export component Never {…` -> ``
 >> warning name.unused looks.mos:4:5 `extra`: nothing in this program uses the token `color.extra`
 >> warning name.unused looks.mos:6:5 `third`: nothing in this program uses the token `color.third`
+
+## another implementation of what a program asks for
+// file: main.mos
+import kept.{notes, ShortNotes, clock}
+
+app Demo {
+  provide notes = ShortNotes()
+  window Main { Page() }
+}
+
+component Page {
+  consume notes
+  Text(notes.first())
+}
+// file: kept.mos
+export service notes {
+  func first() -> string
+}
+
+export service ShortNotes for notes {
+  func first() -> string = "a"
+}
+
+export service LongNotes for notes {
+  func first() -> string = "a long note"
+}
+
+/// Nothing names it, but it could stand in the place of `ShortNotes`.
+export service LoudNotes for notes {
+  func first() -> string = "A!"
+}
+
+/// Nothing consumes this one.
+export service clock {
+  func hour() -> int
+}
+
+export service SlowClock for clock {
+  func hour() -> int = 3
+}
+
+/// The page with the other notes.
+export component WithLongNotes {
+  provide notes = LongNotes() { Text("long") }
+}
+
+export component WithSlowClock {
+  provide clock = SlowClock() { Text("slow") }
+}
+
+component Hidden {
+  provide notes = LongNotes() { Text("hidden") }
+}
+>> 
 
 ## what a library doesn't use
 // file: main.mos
