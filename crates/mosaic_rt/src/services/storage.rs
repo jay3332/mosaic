@@ -462,7 +462,10 @@ mod tests {
                 "trap '' XFSZ; ulimit -f 1; exec \"$0\" a_disk_that_is_full",
             ]);
             limited.arg(std::env::current_exe().unwrap());
-            assert!(limited.env(INSIDE, "1").status().unwrap().success());
+            // Through a pipe: where the output goes into a file, that couldn't grow either.
+            let output = limited.env(INSIDE, "1").output().unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{said}");
             return;
         }
         let folder = Folder::new("storage-full");
