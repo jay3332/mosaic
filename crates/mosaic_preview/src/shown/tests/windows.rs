@@ -300,7 +300,8 @@ fn windows_come_and_go_with_the_changes_of_a_program() {
     assert_eq!(desk.titles, [(0, "Two".into()), (1, "Two".into())]);
 
     // One that stops as soon as it starts closes none, and it doesn't matter how far it came.
-    let stops = more.replace("state own = 0", "state own = 1 / min(shared.count, 0)");
+    let wrong = "state own = 0\n  state wrong = 1 / min(shared.count, 0)";
+    let stops = more.replace("state own = 0", wrong);
     desk.change(&folder, &stops);
     assert_eq!(desk.open(), ["", "More"]);
     assert_eq!(desk.has("The program has stopped"), [true, true]);

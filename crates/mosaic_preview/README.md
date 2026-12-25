@@ -31,7 +31,7 @@ An app has the windows that it would have when it is built: all of them on a des
 first in a terminal. What is in another one shows there as a component, `mosaic run notes.mos:Palette --target terminal`.
 
 - A changed program keeps its windows, by their names: their places, sizes, state and focus. A new one opens, and one that isn't there any more
-  closes. The first stays the first, whatever it is called.
+  closes. The first stays open under another name, but what is in it begins anew then.
 - What somebody has closed stays closed until the program begins anew, with *Start again* or a new `mosaic run`.
 - What is wrong lies over all windows, and goes away in all when somebody puts it away in one. `src/shown.rs` says why.
 
