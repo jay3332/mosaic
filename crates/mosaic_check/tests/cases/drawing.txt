@@ -64,6 +64,15 @@ draw Waves(time: float) {
 }
 component Page { Waves(time: 0.5, width: 100px, height: 100px) }
 
+## an effect that uses its function as a value
+draw Itself {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let again = pixel
+    return behind.at(at)
+  }
+}
+component Page { Itself(width: 100px, height: 100px) }
+
 ## what is behind an effect in a loop
 draw Soft(far: px) {
   func pixel(at: Point, size: Size, behind: Layer) -> Color {
