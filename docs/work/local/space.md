@@ -2,11 +2,11 @@
 Taken over by the Mac, 2026-12-25 17:57 UTC
 
 Status: ready
-Updated: 2026-12-25 20:14 UTC
+Updated: 2026-12-25 20:51 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
-**Step 1 is ready to be joined**: it has the shared branch of 19:20 UTC (`0b6718bac`) in it, compiles, and fails only tests that fail there alone too ([the tests after the merge](#after-the-merge)).
+**Step 1 is ready to be joined**: it has the shared branch of 20:24 UTC (`004da028f`) in it, compiles, and all tests about scenes and messages pass ([the tests after the merge](#after-the-merge)).
 
 **What is left** is [below](#to-go-on): step 2 is mostly built on `local/space-3d` and has to take in the shared branch, step 3 is the rest of the library with motion, and painting beside the program. Of `space-spec.patch`, the chapters have what step 1 needs. The file keeps the rest for the later steps, and still fits.
 
@@ -110,9 +110,11 @@ All other findings are in the design, or in the plan below.
 ## How it was tested
 
 ### After the merge
-On a Mac with ten cores, on which others built at the same time. The shared branch was taken in twice: `bcc4f8c24` of 18:00 UTC, and `0b6718bac` of 19:20 UTC, which is the state that is handed in.
+On a Mac with ten cores, on which others built at the same time. The shared branch was first taken in twice: `bcc4f8c24` of 18:00 UTC, and `0b6718bac` of 19:20 UTC.
 
-**The state that is handed in**, with the crates that touch scenes:
+**A third time, `004da028f` of 20:24 UTC**, because seven files collided. Everything compiles, and 816 tests pass, none fails: the crates `mosaic_space`, `scene`, `layout`, `check`, `interp` and `prove` themselves, `golden`, `certain`, `mosaic_interp/tests/space.rs`, `mosaic_prove/tests/layout.rs` and `a_scene_in_a_terminal`. `mosaic why`, which is new, writes what things in space are given as a list of numbers. `space-spec.patch` is brought up to the new text of the chapters and fits.
+
+**The state before that, `0b6718bac`**, with the crates that touch scenes:
 
 | `cargo test` | Passed | Failed |
 | --- | --- | --- |
