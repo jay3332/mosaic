@@ -381,15 +381,26 @@ fn put_among<T: Copy, K: Ord>(entries: &mut Vec<T>, new: Vec<T>, key: impl Fn(&T
     };
     // Mostly nothing: the files of the library come before those of the program.
     let after = entries.partition_point(|old| key(old) <= key(first));
-    let mut old = entries.split_off(after).into_iter().peekable();
+    let old = entries.split_off(after);
     entries.reserve(old.len() + new.len());
+    let mut old = &old[..];
     for one in new {
-        while let Some(before) = old.next_if(|old| key(old) <= key(&one)) {
-            entries.push(before);
-        }
+        let (before, after) = old.split_at(first_after(old, |old| key(old) <= key(&one)));
+        entries.extend_from_slice(before);
         entries.push(one);
+        old = after;
     }
-    entries.extend(old);
+    entries.extend_from_slice(old);
+}
+
+/// Where the first entry is that isn't before something. This looks at few entries if there are few before it, and also if there are many.
+fn first_after<T>(entries: &[T], is_before: impl Fn(&T) -> bool) -> usize {
+    let mut end = 1;
+    while entries.get(end - 1).is_some_and(&is_before) {
+        end *= 2;
+    }
+    let (start, end) = (end / 2, end.min(entries.len()));
+    start + entries[start..end].partition_point(is_before)
 }
 
 /// `async func f<T: Comparable>(a: T, b: int) -> List<T>`, without `self`.

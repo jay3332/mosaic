@@ -101,6 +101,10 @@ impl<'a> Checker<'a> {
         checker.project = project;
         checker.used = Used::new(&look);
         checker.look = look;
+        let is_looked_at = |file| files.as_ref().is_none_or(|files| files.contains(file));
+        for module in checker.modules.iter_mut() {
+            module.is_looked_at = is_looked_at(&module.file);
+        }
         checker.looked_at = files;
         checker
     }

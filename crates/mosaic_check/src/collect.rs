@@ -55,12 +55,16 @@ impl<'a> Checker<'a> {
             self.module(*file);
         }
         // Also of files that a look at others leaves out.
+        let mut last = None;
         for file in self.project.files() {
             let of = &self.project.files[crate::project::FileIx(file.0)];
             if (of.package == STD_PACKAGE) == is_library {
                 let path = without_ending(&of.path).unwrap_or(&of.path);
-                let top = path.split('/').next().unwrap_or(path);
-                self.tree.tops.insert((of.package, Symbol::new(top)));
+                let top = (of.package, path.split('/').next().unwrap_or(path));
+                // Files of the same folder mostly come one after the other.
+                if last.replace(top) != Some(top) {
+                    self.tree.tops.insert((top.0, Symbol::new(top.1)));
+                }
             }
         }
         for id in added!(self.modules) {
@@ -174,10 +178,12 @@ impl<'a> Checker<'a> {
             ast.docs.as_deref(),
             None,
         );
+        let looked_at = self.looked_at.as_ref();
         let id = self.modules.push(Module {
             package: entry.package,
             path: name,
             file,
+            is_looked_at: looked_at.is_none_or(|files| files.contains(&file)),
             ast,
             is_std,
             names: Map::default(),
