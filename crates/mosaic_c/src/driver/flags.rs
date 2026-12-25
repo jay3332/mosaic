@@ -6,7 +6,7 @@ use mosaic_ir::Optimize;
 
 use super::compiler::{Compiler, Kind};
 use crate::context::{Linked, Options};
-use crate::target::{Arch, System};
+use crate::target::System;
 
 fn texts(all: &[&str]) -> Vec<String> {
     all.iter().map(|text| (*text).to_owned()).collect()
@@ -312,7 +312,7 @@ impl Compiler {
                 }
             }
         }
-        if self.target.arch == Arch::Arm64 && self.target.system == System::Android {
+        if self.target.system == System::Android {
             // Newer phones have larger pages.
             flags.push("-Wl,-z,max-page-size=16384".into());
         }
