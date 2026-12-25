@@ -30,7 +30,7 @@ Chapter 16 has two paragraphs for it, *Sizes* and *Themes*, and `proving.md` say
 **The generator of `attack-fix-proofs`** is in: `mosaic-fuzz facts` makes programs with refinement types and runs each condition that the checker has proved. `tests/facts/open.txt` lists what is still wrong, by finding. Tests run with `checks_proofs`; finished programs have nothing of it.
 
 ## How it was tested
-- `mosaic_prove/tests/honest.rs` is new: 30 statements from the findings with the real library, each with its answer. Most of them were proved before.
+- `mosaic_prove/tests/honest.rs` is new: 36 statements from the findings with the real library, each with its answer. Most of them were proved before.
 - **What everybody loses is little**: of 1,064 components of the library and the examples, six have another answer. Three are the texts above that are cut, one is a better example. One of `Slider` is unknown instead of refuted, and `LanePane` of `piano_roll` has lost a warning about an `axis_width` of 321px, because the search gives up earlier. Asked strictly, it was unknown before, too.
 - The statements that the prover proves hold in random runs (`agree`), and random functions give the same.
 - All tests of `mosaic_prove` with `--features check`, `mosaic_solver`, `mosaic_fuzz`, `mosaic_tools` and `mosaic_lsp`, and clippy. **Four tests fail, and fail in the same way on the shared branch**: `everything_in_the_library_fits` and `examples_do_what_they_say` (twenty components of the library, and limits of time on this loaded Mac), and `problems_are_told_in_these_words` and `what_is_offered_helps`, whose `specs.mos` uses `IconButton`, which the small library of these tests doesn't have. That came with `8e14e55be`.
