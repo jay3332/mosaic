@@ -464,6 +464,11 @@ impl Parser<'_> {
                     (block, false)
                 }
             }
+        } else if let Some(value) = self.params_and_body() {
+            self.report(foreign_handler(word, self.slice(word), &event, &value));
+            let (body, arrow, names) = handler_of(value);
+            params = names;
+            (body, arrow)
         } else if self.starts_operand() {
             let (mut block, arrow) = self.arrow_body();
             let is_value =
@@ -634,6 +639,14 @@ fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diag
             let edits = vec![
                 edit(start, value.span.start, format!("on {event}{argument} => ")),
                 edit(end, end, call.to_owned()),
+            ];
+            written_with_on(name, event, FixStatus::Likely, edits)
+        }
+        // `@click="save()"`, from Vue: what is in the quotes is meant.
+        ExprKind::Str(_) => {
+            let edits = vec![
+                edit(start, value.span.start + 1, format!("on {event} => ")),
+                edit(end - 1, end, String::new()),
             ];
             written_with_on(name, event, FixStatus::Likely, edits)
         }
