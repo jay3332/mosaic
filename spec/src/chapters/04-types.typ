@@ -448,6 +448,8 @@ A value of a struct has one value for each field. The members of a struct, an en
 
 `const` and `static func` are used on the type, all others on a value. Each group has names of its own; within a group, a type has each name once (#sec("types-traits") has the one exception).
 
+Computed values can't need each other in a circle for the same value, as in a component (#code-ref("computed.cycle")): `computed a = b` with `computed b = a`. Every use in the text counts, also one that is never reached. `self.next?.length` is another value, and no circle.
+
 *Construction.* `Track(id: 1, title: "Intro")` is a call with the fields as parameters, in the order of their declarations, and has the type `Track`. Arguments follow the rules of #sec("expressions-calls").
 
 *A changed copy.* `e.with(f: v, …)` is the value of `e` with the named fields replaced. Every argument is named after a field, and fits its type. Every struct has `with`.
