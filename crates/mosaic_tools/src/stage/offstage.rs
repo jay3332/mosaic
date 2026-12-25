@@ -1,14 +1,8 @@
 //! The world outside of a program on a stage, which nothing comes from and nothing gets into.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::rc::Rc;
-
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{
-    Answer, Files, Memory, OperationId, Platform, Request, decode_picture,
-};
+use mosaic_interp::platform::{Answer, Files, Memory, OperationId, Platform, Request};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Code, Trap, Value};
 use mosaic_paint::Pixmap;
@@ -27,8 +21,6 @@ pub struct Offstage {
     pub time: Time,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
-    /// Where the pictures are that come with the program, by the names that it has for them.
-    pub assets: Rc<HashMap<String, PathBuf>>,
 }
 
 impl Offstage {
@@ -40,7 +32,6 @@ impl Offstage {
             memory,
             time: around.time,
             unanswered: Vec::new(),
-            assets: Rc::default(),
         }
     }
 
@@ -152,10 +143,7 @@ impl Platform for Offstage {
                 None
             }
             Image::Asset(name) => {
-                let file = self.assets.get(name.as_str()).map(std::fs::read);
-                let picture = file
-                    .and_then(Result::ok)
-                    .and_then(|file| decode_picture(&file));
+                let picture = self.memory.picture(image, source);
                 if picture.is_none() {
                     self.leave(format!("the picture {:?}", name.as_str()));
                 }

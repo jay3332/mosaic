@@ -248,6 +248,8 @@ enum Ret {
     Known(TyId),
     /// A lambda whose result nobody has said: what it returns, as far as it was found.
     Open(Vec<Returned>),
+    /// A computed value of a component or service with a type that is written. Only `?` returns from it, and this says whether one does.
+    Computed(TyId, bool),
     /// Code that isn't a function.
     Nothing,
 }

@@ -495,7 +495,8 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn expression_statement(&mut self, e: &'a ast::Expr) -> Expr {
+    /// Something that is only a value, as a statement or as the body of a lambda whose value nobody wants.
+    pub(super) fn expression_statement(&mut self, e: &'a ast::Expr) -> Expr {
         let mark = self.frame().effects.len();
         let mut inner = e;
         while let ast::ExprKind::Paren(e) = &inner.kind {
@@ -567,7 +568,7 @@ impl<'a> Body<'_, 'a> {
                 self.return_open(value, span, out);
                 return;
             }
-            Ret::Nothing => {
+            Ret::Computed(..) | Ret::Nothing => {
                 self.report(Diagnostic::error(
                     "statement.return",
                     word,

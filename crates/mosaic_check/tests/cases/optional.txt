@@ -275,6 +275,31 @@ func own() -> string {
 }
 const t5 = eq(own(), "14")
 
+## what `?` returns from a computed value
+service totals {
+  state first: int? = 1
+  computed next: int? = first? + 1
+  computed other = first? + 1
+  state start: int? = first? + 1
+}
+component Page {
+  consume totals
+  state a: int? = 1
+  state b: Result<int, string> = .ok(1)
+  computed sum: int? = a? + b?
+  computed whole: int = a? + 1
+  computed tested: Result<int, string> = .ok(b? + 1)
+  computed inside: int? = [a].map(x => x? + 1).first?
+  Text("${sum ?? 0} $whole ${tested.value ?? 0} ${inside ?? 0} ${totals.next ?? 0}")
+}
+>> try.type 4:25 `?`: `?` returns from a function if there is no value, and this isn't in one
+>>   note: a computed value counts as one if its type is written: `computed x: int? = …`
+>> try.type 5:28 `?`: `?` returns from a function if there is no value, and this isn't in one
+>> try.type 11:30 `?`: `?` returns the error of the `Result<int, string>`, and this computed value gives a `int?`
+>>   note: `match` says what happens with an error
+>> try.type 12:26 `?`: `?` returns `none` of the `int?`, and this computed value gives a `int`
+>>   note: `let x = … else { … }` says what happens without a value
+
 ## what changes behind `?.` while something is waited for
 struct Page { count: int = 0, name: string = "" }
 async func load() -> int { return 1 }

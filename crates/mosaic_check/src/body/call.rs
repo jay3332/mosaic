@@ -395,6 +395,9 @@ impl<'a> Body<'_, 'a> {
                 .filter(|_| called.given.last() == Some(&true));
             let names = names.filter(|_| json.is_none());
             self.must_have_different_names(called.type_args[0], names);
+            if lang.decode == Some(func) {
+                self.tests_conditions(called.type_args[0], given.name, &mut Vec::new());
+            }
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();

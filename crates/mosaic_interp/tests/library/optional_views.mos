@@ -106,6 +106,34 @@ component Lines {
   }
 }
 
+service totals {
+  state first: int? = 1
+  state second: int? = none
+  computed sum: int? = first? + second?
+  func give(value: int?) { second = value }
+}
+
+component Total {
+  consume totals
+  state text = "4"
+  computed number: Result<int, string> = .ok(int.parse(text).ok_or("no number")? * 2)
+  computed count: int? = if totals.sum? > 3 { totals.sum } else { 0 }
+  Column {
+    Text("${totals.sum ?? -1} ${count ?? -1} ${number.value ?? -1}")
+    Button(on click { totals.give(2) }) { "two" }
+    Button(on click { totals.give(5); text = "x" }) { "five" }
+  }
+}
+
+test "a `?` returns from a computed value" {
+  let view = render Total()
+  expect view.text.contains("-1 -1 8")
+  view.find(.button, "two").click()
+  expect view.text.contains("3 0 8")
+  view.find(.button, "five").click()
+  expect view.text.contains("6 6 -1")
+}
+
 test "an index changes what is in the same state" {
   let view = render Lines()
   view.find(.button, "change").click()

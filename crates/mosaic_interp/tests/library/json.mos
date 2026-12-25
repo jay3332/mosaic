@@ -216,6 +216,42 @@ test "null can be written, and any value read" {
   }
 }
 
+struct Trip {
+  first_day: Date
+  leaves_at: Time? = none
+  booked_at: Instant
+  extra: json.Json? = none
+}
+
+// Constants have their values before the program runs.
+const trip = Trip(Date(2026, 2, 3), leaves_at: Time(9, 30), booked_at: Instant(250.0), extra: .object(["a_b": .list([.null, .bool(true), .number(1.5), .text("x")])]))
+const trip_text = json.encode(trip)
+const trip_kebab = json.encode([trip.first_day: Channel.web_push, Date(2026, 3, 1): .text_message(phone_number: "1", retry_after: none)].values, pretty: true, names: .kebab)
+const trip_back = json.decode<Trip>(trip_text)
+const camel_back = json.decode<Trip>("{\"firstDay\":\"2026-02-03\",\"bookedAt\":\"1970-01-01T00:00:00.250Z\",\"extra\":null}", names: .camel)
+const no_day = json.decode<Date>("{\"year\":2026,\"month\":13,\"day\":40}").value
+const nothing = json.encode(json.Json.null)
+const leaves = Time.parse("09:30")
+const no_time = Time.parse("25:00")
+const booked = Instant.parse("1970-01-01T00:00:00.250Z")
+const isos = [trip.first_day.iso, trip.booked_at.iso, Time(9, 30).iso]
+const letters = "aé".to_bytes()
+const read_letters = string.from_bytes(letters)
+const no_letters = string.from_bytes([255])
+const pieces = "a b".graphemes()
+
+test "what is computed ahead is the same" {
+  expect trip_text == "{\"first_day\":\"2026-02-03\",\"leaves_at\":\"09:30:00\",\"booked_at\":\"1970-01-01T00:00:00.250Z\",\"extra\":{\"a_b\":[null,true,1.5,\"x\"]}}"
+  expect trip_kebab == "[\n  \"web-push\",\n  {\n    \"text-message\": {\n      \"phone-number\": \"1\",\n      \"retry-after\": null\n    }\n  }\n]"
+  expect trip_back == .ok(trip)
+  expect camel_back == .ok(Trip(Date(2026, 2, 3), booked_at: Instant(250.0), extra: .null))
+  expect no_day == none && nothing == "null"
+  expect leaves == Time(9, 30) && no_time == none && booked == Instant(250.0)
+  expect isos == ["2026-02-03", "1970-01-01T00:00:00.250Z", "09:30:00"]
+  expect letters == [97, 195, 169] && read_letters == "aé" && no_letters == none
+  expect pieces == ["a", " ", "b"]
+}
+
 enum Piece {
   case heading(words: string, number: string = "", at: List<int> = [1, 2])
   case line(string, int = 3)

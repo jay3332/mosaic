@@ -146,6 +146,25 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
         ("char.is_letter", [Char(a)]) if a.is_ascii() => Ok(Value::Bool(c::is_letter(*a))),
 
         ("string.count", [Str(s)]) => int(c::count(s)),
+        ("string.to_bytes", [Str(s)]) => {
+            eval.go_through(s.len())?;
+            Ok(Value::list(s.bytes().map(|b| Int(b.into())).collect()))
+        }
+        ("string.from_bytes", [List(items)]) => {
+            eval.go_through(items.len())?;
+            let bytes = items.iter().map(|item| match item {
+                Int(byte) => u8::try_from(*byte).map_err(|_| Stop::Unknown),
+                _ => Err(Stop::Unknown),
+            });
+            let text = String::from_utf8(bytes.collect::<Result<_>>()?);
+            Ok(Value::option(text.ok().map(Value::text)))
+        }
+        // Which other characters belong together depends on the version of Unicode.
+        ("string.graphemes", [Str(s)]) if s.is_ascii() && !s.contains('\r') => {
+            eval.go_through(s.len())?;
+            let letters = s.chars().map(|c| Value::text(c.encode_utf8(&mut [0; 4])));
+            Ok(Value::list(letters.collect()))
+        }
         ("string.chars", [Str(s)]) => {
             eval.go_through(s.len())?;
             Ok(Value::list(s.chars().map(Char).collect()))
@@ -242,6 +261,25 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::list(items.iter().map(|(k, ())| k.clone()).collect()))
         }
         ("set.contains", [Set(items), item]) => Ok(Value::Bool(items.find(item).is_some())),
+
+        ("date_parse", [Str(s)]) => {
+            let day = c::parse_day(s);
+            Ok(Value::option(day.map(|day| Int(day.into()))))
+        }
+        ("time_parse", [Str(s)]) => {
+            let seconds = c::parse_time(s);
+            Ok(Value::option(seconds.map(|seconds| Int(seconds.into()))))
+        }
+        ("instant_parse", [Str(s)]) => Ok(Value::option(c::parse_instant(s).map(Float))),
+        ("date_iso", [Int(year), Int(month), Int(day)]) => {
+            let [year, month, day] = [i32_of(*year)?, i32_of(*month)?, i32_of(*day)?];
+            Ok(Value::text(c::date_iso(year, month, day)))
+        }
+        ("time_iso", [Int(hour), Int(minute), Int(second)]) => {
+            let [hour, minute, second] = [i32_of(*hour)?, i32_of(*minute)?, i32_of(*second)?];
+            Ok(Value::text(c::time_iso(hour, minute, second)))
+        }
+        ("instant_iso", [Float(ms)]) => Ok(Value::text(c::instant_iso(*ms))),
         _ => Err(Stop::Unknown),
     }
 }

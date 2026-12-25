@@ -5,6 +5,7 @@ use mosaic_ir::const_intrinsics::{JsonNames, json_name};
 use mosaic_ir::{Expr, ExprKind, Ty, TyId};
 
 use super::Body;
+use crate::checker::Mention;
 
 /// Two names of a type that are one in JSON: the type, both names, and what they become.
 type Same = (Symbol, [Symbol; 2], String);
@@ -27,6 +28,23 @@ impl Body<'_, '_> {
             .find_map(|names| self.same_in(ty, *names, &mut Vec::new()));
         if let Some((of, [a, b], name)) = found {
             self.report(same_name(names.span, of, [a, b], &name));
+        }
+    }
+
+    /// Reading a value of a refinement type evaluates its condition, so the code around it uses that.
+    pub(super) fn tests_conditions(&mut self, ty: TyId, at: Span, seen: &mut Vec<TyId>) {
+        /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
+        const MOST: usize = 1000;
+        if seen.contains(&ty) || seen.len() >= MOST {
+            return;
+        }
+        seen.push(ty);
+        if let Ty::Refined(id) = *self.c.kind(ty) {
+            let condition = self.c.program.refined[id].condition;
+            self.mention(Mention::Func(condition), at);
+        }
+        for part in self.c.parts_of(ty) {
+            self.tests_conditions(part, at, seen);
         }
     }
 

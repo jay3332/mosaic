@@ -12,6 +12,7 @@ use super::call::after;
 use super::ops::is_test;
 use super::proof::has_errors;
 use super::{Body, Ret, Want};
+use crate::comps::CodeRole;
 use crate::text::is_inside;
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
@@ -156,7 +157,9 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         let returns_none = match self.frame().ret {
-            Ret::Known(ret) => matches!(self.c.kind(ret), Ty::Optional(_)),
+            Ret::Known(ret) | Ret::Computed(ret, _) => {
+                matches!(self.c.kind(ret), Ty::Optional(_))
+            }
             Ret::Open(_) => true,
             Ret::Nothing => false,
         };
@@ -315,7 +318,7 @@ impl<'a> Body<'_, 'a> {
         }
         let ret = match self.frame().ret {
             // Whether `none` or an error fits a refinement type is another question.
-            Ret::Known(ret) => self.c.kind(ret).clone(),
+            Ret::Known(ret) | Ret::Computed(ret, _) => self.c.kind(ret).clone(),
             Ret::Open(_) => return error.is_none(),
             Ret::Nothing => return false,
         };
@@ -651,8 +654,13 @@ impl<'a> Body<'_, 'a> {
 
     /// How the innermost function returns `none` or an error of a type: the case that wraps the error, if one does.
     fn leave_with(&mut self, error: Option<TyId>, ty: TyId, mark: Span) -> Option<Option<u32>> {
-        let ret = match &self.frame().ret {
+        let is_computed = self.role == Some(CodeRole::Computed);
+        let ret = match &mut self.frame().ret {
             Ret::Known(ret) => *ret,
+            Ret::Computed(ret, returns) => {
+                *returns = true;
+                *ret
+            }
             Ret::Open(_) if error.is_none() => {
                 self.frame().returns_none.get_or_insert(mark);
                 return Some(None);
@@ -669,11 +677,16 @@ impl<'a> Body<'_, 'a> {
                 return None;
             }
             Ret::Nothing => {
-                self.report(Diagnostic::error(
+                let mut diagnostic = Diagnostic::error(
                     "try.type",
                     mark,
                     "`?` returns from a function if there is no value, and this isn't in one",
-                ));
+                );
+                if is_computed {
+                    diagnostic = diagnostic
+                        .note("a computed value counts as one if its type is written: `computed x: int? = …`");
+                }
+                self.report(diagnostic);
                 return None;
             }
         };
@@ -721,7 +734,7 @@ impl<'a> Body<'_, 'a> {
         } else {
             "the error"
         };
-        let place = self.lambda_or_function();
+        let place = self.left_code();
         let message = if ret == TypeTable::VOID {
             format!("`?` returns {what}, and {place} has no result")
         } else {
@@ -736,8 +749,11 @@ impl<'a> Body<'_, 'a> {
         None
     }
 
-    fn lambda_or_function(&self) -> &'static str {
-        if self.frames.len() > 1 {
+    /// What a `?` returns from.
+    fn left_code(&mut self) -> &'static str {
+        if matches!(self.frame().ret, Ret::Computed(..)) {
+            "this computed value"
+        } else if self.frames.len() > 1 {
             "this lambda"
         } else {
             "this function"
@@ -772,7 +788,7 @@ impl<'a> Body<'_, 'a> {
         let condition = condition.map_or("", |c| self.c.text(c.span));
         let message = format!(
             "`?` returns {what}, and {} gives a `{name}`, which is only for `{condition}`",
-            self.lambda_or_function()
+            self.left_code()
         );
         for diagnostic in &mut self.c.diagnostics[reported..] {
             *diagnostic = Diagnostic::error(diagnostic.code, mark, message.clone());

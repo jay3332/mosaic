@@ -4,7 +4,11 @@
 
 use super::super::eval::{Eval, Result, Stop};
 use super::super::value::{Keyed, Value};
-use crate::const_intrinsics::{parse_color, parse_int, parse_whole};
+use crate::const_intrinsics::{
+    JsonNames, json_name, parse_color, parse_date, parse_instant, parse_int, parse_time,
+    parse_whole,
+};
+use crate::json::{JsonCase, JsonForm, JsonForms};
 use crate::{Dim, EnumId, IntTy, RefinedId, StructId, Ty, TyId};
 use mosaic_base::Symbol;
 
@@ -24,6 +28,7 @@ pub(in crate::opt) fn decode(
     eval: &mut Eval<'_>,
     ty: TyId,
     text: &str,
+    names: JsonNames,
     deepest: usize,
 ) -> Result<Option<Value>> {
     eval.go_through(text.len())?;
@@ -36,7 +41,10 @@ pub(in crate::opt) fn decode(
     parser.blank();
     match json {
         _ if parser.is_too_deep => Ok(None),
-        Some(json) if parser.rest.is_empty() => Reader { eval }.value(ty, &json).map(Some),
+        Some(json) if parser.rest.is_empty() => {
+            let forms = JsonForms::of(eval.program);
+            Reader { eval, names, forms }.value(ty, &json).map(Some)
+        }
         _ => Err(Stop::Unknown),
     }
 }
@@ -198,18 +206,26 @@ impl<'t> Parser<'t> {
 
 struct Reader<'e, 'p> {
     eval: &'e mut Eval<'p>,
+    names: JsonNames,
+    forms: JsonForms,
 }
 
 impl Reader<'_, '_> {
     fn value(&mut self, ty: TyId, json: &Json) -> Result {
         self.eval.work(1)?;
         let program = self.eval.program;
-        match (program.types.get(ty), json) {
+        let of = program.types.get(ty);
+        match (of, json) {
             (Ty::Refined(id), _) => {
                 let value = self.value(program.refined[*id].base, json)?;
                 self.refined(*id, value)
             }
-            (Ty::Optional(_), Json::Null) => Ok(Value::None),
+            // For a `Json?` this is the value `.null`.
+            (Ty::Optional(inner), Json::Null)
+                if self.forms.form(program.types.get(*inner)) != JsonForm::Any =>
+            {
+                Ok(Value::None)
+            }
             (Ty::Optional(inner), _) => Ok(Value::option(Some(self.value(*inner, json)?))),
             (Ty::Bool, Json::Bool(value)) => Ok(Value::Bool(*value)),
             (Ty::Int(ty), Json::Number(written)) => whole(*ty, written),
@@ -250,10 +266,34 @@ impl Reader<'_, '_> {
                 }
                 Ok(Value::Map(map.into()))
             }
-            (Ty::Struct(id, _), Json::Object(entries)) => self.structure(*id, entries),
+            (Ty::Struct(..), Json::Text(Some(text))) => moment(self.forms.form(of), text),
+            (Ty::Struct(id, _), Json::Object(entries))
+                if self.forms.form(of) == JsonForm::Parts =>
+            {
+                self.structure(*id, entries)
+            }
+            (Ty::Enum(id, _), _) if self.forms.form(of) == JsonForm::Any => self.any(*id, json),
             (Ty::Enum(id, _), _) => self.variant(*id, json),
             _ => Err(Stop::Unknown),
         }
+    }
+
+    /// A `Json`.
+    fn any(&mut self, id: EnumId, json: &Json) -> Result {
+        let case = match json {
+            Json::Null => {
+                let case = JsonCase::Null as u32;
+                return Ok(Value::Variant(case, Vec::new().into()));
+            }
+            Json::Bool(_) => JsonCase::Bool,
+            Json::Number(_) => JsonCase::Number,
+            Json::Text(_) => JsonCase::Text,
+            Json::List(_) => JsonCase::List,
+            Json::Object(_) => JsonCase::Object,
+        } as u32;
+        let (_, ty) = self.eval.program.enums[id].cases[case as usize].payload[0];
+        let value = self.value(ty, json)?;
+        Ok(Value::Variant(case, vec![value].into()))
     }
 
     fn all(&mut self, item: TyId, items: &[Json]) -> Result<Vec<Value>> {
@@ -293,7 +333,8 @@ impl Reader<'_, '_> {
     fn structure(&mut self, id: StructId, entries: &[(Option<String>, Json)]) -> Result {
         let program = self.eval.program;
         let fields = program.structs[id].fields.iter().map(|field| {
-            match (last(entries, field.name.as_str()), &field.default) {
+            let name = json_name(field.name.as_str(), self.names);
+            match (last(entries, &name), &field.default) {
                 (Some(json), _) => self.value(field.ty, json),
                 (None, Some(code)) => self
                     .eval
@@ -314,7 +355,7 @@ impl Reader<'_, '_> {
 
     fn case(&self, id: EnumId, name: &str) -> Result<u32> {
         let mut cases = self.eval.program.enums[id].cases.iter();
-        let found = cases.position(|case| case.name.as_str() == name);
+        let found = cases.position(|case| json_name(case.name.as_str(), self.names) == name);
         found.map(|case| case as u32).ok_or(Stop::Unknown)
     }
 
@@ -347,7 +388,7 @@ impl Reader<'_, '_> {
     ) -> Result<Vec<Value>> {
         let parts = payload.iter().enumerate().map(|(i, (name, ty))| {
             let json = match name {
-                Some(name) => last(entries, name.as_str()),
+                Some(name) => last(entries, &json_name(name.as_str(), self.names)),
                 None => last(entries, &i.to_string()),
             };
             match json {
@@ -357,6 +398,19 @@ impl Reader<'_, '_> {
         });
         parts.collect()
     }
+}
+
+/// An `Instant`, a `Date` or a `Time`.
+fn moment(form: JsonForm, text: &str) -> Result {
+    let parts = |all: [i32; 3]| all.map(|part| Value::Int(part.into())).to_vec();
+    let parts = match form {
+        JsonForm::Instant => parse_instant(text).map(|ms| vec![Value::Float(ms)]),
+        JsonForm::Date => parse_date(text).map(|(year, month, day)| parts([year, month, day])),
+        JsonForm::Time => parse_time(text).map(|s| parts([s / 3600, s / 60 % 60, s % 60])),
+        JsonForm::Parts | JsonForm::Any => None,
+    };
+    let parts = parts.ok_or(Stop::Unknown)?;
+    Ok(Value::Parts(parts.into()))
 }
 
 /// The value of the last entry with this name, which is the one that counts.

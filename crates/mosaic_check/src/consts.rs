@@ -309,7 +309,11 @@ impl<'a> Checker<'a> {
         );
         let named = |c: &Self, m: Mention| match m {
             Mention::Const(id) => c.program.globals[id].name,
-            Mention::Func(id) => c.func_name(id),
+            Mention::Func(id) => {
+                let mut types = c.program.refined.iter();
+                let of = types.find(|refined| refined.condition == id);
+                of.map_or_else(|| c.func_name(id), |refined| refined.name)
+            }
         };
         for pair in steps.windows(2) {
             let (from, to) = (named(self, pair[0].0), named(self, pair[1].0));

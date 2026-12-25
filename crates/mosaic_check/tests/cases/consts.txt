@@ -19,6 +19,18 @@ const d = g(1)
 >> const.cycle 6:11 `g`: the constant `d` needs its own value
 >>   5:37 `d`: `g` uses `d` here
 
+## constants that need themselves through a condition
+type Small = int where self < top
+const top: int = if Small.from(3) is none { 1 } else { 2 }
+type Even = int where self % step == 0
+const step: int = json.decode<List<Even>>("[2]").value?.count ?? 2
+const fine: int = if Small.from(3) is none { 1 } else { 2 }
+component App { Text("$top $step $fine") }
+>> const.cycle 2:27 `from`: the constant `top` needs its own value
+>>   1:31 `top`: `Small` uses `top` here
+>> const.cycle 4:24 `decode`: the constant `step` needs its own value
+>>   3:35 `step`: `Even` uses `step` here
+
 ## what stops
 const a = 2_000_000_000 + 2_000_000_000
 const b = 1 / 0
@@ -34,6 +46,18 @@ const g = 1.0 / 0.0
 >> const.stops 4:16 `panic("no way")`: the constant `d` can't be computed, because it panics with "no way"
 >> const.stops 7:11 `half(5)`: the constant `f` can't be computed, because it panics with "odd"
 >>   5:59 `panic("odd")`: it stops here
+
+## what a text in a constant should be
+const start: Date = Date.parse("2026-02-30") ?? panic("no such day")
+const end: Date = Date.parse("2026-02-28") ?? panic("no such day")
+const noon: Time = Time.parse("25:00") ?? panic("no such time")
+const sent: Instant = Instant.parse("2026-12-25") ?? panic("no such moment")
+const word: string = string.from_bytes([255]) ?? panic("no text")
+const day: Date = json.decode<Date>("\"2026-02-28\"").value ?? panic("no day")
+>> const.stops 1:49 `panic("no such day")`: the constant `start` can't be computed, because it panics with "no such day"
+>> const.stops 3:43 `panic("no such time")`: the constant `noon` can't be computed, because it panics with "no such time"
+>> const.stops 4:54 `panic("no such moment")`: the constant `sent` can't be computed, because it panics with "no such moment"
+>> const.stops 5:50 `panic("no text")`: the constant `word` can't be computed, because it panics with "no text"
 
 ## what isn't known while compiling
 const a = random.id()

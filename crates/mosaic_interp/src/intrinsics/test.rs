@@ -211,7 +211,12 @@ fn bounds(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 
 /// `Rect`
 fn rect(at: Point, size: Size) -> Value {
-    Value::structure([at.x, at.y, size.width, size.height].map(|side| f64::from(side).into()))
+    Value::structure([at.x, at.y, size.width, size.height].map(number))
+}
+
+/// A number of the scene, as the shortest one that is the same with 32 bits. So 60% that somebody has written is 60% here.
+fn number(value: f32) -> Value {
+    value.to_string().parse().unwrap_or(f64::from(value)).into()
 }
 
 /// How a view is painted, also while it leaves.
@@ -226,8 +231,7 @@ fn shown(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
             "this view isn't on the screen any more",
         ));
     };
-    let [opacity, scale, rotate] =
-        [shown.opacity, shown.scale, shown.rotate].map(|part| f64::from(part).into());
+    let [opacity, scale, rotate] = [shown.opacity, shown.scale, shown.rotate].map(number);
     // A link in a text has no box of its own. What is around its letters is known.
     let letters = (scene.kind(node) == Some(NodeKind::Span)).then(|| testing::place(scene, node));
     let (at, size) = letters.flatten().unwrap_or((shown.at, shown.size));

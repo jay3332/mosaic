@@ -13,11 +13,11 @@ It has the same value as anywhere else. It must be pure and can't use `print`. I
 Constants are evaluated while compiling, also those that nothing uses, with two exceptions:
 
 - A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
-- An implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use too.
+- An implementation may give up on an evaluation after 10 million calls and rounds of loops, or when it makes a text of more than 10 million bytes in UTF-8 or a list of more than 10 million items. The constant is then evaluated at its first use too.
 
 #error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
 #error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
-#error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
+#error-rule("const.cycle")[A constant needs its own value: its expression, a function that this calls, or the condition of a refinement type that this tests, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
 
 ```mosaic-part
 const size = 40_000
@@ -374,7 +374,7 @@ If the rest of the chain has the type $U$, the whole has the type $U#code("?")$;
 
 `a?.m = e` and a call `a?.f(x)` of a mutating function change the value in `a` (#sec("statements-assignment")).
 
-*`e?`* takes the value out, or leaves the function. Let $R$ be the result type of the innermost function or lambda around it.
+*`e?`* takes the value out, or leaves the function. Let $R$ be the result type of the innermost function or lambda around it. A `computed` value whose type is written counts as a function here, with its type as $R$.
 
 #table(
   columns: (auto, auto, 1fr),
