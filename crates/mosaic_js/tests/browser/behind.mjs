@@ -11,13 +11,12 @@ const [folder, size, scale = '1', ...buttons] = process.argv.slice(2), [width, h
 const { address, close } = await serve(folder), browser = await chromium.launch();
 const { page, problems } = await open(browser, address, { viewport: { width, height }, deviceScaleFactor: +scale });
 let count = 0;
+const read = () => page.evaluate(() => [...document.querySelectorAll('canvas')].at(-1).toDataURL());
 const compare = async () => {
-  await page.waitForTimeout(400);
-  const shown = await page.evaluate(() => {
-    const el = [...document.querySelectorAll('canvas')].at(-1), url = el.toDataURL();
-    el.style.visibility = 'hidden';
-    return url;
-  });
+  // Until nothing changes any more.
+  let shown, last;
+  do last = shown, await page.waitForTimeout(200), shown = await read(); while (shown !== last);
+  await page.evaluate(() => { [...document.querySelectorAll('canvas')].at(-1).style.visibility = 'hidden' });
   const without = 'data:image/png;base64,' + (await page.screenshot()).toString('base64');
   if (process.env.PICTURES) [[shown, 'effect'], [without, 'page']].forEach(([url, name]) => writeFileSync(join(process.env.PICTURES, `${name}${count}.png`), Buffer.from(url.split(',')[1], 'base64')));
   count++;

@@ -3,7 +3,7 @@
 import { drawing, picture, grayOf, isValues } from './canvas.js';
 import { stopped } from './stop.js';
 
-/** `_gl` is null where there is no WebGL 2. `_programs`: by the text of the shader. `_textures`: by picture. */
+/** `_gl` is null where there is no WebGL 2, or no graphics card for it: a browser that computes shaders itself can take minutes to compile one. `_programs`: by the text of the shader. `_textures`: by picture. */
 export const card = { _gl: undefined, _programs: new Map, _textures: new WeakMap, _behind: undefined };
 export const cardOf = () => {
   if (card._gl !== undefined) return card._gl;
@@ -12,7 +12,7 @@ export const cardOf = () => {
     [card._gl, card._programs, card._textures, card._behind] = [undefined, new Map, new WeakMap];
     document.querySelectorAll('canvas').forEach(el => el._again?.());
   });
-  return card._gl = canvas.getContext('webgl2', { antialias: false, depth: false });
+  return card._gl = canvas.getContext('webgl2', { antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
 };
 
 /** What `mosaic_gpu` puts in front of its shaders, and the one for the corners. */

@@ -26,11 +26,15 @@ impl Gen<'_> {
             OnStop::Magenta
         };
         let program = self.program;
-        // The checker has said it already if this can't be a shader.
-        let Ok(pixel) = Pixel::new(program, function.func, on_stop) else {
-            let made = self.missing("a `pixel` that can't be a shader");
-            self.out.push(Stmt::expr(made));
-            return;
+        let pixel = match Pixel::new(program, function.func, on_stop) {
+            Ok(pixel) => pixel,
+            // The checker has found nothing, so this is what an optimization has made of it.
+            Err(found) => {
+                let why = found.first().map_or("", |found| &found.message);
+                let made = self.missing(&format!("this `pixel` as a shader: {why}"));
+                self.out.push(Stmt::expr(made));
+                return;
+            }
         };
         let own = self
             .member_func(function.func)
