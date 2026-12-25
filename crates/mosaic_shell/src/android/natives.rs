@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use jni::errors::{Result, ThrowRuntimeExAndDefault};
+use jni::errors::{Error, Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JClass, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, native_method};
@@ -250,6 +250,8 @@ fn appearance(
         language: string(env, &language)?
             .filter(|l| l != "und")
             .unwrap_or_else(|| "en".into()),
+        // TODO: `accent`, from `system_accent1_500`, and `text_scale`, from `fontScale` in the configuration.
+        ..Appearance::default()
     };
     if APPEARANCE.replace(new.clone()) != new && state().is_some() {
         reactor::post(Item::Notice(Notice::Appearance));
@@ -402,7 +404,7 @@ fn key(
     repeat: jboolean,
     time: jlong,
 ) -> Result<jboolean> {
-    let mut text = |text: &JString| Ok::<_, Error>(string(env, text)?.unwrap_or_default());
+    let text = |text: &JString| Ok::<_, Error>(string(env, text)?.unwrap_or_default());
     let (typed, own, plain) = (text(&typed)?, text(&own)?, text(&plain)?);
     let Some((_, window)) = window(env, &this) else {
         return Ok(false);

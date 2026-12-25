@@ -184,6 +184,10 @@ impl<'a> Body<'_, 'a> {
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
             K::None => self.none(span, want),
             K::Str(parts) => self.string(parts, span),
+            K::Raw(text) => {
+                self.c.notes.raw(text);
+                self.expr(text, want)
+            }
             K::Name(name) => {
                 let name = Ident { name: *name, span };
                 let target = self.named(name);
@@ -309,8 +313,13 @@ impl<'a> Body<'_, 'a> {
         if let Some(unit) = number.unit {
             let (ty, one) = unit_of(unit);
             if ty == TypeTable::BYTES {
-                let bytes = (as_float * one).round() * sign;
-                return make(Const::Int(bytes as i128), ty);
+                // Whole numbers are exact. The lexer has made sure that the others give whole bytes.
+                let bytes = match number.value {
+                    NumberValue::Int(n) => i128::from(n) * one as i128,
+                    NumberValue::Float(f) => (f * one).round() as i128,
+                };
+                let bytes = if negative { -bytes } else { bytes };
+                return self.whole_number(bytes, IntTy::I64, ty, span);
             }
             let value = match unit {
                 // `50%` is the number that is nearest to 0.5, not a product.
@@ -724,8 +733,10 @@ fn unit_of(unit: Unit) -> (TyId, f64) {
         Unit::H => (TypeTable::DURATION, 3_600_000.0),
         Unit::Percent => (TypeTable::RATIO, 0.01),
         Unit::Times => (TypeTable::RATIO, 1.0),
+        Unit::B => (TypeTable::BYTES, 1.0),
         Unit::Kb => (TypeTable::BYTES, 1000.0),
         Unit::Mb => (TypeTable::BYTES, 1_000_000.0),
+        Unit::Gb => (TypeTable::BYTES, 1_000_000_000.0),
     }
 }
 

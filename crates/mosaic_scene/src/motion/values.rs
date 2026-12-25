@@ -55,6 +55,11 @@ impl Track {
         1 << Group::of(self.prop) as u8
     }
 
+    /// Where it goes, and for which property.
+    pub fn goal(&self) -> (PropId, &Value) {
+        (self.prop, &self.goal)
+    }
+
     /// Bits of [`dirty`] for what has to be computed again because it moved.
     pub fn moves(&self, now: f64) -> u8 {
         if now < self.flight.start() && !self.flight.is_over(now) {

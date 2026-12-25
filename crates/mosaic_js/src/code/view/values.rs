@@ -488,7 +488,7 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// `dark`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
+    /// `dark`, `motion`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
     pub(in crate::code) fn setting(&mut self, name: &str, value: js::Expr) -> js::Expr {
         let name = js::Expr::str(name);
         self.call("setAround", vec![name, value], self.at)
@@ -539,7 +539,7 @@ impl<'p> Gen<'p> {
             let name = program.contexts[*id].name;
             let is_setting = matches!(
                 name.as_str(),
-                "dark" | "reduced_motion" | "direction" | "theme"
+                "dark" | "motion" | "reduced_motion" | "direction" | "theme"
             );
             around.push(if is_setting {
                 self.setting(name.as_str(), value)
@@ -721,6 +721,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.resize" => "resizeTo",
         "testview.spoken" => "spokenBy",
         "testview.matches_picture" => "matchesPicture",
+        "testview.settle" => "settleAll",
         "found.click" => "clickOn",
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",
@@ -736,6 +737,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "found.disabled" => "isOff",
         "found.focused" => "isFocused",
         "found.bounds" => "boundsOf",
+        "found.shown" => "shownOf",
         _ => return None,
     })
 }

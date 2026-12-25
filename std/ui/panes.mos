@@ -150,7 +150,7 @@ component PaneLine {
 /// Something with things inside it, for a `Tree`.
 export struct TreeItem {
   id: string
-  title: string
+  title: Words
   icon: IconData? = none
   children: List<TreeItem> = []
 }
@@ -165,7 +165,7 @@ struct TreeRow {
 
 /// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
 export component Tree {
-  property label: string
+  property label: Words
   property items: List<TreeItem>
   property selected: string = ""
   /// Ids of the items that are open at first.
@@ -401,7 +401,7 @@ layout EqualCells(gap: px, count: int) {
 
 /// Where someone is in a task of several steps. Where there is no room for all titles, only the one of the current step is shown.
 export component Steps {
-  property titles: List<string>
+  property titles: List<Words>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
 
@@ -458,7 +458,7 @@ layout StepTitles(gap: px) {
 
 /// Stars from 1 to `high`.
 export component Rating {
-  property label: string = "Rating"
+  property label: Words = "Rating"
   property value: int = 0
   /// What all people gave together, such as 4.3. It is shown with parts of stars, and can only be read.
   property average: float? = none
@@ -540,8 +540,8 @@ component RatingStar {
 
 /// Takes files that are dropped on it, or chosen with its button.
 export component DropZone {
-  property title: string = "Drop files here"
-  property text: string = ""
+  property title: Words = "Drop files here"
+  property text: Words = ""
   /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
   property children: View? = none
   event files(items: List<DropItem>)

@@ -1,0 +1,4 @@
+"$count files" = { 0 = "No files", one = "$count file", other = "$count files" }
+"$name added $count photos" = { "$count" = { one = "$name added a photo", other = "$name added $count photos" } }
+"${stars.text(digits: 1)} stars from ${by.compact()} people" = { "${by.compact()}" = { one = "${stars.text(digits: 1)} stars from ${by.compact()} person", other = "${stars.text(digits: 1)} stars from ${by.compact()} people" } }
+"You read <1>${read.count} parts</1>" = { one = "You read <1>one part</1>", other = "You read <1>${read.count} parts</1>" }

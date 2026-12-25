@@ -204,7 +204,8 @@ fn mistakes_in_the_manifest_are_shown_there() {
 
 #[test]
 fn mistakes_in_translations_are_shown_there() {
-    let folder = Folder::package(&[("main.mos", "func f() {}")]);
+    let program = "export func hello(name: string) -> Words = \"Hello $name\"";
+    let folder = Folder::package(&[("main.mos", program)]);
     let german = folder.uri("languages/de.toml");
     folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
     let mut client = Client::new(&[&folder]);

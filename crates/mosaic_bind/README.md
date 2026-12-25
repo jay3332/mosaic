@@ -273,9 +273,8 @@ right and that somebody can decide in a minute.
   either. The checker doesn't look into `extern` blocks much yet, so most of the work is done by `rules.rs`.
 - `common::cc` writes a call of each function as `mosaic_c` does it, and gives it to gcc and clang, whichever are there.
 - `tests/c/run/*.c` are programs that use these calls as a program in Mosaic would. They run with the real SQLite, zlib, curl, Lua and SDL, with
-  the sanitizers for addresses and undefined behavior. `people.mos` uses the declarations of SQLite in Mosaic, and goes through the checker
-  twice: with the real block, and with ordinary functions of the same types in its place, because the checker doesn't know the types in a block
-  yet.
+  the sanitizers for addresses and undefined behavior. `people.mos` uses the declarations of SQLite in Mosaic, and goes
+  through the checker.
 - `tests/js/rules.txt` has small declarations, with what becomes of them behind `=>`: one case for each rule above.
 - **`common::node` compares declarations with the package itself**, in Node or in a page. Each expression is called with a module around the real one, so
   that each path is looked at and nothing happens. Then what makes a handle without needing one is really called, and what is read from it is

@@ -8,8 +8,6 @@ pub mod web;
 
 use std::path::{Path, PathBuf};
 
-use mosaic_bind::model::{Effect, ItemKind, Library, Origin, Param, Pass, Type};
-use mosaic_bind::write::ty;
 use mosaic_bind::{Args, Bound, rules};
 
 /// A file or a folder of the tests.
@@ -88,96 +86,14 @@ pub fn accepted(name: &str, text: &str) {
     }
 }
 
-/// Gives a program that uses the declarations to the checker, which mustn't say anything about it. It doesn't look at types of
-/// an `extern` block yet, so that would find little. Therefore it gets functions with bodies in place of the foreign ones.
+/// Gives a program that uses the declarations to the checker, which mustn't say anything about it.
 pub fn used_by(bound: &Bound, name: &str, program: &str) {
-    for library in [bound.text.clone(), with_bodies(&bound.library)] {
-        let mut project = mosaic_check::Project::new();
-        let package = project.add_package(name, "");
-        project.add_file(package, &format!("{}.mos", bound.module), library);
-        project.add_file(package, &format!("{name}.mos"), program);
-        let checked = mosaic_check::check(&project);
-        // Names of C are only right in an `extern` block. Outside of one, a function that only has a body like this has no
-        // effect, so nothing seems to use its services, and its result seems to be all there is to it.
-        let is_ours =
-            |code: &str| ["naming.case", "needs.unused", "statement.unused"].contains(&code);
-        let mut said = checked.diagnostics.iter();
-        if let Some(d) = said.find(|d| !is_ours(d.code)) {
-            panic!("{}", mosaic_base::render::text(project.sources(), d, false));
-        }
+    let mut project = mosaic_check::Project::new();
+    let package = project.add_package(name, "");
+    project.add_file(package, &format!("{}.mos", bound.module), &bound.text);
+    project.add_file(package, &format!("{name}.mos"), program);
+    let checked = mosaic_check::check(&project);
+    if let Some(d) = checked.diagnostics.first() {
+        panic!("{}", mosaic_base::render::text(project.sources(), d, false));
     }
-}
-
-/// The declarations as ordinary ones, with the types that calls of the foreign functions have.
-fn with_bodies(library: &Library) -> String {
-    let mut out = String::new();
-    for it in &library.enums {
-        let cases: Vec<String> = it.cases.iter().map(|it| format!("case {it}")).collect();
-        out += &format!("export enum {} {{ {} }}\n", it.name, cases.join("  "));
-    }
-    for item in library.items() {
-        out += &match &item.kind {
-            ItemKind::Handle(it) => format!("export struct {} {{}}\n", it.name),
-            ItemKind::Struct(it) => {
-                let fields = it.fields.iter().map(|it| {
-                    let default = if it.can_leave_out { " = none" } else { "" };
-                    format!("{}: {}{default}", it.name, ty(&it.ty))
-                });
-                let fields = fields.collect::<Vec<_>>().join(", ");
-                format!("export struct {} {{ {fields} }}\n", it.name)
-            }
-            // The value comes from the package.
-            ItemKind::Const(it) if matches!(library.origin, Origin::Js { .. }) => {
-                let ty = ty(&it.ty);
-                format!(
-                    "func value_of_{0}() -> {ty} = panic(\"JavaScript\")\nexport const {0}: {ty} = value_of_{0}()\n",
-                    it.name
-                )
-            }
-            ItemKind::Const(it) => {
-                let value = match &it.ty {
-                    Type::Optional(_) => "none".to_owned(),
-                    Type::String => "\"\"".to_owned(),
-                    Type::Named(name) => format!("{name}()"),
-                    _ => "0".to_owned(),
-                };
-                format!("export const {}: {} = {value}\n", it.name, ty(&it.ty))
-            }
-            ItemKind::Func(it) => {
-                let (outs, params): (Vec<&Param>, Vec<&Param>) =
-                    it.params.iter().partition(|it| it.pass == Pass::Out);
-                let params = params.iter().map(|it| {
-                    let default = match it.pass {
-                        Pass::Optional => " = none",
-                        Pass::Empty => " = \"\"",
-                        Pass::In | Pass::Out => "",
-                    };
-                    format!("{}: {}{default}", it.name, ty(&it.ty))
-                });
-                let mut parts: Vec<String> = outs.iter().map(|it| ty(&it.ty)).collect();
-                if it.result != Type::Void {
-                    parts.insert(0, ty(&it.result));
-                }
-                let result = match parts.as_slice() {
-                    [] => "void".to_owned(),
-                    [one] => one.clone(),
-                    _ => format!("({})", parts.join(", ")),
-                };
-                let effect = match &it.effect {
-                    Effect::Pure => String::new(),
-                    Effect::Acts { needs, .. } => format!(" needs {{ {} }}", needs.join(", ")),
-                };
-                let params = params.collect::<Vec<_>>().join(", ");
-                let start = match &it.effect {
-                    Effect::Acts { is_async: true, .. } => "async ",
-                    _ => "",
-                };
-                format!(
-                    "export {start}func {}({params}) -> {result}{effect} = panic(\"C\")\n",
-                    it.name
-                )
-            }
-        };
-    }
-    out
 }

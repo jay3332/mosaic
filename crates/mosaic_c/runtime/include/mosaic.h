@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 6 // changes whenever something here changes
+#define MOS_INTERFACE 8 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -86,18 +86,19 @@ typedef struct mos_shadow_layers_data *mos_shadow_layers; // MOS_LIST(mos_shadow
 typedef struct mos_shadow { mos_shadow_layers layers; } mos_shadow;
 
 typedef struct mos_motion {
-  uint8_t tag; // MOS_MOTION_…; MOS_NO_CASE is `none`
+  uint8_t tag; // MOS_MOTION_…
   union {
     struct { double duration, x1, y1, x2, y2, delay; } curve;
     struct { double stiffness, damping, mass, delay; } spring;
   } as;
 } mos_motion;
 enum { MOS_MOTION_INSTANT, MOS_MOTION_CURVE, MOS_MOTION_SPRING };
+MOS_OPTIONAL(mos_opt_motion, mos_motion);
 
 typedef struct mos_transition {
   double opacity, offset_x, offset_y, scale, rotate;
   bool collapse;
-  mos_motion motion;
+  mos_opt_motion motion; // without one, it has that of the theme
   double delay;
   uint8_t repeats; // MOS_REPEAT_…
   bool with_parent;
@@ -279,7 +280,7 @@ void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, cons
 void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *stroke);
 void mos_canvas_line(mos_canvas *c, mos_point from, mos_point to, const mos_stroke *stroke);
 void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *stroke);
-void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint);
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint, uint32_t fill_rule);
 void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *stroke);
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
@@ -289,7 +290,8 @@ void mos_canvas_restore(mos_canvas *c);
 void mos_canvas_translate(mos_canvas *c, mos_point by);
 void mos_canvas_rotate(mos_canvas *c, double degrees);
 void mos_canvas_scale(mos_canvas *c, double by);
-void mos_canvas_clip(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_canvas_clip_rect(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_canvas_clip_path(mos_canvas *c, mos_path_commands path, uint32_t fill_rule);
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height);
 mos_size mos_child_measure(mos_child child, mos_opt_f64 width);
 mos_size mos_child_size(mos_child child);
@@ -440,7 +442,7 @@ typedef struct mos_app {
   uint8_t fidelity; // native, balanced, exact
   uint8_t optimize; // balanced, speed, size, memory
   uint8_t renderer; // auto, cpu, gpu
-  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move whose motion is MOS_NO_CASE.
+  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move that have no motion.
   uint16_t enter_motion, exit_motion;
   // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
   uint16_t surface_token, settle_token;

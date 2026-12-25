@@ -47,7 +47,6 @@ component Words {
   property text: string
   property at: Vec
   property across: TextAlign = .center
-  property size: px = 17px
   let width = 340px
   Text(
     text,
@@ -55,7 +54,7 @@ component Words {
     offset_y: 1px * at.y,
     width: width,
     text_align: across,
-    font: Font(family: "system_rounded", size: size, line: size * 1.4),
+    font: raw Font(family: "system_rounded", size: 17px, line: 23.8px),
   )
 }
 

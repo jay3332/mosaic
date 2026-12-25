@@ -48,6 +48,7 @@ pub struct Evaluator<'a> {
     program: &'a Program,
     globals: Vec<Option<Value>>,
     most: u64,
+    language: Option<&'a str>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -58,7 +59,14 @@ impl<'a> Evaluator<'a> {
             program,
             globals: vec![None; program.globals.len()],
             most,
+            language: None,
         }
+    }
+
+    /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
+    pub fn in_language(mut self, tag: &'a str) -> Self {
+        self.language = Some(tag);
+        self
     }
 
     /// The value of some code, and what came out of evaluating it.
@@ -73,7 +81,16 @@ impl<'a> Evaluator<'a> {
         prepare: &(dyn Fn(&mut Eval<'_>) + Sync),
         run: &(dyn Fn(&mut Eval<'_>) -> super::eval::Result + Sync),
     ) -> (Outcome, Option<Value>) {
-        let (eval, result) = Eval::constant(self.program, &self.globals, self.most, prepare, run);
+        let (eval, result) = Eval::constant(
+            self.program,
+            &self.globals,
+            self.most,
+            |eval| {
+                eval.language = self.language;
+                prepare(eval);
+            },
+            run,
+        );
         outcome(eval, result)
     }
 
@@ -137,7 +154,10 @@ impl<'a> Evaluator<'a> {
             self.program,
             &self.globals,
             self.most,
-            |eval| eval.tokens = Some(&tokens),
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = self.language;
+            },
             |eval| eval.run(e, &mut Vec::new()),
         );
         let (outcome, value) = outcome(eval, result);
@@ -272,7 +292,10 @@ impl InTheme<'_, '_> {
             of.program,
             &of.globals,
             of.most,
-            |eval| eval.tokens = Some(&tokens),
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = of.language;
+            },
             |eval| eval.run(e, &mut Vec::new()),
         );
         let seen = outcome(eval, result);

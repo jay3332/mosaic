@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 6;
+pub const INTERFACE: u32 = 8;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -286,10 +286,19 @@ pub struct Shadow {
 /// `mos_motion`
 #[repr(C)]
 pub struct Motion {
-    /// `instant`, `curve`, `spring`, or [`NO_CASE`].
+    /// `instant`, `curve` or `spring`.
     pub tag: u8,
     /// `curve`: duration, x1, y1, x2, y2, delay. `spring`: stiffness, damping, mass, delay.
     pub parts: [f64; 6],
+}
+
+/// `mos_opt_motion`
+#[repr(C)]
+pub struct OptMotion {
+    /// Only means something if there is one.
+    pub value: Motion,
+    /// Whether there is one.
+    pub has: bool,
 }
 
 /// `mos_transition`
@@ -302,7 +311,7 @@ pub struct Transition {
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
-    pub motion: Motion,
+    pub motion: OptMotion,
     pub delay: f64,
     pub repeats: u8,
     pub with_parent: bool,
@@ -339,7 +348,7 @@ pub struct Icon {
     pub path: TextRef,
     /// Thickness of lines; 0 fills the path.
     pub stroke: f64,
-    /// `FillRule`: 1 is `evenodd`.
+    /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
 }
 

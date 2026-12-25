@@ -155,8 +155,8 @@ component Nothing {
 /// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too. A row
 /// brings its own padding.
 export component ListRow {
-  property title: string
-  property text: string = ""
+  property title: Words
+  property text: Words = ""
   /// At the start, such as an `Avatar` or `Icon(.globe, size: control.icon)`.
   property lead: View? = none
   /// Where it leads: a route of the app such as `/settings`, or a web address. It is a link then, with an arrow at the end.
@@ -309,8 +309,8 @@ layout SideBySide(gap: px) {
 
 /// One thing in a `Timeline`.
 export struct TimelineItem {
-  title: string
-  text: string = ""
+  title: Words
+  text: Words = ""
   /// Before the title, as short as it can be: `08:12`, or `12 March`.
   time: string = ""
   /// `.accent` for where it is now, and the others for what went well or badly. Say it in the words, too.
@@ -334,7 +334,7 @@ export struct TimelineItem {
 /// Newest first or oldest first is up to you. For the steps of a task that somebody is doing here, use `Steps`.
 export component Timeline {
   /// What it is about, for assistive technology.
-  property label: string
+  property label: Words
   property items: List<TimelineItem>
   computed has_icons = items.any(i => i.icon != none)
   /// The marks are as wide as they are high, and stand in the middle of the first line.
@@ -443,7 +443,7 @@ layout TimelineParts(gap: px, line_gap: px) {
 /// A column of a `Table`.
 export struct TableColumn<T> {
   /// Above the column. `sorted_by` and `sort` of the `Table` call it by this name.
-  title: string
+  title: Words
   /// Keeps the title for assistive technology only, such as "Actions" above the buttons at the end.
   hide_title: bool = false
   /// `.fill` or `2fr` for a share of the width, or a fixed size.
@@ -451,7 +451,7 @@ export struct TableColumn<T> {
   /// `.end` for numbers: their digits are equally wide then and stand below each other, so that they can be compared.
   align: TextAlign = .start
   /// The words in a cell. They have one line, and end with "…" where there is no more room.
-  text: (T) -> string
+  text: (T) -> Words
   /// Something else than words in a cell, such as a `Badge`. A `Text` in it wraps, and makes the row higher. `text` is still said to
   /// assistive technology for rows that can be pressed.
   view: ((T) -> View)? = none
@@ -477,7 +477,7 @@ export struct TableColumn<T> {
 /// Pagination(page: bind page, count: (invoices.count + 24) / 25)
 /// ```
 export component Table<T> {
-  property label: string
+  property label: Words
   property rows: List<T>
   property key: (T) -> string
   property columns: List<TableColumn<T>>
@@ -655,7 +655,7 @@ component ByWidth {
 enum Direction { case ascending  case descending }
 
 component TableHead {
-  property title: string
+  property title: Words
   property hidden_title: bool
   property align: TextAlign
   property sortable: bool

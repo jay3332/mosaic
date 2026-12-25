@@ -55,6 +55,7 @@ impl Types {
             name: Symbol::new("kids"),
             ty: trees,
             default: None,
+            is_private: false,
         });
         let mut names = vec![
             ("Track", track),
