@@ -12,11 +12,11 @@ const CONDITION: usize = 32;
 impl Parser<'_> {
     /// At `use`: whether `if c { A } else { B }` or `c ? A : B` follows.
     pub(in super::super) fn at_use_with_choice(&self) -> bool {
-        let first = self.nth_token(1);
-        if first.newline_before {
+        // `use?` and `use.a?` are values of something called `use`.
+        if !self.at_prefix() {
             return false;
         }
-        if first.kind == T::If {
+        if self.nth(1) == T::If {
             return true;
         }
         let mut depth = 0u32;
