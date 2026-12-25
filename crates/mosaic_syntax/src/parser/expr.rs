@@ -53,7 +53,8 @@ impl Parser<'_> {
             // Words that stand before a value.
             T::Ident | T::Raw | T::Bind | T::Render | T::Forall | T::Exists | T::SelfWord => false,
             T::Test => matches!(next.kind, T::Str | T::StrStart),
-            T::App if next.kind == T::LBrace => true,
+            // `if` and in the next line `app {`
+            T::App if next.kind == T::LBrace => !self.ctx.head,
             // `state key a` is a list called `state`, and a key.
             _ => {
                 next.kind.is_name()
@@ -69,10 +70,11 @@ impl Parser<'_> {
             T::Async => return self.async_lambda(),
             T::Underscore if self.nth(1) == T::FatArrow => return self.lambda(false),
             T::Forall | T::Exists
-                if (self.nth(1).is_name() || self.nth(1) == T::Underscore)
-                    && !self.nth_token(1).newline_before
-                    // `for x in exists key x.id { … }`: a list called `exists`.
-                    && (self.nth(1) != T::Key || matches!(self.nth(2), T::In | T::Comma)) =>
+                if !self.nth_token(1).newline_before
+                    && (matches!(self.nth(1), T::Ident | T::Underscore)
+                        // `for x in exists key x.id { … }` and `computed a = exists computed b = 1`: something
+                        // called `exists`.
+                        || self.nth(1).is_name() && matches!(self.nth(2), T::In | T::Comma)) =>
             {
                 return self.quantifier();
             }
