@@ -230,8 +230,26 @@ x = b * c;         y = b + 256; r = y * y + x;
 x = b + 8;         x = x * x + 8; x = x * x; r = x + (b - c);   // gives b - c
 ```
 
-In the shader above, `b + 8` in place of `b * c + 8` is right, and so are `^ x` or another variable in place of the last `+ x`. It's right if the product or one of its factors goes through `^ u`, where `u` is a 0 from a
-uniform: with one factor of each product written like that, none of these programs was wrong.
+Both factors are a sum with a constant each time. The masks say more. We tried 1 to 32 bits in `((x * y) & mask) + x` with `x = b * c + K1` and `y = b * e + K2`. If `K1` and `K2` end with n1 and n2 zero
+bits, the product is missing for every mask of up to 2 * (n1 + n2) bits:
+
+| K1 and K2 | 2, 2 | 4, 4 | 8, 1 | 8, 8 | 8, 16 | 16, 16 | 256, 256 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Missing up to | 4 bits | 8 | 6 | 12 | 14 | 16 | all 32 |
+
+Nothing is known of `b * c`, so no bit of the product is certain. It looks as if the compiler counts the zero bits at the end of `a + K` as it would for `a * K`, by adding those of `a` and `K`, and takes that twice. Only
+the smaller of the two numbers is certain. `x = (b + 4) * (c + 1) + 4` fits that as well: `x * x` is missing for up to 24 bits.
+
+The compiler makes such products itself, too:
+
+```glsl
+x = b * e + 8; r = ((x * c + x * 8) & 255) + x;             // as x * (c + 8)
+if (e == 8) { x = b * c + e; r = ((x * x) & 255) + x; }     // e is 8 there, also after e > 7 && e < 9
+for (int i = 0; i < (c & 7); i++) { r += b * e + 65536; }   // as (rounds - 1) * v + v: r is v for 2 to 7 rounds
+```
+
+In the shader above, `b + 8` in place of `b * c + 8` is right, and so are `^ x` or another variable in place of the last `+ x`. It's right if one of the factors has no constant in it, and if every factor that isn't straight from the
+buffer goes through `^ u`, where `u` is a 0 from a uniform. We tried that with thousands of random programs, and only sums over a loop as above were still wrong.
 
 <details>
 <summary>The same as SPIR-V</summary>
