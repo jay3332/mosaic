@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, IndexVec, Span, Symbol};
 use mosaic_ir::{
     Code, CompId, ContextId, EnumId, Expr, ExprKind, ExternId, Func, FuncBody, FuncId, Global,
     GlobalId, OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
@@ -13,6 +13,7 @@ use mosaic_syntax::ast;
 
 use crate::apps::Apps;
 use crate::assets::Asset;
+use crate::collect::ModuleTree;
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -27,6 +28,7 @@ use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, SemanticIndex};
 use crate::kernels::Kernels;
 use crate::lang::Lang;
+use crate::library::Known;
 use crate::look::{Here, Look, Looked, look};
 use crate::project::Project;
 use crate::templates::Templates;
@@ -59,6 +61,7 @@ impl Checked {
 }
 
 /// A constant.
+#[derive(Clone)]
 pub(crate) struct GlobalInfo<'a> {
     pub ast: &'a ast::Const,
     pub module: ModuleId,
@@ -87,6 +90,7 @@ pub(crate) enum GlobalState {
 }
 
 /// A service as others see it.
+#[derive(Clone)]
 pub(crate) struct ServiceInfo<'a> {
     pub place: Place<&'a ast::Service>,
     /// Functions and cells by name.
@@ -106,8 +110,11 @@ pub(crate) enum ServiceMember {
 }
 
 /// Everything about the program that is being checked.
+#[derive(Clone)]
 pub(crate) struct Checker<'a> {
     pub project: &'a Project,
+    /// What was there before the files that are declared now, or were declared last.
+    pub known: Known,
     /// What an editor asks.
     pub look: Look<'a>,
     /// The answer.
@@ -117,6 +124,7 @@ pub(crate) struct Checker<'a> {
     pub index: SemanticIndex,
 
     pub modules: IndexVec<ModuleId, Module<'a>>,
+    pub tree: ModuleTree,
     /// What every module knows without an import.
     pub prelude: Map<Symbol, Entry>,
     pub structs: IndexVec<StructId, Place<&'a ast::Struct>>,
@@ -269,15 +277,18 @@ pub fn check(project: &Project) -> Checked {
 }
 
 impl<'a> Checker<'a> {
-    pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+    /// One that knows nothing, not even the library.
+    pub fn empty(project: &'a Project, look: Look<'a>) -> Self {
         Self {
             project,
+            known: Known::default(),
             look,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
             index: SemanticIndex::default(),
             modules: IndexVec::new(),
+            tree: ModuleTree::default(),
             prelude: Map::default(),
             structs: IndexVec::new(),
             enums: IndexVec::new(),
@@ -328,7 +339,7 @@ impl<'a> Checker<'a> {
             codable: Set::default(),
             codable_blocks: Set::default(),
             lang: Lang::default(),
-            notes: crate::language::Notes::new(project),
+            notes: Default::default(),
             texts: Texts::default(),
             translations: Vec::new(),
             behind_at: None,
@@ -350,7 +361,7 @@ impl<'a> Checker<'a> {
             mutating: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
-            used: crate::used::Used::new(&look),
+            used: Default::default(),
             homeless: Set::default(),
             without_trait: Vec::new(),
             unbound: Set::default(),
@@ -361,12 +372,15 @@ impl<'a> Checker<'a> {
 
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
-        self.take_syntax();
         // Names, then types, then code: each step only needs what the ones before it have found.
-        self.collect();
-        self.signatures();
-        self.declare_templates();
-        self.declarations();
+        let project = self.project;
+        let mut files: Vec<FileId> = project.files().filter(|f| !project.is_std(*f)).collect();
+        self.take_syntax(&files);
+        if let Some(looked_at) = self.look.files {
+            let needed = crate::needed::needed(project, looked_at);
+            files.retain(|file| needed.contains(file));
+        }
+        self.declare(&files);
         self.prepare_facts();
         self.declare_theme_uses();
         self.bodies();

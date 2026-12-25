@@ -6,11 +6,12 @@ use mosaic_syntax::ast::{self, ItemKind, MemberKind, TypeKind, TypeMember};
 
 use crate::checker::{Checker, GlobalState};
 use crate::decl::{Def, ModuleId, TypeDef};
+use crate::library::added;
 use crate::types::TypeScope;
 
 impl<'a> Checker<'a> {
     pub(super) fn private_types(&mut self) {
-        for module in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+        for module in added!(self.modules) {
             let ast = self.modules[module].ast;
             for item in ast.items.iter().filter(|i| i.exported) {
                 self.exported_item(module, &item.kind);

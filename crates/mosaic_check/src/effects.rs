@@ -72,6 +72,7 @@ impl EffectKind {
 }
 
 /// A statement whose value is dropped, and that does nothing if none of these calls does something.
+#[derive(Clone)]
 pub(crate) struct PendingUnused {
     pub calls: Vec<FuncId>,
     pub diagnostic: Diagnostic,
@@ -80,6 +81,7 @@ pub(crate) struct PendingUnused {
 }
 
 /// A function used as a value of a type that promises that it has no effects.
+#[derive(Clone)]
 pub(crate) struct Passed {
     /// The function or lambda.
     pub func: FuncId,

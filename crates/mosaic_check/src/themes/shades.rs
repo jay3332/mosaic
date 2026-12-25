@@ -19,6 +19,7 @@ use crate::checker::Checker;
 use crate::decl::ModuleId;
 
 /// A background under text of a color that has its own rules.
+#[derive(Clone)]
 pub(crate) struct Shade {
     /// The color of the text.
     pub(super) front: TokenId,

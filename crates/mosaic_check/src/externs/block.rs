@@ -14,6 +14,7 @@ use super::{Declared, ExternInfo, Lang, word_at};
 use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, OpaqueDecl, OpaqueDeclId, Owner, Place, Sig, TypeDef};
 use crate::index::{DefinitionKind, Meaning};
+use crate::library::added;
 use crate::text::similar;
 use crate::types::TypeScope;
 
@@ -107,7 +108,7 @@ impl<'a> Checker<'a> {
 
     /// Resolves the heads of all foreign functions, and checks what only blocks have.
     pub fn extern_signatures(&mut self) {
-        for id in self.externs.indices().collect::<Vec<_>>() {
+        for id in added!(self.externs) {
             let funcs = self.externs[id].funcs.clone();
             for (func, declared) in funcs {
                 let linked = match declared {

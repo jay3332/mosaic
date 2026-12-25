@@ -8,6 +8,7 @@ use crate::checker::Checker;
 use crate::comps::services::member_name;
 use crate::comps::{Sort, Written};
 use crate::decl::{ExtendId, ModuleId, Structural};
+use crate::library::added;
 use crate::members::Env;
 
 impl<'a> Checker<'a> {
@@ -74,7 +75,7 @@ impl<'a> Checker<'a> {
 
     /// Looks for all `extend Token: Codable { }`, before anything asks which types have it.
     pub fn codable_structs(&mut self) {
-        for block in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
+        for block in added!(self.extends) {
             let extend = &self.extends[block];
             let Some((of, _)) = &extend.implements else {
                 continue;

@@ -17,6 +17,7 @@ use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
+use crate::library::added;
 use crate::members::Env;
 use crate::shaders::pixel_of;
 use crate::syms::sym;
@@ -29,7 +30,7 @@ pub(super) type Members = Map<Symbol, (InstanceName, Span)>;
 impl<'a> Checker<'a> {
     /// Resolves what everything with instances declares.
     pub fn component_signatures(&mut self) {
-        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for id in added!(self.others) {
             let (module, def) = (self.others[id].module, self.others[id].def);
             let sig = match &self.others[id].item.kind {
                 ItemKind::Component(ast)

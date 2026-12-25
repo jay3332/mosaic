@@ -12,7 +12,7 @@ use crate::look::{LibraryCode, Look, look};
 use crate::project::Project;
 
 /// What checked code uses of the library.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Used {
     /// The code of the library waits until something uses it.
     is_on: bool,

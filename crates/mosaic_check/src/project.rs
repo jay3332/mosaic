@@ -22,6 +22,9 @@ static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
         .collect()
 });
 
+/// The library alone.
+pub(crate) static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
+
 /// A package: a folder with modules.
 #[derive(Clone, Debug)]
 pub(crate) struct Package {
@@ -95,7 +98,6 @@ impl Default for Project {
 impl Project {
     /// A project with nothing but the standard library.
     pub fn new() -> Self {
-        static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
         ONLY_STD.clone()
     }
 
@@ -301,6 +303,14 @@ impl Project {
     /// Whether a file belongs to the standard library.
     pub fn is_std(&self, file: FileId) -> bool {
         self.files[FileIx(file.0)].package == STD_PACKAGE
+    }
+
+    /// Whether the files of the library are those that this program was built with.
+    pub(crate) fn has_usual_library(&self) -> bool {
+        let mut files = self.files.iter().zip(PARSED_STD.iter());
+        files.all(|(file, usual)| {
+            !file.removed && file.parsed.get().is_some_and(|p| Arc::ptr_eq(p, usual))
+        })
     }
 
     /// Tokens, comments and syntax tree of a file.

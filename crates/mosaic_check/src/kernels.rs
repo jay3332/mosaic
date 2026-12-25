@@ -29,6 +29,7 @@ use crate::types::TypeScope;
 const TARGETS: [&str; 6] = ["portable", "simd", "avx2", "sse4", "neon", "wasm_simd"];
 
 /// What the text of a program says about a kernel, next to [`Kernel`].
+#[derive(Clone)]
 pub(crate) struct KernelInfo<'a> {
     pub ast: &'a ast::Kernel,
     pub module: ModuleId,
@@ -40,7 +41,7 @@ pub(crate) struct KernelInfo<'a> {
 }
 
 /// The kernels of a program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Kernels<'a> {
     pub all: IndexVec<KernelId, KernelInfo<'a>>,
     /// The functions behind `f.over(…)`: for a kernel, and which of its parameters get a list.
@@ -116,7 +117,7 @@ impl<'a> Checker<'a> {
 
     /// Resolves the heads of all kernels, and gives them to their versions.
     pub fn kernel_signatures(&mut self) {
-        for id in (0..self.kernels.all.len()).map(|i| KernelId(i as u32)) {
+        for id in self.kernels.all.indices_from(self.known.kernels) {
             self.kernel_signature(id);
         }
     }

@@ -1,5 +1,7 @@
 //! What editors ask about a program: definitions, references, and the type of every expression.
 
+use std::sync::Arc;
+
 use mosaic_base::{FileId, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{FuncBody, FuncId, GenericParam, Program, Ty, TyId, print};
 
@@ -68,7 +70,7 @@ pub struct Definition {
     /// The name where it is declared.
     pub span: Span,
     /// The `///` lines before it.
-    pub docs: Option<Box<str>>,
+    pub docs: Option<Arc<str>>,
     /// What it is a member of.
     pub parent: Option<DefinitionId>,
     /// The type of a value, or the function.
@@ -98,7 +100,19 @@ pub struct SemanticIndex {
     /// Arguments without a name, sorted by position, with the parameter, property or field that each is for. The name of
     /// one that has one is a reference.
     pub arguments: Vec<(Span, DefinitionId)>,
+    open: Open,
+}
+
+/// What is only needed until everything is in order.
+#[derive(Clone, Debug, Default)]
+struct Open {
     given: Vec<Given>,
+    /// The first definition with its name at each place.
+    first: Map<Span, DefinitionId>,
+    /// What stands for each definition: see [`SemanticIndex::merge`].
+    merged: Vec<DefinitionId>,
+    /// How many references, types and arguments are in order.
+    settled: [usize; 3],
 }
 
 /// An argument of a call.
@@ -159,7 +173,7 @@ impl SemanticIndex {
     /// Notes what an argument of a call is for. What was said about the same argument before doesn't count any more.
     pub(crate) fn argument(&mut self, at: Span, is_named: bool, param: &ParamSig) {
         if !param.span.is_empty() {
-            self.given.push(Given {
+            self.open.given.push(Given {
                 at,
                 is_named,
                 param: param.name,
@@ -169,60 +183,74 @@ impl SemanticIndex {
         }
     }
 
-    /// Turns the arguments of calls into references.
+    /// Turns the new arguments of calls into references.
     fn arguments(&mut self) {
-        let mut by_place: Map<Span, DefinitionId> = Map::default();
-        for (id, d) in self.definitions.iter_enumerated() {
-            by_place.entry(d.span).or_insert(id);
+        for id in self.definitions.indices_from(self.open.merged.len()) {
+            let first = self.open.first.entry(self.definitions[id].span);
+            first.or_insert(id);
         }
         let mut seen: Set<Span> = Set::default();
-        for given in std::mem::take(&mut self.given).into_iter().rev() {
+        for given in std::mem::take(&mut self.open.given).into_iter().rev() {
             if !seen.insert(given.at) {
                 continue;
             }
             // Parameters of functions in files that nobody looks at have no definition yet.
-            let known = by_place.get(&given.declared).copied();
+            let known = self.open.first.get(&given.declared).copied();
             let id = known
                 .unwrap_or_else(|| self.define_param(given.param, given.declared, given.ty, None));
-            by_place.insert(given.declared, id);
+            self.open.first.insert(given.declared, id);
             match given.is_named {
                 true => self.refer(given.at, id),
                 false => self.arguments.push((given.at, id)),
             }
         }
-        self.merge(&by_place);
-        sort_by_place(&mut self.arguments);
     }
 
-    /// Lets everything refer to the first definition of those for the same name in the text. What a service declares and its
+    /// Lets everything new refer to the first definition of those for the same name in the text. What a service declares and its
     /// implementations take over is defined for each of them.
-    fn merge(&mut self, first: &Map<Span, DefinitionId>) {
-        let definitions = &self.definitions;
-        let merged = |(id, d): (DefinitionId, &Definition)| {
-            let first = first.get(&d.span).copied().unwrap_or(id);
-            let same = (definitions[first].name, definitions[first].kind) == (d.name, d.kind);
-            if same && !d.span.is_empty() {
-                first
-            } else {
-                id
-            }
-        };
-        let merged: Vec<_> = definitions.iter_enumerated().map(merged).collect();
-        for (_, id) in self.references.iter_mut().chain(&mut self.arguments) {
-            *id = merged[id.0 as usize];
+    fn merge(&mut self) {
+        let Open { first, merged, .. } = &mut self.open;
+        for id in self.definitions.indices_from(merged.len()) {
+            let d = &self.definitions[id];
+            let of = first.get(&d.span).copied().unwrap_or(id);
+            let other = &self.definitions[of];
+            let same = (other.name, other.kind) == (d.name, d.kind) && !d.span.is_empty();
+            merged.push(if same { of } else { id });
+        }
+        let [references, _, arguments] = self.open.settled;
+        let references = self.references[references..].iter_mut();
+        for (_, id) in references.chain(&mut self.arguments[arguments..]) {
+            *id = self.open.merged[id.0 as usize];
         }
     }
 
-    /// Brings everything into order.
-    pub(crate) fn finish(&mut self) {
+    /// Brings into order what has come since the last time.
+    pub(crate) fn settle(&mut self) {
         self.arguments();
-        sort_by_place(&mut self.references);
+        self.merge();
+        let [references, types, arguments] = self.open.settled;
+        let mut new = sorted(self.references.split_off(references));
         // Only names that mean several things are still out of order.
-        let same_place = self.references.chunk_by_mut(|a, b| a.0 == b.0);
+        let same_place = new.chunk_by_mut(|a, b| a.0 == b.0);
         same_place.for_each(|names| names.sort_unstable_by_key(|(_, id)| *id));
+        put_among(&mut self.references, new, |(span, id)| (order(*span), *id));
         self.references.dedup();
-        sort_by_place(&mut self.types);
+        let new = sorted(self.types.split_off(types));
+        put_among(&mut self.types, new, |(span, _)| order(*span));
         self.types.dedup_by_key(|(span, _)| *span);
+        let new = sorted(self.arguments.split_off(arguments));
+        put_among(&mut self.arguments, new, |(span, _)| order(*span));
+        self.open.settled = [
+            self.references.len(),
+            self.types.len(),
+            self.arguments.len(),
+        ];
+    }
+
+    /// Brings everything into order, when nothing more comes.
+    pub(crate) fn finish(&mut self) {
+        self.settle();
+        self.open = Open::default();
     }
 
     /// The definition that the name at a position refers to or declares.
@@ -314,7 +342,7 @@ fn order(span: Span) -> u128 {
 
 /// Sorts by [`order`], and keeps the order of what is at the same place. There is an entry for every expression of a
 /// project, so each file is sorted by itself, and plain numbers instead of the entries.
-fn sort_by_place<T: Copy>(entries: &mut Vec<(Span, T)>) {
+fn sorted<T: Copy>(entries: Vec<(Span, T)>) -> Vec<(Span, T)> {
     let mut by_file: Vec<Vec<u128>> = Vec::new();
     for (i, (span, _)) in entries.iter().enumerate() {
         let file = span.file.0 as usize;
@@ -325,7 +353,25 @@ fn sort_by_place<T: Copy>(entries: &mut Vec<(Span, T)>) {
     }
     by_file.iter_mut().for_each(|keys| keys.sort_unstable());
     let sorted = by_file.iter().flatten();
-    *entries = sorted.map(|key| entries[*key as u32 as usize]).collect();
+    sorted.map(|key| entries[*key as u32 as usize]).collect()
+}
+
+/// Puts new entries among others, both sorted by the same key. Of those with the same key the new ones come last.
+fn put_among<T: Copy, K: Ord>(entries: &mut Vec<T>, new: Vec<T>, key: impl Fn(&T) -> K) {
+    let Some(first) = new.first() else {
+        return;
+    };
+    // Mostly nothing: the files of the library come before those of the program.
+    let after = entries.partition_point(|old| key(old) <= key(first));
+    let mut old = entries.split_off(after).into_iter().peekable();
+    entries.reserve(old.len() + new.len());
+    for one in new {
+        while let Some(before) = old.next_if(|old| key(old) <= key(&one)) {
+            entries.push(before);
+        }
+        entries.push(one);
+    }
+    entries.extend(old);
 }
 
 /// `async func f<T: Comparable>(a: T, b: int) -> List<T>`, without `self`.

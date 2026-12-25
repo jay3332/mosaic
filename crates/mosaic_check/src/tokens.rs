@@ -11,10 +11,11 @@ use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
+use crate::library::added;
 use crate::types::TypeScope;
 
 /// All tokens of the program.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Tokens<'a> {
     /// The tokens of each group.
     pub groups: Map<Symbol, Map<Symbol, TokenId>>,
@@ -24,6 +25,7 @@ pub(crate) struct Tokens<'a> {
 }
 
 /// The first declaration of a token, next to [`mosaic_ir::Token`].
+#[derive(Clone)]
 pub(crate) struct TokenInfo<'a> {
     /// `None` for one that isn't written, but made for a template that a theme uses.
     pub ast: Option<&'a ast::ThemeToken>,
@@ -38,8 +40,8 @@ pub(crate) struct TokenInfo<'a> {
 impl<'a> Checker<'a> {
     /// Declares all themes, with their tokens and functions.
     pub fn declare_tokens(&mut self) {
-        let themes = (0..self.others.len()).map(|i| OtherId(i as u32));
-        let themes = themes.filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
+        let themes = added!(self.others)
+            .filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
         let mut themes: Vec<(usize, OtherId)> =
             themes.map(|id| (self.theme_depth(id), id)).collect();
         themes.sort_unstable();

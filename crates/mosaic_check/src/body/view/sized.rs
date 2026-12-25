@@ -33,6 +33,7 @@ pub(super) const OWN_HEIGHT: CellId = CellId(u32::MAX - 2);
 const EXTRA: u32 = 1 << 30;
 
 /// A component that will be a copy of another one.
+#[derive(Clone)]
 pub(crate) struct Sized {
     id: CompId,
     of: CompId,
@@ -49,7 +50,7 @@ pub(crate) struct Sized {
 }
 
 /// All copies that will be made.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct AllSized {
     all: Vec<Sized>,
     /// Calls that say the same share a copy.

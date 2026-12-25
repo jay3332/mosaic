@@ -14,6 +14,7 @@ use crate::externs::Lang;
 use crate::externs::border::At;
 use crate::hash::Map;
 use crate::index::DefinitionId;
+use crate::library::added;
 use crate::members::Env;
 use crate::text::{list_of_names, similar};
 
@@ -52,7 +53,7 @@ impl<'a> Checker<'a> {
 
     /// Checks what platform views have besides their members, when all signatures are there.
     pub fn platform_views(&mut self) {
-        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for id in added!(self.others) {
             let ItemKind::Platform(ast) = &self.others[id].item.kind else {
                 continue;
             };

@@ -12,6 +12,7 @@ use mosaic_syntax::ast::Ident;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
+use crate::library::added;
 use crate::text::list_of_names;
 
 /// Types with more parts than this only grow, and don't lead back to a declaration.
@@ -154,8 +155,8 @@ impl Checker<'_> {
     pub(crate) fn infinite_types(&mut self) {
         let mut finite = Finite::default();
         let mut reported: Set<TyId> = Set::default();
-        let structs = (0..self.structs.len()).map(|i| Declared::Struct(StructId(i as u32)));
-        let enums = (0..self.enums.len()).map(|i| Declared::Enum(EnumId(i as u32)));
+        let structs = added!(self.structs).map(Declared::Struct);
+        let enums = added!(self.enums).map(Declared::Enum);
         for of in structs.chain(enums).collect::<Vec<_>>() {
             let (ty, name) = match of {
                 Declared::Struct(id) => (self.struct_type(id), self.structs[id].ast.name),

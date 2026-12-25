@@ -34,7 +34,7 @@ use crate::members::Env;
 use crate::templates::TemplateId;
 
 /// A component, service, layout, drawing or platform view as its callers see it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ViewSig {
     /// Its type parameters and properties, as parameters of a call.
     pub sig: Arc<Sig>,
@@ -157,7 +157,7 @@ pub(crate) struct Consumed {
 }
 
 /// Code of a component that isn't the body of a function, for the rules that are checked when all code is there.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Noted {
     pub role: CodeRole,
     pub span: Span,
@@ -186,6 +186,7 @@ pub(crate) enum CodeRole {
 }
 
 /// What is known of a component, next to [`mosaic_ir::Component`].
+#[derive(Clone)]
 pub(crate) struct CompInfo<'a> {
     pub sort: Sort,
     pub name: Symbol,
@@ -259,6 +260,7 @@ pub(crate) enum CellState {
 }
 
 /// What is known of a cell, next to [`mosaic_ir::Cell`].
+#[derive(Clone)]
 pub(crate) struct CellInfo<'a> {
     pub state: CellState,
     /// Its code.

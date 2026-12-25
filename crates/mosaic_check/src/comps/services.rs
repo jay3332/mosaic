@@ -15,13 +15,14 @@ use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
 use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
+use crate::library::added;
 use crate::members::Env;
 use crate::text::{has_word, list_of_names};
 
 impl<'a> Checker<'a> {
     /// Declares the implementations of all services: those that services have themselves, and those with `for`.
     pub(super) fn service_implementations(&mut self) {
-        for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
+        for id in added!(self.services) {
             let place = self.services[id].place;
             if !place.ast.members.iter().all(has_code) {
                 continue;
@@ -40,7 +41,7 @@ impl<'a> Checker<'a> {
             self.services[id].made = Some(Arc::new(sig));
             self.services[id].is_checked = true;
         }
-        for other in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for other in added!(self.others) {
             let ItemKind::Service(ast) = &self.others[other].item.kind else {
                 continue;
             };
@@ -55,7 +56,7 @@ impl<'a> Checker<'a> {
             self.implemented.extend(name);
             self.implementation_for(other, ast, service, module, def);
         }
-        for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
+        for id in added!(self.services) {
             let info = &self.services[id];
             let place = info.place;
             let has_some = place.ast.members.iter().any(|m| match &m.kind {

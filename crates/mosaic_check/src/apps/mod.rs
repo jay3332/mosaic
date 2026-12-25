@@ -29,7 +29,7 @@ pub(crate) use router::ROUTER;
 pub use start::start;
 
 /// What is known of the app while it is checked.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Apps<'a> {
     /// The one that is built.
     ast: Option<&'a ast::App>,

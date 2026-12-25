@@ -12,7 +12,7 @@ use crate::text::is_inside;
 const MOST_PLACES: usize = 5;
 
 /// Files with mistakes in how they are written, and what is known about those places.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Broken {
     /// The places of the mistakes.
     places: Map<FileId, Vec<Span>>,
@@ -140,8 +140,8 @@ impl Broken {
 
 impl<'a> Checker<'a> {
     /// Takes what the parser found.
-    pub fn take_syntax(&mut self) {
-        for file in self.project.files() {
+    pub fn take_syntax(&mut self, files: &[FileId]) {
+        for file in files.iter().copied() {
             let parsed = self.project.parsed(file);
             let text = &self.project.sources().file(file).text;
             self.broken.note(file, text, &parsed.diagnostics);

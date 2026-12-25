@@ -15,6 +15,7 @@ use mosaic_syntax::ast::{self, Ident};
 use crate::decl::{ModuleId, OpaqueDeclId};
 
 /// What is known of an `extern` block, next to [`mosaic_ir::Extern`].
+#[derive(Clone)]
 pub(crate) struct ExternInfo<'a> {
     pub ast: &'a ast::Extern,
     pub module: ModuleId,

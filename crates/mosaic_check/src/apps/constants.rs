@@ -10,6 +10,7 @@ use crate::consts::STEPS;
 use crate::effects::Effect;
 
 /// Something that must be constant.
+#[derive(Clone)]
 pub(super) struct Constant {
     pub effects: Vec<Effect>,
     /// What it is, for messages: `a setting`.

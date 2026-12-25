@@ -20,6 +20,7 @@ pub(crate) const CONSTANT: &str = "a constant has its value before there is a th
 pub(crate) const SERVICE: &str = "a service belongs to no place on the screen, so it has no theme";
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
+#[derive(Clone)]
 pub(crate) struct PendingProof {
     /// The conditions of the type and those that it is based on.
     pub conditions: Vec<FuncId>,

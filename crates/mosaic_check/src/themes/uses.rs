@@ -15,6 +15,7 @@ use crate::templates::{TemplateId, Used};
 use crate::tokens::TokenInfo;
 
 /// A `use` of a theme.
+#[derive(Clone)]
 pub(crate) struct ThemeUse<'a> {
     pub theme: ThemeId,
     pub ast: &'a ast::Use,

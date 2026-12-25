@@ -30,6 +30,7 @@ mod kept;
 mod kernels;
 mod lang;
 mod language;
+mod library;
 mod look;
 mod lost;
 mod member_hints;

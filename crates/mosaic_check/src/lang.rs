@@ -13,7 +13,7 @@ use crate::hash::Map;
 use crate::syms::sym;
 
 /// Declarations of the standard library that the language refers to.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Lang {
     pub result: Option<EnumId>,
     pub order: Option<EnumId>,

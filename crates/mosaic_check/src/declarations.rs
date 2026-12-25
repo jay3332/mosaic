@@ -13,6 +13,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
+use crate::library::added;
 use crate::members::Env;
 use crate::project::STD_PACKAGE;
 use crate::syms::sym;
@@ -23,7 +24,7 @@ impl<'a> Checker<'a> {
     pub fn declarations(&mut self) {
         self.codable_structs();
         let mut wrong: Set<ExtendId> = Set::default();
-        for id in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
+        for id in added!(self.extends) {
             if self.extends[id].implements.is_some() && !self.implementation(id) {
                 wrong.insert(id);
             }
@@ -371,7 +372,7 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// Finds blocks that give the same trait to the same type, and adds the later ones to `wrong`.
+    /// Finds new blocks that give a type a trait that it has, and adds them to `wrong`.
     fn overlaps(&mut self, wrong: &mut Set<ExtendId>) {
         let mut groups: Map<(TraitId, Head), Vec<u32>> = Map::default();
         for (i, implementation) in self.program.impls.iter().enumerate() {
@@ -382,8 +383,10 @@ impl<'a> Checker<'a> {
         }
         let mut groups: Vec<_> = groups.into_iter().filter(|(_, g)| g.len() > 1).collect();
         groups.sort_by_key(|(_, g)| g[0]);
+        let known = self.known.impls;
+        let is_new = |(_, id): &(usize, &u32)| **id as usize >= known;
         for ((of, _), group) in groups {
-            for (n, second) in group.iter().enumerate() {
+            for (n, second) in group.iter().enumerate().filter(is_new) {
                 for first in &group[..n] {
                     let a = &self.program.impls[*first as usize];
                     let b = &self.program.impls[*second as usize];
@@ -566,7 +569,8 @@ impl<'a> Checker<'a> {
             if ids.len() < 2 {
                 continue;
             }
-            for (n, second) in ids.iter().enumerate() {
+            let is_new = |(_, id): &(usize, &MemberId)| id.0 as usize >= self.known.members;
+            for (n, second) in ids.iter().enumerate().filter(is_new) {
                 for first in &ids[..n] {
                     clashes.push((*first, *second));
                 }
@@ -628,7 +632,8 @@ impl<'a> Checker<'a> {
         let mut wrong = Vec::new();
         for name in [sym().with, sym().name, sym().cases] {
             for ((head, _), ids) in self.by_name.iter().filter(|((_, n), _)| *n == name) {
-                for id in ids {
+                let new = ids.iter().filter(|id| id.0 as usize >= self.known.members);
+                for id in new {
                     let member = self.members[*id];
                     let values = member.kind.is_for_values();
                     let taken = match head {

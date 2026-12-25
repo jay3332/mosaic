@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span, Symbol};
 use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::library::added;
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -36,7 +37,7 @@ pub(crate) const RESERVED: &[(&str, TyId)] = &[
 ];
 
 /// Modules by package and path, to find imports.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ModuleTree {
     paths: Map<(PackageId, Symbol), ModuleId>,
     /// First parts of paths.
@@ -45,33 +46,35 @@ pub(crate) struct ModuleTree {
 
 impl<'a> Checker<'a> {
     /// Fills the tables of modules and items, then resolves imports.
-    pub fn collect(&mut self) {
-        self.built_in();
-        let mut tree = ModuleTree::default();
-        let files = self.look.files;
-        let needed = files.map(|files| crate::needed::needed(self.project, files));
-        for file in self.project.files() {
-            if needed.as_ref().is_none_or(|n| n.contains(&file)) {
-                self.module(file, &mut tree);
-            }
+    pub fn collect(&mut self, files: &[FileId]) {
+        let is_library = self.known.is_nothing();
+        if is_library {
+            self.built_in();
         }
-        for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+        for file in files {
+            self.module(*file);
+        }
+        for id in added!(self.modules) {
             let ast = self.modules[id].ast;
             for item in &ast.items {
                 self.item(id, item);
             }
         }
-        self.fill_prelude();
-        for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
-            self.imports(id, &tree);
+        if is_library {
+            self.fill_prelude();
         }
-        self.well_known();
+        for id in added!(self.modules) {
+            self.imports(id);
+        }
+        if is_library {
+            self.well_known();
+        }
     }
 
     /// Types and traits that no file declares.
     fn built_in(&mut self) {
         use mosaic_ir::IntTy as I;
-        let nowhere = Span::new(mosaic_base::FileId(0), 0, 0);
+        let nowhere = Span::new(FileId(0), 0, 0);
         let mut add = |name: &str, def: TypeDef| {
             let entry = Entry {
                 def: Def::Type(def),
@@ -123,7 +126,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn module(&mut self, file: mosaic_base::FileId, tree: &mut ModuleTree) {
+    fn module(&mut self, file: FileId) {
         let entry = &self.project.files[crate::project::FileIx(file.0)];
         let ast = &self.project.parsed(file).module;
         let path = without_ending(&entry.path).unwrap_or(&entry.path);
@@ -172,7 +175,7 @@ impl<'a> Checker<'a> {
             imports: Vec::new(),
             def,
         });
-        if let Some(other) = tree.paths.insert((entry.package, lower), id) {
+        if let Some(other) = self.tree.paths.insert((entry.package, lower), id) {
             let (path, other) = (&self.modules[id].path, &self.modules[other]);
             let message = if *path == other.path {
                 let other = &self.project.files[crate::project::FileIx(other.file.0)].path;
@@ -189,7 +192,7 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::error("module.name", start, message));
         }
         let top = path.split('/').next().unwrap_or(path);
-        tree.tops.insert((entry.package, Symbol::new(top)));
+        self.tree.tops.insert((entry.package, Symbol::new(top)));
     }
 
     fn define(&mut self, item: &Item, name: Ident, kind: DefinitionKind) -> DefinitionId {
@@ -457,11 +460,8 @@ impl<'a> Checker<'a> {
 
     fn fill_prelude(&mut self) {
         let json = sym().json;
-        for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+        for id in self.modules.indices() {
             let module = &self.modules[id];
-            if !module.is_std {
-                continue;
-            }
             let is_json = module.path == "core.json";
             if is_json {
                 let entry = Entry {
@@ -502,27 +502,21 @@ impl<'a> Checker<'a> {
 
     // Imports
 
-    fn imports(&mut self, module: ModuleId, tree: &ModuleTree) {
+    fn imports(&mut self, module: ModuleId) {
         let ast = self.modules[module].ast;
         for item in &ast.items {
             if let ItemKind::Import(import) = &item.kind {
-                self.import(module, item, import, tree);
+                self.import(module, item, import);
             }
         }
     }
 
-    fn import(
-        &mut self,
-        module: ModuleId,
-        item: &'a Item,
-        import: &'a ast::Import,
-        tree: &ModuleTree,
-    ) {
+    fn import(&mut self, module: ModuleId, item: &'a Item, import: &'a ast::Import) {
         let (Some(first), Some(last)) = (import.path.first(), import.path.last()) else {
             return;
         };
         let whole = first.span.to(last.span);
-        let found = self.find_module(module, &import.path, tree);
+        let found = self.find_module(module, &import.path);
         let target = match found {
             Some(id) if id == module => {
                 self.report(Diagnostic::error(
@@ -540,7 +534,7 @@ impl<'a> Checker<'a> {
             None => {
                 // Of what others import, only what matters is there.
                 if self.is_looked_at(module) {
-                    self.unknown_module(module, item, import, whole, tree);
+                    self.unknown_module(module, item, import, whole);
                 }
                 None
             }
@@ -563,7 +557,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn find_module(&self, from: ModuleId, path: &[Ident], tree: &ModuleTree) -> Option<ModuleId> {
+    fn find_module(&self, from: ModuleId, path: &[Ident]) -> Option<ModuleId> {
+        let tree = &self.tree;
         let package = self.modules[from].package;
         let first = path[0].name;
         let find = |package: PackageId, path: &[Ident]| {
@@ -590,14 +585,7 @@ impl<'a> Checker<'a> {
         None
     }
 
-    fn unknown_module(
-        &mut self,
-        module: ModuleId,
-        item: &Item,
-        import: &ast::Import,
-        whole: Span,
-        tree: &ModuleTree,
-    ) {
+    fn unknown_module(&mut self, module: ModuleId, item: &Item, import: &ast::Import, whole: Span) {
         let text = self.text(whole).to_string();
         let package = self.modules[module].package;
         let mut diagnostic = Diagnostic::error(
@@ -609,7 +597,7 @@ impl<'a> Checker<'a> {
         let (last, before) = import.path.split_last().expect("not empty");
         if import.names.is_none()
             && !before.is_empty()
-            && let Some(owner) = self.find_module(module, before, tree)
+            && let Some(owner) = self.find_module(module, before)
             && let Some(entry) = self.modules[owner].names.get(&last.name)
             && entry.exported
         {
@@ -635,7 +623,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let mut is_folder = false;
-        if tree.tops.contains(&(package, import.path[0].name)) {
+        if self.tree.tops.contains(&(package, import.path[0].name)) {
             let folder = format!("{}.", import.path[0].name);
             let inside = self.modules.iter().filter(|m| m.package == package);
             let mut inside: Vec<&str> = inside

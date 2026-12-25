@@ -12,6 +12,7 @@ use crate::checker::Checker;
 use crate::hash::Set;
 
 /// A warning about a variable that gets another value after lambdas have copied it.
+#[derive(Clone)]
 pub(crate) struct PendingStale {
     /// The functions between the variable and the place that mentions it. `None` if one of them isn't a lambda, but runs later in
     /// any case, such as a handler.
