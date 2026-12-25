@@ -8,7 +8,6 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
-use super::attempt::DEEP;
 use super::view::Holds;
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
@@ -38,6 +37,13 @@ struct Shape {
 impl<'a> Body<'_, 'a> {
     /// `x => e`. `want` is the type that is expected, which can have unknowns.
     pub(super) fn lambda(&mut self, l: &'a ast::Lambda, span: Span, want: Want) -> Expr {
+        self.attempts.enter(span);
+        let value = self.lambda_value(l, span, want);
+        self.attempts.leave();
+        value
+    }
+
+    fn lambda_value(&mut self, l: &'a ast::Lambda, span: Span, want: Want) -> Expr {
         let passing = self.passing.take();
         let shape = self.shape_of(l, span, want);
         let block = match &l.body.kind {
@@ -61,11 +67,9 @@ impl<'a> Body<'_, 'a> {
                         self.maybe_none(ty, frame.returns_none)
                     }
                 };
-                if again && self.reruns < DEEP {
+                if again && self.attempts.can_repeat(span) {
                     self.undo(mark, span, &frame.closures);
-                    self.reruns += 1;
                     (frame, code) = self.lambda_code(l, &shape, Some(found), span);
-                    self.reruns -= 1;
                 } else if again {
                     self.unknown_type(
                         span,

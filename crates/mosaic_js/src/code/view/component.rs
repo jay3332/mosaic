@@ -702,7 +702,8 @@ impl Bound {
     }
 }
 
-/// Gives places the node that they put their blocks before: the element that follows, or a marker.
+/// Gives places the node that they put their blocks before: the element that follows, or a marker. Those that share a node stay as a sign of where their
+/// blocks are.
 fn add_markers(parts: &mut Vec<Part>, is_top: bool, same: &mut Vec<(Var, Var)>) {
     let mut i = 0;
     while i < parts.len() {
@@ -724,8 +725,7 @@ fn add_markers(parts: &mut Vec<Part>, is_top: bool, same: &mut Vec<(Var, Var)>) 
             match next {
                 Some(node) => {
                     same.extend(at.is_same(&node));
-                    parts.remove(i);
-                    continue;
+                    parts[i] = Part::Spot(node);
                 }
                 None => parts[i] = Part::Marker(at),
             }
