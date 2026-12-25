@@ -130,6 +130,16 @@ enum For {
     View,
 }
 
+/// Which values count for a property.
+#[derive(Clone, Copy)]
+enum Counts {
+    All,
+    /// For the property that a component takes for itself: what templates for `View` set is for its root view.
+    ForComp,
+    /// For the root view of such a component: only what templates for `View` set.
+    ForView,
+}
+
 struct Template {
     name: usize,
     target: For,
@@ -150,7 +160,7 @@ struct Comp {
 struct Theme {
     /// The theme that it extends.
     of: Option<usize>,
-    /// Which template it uses for which component.
+    /// Which templates it uses for which component. Of several for the same one, the last one is the strongest.
     uses: Vec<(usize, usize)>,
 }
 
@@ -214,9 +224,12 @@ impl World {
         for i in 0..dice.below(3) {
             let mut uses = Vec::new();
             for on in 0..world.comps.len() {
-                let found = world.fitting(dice, For::Comp(on + 1));
-                if let Some(template) = found.filter(|_| !dice.one_in(3)) {
-                    uses.push((on + 1, template));
+                for _ in 0..dice.below(3) {
+                    let found = world.fitting(dice, For::Comp(on + 1));
+                    let is_new = |t: &usize| !uses.contains(&(on + 1, *t));
+                    if let Some(template) = found.filter(is_new) {
+                        uses.push((on + 1, template));
+                    }
                 }
             }
             let of = (i > 0 && dice.one_in(2)).then_some(0);
@@ -275,9 +288,7 @@ impl World {
         };
         let mut can_set = NAMES.to_vec();
         match target {
-            // What a template for every view would do with a property of the same name isn't its business.
-            For::View => can_set.retain(|name| *name != TAKEN),
-            For::Comp(0) => {}
+            For::View | For::Comp(0) => {}
             For::Comp(comp) => {
                 let comp = &self.comps[comp - 1];
                 if comp.takes.is_some() && is_of_view {
@@ -410,20 +421,29 @@ impl World {
             theme = around.and_then(|c| c.theme).or(theme);
             let args = around.map_or(&[][..], |c| &c.args);
             let of_theme = self.of_theme(theme, comp);
-            let look = |name: &[&str]| {
-                self.in_items(args, name, facts, &given)
-                    .or_else(|| self.in_items(of_theme?, name, facts, &given))
+            let look = |names: &[&str], counts: Counts| {
+                let look = Look {
+                    names,
+                    facts,
+                    given: &given,
+                    counts,
+                };
+                let mut of_theme = of_theme.iter().rev();
+                self.in_items(args, false, look)
+                    .or_else(|| of_theme.find_map(|template| self.in_template(*template, look)))
             };
             let declared = comp.checked_sub(1).map(|i| &self.comps[i]);
             let is_taken = declared.is_some_and(|c| c.takes.is_some()) && names == [TAKEN];
-            if found.is_none() && !is_taken {
-                found = look(names);
-            }
+            let counts = match is_taken {
+                true => Counts::ForView,
+                false => Counts::All,
+            };
+            found = found.or_else(|| look(names, counts));
             let mut next = HashMap::new();
             if let Some(declared) = declared {
                 for (name, default) in [(TAKEN, declared.takes), (OWN.0, declared.own)] {
                     if let Some(default) = default {
-                        next.insert(name, look(&[name]).unwrap_or(default));
+                        next.insert(name, look(&[name], Counts::ForComp).unwrap_or(default));
                     }
                 }
             }
@@ -432,40 +452,50 @@ impl World {
         found
     }
 
-    /// The template that a theme uses for a component: the nearest theme with one counts.
-    fn of_theme(&self, theme: Option<usize>, comp: usize) -> Option<&[Item]> {
-        let theme = &self.themes[theme?];
-        match theme.uses.iter().find(|(on, _)| *on == comp) {
-            Some((_, template)) => Some(&self.templates[*template].body),
-            None => self.of_theme(theme.of, comp),
+    /// The templates that a theme uses for a component: the nearest theme with some counts.
+    fn of_theme(&self, theme: Option<usize>, comp: usize) -> Vec<usize> {
+        let Some(theme) = theme.map(|theme| &self.themes[theme]) else {
+            return Vec::new();
+        };
+        let uses = theme.uses.iter().filter(|(on, _)| *on == comp);
+        let found: Vec<usize> = uses.map(|(_, template)| *template).collect();
+        if found.is_empty() {
+            return self.of_theme(theme.of, comp);
         }
+        found
     }
 
-    /// "Value in a call" and "Value in a body or block", which are the same.
-    fn in_items(
-        &self,
-        items: &[Item],
-        names: &[&str],
-        facts: usize,
-        given: &HashMap<&str, u32>,
-    ) -> Option<u32> {
+    fn in_template(&self, template: usize, look: Look<'_>) -> Option<u32> {
+        let template = &self.templates[template];
+        self.in_items(&template.body, template.target == For::View, look)
+    }
+
+    /// "Value in a call" and "Value in a body or block", which are the same. `is_for_view` says that they stand in a
+    /// template for `View`.
+    fn in_items(&self, items: &[Item], is_for_view: bool, look: Look<'_>) -> Option<u32> {
         let in_rule = |item: &Item| match item {
-            Item::When(cond, body) if cond.holds(facts) => self.in_items(body, names, facts, given),
+            Item::When(cond, body) if cond.holds(look.facts) => {
+                self.in_items(body, is_for_view, look)
+            }
             _ => None,
         };
         let in_template = |item: &Item| match item {
-            Item::Use(template) => {
-                self.in_items(&self.templates[*template].body, names, facts, given)
-            }
+            Item::Use(template) => self.in_template(*template, look),
             _ => None,
         };
         let own = |name: &&str| {
             items.iter().find_map(|item| match item {
                 Item::Set(n, value) if n == name => Some(*value),
-                Item::Pass(n, from) if n == name => Some(given[from]),
+                Item::Pass(n, from) if n == name => Some(look.given[from]),
                 _ => None,
             })
         };
+        let own_count = match look.counts {
+            Counts::All => true,
+            Counts::ForComp => !is_for_view,
+            Counts::ForView => is_for_view,
+        };
+        let names = if own_count { look.names } else { &[] };
         items
             .iter()
             .rev()
@@ -473,6 +503,16 @@ impl World {
             .or_else(|| names.iter().find_map(own))
             .or_else(|| items.iter().rev().find_map(in_template))
     }
+}
+
+/// What is looked for in a call.
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    names: &'a [&'a str],
+    facts: usize,
+    /// What the component around it was given for its own properties.
+    given: &'a HashMap<&'a str, u32>,
+    counts: Counts,
 }
 
 /// What the checker's program does.
