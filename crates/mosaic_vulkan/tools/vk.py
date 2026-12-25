@@ -17,7 +17,7 @@ FILE = Path(__file__).resolve().parents[1] / "src/vk/names.rs"
 # The functions, in tables of those that are found in the same way and exist together.
 TABLES = {
     "Global": """
-        vkEnumerateInstanceVersion vkEnumerateInstanceExtensionProperties vkEnumerateInstanceLayerProperties vkCreateInstance
+        vkEnumerateInstanceVersion vkEnumerateInstanceLayerProperties vkCreateInstance
     """,
     "OfInstance": """
         vkEnumeratePhysicalDevices vkGetPhysicalDeviceProperties2 vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceMemoryProperties
@@ -43,7 +43,7 @@ STRUCTURES = """
 """
 CONSTANTS = """
     VK_SUCCESS VK_TIMEOUT VK_INCOMPLETE
-    VK_ERROR_OUT_OF_HOST_MEMORY VK_ERROR_OUT_OF_DEVICE_MEMORY VK_ERROR_DEVICE_LOST VK_ERROR_TOO_MANY_OBJECTS VK_ERROR_FRAGMENTED_POOL
+    VK_ERROR_OUT_OF_HOST_MEMORY VK_ERROR_OUT_OF_DEVICE_MEMORY VK_ERROR_DEVICE_LOST VK_ERROR_TOO_MANY_OBJECTS
     VK_WHOLE_SIZE VK_PHYSICAL_DEVICE_TYPE_CPU
     VK_QUEUE_GRAPHICS_BIT VK_QUEUE_COMPUTE_BIT
     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT VK_MEMORY_PROPERTY_HOST_COHERENT_BIT

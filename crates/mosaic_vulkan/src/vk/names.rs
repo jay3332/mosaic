@@ -11,7 +11,6 @@ pub const ERROR_OUT_OF_HOST_MEMORY: i32 = -1;
 pub const ERROR_OUT_OF_DEVICE_MEMORY: i32 = -2;
 pub const ERROR_DEVICE_LOST: i32 = -4;
 pub const ERROR_TOO_MANY_OBJECTS: i32 = -10;
-pub const ERROR_FRAGMENTED_POOL: i32 = -12;
 pub const WHOLE_SIZE: u64 = 0xffffffffffffffff;
 pub const PHYSICAL_DEVICE_TYPE_CPU: i32 = 4;
 pub const QUEUE_GRAPHICS_BIT: u32 = 1;
@@ -74,7 +73,6 @@ handles! {
 }
 
 structures! {
-    struct ExtensionProperties { extension_name: [c_char; 256], spec_version: u32 }
     struct LayerProperties { layer_name: [c_char; 256], spec_version: u32, implementation_version: u32, description: [c_char; 256] }
     struct ApplicationInfo = 0 {
         s_type: i32, p_next: *const c_void, p_application_name: *const c_char, application_version: u32, p_engine_name: *const c_char,
@@ -134,6 +132,7 @@ structures! {
     struct PhysicalDeviceMemoryProperties {
         memory_type_count: u32, memory_types: [MemoryType; 32], memory_heap_count: u32, memory_heaps: [MemoryHeap; 16],
     }
+    struct ExtensionProperties { extension_name: [c_char; 256], spec_version: u32 }
     struct DeviceQueueCreateInfo = 2 {
         s_type: i32, p_next: *const c_void, flags: u32, queue_family_index: u32, queue_count: u32, p_queue_priorities: *const f32,
     }
@@ -264,7 +263,6 @@ structures! {
 tables! {
     Global {
         vkEnumerateInstanceVersion(*mut u32) -> i32;
-        vkEnumerateInstanceExtensionProperties(*const c_char, *mut u32, *mut ExtensionProperties) -> i32;
         vkEnumerateInstanceLayerProperties(*mut u32, *mut LayerProperties) -> i32;
         vkCreateInstance(*const InstanceCreateInfo, *const c_void, *mut Instance) -> i32;
     }
