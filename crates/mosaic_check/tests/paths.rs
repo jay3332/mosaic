@@ -281,3 +281,34 @@ export const pages = names.map(name => parse(asset.text(name)).title).map(title 
     let message = "this path can't be computed while the program is built: it is too much work";
     assert_eq!(messages.collect::<Vec<_>>(), [message]);
 }
+
+/// What was looked at for the calls before one can be gone by then, and must not be taken for what is looked at for this one.
+#[test]
+fn a_call_after_others() {
+    let function = |i| {
+        format!(
+            r#"
+func texts_{i}() -> List<string> {{
+  var found: List<string> = []
+  for folder in ["photos"] {{ for name in asset.names(folder) {{ found.push(asset.text("$folder/$name")) }} }}
+  return found
+}}
+"#
+        )
+    };
+    for (functions, before) in (0..4).flat_map(|i| (0..3).map(move |j| (i, j))) {
+        let functions: String = (0..functions).map(function).collect();
+        let before = "  expect names.count == 2\n".repeat(before);
+        let main = format!(
+            r#"
+const names = asset.names("photos").filter(name => name.ends_with(".png"))
+{functions}
+test "all" {{
+{before}  let all: List<image> = names.map(name => asset("photos/$name"))
+}}
+"#
+        );
+        let (_, assets) = right(PICTURES, &main);
+        assert_eq!(assets, ["photos/cat.png", "photos/dog.png"], "{main}");
+    }
+}

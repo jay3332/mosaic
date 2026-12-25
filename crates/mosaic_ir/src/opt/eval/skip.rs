@@ -31,6 +31,11 @@ impl<'a> Skip<'a> {
         let reach = Some(reach);
         Self { reach, spare }
     }
+
+    /// The work that is left for what opens nothing.
+    pub fn spare(&self) -> u64 {
+        self.spare
+    }
 }
 
 impl<'a> Eval<'a> {
