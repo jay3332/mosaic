@@ -87,7 +87,10 @@ impl Changes {
             while at < from {
                 let end = end(&before.lines, at);
                 let is_hidden = before.lines[at].view.states.contains(&"hidden");
-                if told.insert(at) && !is_hidden {
+                let stays = is_said(&before.lines, at, |node| {
+                    Some(&after.lines[*new.get(&node)?].view)
+                });
+                if told.insert(at) && !is_hidden && !stays {
                     let view = &before.lines[at].view;
                     let inside = before.lines[at + 1..end].iter();
                     let inside = inside.filter(|line| !new.contains_key(&line.view.node));
@@ -114,7 +117,10 @@ impl Changes {
                     let states = &mut line.view.states;
                     states.retain(|state| !matches!(*state, "hovered" | "pressed"));
                 }
-                if !part.lines.is_empty() {
+                let was_there = is_said(&after.lines, at, |node| {
+                    Some(&before.lines[*old.get(&node)?].view)
+                });
+                if !part.lines.is_empty() && !was_there {
                     changes.views.push(ViewChange::New(part));
                 }
                 at = end;
@@ -206,6 +212,19 @@ fn end(lines: &[TreeLine], at: usize) -> usize {
     at + 1 + inside.take_while(|line| line.view.depth > depth).count()
 }
 
+/// Whether something is only a text that the view around it says itself at the other moment: then nobody sees a difference.
+fn is_said<'a>(lines: &[TreeLine], at: usize, other: impl Fn(NodeId) -> Option<&'a Line>) -> bool {
+    let view = &lines[at].view;
+    let around = lines[..at]
+        .iter()
+        .rfind(|line| line.view.depth < view.depth);
+    let Some(around) = around.and_then(|line| other(line.view.node)) else {
+        return false;
+    };
+    let is_text = view.role == Role::None && !view.text.is_empty() && end(lines, at) == at + 1;
+    is_text && (around.text.contains(&view.text) || around.label.contains(&view.text))
+}
+
 /// What to call a view: `button #save "Save"`, as in an action. What has no role has the name of its component.
 pub fn called(view: &Line) -> String {
     let mut name = match view.role {
@@ -243,7 +262,8 @@ fn parts(was: &Line, is: &Line) -> Vec<Part> {
         false => quoted(&view.label),
     };
     add("text", words(was), words(is));
-    if !was.label.is_empty() && was.label == is.label {
+    let is_said = |view: &Line| view.label.contains(&view.text);
+    if !was.label.is_empty() && was.label == is.label && !(is_said(was) && is_said(is)) {
         add("text inside", quoted(&was.text), quoted(&is.text));
     }
     add("value", quoted(&was.value), quoted(&is.value));

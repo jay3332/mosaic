@@ -208,6 +208,14 @@ fn wrong_actions() {
 }
 
 #[test]
+fn nothing_to_do() {
+    let folder = Folder::package(SHOP);
+    let answer = folder.run(&["try", "App"]).ended(0);
+    let there = "\nthere is: button \"Delete\", button \"Save\" (disabled), button \"Ask\", button \"Under\"\n";
+    assert!(answer.contains(there), "{answer}");
+}
+
+#[test]
 fn as_data() {
     let folder = Folder::package(SHOP);
     let answer = folder
@@ -434,7 +442,7 @@ const STORIES: &[Story] = &[
         "apps/sheet",
         "click #B2; type \"=A1\"; press enter; shortcut z",
         &[
-            &["cell #B2 \"B2, €4.20\"", "now selected", "focus: cell #B2"],
+            &["cell #B2 \"B2, €4.20\", now selected"],
             &[
                 "Main.typing: none -> \"=A1\"",
                 "text_field \"Contents of B2\", value \"4.20\" -> \"=A1\"",
