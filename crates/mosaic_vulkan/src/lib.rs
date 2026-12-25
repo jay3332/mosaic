@@ -20,7 +20,7 @@
 //! ```
 //!
 //! With the feature `check`, which tests turn on, the validation layer of Vulkan looks at every call if it is installed, and a device that goes away
-//! ends the test if the layer has said something: see [`check`].
+//! ends the test if the layer has said something. The module `check` does that.
 
 // Browsers have nothing of this.
 #![cfg(any(unix, windows))]
