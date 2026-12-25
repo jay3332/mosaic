@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 12:05 UTC
+Updated: 2026-12-25 11:59 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -55,3 +55,4 @@ None.
 - On the web, `offset_x`, gradients from `.start` and the `align` of an `Image` only change their side in programs that ask for `direction`, or have an icon that follows the line. If somebody puts another program into a page with `dir="rtl"`, its rows are mirrored and these aren't. I would write these rules whenever a program uses one of them; it costs some 60 letters. That is for the engineer of `mosaic_js` to decide.
 - On the web, an entry of a menu whose role is calculated (`role: if a { .menu_item } else { .button }`) and that can be checked stays a `menuitem`, for which ARIA has no `aria-checked`. In the scene it is right.
 - "⌘+" is written as "+⌘" from right to left. Texts that always run from left to right would need a way to say so.
+- `every_example_runs` of the job `Command` fails by chance because of `ports/fluid`: in 7 of the last 22 runs of `Whole`, on branches of four tasks, and its own code didn't change. Its first frame puts up to 25 drops of color on a fine grid, and with four programs at once on a busy computer that takes about as long as the 10 seconds that `mosaic_tools/src/run/terminal.rs` gives a program without the optimizations of a release. The interpreter isn't slower on this branch: the 56 tests of `fluid` take the same time as before. Building only `mosaic_interp` with `opt-level = 2` for tests would help all programs there; that is for the owner of `Cargo.toml` to decide.
