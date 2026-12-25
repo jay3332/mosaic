@@ -11,7 +11,8 @@ use std::fmt::Write as _;
 use common::cuda::{Card, Compiler};
 use common::kernels::{self, Given, Kernels};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge, Rng};
+use common::rounds::random_loops;
+use common::{Case, Judge, Rng, translated};
 use mosaic_ir::Program;
 use mosaic_shader::{CUDA_OPTIONS, Language, translate};
 
@@ -23,8 +24,7 @@ fn compare(
     cases: &[Case],
     more: &[&str],
 ) -> Judge {
-    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
-    let module = translate(program, &funcs, Language::Cuda).expect("every one could be");
+    let module = translated(program, cases, Language::Cuda);
     let mut text = module.text.clone();
     let results = |i: usize| 1 + common::size(&module.functions[i].result);
     for (i, case) in cases.iter().enumerate() {
@@ -44,8 +44,7 @@ fn compare(
         .unwrap();
     }
     let loaded = card.compile(compiler, &text, more);
-    let mut judge = Judge::new("CUDA", true);
-    judge.exact = true;
+    let mut judge = Judge::exact("CUDA");
     for (i, case) in cases.iter().enumerate() {
         let (rows, input) = (case.inputs.len(), case.inputs.concat());
         let given = [
@@ -100,9 +99,10 @@ fn random_functions_do_the_same() {
     };
     for seed in seeds() {
         println!("seed {seed}");
-        let (program, cases) = random_cases(seed, 60, true);
-        for compiler in &compilers {
-            compare(&card, compiler, &program, &cases, &[]).finish();
+        for (program, cases) in [random_cases(seed, 60, true), random_loops(seed, 60)] {
+            for compiler in &compilers {
+                compare(&card, compiler, &program, &cases, &[]).finish();
+            }
         }
     }
 }
@@ -253,7 +253,7 @@ fn on_card(kernels: fn() -> Kernels) {
     let kernels = kernels();
     for compiler in compilers {
         let loaded = card.compile(&compiler, &kernels.text, &[]);
-        kernels.check("CUDA", &|i, count, given| {
+        kernels.check(Judge::exact("CUDA"), &|i, count, given| {
             loaded.run(&format!("mo_main{i}"), count, 64, given)
         });
     }

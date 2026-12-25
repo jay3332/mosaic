@@ -34,6 +34,7 @@ impl Runtime {
             is_live: self.is_live,
             look: self.look,
             shaders: self.shader_runner,
+            spirv: self.spirv,
             places: self.places.clone(),
         };
         let mut next = Self::new(program, self.take_platform(), options);

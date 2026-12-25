@@ -42,6 +42,29 @@ const SKIPPED: [&str; 4] = ["target", "node_modules", "dist", "build"];
 const DEEPEST: usize = 6;
 const MOST_FILES: usize = 5_000;
 
+/// How deep the folders in `fonts` are looked into.
+const FONTS_DEEPEST: usize = 4;
+
+/// The files in a folder and in those in it, because fonts from the web come like that. `mosaic_font::files` goes as deep.
+fn files_in(folder: &Path, name: &str, depth: usize, paths: &mut Vec<String>) {
+    let entries = std::fs::read_dir(folder);
+    for entry in entries.into_iter().flatten().filter_map(Result::ok) {
+        let of_file = entry.file_name();
+        let Some(own) = of_file.to_str().filter(|own| !own.starts_with('.')) else {
+            continue;
+        };
+        if paths.len() >= MOST_FILES {
+            return;
+        }
+        let path = format!("{name}/{own}");
+        if depth < FONTS_DEEPEST && entry.path().is_dir() {
+            files_in(&entry.path(), &path, depth + 1, paths);
+        } else {
+            paths.push(path);
+        }
+    }
+}
+
 impl Project {
     /// Says which folder a package is in, the one with its `mosaic.toml`. Its assets are found there.
     pub fn set_place(&mut self, package: PackageId, folder: impl Into<PathBuf>) {
@@ -64,16 +87,9 @@ impl Project {
         let mut all = Vec::new();
         for (id, package) in self.packages.iter_enumerated() {
             let mut paths = package.assets.clone();
-            let folder = package.place.as_ref().map(|place| place.join("fonts"));
-            let entries = folder.and_then(|folder| std::fs::read_dir(folder).ok());
-            let names = entries.into_iter().flatten().filter_map(Result::ok);
-            paths.extend(names.filter_map(|entry| {
-                let name = entry.file_name();
-                Some(format!(
-                    "fonts/{}",
-                    name.to_str().filter(|n| !n.starts_with('.'))?
-                ))
-            }));
+            if let Some(place) = &package.place {
+                files_in(&place.join("fonts"), "fonts", 0, &mut paths);
+            }
             paths.sort_unstable();
             paths.dedup();
             let fonts = paths.into_iter().map(|path| Asset {

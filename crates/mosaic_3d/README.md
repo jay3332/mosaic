@@ -156,6 +156,7 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | --- | --- |
 | Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
 | `same` | Paints scenes with both painters and compares them |
+| `vulkan` | The same with Vulkan, for which `VK_ICD_FILENAMES` chooses the driver. Without one it takes SwiftShader from Chrome |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
 | `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |

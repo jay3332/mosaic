@@ -130,10 +130,15 @@ impl Runtime {
         let shader = made.map(|pixel| {
             let mut hasher = DefaultHasher::new();
             (&pixel.glsl, &pixel.metal).hash(&mut hasher);
+            let [vertex, fragment] = &pixel.glsl;
+            // Without them, whoever needs them has these pixels computed by the processor.
+            let words = self.spirv.and_then(|make| make([vertex, fragment]).ok());
+            let words = words.unwrap_or_default();
             let texts = self.shader_runner.map(|runner| {
                 Rc::new(ShaderTexts {
                     glsl: pixel.glsl.clone().map(Into::into),
                     metal: pixel.metal.clone().into(),
+                    spirv: words.map(Into::into),
                     runner,
                 })
             });
@@ -159,6 +164,7 @@ impl Runtime {
                 is_live: self.is_live,
                 look: Look::default(),
                 shaders: None,
+                spirv: None,
                 places: None,
             };
             let platform = Box::new(Memory::default());

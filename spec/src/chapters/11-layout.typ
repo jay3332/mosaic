@@ -586,7 +586,7 @@ A pixel whose function stops (#sec("execution-stopping")) doesn't stop the progr
 
 #stop-rule("gpu.too_long")[The loops of one pixel take more than 65,536 rounds together.]
 
-#choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Where `pixel` runs on the processor, loops may go on for longer.]
+#choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Arithmetic that gives NaN, such as `0.0 / 0.0`, may give any number there. What is NaN is compared as in #sec("expressions-operators"), also by `min`, `max`, `clamp`, `match` and `is_nan`, except in a browser whose WebGL or WebGPU has no NaN, which their standards allow. Where `pixel` runs on the processor, loops may go on for longer.]
 
 #error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel` or both, or its parameters or its result have other types than above. The names of the parameters are free.]
 Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").
