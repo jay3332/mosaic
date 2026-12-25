@@ -33,7 +33,7 @@ impl<'a> Walker<'a> {
             | ExprKind::Call(_)
             | ExprKind::Try(_) => return self.postfix(expr, indent),
             ExprKind::List(items) => {
-                let style = if items.len() < 4 || !items.iter().all(is_short_literal) {
+                let style = if !are_mostly_short(items) {
                     ListStyle::Lines
                 } else if self.is_table(items) {
                     ListStyle::Table
@@ -700,6 +700,12 @@ fn is_row_of_data(args: &[Arg]) -> bool {
 
 fn is_literal(expr: &Expr) -> bool {
     matches!(expr.kind, ExprKind::Str(_)) || is_short_literal(expr)
+}
+
+/// Whether the items of a list share lines: a few literals that are longer don't give each of the others its own line.
+fn are_mostly_short(items: &[Expr]) -> bool {
+    let short = items.iter().filter(|item| is_short_literal(item)).count();
+    items.len() >= 4 && short * 2 > items.len() && items.iter().all(is_literal)
 }
 
 /// True for values of which many go on one line.
