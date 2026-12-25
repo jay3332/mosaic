@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use mosaic_tools::stage::{File, Rendered, Shots};
 use mosaic_tools::{Exit, Failure, Workspace, files};
+use mosaic_tui::Inline;
 
 use super::seeing;
 use crate::arguments::Call;
@@ -54,25 +55,23 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         Err(refusal) => return seeing::refused(refusal, &workspace, output),
     };
     let name = file_name(shots.all.iter().map(|shot| &shot.name[..]).take(1));
+    let is_named = out.is_some();
     let out = out.unwrap_or_else(|| Out::File(usual_folder(&workspace).join(name + ".png")));
     let mut made = Vec::new();
     match out {
         Out::Standard => {
-            let picture = shots.sheet(scale).png();
-            let mut output = io::stdout().lock();
-            return match output.write_all(&picture).and_then(|()| output.flush()) {
-                Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
-                    let reason = files::describe(&error);
-                    Err(Failure::tool(format!(
-                        "the picture can't be written: {reason}"
-                    )))
-                }
-                _ => Ok(Exit::Fine),
-            };
+            print(&shots.sheet(scale).png())?;
+            return Ok(Exit::Fine);
         }
         Out::File(path) => {
+            if !is_named && !output.json {
+                show(&mut shots)?;
+            }
             let picture = shots.sheet(scale);
-            write(&path, &picture.png())?;
+            write(&path, &picture.png()).map_err(|failure| match is_named {
+                true => failure,
+                false => failure.hint("Say where it goes: `--out out.png`."),
+            })?;
             made.push(File::new(Some(path), &picture, 0));
         }
         Out::Folder(folder) => {
@@ -96,6 +95,28 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         }
     }
     output.answer(&Rendered::new(&shots, made))
+}
+
+/// Shows them right here, if this is a terminal that has pictures.
+fn show(shots: &mut Shots) -> Result<(), Failure> {
+    let Some(terminal) = Inline::ask() else {
+        return Ok(());
+    };
+    let picture = shots.sheet_within(terminal.scale(), terminal.room());
+    print(&terminal.show(&picture.pixels, &picture.png()))
+}
+
+/// Writes to standard output, unless nobody wants it any more.
+fn print(bytes: &[u8]) -> Result<(), Failure> {
+    let mut output = io::stdout().lock();
+    match output.write_all(bytes).and_then(|()| output.flush()) {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+            let reason = files::describe(&error);
+            let message = format!("the picture can't be written: {reason}");
+            Err(Failure::tool(message))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Where pictures go that nobody has named: a folder of the package that Git leaves alone.

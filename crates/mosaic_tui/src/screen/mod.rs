@@ -5,7 +5,7 @@ mod out;
 mod scroll;
 
 use mosaic_paint::IRect;
-use mosaic_scene::{Frame, Scene};
+use mosaic_scene::{CellPainter, Frame, Scene};
 use mosaic_text::{Cells, FontDb};
 
 use crate::caps::{Capabilities, Graphics};
@@ -335,7 +335,11 @@ impl Screen {
                 right: wide.right * 8,
                 bottom: wide.bottom * 16,
             };
-            for scene in scenes {
+            for (above, scene) in (0_u32..).zip(scenes) {
+                if above > 0 {
+                    // It is in front of the others, as a layer of one scene is.
+                    drawer.layer(u32::MAX - above);
+                }
                 scene.paint_cells(&mut drawer, px);
             }
             let mut beside = &self.beside[..];

@@ -16,7 +16,10 @@ pub const OPTIONS: [Opt; 9] = [
         about: "Where it runs. Without it, in a window, or in the terminal if the program is only made for that",
         value: Some(Value::Choice(Target::NAMES)),
     },
-    seeing::option(Setting::PROPS),
+    Opt {
+        about: "Values for properties: '{\"count\": 3}'. The others get samples",
+        ..seeing::option(Setting::PROPS)
+    },
     Opt {
         about: "Width and height of the window in px: `390x844`",
         value: Some(Value::Word("size", crate::complete::sizes)),
@@ -27,8 +30,14 @@ pub const OPTIONS: [Opt; 9] = [
         value: None,
         ..seeing::option(Setting::DARK)
     },
-    seeing::option(Setting::THEME),
-    seeing::option(Setting::LOCALE),
+    Opt {
+        about: "A theme in place of that of the app",
+        ..seeing::option(Setting::THEME)
+    },
+    Opt {
+        about: "The language of the person: `de`, `pt-BR`",
+        ..seeing::option(Setting::LOCALE)
+    },
     seeing::option(Setting::RTL),
     seeing::option(Setting::REDUCED_MOTION),
     seeing::option(Setting::WITH),
@@ -42,7 +51,9 @@ pub fn run(call: &Call, _: &mut Output) -> Result<Exit, Failure> {
     let mut all = Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))?;
     let around = all.remove(0);
     if !all.is_empty() {
-        return Err(Failure::usage("a window has one size at a time"));
+        return Err(Failure::usage(
+            "a window has one size, one theme and one language at a time",
+        ));
     }
     let run = Run {
         what: call.names().into_iter().next(),

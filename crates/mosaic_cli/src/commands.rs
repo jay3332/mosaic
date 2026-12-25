@@ -168,7 +168,8 @@ pub const COMMANDS: &[Command] = &[
         name: "run",
         about: "Runs a program, and shows each change that is saved",
         details: "State stays where the changed program still has a place for it. What is wrong lies over the program until it is \
-                  corrected. Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it.\n\n\
+                  corrected. Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it. With \
+                  `--json`, each thing that happens is a line.\n\n\
                   Without a display it runs in the terminal. There, what it prints is shown at its end, or goes straight to standard \
                   error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
                   It keeps its files and what it has stored apart from those of the finished program: in `mosaic/run` where the system \
@@ -194,7 +195,9 @@ pub const COMMANDS: &[Command] = &[
         about: "Makes a picture of a component or the app",
         details: "Several sizes, or light and dark, come into one picture with labels. It is at most 1568 pixels wide and high, which \
                   is what coding agents see well, unless `--scale` says how large it is. Without `--out`, it goes into the folder \
-                  `.mosaic` of the package, which Git leaves alone. Everything else is as in `mosaic tree`.",
+                  `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, \
+                  Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
+                  one picture as it begins, and one with the mouse on the button. Everything else is as in `mosaic tree`.",
         arguments: &[seeing::WHAT],
         options: &RENDER,
         example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",

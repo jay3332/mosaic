@@ -49,6 +49,8 @@ pub struct Preview {
     /// What the program wants from here, and what it gets.
     desk: Desk,
     sources: SourceMap,
+    /// Services that nothing provides, each with what to do about it.
+    missing: Vec<(String, String)>,
     around: Around,
     /// When the program started.
     start: f64,
@@ -61,6 +63,8 @@ pub struct Preview {
     is_told: bool,
     /// How many warnings were told.
     warned: usize,
+    /// It was told that only the first window is shown.
+    has_more: bool,
     /// What is behind shows through: this lies over another one.
     is_clear: bool,
     /// When the scene wants its next frame.
@@ -107,6 +111,7 @@ impl Preview {
             session,
             desk,
             sources: loaded.sources,
+            missing: loaded.missing,
             around,
             start: now,
             resize: None,
@@ -114,6 +119,7 @@ impl Preview {
             stop: None,
             is_told: false,
             warned: 0,
+            has_more: false,
             is_clear: false,
             next: None,
             cursor: Cursor::Auto,
@@ -153,6 +159,7 @@ impl Preview {
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         tell_kept(restored.kept, restored.lost.len());
         self.sources = loaded.sources;
+        self.missing = loaded.missing;
         self.warned = 0;
         self.is_new = true;
         match self.resize.clone() {
@@ -311,10 +318,16 @@ impl Preview {
             tell::note(&format!("{at}: {}", warning.message));
         }
         self.warned = warnings.len();
+        if !self.has_more && self.session.windows().len() > 1 {
+            self.has_more = true;
+            tell::note(
+                "This program has more than one window. `mosaic run` shows only the first yet.",
+            );
+        }
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
-            self.stop = Some(source::stop(&self.sources, trap));
+            self.stop = Some(source::stop(&self.sources, trap, &self.missing));
             self.is_told = true;
         }
     }

@@ -57,7 +57,7 @@ export component Problems {
     justify: if behind { .end } else { .center },
     align: .center,
     pad: if cells { 0px } else { space.lg },
-    background: if behind { color.scrim } else { color.surface },
+    background: if !behind { color.surface } else if cells { .clear } else { color.scrim },
     on key(key) {
       if key.is(.escape) && behind {
         print("hide")
@@ -123,10 +123,10 @@ component Mistake {
         Text(problem.place, color: color.text_muted, font: font.small, selectable: true)
       }
     }
-    if problem.code.count > 0 { Lines(lines: problem.code) }
+    if problem.code.count > 0 { Lines(lines: problem.code, cells: cells) }
     for (at, note) in problem.notes.enumerated() key at { Words(text: note, cells: cells) }
     if problem.fix != "" { Words(text: problem.fix, cells: cells) }
-    if problem.fixed.count > 0 { Lines(lines: problem.fixed, fixed: true) }
+    if problem.fixed.count > 0 { Lines(lines: problem.fixed, cells: cells, fixed: true) }
   }
 }
 
@@ -154,6 +154,7 @@ component Words {
 /// Lines of code as they are in the file, which scroll sideways.
 component Lines {
   property lines: List<Line>
+  property cells: bool
   /// This is how they would be right.
   property fixed: bool = false
 
@@ -162,7 +163,7 @@ component Lines {
     background: if fixed { color.success_soft } else { color.fill },
     radius: radius.md,
     pad_x: space.lg,
-    pad_y: space.md,
+    pad_y: if cells { 0px } else { space.md },
   ) {
     Text(font: font.code, selectable: true, overflow: .clip, max_lines: 0) {
       for (at, line) in lines.enumerated() key at {

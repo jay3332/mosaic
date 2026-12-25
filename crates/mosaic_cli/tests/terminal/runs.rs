@@ -212,3 +212,31 @@ fn one_component_with_values() {
     play.wait_for("Hello Ada");
     play.quit();
 }
+
+#[test]
+fn a_service_that_nothing_provides() {
+    let folder = Folder::new(&[]);
+    let shop = "service bank {\n  func rate() -> int\n}\n\nservice Fixed for bank {\n  func rate() -> int = 7\n}\n\nexport component Shop {\n  consume bank\n  state rate = 0\n  mount { rate = bank.rate() }\n  Text(\"The rate is $rate\")\n}\n";
+    folder.write("shop.mos", shop);
+    let run = |words: &[&str]| {
+        let data = folder.path().join("data");
+        let mut command = folder.command(words);
+        let ran = command.env("MOSAIC_DATA", data).output().unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (ran.status.code(), text(&ran.stdout), text(&ran.stderr))
+    };
+    let (code, _, told) = run(&["run", "shop.mos", "--target", "terminal"]);
+    assert_eq!(code, Some(1));
+    assert!(told.contains("--with bank=Fixed"), "{told}");
+    let with = [
+        "run",
+        "shop.mos",
+        "--target",
+        "terminal",
+        "--with",
+        "bank=Fixed",
+    ];
+    let (code, text, told) = run(&with);
+    assert_eq!(code, Some(0), "{told}");
+    assert!(text.contains("The rate is 7"), "{text}");
+}

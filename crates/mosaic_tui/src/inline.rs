@@ -159,3 +159,95 @@ fn converse(terminal: &mut Terminal, capabilities: &mut Capabilities) -> bool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mosaic_paint::png;
+
+    use super::*;
+    use crate::input::decode;
+
+    fn terminal(graphics: Graphics) -> Inline {
+        let known = Capabilities {
+            graphics,
+            cell: Some((10, 20)),
+            ..Capabilities::default()
+        };
+        Inline::of(&known, (80, 24)).expect("it has pictures")
+    }
+
+    fn picture(width: u32, height: u32) -> Pixmap {
+        let mut picture = Pixmap::new(width, height);
+        // Nothing that a file could make much smaller.
+        let mut last = 7_u32;
+        for pixel in picture.pixels_mut() {
+            last = last.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *pixel = last | 0xff00_0000;
+        }
+        picture
+    }
+
+    #[test]
+    fn room_for_some_lines() {
+        let terminal = terminal(Graphics::Kitty);
+        assert_eq!(terminal.room(), (800, 400));
+        assert_eq!(terminal.scale(), 1.0);
+        let known = |cell, graphics| Capabilities {
+            graphics,
+            cell,
+            ..Capabilities::default()
+        };
+        let fine = Inline::of(&known(Some((18, 38)), Graphics::Kitty), (80, 2)).unwrap();
+        assert_eq!((fine.scale(), fine.room()), (2.0, (1440, 38)));
+        assert_eq!(Inline::of(&known(None, Graphics::Kitty), (80, 24)), None);
+        assert_eq!(
+            Inline::of(&known(Some((10, 20)), Graphics::None), (80, 24)),
+            None
+        );
+    }
+
+    #[test]
+    fn kitty_gets_the_file_in_parts() {
+        let picture = picture(60, 50);
+        let file = png::encode(&picture);
+        let out = terminal(Graphics::Kitty).show(&picture, &file);
+        let text = String::from_utf8(out).unwrap();
+        let text = text.strip_suffix("\r\n").expect("the cursor goes on below");
+        let parts: Vec<&str> = text.split_terminator("\x1b\\").collect();
+        assert!(parts.len() > 2, "{}", parts.len());
+        let mut coded = String::new();
+        for (at, part) in parts.iter().enumerate() {
+            let (head, data) = part.split_once(';').unwrap();
+            let first = if at == 0 { "a=T,f=100,q=2," } else { "" };
+            let more = u8::from(at + 1 < parts.len());
+            assert_eq!(head, format!("\x1b_G{first}m={more}"));
+            assert!(data.len() <= PART);
+            coded.push_str(data);
+        }
+        assert_eq!(decode(coded.as_bytes()), Some(file));
+    }
+
+    #[test]
+    fn iterm_gets_the_file_and_its_size() {
+        let picture = picture(305, 10);
+        let file = png::encode(&picture);
+        let out = String::from_utf8(terminal(Graphics::Iterm).show(&picture, &file)).unwrap();
+        let (head, data) = out.split_once(':').unwrap();
+        let size = file.len();
+        let expected = "\x1b]1337;File=inline=1;size=";
+        assert_eq!(
+            head,
+            format!("{expected}{size};width=31;preserveAspectRatio=1")
+        );
+        let data = data.strip_suffix("\x07\r\n").unwrap();
+        assert_eq!(decode(data.as_bytes()), Some(file));
+    }
+
+    #[test]
+    fn nothing_for_nothing() {
+        let picture = Pixmap::new(0, 10);
+        for graphics in [Graphics::Kitty, Graphics::Iterm, Graphics::Sixel] {
+            assert!(terminal(graphics).show(&picture, b"").is_empty());
+        }
+    }
+}
