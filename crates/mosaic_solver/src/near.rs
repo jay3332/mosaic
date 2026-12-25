@@ -44,7 +44,8 @@ impl ByNewest {
         for (index, fact) in facts.iter().enumerate().skip(self.newest.len()) {
             let mut newest = None;
             each_var(fact, &mut |var| {
-                if newest.is_none_or(|known| age(vars, known).cmp(&age(vars, var)) == Ordering::Less)
+                if newest
+                    .is_none_or(|known| age(vars, known).cmp(&age(vars, var)) == Ordering::Less)
                 {
                     newest = Some(var);
                 }
@@ -93,6 +94,14 @@ struct Needed {
 }
 
 impl Needed {
+    fn new(vars: &Vars) -> Self {
+        Self {
+            numbers: vec![false; vars.numbers().len()],
+            bools: vec![false; vars.bools().len()],
+            open: Vec::new(),
+        }
+    }
+
     fn need(&mut self, var: Any) {
         let seen = match var {
             Any::Number(var) => &mut self.numbers[var.index()],
@@ -100,6 +109,29 @@ impl Needed {
         };
         if !std::mem::replace(seen, true) {
             self.open.push(var);
+        }
+    }
+
+    /// Whether it is a number that is needed. Conditions are in facts about anything.
+    fn is_needed_number(&self, var: Any) -> bool {
+        matches!(var, Any::Number(var) if self.numbers[var.index()])
+    }
+
+    /// Needs what a variable is defined with.
+    fn need_definition(&mut self, vars: &Vars, var: Any) {
+        let Any::Number(var) = var else {
+            return;
+        };
+        let mut need = |var| self.need(var);
+        match &vars.info(var).definition {
+            Some(Definition::Ite(when, terms)) => {
+                each_var(when, &mut need);
+                terms.iter().for_each(|term| each_number(term, &mut need));
+            }
+            Some(Definition::Max(terms) | Definition::Min(terms)) => {
+                terms.iter().for_each(|term| each_number(term, &mut need));
+            }
+            None => {}
         }
     }
 }
@@ -110,34 +142,51 @@ impl Solver {
     ///
     /// The proof refers to the negated goal as one more fact, after the others.
     pub fn prove_near(&mut self, goal: &Formula, steps: u64) -> Option<Proof> {
-        self.near.update(&self.vars, &self.facts);
-        let mut needed = Needed {
-            numbers: vec![false; self.vars.numbers().len()],
-            bools: vec![false; self.vars.bools().len()],
-            open: Vec::new(),
-        };
+        let mut needed = Needed::new(&self.vars);
+        each_var(goal, &mut |var| needed.need(var));
+        self.prove_with(goal, needed, Vec::new(), steps)
+    }
+
+    /// The same with one more step: also with all facts about the numbers that the goal is about and newer ones, such as that both fit into
+    /// a line. Takes longer than [`prove_near`](Self::prove_near), and so is for what has no proof there.
+    pub fn prove_beside(&mut self, goal: &Formula, steps: u64) -> Option<Proof> {
+        let mut about = Needed::new(&self.vars);
+        each_var(goal, &mut |var| about.need(var));
+        while let Some(var) = about.open.pop() {
+            about.need_definition(&self.vars, var);
+        }
+        let mut needed = Needed::new(&self.vars);
         each_var(goal, &mut |var| needed.need(var));
         let mut chosen = Vec::new();
-        while let Some(var) = needed.open.pop() {
-            if let Any::Number(var) = var {
-                let mut need = |var| needed.need(var);
-                match &self.vars.info(var).definition {
-                    Some(Definition::Ite(when, terms)) => {
-                        each_var(when, &mut need);
-                        terms.iter().for_each(|term| each_number(term, &mut need));
-                    }
-                    Some(Definition::Max(terms) | Definition::Min(terms)) => {
-                        terms.iter().for_each(|term| each_number(term, &mut need));
-                    }
-                    None => {}
-                }
+        for (index, fact) in self.facts.iter().enumerate() {
+            let mut is_beside = false;
+            each_var(fact, &mut |var| is_beside |= about.is_needed_number(var));
+            if is_beside {
+                chosen.push(index as u32);
+                each_var(fact, &mut |var| needed.need(var));
             }
+        }
+        self.prove_with(goal, needed, chosen, steps)
+    }
+
+    /// Looks for a proof with these facts, and with those from which the variables were made that they and the goal are about.
+    fn prove_with(
+        &mut self,
+        goal: &Formula,
+        mut needed: Needed,
+        mut chosen: Vec<u32>,
+        steps: u64,
+    ) -> Option<Proof> {
+        self.near.update(&self.vars, &self.facts);
+        while let Some(var) = needed.open.pop() {
+            needed.need_definition(&self.vars, var);
             for &fact in self.near.facts.get(&var).into_iter().flatten() {
                 chosen.push(fact);
                 each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
             }
         }
         chosen.sort_unstable();
+        chosen.dedup();
         let count = chosen.len() as u64;
         let mut engine = Engine::default();
         for fact in chosen {
@@ -196,6 +245,27 @@ mod tests {
             assert!(proof.facts().iter().all(|fact| fact.index() <= count));
         }
         assert!(solver.prove_near(&ends[4].le(width - 1), 100_000).is_none());
+    }
+
+    /// Lines below each other. That each one ends before the last one does is said with their heights, which are newer.
+    #[test]
+    fn a_fact_about_something_newer_is_beside() {
+        let mut solver = Solver::new();
+        let all = solver.real("all");
+        let is_open = solver.boolean("is_open");
+        let starts: Vec<_> = (0..5).map(|_| solver.real("start")).collect();
+        for start in &starts {
+            let height = solver.real("height");
+            solver.assert(!Formula::from(is_open) | (Term::from(*start) + height).le(all));
+            solver.assert(height.ge(36));
+        }
+        for start in starts {
+            let goal = !Formula::from(is_open) | (Term::from(start) + 36).le(all);
+            assert!(solver.prove_near(&goal, 1000).is_none());
+            assert!(solver.prove_beside(&goal, 1000).is_some());
+            let more = (Term::from(start) + 37).le(all);
+            assert!(solver.prove_beside(&more, 1000).is_none());
+        }
     }
 
     #[test]

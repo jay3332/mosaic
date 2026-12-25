@@ -428,7 +428,7 @@ A value of a struct has one value for each field. The members of a struct, an en
 
 *A changed copy.* `e.with(f: v, …)` is the value of `e` with the named fields replaced. Every argument is named after a field, and fits its type. Every struct has `with`.
 
-#error-rule("type.duplicate_member")[Two members of a type in the same group have the same name, or a member is called `with`, `all` or `name` where the type already has that built in.]
+#error-rule("type.duplicate_member")[Two members of a type in the same group have the same name, or a member is called `with`, `cases` or `name` where the type already has that built in.]
 #error-rule("type.unknown_member")[A type has no member with the name that is used, or a member of a type is used on a value, or the other way round.]
 
 #infer(

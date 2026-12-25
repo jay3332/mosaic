@@ -139,7 +139,9 @@ component Line {
       overflow: .ellipsis,
       fill: true,
     )
-    if let size = entry.size { Text(size_text(size), color: color.text_muted) }
+    if let size = entry.size {
+      Text(size_text(size), overflow: .ellipsis, color: color.text_muted)
+    }
   }
 
   spec {

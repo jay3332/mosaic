@@ -674,6 +674,8 @@ func main() {
   let parts = (if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } }).slice(1)
   print("${parts.count}")
 }
+>> type.missing_else 2:15 `(if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
 
 ## a condition after `let` that is joined with `&&`
 enum Load2 { case ready(int)  case failed }
@@ -683,4 +685,21 @@ func main() {
   if let .ready(n) = Load2.ready(1) && n > 0 { print("$n") }
   let (a, b) = (true, false)
   if let c = a && b { print("$c") }
+}
+>> match.always 4:26 `&&`: another condition after `let x = …` follows a comma, because `&&` belongs to the value
+>>   fix (certain): write a comma: 4:25 ` &&` -> `,`, 4:36 ` &&` -> `,`
+>> match.always 5:37 `&&`: another condition after `let .ready(n) = …` follows a comma, because `&&` belongs to the value
+>>   fix (certain): write a comma: 5:36 ` &&` -> `,`
+>> match.always 7:10 `c`: this matches every `bool`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+
+## `some` where nothing is chosen
+func sum(items: List<int?>) -> int {
+  var n = 0
+  for .some(x) in items { n += x }
+  return n
+}
+func first(items: List<int>) -> int {
+  let .some(x) = items.first
+  return x
 }

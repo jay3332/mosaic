@@ -249,7 +249,7 @@ Words used in the tables:
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
-| Borders | | `border-block-width: top bottom; border-inline-width: start end` |
+| Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 
 `offset_x` and `offset_y` don't take part in layout: `translate: calc(x * var(--dir, 1)) y`, with `--dir: -1` in right-to-left content. `z` is `z-index`.
 

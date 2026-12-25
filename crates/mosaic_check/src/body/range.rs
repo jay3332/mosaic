@@ -16,12 +16,9 @@ use crate::text::char_as_text;
 impl<'a> Body<'_, 'a> {
     /// The type that the items of a list, or what can be in something else, have by themselves.
     fn items_of(&mut self, s: &'a ast::Expr) -> Want {
-        let start = self.begin();
-        let place = self.value(s, None);
-        let is_wrong = self.is_wrong_since(&start, s.span);
-        self.start_again(start, s.span);
-        match *self.c.kind(self.c.underlying(place.ty)) {
-            Ty::List(item) | Ty::Set(item) | Ty::Map(item, _) if !is_wrong => Some(item),
+        let place = self.type_alone(s)?;
+        match *self.c.kind(self.c.underlying(place)) {
+            Ty::List(item) | Ty::Set(item) | Ty::Map(item, _) => Some(item),
             _ => None,
         }
     }

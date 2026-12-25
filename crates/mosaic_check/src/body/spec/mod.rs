@@ -3,25 +3,28 @@
 //! In a `spec`, `self` is a view. It and the views in it have facts, such as `v.left`, and a component has the states that it
 //! can be in, and the turns between them.
 
+mod budget;
+mod facts;
+mod states;
+
 use std::rc::Rc;
 
 use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Const, Dim, Expr, ExprKind, FuncId, LocalId, Pattern, Spec, Ty,
+    CellId, CellKind, Code, CompId, Const, Expr, ExprKind, FuncId, LocalId, Spec, Ty,
     TyId, TypeTable,
 };
-use mosaic_syntax::ast::{self, Ident, PatternKind, SpecClauseKind};
+use mosaic_syntax::ast::{self, Ident, SpecClauseKind};
 
 use super::infer::{Callee, Defaults, Given};
 use super::members::Target;
-use super::pattern::Role;
 use super::{Body, Direct, Ret, VarKind};
 use crate::checker::Checker;
 use crate::comps::specs::{ANY, Takes};
 use crate::comps::{CodeRole, Sort};
 use crate::decl::{ModuleId, ParamSig, Sig};
-use crate::text::{list_of_names, similar};
+use crate::text::similar;
 
 /// Which part of a `spec` code is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -155,45 +158,6 @@ impl<'a> Checker<'a> {
         body.enter(Ret::Nothing, false);
         let expr = f(&mut body);
         body.leave_code(expr, CodeRole::Spec)
-    }
-
-    /// The device after `on`. `None` after a report.
-    fn profile(&mut self, on: &ast::Expr) -> Option<Symbol> {
-        let name = match &on.kind {
-            ast::ExprKind::Error => return None,
-            ast::ExprKind::Implied(name) => Some(name.name),
-            ast::ExprKind::Name(name) => Some(*name),
-            _ => None,
-        };
-        let is_known = name.is_some_and(|name| PROFILES.contains(&name.as_str()));
-        if is_known && matches!(on.kind, ast::ExprKind::Implied(_)) {
-            return name;
-        }
-        if name == Some(Symbol::EMPTY) {
-            return None;
-        }
-        let diagnostic = Diagnostic::error(
-            "budget.form",
-            on.span,
-            format!("there is no device profile `{}`", self.text(on.span)),
-        );
-        let meant = name.and_then(|name| match is_known {
-            true => Some(name.as_str()),
-            false => similar(name.as_str(), PROFILES),
-        });
-        self.report(match meant {
-            Some(meant) => diagnostic.fix(
-                FixStatus::Likely,
-                format!("use `.{meant}`"),
-                on.span,
-                format!(".{meant}"),
-            ),
-            None => diagnostic.note(format!(
-                "there is {}; without `on`, the budget is for the device that measures",
-                list_of_names(PROFILES.map(|p| format!(".{p}")).iter())
-            )),
-        });
-        None
     }
 
     /// The cells of a component that say in which state it is.
@@ -463,77 +427,6 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn unknown_fact(&mut self, subject: Subject, name: Ident) {
-        let what = match subject {
-            Subject::Component => "a component",
-            Subject::View => "a view",
-            Subject::State(_) => "a state",
-            Subject::Turn(_) => "a transition",
-        };
-        let mut names: Vec<&str> = relations(subject).to_vec();
-        match subject {
-            Subject::Component | Subject::View => {
-                names.extend(SIZES.iter().chain(&LISTS).chain(&OTHERS));
-                if subject == Subject::Component {
-                    names.extend(ALL_TIMES);
-                }
-            }
-            Subject::State(comp) if comp != ANY => {
-                let members = self.c.comps[comp].members.iter();
-                let cells =
-                    members.filter(|(_, m)| matches!(m.kind, crate::comps::InstanceKind::Cell(..)));
-                names.extend(cells.map(|(name, _)| name.as_str()));
-            }
-            Subject::State(_) => {}
-            Subject::Turn(_) => names.extend(["from", "to", "event"]),
-        }
-        names.sort_unstable();
-        let text = name.name.as_str();
-        let mut diagnostic = Diagnostic::error(
-            "spec.fact",
-            name.span,
-            format!("nothing is known about `{text}` of {what}"),
-        );
-        let is_of_component = [&ALL_TIMES[..], &MEASURES]
-            .iter()
-            .any(|n| n.contains(&text));
-        if subject == Subject::Component && ALL_TIMES.contains(&text) {
-            diagnostic.message = format!("a layout or drawing has no {text}");
-            self.report(diagnostic.note("it is placed and painted again from its parameters"));
-            return;
-        }
-        if subject == Subject::View && is_of_component {
-            self.report(diagnostic.note(format!(
-                "only `self`, or a parameter with the type `Component`, has `{text}`"
-            )));
-            return;
-        }
-        let other = match text {
-            "size" | "w" => Some("width"),
-            "h" => Some("height"),
-            "x" | "start" => Some("left"),
-            "y" => Some("top"),
-            "end" => Some("right"),
-            "is_visible" | "shown" => Some("visible"),
-            "position" => Some("index"),
-            "state" => Some("states"),
-            _ => None,
-        };
-        let better = other
-            .filter(|o| names.contains(o))
-            .or_else(|| similar(text, names.iter().copied()));
-        diagnostic = match better {
-            Some(better) => diagnostic.fix(
-                FixStatus::Likely,
-                format!("use `{better}`"),
-                name.span,
-                better,
-            ),
-            None => diagnostic.note(format!("there is {}", list_of_names(names.iter()))),
-        };
-        self.report(diagnostic);
-    }
-
     // Relations: `v.inside(w)`, `s.reaches(.paid)`, `t.calls(payments.charge)`
 
     /// `v.inside` that isn't called.
@@ -694,252 +587,6 @@ impl<'a> Body<'_, 'a> {
         None
     }
 
-    // States
-
-    /// `.paid` in `s.reaches(.paid)`: whether the state is that one.
-    fn reached(&mut self, state: &Expr, comp: CompId, e: &'a ast::Expr) -> Option<Expr> {
-        if matches!(e.kind, ast::ExprKind::Error) {
-            return None;
-        }
-        let case = match &e.kind {
-            ast::ExprKind::Implied(name) => {
-                self.states_here(name.span, comp);
-                Some(name.name)
-            }
-            ast::ExprKind::Call(call) => match &call.callee.kind {
-                ast::ExprKind::Implied(name) => {
-                    self.states_here(name.span, comp);
-                    Some(name.name)
-                }
-                _ => None,
-            },
-            ast::ExprKind::Bool(_) | ast::ExprKind::None => None,
-            _ => {
-                let diagnostic = Diagnostic::error(
-                    "type.mismatch",
-                    e.span,
-                    "`reaches` asks for a case of a state, such as `.paid`",
-                );
-                let is_case = match &e.kind {
-                    ast::ExprKind::Name(name) => self.c.state_cells(comp).into_iter().any(|cell| {
-                        let ty = self.c.program.comps[comp].cells[cell].ty;
-                        has_case(self.c, ty, *name)
-                    }),
-                    _ => false,
-                };
-                self.report(match is_case {
-                    true => diagnostic.fix(
-                        FixStatus::Likely,
-                        "write the case with a dot",
-                        e.span.at_start(),
-                        ".",
-                    ),
-                    false => diagnostic,
-                });
-                return None;
-            }
-        };
-        let cell = self.which_state(comp, e.span, case, |c, ty| match &e.kind {
-            ast::ExprKind::Bool(_) => ty == TypeTable::BOOL,
-            ast::ExprKind::None => matches!(c.kind(ty), Ty::Optional(_)),
-            _ => case.is_some_and(|case| has_case(c, ty, case)),
-        })?;
-        let ty = self.c.program.comps[comp].cells[cell].ty;
-        let pattern = self.pattern_of(e, ty)?;
-        let kind = ExprKind::SpecStateIs(Box::new(state.clone()), cell, Box::new(pattern));
-        Some(Expr::new(kind, TypeTable::BOOL, e.span))
-    }
-
-    /// The pattern that an expression after `reaches` stands for.
-    fn pattern_of(&mut self, e: &'a ast::Expr, ty: TyId) -> Option<Pattern> {
-        if let Ty::Optional(inner) = *self.c.kind(ty) {
-            if matches!(e.kind, ast::ExprKind::None) {
-                return Some(Pattern::None);
-            }
-            return Some(Pattern::Some(Box::new(self.pattern_of(e, inner)?)));
-        }
-        let base = self.c.underlying(ty);
-        let (name, args) = match &e.kind {
-            ast::ExprKind::Name(name) if name == "_" => return Some(Pattern::Any),
-            ast::ExprKind::Implied(name) => (*name, None),
-            ast::ExprKind::Call(call) => match &call.callee.kind {
-                ast::ExprKind::Implied(name) => (*name, call.args.as_deref()),
-                _ => return self.no_pattern(e),
-            },
-            _ => {
-                let value = self.check(e, base);
-                return match value.kind {
-                    ExprKind::Const(value) => Some(Pattern::Const(value)),
-                    ExprKind::Error => None,
-                    _ => self.no_pattern(e),
-                };
-            }
-        };
-        let Ty::Enum(id, type_args) = self.c.kind(base).clone() else {
-            return self.no_pattern(e);
-        };
-        let cases = self.c.program.enums[id].cases.iter();
-        let mut cases = cases.enumerate();
-        let Some((case, of)) = cases.find(|(_, c)| c.name == name.name) else {
-            let shown = self.show(base);
-            self.report(Diagnostic::error(
-                "type.unknown_member",
-                name.span,
-                format!("`{shown}` has no case `{}`", name.name),
-            ));
-            return None;
-        };
-        let payload: Vec<TyId> = of.payload.iter().map(|(_, ty)| *ty).collect();
-        self.refer_case(id, case as u32, name.span);
-        let payload = self.c.subst_all(&payload, &type_args, None);
-        let Some(args) = args else {
-            return Some(Pattern::Variant(
-                case as u32,
-                vec![Pattern::Any; payload.len()],
-            ));
-        };
-        if args.len() != payload.len() {
-            return self.no_pattern(e);
-        }
-        let mut parts = Vec::with_capacity(args.len());
-        for (arg, ty) in args.iter().zip(payload) {
-            let ast::ArgKind::Value { value, .. } = &arg.kind else {
-                return self.no_pattern(e);
-            };
-            parts.push(self.pattern_of(value, ty)?);
-        }
-        Some(Pattern::Variant(case as u32, parts))
-    }
-
-    fn no_pattern<T>(&mut self, e: &ast::Expr) -> Option<T> {
-        self.report(
-            Diagnostic::error(
-                "type.mismatch",
-                e.span,
-                "this isn't a case that a state can have",
-            )
-            .note("`reaches` takes a case, with `_` for a part that can be anything: `.failed(_)`"),
-        );
-        None
-    }
-
-    /// `s is paid`, for a state of a component.
-    pub(super) fn state_is(
-        &mut self,
-        state: Expr,
-        comp: CompId,
-        pattern: &'a ast::Pattern,
-        span: Span,
-    ) -> Expr {
-        let case = match &pattern.kind {
-            PatternKind::Name(name) => {
-                self.states_here(pattern.span, comp);
-                Some(*name)
-            }
-            PatternKind::Case { name, .. } => {
-                self.states_here(name.span, comp);
-                Some(name.name)
-            }
-            _ => None,
-        };
-        let found = self.which_state(comp, pattern.span, case, |c, ty| fits(c, pattern, ty));
-        let Some(cell) = found else {
-            return self.wrong(span);
-        };
-        let ty = self.c.program.comps[comp].cells[cell].ty;
-        let lowered = self.pattern(pattern, ty, true, Role::Test(state.span));
-        let kind = ExprKind::SpecStateIs(Box::new(state), cell, Box::new(lowered.ir));
-        Expr::new(kind, TypeTable::BOOL, span)
-    }
-
-    /// The only state cell whose values can match a pattern.
-    fn which_state(
-        &mut self,
-        comp: CompId,
-        span: Span,
-        case: Option<Symbol>,
-        fits: impl Fn(&Checker<'a>, TyId) -> bool,
-    ) -> Option<CellId> {
-        let text = self.c.text(span);
-        let text = text.trim_start_matches('.').to_string();
-        if comp == ANY {
-            self.report(
-                Diagnostic::error(
-                    "spec.which_state",
-                    span,
-                    "a function about any component can't know what its states are called",
-                )
-                .note("compare states with each other here, and ask for a case in the `spec` of the component"),
-            );
-            return None;
-        }
-        let states = self.c.state_cells(comp);
-        for cell in &states {
-            // Some get their type from their value.
-            let ty = self.type_of_cell(*cell, span);
-            if self.c.has_error(ty) {
-                // Nobody knows what this one could be.
-                return None;
-            }
-        }
-        let cells = &self.c.program.comps[comp].cells;
-        let found: Vec<CellId> = states
-            .iter()
-            .copied()
-            .filter(|cell| fits(self.c, cells[*cell].ty))
-            .collect();
-        if let [one] = found[..] {
-            return Some(one);
-        }
-        let names = |of: &[CellId]| {
-            let names: Vec<Symbol> = of.iter().map(|cell| cells[*cell].name).collect();
-            list_of_names(names.iter())
-        };
-        let mut diagnostic = Diagnostic::error("spec.which_state", span, String::new());
-        if found.len() > 1 {
-            diagnostic.message = format!(
-                "`{text}` can be said of {}, so it isn't clear which one is meant",
-                names(&found)
-            );
-            for cell in &found {
-                let cell = &cells[*cell];
-                diagnostic = diagnostic.label(cell.span, format!("a `{}`", self.show(cell.ty)));
-            }
-            self.report(
-                diagnostic
-                    .note("a case with a name of its own in one of the enums tells them apart"),
-            );
-            return None;
-        }
-        let of = self.c.comps[comp].name;
-        diagnostic.message = match states.is_empty() {
-            true => format!("`{of}` has no states, so nothing in it can be `{text}`"),
-            false => format!("no state of `{of}` can be `{text}`"),
-        };
-        for cell in &states {
-            let cell = &cells[*cell];
-            diagnostic = diagnostic.label(cell.span, format!("a `{}`", self.show(cell.ty)));
-        }
-        let mut cases = Vec::new();
-        for cell in &states {
-            let ty = self.c.below_optionals(cells[*cell].ty);
-            if let Ty::Enum(id, _) = self.c.kind(ty) {
-                let all = self.c.program.enums[*id].cases.iter();
-                cases.extend(all.map(|c| c.name.as_str()));
-            }
-        }
-        if let Some(case) = case
-            && let Some(better) = similar(case.as_str(), cases)
-        {
-            let whole = self.c.text(span);
-            let start = span.start + whole.find(case.as_str()).unwrap_or(0) as u32;
-            let at = Span::new(span.file, start, start + case.as_str().len() as u32);
-            diagnostic = diagnostic.fix(FixStatus::Likely, format!("use `{better}`"), at, better);
-        }
-        self.report(diagnostic);
-        None
-    }
-
     // Functions about components
 
     /// Reports a function about components or views that stands outside of a spec.
@@ -966,7 +613,8 @@ impl<'a> Body<'_, 'a> {
         };
         let takes = takes.iter().skip(before as usize);
         let wrong = values.iter().zip(takes).find(|(value, takes)| {
-            **takes == Takes::Component && value.ty != TypeTable::ERROR && !self.is_component(value)
+            let is_known = value.ty != TypeTable::ERROR && !matches!(value.kind, ExprKind::Error);
+            **takes == Takes::Component && is_known && !self.is_component(value)
         });
         let Some((value, _)) = wrong else {
             return true;
@@ -982,125 +630,6 @@ impl<'a> Body<'_, 'a> {
         false
     }
 
-    // Budgets
-
-    /// `self.update_time <= 2ms`
-    fn budget(&mut self, e: &'a ast::Expr) -> Expr {
-        use ast::BinaryOp as Op;
-        let mut inner = e;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        let first = match &inner.kind {
-            ast::ExprKind::Binary(_, first, _) => first,
-            _ => inner,
-        };
-        if let Some(measure) = measured(first) {
-            self.facts_here(measure.span, Subject::Component);
-        }
-        let ast::ExprKind::Binary(op, a, b) = &inner.kind else {
-            if matches!(inner.kind, ast::ExprKind::Error) {
-                return self.error(e.span);
-            }
-            return self.no_budget(e.span, "a budget compares a measure with a limit");
-        };
-        let Some(measure) = measured(a) else {
-            if measured(b).is_some() && matches!(op, Op::Gt | Op::Ge) {
-                let (a, b) = (self.c.text(a.span), self.c.text(b.span));
-                let sign = if *op == Op::Gt { "<" } else { "<=" };
-                self.report(
-                    Diagnostic::error(
-                        "budget.form",
-                        e.span,
-                        "the measure of a budget stands first",
-                    )
-                    .fix(
-                        FixStatus::Certain,
-                        "turn it around",
-                        inner.span,
-                        format!("{b} {sign} {a}"),
-                    ),
-                );
-                return self.error(e.span);
-            }
-            return self.no_budget(a.span, "a budget compares a measure with a limit");
-        };
-        let ty = match measure.name.as_str() {
-            "update_time" => TypeTable::DURATION,
-            "memory" => TypeTable::BYTES,
-            text => {
-                let diagnostic = Diagnostic::error(
-                    "budget.form",
-                    a.span,
-                    format!("nothing measures `{}`", self.c.text(a.span)),
-                );
-                self.report(match similar(text, MEASURES) {
-                    Some(better) => diagnostic.fix(
-                        FixStatus::Likely,
-                        format!("use `{better}`"),
-                        measure.span,
-                        better,
-                    ),
-                    None => {
-                        diagnostic.note("the measures are `self.update_time` and `self.memory`")
-                    }
-                });
-                return self.error(e.span);
-            }
-        };
-        let kind = match op {
-            Op::Le => mosaic_ir::BinaryOp::Le,
-            Op::Lt => mosaic_ir::BinaryOp::Lt,
-            _ => {
-                let between = Span::new(e.span.file, a.span.end, b.span.start);
-                self.report(
-                    Diagnostic::error(
-                        "budget.form",
-                        between_sign(self.c, between),
-                        "a budget is the most that something may take",
-                    )
-                    .fix(
-                        FixStatus::Likely,
-                        "use `<=`",
-                        between_sign(self.c, between),
-                        "<=",
-                    ),
-                );
-                return self.error(e.span);
-            }
-        };
-        let limit = self.check(b, ty);
-        if limit.ty == TypeTable::ERROR {
-            return limit;
-        }
-        if let Some(span) = changes(&limit) {
-            self.report(
-                Diagnostic::error(
-                    "budget.form",
-                    span,
-                    "the limit of a budget is a constant, and this can change",
-                )
-                .note("write a number, or a `const`"),
-            );
-            return self.error(e.span);
-        }
-        let own = Expr::new(ExprKind::SpecSelf, TypeTable::VIEW_REF, a.span);
-        let measure = ExprKind::SpecAttr(Box::new(own), measure.name);
-        let measure = Expr::new(measure, ty, a.span);
-        Expr::new(
-            ExprKind::Binary(kind, Box::new(measure), Box::new(limit)),
-            TypeTable::BOOL,
-            e.span,
-        )
-    }
-
-    fn no_budget(&mut self, span: Span, message: &str) -> Expr {
-        self.report(
-            Diagnostic::error("budget.form", span, message)
-                .note("such as `budget self.update_time <= 2ms` or `budget self.memory <= 1mb`"),
-        );
-        self.error(span)
-    }
 }
 
 /// The names that something can be asked about something else with.
@@ -1135,95 +664,3 @@ fn asks(name: Symbol, param: &str, ty: TyId) -> Callee {
     }
 }
 
-/// The name after `self.`
-fn measured(e: &ast::Expr) -> Option<Ident> {
-    match &e.kind {
-        ast::ExprKind::Paren(e) => measured(e),
-        ast::ExprKind::Member { object, name, .. }
-            if matches!(object.kind, ast::ExprKind::SelfValue) =>
-        {
-            Some(*name)
-        }
-        _ => None,
-    }
-}
-
-/// The operator in the space between two operands.
-fn between_sign(c: &Checker<'_>, span: Span) -> Span {
-    let text = c.text(span);
-    let start = text.len() - text.trim_start().len();
-    let len = text.trim().len();
-    let start = span.start + start as u32;
-    Span::new(span.file, start, start + len as u32)
-}
-
-/// The first part of an expression whose value can change while the program runs.
-fn changes(e: &Expr) -> Option<Span> {
-    let mut found = None;
-    mosaic_ir::visit::each_expr(e, &mut |e| {
-        let can_change = matches!(
-            e.kind,
-            ExprKind::Cell(_)
-                | ExprKind::ServiceCell(..)
-                | ExprKind::Token(_)
-                | ExprKind::SpecAttr(..)
-                | ExprKind::SpecCall(..)
-                | ExprKind::Quantifier(_)
-        );
-        if can_change && found.is_none() {
-            found = Some(e.span);
-        }
-    });
-    found
-}
-
-/// Whether a type is an enum with a case, or an optional of one.
-fn has_case(c: &Checker<'_>, ty: TyId, case: Symbol) -> bool {
-    match c.kind(ty) {
-        Ty::Enum(id, _) => c.program.enums[*id].cases.iter().any(|c| c.name == case),
-        Ty::Optional(inner) => has_case(c, *inner, case),
-        Ty::Refined(id) => has_case(c, c.program.refined[*id].base, case),
-        _ => false,
-    }
-}
-
-/// Whether some value of a type can match a pattern, as far as its shape says.
-fn fits(c: &Checker<'_>, p: &ast::Pattern, ty: TyId) -> bool {
-    if let Ty::Refined(id) = c.kind(ty) {
-        return fits(c, p, c.program.refined[*id].base);
-    }
-    if let Ty::Optional(inner) = c.kind(ty) {
-        let is_none =
-            matches!(&p.kind, PatternKind::Literal(e) if matches!(e.kind, ast::ExprKind::None));
-        return is_none || fits(c, p, *inner);
-    }
-    let is_number = |unit: Option<Dim>| match c.kind(ty) {
-        Ty::Int(_) | Ty::Float | Ty::Float32 => unit.is_none(),
-        Ty::Dim(dim) => unit == Some(*dim),
-        _ => false,
-    };
-    match &p.kind {
-        PatternKind::Any | PatternKind::Error => true,
-        PatternKind::Name(name) => has_case(c, ty, *name),
-        PatternKind::Case { name, .. } => has_case(c, ty, name.name),
-        PatternKind::Literal(e) => match &e.kind {
-            ast::ExprKind::Bool(_) => ty == TypeTable::BOOL,
-            ast::ExprKind::Char(_) => ty == TypeTable::CHAR,
-            ast::ExprKind::Str(_) => ty == TypeTable::STR,
-            ast::ExprKind::Color(_) => ty == TypeTable::COLOR,
-            ast::ExprKind::None => false,
-            _ => is_number(super::expr::unit_in(e)),
-        },
-        PatternKind::Range { start, .. } => {
-            is_number(super::expr::unit_in(start))
-                || ty == TypeTable::CHAR && matches!(start.kind, ast::ExprKind::Char(_))
-        }
-        PatternKind::Tuple(parts) => match c.kind(ty) {
-            Ty::Tuple(types) => {
-                types.len() == parts.len() && parts.iter().zip(types).all(|(p, ty)| fits(c, p, *ty))
-            }
-            _ => false,
-        },
-        PatternKind::Or(parts) => parts.iter().any(|p| fits(c, p, ty)),
-    }
-}

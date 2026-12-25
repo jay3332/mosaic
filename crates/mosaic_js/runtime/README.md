@@ -304,6 +304,7 @@ yield* sleep(300); yield* frame();                 // clock.sleep, clock.frame
 - A task belongs to the instance `o`, whose removal cancels it, also when a handler or an `appear` in a block has started it. Cancelling runs `finally` from the inside out, at the `yield` where it waits.
 - A function of a service is called as `start(service, …)`. If the program calls async function values without waiting, those of an instance are `owned(o, f)`, and the call is `startValue(o, f, …args)`: the task belongs to the instance of the function, or to `o` if it has none.
 - A handler that doesn't wait is an ordinary function.
+- `frame()` gives the time from the turn that called it to the next frame, never below 0. The turn after it has the time of that frame, also for `clock.now()`, and not the later one at which the browser runs it.
 - `all` cancels its parts, the last one first, when whoever waits is cancelled. Tasks with names go on.
 - `sleep` counts from the time at which the turn began, so timers of the same length that a turn starts end in the order in which they were started.
 - A new operation of the platform: `yield wait(done => { …; return () => { /* stop it */ } })` inside a `function*`. `done(value)` runs a turn. `settled(promise)` waits for a promise.
@@ -364,8 +365,10 @@ const w0 = watch(o, () => known ? width : unknown, …);       // `remember` tak
 load(o, 2, false, () => known ? columns() : unknown, …);     // starts when the size is known
 ```
 
-If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …, 1)` for its own root.
-`resize` is `watchSize(o, n, (w, h) => …, 2)`.
+The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own.
+
+If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …)` for its own root. The next root can be as large as the one before, and that is no new size either: `w => { if (!known || w !== width) { … } }`.
+`resize` hears of both sides, after all cells have their values: `watchSize(o, n, (w, h) => …)`.
 
 ## 9. Events
 
@@ -411,6 +414,7 @@ mayClaim(n0);                                      // if one of them calls `clai
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
+- A key that nobody has used scrolls, in every program with a `Scroll`: `on('keydown', onScrollKey)`, after the other listeners, and `on('mousedown', onPressed)`. Browsers do it for what is around the focus, or around what was pressed last. `scrollFor` finds the rest: the first scroll inside of the view with the focus, in the layer in front or in the window, and pages that go sideways.
 - `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`, where Enter begins a new line, and submits together with Ctrl, or Command on Apple's systems.
 
 ## 11. Layers
@@ -492,15 +496,19 @@ The HTML has the nodes that the program would make. It finds them in one of two 
 
 *By place*, for a root component that is there once: `document.body.firstElementChild`, and from there as in a template. Nothing is needed in the HTML.
 
-*By order*, for blocks and components: in `withAdopted(make, into)` each call of a template gives the next node that has the attribute `_`, or a comment that begins with `_`. So the HTML has `_` on the first node of each template, in the order in which the program makes them. A template with several nodes has `_=2`, how many nodes further the last one is; a comment `<!--_2-->`.
+*By order*, for blocks and components: in `withAdopted(make, into)` each call of a template gives the next node that has the attribute `_`, or a comment that begins with `_`. So the HTML has `_` on the first node of each template. `_=5` is the number of the template: how many the program has made before it. This is not always the order in the page, because a slot is made before what is around it. Without a number, the order in the page counts. A template with several nodes has `_=5+2`, how many nodes further the last one is; a comment is `<!--_5+2-->`.
 
-- All nodes of `into` that are marked have to be used. If they don't fit, because something has changed the page or the HTML is that of another version, `runAdopted` makes everything new. It looks at the kind of each marked node, and not at the rest: nodes that something adds in between are not noticed.
+- All nodes of `into` that are marked have to be used. If they don't fit, because something has changed the page or the HTML is that of another version, `runAdopted` makes everything new. It looks at the kind of each marked node, and not at the rest: nodes that something adds in between are not noticed. In an empty body it is the same as `run`.
+- Between the nodes of a template there can be blocks of the first screen. So `firstChild` and `nextSibling` are right only before the first place in a parent. After it, `nodeAt(parent, i)` gives the node that has the number `i` in the template, and passes over what has a mark.
 - An empty text is written as a space, because otherwise there is no text node. The first update makes it empty.
+- Nodes that the program makes with `createElement` aren't in the HTML: it makes and inserts them again.
 - The marker of a place has to be in the HTML after its blocks. The place finds it there.
 - After a place or a component go on from what follows it: `r0._at.nextSibling`, and the result of `put`.
-- What depends on the visitor isn't in the HTML, and is made in `withoutAdopted(() => …)`: its nodes are inserted.
-- Text that isn't the same has to be set: updates run with -1 as usual. If the interpreter has shown that a text or attribute is the same as in the HTML, leave the first write out.
+- What isn't the same for all visitors has two ways. The page can have a condition: a small script at its end that empties the body if, for example, something is stored. Or that part is made in `withoutAdopted(() => …)`: its nodes are inserted.
+- Text that isn't the same has to be set: updates run with -1 as usual. If it is known that a text or attribute is the same as in the HTML, leave the first write out.
 - `examples/todo` has both: the page by place, three options of a loop by order, and the list, which depends on `storage`, without.
+
+The generator uses only the second way, and `src/first/` of the crate makes the HTML: it runs the script itself, before it is made small.
 
 ## 17. What it costs
 

@@ -27,6 +27,8 @@ pub(in crate::code) enum Listener {
     Layers,
     Hints,
     Springs,
+    /// Keys that nobody has used. It hears them after [`Self::Key`].
+    Scrolls,
 }
 
 impl Listener {
@@ -58,6 +60,7 @@ impl Listener {
                 ("focusout", "onHint"),
             ],
             Self::Springs => &[("transitionrun", "onTransition")],
+            Self::Scrolls => &[("keydown", "onScrollKey"), ("mousedown", "onPressed")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }
@@ -313,7 +316,7 @@ impl<'p> Gen<'p> {
             EventId::Resize => {
                 let f = self.plain_handler(handler.func);
                 let f = self.with_size(f);
-                let args = vec![owner, n, f, js::Expr::int(2)];
+                let args = vec![owner, n, f];
                 let watch = self.call("watchSize", args, handler.span);
                 self.uses(crate::runtime::Part::SIZE);
                 self.once(vec![Stmt::expr(watch)]);

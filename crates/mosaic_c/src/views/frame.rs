@@ -202,6 +202,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let rest = ", void (*each)(mos_node node)";
             entries.extend(self.of_kind("nodes", rest, &["each"], t));
         }
+        let t = self.leave();
+        entries.extend(self.of_kind("leave", "", &[], t));
         let t = self.remove();
         entries.extend(self.of_kind("remove", "", &[], t));
         let t = self.disappears();
@@ -238,9 +240,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!(".name = {}", crate::code::quoted(&name)),
             format!(".size = sizeof({})", frame.name),
         ];
-        if frame.kind == FrameKind::Inst && self.views.finds {
-            parts.push(format!(".number = {}", self.plan.id.0 + 1));
-        }
         parts.extend(entries.iter().map(|(part, name)| format!(".{part} = {name}")));
         self.before.push_str(&format!(
             "static const mos_kind {}_kind = {{{}}};\n",

@@ -437,3 +437,28 @@ func f(text: string) -> int {
 ## never fits everywhere
 func f(x: int?) -> int = x ?? panic("no")
 func g(x: int) -> string = if x > 0 { "a" } else { panic("no") }
+
+## computed values that need themselves
+struct Box2 {
+  size: int
+  computed width: int = height + 1
+  computed height: int = double()
+  computed area: int = area * 2
+  func double() -> int = width * 2
+  computed all: List<int> = [1, 2].map(x => x + all.count)
+}
+/// Values of the same type are other values.
+struct Tree {
+  size: int
+  children: List<Tree>
+  computed total: int = size + children.map(c => c.total).sum()
+  computed deepest: Tree = children.max_by(c => c.total)?.deepest ?? self
+  func fold(n: int) -> int = if n == 0 { total } else { fold(n - 1) }
+}
+enum Step2 {
+  case a
+  case b(int)
+  computed next: int = match self { case a => 1; case b(n) => n + before }
+  computed before: int = next - 1
+}
+struct Pair2<T> { a: T; computed b: T = c; computed c: T = b }

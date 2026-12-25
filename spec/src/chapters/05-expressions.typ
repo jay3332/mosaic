@@ -467,7 +467,7 @@ If `e` is an optional, its value is opened first, as in a `match`: `if let track
 
 In words: the names from the pattern, $Delta$, are known in the first block only. The judgment for patterns is in #sec("expressions-patterns").
 
-#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test.]
+#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test. The same goes for a condition that follows `let p = e` after `&&`: it is a part of `e`, and a comma is meant.]
 
 *The value of an `if`.* With `else`, an `if` has the value of the block that runs (#sec("statements-blocks")).
 

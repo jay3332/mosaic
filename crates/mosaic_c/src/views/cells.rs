@@ -12,6 +12,7 @@ use super::text::{Text, not};
 use super::{Views, declared, flag_of};
 use crate::file::Pieces;
 use crate::items::{Item, Needs, Op};
+use crate::types::layout::Repr;
 
 impl<'c, 'p> Views<'c, 'p> {
     /// The empty `Load`.
@@ -226,7 +227,8 @@ impl<'c, 'p> Views<'c, 'p> {
             t.line(&format!("{set};"));
             t.line(&format!("self->inst.frame.dirty |= {};", plan.bit_names(bits)));
         });
-        let is_opt = matches!(layout.repr, crate::types::layout::Repr::Opt(_));
+        // Nothing and `none` look the same.
+        let is_opt = matches!(layout.repr, Repr::Opt(_) | Repr::OptPointer(_) | Repr::OptBox(_));
         let is_there = if is_opt { String::new() } else { is_there };
         t.braces(&format!("if ({})", not(&format!("{is_there}{same}"))), &body);
         if let Some(drop) = drop {

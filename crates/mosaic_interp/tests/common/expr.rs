@@ -566,6 +566,10 @@ impl Lower {
             None => match (n.value, want.map(|ty| self.kind(ty))) {
                 (_, Some(Ty::Float | Ty::Dim(_))) => (value, want.expect("it is there")),
                 (ast::NumberValue::Float(_), _) => (value, T::FLOAT),
+                (ast::NumberValue::Int(n), Some(Ty::Int(_))) => {
+                    let ty = want.expect("it is there");
+                    return make(ExprKind::Const(Const::Int(n as i128)), ty);
+                }
                 (ast::NumberValue::Int(n), _) => return builder::int(n as i32),
             },
             Some(ast::Unit::Px) => (value, self.named("px")),

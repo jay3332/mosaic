@@ -154,6 +154,8 @@ impl<'a> Body<'_, 'a> {
             })
         });
         let values: Vec<Expr> = values.collect();
+        // After a mistake in the arguments, what they say about the result may be wrong too.
+        let is_inferred = callee.known.iter().any(Option::is_none) && self.c.has_params(sig.ret);
         // The effects of lambdas belong to the call, which comes after all arguments.
         for (param, span) in found.lambdas {
             if let Some(func) = closure_in(&values[param]) {
@@ -163,7 +165,7 @@ impl<'a> Body<'_, 'a> {
         Called {
             values,
             type_args: found.type_args,
-            ret: if found.failed && self.c.has_error(found.ret) {
+            ret: if found.failed && (is_inferred || self.c.has_error(found.ret)) {
                 TypeTable::ERROR
             } else {
                 found.ret

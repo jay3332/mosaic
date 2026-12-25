@@ -45,7 +45,7 @@ func alpha(a: Alpha) -> Alpha { var c = a; ‹c = Alpha.from(c.with(b: 5)) ?? a�
 === assign.mutating stmt
 ‹var¦let› alpha = [1]
 «alpha.push(2)»
-=== assign.mutating stmt
+=== assign.map_entry stmt
 var alpha = [1: [2]]
 ‹alpha[1] = (alpha[1] ?? []).concat([3])¦alpha[1].push(3)›
 === type.not_iterable stmt

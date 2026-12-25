@@ -3,12 +3,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void};
+use std::ops::Range;
 
 use mosaic_abi::{EventId, Interaction, PropId};
 use mosaic_scene::{EventData, Host, Input, NodeId, Scene, Size, Str, Value};
 use mosaic_text::FontDb;
 
-use crate::abi::{App, Surroundings, TextRef};
+use crate::abi::{self, App, Surroundings, TextRef};
 use crate::core::{mos_settle, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
@@ -56,7 +57,7 @@ static SHEET: Main<RefCell<Option<Sheet>>> = Main::new(RefCell::new(None));
 /// The last value of each slot.
 static VALUES: Main<RefCell<Vec<(Number, u32, Value)>>> = Main::new(RefCell::new(Vec::new()));
 /// Items that the next layout wants of a lazy column.
-static WANTED: Main<RefCell<Vec<(Number, u32, u32)>>> = Main::new(RefCell::new(Vec::new()));
+static WANTED: Main<RefCell<Vec<(Number, Vec<Range<u32>>)>>> = Main::new(RefCell::new(Vec::new()));
 /// How many items lazy columns have.
 static TOTALS: Main<RefCell<Vec<(Number, u32)>>> = Main::new(RefCell::new(Vec::new()));
 
@@ -268,12 +269,14 @@ extern "C" fn fake_layout() {
     // Which items are seen is up to the test and not to their sizes.
     let wanted = WANTED.borrow().clone();
     if !wanted.is_empty() {
-        for (node, from, to) in wanted {
+        for (node, mut ranges) in wanted {
             let place = with(|rt| rt.nodes.get(node).map(|e| (usize::from(e.window), e.node)));
             if let Some((window, Some(id))) = place {
                 let total = fake_total(node);
-                let range = from.min(total)..to.min(total);
-                at_work(window, |scene| Program { window }.items(scene, id, range));
+                for range in &mut ranges {
+                    *range = range.start.min(total)..range.end.min(total);
+                }
+                at_work(window, |scene| Program { window }.items(scene, id, &ranges));
             }
         }
         return;
@@ -392,8 +395,8 @@ extern "C" fn fake_wait(ms: f64) {
         }
         turns::arrivals();
         let frames = with(|rt| std::mem::take(&mut rt.ops.frames));
-        for (ticket, _) in frames {
-            ops::finish(ticket, &Answer::Frame(16.0));
+        for wait in frames {
+            ops::finish(wait.ticket, &Answer::Frame(16.0));
         }
         // SAFETY: only looks.
         let next = unsafe { mos_wake_at() };
@@ -416,11 +419,16 @@ extern "C" fn fake_wait(ms: f64) {
 }
 
 /// Which items of a lazy column the next layout wants.
+///
+/// # Safety
+/// There are `count` ranges at `ranges`.
 #[unsafe(no_mangle)]
-extern "C" fn fake_scroll(node: Number, from: u32, to: u32) {
+unsafe extern "C" fn fake_ranges(node: Number, ranges: *const abi::Items, count: u32) {
+    // SAFETY: the caller promises it.
+    let ranges = unsafe { abi::slice(ranges, count as usize) };
     let mut wanted = WANTED.borrow_mut();
     wanted.retain(|(other, ..)| *other != node);
-    wanted.push((node, from, to));
+    wanted.push((node, ranges.iter().map(|range| range.from..range.to).collect()));
 }
 
 /// How many items a lazy column has.

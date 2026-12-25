@@ -12,18 +12,11 @@ use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 
-/// Without the features in which there are often mistakes that aren't corrected yet. They are in
-/// `corpus/open`.
+/// Without a feature with which there is often a mistake that isn't corrected yet:
+/// `corpus/open/unsigned_minus.mos`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in [
-        "unsigned_minus",
-        "nested_none",
-        "none_entries",
-        "refined_blocks",
-    ] {
-        assert!(set.allowed.set(name, false));
-    }
+    assert!(set.allowed.set("unsigned_minus", false));
     set
 }
 
@@ -193,8 +186,9 @@ fn a_backend_that_fails_is_found() {
 /// Programs without an interface, as a generator and its compilers make them. The checker and the
 /// interpreter are asked too, so that a difference is one of the generator.
 #[cfg(any(feature = "js", feature = "c"))]
-fn generated(backend: impl Backend + 'static) {
+fn generated<B: Backend + 'static>(make: impl FnOnce() -> B + Send + 'static) {
     on_large_stack(move || {
+        let backend = make();
         let only = ["check", "interp", backend.name()].map(str::to_owned);
         let mut parts = Parts::new(only.into()).with(backend);
         let cases: Vec<Case> = (0..32).map(|seed| pure(seed, settings())).collect();
@@ -213,7 +207,7 @@ fn generated(backend: impl Backend + 'static) {
 fn programs_do_the_same_in_javascript() {
     use mosaic_fuzz::compare::js::JavaScript;
     for is_dev in [false, true] {
-        generated(JavaScript::new(is_dev).expect("there is room for its files"));
+        generated(move || JavaScript::new(is_dev).expect("there is room for its files"));
     }
 }
 
@@ -222,6 +216,6 @@ fn programs_do_the_same_in_javascript() {
 fn programs_do_the_same_in_c() {
     use mosaic_fuzz::compare::c::{C, Way};
     for way in Way::ALL {
-        generated(C::new(way).expect("the compilers are there"));
+        generated(move || C::new(way).expect("the compilers are there"));
     }
 }

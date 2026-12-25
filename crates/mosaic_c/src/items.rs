@@ -141,6 +141,8 @@ pub enum Item {
     Computed(CompId, CellId),
     /// The function that gives a property of a component another value.
     Setter(CompId, CellId),
+    /// The function that gives the value which a property has when nobody says one, where that needs more than an expression.
+    Usual(CompId, CellId),
     /// How a block of the views of a component is shown as a view value: the names for the functions of the frame with this number.
     Shown(CompId, u32),
     /// The same block, which has no parameters, as a function that gives the view.

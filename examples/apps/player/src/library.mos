@@ -184,7 +184,12 @@ component SongRow {
       active: liked,
       on click => deck.like(song.track.id),
     )
-    Text(song.track.length.clock_text(), font: font.small.numeric, color: color.text_muted)
+    Text(
+      song.track.length.clock_text(),
+      font: font.small.numeric,
+      color: color.text_muted,
+      overflow: .ellipsis,
+    )
   }
 
   // Long titles are cut, and never push the heart or the length out.

@@ -15,6 +15,7 @@ mod frame;
 mod gesture;
 mod held;
 mod inst;
+mod leave;
 mod lists;
 mod loads;
 mod made;
@@ -35,7 +36,7 @@ use std::sync::{Mutex, OnceLock};
 
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::{StyleId, Styles};
-use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use crate::code::Fun;
 use crate::code::value::{Fx, Val};
@@ -60,10 +61,8 @@ pub struct Views<'c, 'p> {
     plans: Vec<Option<Plan<'p>>>,
     written: Vec<OnceLock<Vec<Written>>>,
     styles: Styles,
-    /// For each, the number of the component that uses it if it is one, and if the program looks for the ids in it.
-    style_givers: IndexVec<StyleId, u32>,
-    /// `focus.to` is called somewhere.
-    finds: bool,
+    named: facts::Named,
+    leaves: leave::Leaves,
     sheet: Sheet,
     style_names: IndexVec<StyleId, String>,
     /// The struct of each context, and the start of the names of its functions.
@@ -105,6 +104,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 Some(build::plan(cx, &mut styles, &mut names, id, name?, &facts))
             })
             .collect();
+        let leaves = leave::Leaves::of(&styles, &plans);
         let sheet = {
             let mut extra = app::tokens(program);
             extra.extend(codes::chosen_tokens(program, &reached));
@@ -112,10 +112,6 @@ impl<'c, 'p> Views<'c, 'p> {
         };
         let mut style_names: IndexVec<StyleId, String> =
             (0..styles.list().len()).map(|_| String::new()).collect();
-        let finds = program.funcs.iter().any(|func| {
-            matches!(&func.body, FuncBody::Intrinsic(name) if mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to")
-        });
-        let mut givers: IndexVec<StyleId, Option<u32>> = style_names.iter().map(|_| None).collect();
         for plan in plans.iter().flatten() {
             for frame in &plan.frames {
                 codes::each_style(&frame.views, &mut |layer| {
@@ -123,9 +119,6 @@ impl<'c, 'p> Views<'c, 'p> {
                     if name.is_empty() {
                         name.clone_from(&layer.name);
                     }
-                    let (giver, own) = (&mut givers[layer.made.style], plan.id.0 + 1);
-                    // Components with the same look share it.
-                    *giver = Some(giver.map_or(own, |of| if of == own { of } else { 0 }));
                 });
             }
         }
@@ -134,9 +127,6 @@ impl<'c, 'p> Views<'c, 'p> {
                 *name = names.unique(format!("style_{i}"));
             }
         }
-        let style_givers = (givers.iter().copied())
-            .map(|giver| giver.filter(|_| finds).unwrap_or(0))
-            .collect();
         let context_names = (program.contexts.iter())
             .map(|c| names.unique(names::plain(c.name.as_str())))
             .collect();
@@ -182,8 +172,8 @@ impl<'c, 'p> Views<'c, 'p> {
             written: plans.iter().map(|_| OnceLock::new()).collect(),
             plans,
             styles,
-            style_givers,
-            finds,
+            named: facts.named,
+            leaves,
             sheet,
             style_names,
             context_names,
@@ -263,7 +253,10 @@ impl<'c, 'p> Views<'c, 'p> {
         let layout = self.cx.layouts.get(ty);
         layout.counted
             && !layout.is_pointer()
-            && !matches!(layout.repr, Repr::View | Repr::OptView | Repr::Opt(_))
+            && !matches!(
+                layout.repr,
+                Repr::View | Repr::OptView | Repr::Opt(_) | Repr::OptPointer(_) | Repr::OptBox(_)
+            )
     }
 
     /// Stores an owned value in a place that maybe has none yet: then all of it is zero, and so is `flag`.
@@ -435,6 +428,7 @@ impl Host for Views<'_, '_> {
             }
             Item::Computed(comp, cell) => self.define_computed(out, comp, cell),
             Item::Setter(comp, cell) => self.define_setter(out, comp, cell),
+            Item::Usual(comp, cell) => self.define_usual(out, comp, cell),
             Item::Shown(comp, frame) => self.define_shown_name(out, comp, frame),
             Item::Lazy(comp, frame) => self.define_lazy(out, comp, frame),
             Item::Made(comp) => self.define_made(out, comp),
@@ -452,8 +446,7 @@ impl Host for Views<'_, '_> {
             Item::Context(context) => self.define_context(out, context),
             Item::Style(style) => {
                 let name = &self.style_names[style];
-                let giver = self.style_givers[style];
-                let text = self.sheet.define_style(name, &self.styles.list()[style], giver);
+                let text = self.sheet.define_style(name, &self.styles.list()[style]);
                 out.need(cx, Item::Tokens);
                 out.push(&text);
             }

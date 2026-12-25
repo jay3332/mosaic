@@ -394,3 +394,18 @@ func main() {
   let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
   print("${found ?? 0}")
 }
+
+## a mistake far inside of many `??`
+func main() { print("${([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? missing))))))))))))))))))))))))))))))))))))))))}") }
+>> name.unknown 1:584 `missing`: there is no name `missing` here
+
+## something without a type far inside of many `??`
+func p<T>(a: T?) -> T? = none
+func f() -> int = p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(none) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1
+
+## what follows `?.` on something that is there
+struct Page2 { title: string? = none  count: int = 0 }
+func a(p: Page2) -> int = p?.count ?? 0
+func b(p: Page2) { if let n = p?.count { print("$n") } }
+func c(p: Page2) -> int? = p?.count
+func d(p: Page2) -> string = p?.title?.upper() ?? "none"

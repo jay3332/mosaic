@@ -507,7 +507,9 @@ impl<'p> Machine<'p> {
         }
         let name = &self.program.funcs[id].name;
         if self.running.len() >= limits.depth as usize {
-            return Some(format!("`{name}`, which is called too deep inside of other calls"));
+            return Some(format!(
+                "`{name}`, which is called too deep inside of other calls"
+            ));
         }
         let mut same = self.running.iter().filter(|(other, _)| *other == id);
         let (_, path) = same.next()?;

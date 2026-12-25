@@ -252,16 +252,15 @@ impl Geometry {
 
     /// The least width that some children of `parent` need inside of it: together in a row, and each one elsewhere. In a row, that is either
     /// what they shrink to (`shrunk`), or what they ask for in the least width of the row.
-    pub(crate) fn need_inside(
-        &mut self,
-        parent: NodeId,
-        children: &[Child],
-        shrunk: bool,
-    ) -> Term {
+    pub(crate) fn need_inside(&mut self, parent: NodeId, children: &[Child], shrunk: bool) -> Term {
         if self.model(parent) != Model::Row {
             return self.most_of(children, What::Least);
         }
-        let what = if shrunk { What::Floor(true) } else { What::Least };
+        let what = if shrunk {
+            What::Floor(true)
+        } else {
+            What::Least
+        };
         let gap = self.style(parent).gap.clone();
         self.sum_of(children, what) + self.gaps(children, &gap)
     }

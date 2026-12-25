@@ -275,7 +275,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let program = self.cx.program;
         let mut text = String::new();
         for (service, method, field, params, args) in [
-            ("router", "push", "push", "mos_str path", ["path"].as_slice()),
+            ("router", "push", "push", "mos_frame *window, mos_str path", ["path"].as_slice()),
             ("time_zone", "travelled", "travelled", "void", &[]),
         ] {
             let found = program.services.iter_enumerated().find(|(id, s)| {
@@ -288,7 +288,9 @@ impl<'c, 'p> Views<'c, 'p> {
             });
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
-            let Some(pointer) = self.whole(&mut needs, id) else { continue };
+            // Each window of a test can have its own.
+            let place = if field == "push" { "window, 0" } else { "NULL, 0" };
+            let Some(pointer) = self.found(&mut needs, id, place) else { continue };
             let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {
                 continue;
             };

@@ -112,6 +112,7 @@ func b(x: px, y: px) -> px = max(x, y, 3px)
 func c(x: int, y: px) -> px = max(x, y)
 >> call.arguments 2:40 `3px`: `max` takes 2 arguments, and is given 3
 >>   note: its parameters: `a: T`, `b: T`
+>>   fix (certain): ask a list of them: 2:30 `max(` -> `[`, 2:43 `)` -> `].max()`
 >> type.no_join 3:38 `y`: this is a `px`, and the values before it are an `int`
 >>   3:35 `x`: an `int`
 >>   note: if both fit one type, write that type where the value goes

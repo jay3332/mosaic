@@ -62,7 +62,7 @@ impl<'a> Body<'_, 'a> {
                 );
                 let diagnostic = if self.can_wait() {
                     self.with_await(diagnostic, e, result)
-                } else if let Some(word) = self.computed_word(e) {
+                } else if let Some(word) = self.computed_word(e.span) {
                     diagnostic.fix(
                         FixStatus::Likely,
                         "load it with `async computed`",
@@ -83,16 +83,18 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The place before the word `computed`, if an expression is all of a computed value without a type.
-    fn computed_word(&self, e: &ast::Expr) -> Option<Span> {
+    pub(super) fn computed_word(&self, value: Span) -> Option<Span> {
         if self.role != Some(CodeRole::Computed) || self.frames.len() > 1 {
             return None;
         }
-        let text = &self.c.project.sources.file(e.span.file).text;
-        let start = text[..e.span.start as usize].rfind("computed ")?;
-        let between = &text[start + "computed ".len()..e.span.start as usize];
+        let text = &self.c.project.sources.file(value.file).text;
+        let start = text[..value.start as usize].rfind("computed ")?;
+        let between = &text[start + "computed ".len()..value.start as usize];
         let name = between.trim_end().strip_suffix('=')?.trim();
         let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
-        is_name.then(|| Span::new(e.span.file, start as u32, start as u32))
+        let after = text[value.end as usize..].trim_start_matches(' ');
+        let is_all = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', '/']);
+        (is_name && is_all).then(|| Span::new(value.file, start as u32, start as u32))
     }
 
     /// The text of a place, if it is short.

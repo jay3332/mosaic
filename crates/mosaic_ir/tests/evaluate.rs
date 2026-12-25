@@ -653,6 +653,13 @@ fn json() {
     });
 }
 
+/// The `Result` that decoding gives.
+fn result_of(b: &mut Builder, ty: TyId) -> TyId {
+    let id = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
+    b.program.lang.enums.push(("Result".into(), id));
+    b.enum_ty(id)
+}
+
 /// Reads a text as a `ty`, and writes the `Result` as JSON again.
 fn read_again(
     text: &str,
@@ -660,8 +667,7 @@ fn read_again(
 ) -> impl FnOnce(&mut Builder) -> Expr {
     move |b: &mut Builder| {
         let ty = ty(b);
-        let result = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
-        let result = b.enum_ty(result);
+        let result = result_of(b, ty);
         let read = ExprKind::Json(JsonOp::Decode, Box::new(string(text)));
         encoded(b, make(read, result), false)
     }
@@ -792,8 +798,7 @@ fn deep_json_is_read() {
             let id = b.enumeration("Deep", &[], &[("end", &[]), ("more", &[T::VOID])]);
             let ty = b.enum_ty(id);
             b.program.enums[id].cases[1].payload[0].1 = ty;
-            let result = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
-            let result = b.enum_ty(result);
+            let result = result_of(b, ty);
             let read = make(
                 ExprKind::Json(JsonOp::Decode, Box::new(string(&text))),
                 result,

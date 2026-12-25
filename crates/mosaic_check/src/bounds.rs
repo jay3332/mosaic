@@ -28,6 +28,11 @@ impl<'a> Checker<'a> {
         if let Ty::Param(..) = self.kind(part) {
             return self.with_bound(diagnostic, part, name.as_str(), at);
         }
+        if self.show(ty).starts_with("Lanes<") {
+            return diagnostic.note(
+                "lanes have functions of their own, which the functions for single values can't use: `a.min(b)`",
+            );
+        }
         diagnostic.note(if structural.is_some() {
             format!("a type has `{name}` when all its parts do; functions, views and handles don't")
         } else {

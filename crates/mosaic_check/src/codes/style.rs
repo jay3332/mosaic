@@ -164,7 +164,7 @@ template Calm for Button {
     ),
     error(
         "template.property",
-        "The component has no such property",
+        "The template can't set this",
         "`set` changes a property of the component that the template is for, or an argument that every view has, and the value has its type.",
         r#"
 template Calm for Button {

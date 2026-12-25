@@ -29,10 +29,10 @@ Without arguments it lists everything. `run` ends with 0 if nothing was found; o
 `hunt` does the same as `run` with as many processes as the machine has cores, for hours. A program can end its process, by asking for all memory for example; then the programs of that process are looked at again in halves until one is left. Each new kind of finding is told at once, and every minute how many programs there were since the last one:
 
 ```sh
-cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6 --without unsigned_minus,nested_none,none_entries,refined_blocks
+cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6 --without unsigned_minus
 ```
 
-Four features only exist to be switched off like this: the checker has mistakes there that random programs come upon all the time. `corpus/open` has one for each, `unsigned_minus.mos`, `default_branches.mos` with `infer_nested_optional.mos`, `map_entry_none.mos` and `refined_block.mos`. When they are corrected, the names go away.
+A mistake that random programs come upon all the time hides others, so features can be switched off. For now that is `-` before unsigned numbers, for which the checker finds no type sometimes (`corpus/open/unsigned_minus.mos`).
 
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
 

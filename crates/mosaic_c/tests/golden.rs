@@ -1,4 +1,4 @@
-//! The C of small programs, so that a change of the generator is seen. `MOSAIC_BLESS=1` writes the files again.
+//! The C of small functions and of a small program with views, so that a change of the generator is seen. `MOSAIC_BLESS=1` writes the files again.
 
 use std::path::Path;
 
@@ -7,6 +7,39 @@ use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncId, Optimize};
+
+/// What an `app` becomes, without what stands in the themes of `std`.
+fn whole(name: &str, source: &str) -> String {
+    let project = Project::single(name, source);
+    let checked = mosaic_check::check(&project);
+    assert!(checked.is_ok(), "{name}: {:#?}", checked.diagnostics);
+    let target = Target::parse("x86_64-linux-gnu").expect("a target");
+    let options = Options::release(target, Optimize::Balanced);
+    let output = mosaic_c::whole::translate(checked.program, project.sources(), &options, None).expect("no problems");
+    let mut text = String::new();
+    for file in &output.files {
+        text.push_str(&format!("// ===== {}\n{}\n", file.name, file.text));
+    }
+    let mut file = 0;
+    while !text.contains(&format!("{{[{file}] = ")) {
+        file += 1;
+    }
+    let text = (text.replace(&format!("MOS_AT({file}, "), "MOS_AT(0, ")).replace(&format!("{{[{file}] = "), "{[0] = ");
+    let mut out = String::new();
+    let mut is_left_out = false;
+    for line in text.lines() {
+        let is_value = line.starts_with("static const") && (line.contains("_tokens[] = ") || line.contains(" c_"));
+        if is_value {
+            out.push_str(&line[..line.find('=').unwrap_or(line.len())]);
+            out.push_str("= {…};\n");
+        } else if !is_left_out {
+            out.push_str(line);
+            out.push('\n');
+        }
+        is_left_out = (is_value || is_left_out) && !line.ends_with(';');
+    }
+    out
+}
 
 /// What a file becomes, with files called by their names alone: their numbers depend on how many there are in `std`. In a release build only functions are kept that `export` is in front of, or that they need.
 fn made(name: &str, source: &str, is_release: bool) -> String {
@@ -96,7 +129,11 @@ fn small_programs() {
                 continue;
             }
             let to = path.with_extension(kind);
-            let made = made(&name, &source, is_release);
+            let made = if source.contains("\napp ") {
+                whole(&name, &source)
+            } else {
+                made(&name, &source, is_release)
+            };
             count += 1;
             if is_blessed {
                 std::fs::write(&to, &made).expect("can be written");

@@ -84,8 +84,6 @@ pub(super) const VALUES: &[Foreign] = &[
     near("linearGradient", "gradient([color.accent, color.danger])", GRADIENT),
     near("radialGradient", "gradient([color.accent, color.danger])", GRADIENT),
     near("conicGradient", "gradient([color.accent, color.danger])", GRADIENT),
-    near("LinearGradient", "gradient([color.accent, color.danger])", GRADIENT),
-    near("RadialGradient", "gradient([color.accent, color.danger])", GRADIENT),
     gone("vec3", CHANNELS),
     gone("vec4", CHANNELS),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
@@ -241,7 +239,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near(
         "stride",
         "0..<n",
-        "A range has every number. For each second one, count half as far and double it: `for i in 0..<5 { let even = i * 2 … }`.",
+        "A range has every number. For each second one, count half as far: `for i in 0..<5 { print(\"${i * 2}\") }`.",
     ),
     near("enumerate", "items.enumerated()", ""),
     near("zip", "a.zip(b)", ""),

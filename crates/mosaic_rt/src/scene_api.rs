@@ -198,6 +198,16 @@ pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height:
     });
 }
 
+/// `focus.to` of this instance finds the node by its `id`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_node_named(node: Number, instance: Cx) {
+    with(|rt| {
+        if let Some(more) = rt.nodes.more(node) {
+            more.named.push(instance);
+        }
+    });
+}
+
 /// `claim()` in a gesture whose handlers were added with `gesture`.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_node_claim(node: Number, gesture: Cx) {
@@ -263,11 +273,16 @@ pub extern "C" fn mos_node_splice(node: Number, at: u32, taken: u32, put: u32) {
 }
 
 /// The views in a lazy `Column` are now those of these items.
+///
+/// # Safety
+/// There are `count` numbers at `items`.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_exist(node: Number, from: u32, to: u32) {
+pub unsafe extern "C" fn mos_node_exist(node: Number, items: *const u32, count: u32) {
+    // SAFETY: the caller promises it.
+    let items = unsafe { abi::slice(items, count as usize) };
     with(|rt| {
         if let Some((scene, id)) = rt.at(node) {
-            scene.name_items(id, from..to);
+            scene.name_items(id, items.iter().copied());
         }
     });
 }

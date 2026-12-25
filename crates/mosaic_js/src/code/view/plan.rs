@@ -5,12 +5,13 @@
 
 mod elements;
 mod search;
+mod sizes;
 
 use std::collections::{HashMap, HashSet};
 
-use mosaic_abi::{NodeKind, PropId};
+use mosaic_abi::NodeKind;
 use mosaic_base::{Idx, IndexVec, define_index};
-use mosaic_ir::style::{Layer, Style, StyleValue, Styles};
+use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     BlockId, CellId, CellKind, CompId, CompKind, CompUse, Expr, ExprKind, FuncBody, Node, Pattern,
@@ -20,8 +21,8 @@ use mosaic_ir::{
 use super::element::Element;
 use crate::Options;
 use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
-use search::{asks_size, reachable, readable, values_of_calls};
 pub(in crate::code) use search::{is_view, outermost};
+use search::{reachable, readable, values_of_calls};
 
 define_index! {
     /// A node of a component that the program can show.
@@ -77,6 +78,13 @@ struct Item {
     count: Count,
 }
 
+/// What a component uses of its own size. A change of the other side is nothing to it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::code) struct Sides {
+    pub width: bool,
+    pub height: bool,
+}
+
 /// Everything about the views of a program.
 pub(in crate::code) struct Plan<'p> {
     pub program: &'p Program,
@@ -98,8 +106,8 @@ pub(in crate::code) struct Plan<'p> {
     pub text: Option<ViewId>,
     pub views: IndexVec<ViewId, ViewCss>,
     pub sheet: String,
-    /// Components that ask for their own size.
-    pub sized: HashSet<CompId>,
+    /// Components that ask for their own size, and what they use of it.
+    pub sized: HashMap<CompId, Sides>,
     /// The boxes that stand for the roots of components until their size is known.
     pub stand_ins: HashMap<CompId, ViewId>,
     /// Components that something else than a call shows: windows, routes and `render`.
@@ -143,16 +151,22 @@ impl<'p> Plan<'p> {
             text: None,
             views: IndexVec::new(),
             sheet: String::new(),
-            sized: HashSet::new(),
+            sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
         };
         let mut styles = Styles::new(program);
         plan.collect(&mut styles);
-        for comp in &plan.comps {
-            if styles.uses_size(*comp) {
-                plan.sized.insert(*comp);
-            }
+        for comp in program
+            .comps
+            .indices()
+            .filter(|comp| styles.uses_size(*comp))
+        {
+            let sides = Sides {
+                width: styles.uses_width(comp),
+                height: styles.uses_height(comp),
+            };
+            plan.sized.insert(comp, sides);
         }
         plan.connect();
         plan.decide_elements();
@@ -656,7 +670,7 @@ impl<'p> Plan<'p> {
             self.text = Some(view);
         }
         for comp in &self.comps {
-            if !self.sized.contains(comp) && !asks_size(program, *comp) {
+            if !self.sized.contains_key(comp) {
                 continue;
             }
             let style = Style {
@@ -787,32 +801,6 @@ impl<'p> Plan<'p> {
         }
     }
 
-    /// What all views that can be the root of a component say about their size, if it doesn't depend on the program.
-    fn root_sizes(&self, comp: CompId) -> Vec<(PropId, StyleValue)> {
-        let sizes = |style: &Style| -> Vec<(PropId, StyleValue)> {
-            let known = style.base.iter().filter(|(prop, value)| {
-                SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_))
-            });
-            known.cloned().collect()
-        };
-        let mut found = self.roots(comp).into_iter().map(|(node, calls)| {
-            let mut out = sizes(&self.nodes[node].style);
-            for (_, style) in calls.iter().filter_map(|id| self.uses[*id].outer.as_ref()) {
-                for (prop, value) in sizes(style) {
-                    out.retain(|(other, _)| *other != prop);
-                    out.push((prop, value));
-                }
-            }
-            out
-        });
-        let mut base = found.next().unwrap_or_default();
-        for other in found {
-            base.retain(|entry| other.contains(entry));
-        }
-        base.sort_by_key(|(prop, _)| *prop);
-        base
-    }
-
     /// Whether the root of a component is always the same element.
     pub fn is_fixed(&self, comp: CompId) -> bool {
         let mut comp = comp;
@@ -836,16 +824,6 @@ impl<'p> Plan<'p> {
         false
     }
 }
-
-/// What says how large a view is.
-const SIZES: [PropId; 6] = [
-    PropId::Width,
-    PropId::Height,
-    PropId::MinWidth,
-    PropId::MaxWidth,
-    PropId::MinHeight,
-    PropId::MaxHeight,
-];
 
 enum ViewSource {
     Block(BlockId),

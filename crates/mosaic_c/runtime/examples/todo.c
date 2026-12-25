@@ -798,8 +798,7 @@ static const mos_kind todos_kind = {.name = "todos", .size = sizeof(todos), .dro
 static void *todos_made;
 static todos *todos_use(void) {
   if (todos_made) return todos_made;
-  todos *self = todos_made = mos_frame_new(&todos_kind, MOS_FRAME_INST, NULL, 0, 0);
-  mos_global_add(&self->inst, &todos_made);
+  todos *self = mos_frame_new(&todos_kind, MOS_FRAME_INST, NULL, 0, 0);
 #line 20 "examples/todo.mos"
   mos_str t1 = mos_storage_get(MOS_STR(s_todos));
   Result_List_Todo_JsonError t2 = decode_List_Todo(t1 ? t1 : MOS_STR(s_no_items));
@@ -809,7 +808,8 @@ static todos *todos_use(void) {
   self->inst.frame.stale = TODOS_LEFT;
   todos_left(self);
   self->watched_34 = List_Todo_keep(self->items);
-  return self;
+  mos_global_add(&self->inst, &todos_made);
+  return todos_made = self;
 }
 #line 805 "todo.c"
 
@@ -888,11 +888,11 @@ static const mos_kind toasts_kind = {.name = "toasts", .size = sizeof(toasts), .
 static void *toasts_made;
 static toasts *toasts_use(void) {
   if (toasts_made) return toasts_made;
-  toasts *self = toasts_made = mos_frame_new(&toasts_kind, MOS_FRAME_INST, NULL, 0, 0);
-  mos_global_add(&self->inst, &toasts_made);
+  toasts *self = mos_frame_new(&toasts_kind, MOS_FRAME_INST, NULL, 0, 0);
   self->shown = List_Toast_new(0);
   self->next_id = 1;
-  return self;
+  mos_global_add(&self->inst, &toasts_made);
+  return toasts_made = self;
 }
 
 // std/ui/buttons.mos:6 ------------------------------------------------------------------------------------------------

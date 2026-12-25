@@ -480,7 +480,7 @@ MOS_LOCAL void {name}_leave({name} *c) {{
             base,
             rules: Vec::new(),
         };
-        self.sheet.define_style(&self.stand_in(plan.id), &style, 0)
+        self.sheet.define_style(&self.stand_in(plan.id), &style)
     }
 
     fn root_sizes(

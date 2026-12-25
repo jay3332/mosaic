@@ -16,7 +16,7 @@ pub(crate) mod targets;
 mod windows;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::CompId;
+use mosaic_ir::{CompId, ServiceId};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
@@ -37,6 +37,8 @@ pub(crate) struct Apps<'a> {
     router: Option<(CompId, DefinitionId)>,
     /// Components for the content of windows.
     pub windows: Vec<CompId>,
+    /// Services that the app provides something for that has a mistake.
+    pub unclear: Vec<ServiceId>,
     constants: Vec<constants::Constant>,
 }
 

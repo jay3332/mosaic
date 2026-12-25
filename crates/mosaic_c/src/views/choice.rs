@@ -79,6 +79,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         t.needs.extend(&body.needs);
         let head = format!("void {name}({ty} *{var}, uint32_t dirty)");
         let contents = self.contents_bits(choice);
+        self.leave_choice(choice);
         self.remove_choice(choice, &inner);
         self.function(&head, body, &["dirty"]);
         let all = bits | contents;
@@ -194,6 +195,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         // Another branch.
         let body = t.aside(1, |t| {
+            if self.can_leave(choice) {
+                t.line(&format!("{name}_leave({var});"));
+            }
             t.line(&format!("{name}_remove({var}, true);"));
             let needs_before = place.end == "before";
             if needs_before {

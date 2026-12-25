@@ -33,6 +33,7 @@ const FILES: &[(&str, &str)] = files! {
     "include/mosaic/view.h"
     "src/base.c"
     "src/circles.c"
+    "src/each.c"
     "src/foreign.c"
     "src/inst.c"
     "src/json.c"

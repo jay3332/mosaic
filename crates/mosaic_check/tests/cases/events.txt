@@ -661,3 +661,8 @@ component Page {
     Text("$id ${names.count}")
   }
 }
+>> assign.target 9:25 `id`: `id` is a parameter, so it can't be assigned to
+>>   note: the component has a state with this name, which is `self.id` where something else has it
+>>   fix (likely): change the state `id`: 9:25 `` -> `self.`
+>> assign.mutating 11:51 `names`: `names` is a copy of the item, so changing it would be lost
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = names`

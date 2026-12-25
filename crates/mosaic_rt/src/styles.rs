@@ -229,24 +229,6 @@ impl Sheet {
         }
     }
 
-    /// The component whose code gives nodes with this style their id, if it does: 0 when nobody asks.
-    pub fn giver_of_id(&self, style: u32) -> Option<u16> {
-        let style = self.styles.get((style as usize).checked_sub(1)?)?;
-        // SAFETY: the program lent it for good, and it has as many of each as it says.
-        let (props, rules) = unsafe {
-            let style = &*style.at;
-            (
-                abi::slice(style.props, usize::from(style.prop_count)),
-                abi::slice(style.rules, usize::from(style.rule_count)),
-            )
-        };
-        // SAFETY: the same.
-        let in_rules = rules.iter().map(|rule| unsafe { abi::slice(rule.props, usize::from(rule.count)) });
-        let mut all = std::iter::once(props).chain(in_rules).flatten();
-        let id = all.find(|prop| prop_id(prop.prop) == Some(PropId::Id))?;
-        Some(u16::from_le_bytes([id.tag, id.more]))
-    }
-
     /// What a slot is for. The root of a window has no style, which is number 0.
     pub fn slot(&self, style: u32, slot: u8) -> Option<PropId> {
         let style = self.styles.get((style as usize).checked_sub(1)?)?;

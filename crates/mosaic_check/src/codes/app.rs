@@ -73,7 +73,7 @@ app Greeter {
     ),
     error(
         "app.setting",
-        "The app has no such setting",
+        "The app has no such setting, or it takes another value",
         "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
         r#"
 component Hello { Text("Hello") }

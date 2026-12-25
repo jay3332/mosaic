@@ -137,3 +137,101 @@ export const b = 1
 >>   fix (certain): remove the import: 1:1 `import one…` -> ``
 >> warning import.unused 2:16 `b`: nothing in this module uses `b`
 >>   fix (certain): remove `b` from the import: 2:14 `, b` -> ``
+
+## a template of another module
+// file: main.mos
+component Page { Column { Text("a", use Loud); Button("b", on click => {}, use Quiet); Text("c", use Hidden) } }
+
+// file: looks.mos
+export template Loud for Text { set color = color.accent }
+export template Quiet for Button { set opacity = 50% }
+template Hidden for Text { set color = color.accent }
+>> template.unknown 1:41 `Loud`: there is no template `Loud` for `Text`
+>>   note: the module `looks` exports it
+>>   fix (certain): import it from `looks`: 1:1 `` -> `import looks.{Loud}\n\n`
+>> template.unknown 1:102 `Hidden`: there is no template `Hidden` for `Text`
+>>   looks.mos:3:10 `Hidden`: declared here
+>>   note: the module `looks` has it, but doesn't `export` it
+
+## a service that is implemented in another module
+// file: main.mos
+import rates.{rates}
+app Main { route "/" => Home() }
+component Home {
+  consume rates
+  Button("a", on click => print("${rates.now()}"))
+}
+
+// file: rates.mos
+export service rates { func now() -> float }
+
+// file: fixed.mos
+import rates.{rates}
+export service FixedRates for rates { func now() -> float = 1.0 }
+>> service.missing 2:5 `Main`: `Home` needs the service `rates`, and nothing provides it
+>>   4:11 `rates`: it is needed here
+>>   rates.mos:1:16 `rates`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `FixedRates` in the app: 1:21 `` -> `\nimport fixed.{FixedRates}`, 2:11 `` -> `\n  provide rates = FixedRates()\n `
+
+## a service whose implementation keeps to its module
+// file: main.mos
+import rates.{rates}
+app Main { route "/" => Home() }
+component Home {
+  consume rates
+  Button("a", on click => print("${rates.now()}"))
+}
+
+// file: rates.mos
+export service rates { func now() -> float }
+service FixedRates for rates { func now() -> float = 1.0 }
+>> service.missing 2:5 `Main`: `Home` needs the service `rates`, and nothing provides it
+>>   4:11 `rates`: it is needed here
+>>   rates.mos:1:16 `rates`: it has functions without a body, so it needs an implementation
+>>   note: `FixedRates` implements it, which the app could `provide` if its module exported both
+
+## a service that the app provides wrongly
+service rates { func now() -> float }
+app Main {
+  provide rates = 3
+  route "/" => Home()
+}
+component Home {
+  consume rates
+  Button("a", on click => print("${rates.now()}"))
+}
+>> service.not_a_service 3:19 `3`: `provide rates = …` takes an implementation of the service
+>>   note: `service Name for rates { … }` declares one, and `Name()` makes it
+
+## tokens of a theme in another module
+// file: main.mos
+app Main { route "/" => Home() }
+component Home { Box(width: tide.height) { "a" } }
+
+// file: tide.mos
+export theme Tide { tide { height = 3px } }
+>> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
+>>   2:34 `height`: it is used here
+>>   note: the theme `Tide` has a value
+>>   fix (likely): use the theme `Tide` for the app: 1:1 `` -> `import tide.{Tide}\n\n`, 1:11 `` -> ` theme = Tide `
+
+## tokens of a theme that keeps to its module
+// file: main.mos
+app Main { route "/" => Home() }
+component Home { Box(width: tide.height) { "a" } }
+
+// file: tide.mos
+theme Tide { tide { height = 3px } }
+>> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
+>>   2:34 `height`: it is used here
+>>   note: the theme `Tide` has a value
+
+## a folder instead of a module
+// file: main.mos
+import cards
+const a = 1
+
+// file: cards/row.mos
+export const b = 1
+>> import.unknown_module 1:8 `cards`: there is no module `cards`
+>>   note: `cards` is a folder with the modules `cards.row`

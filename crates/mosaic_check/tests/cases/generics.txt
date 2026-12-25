@@ -217,3 +217,22 @@ extend Stack { func size() -> int = items.count }
 extend Stack: Describable { func describe() -> string = "stack" }
 extend Map { func size() -> int = count }
 func main() { print("${Stack(items: [1]).items.count}") }
+>> type.arguments 2:8 `Stack`: `Stack` is generic, and an `extend` names its type parameters
+>>   fix (certain): write `extend<T> Stack<T>`: 2:7 `` -> `<T>`, 2:13 `` -> `<T>`
+>> type.arguments 3:8 `Stack`: `Stack` is generic, and an `extend` names its type parameters
+>>   fix (certain): write `extend<T> Stack<T>`: 3:7 `` -> `<T>`, 3:13 `` -> `<T>`
+>> type.arguments 4:8 `Map`: `Map` is generic, and an `extend` names its type parameters
+>>   fix (certain): write `extend<K, V> Map<K, V>`: 4:7 `` -> `<K, V>`, 4:11 `` -> `<K, V>`
+
+## a function that needs a trait without its argument
+struct Point2 { x: int }
+func first<T>(items: List<T>) -> List<T> = items.sorted()
+func second(items: List<Point2>) -> List<Point2> = items.sorted()
+func third(items: List<Point2>) -> List<Point2> = items.sorted(by: p => p.x)
+func fourth(items: List<int>) -> int = items.reduce()
+
+## arguments of different types for one parameter
+func either<T>(a: T, b: T) -> T = a
+func f() -> int = either(1, "a")
+func g(a: string) -> string = either(a, 2)
+func h(items: List<int>) -> List<int> = items.map(x => missing)

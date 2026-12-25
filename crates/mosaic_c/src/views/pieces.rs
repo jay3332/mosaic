@@ -65,6 +65,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
+    /// The component whose root view a root of this frame is.
+    pub(super) fn root_of(&self, is_root: bool) -> Option<mosaic_ir::CompId> {
+        (is_root && self.is_instance()).then_some(self.plan.id)
+    }
+
     /// Whether the user of the component has to be told what the root of this frame is. That of an item isn't the
     /// root of the component.
     pub(super) fn tells_root(&self) -> bool {
@@ -200,9 +205,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let is_one = yield_of(views.cx, of.comp, &mut Vec::new()) == Yield::One;
         let is_root = place.is_root && is_view;
         let dress = is_view
-            && (needs_dress(views.cx, of)
+            && (needs_dress(views.cx, &views.named, of)
                 || is_root && self.root_changes() && (!is_one || self.tells_root())
                 || is_root && self.tells_root());
+        let is_named = is_view && views.named.usage(of, self.root_of(place.is_root));
         if child.is_dressed {
             args.push(if dress {
                 self.dress(t, usage, is_root)
@@ -233,6 +239,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 self.slots(t, outer, &root, &number, When::New);
                 self.listen(t, outer, &root);
                 self.appear(t, outer, &format!("&{field}->inst.frame"), 0);
+            }
+            if is_named && !dress {
+                t.line(&format!("mos_node_named({field}->inst.frame.root, self);"));
             }
             if is_root && !dress {
                 self.new_root(t);
@@ -394,6 +403,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let (width, height) = self.plan.sides;
                 body.line(&format!("mos_node_watch_size(root, self, {width}, {height});"));
             }
+        }
+        if self.views.named.usage(usage.usage, self.root_of(is_root)) {
+            body.line("mos_node_named(root, self);");
         }
         if let Some(outer) = &usage.outer {
             body.need(Item::Style(outer.made.style));

@@ -403,3 +403,15 @@ func main() {
   print("${min(1, 2, a)}")
   print("${max(1.5, 2.5, 0.5, 4.5) + 1.0}")
 }
+>> call.arguments 3:22 `a`: `min` takes 2 arguments, and is given 3
+>>   note: its parameters: `a: T`, `b: T`
+>>   fix (certain): ask a list of them: 3:12 `min(` -> `[`, 3:23 `)` -> `].min()`
+>> call.arguments 4:26 `0.5, 4.5`: `max` takes 2 arguments, and is given 4
+>>   note: its parameters: `a: T`, `b: T`
+>>   fix (certain): ask a list of them: 4:12 `max(` -> `[`, 4:34 `)` -> `].max()`
+
+## two parameters of a lambda with the same name
+func main() {
+  let add = (a: int, a: int) => a
+  print("${add(1, 2)}")
+}

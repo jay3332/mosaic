@@ -51,7 +51,7 @@ pub(super) fn confirm(
 
 /// What may be a good number for a part: that of the solver, the ends of what is known, and simple ones.
 fn numbers(first: Number, range: Range) -> Vec<Number> {
-    let simple = [0, 1, -1, 2, 10, 100, 1000].map(|n| match first {
+    let simple = [0, 1, 2, 10, 100, 1000, -1].map(|n| match first {
         Number::Whole(_) => Number::Whole(n),
         Number::Float(_) => Number::Float(n as f64),
     });

@@ -116,6 +116,17 @@ component Page { Column(background: shade()) { badge("a"); badge("b", tint: colo
 const dark = shade()
 const look = Look(size: 3px)
 service painter { computed tint = Look().tint  func paint() -> Color = shade(Look(tint: #ffffff)) }
+>> token.no_theme 5:14 `shade()`: `shade.look` uses the token `color.accent`, and a constant has its value before there is a theme
+>>   1:35 `accent`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 6:14 `Look(size: 3px)`: `Look.tint` uses the token `color.accent`, and a constant has its value before there is a theme
+>>   1:35 `accent`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 7:35 `Look()`: `Look.tint` uses the token `color.accent`, and a service belongs to no place on the screen, so it has no theme
+>>   1:35 `accent`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## a token without its group in a default
 func badge(text: string, tint: Color = accent) -> View = Box(background: tint) { text }
+>> name.unknown 1:40 `accent`: there is no name `accent` here
+>>   fix (certain): use `color.accent`: 1:40 `accent` -> `color.accent`

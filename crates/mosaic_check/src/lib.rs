@@ -7,6 +7,7 @@ mod assets;
 mod body;
 mod bounds;
 mod checker;
+mod circles;
 pub mod codes;
 mod collect;
 mod comps;

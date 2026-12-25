@@ -397,10 +397,45 @@ test('a field with several lines grows with its text, also where the browser nee
   same([high('fixed'), high('content')], [[36, 76, 56], [36, 76, 56]]), CSS.supports = real;
 });
 test('Scroll: events and stick_to_end', async () => {
+  // One that is at 0 after its first layout hasn't scrolled.
+  page('<div style="height:100px;overflow:auto"><p style="height:300px"></p></div>', o => m.onScroll(o._n, p => log.push(p))), await frames(3), same(taken(), []);
   const stage = page('<div style="height:100px;width:100px;overflow:auto"><div><p style="height:300px"></p></div></div>', o => { m.onScroll(o._n, p => log.push(p)), m.stickToEnd(o._n) }), [el] = stage.children;
   await frames(3), same(el.scrollTop, 200), same(taken().at(-1), { $offset: { $x: 0, $y: 200 }, $viewport: { $width: 100, $height: 100 }, $content: { $width: 100, $height: 300 } });
   el.firstChild.firstChild.style.height = '500px', await frames(4), same(el.scrollTop, 400);
   el.scrollTop = 100, await frames(3), el.firstChild.firstChild.style.height = '700px', await frames(4), same(el.scrollTop, 100), taken();
+});
+test('keys that nobody used scroll: around the focus, else inside of it, else what was pressed last, else the front layer or the window', async () => {
+  listen();
+  const area = (id, inside, more = '') => `<div id=${id} class=Sy style="overflow:hidden auto;height:200px;width:300px${more}">${inside}</div>`, high = '<p style="height:1000px;margin:0">x</p>';
+  const stage = page(`<div><div id=outer tabindex=0>${area('a', high)}${area('b', `<button style="display:block;height:20px;margin:0">in b</button>${high}`)}</div>
+    <div id=wide class=Sx style="overflow:auto hidden;width:300px"><p tabindex=0 style="width:2000px;height:20px;margin:0">wide</p></div>${area('c', high)}<input id=field></div>`, (o, find) => {
+    find('#outer')._key = e => e.key === 'Home';
+  });
+  const at = id => { const el = document.getElementById(id); return el.className === 'Sx' ? Math.round(el.scrollLeft) : Math.round(el.scrollTop) }, all = () => ['a', 'b', 'wide', 'c'].map(at);
+  const press = async key => { await input('press', key), await pause(60); for (let i = 0, old; i < 50 && old !== (old = String(all())); i++) await pause(60); return all() };
+  const reset = () => stage.querySelectorAll('.Sy,.Sx').forEach(el => el.scrollTo(0, 0)), browser = (found, wanted) => same(found.map(v => v > 0), wanted);
+  // Nothing has the focus, and nothing was pressed: the first one in the window, until it can't move on.
+  document.activeElement.blur(), m.pressed._on = undefined, same(await press('PageDown'), [160, 0, 0, 0]), same(await press('Space'), [320, 0, 0, 0]), same(await press('Shift+Space'), [160, 0, 0, 0]);
+  same(await press('ArrowDown'), [200, 0, 0, 0]), same(await press('ArrowRight'), [200, 0, 40, 0]), same(await press('End'), [800, 0, 40, 0]), same(await press('End'), [800, 820, 40, 0], 'the next one that can still move');
+  // The view with the focus has none around it, but some inside. A handler that uses the key comes first, and so does the shortcut key.
+  reset(), document.getElementById('outer').focus(), same(await press('ArrowDown'), [40, 0, 0, 0]), same(await press('Home'), [40, 0, 0, 0]), same(await press('Control+ArrowDown'), [40, 0, 0, 0]);
+  // Around the focus. The browser does it, by its own steps, but pages don't go sideways there. A button is clicked by Space.
+  reset(), stage.querySelector('button').focus(), browser(await press('PageDown'), [false, true, false, false]), reset(), browser(await press('Space'), [false, false, false, false]);
+  stage.querySelector('#wide p').focus(), same(await press('PageDown'), [0, 0, 260, 0]), same(await press('Home'), [0, 0, 0, 0]), browser(await press('ArrowRight'), [false, false, true, false]);
+  // In a field the keys are for the text.
+  reset(), document.getElementById('field').focus(), same(await press('ArrowDown'), [0, 0, 0, 0]), same(await press('End'), [0, 0, 0, 0]);
+  // What was pressed last takes the place of the focus.
+  document.activeElement.blur(), await input('click', ...middle(document.querySelector('#c p')).map((v, i) => i ? stage.querySelector('#c').getBoundingClientRect().top + 20 : v)), browser(await press('PageDown'), [false, false, false, true]);
+  // A layer in front takes keys from what is behind it.
+  reset();
+  let o;
+  turn(() => {
+    o = m.child(m.top._root);
+    const el = m.template(`<dialog>${area('d', high)}</dialog>`)();
+    stage.append(el), o._n = el, m.openModal(o, el, { _anchor: 0, _gap: 0, _dismiss: () => {} });
+  });
+  const d = document.getElementById('d');
+  same(await press('PageDown'), [0, 0, 0, 0]), await until(() => d.scrollTop > 100);
 });
 test('stick_to_end where the content scrolls itself: any child can grow, come and go', async () => {
   const [el] = page('<div style="height:100px;overflow:auto"><p style="height:80px"></p><p style="height:80px"></p></div>', o => m.stickToEnd(o._n)).children, [a, b] = el.children;
@@ -420,10 +455,31 @@ test('sizes: cells before `resize`, outer before inner, all in one turn, and pad
   const stage = page('<div style="width:50%"><p style="width:50%"></p></div>', (o, find) => {
     let w;
     const p = find('p'), of = (name, a) => log.push(`${name} ${a}, ${w}, ${m.now._starts++}`);
-    m.watchSize(o, p, a => of('p', a), 2), m.watchSize(o, o._n, a => of('div', a), 2), m.watchSize(o, o._n, a => { w = a }, 1);
+    m.watchSize(o, p, a => of('p', a)), m.watchSize(o, o._n, a => of('div', a)), m.watchSize(o, o._n, a => { w = a }, 1);
   });
   same(taken().map(s => s.slice(0, -3)), ['p 200, 400', 'div 400, 400']), stage.style.width = '600px', await frames(3), same(taken().map(s => s.slice(0, -3)), ['div 300, 300', 'p 150, 300']);
   stage.firstChild.firstChild.style.cssText = 'width: auto; padding: 0 5px', await frames(3), same(taken().map(s => s.slice(0, -3)), ['p 300, 300']);
+});
+test('sizes: a change of the side that an instance does not use is none, for each instance by itself', async () => {
+  let updates = 0;
+  const [el] = page('<div style="width:50%;height:100px"></div>', o => {
+    // Components with the same root node, which use different sides.
+    [['wide', 1], ['high', 2], ['both', 3]].forEach(([name, sides]) => {
+      const c = m.child(o);
+      c._n = o._n, c._u = () => { updates++ }, m.watchSize(c, o._n, (w, h) => { log.push(`${name} ${w} x ${h}`), mark(c, 1) }, sides);
+    });
+    m.watchSize(o, o._n, (w, h) => log.push(`resize ${w} x ${h}`));
+  }).children;
+  same(taken(), ['wide 400 x 100', 'high 400 x 100', 'both 400 x 100', 'resize 400 x 100']), updates = 0, await frames(3), same([taken(), updates], [[], 0]);
+  el.style.height = '50px', await frames(3), same([taken(), updates], [['high 400 x 50', 'both 400 x 50', 'resize 400 x 50'], 2]);
+  el.style.width = '300px', await frames(3), same([taken(), updates], [['wide 300 x 50', 'both 300 x 50', 'resize 300 x 50'], 4]);
+});
+test('sizes: no turn when nobody uses the side that changes', async () => {
+  const [el] = page('<div style="width:200px;height:100px"></div>', o => { m.watchSize(o, o._n, w => { log.push(w) }, 1) }).children;
+  await frames(3), taken();
+  // Every turn forgets this.
+  m.now._clock = 1, el.style.height = '20px', await frames(3), same([m.now._clock, taken()], [1, []]);
+  el.style.width = '100px', await frames(3), same([m.now._clock, taken()], [undefined, [100]]);
 });
 
 const lazy = (count, height) => {

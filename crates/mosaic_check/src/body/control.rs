@@ -90,10 +90,9 @@ impl<'a> Body<'_, 'a> {
         if others.is_empty() {
             return Vec::new();
         }
-        let start = self.begin();
-        let ty = self.value(first, None).ty;
-        self.start_again(start, first.span);
-        if self.c.has_error(ty) || self.c.underlying(ty) == TypeTable::BOOL {
+        // The value of a `let` can be a `bool` as well.
+        let ty = self.type_alone(first);
+        if ty.is_none_or(|ty| self.c.underlying(ty) == TypeTable::BOOL) {
             return Vec::new();
         }
         let mut values = vec![first];
@@ -137,7 +136,8 @@ impl<'a> Body<'_, 'a> {
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
         self.binding = binding;
-        let Lowered { ir, pat } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        let Lowered { ir, pat, .. } =
+            self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         self.binding = None;
         let span = pattern.span.to(value.span);
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
@@ -623,7 +623,7 @@ impl<'a> Body<'_, 'a> {
             let outer = std::mem::replace(&mut self.block, from);
             let reported = self.c.diagnostics.len();
             self.binding = blocks.map(|b| b[i]);
-            let Lowered { ir, pat } = self.pattern(&arm.pattern, ty, true, Role::Arm);
+            let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
             self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);

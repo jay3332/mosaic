@@ -295,6 +295,21 @@ impl<'a> Body<'_, 'a> {
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
         }
+        if let Some(value) = &this
+            && given.args.is_empty()
+            && given.children.is_none()
+            && let Some(needed) = sig.params.iter().find(|p| !p.has_default)
+        {
+            let name = ast::Ident {
+                name: sig.name,
+                span: given.name,
+            };
+            if let Some(lacks) = self.c.lacks_without_arguments(value.ty, name, &self.env) {
+                let needed = format!("`{}({}: …)` works without it", sig.name, needed.name);
+                self.report(lacks.note(needed));
+                return self.error(given.span);
+            }
+        }
         let has_self = sig.this.is_some();
         let callee = Callee {
             defaults: Defaults::Func(func, u32::from(has_self)),
