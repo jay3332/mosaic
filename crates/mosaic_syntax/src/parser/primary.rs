@@ -46,7 +46,7 @@ impl Parser<'_> {
             T::LBrace if !self.ctx.head => return self.block_value(),
             T::Func if self.nth(1) == T::LParen => return self.function_literal(),
             T::Lt if self.at_jsx() => return self.jsx(),
-            T::Underscore if self.is_in_reached_pattern() => ExprKind::Name(Symbol::new("_")),
+            T::Underscore if self.ctx.pattern => ExprKind::Name(Symbol::new("_")),
             T::Underscore => {
                 self.report(Diagnostic::error(
                     "syntax.expected",
@@ -90,30 +90,6 @@ impl Parser<'_> {
         };
         self.bump();
         Expr { span, kind }
-    }
-
-    /// Whether this is a part of the pattern in `s.reaches(.failed(_))`, which is read like the argument of any other call.
-    #[cold]
-    fn is_in_reached_pattern(&self) -> bool {
-        let mut inside = 0;
-        for at in (2..self.pos).rev() {
-            match self.tokens[at].kind {
-                T::RParen => inside += 1,
-                T::LParen if inside > 0 => inside -= 1,
-                T::LParen => {
-                    let name = self.tokens[at - 1].span;
-                    if self.tokens[at - 2].kind != T::Dot {
-                        return false;
-                    }
-                    if self.slice(name) == "reaches" {
-                        return true;
-                    }
-                }
-                T::LBrace | T::RBrace => return false,
-                _ => {}
-            }
-        }
-        false
     }
 
     /// `.name`

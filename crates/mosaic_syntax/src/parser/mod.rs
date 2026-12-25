@@ -95,6 +95,8 @@ struct Ctx {
     guard: bool,
     /// Where a `:` ends the key of a map.
     key: bool,
+    /// In the pattern of `s.reaches(.failed(_))`, which is read like the arguments of any other call.
+    pattern: bool,
 }
 
 impl Ctx {
@@ -103,6 +105,7 @@ impl Ctx {
         free: false,
         guard: false,
         key: false,
+        pattern: false,
     };
     const PAREN: Self = Self {
         free: true,
