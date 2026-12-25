@@ -12,7 +12,7 @@ Paths: `bench/large` (new), `bench/native`
 
 **Small programs**, `bench/native`:
 
-- The counter, the to-do list and the 10,000 rows are written in Mosaic, in `apps/mosaic`, and become native programs. There is no `mosaic build` yet, so `run.mjs` calls an example of `mosaic_c` that does the same (`crates/mosaic_c/examples/build.rs`). It builds and measures them like every other toolkit, at the levels `balanced`, `speed` and `size`.
+- The counter, the to-do list and the 10,000 rows are written in Mosaic, in `apps/mosaic`. `run.mjs` makes native programs of them with the `mosaic build` of this repository, and measures them like every other toolkit, at the levels `balanced`, `speed` and `size`.
 - Slint 1.19.1, the newest version, in the ways that its documentation offers: its default, each renderer alone, X11 alone, and the two levels for size. One more way leaves out support for screen readers, only to see how small it gets. `build.mjs` can make the styles too, but only `material` was tried, with the counter, where size, start and memory are the same as with the default one.
 - `node compare.mjs <results.json>` writes a table of Mosaic against Slint, number by number. Mosaic is always made as people get it, and for each number the way of Slint counts that is best at it. Where the rounds of both overlap, it says so.
 - While a list scrolls, nobody can see from outside which turn of the wheel a picture belongs to. The number for it only said at which moment between two refreshes the wheel happened to turn: five runs of the same program gave from 2 to 16 ms. Now the wheel and the keys come at some moment of each refresh, the same ones for every toolkit, and the time to a picture is taken from single notches while nothing else moves.
@@ -24,7 +24,7 @@ There are numbers, but they aren't here: first somebody checks whether the compa
 ## How it was tested
 Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. With 100 components, all seven pages of both previews were looked at beside each other, also after the same clicks and keys: choosing, filtering, searching, adding, editing, saving and removing. Both show the same at every step, apart from what the README names. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
 
-Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, and those of Slint with its default, with each renderer alone, with the software renderer at every level, also with X11 alone and without support for screen readers, and in the style `material`. Of the 40 examples of this repository, 33 become native programs in the same way. `compass`, `drawing_board` and `jetsnack` need `canvas.clip_rect`, which `docs/work/local/build-2.md` on the shared branch knows, `sqlime` needs the headers of SQLite, and `checkout`, `invite_row` and `kernels` show nothing alone.
+Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, `speed` and `size`, and those of Slint with its default, with each renderer alone, with the software renderer at every level, also with X11 alone and without support for screen readers, and in the style `material`. Of the 40 examples of this repository, 33 became native programs before there was `mosaic build`, through the example `build` of `mosaic_c`. `compass`, `drawing_board` and `jetsnack` need `canvas.clip_rect`, which `docs/work/local/build-2.md` on the shared branch knows, `sqlime` needs the headers of SQLite, and `checkout`, `invite_row` and `kernels` show nothing alone.
 
 ## For whoever checks the comparison
 Small programs. What could be unfair, and what is known about it:
@@ -43,6 +43,14 @@ Small programs. What could be unfair, and what is known about it:
 
 ## Questions
 None yet.
+
+## To go on
+Small programs:
+
+1. Somebody checks the comparison, with the list above, and what is unfair is corrected.
+2. Then ten rounds, with the newest version of the shared branch. Enough for this are `mosaic`, `mosaic-speed`, `mosaic-size`, and of Slint its default, `slint-software`, `slint-skia-software`, `slint-software-z` and `slint-software-least-z`: in the rounds with all ways, each number was best with one of these, or the same with all. For them `--only start,scroll,type` takes 6 minutes a round and wants a quiet computer. `--only idle` takes 11 minutes a round, and other work beside it doesn't matter, because it only counts memory, wake-ups and processor time. `--add` puts all of it together.
+3. `node compare.mjs` writes the table for `RESULTS.md`. It names what is better in Slint too.
+4. The same on a display with a graphics card, for femtovg and skia. Until then no table says anything about programs that use one.
 
 ## For others
 1. **Text**, `crates/mosaic_text/src/font/system.rs`, `walk`: each start of a program goes through all folders with fonts, and `canonicalize` asks the system about every part of every path. On a usual Ubuntu with 73 such folders these are 401 of the 1,453 system calls until the first picture of the counter. The device and the number of a folder, from one `metadata`, say as well whether it was there before. To see it: `strace -f -c` with the counter.
