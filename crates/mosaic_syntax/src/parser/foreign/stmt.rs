@@ -84,26 +84,15 @@ impl Parser<'_> {
                 Some(self.add_kind(Self::do_while))
             }
             "try" | "do" if next.kind == T::LBrace => {
-                self.report(
-                    Diagnostic::error(
-                        "syntax.try",
-                        self.tok.span,
-                        format!(
-                            "there is no `{word}`; a function that can fail returns a `Result`"
-                        ),
-                    )
-                    .note("Use `match` on the result, or pass the error on with postfix `?`."),
-                );
+                self.no_exceptions();
                 self.bump();
                 self.beside(Self::block);
-                while matches!(self.word(), "catch" | "except" | "finally") {
-                    while !(self.at(T::LBrace) || is_closer(self.tok.kind)) {
-                        self.skip_one();
-                    }
-                    if self.at(T::LBrace) {
-                        self.beside(Self::block);
-                    }
-                }
+                self.skip_catches();
+                Some(false)
+            }
+            "catch" | "except" if word_follows => {
+                self.no_exceptions();
+                self.skip_catches();
                 Some(false)
             }
             "throw" | "raise" if starts_operand(next.kind) && !self.is_own(word) => {
@@ -129,6 +118,29 @@ impl Parser<'_> {
             }
             _ if next.kind.is_name() && self.misspelled(STATEMENTS) => Some(self.stmt()),
             _ => None,
+        }
+    }
+
+    /// At `try` and `catch`.
+    #[cold]
+    fn no_exceptions(&mut self) {
+        let word = self.word();
+        let message = format!("there is no `{word}`; a function that can fail returns a `Result`");
+        self.report(
+            Diagnostic::error("syntax.try", self.tok.span, message)
+                .note("Use `match` on the result, or pass the error on with postfix `?`."),
+        );
+    }
+
+    /// `catch e { … }` and the like.
+    fn skip_catches(&mut self) {
+        while matches!(self.word(), "catch" | "except" | "finally") {
+            while !(self.at(T::LBrace) || is_closer(self.tok.kind)) {
+                self.skip_one();
+            }
+            if self.at(T::LBrace) {
+                self.beside(Self::block);
+            }
         }
     }
 
@@ -541,7 +553,22 @@ impl Parser<'_> {
                 true => FixStatus::Likely,
                 false => FixStatus::Certain,
             };
+            let ty = match &func.ret {
+                Some(ret) if self.says_type(ret, inside) => {
+                    let types: Vec<&str> = (func.params.iter())
+                        .filter_map(|p| p.ty.as_ref().map(|ty| self.slice(ty.span)))
+                        .collect();
+                    format!(": {word}({}) -> {}", types.join(", "), self.slice(ret.span))
+                }
+                _ => String::new(),
+            };
+            let name = func.name.name;
+            let text = format!("let {name}{ty} = {word}({}) => ", params.join(", "));
+            let edit = self.edit(start.start, body_start, text);
             diagnostic = diagnostic.fix_edits(status, "make it a value", vec![edit]);
+            if has_default {
+                diagnostic = diagnostic.note("Its parameters have no default values then.");
+            }
         }
         self.report(diagnostic);
         let body = match body {
@@ -563,22 +590,7 @@ impl Parser<'_> {
         };
         Some(Stmt {
             span,
-            let ty = match &func.ret {
-                Some(ret) if self.says_type(ret, inside) => {
-                    let types: Vec<&str> = (func.params.iter())
-                        .filter_map(|p| p.ty.as_ref().map(|ty| self.slice(ty.span)))
-                        .collect();
-                    format!(": {word}({}) -> {}", types.join(", "), self.slice(ret.span))
-                }
-                _ => String::new(),
-            };
-            let name = func.name.name;
-            let text = format!("let {name}{ty} = {word}({}) => ", params.join(", "));
-            let edit = self.edit(start.start, body_start, text);
             kind: StmtKind::Let {
-            if has_default {
-                diagnostic = diagnostic.note("Its parameters have no default values then.");
-            }
                 mutable: false,
                 pattern: Pattern {
                     span: func.name.span,
@@ -589,6 +601,21 @@ impl Parser<'_> {
                 or_else: None,
             },
         })
+    }
+
+    /// Whether the result type of a function says more than its body, whose tokens are `inside`: `none`, `.a`, `[]` and
+    /// `1` take their type from what is around them.
+    fn says_type(&self, ret: &Type, inside: &[Token]) -> bool {
+        let is_open = |kind: T| match kind {
+            T::None | T::Dot | T::LBracket => true,
+            T::Number => self.slice(ret.span) == "float",
+            _ => false,
+        };
+        matches!(ret.kind, TypeKind::Optional(_))
+            || inside.first().is_some_and(|t| is_open(t.kind))
+            || inside
+                .windows(2)
+                .any(|w| w[0].kind == T::Return && is_open(w[1].kind))
     }
 
     /// `_ = f()`
@@ -613,21 +640,6 @@ impl Parser<'_> {
                 pattern: Pattern {
                     span,
                     kind: PatternKind::Any,
-    /// Whether the result type of a function says more than its body, whose tokens are `inside`: `none`, `.a`, `[]` and
-    /// `1` take their type from what is around them.
-    fn says_type(&self, ret: &Type, inside: &[Token]) -> bool {
-        let is_open = |kind: T| match kind {
-            T::None | T::Dot | T::LBracket => true,
-            T::Number => self.slice(ret.span) == "float",
-            _ => false,
-        };
-        matches!(ret.kind, TypeKind::Optional(_))
-            || inside.first().is_some_and(|t| is_open(t.kind))
-            || inside
-                .windows(2)
-                .any(|w| w[0].kind == T::Return && is_open(w[1].kind))
-    }
-
                 },
                 ty: None,
                 value,

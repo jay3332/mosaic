@@ -2185,3 +2185,37 @@ func f(n: int?, a: List<int>?) {
   for (i, x) in (a ?? []).enumerated() { print("$x") }
   for (i, x) in a.b.enumerated() { print("$x") }
 }
+
+=== words of other languages that look like ours
+constexpr limit = 10
+concept Shape { func area() -> float }
+func f() {
+  catch e { print("$e") }
+  try { g() } catch (e) { h() }
+}
+device A { }
+---
+1:1 error syntax.keyword at `constexpr`: `constexpr` is written `const`
+    fix (Certain): write `const`
+2:1 error syntax.keyword at `concept`: `concept` is written `trait`
+    fix (Certain): write `trait`
+4:3 error syntax.try at `catch`: there is no `catch`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+5:3 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+7:1 error syntax.keyword at `device`: `device` is written `service`
+    fix (Likely): write `service`
+---
+const limit = 10
+trait Shape { func area() -> float }
+func f() {
+  catch e { print("$e") }
+  try { g() } catch (e) { h() }
+}
+device A { }
+4:3 error syntax.try at `catch`: there is no `catch`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+5:3 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+7:1 error syntax.keyword at `device`: `device` is written `service`
+    fix (Likely): write `service`

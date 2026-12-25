@@ -463,7 +463,8 @@ impl Parser<'_> {
             }
             "extension" => self.read_as(T::Extend),
             "typealias" | "newtype" | "alias" => self.read_as(T::Type),
-            "val" => self.read_as(T::Const),
+            "concept" => self.read_as(T::Trait),
+            "val" | "constexpr" => self.read_as(T::Const),
             "view" | "widget" | "screen" | "page" if upper => self.read_as(T::Component),
             "action" | "procedure" | "method" if !upper => self.read_as(T::Func),
             _ => {
