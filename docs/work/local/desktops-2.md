@@ -85,6 +85,17 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 | A program that uses none of it | It connects to nothing and starts nothing (`nothing_happens_when_nobody_asks`). `hello` has 906,496 bytes instead of 902,176, and 934,608 when all of it was linked: the code stays out if nobody calls it. On Windows and macOS it has as many bytes as before, 363,008 and 579,120, on iOS and Android at most about 1,000 more |
 | Notifications on Android 7 and 15 | Click, button, replacing, closing and withdrawing, in the real list of the system. On 15 the question comes at the first one, and another one that is withdrawn before the answer never comes |
 
+Point 4. In each test another program pastes all forms of what the probe has copied, and the other way round, and the bytes are compared.
+
+| | |
+| --- | --- |
+| X11, sway, GNOME, KDE | With `xclip`, `wl-copy` and `wl-paste`; GNOME 46 and KWin 5.27 here, GNOME 50.1 and KWin 6.6 on GitHub. In X11 also a program of ours that never answers, stops in the middle, never ends, or says nonsense, and `MULTIPLE`. GNOME keeps a picture after the program has ended. By hand with GTK 3 in X11: text, HTML, files, a picture of 1200 x 900 that is made later, and one of 1.9 MB from there |
+| Windows Server 2025 | With .NET (`System.Windows.Forms.Clipboard`), and with calls of the system, also from a program that promises something and hangs. Tests of the functions give them broken pictures and lists of files. The answer comes after 30 s then, because Windows itself gives up, and meanwhile the window works |
+| macOS 26 | With `NSPasteboard` in JavaScript of `osascript`, also a program that promises something and never gives it: the answer comes after 20 s. What is promised is made on the main thread, because the system asks there |
+| iOS 26 | With `UIPasteboard` in the tests. Looking at the forms asks nobody, reading asks the user once. iOS asks for everything right after the copy, so nothing is made later there |
+| Android 7 and 15 | With `ClipboardManager` and `ContentResolver` in the tests: pictures without an end, that never come, or that are none. On Android 7 the system gives nobody the right to read what was copied, so the program gives it to all |
+| Not used | `hello` has 929,440 bytes on Linux instead of 906,496: text alone goes through the same code, with its limits and with pieces in X11. On Windows it has 365,568 instead of 363,008, on Android 580,952 instead of 579,640, on macOS and iOS the same but for 20 bytes. Nothing of it runs |
+
 | | |
 | --- | --- |
 | `cargo clippy` as above | Clean for all sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86, on `9a1e895d`, with the shared branch of 15:18 UTC |
@@ -93,7 +104,7 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 | `cargo check -p mosaic_preview -p mosaic_tui` with the same | Compiles |
 | GitHub's `Windows and input`, run 51807322665, on `9a1e895d` | All pass: Ubuntu 26.04, macOS, Windows, iPhone, iPad, Android 24 and 35 |
 
-Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS; a toast on the screen of Windows, and its buttons.
+Nobody has tried: the clipboard with programs of Microsoft, Apple or Google, with a real phone, and on Windows 10; what a program on macOS older than 26 gets; a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS; a toast on the screen of Windows, and its buttons.
 
 ## Questions
 
@@ -101,7 +112,7 @@ None.
 
 ## For others
 
-- `mosaic_rt` and the language don't use points 1 and 2 yet. A text field that wants the middle button sets `Options::primary_selection`, writes when the button of the mouse is released or a key has changed the selection, and reads when the middle button goes down. Whoever does that has to decide how a program asks for it.
+- `mosaic_rt` and the language don't use points 1, 2 and 4 yet. A text field that wants the middle button sets `Options::primary_selection`, writes when the button of the mouse is released or a key has changed the selection, and reads when the middle button goes down. Whoever does that has to decide how a program asks for it.
 - Point 7 under "What is still missing" in `docs/design/additions.md` lets `font.*` follow the user's text size by itself. That doesn't fit the condition of the owner.
 - `mosaic_rt` has a small commit of its own: programs with windows show notifications with `mosaic_shell` now, because its match over `Notice` had to know the new ones, and two ways to show one from the same program would ask for the permission twice. The operation of the language is the same. The old code, a tool of the system for each message, is left for programs in terminals.
 - `mosaic_preview` has a small commit of its own, too: its `Options` take the rest from `Options::default()`, because they have a field more now.
