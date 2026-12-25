@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 16:55 UTC
+Updated: 2026-12-25 17:27 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
@@ -106,14 +106,15 @@ None.
 - `mosaic_rt` has a small commit of its own: programs with windows show notifications with `mosaic_shell` now, because its match over `Notice` had to know the new ones, and two ways to show one from the same program would ask for the permission twice. The operation of the language is the same. The old code, a tool of the system for each message, is left for programs in terminals.
 - `mosaic_preview` has a small commit of its own, too: its `Options` take the rest from `Options::default()`, because they have a field more now.
 - The language has no way yet to hear of sleep or the end, or to give a notification a button, or to replace one. Whoever adds it calls `Shell::watch_session` only for programs that ask for it.
+- `mosaic_rt` has another small commit of its own: its match over `Notice` knows `ClipboardForms` and `ClipboardContent`, and does nothing with them, because the language has no way to ask for them yet.
+- `mosaic_bundle` has a small commit of its own: `Notes.java` of the notifications was missing in what it compiles for Android, and `Clipboard.java` is new there. `every_java_file_of_mosaic_is_compiled` there finds such gaps, so run it after a new Java file.
+- Whoever gives the language the clipboard in several forms: an Android app needs the `<provider>` in its manifest that the README of the crate shows. `mosaic_bundle` writes none yet, because with one Android runs a part of the program at each start, also for programs that don't need it.
 - An Android app that shows notifications names `POST_NOTIFICATIONS` in its manifest. `mosaic_bundle` can write it already (`Permission::Notifications`).
 
 ## To go on
 
-- **The condition**: the owner said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
-- **Finished**: points 1, 2, 3 and 5.
-- **Next**: point 4, the clipboard with types. Nothing of it is begun.
-- **For the clipboard with types**: both places have one kind of object now, `Board`, in `src/unix/wayland/board.rs` and `src/unix/x11/data.rs`. What we offer is one text in it (`Copy::text`, `Board::text`), and the names of the types are `TEXT` in the first and `answer` in the second.
+- **The condition**: the owner said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code that runs, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
+- **Finished**: points 1, 2, 3 and 5. Point 4 is written for all systems and being tested on the phones and on macOS.
 - **Why an option, and not at the first use**: Mutter doesn't tell a program that connects late what is selected, so the first paste would be empty. sway and KWin do. The same may hold for other protocols.
 - **Seen once, and not understood**: `mouse` in `tests/x11.rs` got no first frame within 20 s after its window was open. In about 2,500 more starts, most with a new Xvfb each and up to eight at the same time, it never happened again. Nothing of this work runs between the window and its first frame there.
 - **Seen once, and not understood, too**: in `testDialogs` on the simulator of an iPad, the window stayed black for 6 s after its first frame was drawn (run 51787847254). Nothing of points 3 and 5 runs there.
