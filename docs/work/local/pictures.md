@@ -43,7 +43,7 @@ On an Apple M1 Max with macOS 26.3, with the builds and tests of other agents be
 | | |
 | --- | --- |
 | `cargo test -p mosaic_interp --features check --test library` | The new tests pass: `drawing`, `pictures_from_numbers_are_painted`, `a_new_picture_in_every_frame`, `ligatures_can_be_off`, `paths_are_read_as_icons_are`, `a_path_from_svg_is_painted`. With `MOSAIC_KEEP=<folder>` three of them write their pictures, and I looked at them. They are right |
-| `paths_are_read_as_icons_are` | `Path.parse` gives the same as our reader in Rust for all 2,212 paths of Lucide and 4,000 random texts, of which 1,861 are no paths. In one icon half of a circle has four curves instead of five, because the numbers of `Path.parse` are more precise |
+| `paths_are_read_as_icons_are` | `Path.parse` gives the same as our reader in Rust, up to 0.02 percent of each number, for all 2,212 paths of Lucide and 4,000 random texts, of which 1,861 are no paths. In one icon half of a circle has four curves instead of five, because the numbers of `Path.parse` are more precise |
 | `cargo test -p mosaic_c --test std drawing` and `cargo test -p mosaic_js --test library drawing` | The tests in `library/drawing.mos` run in C and in Node, and everything in them gives what the interpreter gives |
 | `run.mjs` of the browser runtime, in headless Chrome with rolldown 1.5.1 (the project asks for 1.6.0) | `pictures from numbers` and `draw: text without ligatures` pass, and everything else but one old test, below |
 | `drawText` of the runtime with JetBrains Mono, in Chrome, Firefox and WebKit | With `$ligatures: false`, `a != b -> c <= d --help` has the same pixels as when each character is drawn alone. With ligatures about 300 pixels differ |
@@ -63,7 +63,6 @@ The other tests of the crates that I changed. "Last" is the shared branch of 23:
 
 Two of my own mistakes came out late, and are corrected since the last merge of this branch: the prover's random runs read the size of a font from the wrong place, and two expected programs in C have another name for a type, as the library has a `Point?` now.
 
-
 Nobody has tried: a real window on any system, Safari itself, a phone, and Windows or Linux. WebKit was only tried as a view without a window.
 
 ## Questions
@@ -73,8 +72,8 @@ Nobody has tried: a real window on any system, Safari itself, a phone, and Windo
 
 ## For others
 
-1. **`mosaic.h` has changed**, each time in a commit of its own: `mos_image_pixels` is new, and `mos_font` has `ligatures` as its last field. Whoever writes a `mos_font` by hand has to add it, or gets a font without ligatures.
-2. `docs/design/additions.md`, line 702, shows `image.pixels(width: 2, bytes)`, which can't be written.
+1. **`mosaic.h` has changed.** `mos_image_pixels` is new (`6f14b343`), and with `8270c0e8` `mos_font` has `ligatures` as its last field. Whoever writes a `mos_font` by hand has to add it, or gets a font without ligatures.
+2. `docs/design/additions.md`, line 705, shows `image.pixels(width: 2, bytes)`, which can't be written.
 3. `docs/design/css-mapping.md` has `canvas { contain: size; }` for `Canvas`. A `<canvas>` that shows the pixels of an `Image` must not get that, or it has no natural size: `canvas:not(.pic)` would do. I didn't change it.
 4. The generator of views in JavaScript has to use `showPicture` and `pictureAddress` when `Facts.has_pixels` is true. `CSS.md` says how.
 5. Since `35f1d481`, the tests of the library in `mosaic_js/tests/library.rs` aren't run any more: a program made without `tests: true` leaves out every `test`, so only the functions of the library are called with random values. To see it, look for a text of `text.mos` in `target/tmp/library_text_dev`. For `drawing` I make functions of the tests again, with `functions_of_tests`, and the others could use it too.
