@@ -573,7 +573,9 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
             }
         }
         fn views(&mut self, views: &mut Vec<View>) {
-            if self.rng.chance(25) && views.len() > 1 {
+            // The root of a component can be only one, also after a `let`.
+            let count = views.iter().filter(|v| !matches!(v, View::Let(..))).count();
+            if self.rng.chance(25) && count > 1 {
                 const NEVER: &[&str] = &[
                     "if \"left\" == \"right\" { Text(\"never\") }",
                     "match \"left\".count { case 9 => Text(\"never\"); case _ => {} }",

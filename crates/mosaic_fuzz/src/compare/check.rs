@@ -216,14 +216,22 @@ impl Checker {
 
 /// How often a name is mentioned in code. Words in texts don't count.
 fn mentions(code: &str, name: &str) -> usize {
+    mentions_after(code, name, |_| true)
+}
+
+/// The same with only those that stand after some kinds of tokens.
+fn mentions_after(code: &str, name: &str, fits: impl Fn(TokenKind) -> bool) -> usize {
     let lexed = lex(FileId::default(), code);
-    let tokens = lexed.tokens.iter();
-    let names = tokens.filter(|t| t.kind != TokenKind::StrText);
-    let texts = names.map(|t| &code[t.span.start as usize..t.span.end as usize]);
-    // In a text it is written `$name`.
-    texts
-        .filter(|text| text.trim_start_matches('$') == name)
-        .count()
+    let mut before = TokenKind::Eof;
+    let mut count = 0;
+    for token in &lexed.tokens {
+        let text = &code[token.span.start as usize..token.span.end as usize];
+        // In a text it is written `$name`.
+        let is_it = token.kind != TokenKind::StrText && text.trim_start_matches('$') == name;
+        count += usize::from(is_it && fits(before));
+        before = token.kind;
+    }
+    count
 }
 
 /// Whether the declaration around `at`, which consumes or needs a service there, mentions its name again, or calls a function of the
@@ -248,7 +256,8 @@ fn is_needed(source: &str, at: usize, name: &str) -> bool {
     let Some(own) = own else {
         return true;
     };
-    mentions(own, name) > 1
+    // `provide name = …` doesn't use the one that is consumed.
+    mentions_after(own, name, |before| before != TokenKind::Provide) > 1
         || declarations.iter().any(|other| {
             let head = other.lines().next().unwrap_or_default();
             let called = head
@@ -309,5 +318,11 @@ component App {
         assert!(needed("service", "clock"));
         assert!(needed("component", "store"));
         assert!(!needed("component", "clock"));
+        let provides = "component App {\n  consume size\n  provide size = 1 { \"\" }\n}\n";
+        assert!(!is_needed(
+            provides,
+            provides.find("size").expect("it is there"),
+            "size"
+        ));
     }
 }
