@@ -1,6 +1,6 @@
 # Corrections of the second look at the syntax
 Status: working
-Updated: 2026-12-25 17:59 UTC
+Updated: 2026-12-25 18:39 UTC
 Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/traits.rs`, `crates/mosaic_base/src/render.rs`, and for the board's answers `crates/mosaic_syntax`, `crates/mosaic_fuzz/src/grammar`, `crates/mosaic_check/src/codes/syntax.rs`, chapters 2 and 3 of `spec`, `spec/check_grammar.py`, `spec/diagnostics.py`, `crates/mosaic_bind/src/write.rs`, `docs/design/language.md` and `docs/guide/02-views.md`, their tests, and this report.
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and what the board has answered. B1, B3 and C4 are the places in the lists there. Then somebody else tried to break it, and found three more mistakes: they are marked with **second look**.
@@ -12,21 +12,24 @@ What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and
 - `range` never had the mistake of B1: it sends all changes of the items that it formats.
 - **Line breaks of Windows stay** (B3) in `whole`, `range` and `on_type`. A tidy file has no edits.
 - **Buttons in buttons took twice as long with each level** in the checker. The shared branch has corrected `Name::add` at the same time, in the same way, so its version stands. New is `crates/mosaic_check/tests/nesting.rs`: the forms of `mosaic_syntax/tests/nesting.rs`, which stand in `tests/common/forms.rs` there now, and 31 forms with views in one another. The limit is 10 seconds.
-- **Second look: `==` with types that hold each other twice doubled too**, and so did map keys and everything else that needs `Equatable`, `Hashable` or `Codable`. With `struct S1 { a: S0  b: S0 }` and so on, 27 levels took 31 seconds. The search in `traits.rs` now looks at each type once.
+- **Second look: `==` with types that hold each other twice doubled too**, and so did map keys and everything else that needs `Equatable`, `Hashable` or `Codable`. With `struct S1 { a: S0  b: S0 }` and so on, 27 levels took 14 seconds of the processor, and 40 didn't end. The search in `traits.rs` now looks at each type once.
 - **Second look: two lines let the checker run forever.** `struct S<T> { a: List<S<List<T>>>  b: List<S<Set<T>>>  c: T }` and `func f(x: S<int>) -> bool = x == x`. That is `generic.infinite`, but the same search came first and had 2^60 types to look at. Now it stops after 10,000, and the message comes at once.
 - **Messages show what characters do** instead of doing it: `<U+202E>` for those that turn text, control the terminal or end a line, in the line of source, the message, notes, fixes and the path. The marks below stand at the right columns, if every character is one column wide: letters of Chinese or emoji move them, as before. `mosaic check` was safe before and knows wide letters: it has its own way in `mosaic_tools/src/report`. This one is for tests and examples.
 - **`set when = hover(…)` had messages already** (C4). The report was wrong there. There is a case in `templates.txt` now, and nothing else has changed.
 
 ## How it was tested
 
-@TESTS@
+With the shared branch of 17:58 (`297bb270`) in it, on Linux, beside the work of others (load 25 to 45 on 4 cores):
+
+- `cargo test -p mosaic_lsp -p mosaic_base`: all pass, 31 tests in the modules, 89 sessions, and 16 of `mosaic_base`.
+- `cargo test -p mosaic_check`: still running.
 
 - `src/closed/tests.rs` types `}` in 1,500 random programs and in items from all files of `std` and `examples`, with the lines around it broken in odd ways: about 10,500 places. The check asks neither the lexer nor `closed.rs`.
-- **Second look**, `tests/session/typing.rs`: an editor types letter by letter over the real protocol, makes the changes that come back, and goes on. Once as a plain one and once as one that closes brackets by itself, with five kinds of indentation, both kinds of line breaks, from nothing and in the middle of a file that is there, which is broken somewhere in a quarter of the cases. After each `}` the cursor is behind it, nothing behind it has changed, and it is the same program; at the end it is the program that was typed. The programs are three of its own, with braces in strings, comments, templates and matches beside letters of six scripts, random ones, and parts of `std` and `examples`. `MOSAIC_ROUNDS=15000 cargo test -p mosaic_lsp --test session typing`: nothing was wrong with 15,000 programs and 15,000 selections. Each run of the tests does 60 of both.
-- **Second look**, 120 kinds of correct and wrong programs that grow (constants, structs, enums, aliases, type parameters, traits, functions, closures, components, templates, themes, patterns, loops, mistakes in each other), with 4, 16 and 40 levels, some with 250, through `examples/check.rs`, with the time and memory of each: all take below 0.4 seconds and 120 MB with 40 levels, but for the two above and what is under *For others*. The largest patterns with 250 rows take 2.3 seconds.
+- **Second look**, `tests/session/typing.rs`: an editor types letter by letter over the real protocol, makes the changes that come back, and goes on. Once as a plain one and once as one that closes brackets by itself, with five kinds of indentation, both kinds of line breaks, from nothing and in the middle of a file that is there, which is broken somewhere in a quarter of the cases. After each `}` the cursor is behind it, nothing behind it has changed, and it is the same program; at the end it is the program that was typed. The programs are three of its own, with braces in strings, comments, templates and matches beside letters of six scripts, random ones, and parts of `std` and `examples`. `MOSAIC_ROUNDS=15000 cargo test -p mosaic_lsp --test session typing`: nothing was wrong. That is up to 15,000 programs and 15,000 selections; those longer than 4,000 bytes are left out. Each run of the tests does 60 of both.
+- **Second look**, 137 kinds of correct and wrong programs that grow (constants, structs, enums, aliases, type parameters, traits, functions, closures, components, templates, themes, patterns, loops, mistakes in each other), with 4, 16 and 40 levels, some with 250, through `examples/check.rs`, with the time and memory of each: all take below 0.7 seconds and 120 MB with 40 levels, but for the two above and what is under *For others*. The largest patterns with 250 rows take 2.3 seconds.
 - **Second look**, `render.rs`: 5,000 random lines with tabs, wide letters, accents, line breaks of all kinds and characters that control a terminal, with places that begin and end anywhere.
 
-**What nobody tried**: a real editor, with the extension; `mosaic_play` with these sources; fixes and completion in files with Windows line breaks, which still write `\n`. The protocol leaves it to the editor to turn them into its own, and nobody looked which do.
+**What nobody tried**: a real editor, with the extension; `mosaic_play` with these sources; fixes and completion in files with Windows line breaks, which still write `\n`, see *To go on*.
 
 ## Questions
 
@@ -35,12 +38,23 @@ What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and
 ## For others
 
 - **`mosaic_ir`, `src/opt/value.rs`, `is_data`**: follows a list on every way to it. `const a0 = [1]`, `const a1 = [a0, a0]` and so on: the checker takes 0.2 seconds, and `opt` doubles with each line, 17 seconds with 30 and no end with 40.
-- **`mosaic_ir`, `src/opt/eval.rs`**: with `struct S0 { a: int = 1 }`, `struct S1 { a: S0 = S0()  b: S0 = S0() }` and so on, `const x = S22()` takes 3.1 GB and 7 seconds in the checker, without a message. It doubles with each type: 0.8 GB with 20, 1.6 with 21. The limit of two million calls should end it about there; more wasn't tried, for want of memory. There should also be a limit for how much a constant may hold.
+- **`mosaic_ir`, `src/opt/eval.rs`: a constant of structs in structs takes 3 GB in the checker**, without a message. The program:
+
+  ```mosaic
+  struct S0 { a: int = 1 }
+  struct S1 { a: S0 = S0()  b: S0 = S0() }
+  struct S2 { a: S1 = S1()  b: S1 = S1() }
+  // … and so on up to S22
+  const x = S22()
+  ```
+
+  Time and memory double with each struct: 17 take 0.4 seconds and 156 MB, 18 0.7 and 253, 19 1.1 and 445, 20 1.8 and 829, 21 3.4 and 1,582, and 22 6.7 and 3,116 (processor time of `examples/check.rs`). With 24 it asked for more than the 3 GB that it was allowed, and ended. Where it comes from: the default of each field is a function without parameters, and `call_generic` calls it again for each place, so the value is made anew each time instead of being shared. `rounds` allows two million calls, but counts calls and not values, and one call builds up to seven structs, because the lowest three levels are written out in place already. There was no `const.too_much` up to 22; whether it comes later was not seen. The same tree made by functions, `f21()`, has that warning. Proposal: keep the value of a pure function without parameters for the time of one constant, and give values a limit of their own. Then correct `is_data` above as well, because it goes through shared values again and again.
+  `x == x` with the same structs in a component took 15 seconds with 27 of them. That was `traits.rs`, and is corrected.
 - 20,000 variables in one function take `mosaic check` 14 seconds, also with ordinary names. `mosaic fmt --check` reads the same file in 0.02.
 
 ## For whoever merges
 
-- The shared branch of 17:58 (`297bb270`) is in.
+- The shared branch of 17:58 (`297bb270`) is in. It has 74 newer commits at 18:34, which aren't.
 - `local/editor-preview` conflicts in one line of the table in `crates/mosaic_lsp/README.md`: keep `closed` in the first row, and the row of `preview`. Both add a module to `tests/session/main.rs`.
 - `local/attack-fix-syntax` changes the same places. It conflicts in `tests/grammar/right.txt` and `wrong.txt`, `language.md` and `check_grammar.py`; both sides are cases or sentences to keep.
 - `mosaic.wasm` gets 9.3 kB larger with brotli, see 2 below. The limit of the board is 10.
@@ -48,8 +62,14 @@ What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and
 
 ## To go on
 
-- **Finished**: all corrections, each with its test. Nothing is half done.
-- **Next**, for anybody: the two mistakes in `mosaic_ir` under *For others*.
+- **Finished**: the corrections above, each with its test.
+- **Next: fixes and completion keep the line breaks of the file.** The board has decided it, and nothing of it is there yet. In `crates/mosaic_lsp/src`:
+  - `with_breaks(text, line_break(&file.text))` from `mosaic_tools::files` does it. Nearly all goes through `protocol.rs`, `text_edit`, which knows the file: the fixes in `actions.rs` (`edit_of`, `fix_all`, `views`, `contain`) and the lines for imports in `completion/entry.rs`, `json`.
+  - The one other place is `completion/entry.rs`, `json`: with `client.insert_replace` it writes `newText` itself. The texts with `\n` come from `completion/words.rs`, `values.rs`, `mod.rs` and `imports.rs`.
+  - `formatting.rs`, `edits_of`, uses `text_edit` too, and must not get this twice: its texts have the right breaks, and one can begin with the `\n` of a `\r\n`, which would become `\r\r\n`. So give it a function of its own.
+  - A fix can change another file, which may have other breaks. `edit_of` takes the file of each edit, so that comes right by itself.
+  - Tests: `formatting_with_line_breaks_of_windows` in `tests/session/reading.rs` shows how, and `actions.rs` and `completion.rs` beside it have sessions for both.
+- Then the two mistakes in `mosaic_ir` under *For others*.
 
 ## What the board decided
 
