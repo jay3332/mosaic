@@ -448,7 +448,7 @@ impl Writer<'_, '_, '_> {
                     plan.bit_names(stales)
                 );
             }
-            _ = writeln!(sets, "  if (!{same}) {{\n{body}  }}");
+            _ = writeln!(sets, "  if (!({same})) {{\n{body}  }}");
         }
         _ = views;
         if cx.circles.has_comp(plan.id) {
