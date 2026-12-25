@@ -77,8 +77,8 @@ Spaces at the end of a line _hang_: they belong to the line, but don't count for
 
 `wrap: .off` of a `Span` keeps its text together, such as a name or a command: no line ends inside of it, even if it is wider than $w$. Before and after it a line can end where it could in the joined text. The other two cases have no effect on a `Span`.
 
-*Direction.* Each hard line is a paragraph for the Unicode bidirectional algorithm (UAX 9). Its direction is that of its first strong character, whatever the direction of the window is. Without one it runs from left to right, because all languages write "+12%" and "-10°" that way. `text_direction` of a `Text` or `TextInput` sets the direction of all its hard lines instead. That is for a text that begins with a word of another language.
-An empty `TextInput` without it has the direction of the window, so that the caret is where most people will begin to write. In a `Text`, `Span`s don't isolate their text. Lines are broken first and ordered afterwards, as UAX 9 says.
+*Direction.* Each hard line is a paragraph for the Unicode bidirectional algorithm (UAX 9). Its direction is that of its first strong character, whatever the direction of the view is. Without one it runs from left to right, because all languages write "+12%" and "-10°" that way. `text_direction` of a `Text` or `TextInput` sets the direction of all its hard lines instead. That is for a text that begins with a word of another language.
+An empty `TextInput` without it has the direction of the view, so that the caret is where most people will begin to write. In a `Text`, `Span`s don't isolate their text. Lines are broken first and ordered afterwards, as UAX 9 says.
 
 == Chinese and Japanese punctuation <text-punctuation>
 
@@ -142,7 +142,7 @@ The baseline of a line is at "above" from its top. Lines follow each other witho
 
 A `TextInput` with one line is as high as one line. If its content box is higher or lower than that, the line stays in the middle, and its baseline with it. With `multiline`, its first line is at the top of the content box, as that of a `Text` is. It is as high as its lines, and higher by one after a line break at the end. It is also measured with its `placeholder` when it is empty. Its natural and least width don't depend on the text (#sec("layout-intrinsic")).
 
-*Alignment.* `text_align` places each line in the width of the content box. `.start` and `.end` are the sides of the window's direction, whatever the text is: a name in Hebrew stands at the left of a list in English, below all the others. `.center` is in the middle. A line that is wider than the box starts where its paragraph does, at the left or at the right, so that its beginning is seen.
+*Alignment.* `text_align` places each line in the width of the content box. `.start` and `.end` are the sides of the direction in which the view runs (#sec("style-direction")), whatever the text is: a name in Hebrew stands at the left of a list in English, below all the others. `.center` is in the middle. A line that is wider than the box starts where its paragraph does, at the left or at the right, so that its beginning is seen.
 `.justify` is like `.start`, but the space that is left in a line is divided equally among its spaces (U+0020 and U+00A0), and in Chinese and Japanese text also between characters. The last line of each hard line isn't stretched.
 
 #example[In a font in which every character is 8px wide and `line` is 20px, `"one two three"` has a natural width of 104px and a least width of 40px. At 60px it has the lines "one two " and "three". The first is 56px wide, because its space hangs. The height is 40px.]

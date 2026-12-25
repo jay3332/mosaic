@@ -365,7 +365,7 @@ An `Icon` of two elements that fills or is filled along a `Row`, `Flow` or horiz
 
 ### Text and its directions
 
-There are two directions: that of the page, and that of a text ([chapter 12](../../spec/src/chapters/12-text.typ)). The page has `dir="rtl"` on `<html>` or it doesn't, and that decides where children, padding and the lines of a text begin. A text runs as its first letter does, on every page: "+12%" and "Hello!" look the same everywhere.
+There are two directions: that of the page, and that of a text ([chapter 12](../../spec/src/chapters/12-text.typ)). The page has `dir="rtl"` on `<html>` or it doesn't, a view with a `direction` has a `dir` of its own, and that decides where children, padding and the lines of a text begin. A text runs as its first letter does, on every page: "+12%" and "Hello!" look the same everywhere.
 HTML knows only one direction for both, so a few rules take them apart.
 
 | Where | CSS | What it does |
@@ -385,7 +385,16 @@ Three custom properties say what a page that runs from the right has the other w
 [dir=rtl] [dir=ltr] { --dir: 1; --start: left; --end: right }
 ```
 
-What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
+In a program in which a view can have a `direction`, these say again on which side its lines begin, because `text-align` is inherited as the side that it was further out:
+
+```css
+[dir=ltr] { text-align: var(--al, left); text-align-last: var(--ll, auto) }
+[dir=rtl] { text-align: var(--ar, right); text-align-last: var(--lr, auto) }
+```
+
+`--al` and `--ar` are what the nearest `text_align` is in both directions, and `--ll` and `--lr` the same for the last line. Without a `text_align` anywhere they are left out, and `--ll` and `--lr` without `.justify`.
+
+What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test or a view sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
 
 The margins of an `<input>` with a `text_direction` are the only ones that need more thought: `margin-inline-start` is on the side where *its* lines begin, and the padding that it covers is on the sides of the *page*. If `pad_start` and `pad_end` are `S` and `E`, and `D` is 1 for a text from the left and -1 for one from the right:
 
@@ -406,7 +415,7 @@ Lines have these rules besides:
 | `font` of a `Span` whose `line` is higher | nothing more |
 | `font` of a `Span`, where it isn't known which is higher | `line-height: clamp(0px, (20px - 1lh) * 1e5, 20px)` for a line of 20px. In `line-height`, `1lh` is a line of the element around it, so this is 0 or 20px |
 
-**Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline-start`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
+**Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
 
 - In CSS the content of the element is empty, so its widths are given to it: `display: grid; grid-template-columns: minmax(Lpx, Npx)`. `N`, the natural width, is what `arrange` returns with unlimited width, or the natural width of the widest child when that is unlimited too. `L` is the least width of the widest child, or 0 with `clip`.
 - Children that aren't placed get `visibility: hidden` and no size.
@@ -496,7 +505,7 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 | all others | | |
 
 - `--aw` and `--ah` are what percentages in `width` and `height` are of. The style sheet sets them to the window without that space. For the anchors that refer to the parent, and only for those, the script sets them to the size of the parent in px before it measures the layer.
-- The script also sets `inset-inline-start` and `inset-block-start`, as `mosaic_layout::place_layer` finds them: beside the parent, on the other side when it doesn't fit and there is more room, and inside the window. They have no influence on the size.
+- The script also sets `left` and `top`, as `mosaic_layout::place_layer` finds them: beside the parent, on the other side when it doesn't fit and there is more room, and inside the window. They have no influence on the size.
 - An element with `popover`, or a `<dialog>`, needs a rule that hides it while it is closed, as `.C` wins over the browser's: `[popover]:not(:popover-open, :modal) { display: none }`.
 
 ## What a view says about its content
@@ -604,7 +613,7 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`-webkit-line-clamp: 99999`.** Where lines aren't broken, `text-overflow` ends each of them with "…". In a `-webkit-box`, Chromium does that only for lines that `line-clamp` counts, and with `none` it counts none.
 - **`text-align: var(--start, left)`, not `match-parent`.** That would say the same without a custom property, but Chromium knows it only as `-webkit-match-parent`.
 
-All sides in the style sheet are logical, so the rest of a page from right to left needs nothing but `dir="rtl"`.
+All sides in the style sheet are logical, so the rest of a page from right to left needs nothing but `dir="rtl"`. Only layers go by `left` and `top`, because the script finds their place in the window.
 
 ## Where a browser differs
 
