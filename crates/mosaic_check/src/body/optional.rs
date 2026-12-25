@@ -264,6 +264,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
+        // Only what has no type of its own takes on what is expected.
+        let want = want.filter(|_| self.is_flexible(a));
         let optional = want.map(|w| match self.c.kind(w) {
             Ty::Optional(_) => w,
             _ => self.c.optional(w),
@@ -296,13 +298,19 @@ impl<'a> Body<'_, 'a> {
         let before = self.flow.fork();
         // With a value that is optional itself, `none` can be one.
         let is_double = matches!(self.c.kind(inner), Ty::Optional(_));
-        let first = if super::expr::can_be_none(b) && !is_double {
+        // Only all branches together say whether an `if` or `match` is an optional itself.
+        let is_choice = !self.is_flexible(b) && has_branches(b);
+        let first = if is_choice || super::expr::can_be_none(b) && !is_double {
             left.ty
         } else {
             inner
         };
-        let right = self.value(b, Some(first));
-        let (right, ty) = if first == inner && self.fits(right.ty, inner) {
+        let mut right = self.value(b, Some(first));
+        let has_value = is_choice && has_value(&right, is_double);
+        if has_value {
+            take_value(&mut right, inner);
+        }
+        let (right, ty) = if (has_value || first == inner) && self.fits(right.ty, inner) {
             (self.convert(right, inner, b.span), inner)
         } else if self.fits(right.ty, left.ty) {
             (self.convert(right, left.ty, b.span), left.ty)
@@ -497,4 +505,53 @@ fn choose(found: Expr, local: LocalId, some: Expr, none: Expr, ty: TyId, span: S
         },
     ];
     Expr::new(ExprKind::Match(Box::new(found), arms), ty, span)
+}
+
+/// Whether an expression has branches with values.
+fn has_branches(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => has_branches(inner),
+        ast::ExprKind::If(_) | ast::ExprKind::Match(_) | ast::ExprKind::Block(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether every branch of an optional is a value that was made an optional only because one is expected. In an optional of an optional,
+/// `none` can be such a value.
+fn has_value(e: &Expr, is_double: bool) -> bool {
+    match &e.kind {
+        ExprKind::Convert(Conversion::Wrap | Conversion::FromNever, _) => true,
+        ExprKind::None => is_double,
+        ExprKind::Block(_, Some(value)) => has_value(value, is_double),
+        ExprKind::If(_, then, Some(other)) => {
+            has_value(then, is_double) && has_value(other, is_double)
+        }
+        ExprKind::Match(_, arms) => arms.iter().all(|arm| has_value(&arm.body, is_double)),
+        _ => e.ty == TypeTable::NEVER,
+    }
+}
+
+/// Makes such an optional the value itself, which has the type `ty`.
+fn take_value(e: &mut Expr, ty: TyId) {
+    if e.ty == TypeTable::NEVER {
+        return;
+    }
+    e.ty = ty;
+    match &mut e.kind {
+        ExprKind::Convert(Conversion::Wrap, value) => {
+            let value = std::mem::replace(&mut **value, Expr::new(ExprKind::Error, ty, e.span));
+            *e = value;
+        }
+        ExprKind::Block(_, Some(value)) => take_value(value, ty),
+        ExprKind::If(_, then, Some(other)) => {
+            take_value(then, ty);
+            take_value(other, ty);
+        }
+        ExprKind::Match(_, arms) => {
+            for arm in arms {
+                take_value(&mut arm.body, ty);
+            }
+        }
+        _ => {}
+    }
 }
