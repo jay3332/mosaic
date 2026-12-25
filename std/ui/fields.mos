@@ -318,8 +318,9 @@ component Mark {
   // As high as a line of the words beside it.
   Box(height: 20px, align: .center) {
     Box(
-      // Terminals draw a circle in one cell and a square in two.
-      size: if round { control.track - 6px } else { 18px },
+      // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
+      width: if round { control.track - 6px } else { control.mark },
+      height: if round { control.track - 6px } else { 18px },
       align: .center,
       // However round a theme is, a square doesn't become a circle, which would be one choice out of many.
       radius: if round { radius.full } else { min(radius.xs, 5px) },
@@ -821,11 +822,17 @@ export component Slider<T: Steppable> {
       when disabled { set cursor = .not_allowed },
       on focus => by_key = !held,
       on blur => by_key = false,
-      // The middle of the thumb travels from 9px after the start to 9px before the end.
+      // The middle of the thumb travels from half of it after the start to half of it before the end.
       on drag(d) {
         held = d.phase is .started | .moved
         by_key = false
-        put(least + (most - least) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)))
+        put(
+          least
+            + (most - least) * ((d.position.x - control.thumb / 2.0) / max(
+              d.size.width - control.thumb,
+              1px,
+            )),
+        )
       },
       on increment => move(1.0),
       on decrement => move(-1.0),
@@ -855,14 +862,15 @@ export component Slider<T: Steppable> {
         radius: Corners(top_start: radius.xl, bottom_start: radius.xl),
         background: color.accent,
       )
-      Box(size: 18px, align: .center) {
+      Box(width: control.thumb, height: 18px, align: .center) {
         // The two parts of the track meet under the thumb.
         Row {
           Box(fill: true, height: 4px, background: color.accent)
           Box(fill: true, height: 4px, background: color.track)
         }
         Box(
-          size: 18px,
+          width: control.thumb,
+          height: 18px,
           radius: radius.full,
           background: color.on_accent,
           border: Border(color.accent, 2px),

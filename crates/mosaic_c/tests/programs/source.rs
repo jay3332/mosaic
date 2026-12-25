@@ -21,6 +21,8 @@ pub struct Case {
     pub path: PathBuf,
     /// The component that the window shows, instead of what the program says.
     pub shows: Option<String>,
+    /// More modules of a single file: the name of each, and the file that has it.
+    pub modules: Vec<(&'static str, PathBuf)>,
 }
 
 /// A program that is checked.
@@ -55,6 +57,7 @@ impl Case {
             name: name.into_owned(),
             path: path.to_owned(),
             shows: None,
+            modules: Vec::new(),
         }
     }
 
@@ -69,7 +72,11 @@ impl Case {
     }
 
     fn check(&self, shows: bool) -> Result<Source, String> {
-        let loaded = mosaic_check::load(&self.path);
+        let mut loaded = mosaic_check::load(&self.path);
+        for (name, file) in &self.modules {
+            let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+            loaded.project.add_file(loaded.packages[0].id, name, text);
+        }
         let checked = mosaic_check::check(&loaded.project);
         // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
         let is_meant = |d: &mosaic_base::Diagnostic| !shows && d.code == "layout.cyclic";
@@ -137,6 +144,10 @@ impl Source {
         let program = mono::mono(self.program.clone()).map_err(|e| e.message.clone())?;
         let mut person = Person::new(&Rc::new(program), Size::new(800.0, 600.0));
         let mut monkey = Monkey::new(seed);
+        // To look into something: these lines of a file in place of what is random.
+        let script = std::env::var("SCRIPT").ok();
+        let script = script.map(|file| std::fs::read_to_string(file).expect("SCRIPT is a file"));
+        let mut script = script.as_ref().map(|text| text.lines());
         let mut all = Vec::new();
         let every = if PICTURES_ALWAYS.contains(&&*self.name) {
             1
@@ -145,7 +156,13 @@ impl Source {
         };
         for at in 0..=steps {
             let line = match person.scene() {
-                Some(scene) if at > 0 => monkey.next(scene),
+                Some(scene) if at > 0 => match &mut script {
+                    Some(lines) => match lines.next() {
+                        Some(line) => line.to_owned(),
+                        None => break,
+                    },
+                    None => monkey.next(scene),
+                },
                 _ if at == 0 => "wait 0".to_owned(),
                 _ => break,
             };

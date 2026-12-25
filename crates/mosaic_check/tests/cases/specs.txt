@@ -516,3 +516,8 @@ component Pay {
 >>   fix (likely): texts stand in quotes: 8:73 `.click` -> `"click"`
 >> call.arguments 9:25 `)`: `no_dead_ends` also needs `c: ViewFacts`
 >>   specs.mos `c`: declared here
+
+## a function about a view
+func wide(view: View) -> bool = view.width >= 44px
+>> type.unknown_member 1:38 `width`: `View` has no member `width`
+>>   note: a function that says something about a finished view has a parameter of the type `ViewFacts`, and a `spec` calls it

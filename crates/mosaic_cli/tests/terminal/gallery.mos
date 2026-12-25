@@ -21,7 +21,8 @@ const people = [
 ]
 const cities =
   ["Amsterdam", "Berlin", "Kyoto", "Lisbon", "Oslo", "Porto", "Riga", "Rome", "Tallinn", "Vienna", "Zürich"]
-const pages = ["Basics", "Notes", "Fields", "Choices", "Lists", "Panes", "Charts", "Dates", "Layers"]
+const pages =
+  ["Basics", "Notes", "Fields", "Choices", "Lists", "Panes", "Charts", "Dates", "Layers", "Rows", "Events"]
 
 component App {
   state page = "Basics"
@@ -30,7 +31,7 @@ component App {
     height: .fill,
     on key(k) {
       for (i, name) in pages.enumerated() {
-        if k.shortcut(["b", "n", "f", "o", "l", "p", "t", "d", "y"][i]) {
+        if k.shortcut(["b", "n", "f", "o", "l", "p", "t", "d", "y", "r", "e"][i]) {
           page = name
           return true
         }
@@ -55,6 +56,8 @@ component App {
           case "Charts" => Charts()
           case "Dates" => Dates()
           case "Layers" => Layers()
+          case "Rows" => Rows()
+          case "Events" => Events()
           case _ => Panes()
         }
       }
@@ -320,6 +323,100 @@ component Dates {
   }
 }
 
+/// A picture of a sky above the sea.
+func sky(red: int) -> image {
+  var bytes: Bytes = []
+  for y in 0..<60 {
+    for x in 0..<96 {
+      let is_sun = (x - 60) * (x - 60) + (y - 24) * (y - 24) < 100
+      let color = if y > 40 {
+        [20, 60 + red / 4, 140 - (y - 40) * 3]
+      } else if is_sun {
+        [255, 220, 120]
+      } else {
+        [red, 90 + y * 2, 200 - y]
+      }
+      for part in color.concat([255]) { bytes.push(uint8.from(part) ?? 0) }
+    }
+  }
+  return image.pixels(bytes, width: 96)
+}
+
+const names = ["Morning", "Noon", "Evening", "Night"]
+
+component Rows {
+  state picked: Set<string> = ["Ben Okafor"]
+  state sounds = true
+  state photo = ""
+  Column(gap: space.lg) {
+    SelectionBar(chosen: bind picked, all: people.map(p => p.name)) {
+      Button(icon: .archive, on click => photo = "archive") { "Archive" }
+      Button(use Danger, icon: .trash, on click => photo = "trash") { "Delete" }
+    }
+    RowList(
+      items: people,
+      key: p => p.name,
+      name: p => p.name,
+      selectable: true,
+      chosen: bind picked,
+      row: p => ListRow(title: p.name, text: p.city),
+    )
+    RowGroup {
+      ListRow(title: "Language", href: "/language") { "English" }
+      Switch(label: "Sounds", hint: "Only while the app is open", value: bind sounds)
+      Checkbox(label: "Also at night", value: bind sounds)
+      ListRow(title: "Total") {
+        Text("€12,400", font: font.label.semibold.numeric, color: color.text)
+      }
+    }
+    TileList(items: names, key: n => n, name: n => n, tile: n => Card { Text(n) }, on select(n) => photo = n)
+    Text("Opened: $photo")
+  }
+}
+
+component Events {
+  state city = "Kyoto"
+  state is_open = true
+  Column(gap: space.lg) {
+    Row(gap: space.lg, align: .start) {
+      Column(fill: true, gap: space.lg) {
+        Timeline(
+          label: "Your parcel",
+          items: [
+            TimelineItem("Handed over", time: "Mon 16:20"),
+            TimelineItem(
+              "On its way",
+              text: "It left the sorting center in Lyon.",
+              time: "Tue 07:45",
+              tone: .accent,
+            ),
+            TimelineItem("At your door", time: "Wed", to_come: true),
+          ],
+        )
+        Countdown(label: "The train leaves", from: 26h + 5min, tiles: true)
+        Countdown(from: 10min)
+      }
+      ListBox(
+        label: "Cities",
+        items: cities,
+        name: c => c,
+        value: city,
+        width: 240px,
+        height: 112px,
+        on change(c) => city = c,
+      )
+    }
+    Box(height: 240px) {
+      DetailLayout(
+        title: "About $city",
+        open: is_open,
+        details: "It is known for its bridges.",
+        on close => is_open = false,
+      ) { Text("Content for $city") }
+    }
+  }
+}
+
 component Layers {
   consume toasts
   state is_asking = false
@@ -327,6 +424,7 @@ component Layers {
   state is_open = false
   state is_beside = false
   state is_below = false
+  state seen: int? = none
   state said = "nothing"
   let filler = (1..12).map(i => "Line $i of what is behind it, to see how much of it is still there.")
   Column(gap: space.lg) {
@@ -359,9 +457,17 @@ component Layers {
         "Hint"
         Tooltip("Saves to this device", keys: Shortcut("s"))
       }
+      Button(on click => seen = 1) { "Photos" }
     }
     Text("Said: $said")
     for line in filler { Text(line) }
+    if let first = seen {
+      PhotoViewer(
+        photos: (0..<4).map(i => Photo(sky(red: i * 60), label: names[i], caption: "${names[i]} in Lisbon")),
+        first: first,
+        on close => seen = none,
+      )
+    }
     if is_asking {
       Dialog(
         title: "Delete this trip?",
