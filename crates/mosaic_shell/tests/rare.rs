@@ -183,8 +183,12 @@ fn what_is_selected_is_only_for_programs_that_ask() {
     server.send(device, 0, &[Number(offer)]);
     server.send(offer, 0, &[Text("text/plain")]);
     server.send(device, 1, &[Number(offer)]);
-    probe.tell("selected");
-    server.wait_for(OFFER, 0);
+    // Until the program has read this.
+    until("it asks for the text", || {
+        probe.tell("selected");
+        probe.wait_for(&["done selected"]);
+        server.next(OFFER, 0).is_some()
+    });
     probe.tell("select mine");
     let source = server.wait_for(DEVICE, 0).words[0];
     let (mut ours, theirs) = std::io::pipe().unwrap();
