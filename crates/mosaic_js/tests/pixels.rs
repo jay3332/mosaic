@@ -204,8 +204,8 @@ fn effects_see_words() {
             is_dev,
         );
         let folder = app.folder.to_str().expect("a path that is text");
-        // The page is 434 px high, and a screenshot ends where the window ends.
-        let mut args = vec![folder, "460x440", scale];
+        // With room for a Hebrew font of the system that has higher lines than ours.
+        let mut args = vec![folder, "460x480", scale];
         args.extend(steps);
         let mut found = browser("behind.mjs", &args);
         found.pop();

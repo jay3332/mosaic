@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use support::bus::python;
-use support::desk::{Desk, Found, LEFT};
+use support::desk::{Desk, Found, LEFT, MIDDLE};
 use support::*;
 
 /// Keys, by their numbers in Linux.
@@ -113,8 +113,11 @@ fn shares_the_clipboard(desk: &mut Desk) {
     // Only somebody who does something in a window may copy.
     desk.tap(A);
     until("the long text arrives", || clipboard(desk) == long);
+    // Without a type it asks xdg-mime, if that is there, which may say in KDE that this is no text.
     let mut other = desk.command("sh");
-    other.args(["-c", "exec wl-copy < \"$0\""]).arg(&file);
+    other
+        .args(["-c", "exec wl-copy -t text/plain < \"$0\""])
+        .arg(&file);
     assert!(other.status().unwrap().success());
     desk.chord(CTRL, V);
     probe.wait_for(&["notice Clipboard", "Grüße 语 🙂"]);
@@ -123,6 +126,47 @@ fn shares_the_clipboard(desk: &mut Desk) {
     until("the short text arrives", || clipboard(desk) == "copied ");
     desk.chord(CTRL, V);
     probe.wait_for(&["notice Clipboard", "Some(\"copied \")"]);
+}
+
+/// Selects something in one window, and pastes it in others with the middle button.
+#[track_caller]
+fn shares_what_is_selected(desk: &mut Desk) {
+    let selected = |desk: &Desk| {
+        let mut command = desk.command("wl-paste");
+        let result = command.args(["-n", "--primary"]).output().unwrap();
+        String::from_utf8_lossy(&result.stdout).into_owned()
+    };
+    let told = [("PROBE_TOLD", "1"), ("PROBE_PRIMARY", "1")];
+    let mut large = desk.probe(&told);
+    let behind = desk.find(480.0, 320.0);
+    large.wait_for(&["Focus(true)"]);
+    let mut small = desk.probe(&[told[0], told[1], ("PROBE_SIZE", "200x100")]);
+    desk.find(200.0, 100.0);
+    large.wait_for(&["Focus(false)"]);
+    desk.tap(A);
+    small.tell("select mine");
+    until("others get it", || selected(desk) == "mine");
+    // The click also brings the keyboard to the window, and with it what is selected.
+    small.wait_for(&["done select"]);
+    large.forget();
+    desk.point_in(behind, 12.0, 300.0);
+    desk.button(MIDDLE, true);
+    desk.button(MIDDLE, false);
+    large.wait_for(&["paste"]);
+    large.wait_for(&["notice Clipboard", "Some(\"mine\")"]);
+    let mut other = desk.command("wl-copy");
+    assert!(
+        other
+            .args(["--primary", "of another"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    large.forget();
+    desk.button(MIDDLE, true);
+    desk.button(MIDDLE, false);
+    large.wait_for(&["notice Clipboard", "Some(\"of another\")"]);
 }
 
 /// Copies something in the moment in which the program ends.
@@ -159,6 +203,30 @@ fn text_is_copied_in_gnome() {
     {
         leaves_its_text_behind(&mut desk);
         shares_the_clipboard(&mut desk);
+    }
+}
+
+#[test]
+fn what_is_selected_is_pasted_in_gnome() {
+    let _alone = alone();
+    if installed(&["wl-copy", "wl-paste"])
+        && let Some(mut desk) = Desk::gnome("gnome-primary", &[1.0])
+    {
+        // From 50 on, GNOME has it only for those who turn it on.
+        let mut settings = desk.command("gsettings");
+        settings.args(["set", "org.gnome.desktop.interface"]);
+        output(settings.args(["gtk-enable-primary-paste", "true"]));
+        shares_what_is_selected(&mut desk);
+    }
+}
+
+#[test]
+fn what_is_selected_is_pasted_in_kde() {
+    let _alone = alone();
+    if installed(&["wl-copy", "wl-paste"])
+        && let Some(mut desk) = Desk::kde("kde-primary", &[1.0])
+    {
+        shares_what_is_selected(&mut desk);
     }
 }
 

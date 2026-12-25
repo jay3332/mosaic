@@ -285,7 +285,7 @@ impl<'a> Comparison<'a> {
             Some(Subject::Component { file, name }) => {
                 thing.declared.name == *name && Self::file(self.new, thing) == *file
             }
-            // Nobody can name one here: only components and the app are compared.
+            // `find` gives none of these.
             Some(Subject::Test { .. }) => false,
         }
     }

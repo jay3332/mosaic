@@ -129,13 +129,14 @@ export struct ShadowLayer {
 
 /// A font at a size.
 export struct Font {
-  /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`.
+  /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`. With `fidelity = .exact`, and in tests,
+  /// the last two are the same font as `system`.
   family: string = "system"
   /// Size of the letters.
   size: px = 16px
   /// Height of a line.
   line: px = 24px
-  /// 100 to 900.
+  /// 1 to 1000. Most fonts have some between 100 and 900.
   weight: int = 400
   /// Extra space between characters.
   tracking: px = 0px

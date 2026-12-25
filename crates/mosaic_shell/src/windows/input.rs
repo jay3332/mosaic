@@ -182,8 +182,12 @@ fn wheel(window: &Window, sideways: bool, w: WPARAM, l: LPARAM) {
         unsafe { ScreenToClient(window.handle, &raw mut point) };
         window.point(point.x as f32, point.y as f32)
     };
-    // "A page" is what many lines add up to; the program doesn't scroll further than that.
-    let lines = if speed < 0 { 20.0 } else { speed as f32 };
+    // "A page" is the height of the window, and three lines are 100px.
+    let lines = if speed < 0 {
+        window.metrics.get().size.height * 0.03
+    } else {
+        speed as f32
+    };
     let delta = if sideways {
         Point::new(notches * lines, 0.0)
     } else {

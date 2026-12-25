@@ -16,7 +16,7 @@ pub(super) struct Assigned {
     pub waits: bool,
     /// There is a `spawn`.
     pub spawns: bool,
-    /// There is a `return` with a value.
+    /// There is a `return` with a value, or a `go`, which gives one in a handler for keys.
     pub returns: bool,
     /// Something may leave the function from here: `return`, `e?` or `go`.
     pub leaves: bool,
@@ -65,7 +65,7 @@ impl Assigned {
                 self.expr(value, m);
                 self.in_block(body, m);
             }
-            StmtKind::Go(_) => self.leaves = true,
+            StmtKind::Go(_) => (self.returns, self.leaves) = (true, true),
             StmtKind::Break | StmtKind::Continue => {}
         }
     }

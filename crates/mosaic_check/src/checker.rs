@@ -222,6 +222,8 @@ pub(crate) struct Checker<'a> {
     pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// For each quantifier, what its condition and body do.
+    pub quantified: Vec<Vec<Effect>>,
     /// Calls of `in_background`.
     pub works: Vec<crate::background::Work>,
     /// The functions after `await` and `spawn` in works. The word before them is reported.
@@ -356,6 +358,7 @@ impl<'a> Checker<'a> {
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
             passed: Vec::new(),
+            quantified: Vec::new(),
             works: Vec::new(),
             waited_in_works: Vec::new(),
             does: Vec::new(),

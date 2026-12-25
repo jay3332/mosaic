@@ -153,6 +153,72 @@ fn those_who_never_read_a_copy_are_forgotten() {
     assert!(count < 100, "{count} files are open");
 }
 
+/// Most programs have no use for what is selected with the mouse, so they don't even connect to the protocol for it.
+#[test]
+fn what_is_selected_is_only_for_programs_that_ask() {
+    const PROTOCOL: &str = "zwp_primary_selection_device_manager_v1";
+    const DEVICE: &str = "zwp_primary_selection_device_v1";
+    const SOURCE: &str = "zwp_primary_selection_source_v1";
+    const OFFER: &str = "zwp_primary_selection_offer_v1";
+    let _alone = alone();
+    let begin = |variables: &[(&str, &str)]| {
+        let server = Server::start_with("rare-primary", &[(PROTOCOL, 1)]);
+        let probe = server.probe(variables);
+        let keyboard = server.keyboard_enters();
+        server.press(keyboard, A, true, 0);
+        server.press(keyboard, A, false, 0);
+        let pointer = server.pointer_enters(server.window(), 10.0, 10.0);
+        server.press(pointer, 0x112, true, 0);
+        server.press(pointer, 0x112, false, 0);
+        (server, probe)
+    };
+    let (mut server, mut probe) = begin(&[("PROBE_TOLD", "1")]);
+    probe.tell("select mine");
+    probe.tell("selected");
+    probe.wait_for(&["notice Clipboard", "None"]);
+    probe.tell("copy one");
+    server.wait_for("wl_data_device", SELECTION);
+    server.rewind();
+    let bound: Vec<_> = std::iter::from_fn(|| server.next("wl_registry", 0)).collect();
+    assert!(
+        bound.len() >= 6 && bound.iter().all(|r| r.words[0] != 7),
+        "{bound:?}"
+    );
+    drop(probe);
+
+    let (mut server, mut probe) = begin(&[("PROBE_TOLD", "1"), ("PROBE_PRIMARY", "1")]);
+    probe.wait_for(&["notice Clipboard", "None"]);
+    let device = server.last(DEVICE);
+    let offer = 0xff00_0000;
+    server.send(device, 0, &[Number(offer)]);
+    server.send(offer, 0, &[Text("text/plain")]);
+    server.send(device, 1, &[Number(offer)]);
+    // Until the program has read this.
+    until("it asks for the text", || {
+        probe.tell("selected");
+        probe.wait_for(&["done selected"]);
+        server.next(OFFER, 0).is_some()
+    });
+    probe.tell("select mine");
+    let source = server.wait_for(DEVICE, 0).words[0];
+    let (mut ours, theirs) = std::io::pipe().unwrap();
+    server.send_file(source, 0, &[Text("text/plain")], theirs);
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut ours, &mut text).unwrap();
+    assert_eq!(text, "mine");
+    // Somebody else has selected something, and it goes when nothing is selected any more.
+    server.send(source, 1, &[]);
+    server.wait_for(SOURCE, 1);
+    server.send(device, 1, &[Number(0)]);
+    server.wait_for(OFFER, 1);
+    // With another seat it goes on.
+    let seat = server.announce("wl_seat", 5);
+    server.withdraw(6);
+    server.wait_for(DEVICE, 1);
+    let device = server.wait_for(PROTOCOL, 1).words;
+    assert_eq!(device[1], server.last("wl_seat"), "seat {seat}");
+}
+
 /// Themes of pointers can inherit from others. Older versions of the system's library follow a circle until the stack is full.
 #[test]
 fn pointers_that_inherit_from_each_other_are_not_used() {

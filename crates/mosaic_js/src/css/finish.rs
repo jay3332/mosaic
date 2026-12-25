@@ -120,6 +120,10 @@ fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'
         &css.children,
         &css.window,
         &css.roots,
+        &|comp| {
+            let uses = css.program.comps[comp].uses_size.unwrap_or_default();
+            [uses.width, uses.height]
+        },
         blocks.collect(),
     )
 }

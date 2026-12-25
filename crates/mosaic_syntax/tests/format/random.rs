@@ -21,7 +21,7 @@ fn disturb(text: &str, random: &mut Random, changes: usize) -> String {
         let rest = text[at..].trim_start_matches([' ', '\n']);
         let gap = &text[at..text.len() - rest.len()];
         let after_token = index < ends.len();
-        let new = match random.below(18) {
+        let new = match random.below(21) {
             0 => String::new(),
             1 => " ".to_owned(),
             2 | 3 => "\n".to_owned(),
@@ -39,6 +39,8 @@ fn disturb(text: &str, random: &mut Random, changes: usize) -> String {
             16 if after_token => ",".to_owned() + gap,
             // Before a `,` it would be about something else when that is moved.
             17 if rest.starts_with(|c: char| c.is_alphabetic()) => format!("\n/// {i}\n"),
+            18 => format!("\n  /* {i}\n     * more\n*/\n"),
+            19 => format!(" /* {i}\r\r\n\t\t* more */ "),
             _ => gap.to_owned(),
         };
         let changed = format!("{}{new}{rest}", &text[..at]);

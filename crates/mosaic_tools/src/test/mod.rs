@@ -223,10 +223,9 @@ impl Tested {
             return None;
         };
         let trap = &failure.trap;
-        let message = what(trap).to_owned();
         let span = trap.span().filter(|span| *span != Span::default());
         let span = span.unwrap_or(result.span);
-        let mut found = Diagnostic::error(trap.code().name(), span, message);
+        let mut found = Diagnostic::error(trap.code().name(), span, what(trap));
         let has = |block: &Span, inner: Span| {
             block.file == inner.file && block.start <= inner.start && inner.end <= block.end
         };

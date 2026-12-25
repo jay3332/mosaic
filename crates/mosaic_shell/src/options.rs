@@ -15,6 +15,11 @@ pub struct Options {
     pub name: String,
     /// Keep running without windows. Otherwise closing the last one ends the program.
     pub keep_running: bool,
+    /// Take part in what Linux does with the middle button of the mouse: it pastes what was selected last, in any program. Without this,
+    /// [`Shell::read_primary_selection`](crate::Shell::read_primary_selection) finds nothing and
+    /// [`Shell::write_primary_selection`](crate::Shell::write_primary_selection) does nothing, and the program doesn't talk with the desktop about it.
+    /// Windows, macOS, iOS and Android don't have it.
+    pub primary_selection: bool,
 }
 
 /// How a window's pixels get onto the screen.
@@ -250,6 +255,17 @@ impl TextInput {
         let (a, b) = (floor(self.selection.0), floor(self.selection.1));
         a.min(b)..a.max(b)
     }
+}
+
+/// A message that the system shows for the program, also while its windows are out of sight.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notification {
+    /// The first line.
+    pub title: String,
+    /// What is under it. Signs such as `<b>` have no meaning here: people see them as they are.
+    pub text: String,
+    /// The words on its buttons. More than two or three have no room on most systems. Some servers on Linux show none.
+    pub actions: Vec<String>,
 }
 
 /// What a file dialog is for.

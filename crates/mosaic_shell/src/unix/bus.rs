@@ -1,10 +1,10 @@
-//! D-Bus, the message bus of the desktop: just enough of a client for settings, file dialogs and accessibility.
+//! D-Bus, the message bus of the desktop: just enough of a client for settings, file dialogs, notifications, sleep and accessibility.
 //!
 //! Everything is read and written without blocking, except for the few calls at the start that wait for at most a moment.
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use super::{now, uri};
@@ -62,11 +62,23 @@ pub(super) struct Bus {
     output: Vec<u8>,
     waiting: VecDeque<Message>,
     serial: u32,
+    /// Files that came with messages, in their order. None when nobody may send any.
+    files: Option<VecDeque<OwnedFd>>,
     /// Our address on the bus.
     pub(super) name: String,
 }
 
 impl Bus {
+    /// The bus of the computer. Its services can send files.
+    pub(super) fn system() -> Option<Self> {
+        const USUAL: &str =
+            "unix:path=/run/dbus/system_bus_socket;unix:path=/var/run/dbus/system_bus_socket";
+        let address = std::env::var("DBUS_SYSTEM_BUS_ADDRESS")
+            .ok()
+            .filter(|a| !a.is_empty());
+        Self::connect_for(address.as_deref().unwrap_or(USUAL), true)
+    }
+
     /// The bus of the user's session.
     pub(super) fn session() -> Option<Self> {
         let address = std::env::var("DBUS_SESSION_BUS_ADDRESS")
@@ -82,6 +94,10 @@ impl Bus {
 
     /// Connects to the first address in a list that works.
     pub(super) fn connect(addresses: &str) -> Option<Self> {
+        Self::connect_for(addresses, false)
+    }
+
+    fn connect_for(addresses: &str, files: bool) -> Option<Self> {
         let stream = addresses.split(';').find_map(open)?;
         stream.set_nonblocking(true).ok()?;
         let mut bus = Self {
@@ -90,6 +106,7 @@ impl Bus {
             output: Vec::new(),
             waiting: VecDeque::new(),
             serial: 0,
+            files: files.then(VecDeque::new),
             name: String::new(),
         };
         // SAFETY: always succeeds.
@@ -100,19 +117,26 @@ impl Bus {
                 .extend_from_slice(format!("{digit:02x}").as_bytes());
         }
         // The answer can only be yes or no, so everything goes out at once.
+        if files {
+            bus.output.extend_from_slice(b"\r\nNEGOTIATE_UNIX_FD");
+        }
         bus.output.extend_from_slice(b"\r\nBEGIN\r\n");
         let hello = bus.call(DAEMON, "/org/freedesktop/DBus", DAEMON, "Hello", "", |_| {});
         let deadline = now() + 500.0;
-        let line = loop {
+        let mut line = || loop {
             if let Some(end) = bus.input.windows(2).position(|w| w == b"\r\n") {
-                break bus.input.drain(..end + 2).collect::<Vec<u8>>();
+                break Some(bus.input.drain(..end + 2).collect::<Vec<u8>>());
             }
             if !bus.wait(deadline) || !bus.exchange() {
-                return None;
+                break None;
             }
         };
-        if !line.starts_with(b"OK") {
+        if !line()?.starts_with(b"OK") {
             return None;
+        }
+        if files {
+            // Whether it agrees or not: without files, there is nothing to take.
+            line()?;
         }
         bus.name = bus.answer(hello, 500.0)?.body().string()?.to_owned();
         Some(bus)
@@ -262,7 +286,11 @@ impl Bus {
         }
         let mut chunk = [0; 4096];
         loop {
-            match self.stream.read(&mut chunk) {
+            let result = match &mut self.files {
+                Some(files) => read_with_files(&self.stream, &mut chunk, files),
+                None => self.stream.read(&mut chunk),
+            };
+            match result {
                 Ok(0) => return false,
                 Ok(n) => self.input.extend_from_slice(&chunk[..n]),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
@@ -294,8 +322,13 @@ impl Bus {
         }
     }
 
+    /// The oldest file that came with a message and that nobody has taken.
+    pub(super) fn take_file(&mut self) -> Option<OwnedFd> {
+        self.files.as_mut()?.pop_front()
+    }
+
     /// Waits until something arrives. False after the deadline.
-    fn wait(&self, deadline: f64) -> bool {
+    pub(super) fn wait(&self, deadline: f64) -> bool {
         let left = (deadline - now()).ceil();
         if left <= 0.0 {
             return false;
@@ -317,6 +350,45 @@ impl Bus {
         let (message, len) = parse(&self.input)?;
         self.input.drain(..len);
         Some(message)
+    }
+}
+
+/// Reads what there is, with the files that belong to it.
+fn read_with_files(
+    stream: &UnixStream,
+    chunk: &mut [u8],
+    files: &mut VecDeque<OwnedFd>,
+) -> std::io::Result<usize> {
+    // Aligned as the headers inside have to be, with room for more files than any service sends.
+    let mut control = [0u64; 16];
+    let mut part = libc::iovec {
+        iov_base: chunk.as_mut_ptr().cast(),
+        iov_len: chunk.len(),
+    };
+    // SAFETY: the message is plain data that points to buffers which live until the end. The system says how much of them it has filled, and
+    // gives every file to us alone.
+    unsafe {
+        let mut message: libc::msghdr = std::mem::zeroed();
+        message.msg_iov = &raw mut part;
+        message.msg_iovlen = 1;
+        message.msg_control = control.as_mut_ptr().cast();
+        message.msg_controllen = size_of_val(&control) as _;
+        let n = libc::recvmsg(stream.as_raw_fd(), &raw mut message, libc::MSG_CMSG_CLOEXEC);
+        if n < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut head = libc::CMSG_FIRSTHDR(&raw const message);
+        while !head.is_null() {
+            if (*head).cmsg_level == libc::SOL_SOCKET && (*head).cmsg_type == libc::SCM_RIGHTS {
+                let len = (*head).cmsg_len as usize - libc::CMSG_LEN(0) as usize;
+                let data = libc::CMSG_DATA(head).cast::<i32>();
+                for i in 0..len / size_of::<i32>() {
+                    files.push_back(OwnedFd::from_raw_fd(data.add(i).read_unaligned()));
+                }
+            }
+            head = libc::CMSG_NXTHDR(&raw const message, head);
+        }
+        Ok(n as usize)
     }
 }
 

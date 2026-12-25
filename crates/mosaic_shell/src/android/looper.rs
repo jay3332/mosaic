@@ -4,6 +4,7 @@ use std::ffi::{c_int, c_void};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::shell::Error;
 
@@ -50,7 +51,11 @@ pub(crate) struct Wake {
     fd: OwnedFd,
     /// Whether the program asked for this call, not only the shell.
     program: AtomicBool,
+    /// What other threads want to be done there.
+    work: Mutex<Vec<Work>>,
 }
+
+type Work = Box<dyn FnOnce() + Send>;
 
 impl Wake {
     pub(super) fn new() -> Result<Self, Error> {
@@ -59,6 +64,7 @@ impl Wake {
         Ok(Self {
             fd: owned(fd, "eventfd")?,
             program: AtomicBool::new(false),
+            work: Mutex::default(),
         })
     }
 
@@ -74,6 +80,22 @@ impl Wake {
         let one = 1u64;
         // SAFETY: the descriptor is open and takes eight bytes. It is full only after a number of calls that nobody reaches.
         unsafe { libc::write(self.fd.as_raw_fd(), (&raw const one).cast(), 8) };
+    }
+
+    /// Does this on the main thread.
+    pub(super) fn run(&self, work: impl FnOnce() + Send + 'static) {
+        self.work().push(Box::new(work));
+        self.post();
+    }
+
+    fn work(&self) -> MutexGuard<'_, Vec<Work>> {
+        self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Does what others want.
+    pub(super) fn work_off(&self) {
+        let work = std::mem::take(&mut *self.work());
+        work.into_iter().for_each(|work| work());
     }
 
     /// Whether the program asked for it since the last call.

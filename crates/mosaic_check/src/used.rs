@@ -95,8 +95,8 @@ fn check_what_is_used(project: &Project, library: &[&str], shown: Option<FileId>
     project.parse(project.files().filter(|file| !project.has_icons(*file)));
     let icons = used_icons(project);
     let checked = on_large_stack(|| {
-        let check = |icons: &[_]| check_with(project, library, shown, icons);
-        check(&icons).or_else(|| check(&[]))
+        check_with(project, library, shown, &icons)
+            .or_else(|| check_with(project, library, shown, &[]))
     });
     checked.expect("nothing stops it with all icons")
 }

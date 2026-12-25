@@ -21,6 +21,15 @@ pub struct Difference {
     pub at: (u32, u32),
 }
 
+/// Memory of this process, in kilobytes, where that is known.
+#[allow(dead_code)]
+pub fn resident() -> usize {
+    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = text.lines().find_map(|l| l.strip_prefix("VmRSS:"));
+    let number = line.and_then(|l| l.split_whitespace().next()?.parse().ok());
+    number.unwrap_or_default()
+}
+
 fn far(a: u32, b: u32) -> u32 {
     let pairs = a.to_le_bytes().into_iter().zip(b.to_le_bytes());
     pairs
