@@ -389,6 +389,30 @@ impl Scene {
         self.touch();
     }
 
+    /// Puts an object right before another one that is in the same object, or after all others there. Without this they come in
+    /// the order in which they were added. It only matters where the rest is equal, such as for two surfaces in the same place.
+    /// But scenes with the same things in the same order have the same picture.
+    pub fn set_before(&mut self, id: Id, next: Option<Id>) {
+        let Some(object) = self.get(id) else { return };
+        let (parent, previous, now) = (object.parent, object.previous, object.next);
+        let next = match next {
+            None => None,
+            Some(n) if n != id && self.get(n).is_some_and(|o| o.parent == parent) => Some(n.index),
+            Some(_) => return,
+        };
+        if next == now {
+            return;
+        }
+        self.join(parent, previous, now);
+        let before = match next {
+            None => self.list(parent).last,
+            Some(n) => self.at(n).previous,
+        };
+        self.join(parent, before, Some(id.index));
+        self.join(parent, Some(id.index), next);
+        self.touch();
+    }
+
     /// Whether it is still there.
     pub fn contains(&self, id: Id) -> bool {
         self.get(id).is_some()
@@ -1230,6 +1254,49 @@ mod tests {
         assert_eq!(left[1..], right);
         scene.remove(group);
         assert_eq!(scene.len(), right.len() - right.len() / 2);
+    }
+
+    /// The order in an object is any that one wants, whatever is tried.
+    #[test]
+    fn another_order() {
+        let mut scene = Scene::new();
+        let group = scene.add(Thing::Group, Place::ORIGIN);
+        let mut lists: [Vec<Id>; 2] = [vec![group], Vec::new()];
+        for _ in 0..5 {
+            lists[0].push(scene.add(Thing::Group, Place::ORIGIN));
+            lists[1].push(scene.add_to(group, Thing::Group, Place::ORIGIN).unwrap());
+        }
+        let gone = scene.add(Thing::Group, Place::ORIGIN);
+        scene.remove(gone);
+        for i in 0..2000_usize {
+            // Numbers without a pattern, the same each time.
+            let random = |k: usize| i.wrapping_mul(2_654_435_761 + 2 * k) >> 7;
+            let (which, version) = (random(0) % 2, scene.version());
+            let list = &mut lists[which];
+            let (from, to) = (random(1) % list.len(), random(2) % (list.len() + 1));
+            let id = list[from];
+            let next = list.get(to).copied();
+            scene.set_before(id, next);
+            if next != Some(id) {
+                list.remove(from);
+                list.insert(to - usize::from(to > from), id);
+            }
+            let same = to == from || to == from + 1;
+            assert_eq!(scene.version() == version, same);
+            // Nothing happens with one that is somewhere else, or nowhere.
+            let version = scene.version();
+            scene.set_before(id, Some(lists[1 - which][random(3) % 5]));
+            scene.set_before(id, Some(gone));
+            scene.set_before(gone, Some(id));
+            assert_eq!(scene.version(), version);
+            let order: Vec<u32> = scene.visible(None).map(|(index, _)| index).collect();
+            let own = |list: &[Id]| list.iter().map(|id| id.index).collect::<Vec<_>>();
+            // What is in the group comes right after it.
+            let mut right = own(&lists[0]);
+            let at = right.iter().position(|&i| i == group.index).unwrap();
+            right.splice(at + 1..at + 1, own(&lists[1]));
+            assert_eq!(order, right, "{i}");
+        }
     }
 
     #[test]

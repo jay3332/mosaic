@@ -1,6 +1,6 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 14:15 UTC
+Updated: 2026-12-25 14:17 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
@@ -33,6 +33,8 @@ What there is now, by the numbers of the list:
 - **Shapes**: one mesh for all balls, `Mesh::sphere(1.0)`, and `scene.set_own_place(id, Place::ORIGIN.scaled(radius))`. So a radius that is animated makes no new mesh, on cards all of them are one call, and what is in the thing stays as large as it is. The same for cylinders, cones, discs without a hole, planes, panels and boxes without round edges, with three sizes. Capsules, rings and round edges need a mesh for each shape. A rod is `Mesh::cylinder(1.0, 1.0)` at `Place::rod(from, to, radius)`.
 - **Opacity**: `scene.set_opacity(id, opacity)`. Rays meet the thing all the same, as the design says.
 - **Lights**: `Light::point(strength).without_fading()`.
+- **Another order** (wished for in [the report of step 1](space.md#for-others), and not one of the nine points): `scene.set_before(id, next)` puts a thing before another one in the same thing, or after all of them. From the last one of the new order to the first one, `set_before(ids[i], ids.get(i + 1))` changes only what isn't there yet, and nothing has to be added again.
+- **To remove a list** of things, call `scene.remove(id)` for each: it takes the same time whatever else is there. Removing 20,000 of 50,000 took 20 seconds before, and takes milliseconds.
 
 ## How it was tested
 `cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 13:45 UTC, for commit `53850b79`: **all 110 tests pass**, and `cargo clippy -p mosaic_3d --all-targets --no-deps -- -D warnings` and `cargo fmt --check` are quiet.
@@ -64,3 +66,10 @@ Before (`74892b6a`) and now, in turns, the middle of all rounds; Xeon w5-2465X, 
 2. Look at what became larger. Measure first pictures again, and `speed driver` before and after.
 3. The numbers in the README.
 4. Take in what is new on `local/nvidia` and the shared branch.
+
+## For others
+- **Step 1** (`local/space`): `Mesh::disc(a)` in `crates/mosaic_space/src/made.rs:61` becomes `Mesh::disc(a, 0.0)`, or gets the radius of the hole. `View` has a new field, `content`, which is nothing if the lens is for the whole picture; `View::new` sets it. With it, padding that isn't equal needs no larger picture that is cut.
+- **`docs/design/space.md:518`** says how large the renderer is. The numbers are new: see the README.
+- **`bench/machines/linux-xeon-w5-2465x.md`**, "3D": the example paints the same four scenes as before, so the table stays right as far as [Numbers](#numbers) says. `speed find` and `speed stop` are new and aren't in it.
+- **`mosaic_gpu`** has no comparison of distances for "as near as". What is painted twice, first its distances and then its color, is therefore painted 4 steps of 24 bits nearer the second time (`NEARER` in `src/gpu/mod.rs`). Two surfaces of a fading thing that are nearer to each other than that may both be mixed in.
+- **Not tried:** Metal and WebGL. The shaders are translated for Metal when they are built, but only a Mac can compile the result. What is new in them uses nothing that wasn't used there before.

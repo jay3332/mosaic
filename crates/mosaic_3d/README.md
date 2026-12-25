@@ -27,7 +27,8 @@ Lengths have no unit, though those of lights and of glTF are meant as meters. Y 
 ## What there is
 
 - **Scene**: things are kept and changed. Each one is in another or in the scene, and moves, turns, grows and fades with it. A thing is a mesh with a
-  material, one mesh in many places, a light, a model with its clips, particles, or a group. Meshes, materials and textures are shared with `Arc`.
+  material, one mesh in many places, a light, a model with its clips, particles, or a group. Meshes, materials and textures are shared with `Arc`. The
+  same things in the same order give the same picture, and `set_before` changes the order.
 - **Opacity** is that of a thing with everything in it, as if a picture without it were mixed with one that has it: what is inside doesn't show through.
 - **Meshes** from numbers, or a plane, panel, box with or without round edges, ball, cylinder, cone, capsule, ring, or disc with or without a hole. `Parts`
   computes missing normals. One ball with a radius of 1 is enough for all balls: `set_own_place` gives a thing three sizes without changing what is in it,

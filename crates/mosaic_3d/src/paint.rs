@@ -933,6 +933,31 @@ mod tests {
         );
     }
 
+    /// The same things in the same order give the same picture, also where two surfaces are in the same place.
+    #[test]
+    fn order_decides_between_equals() {
+        let [red, blue] = [0xff_0000, 0x00_00ff].map(|color| {
+            let material = Material {
+                plain: true,
+                ..Material::new(color)
+            };
+            Thing::Mesh(Arc::new(Mesh::panel(1.0, 1.0)), Arc::new(material))
+        });
+        let view = View::new(16, 16, Camera::looking(vec3(0.0, 0.0, 3.0), Vec3::ZERO));
+        let paint = |scene: &mut Scene| Painter::new().paint(scene, &view).bytes().to_vec();
+        let mut scene = Scene::new();
+        let first = scene.add(red.clone(), Place::ORIGIN);
+        let second = scene.add(blue.clone(), Place::ORIGIN);
+        let before = paint(&mut scene);
+        scene.set_before(second, Some(first));
+        let after = paint(&mut scene);
+        assert_ne!(before, after);
+        let mut other = Scene::new();
+        other.add(blue, Place::ORIGIN);
+        other.add(red, Place::ORIGIN);
+        assert_eq!(after, paint(&mut other));
+    }
+
     #[test]
     fn shadows_stay() {
         use crate::particles::Particles;
