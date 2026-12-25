@@ -107,6 +107,23 @@ fn members() {
     assert_eq!(show(&looked, first), "first computed string?");
 }
 
+/// A member can have the name of a group of tokens. Then both can go on behind it, and the tokens come first.
+#[test]
+fn members_named_like_groups() {
+    for typed in ["", "f"] {
+        let looked = at(&format!(
+            "component A {{\n  property color: Color\n  Text(\"x\", color: color.«{typed}»)\n}}"
+        ));
+        let kind = |name: &str| {
+            let at = looked.here.choices.iter().position(|c| c.name == name);
+            at.map(|at| (at, looked.here.choices[at].kind))
+        };
+        assert_eq!(kind("surface"), Some((0, ChoiceKind::Token)));
+        let faded = kind("faded").expect("a color has it");
+        assert_eq!(faded.1, ChoiceKind::Func);
+    }
+}
+
 #[test]
 fn ready_values() {
     let text = "enum Size { case small  case large(by: int)\n  static const usual: Size = .small }\n\
@@ -343,6 +360,12 @@ fn how_files_are_imported() {
     let mut files = project.files();
     let library = files.find(|file| project.is_std(*file)).expect("a library");
     assert_eq!(path(library, own), None);
+    let markdown = project.find("std/ui/markdown.mos").expect("Markdown");
+    assert_eq!(path(markdown, own).as_deref(), Some("markdown"));
+    let blocks = project
+        .find("std/ui/markdown_blocks.mos")
+        .expect("a part of it");
+    assert_eq!(path(blocks, own), None);
 }
 
 #[test]

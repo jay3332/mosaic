@@ -364,6 +364,9 @@ fn members(live: &mut Live<'_>, comp: &Component) {
     for watch in &comp.watches {
         live.code(&watch.value);
     }
+    for (_, code) in &comp.page {
+        live.code(code);
+    }
     if let CompKind::Gesture { phase, .. } = &comp.kind {
         live.cell(phase);
     }

@@ -69,6 +69,11 @@ impl Finder<'_> {
             ExprKind::CallMut(func, _, place, values) => {
                 (*func, 1, values, vec![call.ty, place.ty])
             }
+            // It is used once, with the values of the moment of the call.
+            ExprKind::Background(..) => {
+                self.lambda(call, &[]);
+                return;
+            }
             // The type of a function says that it is pure if it has a result and isn't `async`.
             ExprKind::CallValue(callee, values) if call.ty != TypeTable::VOID => {
                 let ty = self.program.types.get(callee.ty);
@@ -110,7 +115,7 @@ impl Finder<'_> {
     /// Notes an argument, if it is a lambda.
     fn lambda(&mut self, value: &Expr, left: &[TyId]) {
         match &value.kind {
-            ExprKind::Closure(func, copies) => {
+            ExprKind::Closure(func, copies) | ExprKind::Background(func, copies) => {
                 self.found.push(Given {
                     lambda: self.program.funcs[*func].span,
                     left: left.to_vec(),

@@ -340,17 +340,24 @@ impl<'a> Checker<'a> {
             if is_left_out(comp.span) {
                 continue;
             }
-            let pixel = comp.pixel.as_ref().map(|pixel| pixel.func);
-            let mut called = comp.funcs.iter().map(|(_, func)| *func).chain(pixel);
-            if called.any(|func| reads.readers.contains_key(&func)) {
-                // Those that are called are found where that is.
-                let mut comp = comp.clone();
-                comp.funcs.clear();
-                comp.pixel = None;
-                reads.component(&comp);
-            } else {
-                reads.component(comp);
+            // Nearly no component has anything to do with pictures.
+            let mut called = Called {
+                at: comp.span,
+                found: Vec::new(),
+            };
+            called.component(comp);
+            if !called
+                .found
+                .iter()
+                .any(|(func, _)| reads.readers.contains_key(func))
+            {
+                continue;
             }
+            let mut comp = comp.clone();
+            // Those that are called are found where that is.
+            comp.funcs.clear();
+            comp.pixel = None;
+            reads.component(&comp);
         }
         program.globals.iter().for_each(|g| reads.code(&g.value));
         program.contexts.iter().for_each(|c| reads.code(&c.default));

@@ -34,7 +34,85 @@ fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
     LoadText {
         inputs: inputs.into_iter().map(CellId::new).collect(),
         written: written.into_iter().collect(),
+        only_computes: only_computes(program, call),
     }
+}
+
+/// Whether a call does nothing but compute: it waits for works and nothing else, calls no service, writes no state and tells nobody.
+fn only_computes(program: &Program, call: &Expr) -> bool {
+    struct Look<'p> {
+        program: &'p Program,
+        funcs: HashSet<FuncId>,
+        /// There is a work that it can wait for.
+        works: bool,
+        others: bool,
+    }
+    impl Look<'_> {
+        fn called(&mut self, id: FuncId) {
+            if !self.funcs.insert(id) {
+                return;
+            }
+            let func = &self.program.funcs[id];
+            match &func.body {
+                FuncBody::Expr(body) => self.expr(body),
+                FuncBody::Extern(..) => self.others |= func.is_async,
+                FuncBody::Intrinsic(name) => {
+                    let name = crate::intrinsics::normalized(name.as_str());
+                    // `map_async` waits only for what it is given. `print` is for whoever develops the program.
+                    let is_known = matches!(name.as_str(), "list.map_async" | "print");
+                    self.others |= !is_known && !crate::intrinsics::info(&name).pure;
+                }
+                FuncBody::Kernel(_) => {}
+                FuncBody::None => self.others = true,
+            }
+        }
+    }
+    impl Visitor for Look<'_> {
+        fn expr(&mut self, e: &Expr) {
+            match &e.kind {
+                ExprKind::Background(..) => self.works = true,
+                ExprKind::Call(func, _, args) => {
+                    // With an instance of a service in front of the arguments.
+                    self.others |= args.len() > self.program.funcs[*func].params as usize;
+                    self.called(*func);
+                }
+                ExprKind::CallMut(func, _, place, _) => {
+                    self.others |= matches!(place.root, PlaceRoot::Cell(_));
+                    self.called(*func);
+                }
+                ExprKind::Closure(func, _) => self.called(*func),
+                ExprKind::CallService(..)
+                | ExprKind::CallTrait { .. }
+                | ExprKind::Emit(..)
+                | ExprKind::Reload(_)
+                | ExprKind::MakeService(..)
+                | ExprKind::Render(_) => self.others = true,
+                // Where a function value comes from that isn't made here, nobody knows what it does.
+                ExprKind::CallValue(callee, _) if !matches!(callee.kind, ExprKind::Local(_)) => {
+                    self.others |= crate::effects::acts(self.program, callee.ty);
+                }
+                ExprKind::Cell(_) | ExprKind::ServiceCell(..) => {
+                    self.others |= crate::effects::acts(self.program, e.ty);
+                }
+                _ => {}
+            }
+            read::walk_expr(self, e);
+        }
+        fn stmt(&mut self, s: &Stmt) {
+            if let StmtKind::Assign(place, _) | StmtKind::AssignOp(_, place, _) = &s.kind {
+                self.others |= matches!(place.root, PlaceRoot::Cell(_));
+            }
+            read::walk_stmt(self, s);
+        }
+    }
+    let mut look = Look {
+        program,
+        funcs: HashSet::new(),
+        works: false,
+        others: false,
+    };
+    look.expr(call);
+    look.works && !look.others
 }
 
 /// The cells that a call names, and those that it can write.
@@ -218,6 +296,8 @@ impl Visitor for Names<'_> {
             ExprKind::Closure(func, _) if self.for_inputs || self.is_declared(*func) => {
                 self.called(*func);
             }
+            // It reads everything at once.
+            ExprKind::Background(func, _) => self.called(*func),
             ExprKind::CheckRefined(id, _) => self.called(self.program.refined[*id].condition),
             _ => {}
         }
@@ -263,7 +343,10 @@ impl Visitor for Writes<'_> {
         match &e.kind {
             ExprKind::Call(func, _, args)
                 if args.len() > self.program.funcs[*func].params as usize => {}
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
+            ExprKind::Call(func, ..)
+            | ExprKind::CallMut(func, ..)
+            | ExprKind::Closure(func, _)
+            | ExprKind::Background(func, _) => {
                 if self.funcs.insert(*func)
                     && let FuncBody::Expr(body) = &self.program.funcs[*func].body
                 {

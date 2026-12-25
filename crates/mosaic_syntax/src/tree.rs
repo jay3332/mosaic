@@ -421,6 +421,7 @@ impl From<&Member> for Tree {
                 Tree::new("mount").group("needs", needs).with(body)
             }
             MemberKind::Semantics(args) => Tree::new("semantics").all(args),
+            MemberKind::Page(args) => Tree::new("page").all(args),
             // The function shows its own comments.
             MemberKind::Func(f) => return (&**f).into(),
             MemberKind::Spec(s) => s.into(),

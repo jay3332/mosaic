@@ -17,9 +17,9 @@ use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::library::added;
 use crate::members::Env;
 use crate::shaders::pixel_of;
+use crate::shared::added;
 use crate::syms::sym;
 use crate::text::is_inside;
 use crate::types::TypeScope;
@@ -440,7 +440,10 @@ impl<'a> Checker<'a> {
                 }
                 return;
             }
-            MemberKind::Semantics(_) | MemberKind::Spec(_) | MemberKind::View(_) => return,
+            MemberKind::Semantics(_)
+            | MemberKind::Page(_)
+            | MemberKind::Spec(_)
+            | MemberKind::View(_) => return,
         };
         what.private_in = self.private_in(comp, of);
         self.add_member(comp, name, what, members);
