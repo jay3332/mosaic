@@ -6,6 +6,8 @@ Paths: `crates/mosaic_syntax`, and this report
 
 Three people read the lexer, the parser and the formatter without having written them: (A) as somebody who gives Mosaic a source to do harm with, in the playground or in a package, (B) as somebody whose code is formatted, (C) as somebody who types, makes mistakes and comes from another language. They had 47 findings. Each was seen again with a program that goes wrong, and then corrected in a commit of its own with its test. More came up on the way; they are here too.
 
+After that a fourth person checked all of it as somebody who doesn't believe it, and found more: see *The check of these corrections*.
+
 All commits are on `local/look-syntax`. A1, B2 and so on are the places in the three lists. The syntax of the language wasn't changed, and there are no new codes for messages.
 
 ## Done
@@ -13,16 +15,16 @@ All commits are on `local/look-syntax`. A1, B2 and so on are the places in the t
 ### A source could stop the program, or need all memory or time
 
 - **593 bytes used up all memory** (A1, `7d04c9f0`). `x ??= 1`, which Mosaic doesn't have, was read as `x = x ?? 1`, with the target twice in the tree. In a lambda in the target it doubled with each level: 20 levels, 403 bytes, needed 1.8 GB. The target is there once now. `||=`, `&&=`, `|=`, `&=`, `^=` and `<<=` were the same.
-- **Three sources made the parser panic** (A2, A14, `67736f47`; `52e3090e`; `30d7e8a5`). `Text(café` without its `)` and with `{ size: 1 }` in the next line cut a letter in half. A closure that isn't closed gave an edit that ends before it starts, and `mosaic fix` applied it. The third wasn't in the lists: a tag such as `<a>` in parameters took messages away that weren't its own. With ASCII letters only, the certain fix wrote into the middle of the name. And as long as the `(` isn't closed, a `{` isn't moved up behind it without asking.
+- **Three sources made the parser panic** (three more came up in the check below) (A2, A14, `67736f47`; `52e3090e`; `30d7e8a5`). `Text(café` without its `)` and with `{ size: 1 }` in the next line cut a letter in half. A closure that isn't closed gave an edit that ends before it starts, and `mosaic fix` applied it. The third wasn't in the lists: a tag such as `<a>` in parameters took messages away that weren't its own. With ASCII letters only, the certain fix wrote into the middle of the name. And as long as the `(` isn't closed, a `{` isn't moved up behind it without asking.
 - **`provide a = 1, b = 2, …`** made a tree with one level for each comma, past the limit of 256 (A3, `675be7a0`): 3,000 names, 32 kB, ended the module of the playground. Each counts as a level now, so there is the message about nesting.
 - **Fixes and messages could be hundreds of times larger than the source** (A4, `82796ccc`; A6, A7, `0365c676`): a tag on a line with much white space gave a fix of 256 MB for 64 kB. 4 MB of `,` gave 4,000,000 messages and needed 1.2 GB. A file has 10,000 messages at most now, and the last says that there are more; fixes together write no more than four times the text of the file, and after that messages have none.
-- **At least fifteen forms took time that grew with the square of the length** (A5, `d39bdf51`): `#[] ` many times on one line took 40 s for 512 kB, and for 8 MB it would have been hours. Each place looks only a little ahead now, or remembers what it found. About 100 forms take twice the time for twice the length, up to 8 MB. `long_lines_and_lists` in `tests/nesting.rs` has the forms that were slow.
+- **At least fifteen forms, and three more in the check below, took time that grew with the square of the length** (A5, `d39bdf51`): `#[] ` many times on one line took 40 s for 512 kB, and for 8 MB it would have been hours. Each place looks only a little ahead now, or remembers what it found. About 100 forms take twice the time for twice the length, up to 8 MB. `long_lines_and_lists` in `tests/nesting.rs` has the forms that were slow.
 
 ### A program could look like another one
 
 All in `6584bf9f`, with `src/lexer/hidden.rs`. These are warnings with the code `syntax.character`, because the specification allows the characters there. Whether they should be errors is question 1.
 
-- **Characters that turn the direction of text** in comments and strings (A8, "Trojan Source"): the usual example said nothing. There is a warning if the text isn't turned back before the comment or string ends. Arabic and Hebrew text with characters that belong together has none.
+- **Characters that turn the direction of text** in comments and strings (A8, "Trojan Source"): the usual example said nothing. Each of these characters gives a warning, also if the text is turned back before the comment or string ends, and also in a character literal. The characters that only join or separate letters give none in Arabic and Hebrew text. In an ordinary string the fix writes the character as an escape; in a raw string, where that would be text, it takes the character away and asks.
 - **A carriage return alone, U+2028 or U+0085 in a `//` comment** (A9): some editors show a new line there, but for Mosaic it is still the comment. A file with only carriage returns was one comment: "no problems", and nothing in it was read.
 - **Names with parts that nobody sees** (A10): `a` and `a` with U+200D were two names. The joiners that Persian and the languages of India need are allowed.
 - Messages name such a character by its number (`U+2066`), and don't hold it themselves (A11).
@@ -83,6 +85,26 @@ A fix that is certain is made without asking. These were certain and wrong:
 
 `a ?: b` and `a if c else b` (`7579e8a6`); `where T: Show` and `async` after the parameters (`8e5b190d`); `when (a) { 1 -> … }`, `case 1, 2`, `do { } while c` (`705ae0ee`); `a >>= 1` (`fbe130f6`). `case 1, 2` wasn't in the lists; it became `case 1 case 2`.
 
+### The check of these corrections
+
+Somebody who had written none of this tried each correction again, read the parser and the lexer, and went where the tests don't. The reasons were corrected, with these exceptions, all of which are corrected now, with tests:
+
+**The program could still be stopped:**
+
+- **15 kB of ordinary operators needed more than 2 MB of stack** (`24319173`): `f(a ?? b || c && d == e .. f | g ^ h & i << j + k * f(…`, 255 times. The right side of an operator counted as a level only on the way back, when the stack was used already. It ended every thread with the usual 2 MB, and `check` in the module of the playground. It is counted before it is read now, and 512 kB are enough for that program. In 108 ways to nest, the deepest program that is accepted is the same as before.
+- **Three panics**: messages that were dropped because of a tag moved the places of others that the parser remembered (`61c9865a`); a bound without a type at a letter of several bytes, and an argument in the value of another between braces (`a4c266bd`, `8d6bcfa1`).
+- **Three forms took time that grew with the square of the length**: keywords as names, f-strings, and raw strings that aren't closed (`61c9865a`).
+
+**Certain fixes that were wrong.** They were found by putting two or three known mistakes into one program (`mistakes_together` in `tests/mutations.rs`), by comments at every place of every known mistake (`comments_stay`), by taking the spaces out of all of them, and with about 200 lines from other languages:
+
+- A fix could **take a comment away**, in 85 kinds of mistakes. Those ask now (`acc9646d`).
+- **Two words became one** if only a sign and no space stood between them, in 13 kinds of mistakes: `return!a?b:c` became `returnif …`, `let a=1,b=2` became `letb=2`, `when:hover` became `whenhovered`. All fixes go through one place now, which puts a space there (`5fb2efac`).
+- `|x: &int| x` became `(x, int) => x`, and `|a: int, b: int| g(a, b)` lost its `g` (`e51e5af8`, `8d6bcfa1`). `Some(a, b)` lost its brackets (`a4c266bd`). A `?` was put behind what can't fail (`24d1928d`).
+- `a + 1 if c else d` became `a + if c { 1 } else { d }` (`5fb2efac`), `if a: b else: c` took the `else` into the first part, `switch f(x) { … }` became a function with the result `switch` (`786a2711`), `'''a'''` became `""'a'""`, and `++x` on its own line was joined to the line before it (`4a41a835`).
+- `needs` before the result was looked for in the whole text, and the edits of a fix could overlap (`a4c266bd`).
+
+**What held.** Each of the 33 new or changed cases in `tests/golden/` was run by itself with the sources of the shared branch, where it fails, and with these, where it passes. The same goes for `turned_text`, `long_lines_and_lists`, `mistakes_together` and the new pieces in `tests/nesting.rs`. `comments_stay` was seen to fail before its correction. The commit numbers in this report exist, and are what it says they are. The last correction of the stack is in a commit called "Save unfinished work", because the script that saves the work of all was faster.
+
 ### What it costs
 
 In millions of instructions, counted by `valgrind --tool=callgrind` for all files of `std/` and `examples/` (399 files, 3.07 MB) in a release build, without reading them. *Before* is `5c9b7e56`, the commit before the first correction:
@@ -95,12 +117,17 @@ In millions of instructions, counted by `valgrind --tool=callgrind` for all file
 
 About half of what the lexer needs more is the look for characters that nobody sees, which has to go over the whole text. `cargo run --release -p mosaic_syntax --example bench -- 20000`, which measures all steps together over the same copy of `std/`: 6,138 million before, 6,387 million at `30d7e8a5` (+4.1 %). Times say nothing here, because the machine did much else (load 18 to 24 on 4 cores).
 
+After the check, `bench` with 20,000 lines of the library of today: 3,993 million, and 3,982 and 4,001 million for the shared branch and this one before its last corrections, so less than 0.5 % between them.
+
 ## Not corrected, and why
 
+- **The formatter changes its own result once more**, in one program of about 190,000 (`FORMAT_ROUNDS=60`, seed 4295157521, a program with comments of two lines in odd places). The meaning and the comments stay, and a third run changes nothing. It was so before the look. Why isn't known.
+- **`mosaic fix` needs as many rounds as such mistakes are nested**: 120 loops from C inside each other, 5 kB, took 2.5 s in the module of the playground with a load of 25 on 4 cores. The parser takes 0.6 ms for such a text as a native program, so nearly all of it is the repetition in `mosaic_tools` and the checks.
+- **A certain fix can make other messages appear** in a program with several mistakes, for example when a tag that isn't closed stands next to it. In the cases that were found, the text was as wrong before.
 - **C14, a missing quote.** Without one quote of a `"""` string, its text is read as code: 215 messages for the longest text of `examples/ports/conduit`. Proposal: if the file has an odd number of `"""`, `""` at the end of a line is taken for one.
 - **C15, what is accepted though the grammar refuses it:** `import a.b.{}`; a line break after a modifier, and after `provide`; `test "a" with { x: a⏎ - b }`; a block comment with a line break within `${…}` of a string on one line; a lone carriage return in `"""`, which becomes a line break. None of them does harm, and the formatter writes them right. Proposal: allow them in chapter 3 rather than refuse them. `out` outside of `extern` and `bind a + b` are read on purpose: the checker says what is wrong (`no_out` in `mosaic_check/src/functions.rs`).
 - **C16, what is refused though the grammar accepts it:** `self.Card { }`, a `<` at the start of a line that looks like a tag, and `99999999999999999999px`, which the text of chapter 2 allows and `spec/check_grammar.py` doesn't. These are questions 3 and 4.
-- **C17, the rest:** `{name}` as a child, `a, b = b, a`, `xs[1:3]`, `assert a == b`, `print "a"`, `println!(…)`, `#comment`, `font-size: 16px`, lifetimes, `#if DEBUG`. Each gets a message that is right but general, and no fix that is made without asking.
+- **C17, the rest:** `{name}` as a child, `a, b = b, a`, `xs[1:3]`, `assert a == b`, `print "a"`, `println!(…)`, `#comment`, `font-size: 16px`, lifetimes, `#if DEBUG`. Each gets a message that is right but general, and no fix that is made without asking (for two lifetimes, `<'a, T>(x: &'a T)`, that is so only since `786a2711`: they were taken for a string).
 - **C18:** the members below a broken first line are missing from the outline of an editor. They could be put into a declaration without a name, but then everything that uses the tree would have to know that one.
 - **B13:** the later lines of a block comment stay where they were when the code moves. The golden test says so on purpose. Proposal: if each of them begins with `*`, put it one place right of the `/*`. This is question 5.
 - **B14:** a wide letter counts as one column, so a line with Japanese text gets up to 200 columns wide. Proposal: count two for wide letters and none for joiners in `columns` of `format/doc.rs`. This needs a table of widths, about 1 kB. This is question 6.
@@ -128,9 +155,18 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 **After the last merge**, with `8d041192`: `mosaic_syntax` passes. In `mosaic_check` 49 tests fail and in `mosaic_tools` 5, because the library has a warning there, `pad_top: 100px` in `std/ui/overlays.mos`. That comes from the shared branch, and other branches have corrected it (`ff336b14`), so it wasn't done here again. In two copies with that line corrected, one of this branch and one of the shared branch, the same tests fail: 4 in `mosaic_check`, word for word the same, and 3 in `mosaic_tools`. In `mosaic_lsp` the same one fails on both (`lines_go_on_with_the_right_word`). `mosaic_fuzz` passes in both copies (46 tests); on this branch itself 4 fail because of that warning.
 
+**The check at the end**, on the state with the shared branch of `6cefacd0`, while other work ran on the machine (load 20 to 45 on 4 cores):
+
+- The three commands pass.
+- `MUTATIONS=400000` for all tests of `tests/mutations.rs` but `mistakes_together` passes. @MIX@
+- All 1,016 `.mos` files of the repository, formatted with the sources of the shared branch and with these: the same text and the same messages, except for three files with `const func`, which the compared state didn't know yet. Compared with `5c9b7e56` (997 files) 18 differ: lists of short strings that share lines now, and syntax that is newer.
+- **The playground**: `node playground/build.mjs` fails on the shared branch, because `mosaic_tools` needs `mosaic_tui`, which doesn't build for WebAssembly. `local/playground` has corrected that, so the module was built from this branch and that one together, in a copy. `module.test.mjs`, `compiler.test.mjs` and `fixes.test.mjs` pass (20 tests), among them the deepest programs on half of the usual stack. @DEEP@
+- **The dependents.** @DEPS@
+- The grammars for editors weren't run: this branch changes none of their files, and no program without mistakes is read in another way.
+
 **What was tried and held** by the three readers, before the corrections:
 
-- Nesting: 90 ways, 672 mixes and 800,000 random forms. The parser needs at most 1.17 MB of stack, a copy of the tree 1.28 MB. The 4 MB of the playground are enough, and 512 kB aren't.
+- Nesting: 90 ways, 672 mixes and 800,000 random forms. The parser needed at most 1.17 MB of stack, a copy of the tree 1.28 MB. **This wasn't the worst**: nobody had tried several operators for each level, which needed more than 2 MB. See the check below.
 - 1.8 million random texts with odd Unicode, 370,000 broken programs and 300,000 random byte sequences through lexer, parser, formatter and fixes: only the panics above.
 - Pasted Python, Rust, C, Go, Swift, TypeScript, SQL, CSS, Markdown and diffs of 512 kB: under 0.2 s. 4 MB of ordinary code: 0.38 s and 282 MB at the peak.
 - The parser against `spec/check_grammar.py` with about 350,000 programs: only what is in C15 and C16. The indentation of `"""` with 20,000 texts against another implementation.
@@ -139,7 +175,7 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 **What nobody tried:**
 
-- The module of the playground, in Node or a browser, after the corrections: the readers had measured it before them.
+- The module of the playground in a browser after the corrections. In Node it was tried, see the check below.
 - Files just below 4 GB. Collisions of names in the hash tables of the module in WebAssembly, where the keys are fixed.
 - `mosaic_lsp` in a real editor, and with these sources; the checker with the deepest trees; the playground in a real browser.
 - `mosaic fix` and `mosaic fmt` as programs for all of this: the functions behind them were used.
@@ -164,6 +200,8 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 **`mosaic_check`:** `set when = hover(…)` in a template has no problems (C4). No property is called `when`, so there should be one.
 
+**`playground`:** the ways in `test/deep.mjs` have one operator for each level at most. This one was too much for the module before `24319173`, and would have shown it: `n => `func f(a: bool) -> bool = ${'(a || a && 1 == 2 + 3 * '.repeat(n)}4${')'.repeat(n)}\n``.
+
 **`mosaic_base`:** `src/render.rs:75` writes the line of a source to the terminal as it is. With a character that turns text, the message that warns about it is shown wrong as well. It should write such characters as `<U+202E>`.
 
 **`mosaic_play`:** `units()` in `src/places.rs` counts from the start of the text for both ends of each change, which could be slow for a large file with many changes. This was only read, not measured.
@@ -172,6 +210,6 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 ## To go on
 
-- **Finished**: everything under *Done*, each with a test.
+- **Finished**: everything under *Done*, each with a test, and the check of it.
 - **Next**: when an integration branch takes this in, `standard_library` in `tests/format/corpus.rs` says which programs are to be formatted again. Then the two mistakes for `mosaic_lsp` under *For others*: B1 loses code.
 - **Waits for an answer**: the questions above. What is built does what stands behind "Meanwhile" or "Proposal".
