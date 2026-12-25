@@ -1,9 +1,11 @@
 # Hover, definitions and completion for the playground
-Status: working
-Updated: 2026-12-25 18:40 UTC
+Status: handed over
+Updated: 2026-12-25 18:50 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`). Both work. It goes on from `local/editor-preview`.
+
+It isn't `ready`, because the tests of `mosaic_lsp` and `mosaic_play` have not run since the shared branch came in at 18:10 (`e881288ac`), and 34 tests of the page have not run at all: see *What ran, and what didn't*.
 
 **The last look by somebody who hasn't written it has not happened.** Nobody has written small programs with completion only, typed as fast as they can, used it with the keyboard and a screen reader alone, or tried a real phone, Safari and Firefox. Nor has anybody measured on an idle machine.
 
@@ -45,7 +47,18 @@ On a machine with 4 cores, with a load of 20 to 40 from other builds.
 
 - `crates/mosaic_lsp/tests/session/ask.rs` asks without a thread. A table has 47 beginnings of statements, each with three endings of the file, and a name that has to be among the first ten offers. Others type the examples word by word, begin a line at every place of an example, and compare a page with an editor after random edits, and one checked declaration with the whole check.
 - `playground/test/questions.test.mjs` asks the module in Node, also while a program is typed from its first letter to its last. The table went through the module once, too: 141 cases, none wrong.
-- `golden`, `look` and `random` of `mosaic_check` run at `e881288ac` while this is written.
+
+### What ran, and what didn't
+
+At `e881288ac`, which has the newest code of this branch:
+
+- `cargo clippy` with `-D warnings` for `mosaic_check`, `mosaic_lsp`, `mosaic_play` and `mosaic_tools`, all targets, `ask`: clean.
+- `look` (17) and `random` of `mosaic_check` pass. **`golden` is red in 6 cases, none of them from here**: `gestures, keys`, `habits` (percentages as text, borders, fonts, tokens as texts), and `services, an implementation that does more than its service says`. With the expected texts of the newest shared branch, the first five pass with this very program. The sixth is decided in `effects.rs` and `comps/rules/purity.rs`, which are the same here as on the shared branch of 18:10, and `6c77b838d` corrects it there. That was read and not run.
+- **All tests of the page, with `mosaic.wasm` of 18:21 and without `show.wasm`**: of 151, 112 passed, 35 were skipped (34 need `show.wasm`, one needs Prism), and 4 failed. Three of them, "one pane at a time on a phone", "no network is needed once it is there" and "names, roles and contrast", want the tab of the preview, which the page hides without `show.wasm`: they should be skipped then, as others are. The fourth, "a pointer that rests gets a card", passed when it ran again alone.
+
+At `166ce110c`, before the last merge: `mosaic_lsp` (25, 102 and 1), `mosaic_play` with `ask` (4, 1, 14 and 2) and `certain` pass.
+
+**Not run**: these three after the last merge; `mosaic_tools` since 17:09, when `what_is_offered_is_proved` was red, which `fee0a5072` on the shared branch has changed since; `mosaic_play` with `show,web`; and the page with `show.wasm`.
 
 **Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 22). It is the time of the processor in ms, median and 95 %. The clock said two to three times as much, because so many programs waited for the same cores.
 
@@ -95,7 +108,7 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 - **Whoever joins `local/seeing-2`**: its tests of the smaller icons name `MOSAIC_STD_TEXT=names`, which is `docs` here, and it changes the same function in `build.rs`.
 - **The jobs of GitHub** run the tests of `mosaic_play` without features. The test of `ask` needs `cargo test -p mosaic_play --features ask`.
 - **The page**: "a name with very many equal letters takes no time" in `words.test.mjs` fails on a busy machine. It allows 200 ms by the clock, and the function takes 25 ms of the processor.
-- **Taking in the shared branch**: do it through `local/editor-preview`, which has all of it. `e29366465` from there goes in without a conflict, but nobody has compiled the two together. The shared branch alone collides in `crates/mosaic_play/src/show.rs`, where `local/editor-preview` is right.
+- **Taking in the shared branch**: do it through `local/editor-preview`, which has all of it. `c882fb67e` from there goes in without a conflict, and `cargo clippy` for all targets of `mosaic_lsp` and `mosaic_play` with `ask` compiles with it. No test has run on the two together. The shared branch alone collides in `crates/mosaic_play/src/show.rs`, where `local/editor-preview` is right.
 
 ## To go on
 
