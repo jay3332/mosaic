@@ -158,7 +158,7 @@ component Near {
   }
   Column {
     Button("search", on click => search())
-    Text("near ${near.value ?? -1}, found $found")
+    Text("near ${(near.value ?? none) ?? -1}, found $found")
   }
 }
 
