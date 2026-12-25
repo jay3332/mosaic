@@ -1,6 +1,6 @@
 //! The driver: what it builds, keeps, and says.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use mosaic_c::driver::{Build, Built, Error, Link, Links};
@@ -109,6 +109,31 @@ fn only_what_changed_is_compiled_and_linked() {
     let changed = folder.build(&options, &program(&path, "b")).unwrap();
     assert!(changed.compiled >= 1 && changed.linked, "{changed:?}");
     assert_eq!(folder.says(), "2 b\n");
+}
+
+/// Systems tidy up caches by the age of the files, and leave the folders.
+#[test]
+fn files_that_are_gone_from_the_cache_come_back() {
+    fn remove_files(folder: &Path) {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            match entry.path().is_dir() {
+                true => remove_files(&entry.path()),
+                false => std::fs::remove_file(entry.path()).unwrap(),
+            }
+        }
+    }
+    let folder = Folder::new("tidied");
+    let header = folder.0.join("number.h");
+    std::fs::write(&header, "#define NUMBER 4\n").expect("written");
+    let path = header.display().to_string();
+    let options = Options::release(Target::host(), Optimize::Balanced);
+    for word in ["a", "b"] {
+        let built = folder.build(&options, &program(&path, word));
+        let built = built.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(built.compiled, built.files);
+        assert_eq!(folder.says(), format!("4 {word}\n"));
+        remove_files(&folder.0.join("cache"));
+    }
 }
 
 #[test]
