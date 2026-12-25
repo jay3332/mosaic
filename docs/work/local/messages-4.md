@@ -81,6 +81,8 @@ On the third machine (4 cores, 16 GB), one test command at a time with 2 jobs, o
 | `diagnostics.py --check`, `build.py --check` and `check_grammar.py` in `spec/` | Fine |
 | `mosaic check` for each program in `examples/apps` and `examples/ports`, `examples/mail` and each file in `examples` | No message |
 
+Outdated cases that are corrected here: *members of a number, on a length* in `members`, whose program had lost its parameter `h`, and *a view without the value that it shows and changes* in `components`, where a second message about `T` is gone.
+
 **What is red in `mosaic_check` is corrected on `local/hunt`:** `LinearGradient` twice in `suggest/values.rs`; in `golden`, *a member hides a function that is imported* (`files`), *a link with href* (`habits`) and *labels* (`style`); in `certain`, *a link with href* and `0.5` that becomes `50%` in *colors in all forms*. On the shared branch alone, `golden` and `certain` can't run at `8d041192`: they stop at a warning in `std/ui/overlays.mos`, which is corrected here and on `local/hunt` in the same way.
 
 `messages` of the prover fails for everybody, because the files with the expected words aren't in the repository.
@@ -95,4 +97,4 @@ On the third machine (4 cores, 16 GB), one test command at a time with 2 jobs, o
 - `whole`: `src/unused.rs` has a new part for packages without an `app`, `kept_for_nothing`
 - `crates/mosaic_check/src/themes/check.rs` calls `problems` with the values of all themes, at the end of `evaluate_themes`
 - `src/body/meant.rs` of the shared branch and `src/body/better.rs` of this one are about the same kind of mistakes. No message or fix comes twice, but they could be one file
-- Small changes outside of the paths: `skills/mosaic/references/state.md` (`export` before `CartButton`), `examples/apps/stack`, `examples/ports/sonner` and `examples/ports/sqlime` (what the new warnings found), `std/ui/overlays.mos` (one word), and the prover's sample `targets.mos`, which was about the check that has moved
+- Small changes outside of the paths: `skills/mosaic/references/state.md` (`export` before `CartButton`), `examples/apps/stack` (what a new warning found), `std/ui/overlays.mos` (one word), and the prover's sample `targets.mos`, which was about the check that has moved
