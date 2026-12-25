@@ -1,0 +1,7 @@
+{
+  "name": "atlas",
+  "version": "5.24.0",
+  "description": "A map for the tests, with the shapes of those that people use",
+  "type": "module",
+  "exports": { ".": { "types": "./index.d.ts", "import": "./index.js" }, "./package.json": "./package.json" }
+}

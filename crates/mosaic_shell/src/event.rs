@@ -281,7 +281,7 @@ pub enum Notice {
 pub struct RequestId(pub u32);
 
 /// Says what the user prefers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Appearance {
     /// Dark colors.
     pub dark: bool,
@@ -289,6 +289,12 @@ pub struct Appearance {
     pub reduced_motion: bool,
     /// Stronger contrast.
     pub high_contrast: bool,
+    /// The color that the user has chosen for buttons, selections and the like: red, green and blue, in sRGB. Where a system has another shade of it
+    /// for dark colors, it is that one while they are dark. None when the system has no such color (iOS, Android before 12, GNOME before 47).
+    pub accent: Option<[u8; 3]>,
+    /// How much larger than usual the user wants text to be, from 0.5 to 4. This is about text of the usual size, and large text can do with less.
+    /// It is 1 where the system has no such setting (macOS), and in X11, where the setting is a part of [`Metrics::scale`] already.
+    pub text_scale: f32,
     /// The first of the user's languages, as a BCP 47 tag such as `pt-BR`. `en` when unknown.
     pub language: String,
 }
@@ -299,7 +305,18 @@ impl Default for Appearance {
             dark: false,
             reduced_motion: false,
             high_contrast: false,
+            accent: None,
+            text_scale: 1.0,
             language: "en".into(),
         }
+    }
+}
+
+/// What the system says about the size of text, within limits that a program can deal with.
+pub(crate) fn text_scale(said: f32) -> f32 {
+    if said.is_finite() {
+        said.clamp(0.5, 4.0)
+    } else {
+        1.0
     }
 }

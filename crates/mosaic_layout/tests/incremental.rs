@@ -234,6 +234,9 @@ fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
                         was_away || moved.binary_search(&(id as u32)).is_ok(),
                         "seed {seed}, step {step}: node {id} changed without a report after {done:?}"
                     );
+                } else if now.is_none() && before.get(id).copied().flatten().is_some() {
+                    // It went away. If a `layout` hides it, that is reported.
+                    changed += 1;
                 }
             }
         }
@@ -247,7 +250,7 @@ fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
 
 #[test]
 fn nothing_changes_without_an_edit() {
-    for seed in 0..300 {
+    for seed in 0..3000 {
         let arena = random_tree(seed, CHOICES);
         let mut layout = Layout::new();
         let window = Size::new(500.0, 400.0);

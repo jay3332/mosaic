@@ -2,7 +2,7 @@
 
 /// Values that belong together.
 export struct Series {
-  name: string
+  name: Words
   values: List<float>
 }
 
@@ -101,7 +101,7 @@ export component Sparkline {
   property values: List<float>
   property tint: Color = color.data_1
   /// What it shows, such as "Visitors this week". Without it, assistive technology skips the line.
-  property label: string = ""
+  property label: Words = ""
   Box(
     height: control.small,
     role: .image,
@@ -330,13 +330,13 @@ layout BesideValue(index: int, count: int, kind: ChartKind) {
 /// Lines or bars with axes, a legend, and the values under the pointer.
 export component Chart {
   /// What it shows, such as "Visitors per day". It is said and not shown, so put a `Heading` above.
-  property label: string
+  property label: Words
   property series: List<Series>
   /// Words along the bottom, one per value. Where there is no room for all of them, some are left out.
-  property names: List<string>
+  property names: List<Words>
   property kind: ChartKind = .lines
   /// The words for a value.
-  property format: (float) -> string = short_number
+  property format: (float) -> Words = short_number
   /// From the lowest line to the highest.
   property plot_height: px = 220px
   state marked: int? = none
@@ -441,10 +441,10 @@ export component Chart {
 
 /// All values with one name.
 component ChartPanel {
-  property name: string
+  property name: Words
   property series: List<Series>
   property index: int
-  property format: (float) -> string = short_number
+  property format: (float) -> Words = short_number
   Column(
     pad_x: space.md,
     pad_y: space.sm,
@@ -526,10 +526,10 @@ layout RingAndList(gap: px) {
 
 /// Parts of a whole, with a legend. Best for two to five parts.
 export component Donut {
-  property label: string
-  property parts: List<(string, float)>
+  property label: Words
+  property parts: List<(Words, float)>
   /// The words for a value.
-  property format: (float) -> string = short_number
+  property format: (float) -> Words = short_number
   /// In the middle, such as the total.
   property children: View
   RingAndList(

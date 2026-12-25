@@ -199,6 +199,7 @@ fn show(program: &mut Program, comp: CompId) {
         name: shown.name,
         comp,
         args: Vec::new(),
+        titles: Vec::new(),
     };
     // It is opened with values that are made up, and not by the app.
     let is_opened = !needs_values(shown);
@@ -211,6 +212,7 @@ fn show(program: &mut Program, comp: CompId) {
         name: shown.name,
         id: String::new(),
         title: shown.name.to_string(),
+        titles: Vec::new(),
         version: String::new(),
         icon: None,
         targets: Vec::new(),

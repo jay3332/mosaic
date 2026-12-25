@@ -473,12 +473,12 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
-| `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
+| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
+| `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
+| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |

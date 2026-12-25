@@ -206,6 +206,14 @@ pub enum Type {
         /// Names and types of the fields.
         fields: Vec<(String, Self)>,
     },
+    /// A picture to read, for a [`Pixel`]: a `uint` with its number.
+    Picture,
+    /// A list of any length in the memory of the card, for a parameter of a [`Kernel`] with one value for all items: a `uint` that says
+    /// nothing.
+    Buffer {
+        /// Type of the items.
+        item: Box<Self>,
+    },
     /// A list.
     List {
         /// The type there: a structure with an array `at`. `make_` before it gives a function that fills it with one value.
@@ -223,7 +231,12 @@ impl Type {
         match self {
             Self::Void => "void",
             Self::Bool => "bool",
-            Self::Int(IntTy::U32) | Self::Color | Self::Case | Self::Layer => "uint",
+            Self::Int(IntTy::U32)
+            | Self::Color
+            | Self::Case
+            | Self::Layer
+            | Self::Picture
+            | Self::Buffer { .. } => "uint",
             Self::Int(_) => "int",
             Self::Float => "float",
             Self::Struct { name, .. } | Self::List { name, .. } => name,
@@ -249,25 +262,27 @@ pub fn translate(
     funcs: &[FuncId],
     language: Language,
 ) -> Result<Module, Vec<Diagnostic>> {
-    translate_for(program, funcs, language, MOST_ROUNDS, None)
+    translate_for(program, funcs, language, MOST_ROUNDS, None, false)
 }
 
-/// Like `translate`, with another number of rounds for all loops together, and for effects with what [`lower::Lower::text`] needs to see what is
-/// behind them.
+/// Like `translate`, with another number of rounds for all loops together, and for shaders with what [`lower::Lower::text`] needs to see
+/// what is behind them and pictures. With `has_buffers`, parameters can be lists of any length.
 fn translate_for(
     program: &Program,
     funcs: &[FuncId],
     language: Language,
     rounds: u32,
-    behind: Option<[&str; 2]>,
+    sight: Option<lower::Sight>,
+    has_buffers: bool,
 ) -> Result<Module, Vec<Diagnostic>> {
-    let mut lower = lower::Lower::new(program, behind.is_some());
+    let mut lower = lower::Lower::new(program, sight.is_some());
+    lower.has_buffers = has_buffers;
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);
     }
     Ok(Module {
-        text: lower.text(language, rounds, behind.unwrap_or_default()),
+        text: lower.text(language, rounds, sight),
         functions: functions
             .into_iter()
             .map(|f| f.expect("there are no problems"))

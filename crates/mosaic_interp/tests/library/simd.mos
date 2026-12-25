@@ -21,3 +21,21 @@ test "one and many" {
   expect mix.over([0, 10], [255, 20], 255) == [255, 20]
   expect mix.over([], 1, 2) == []
 }
+
+kernel picked(field: List<int>, at: int) -> int { reference = field[at] }
+kernel blurred(field: List<float32>, at: int) -> float32 {
+  reference {
+    let last = field.count - 1
+    return (field[max(at - 1, 0)] + field[at] + field[min(at + 1, last)]) / 3.0
+  }
+}
+
+test "a list for all items can be read anywhere" {
+  expect picked.over([5, 6, 7], [2, 0]) == [7, 5]
+  let field = [5, 6, 7]
+  expect picked.over(field, [1, 1, 2]) == [6, 6, 7]
+  expect picked.over(field, at: field.map(it => it - 5)) == field
+  expect picked(field, 2) == 7
+  let means: List<float32> = [4.0, 6.0, 8.0]
+  expect blurred.over([3.0, 6.0, 9.0], [0, 1, 2]) == means
+}

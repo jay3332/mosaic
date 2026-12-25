@@ -35,6 +35,7 @@ use crate::options::{Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
 use memory::Memory;
 use portal::Portal;
+use settings::Settings;
 pub(crate) use wake::Wake;
 
 /// X11 or Wayland, chosen when the program starts.
@@ -90,13 +91,14 @@ pub(crate) struct Common {
 }
 
 impl Common {
-    fn new(options: Options) -> Result<Self, Error> {
+    /// `settings` is where to put what the user has set.
+    fn new(options: Options, settings: Settings) -> Result<Self, Error> {
         let mut appearance = Appearance {
             language: locale::language(),
             ..Appearance::default()
         };
         let wake = Arc::new(Wake::new()?);
-        let portal = Portal::connect(wake.clone(), &mut appearance);
+        let portal = Portal::connect(wake.clone(), settings, &mut appearance);
         Ok(Self {
             #[cfg(feature = "accessibility")]
             access: access::Access::new(&options),
