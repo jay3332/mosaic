@@ -39,7 +39,7 @@ Not supported by them: layers 1 and 2 of MPEG, MP3 with a free bit rate, Vorbis 
 | System | `system` uses | Limits |
 | --- | --- | --- |
 | Linux | GStreamer, if it is installed | jumps in WebM are up to 1 ms off, because its times are |
-| Windows | Media Foundation, which the "N" editions lack | a file whose length nobody knows is read as a whole first, at most 64 MB |
+| Windows | Media Foundation, which the "N" editions lack | a file whose length nobody knows is read as a whole first, at most 64 MB. AAC without a file around it (`.aac`) has no table of places, so a jump decodes from the beginning |
 | Apple's | AudioToolbox | the same |
 | Android | `AMediaExtractor` and `AMediaCodec` | from Android 9 on |
 
