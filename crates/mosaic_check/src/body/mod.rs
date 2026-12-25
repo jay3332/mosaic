@@ -51,6 +51,7 @@ mod stmt;
 mod target;
 mod terms;
 pub(crate) mod test;
+mod tested;
 mod text;
 mod type_args;
 mod type_call;
@@ -65,6 +66,8 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
+pub(crate) use call::unit_word;
+pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
 pub(crate) use view::{AllSized, Styling};
@@ -478,7 +481,10 @@ impl<'c, 'a> Body<'c, 'a> {
     /// Introduces a name for a cell in the innermost block.
     fn declare_cell(&mut self, name: ast::Ident, ty: TyId, cell: CellId) -> VarId {
         self.c.check_reserved(name);
-        self.check_duplicate(name);
+        self.check_duplicate(
+            name,
+            "views are made again whenever something changes, so a name stands for one thing",
+        );
         let kind = DefinitionKind::Let;
         let def = self.c.index.define(name.name, kind, name.span, None, None);
         self.c.index.definitions[def].meaning = Meaning::Type(ty);
@@ -517,7 +523,7 @@ impl<'c, 'a> Body<'c, 'a> {
         let is_self = matches!(kind, VarKind::SelfValue | VarKind::MutableSelf);
         if !is_self && kind != VarKind::Param {
             self.c.check_reserved(name);
-            self.check_duplicate(name);
+            self.check_duplicate(name, "a `var` can get a new value: leave out the `let`");
         }
         let def = if is_self {
             DefinitionId(u32::MAX)
@@ -558,7 +564,7 @@ impl<'c, 'a> Body<'c, 'a> {
         (var, local)
     }
 
-    fn check_duplicate(&mut self, name: ast::Ident) {
+    fn check_duplicate(&mut self, name: ast::Ident, note: &str) {
         let same = self.names[self.block..]
             .iter()
             .rev()
@@ -574,7 +580,7 @@ impl<'c, 'a> Body<'c, 'a> {
                     format!("this block already has a `{}`", name.name),
                 )
                 .label(first, "the first one is here")
-                .note("a `var` can get a new value: leave out the `let`"),
+                .note(note),
             );
         }
     }

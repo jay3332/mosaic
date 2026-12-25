@@ -2,9 +2,9 @@
 
 use std::fmt::Write;
 
-use mosaic_abi::NodeKind;
-use mosaic_ir::Program;
-use mosaic_ir::style::Style;
+use mosaic_abi::{NodeKind, PropId};
+use mosaic_ir::style::{Style, StyleValue};
+use mosaic_ir::{Const, ExprKind, Program};
 
 use super::{Css, Meaning, Options, ViewCss, ViewId};
 
@@ -17,7 +17,8 @@ pub struct Static {
     pub style: Style,
     /// Attributes for the outermost element, as they are in HTML.
     pub attributes: String,
-    /// HTML in the element that children are in, in front of them. For an image, icon, canvas or field these are attributes of that element.
+    /// HTML in the element that children are in, in front of them. For an image, icon, canvas or field these are attributes of that element, and for a
+    /// field with several lines its text.
     pub content: String,
     /// The views in it.
     pub children: Vec<Self>,
@@ -33,6 +34,19 @@ impl Static {
             content: String::new(),
             children: Vec::new(),
         }
+    }
+
+    /// Whether it is a field with several lines.
+    fn has_lines(&self) -> bool {
+        let is_set = |value: &StyleValue| match value {
+            StyleValue::Const(constant) => {
+                matches!(constant.expr().kind, ExprKind::Const(Const::Bool(true)))
+            }
+            _ => false,
+        };
+        let mut base = self.style.base.iter();
+        self.kind == NodeKind::TextInput
+            && base.any(|(prop, value)| *prop == PropId::Multiline && is_set(value))
     }
 }
 
@@ -86,8 +100,11 @@ fn write(
     if let Some(classes) = &view.around {
         let _ = write!(out, "<div class=\"{classes}\">");
     }
-    let names = view.form.elements(node.kind);
+    let mut names = view.form.elements(node.kind).to_vec();
     let last = names.len() - 1;
+    if node.has_lines() {
+        names[last] = "textarea rows=1";
+    }
     let is_empty = matches!(names[last], "img" | "input" | "svg" | "canvas");
     for (i, (name, classes)) in names.iter().zip(&view.classes).enumerate() {
         let _ = write!(out, "<{name}");
@@ -116,6 +133,7 @@ fn write(
         .rev()
         .filter(|name| !matches!(**name, "img" | "input"))
     {
+        let name = name.split(' ').next().unwrap_or(name);
         let _ = write!(out, "</{name}>");
     }
     if view.around.is_some() {
