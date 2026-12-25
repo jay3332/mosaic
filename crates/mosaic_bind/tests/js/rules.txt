@@ -514,3 +514,11 @@ export declare function text(): string;
 =>
   func text() -> string
 // - has a type from a package that isn't installed: `render`
+
+# A result with nothing that can be said.
+export interface Say { (issue: string): string }
+export declare function words(): { say: Say };
+export declare function text(): string;
+=>
+  func text() -> string
+// - takes or gives functions inside of something else: `words`

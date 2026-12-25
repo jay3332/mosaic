@@ -54,3 +54,4 @@ export declare const EMPTY: readonly [];
 export declare const LIMITS: { readonly length: 9007199254740991; readonly pieces: 100 };
 export declare const urlAlphabet: string;
 export { sum as total };
+export { default as halved } from "./halved.cjs";

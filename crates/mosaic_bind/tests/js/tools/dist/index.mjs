@@ -27,3 +27,4 @@ export const transact = async work => work(new Store);
 export const clean = text => text.replaceAll('<script>', '');
 export const secret = () => {};
 export const EMPTY = [], LIMITS = { length: 9007199254740991, pieces: 100 };
+export { default as halved } from "./halved.cjs";

@@ -73,6 +73,9 @@ export extern js "@people/tools" version "2" {
   /// Lists of `size` values.
   func chunk(values: List<JsValue>, size: float? = none) -> List<List<JsValue>>
 
+  /// Half of a number.
+  func halved(value: float) -> float
+
   func text(message: string? = none) -> Schema
   func object(shape: Map<string, Schema>) -> Schema = "(shape) => module.object(Object.fromEntries(shape))"
   func texts_pad(text: string, length: float, sign: string? = none) -> string =

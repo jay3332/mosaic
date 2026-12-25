@@ -59,7 +59,30 @@ In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.
 
 **JavaScript**
 
-@NUMBERS@
+| Package | Declared | Left out | Expressions called | Members looked at |
+| --- | ---: | ---: | ---: | ---: |
+| three 0.188.0 | 3959 | 220 | 3492 | 4602 |
+| lodash-es 4.18.1 | 2409 | 362 | 2381 | 4178 |
+| maplibre-gl 6.23.1 | 1261 | 239 | 1112 | 1962 |
+| chart.js 4.6.4 | 982 | 226 | 864 | 1326 |
+| leaflet 1.9.4 | 836 | 116 | 762 | 1082 |
+| zod 4.6.7 | 628 | 555 | 577 | 562 |
+| date-fns 4.4.0 | 314 | 218 | 263 | 6 |
+| luxon 3.7.2 | 295 | 35 | 251 | 356 |
+| markdown-it 15.2.1 | 219 | 31 | 191 | 258 |
+| marked 18.4.4 | 178 | 19 | 137 | 214 |
+| highlight.js 11.13.0 | 67 | 7 | 52 | 2 |
+| dayjs 1.11.23 | 55 | 2 | 48 | 78 |
+| fuse.js 7.5.0 | 47 | 12 | 33 | 42 |
+| idb-keyval 6.3.0 | 13 | 5 | 11 | 0 |
+| nanoid 6.0.2 | 6 | 1 | 4 | 0 |
+
+- **Compared with the packages themselves**, in Node 22 and in Chromium: `MOSAIC_BIND_PROJECT=folder cargo test -p mosaic_bind --test js whole_packages`. With what these packages need, it is @TEN@. The checker accepts each output.
+- **What differs there is where the types of a package aren't true**, or where a value needs something to happen first. @types/d3-scale has functions for `scaleSequentialQuantile` that the code lacks, highlight.js says that a `RegExp` is a text, luxon says `string` for settings that are `null`, and `Command.args` of commander isn't there before `parse`. Such a function stops the program with a message when it is called. The text of the code doesn't show these.
+- **Programs**: 18 in Mosaic with real packages, 5 of them in a page, with 49 results. All are as written at their ends. They use the real blocks, through the checker, `mosaic_ir` and `mosaic_js`, as a released program.
+- **The reader compared with TypeScript 6.0.3**, file by file: 18428 files give the same, and 6 are broken for both.
+- Types without an end, circles, links that lead out, enormous files, and declarations with random mistakes: nothing hangs or fails (`tests/hostile.rs`).
+- **Speed**, released, time of the processor, the best of 7 with a load of 22: three 0.62 s, maplibre-gl 0.58 s, chart.js 0.45 s, leaflet 0.14 s, highlight.js 0.01 s. **zod needs 1.2 s and lodash-es 2.9 s**, which is more than a second.
 
 Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has called a library in C through one of these files yet.
 

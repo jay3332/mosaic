@@ -462,6 +462,9 @@ impl<'a> World<'a> {
                         let whole = self.path(scope, path)?;
                         return if name == "=" {
                             Some(whole)
+                        } else if name == "default" {
+                            // Without one of its own, `import` takes all of it.
+                            self.member(whole, name)
                         } else {
                             // `import { add } from "lodash"`, where `export = _` and `const _: Lodash`.
                             let field = match whole {

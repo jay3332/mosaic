@@ -1679,6 +1679,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         key: &str,
     ) -> Result<(), Why> {
         let is_both = self.facts.both.contains(key);
+        let mut last = EMPTY;
         for prop in &object.props {
             let comment = Comment::new(prop.docs);
             let is_needed = way == Way::In && !prop.is_optional;
@@ -1722,6 +1723,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             if let Thing::Struct(data) = &mut self.things[index]
                 && why != USELESS
             {
+                last = why;
                 data.left_out.push(LeftOut {
                     name: full,
                     reason: why.into(),
@@ -1734,7 +1736,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         };
         let is_empty = data.fields.is_empty() && data.functions.is_empty() && data.fixes.is_empty();
         if is_empty {
-            return Err(EMPTY);
+            // A result isn't about options.
+            return Err(if way == Way::Out { last } else { EMPTY });
         }
         Ok(())
     }
