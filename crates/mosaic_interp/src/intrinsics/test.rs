@@ -199,7 +199,8 @@ fn keys(
 
 fn bounds(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let (window, node) = found(cx, &args[0])?;
-    let Some((at, size)) = testing::place(cx.scene(window)?, node) else {
+    let place = cx.look_at_rest(window, |scene| testing::place(scene, node))?;
+    let Some((at, size)) = place else {
         return Err(Trap::new(
             Code::TestGone,
             "this view isn't shown, so it has no bounds",

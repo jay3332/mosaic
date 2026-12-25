@@ -6,7 +6,7 @@ use mosaic_abi::{Extent, NodeKind, PropId, Repeat};
 use super::super::{World, difference, px, save, view};
 use super::{BLUE, GREEN, RED, motion};
 use crate::test_util::Random;
-use crate::{Motion, NodeId, Point, System, Transition, Value};
+use crate::{Motion, NodeId, Point, Scene, Shown, System, Transition, Value};
 
 /// Properties that change, with the number of their slot.
 const SLOTS: [PropId; 14] = [
@@ -126,9 +126,69 @@ struct Program {
     twins: [Twin; 2],
     views: Vec<Kept>,
     root: Vec<usize>,
+    /// Some views repeat their `enter`.
+    repeats: bool,
 }
 
 impl Program {
+    /// Two windows of the same kind, each prepared by its own function.
+    fn new(seed: u64, r: &mut Random, prepare: [fn(&mut Scene); 2]) -> Self {
+        let scale = pick(r, &[1.0, 1.0, 1.5]);
+        let twins = prepare.map(|prepare| {
+            let mut world = World::new(200.0, 200.0);
+            world.resize(200.0, 200.0, scale);
+            world.scene.set_rtl(seed % 5 == 4);
+            world
+                .scene
+                .set_system([System::Apple, System::Other][seed as usize % 2]);
+            prepare(&mut world.scene);
+            Twin {
+                world,
+                nodes: Vec::new(),
+            }
+        });
+        Self {
+            twins,
+            views: Vec::new(),
+            root: Vec::new(),
+            repeats: true,
+        }
+    }
+
+    /// Whether how far something is scrolled decides where a view is.
+    fn is_in_scroll(&self, at: usize) -> bool {
+        let mut around = std::iter::successors(self.views[at].parent, |at| self.views[*at].parent);
+        around.any(|at| self.views[at].kind == NodeKind::Scroll)
+    }
+
+    /// In the first window, where a view is without motion has to be where it is in the second one, which has none.
+    fn compare_rest(&mut self) -> Result<(), String> {
+        for at in self.alive() {
+            let in_scroll = self.is_in_scroll(at);
+            let [moves, still] = &mut self.twins;
+            let [node, twin] = [&*moves, &*still].map(|of| of.nodes[at].expect("alive"));
+            let world = &mut moves.world;
+            let rest = world
+                .scene
+                .at_rest(&mut world.host, |scene| scene.rect(node));
+            let right = still.world.scene.rect(twin);
+            let same = match (rest, right) {
+                (Some((a, size)), Some((b, of))) => {
+                    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+                    let same_place = near(a.x, b.x) && near(a.y, b.y);
+                    (in_scroll || same_place)
+                        && near(size.width, of.width)
+                        && near(size.height, of.height)
+                }
+                (rest, right) => rest.is_none() == right.is_none(),
+            };
+            if !same {
+                return Err(format!("{at} rests at {rest:?}, not at {right:?}"));
+            }
+        }
+        Ok(())
+    }
+
     fn list(&mut self, of: Option<usize>) -> &mut Vec<usize> {
         match of {
             Some(at) => &mut self.views[at].children,
@@ -161,7 +221,8 @@ impl Program {
             .enumerate()
             .fold(view(kind), |spec, (n, &prop)| spec.slot(prop, n as u8));
         if r.below(2) == 0 {
-            spec = spec.enter(some_transition(r, true));
+            let repeats = self.repeats;
+            spec = spec.enter(some_transition(r, repeats));
         }
         if r.below(2) == 0 {
             spec = spec.exit(some_transition(r, false));
@@ -286,26 +347,7 @@ impl Program {
 fn run(seed: u64) {
     let mut random = Random::new(seed);
     let r = &mut random;
-    let rtl = seed % 5 == 4;
-    let scale = pick(r, &[1.0, 1.0, 1.5]);
-    let twins = [false, true].map(|still| {
-        let mut world = World::new(200.0, 200.0);
-        world.resize(200.0, 200.0, scale);
-        world.scene.set_rtl(rtl);
-        world.scene.set_still(still);
-        world
-            .scene
-            .set_system([System::Apple, System::Other][seed as usize % 2]);
-        Twin {
-            world,
-            nodes: Vec::new(),
-        }
-    });
-    let mut program = Program {
-        twins,
-        views: Vec::new(),
-        root: Vec::new(),
-    };
+    let mut program = Program::new(seed, r, [|_| {}, |scene| scene.set_still(true)]);
     let mut log = Vec::new();
     for _ in 0..4 {
         program.add(r, None, 0);
@@ -332,6 +374,10 @@ fn run(seed: u64) {
         }
         still.world.now = moves.world.now;
         still.world.frame();
+        // The next frame shows whether this leaves something behind.
+        if let Err(what) = program.compare_rest() {
+            panic!("seed {seed}: {what}\n{}", log.join("\n"));
+        }
     }
     // Without what moves forever.
     for at in program.alive() {
@@ -367,6 +413,16 @@ fn run(seed: u64) {
         world.frame();
         world.now += 5000.0;
         world.frame();
+        // Now nothing is left to do.
+        for _ in 0..2 {
+            world.now += 500.0;
+            let frame = world.frame();
+            assert!(
+                frame.is_unchanged() && frame.next.is_none(),
+                "seed {seed}: no rest, but {frame:?}\n{}",
+                log.join("\n")
+            );
+        }
     }
     let pictures = [moves.world.whole(), still.world.whole()];
     if let Some(what) = difference(&pictures[0], &pictures[1]) {
@@ -387,6 +443,51 @@ fn one_seed() {
     let seed = std::env::var("MOSAIC_SEED").ok();
     if let Some(seed) = seed.and_then(|v| v.parse().ok()) {
         run(seed);
+    }
+}
+
+/// With less motion, only opacities are on their way. Everything else is where it is without any.
+fn run_with_less(seed: u64) {
+    let mut random = Random::new(seed);
+    let r = &mut random;
+    let prepare: [fn(&mut Scene); 2] = [
+        |scene| scene.set_reduced_motion(true),
+        |scene| scene.set_still(true),
+    ];
+    let mut program = Program::new(seed, r, prepare);
+    // Those stay at the start of their way in a window without motion.
+    program.repeats = false;
+    let mut log = Vec::new();
+    for _ in 0..4 {
+        program.add(r, None, 0);
+    }
+    for step in 0..60 {
+        for _ in 0..r.below(3) {
+            program.change(r, &mut log);
+        }
+        log.push(format!("frame {step}"));
+        let by = [0.0, 3.0, 100.0][r.below(3) as usize];
+        for twin in &mut program.twins {
+            twin.world.now += by;
+            twin.world.frame();
+        }
+        for at in program.alive() {
+            let [less, still] = program.twins.each_ref().map(|twin| {
+                let shown = twin.world.scene.shown(twin.nodes[at].expect("alive"));
+                shown.map(|shown| Shown {
+                    opacity: 1.0,
+                    ..shown
+                })
+            });
+            assert_eq!(less, still, "seed {seed}: {at}\n{}", log.join("\n"));
+        }
+    }
+}
+
+#[test]
+fn less_motion_leaves_only_opacities() {
+    for seed in 0..40 {
+        run_with_less(seed);
     }
 }
 

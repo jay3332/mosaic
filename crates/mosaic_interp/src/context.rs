@@ -202,6 +202,15 @@ impl Cx<'_> {
         self.runtime.act(window, act)
     }
 
+    /// Looks at the window of a test with everything where it is without motion.
+    pub(crate) fn look_at_rest<R>(
+        &mut self,
+        window: u32,
+        look: impl FnOnce(&Scene) -> R,
+    ) -> Result<R, Trap> {
+        self.runtime.look_at_rest(window, look)
+    }
+
     /// Lets time pass in the window of a test, in ms.
     pub fn pass(&mut self, window: u32, by: f64) -> Result<(), Trap> {
         self.runtime.pass_in(window, by)

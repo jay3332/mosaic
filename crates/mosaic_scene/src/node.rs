@@ -309,6 +309,12 @@ impl Children {
         }
     }
 
+    /// The same, and gives what was set before.
+    pub fn replace_staying(&mut self, staying: Option<Vec<u32>>) -> Option<Vec<u32>> {
+        let kids = self.0.as_mut()?;
+        std::mem::replace(&mut kids.staying, staying)
+    }
+
     pub fn order(&self) -> (Order, f32) {
         self.0
             .as_ref()

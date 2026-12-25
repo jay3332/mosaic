@@ -263,6 +263,22 @@ impl Runtime {
         Ok(self.test_clock(Some(&clock)))
     }
 
+    /// Looks at the window of a test with everything where it is without motion.
+    pub(crate) fn look_at_rest<R>(
+        &mut self,
+        window: u32,
+        look: impl FnOnce(&Scene) -> R,
+    ) -> Result<R, Trap> {
+        self.scene(window)?;
+        if !self.windows[window as usize].is_moving {
+            return Ok(look(self.scene_of(window)));
+        }
+        let is_stale = self.windows[window as usize].is_stale;
+        let result = self.with_host(window, |scene, host| scene.at_rest(host, look));
+        self.windows[window as usize].is_stale = is_stale;
+        self.stopped.clone().map_or(Ok(result), Err)
+    }
+
     /// Lets time pass for a window of a test, in ms.
     pub(crate) fn pass_in(&mut self, window: u32, by: f64) -> Result<(), Trap> {
         self.leave_test()?;
