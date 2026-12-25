@@ -188,9 +188,11 @@ impl Workspace {
     }
 
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
-    /// needs both asks for that first.
+    /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.loaded.diagnostics.iter().chain(self.problems().0)
+        let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
+        let problems = (self.problems().0.iter()).filter(move |d| d.is_error() || !is_std(d));
+        self.loaded.diagnostics.iter().chain(problems)
     }
 
     /// What is wrong in the modules, and the other files that matter to them.
@@ -216,6 +218,14 @@ impl Workspace {
         let problems = self.found.problems.get().map(|(_, seen)| seen);
         let mut seen = checked.into_iter().chain(problems).flatten();
         seen.any(Seen::has_changed)
+    }
+
+    /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
+    pub(crate) fn has_errors_in(&self, files: impl IntoIterator<Item = FileId>) -> bool {
+        let mut of_package = self.loaded.diagnostics.iter();
+        let mut files = files.into_iter();
+        of_package.any(Diagnostic::is_error)
+            || files.any(|file| !self.loaded.project.parsed(file).is_ok())
     }
 
     /// Everything that is wrong, ordered for people and agents.
@@ -422,6 +432,12 @@ impl Workspace {
             self.found = Found::default();
         }
         Ok(has_changed)
+    }
+
+    /// Something without code has changed, such as a picture, and [`Self::refresh`] may not have noticed, because it only looks at the
+    /// time and the size. What was found out about the program may be wrong now.
+    pub fn forget(&mut self) {
+        self.found = Found::default();
     }
 
     /// Folders and files whose changes matter to this program, besides those of [`Self::seen`].

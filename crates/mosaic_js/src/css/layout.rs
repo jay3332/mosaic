@@ -648,12 +648,14 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
         look.set("--ay", y);
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
+    let parent = state.place.parent;
     if state.is_across_all() {
-        look.add(C::SPAN);
-        look.set("--col", "1/-1");
+        if parent.columns != 1 {
+            look.add(C::SPAN);
+            look.set("--col", "1/-1");
+        }
     } else if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
         look.add(C::SPAN);
-        let parent = state.place.parent;
         if parent.has(C::GRID) && parent.columns == 0 && !parent.has(C::FIT) {
             // Only the grid knows how many columns it has.
             look.set("grid-column", format!("span min({span},var(--n))"));

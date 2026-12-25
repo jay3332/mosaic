@@ -258,7 +258,6 @@ pub(super) const VALUES: &[Foreign] = &[
     near("abs", "x.abs()", MATH),
     near("tan", "x.tan()", MATH),
     near("platform", "system.platform()", PLATFORM),
-    near("Platform", "system.platform()", PLATFORM),
     near("isWeb", "system.platform() == \"web\"", ""),
     near("isIOS", "system.platform() == \"ios\"", ""),
     near("isAndroid", "system.platform() == \"android\"", ""),
