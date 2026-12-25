@@ -127,18 +127,20 @@ export enum Tone {
   case danger
 }
 
-/// A short status, such as "New" or "Overdue". What is behind it shines through, so on a picture it takes
-/// `background: color.surface_raised`.
+/// A short status, such as "New" or "Overdue". It is never cut off: where it has too little room, its words go on in a second line. What is
+/// behind it shines through, so on a picture it takes `background: color.surface_raised`.
 export component Badge {
   property text: string
   property tone: Tone = .neutral
   property icon: IconData? = none
   Row(
     width: .hug,
-    height: 22px,
+    min_height: 22px,
     // A single digit gets a circle.
     min_width: 22px,
     justify: .center,
+    text_align: .center,
+    pad_y: raw 3px,
     gap: space.xs,
     // Round ends leave more room beside an icon than beside a letter.
     pad_start: raw if icon == none { space.sm } else { 6px },
@@ -163,7 +165,7 @@ export component Badge {
     },
   ) {
     if let mark = icon { Icon(mark, size: 12px) }
-    Text(text, overflow: .ellipsis)
+    text
   }
 }
 
