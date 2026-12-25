@@ -20,6 +20,8 @@ pub(super) struct Refined {
     pub base: Base,
     pub first: Option<i64>,
     pub last: Option<i64>,
+    /// Whether it is declared as a refinement of another refinement type, which has the first number.
+    pub is_in_two: bool,
 }
 
 impl Refined {
@@ -46,7 +48,12 @@ impl Refined {
             }
             Base::List => *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (Some(2), None)]),
         };
-        Self { base, first, last }
+        Self {
+            base,
+            first,
+            last,
+            is_in_two: first.is_some() && last.is_some() && rng.chance(25),
+        }
     }
 
     /// The type that it narrows.
@@ -78,13 +85,13 @@ impl Refined {
         }
     }
 
-    /// The declaration, sometimes as a refinement of another refinement type.
-    pub fn declared(self, name: &str, in_two: bool) -> String {
+    /// The declaration.
+    pub fn declared(self, name: &str) -> String {
         let (base, this) = (self.base_type(), self.subject("self"));
         let first = self.first.map(|n| format!("{this} >= {}", self.literal(n)));
         let last = self.last.map(|n| format!("{this} <= {}", self.literal(n)));
         match (first, last) {
-            (Some(first), Some(last)) if in_two => {
+            (Some(first), Some(last)) if self.is_in_two => {
                 format!(
                     "type {name}Wide = {base} where {first}\ntype {name} = {name}Wide where {last}\n"
                 )

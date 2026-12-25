@@ -5,7 +5,7 @@
 //! and `show facts 42` or `shrink facts 42` for a single one.
 #![cfg(feature = "interp")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -16,6 +16,9 @@ use mosaic_fuzz::facts::judge::{Judge, TOGETHER, shrunk};
 use mosaic_fuzz::facts::{Ways, Written, program};
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime};
+
+/// How many random programs come upon each mistake at least once.
+const ENOUGH: u64 = 1024;
 
 /// How many programs are named for each kind of finding.
 const SHOWN: usize = 60;
@@ -113,6 +116,36 @@ fn what_is_open_still_goes_wrong() {
                 open.program
             );
         }
+    });
+}
+
+/// Random programs come upon every open mistake without knowing it, or they would test nothing once it is corrected.
+#[test]
+fn random_programs_find_what_is_open() {
+    on_large_stack(|| {
+        let mut ways: BTreeSet<String> = open().into_iter().filter_map(|open| open.way).collect();
+        let mut judge = Judge::default();
+        let mut found = String::new();
+        let seeds: Vec<u64> = (0..ENOUGH).collect();
+        for seeds in seeds.chunks(TOGETHER) {
+            if ways.is_empty() {
+                return;
+            }
+            let programs: Vec<Written> =
+                (seeds.iter().map(|seed| program(*seed, Ways::ALL))).collect();
+            for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
+                for finding in judged.findings {
+                    let way = finding.kind.strip_prefix("wrong value: ");
+                    if way.is_some_and(|way| ways.remove(way)) {
+                        found += &format!("program {seed}: {}\n{}\n", finding.kind, finding.detail);
+                    }
+                }
+            }
+        }
+        assert!(
+            ways.is_empty(),
+            "{ENOUGH} programs don't find {ways:?}, only these:\n{found}"
+        );
     });
 }
 

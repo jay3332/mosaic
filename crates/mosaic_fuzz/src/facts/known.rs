@@ -9,8 +9,13 @@ use super::write::Writer;
 pub(super) enum Known {
     /// Nothing has tested it.
     No,
-    /// It holds since the test or assignment with this number, which stands in this expression.
-    Yes { test: u32, expression: u32 },
+    /// It holds since the test or assignment with this number, which stands in this expression, and as long as nothing changes these
+    /// variables of what was tested.
+    Yes {
+        test: u32,
+        expression: u32,
+        vars: Vec<usize>,
+    },
     /// It has held somewhere, but nothing says that it does here.
     Perhaps(Doubt),
 }
@@ -60,6 +65,7 @@ impl Writer {
         let known = Known::Yes {
             test: self.tests,
             expression: self.expression,
+            vars: self.foci[focus].place.vars.clone(),
         };
         for other in 0..self.foci.len() {
             if other == focus || self.is_name(other, focus) || self.is_name(focus, other) {
@@ -93,9 +99,17 @@ impl Writer {
     /// Something may have changed a variable here, or in one of these ways.
     pub fn changed(&mut self, var: usize, ways: Ways) {
         self.vars[var].changes += 1;
+        self.forget(|changed| changed == var, ways);
+    }
+
+    /// Something may have changed these variables. The name of a value keeps it, but not what is known only because the value was tested.
+    pub fn forget(&mut self, is_changed: impl Fn(usize) -> bool, ways: Ways) {
+        let is_changed = |vars: &[usize]| vars.iter().any(|var| is_changed(*var));
         for focus in 0..self.foci.len() {
-            if self.foci[focus].place.vars.contains(&var) {
+            if is_changed(&self.foci[focus].place.vars) {
                 self.doubt(focus, ways);
+            } else if matches!(&self.facts[focus], Known::Yes { vars, .. } if is_changed(vars)) {
+                self.facts[focus] = Known::Perhaps(Doubt::default());
             }
         }
     }

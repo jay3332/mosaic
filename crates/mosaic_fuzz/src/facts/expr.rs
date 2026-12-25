@@ -406,12 +406,8 @@ impl Writer {
 
     /// Nothing is known about states where a lambda runs.
     pub fn forget_states(&mut self) {
-        for focus in 0..self.foci.len() {
-            let mut vars = self.foci[focus].place.vars.iter();
-            if vars.any(|var| self.vars[*var].home == Home::State) {
-                self.doubt(focus, Ways::NONE);
-            }
-        }
+        let homes: Vec<Home> = self.vars.iter().map(|var| var.home).collect();
+        self.forget(|var| homes[var] == Home::State, Ways::NONE);
     }
 
     /// A value whose condition is known, or was known, to give it where its type is asked for.

@@ -163,24 +163,31 @@ impl Writer {
     /// Any value, brought between the ends of a type.
     fn clamped(&mut self, ty: usize) -> String {
         let name = self.type_name(ty);
-        let is_half_open = self.types[ty].range().is_none();
+        let refined = self.types[ty];
         let is_none = self.rng.chance(50);
-        let value = match self.types[ty].base {
+        let value = match refined.base {
             Base::Int => self.int(1),
             Base::Float if is_none => "real(0) / real(0)".to_string(),
             Base::Float => format!("real({})", self.number()),
             Base::Char => format!("letter({})", self.number()),
-            Base::List | Base::Stock => return self.types[ty].certain(),
+            Base::List | Base::Stock => return refined.certain(),
         };
-        let is_doubtful = is_half_open && is_none && self.types[ty].base == Base::Float;
+        // An upper end is what a number that is none becomes.
+        let is_open = refined.last.is_none() || refined.is_in_two;
+        let is_doubtful = is_open && is_none && refined.base == Base::Float;
         if is_doubtful && self.doubts == 0 {
-            return self.types[ty].certain();
+            return refined.certain();
         }
         let doubt = is_doubtful.then_some(Ways {
             clamps: true,
             ..Ways::NONE
         });
-        self.ask_for(ty, &format!("{name}.clamp({value})"), doubt)
+        let text = if refined.is_in_two {
+            format!("{name}.clamp({name}Wide.clamp({value}))")
+        } else {
+            format!("{name}.clamp({value})")
+        };
+        self.ask_for(ty, &text, doubt)
     }
 
     /// What a function of a trait gives, which has the refinement type because its base does.
@@ -432,6 +439,7 @@ impl Writer {
             base: Base::Int,
             first: Some(first),
             last: None,
+            is_in_two: false,
         });
         let known = self.just_known(lost);
         let name_of = None;
@@ -450,7 +458,7 @@ impl Writer {
         let focus = *self.rng.pick(&foci);
         let range = self.types[self.foci[focus].ty].range().unwrap_or_default();
         let place = self.foci[focus].place.clone();
-        // The value is read before what stands beside it, which can change it.
+        // The value is read before what stands beside it and before the guards, which can change it.
         let count = self.changes_of(focus);
         let (subject, pattern) = if self.rng.chance(40) {
             let other = self.deciding(|w| w.int(1));
@@ -461,40 +469,35 @@ impl Writer {
         } else {
             (place.text, range)
         };
-        let before = self.facts.clone();
-        if !place.is_same {
-            self.fails(focus);
-        } else if count == self.changes_of(focus) {
-            self.holds(focus);
-        } else {
-            let ways = Ways {
-                same_expression: true,
-                ..Ways::NONE
-            };
-            self.facts[focus] = self.just_known(Some(ways));
-        }
-        let test = self.facts[focus].clone();
-        let untested = |facts: &Facts| -> Facts {
-            let both = facts.iter().zip(&before);
-            both.map(|(now, before)| match before {
-                _ if *now != test => now.clone(),
-                Known::No => Known::Perhaps(Doubt::default()),
-                before => before.clone(),
-            })
-            .collect()
-        };
+        let same_expression = count != self.changes_of(focus);
         self.line(&format!("match {subject} {{"));
         self.indent += 1;
         let mut ends: Vec<End> = Vec::new();
         if self.rng.chance(40) {
             let guard = self.apart(|w| w.deciding(|w| w.condition(1)));
             self.line(&format!("case _ if {} {{", guard.text));
-            self.facts = untested(&guard.yes);
+            self.facts = guard.yes;
             let leaves = self.block(1, 2);
             self.line("}");
             ends.push((leaves, std::mem::replace(&mut self.facts, guard.no)));
         }
-        let others = untested(&self.facts);
+        let conditions = !same_expression && count != self.changes_of(focus);
+        let mut others = self.facts.clone();
+        if !place.is_same {
+            self.fails(focus);
+        } else if same_expression || conditions {
+            let ways = Ways {
+                same_expression,
+                conditions,
+                ..Ways::NONE
+            };
+            self.facts[focus] = self.just_known(Some(ways));
+        } else {
+            self.holds(focus);
+        }
+        if others[focus] == Known::No {
+            others[focus] = Known::Perhaps(Doubt::default());
+        }
         self.line(&format!("case {pattern} {{"));
         let leaves = self.block(1, 3);
         self.line("}");

@@ -316,6 +316,7 @@ impl Writer {
             None => Known::Yes {
                 test: self.tests,
                 expression: 0,
+                vars: Vec::new(),
             },
             Some(ways) => Known::Perhaps(Doubt::of(ways)),
         }
@@ -467,9 +468,8 @@ impl Writer {
     /// Puts everything together.
     fn finished(mut self, is_async: bool) -> Written {
         let mut text = String::new();
-        for (i, ty) in self.types.clone().into_iter().enumerate() {
-            let name = self.type_name(i);
-            text.push_str(&ty.declared(&name, self.rng.chance(25)));
+        for (i, ty) in self.types.iter().enumerate() {
+            text.push_str(&ty.declared(&self.type_name(i)));
         }
         let home = self.at_home(is_async);
         for ty in &self.needed {
