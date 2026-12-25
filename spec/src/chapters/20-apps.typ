@@ -42,7 +42,7 @@ Settings have the form `name = e`, with a constant expression:
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
-#error-rule("app.provide")[`provide` in an `app` names something that isn't a service.]
+#error-rule("app.provide")[`provide` in an `app` names something that isn't a service, or a service that was given before.]
 
 *Without an `app`,* the program consists of one component $C$, with the defaults of all settings, and one window that shows `C()`:
 
@@ -92,7 +92,7 @@ route "/*rest" => NotFound()
 
 == Windows <apps-windows>
 
-`window Name(args) { … }` declares a window with its content. The content is a view block, like the body of a component without properties.
+`window Name(args) { … }` declares a window with its content. The content is a block that shows one thing, like the root block of a component (#sec("components-instances")). `state`, `consume` and other members belong in a component.
 
 #table(
   columns: (auto, auto, auto, 1fr),

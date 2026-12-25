@@ -807,8 +807,8 @@ app Notes {
 }
 ```
 
-A file with no `app` runs its only exported component, or the one called `App`.
-`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the first is for both.
+A file with no `app` runs the component called `App`, or else its only exported one.
+`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the dark form of the first is used.
 
 **The last moment.** `on stop(problem) { … }` in an `app` runs once after the program has stopped, before the window closes, with all states as the stopped code left them:
 

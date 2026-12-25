@@ -36,6 +36,7 @@ Members can be written in any order and mixed with views. A member can be used b
 A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches. It takes no place, and the `gap` of a container isn't put around it.
 
 #error-rule("component.root")[A component without `mount` and `watch` shows no view, or one has two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
+#error-rule("component.endless")[A component always shows itself, directly or through other components. What stands in an `if`, in a `for`, in a `match` with several arms or in a call of another component isn't shown always.]
 
 #example[The first component is right. The second one needs a `Column` around its views.
 ```mosaic
