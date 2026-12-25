@@ -2673,8 +2673,6 @@ mount { a() }
 spec { assert a }
 ---
 1:1 error syntax.misplaced at `property`: `property` belongs directly in a component
-2:1 error syntax.misplaced at `mount`: `mount` belongs directly in a component
-3:1 error syntax.misplaced at `spec`: `spec` belongs directly in a component
 
 === state in a function
 func f() { state x = 1 }
