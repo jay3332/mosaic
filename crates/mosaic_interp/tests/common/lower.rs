@@ -8,8 +8,8 @@ use mosaic_ir::builder::{Builder, make, steps};
 use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{
     BlockId, Case, CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Dim, Event,
-    ExprKind, Field, Func, FuncBody, FuncId, Handler, HandlerEvent, Implements, Local, LocalId,
-    Program, Prop, Service, ServiceId, Ty, TyId, TypeTable as T, Watch,
+    ExprKind, Field, Func, FuncBody, FuncId, Handler, HandlerEvent, Implements, IntTy, Local,
+    LocalId, Program, Prop, Service, ServiceId, Ty, TyId, TypeTable as T, Watch,
 };
 use mosaic_syntax::ast::{self, ItemKind, MemberKind, TypeKind};
 
@@ -148,7 +148,7 @@ fn name_of(kind: &ItemKind) -> Symbol {
 impl Lower {
     fn common_types(&mut self) {
         let named = [
-            ("int", Ty::Int(mosaic_ir::IntTy::I32)),
+            ("int", Ty::Int(IntTy::I32)),
             ("float", Ty::Float),
             ("string", Ty::Str),
             ("Words", Ty::Str),
@@ -169,7 +169,11 @@ impl Lower {
             let ty = self.b.ty(ty);
             self.types.insert(name.into(), ty);
         }
-        let byte = self.b.ty(Ty::Int(mosaic_ir::IntTy::U8));
+        for int in [IntTy::I64, IntTy::U8, IntTy::U64] {
+            let ty = self.b.ty(Ty::Int(int));
+            self.types.insert(int.name().into(), ty);
+        }
+        let byte = self.b.ty(Ty::Int(IntTy::U8));
         let bytes = self.b.list(byte);
         self.types.insert("Bytes".into(), bytes);
         for name in ["image", "Theme", "Found", "Canvas", "Child", "Layer"] {

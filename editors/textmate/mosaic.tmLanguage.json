@@ -803,7 +803,7 @@
           ]
         },
         {
-          "match": "(?<![\\w.$])(struct)[ \\t]+(\\p{Lu}\\w*)",
+          "match": "(?<![\\w.$])(struct)[ \\t]+([\\p{L}_]\\w*)",
           "captures": {
             "1": {
               "name": "storage.type.struct.mosaic"

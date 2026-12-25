@@ -362,7 +362,7 @@ contexts:
                 1: keyword.control.case.mosaic
                 2: variable.other.enummember.mosaic
             - include: main
-    - match: '(?<![\w.$])(struct)[ \t]+(\p{Lu}\w*)'
+    - match: '(?<![\w.$])(struct)[ \t]+([\p{L}_]\w*)'
       captures:
         1: storage.type.struct.mosaic
         2: entity.name.type.struct.mosaic

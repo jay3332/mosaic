@@ -62,11 +62,11 @@ fn a_list_of_all_tokens() {
          }\n\
          theme Storm: Sea { wave { height = 12px }  look { density = 0.5 } }\n\
          template Calm(much: Ratio) for Panel { set opacity = much }\n\
-         component Page {\n  \
-           Column(theme: Storm) { Panel(width: wave.height) Box(background: wave.deep, border: 1px wave.far) }\n  \
-           Box(theme: Used)\n\
-         }\n\
-         theme Used { use Calm(50%) for Panel }\n\
+         component Page {\n  Column {\n    \
+           Column(theme: Storm) { Panel(width: wave.height); Box(background: wave.deep, border: wave.far) }\n    \
+           Column(theme: Used) { Panel() }\n\
+         } }\n\
+         theme Used: Sea { use Calm(50%) for Panel }\n\
          component Panel { Box() }\n\
          app Main {\n  theme = Sea\n  window Main { Page() }\n}\n",
     );
