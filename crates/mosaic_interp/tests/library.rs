@@ -23,8 +23,8 @@ fn compile(project: &Project, options: &MonoOptions) -> Program {
     mono_with(checked.program, options).expect("a program that ends")
 }
 
-/// Runs a program as it is, and optimized.
-fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+/// A program as it is, and optimized.
+fn optimized(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
     [OptLevel::None, OptLevel::Release]
         .into_iter()
         .map(|level| {
@@ -33,14 +33,21 @@ fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
                 keep_unused: true,
                 ..Default::default()
             };
-            let program = Rc::new(opt(program.clone(), &options));
-            let options = Options {
-                step_limit: Some(500_000_000),
-                ..Default::default()
-            };
-            let platform = Box::new(Memory::default());
-            (level, Runtime::new(program, platform, options))
+            (level, Rc::new(opt(program.clone(), &options)))
         })
+}
+
+fn runtime(program: Rc<Program>) -> Runtime {
+    let options = Options {
+        step_limit: Some(500_000_000),
+        ..Default::default()
+    };
+    Runtime::new(program, Box::new(Memory::default()), options)
+}
+
+/// Runs a program as it is, and optimized.
+fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+    optimized(program).map(|(level, program)| (level, runtime(program)))
 }
 
 fn show(project: &Project, trap: &Trap) -> String {
@@ -69,8 +76,11 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(tests.len(), source.matches("\ntest \"").count());
-    for (level, mut runtime) in runtimes(&program) {
+    for (level, program) in optimized(&program) {
+        let mut found = Vec::new();
         for i in &tests {
+            // Each has its own, as in `mosaic test`: with a test, its services end.
+            let mut runtime = runtime(program.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
             assert!(
@@ -78,8 +88,9 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
+            found.append(&mut printed_by(&mut runtime));
         }
-        assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
+        assert_eq!(found.join("\n"), printed, "{level:?}");
     }
 }
 
@@ -129,9 +140,14 @@ fn find(program: &Program, file: FileId, name: &str) -> FuncId {
 }
 
 fn all_printed(runtime: &mut Runtime) -> String {
+    printed_by(runtime).join("\n")
+}
+
+/// The lines that a program has printed until now.
+fn printed_by(runtime: &mut Runtime) -> Vec<String> {
     let platform: &mut dyn std::any::Any = runtime.platform();
     let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-    memory.printed.join("\n")
+    std::mem::take(&mut memory.printed)
 }
 
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
