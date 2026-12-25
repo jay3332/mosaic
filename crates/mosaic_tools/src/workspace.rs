@@ -397,12 +397,12 @@ impl Workspace {
             self.put(&place, &text);
             self.texts.insert(place, text);
         }
-        if !has_same_files(&old, &self.loaded) {
+        if old.diagnostics != self.loaded.diagnostics || !has_same_files(&old, &self.loaded) {
             self.found = Found::default();
             return Ok(true);
         }
         // Then the syntax trees of files that are as they were can stay.
-        let mut has_changed = old.diagnostics != self.loaded.diagnostics || self.is_outdated();
+        let mut has_changed = self.is_outdated();
         let mut project = old.project;
         let new = &self.loaded.project;
         for file in new.files().chain(new.translations()) {

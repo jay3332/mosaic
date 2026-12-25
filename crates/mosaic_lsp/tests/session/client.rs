@@ -118,7 +118,7 @@ pub fn abilities() -> Json {
         },
         "workspace" => obj! {
             "textDocumentContent" => obj! { "dynamicRegistration" => yes() },
-            "didChangeWatchedFiles" => obj! { "dynamicRegistration" => yes() },
+            "didChangeWatchedFiles" => obj! { "dynamicRegistration" => yes(), "relativePatternSupport" => yes() },
         },
         "general" => obj! {
             "staleRequestSupport" => obj! {

@@ -1,6 +1,7 @@
 //! The server: takes messages in the order in which they come, answers them, and checks packages when they have changed.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -174,7 +175,7 @@ pub(crate) struct Server<W> {
     /// Packages for which others are being fetched, or were.
     fetching: HashSet<u64>,
     /// Patterns for the files that `asset` names, which the client watches.
-    watched: BTreeSet<String>,
+    watched: BTreeSet<Pattern>,
 }
 
 impl<W: Write> Server<W> {
@@ -459,17 +460,17 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
-        self.watch_files("mosaic-files", [files])
+        self.watch_files("mosaic-files", [&Pattern::everywhere(files)])
     }
 
     fn watch_files<'g>(
         &mut self,
         id: &str,
-        patterns: impl IntoIterator<Item = &'g str>,
+        patterns: impl IntoIterator<Item = &'g Pattern>,
     ) -> io::Result<()> {
         let patterns = patterns.into_iter();
         let watchers: Vec<_> = patterns
-            .map(|pattern| obj! { "globPattern" => pattern })
+            .map(|pattern| obj! { "globPattern" => pattern.json() })
             .collect();
         let registration = obj! {
             "id" => id,
@@ -487,8 +488,15 @@ impl<W: Write> Server<W> {
         if !self.client.watches_files {
             return Ok(());
         }
-        let packages = self.packages.iter();
-        let patterns: BTreeSet<String> = packages.flat_map(|p| p.seen()).map(pattern).collect();
+        let can_be_elsewhere = self.client.watches_elsewhere;
+        let patterns = self.packages.iter().flat_map(|package| {
+            let folder = package.folder();
+            package.seen().iter().map(move |seen| {
+                let is_inside = folder.is_none_or(|folder| seen.place().starts_with(folder));
+                Pattern::of(seen, can_be_elsewhere && !is_inside)
+            })
+        });
+        let patterns: BTreeSet<Pattern> = patterns.collect();
         if patterns == self.watched {
             return Ok(());
         }
@@ -500,7 +508,7 @@ impl<W: Write> Server<W> {
             self.ask("client/unregisterCapability", registrations)?;
         }
         if !patterns.is_empty() {
-            self.watch_files(id, patterns.iter().map(String::as_str))?;
+            self.watch_files(id, &patterns)?;
         }
         self.watched = patterns;
         Ok(())
@@ -613,20 +621,62 @@ impl<W: Write> Server<W> {
     }
 }
 
-/// A pattern for the changes of a file, or of all files in a folder. It ends like the path does, so there are few others that it fits.
-fn pattern(seen: &Seen) -> String {
-    let parts: Vec<_> = seen.place().iter().rev().take(2).collect();
-    let mut pattern = "**".to_owned();
-    for part in parts.into_iter().rev() {
-        pattern.push('/');
-        // What has a meaning in a pattern becomes one character that fits everything.
-        pattern.extend(part.to_string_lossy().chars().map(|c| match c {
-            '*' | '?' | '[' | ']' | '{' | '}' | '\\' | '/' => '?',
-            c => c,
-        }));
+/// Which files the client watches.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Pattern {
+    /// The address of the folder that it counts from. Without one, it is for all folders that are open.
+    from: Option<String>,
+    text: String,
+}
+
+impl Pattern {
+    fn everywhere(text: &str) -> Self {
+        Self {
+            from: None,
+            text: text.to_owned(),
+        }
     }
-    if seen.is_folder() {
-        pattern.push_str("/**");
+
+    /// For the changes of a file, or of all files in a folder. Unless it is `elsewhere`, it ends like the path does, so there are few others
+    /// that it fits.
+    fn of(seen: &Seen, elsewhere: bool) -> Self {
+        let place = seen.place();
+        if elsewhere {
+            let (from, text) = match (place.parent(), place.file_name()) {
+                (Some(folder), Some(name)) if !seen.is_folder() => (folder, plain(name)),
+                _ => (place, "**".to_owned()),
+            };
+            return Self {
+                from: Some(uri::of_path(from)),
+                text,
+            };
+        }
+        let parts: Vec<_> = place.iter().rev().take(2).collect();
+        let mut text = "**".to_owned();
+        for part in parts.into_iter().rev() {
+            text.push('/');
+            text.push_str(&plain(part));
+        }
+        if seen.is_folder() {
+            text.push_str("/**");
+        }
+        Self { from: None, text }
     }
-    pattern
+
+    fn json(&self) -> Json {
+        match &self.from {
+            None => self.text.as_str().into(),
+            Some(from) => obj! { "baseUri" => from.as_str(), "pattern" => self.text.as_str() },
+        }
+    }
+}
+
+/// A name in a pattern. What has a meaning there becomes one character that fits everything.
+fn plain(name: &OsStr) -> String {
+    let name = name.to_string_lossy();
+    let signs = name.chars().map(|c| match c {
+        '*' | '?' | '[' | ']' | '{' | '}' | '\\' | '/' => '?',
+        c => c,
+    });
+    signs.collect()
 }

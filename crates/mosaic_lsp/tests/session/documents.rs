@@ -319,3 +319,43 @@ fn mistakes_in_files_with_data() {
         shown(client, &data) == ["asset.content"]
     });
 }
+
+/// Files in a folder that `mosaic.toml` names can be outside of what the editor has open.
+#[test]
+fn files_outside_of_the_package_are_watched() {
+    let code = "export const notes = asset.text(\"guide/notes.md\")\nexport const all = asset.names(\"guide/more\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    let outside = Folder::new(&[("more/a.md", "")]);
+    let name = outside.path().file_name().unwrap().to_str().unwrap();
+    let manifest = "name = \"example\"\nversion = \"1.0.0\"\n\n[assets]\nguide = \"../";
+    folder.write("mosaic.toml", &format!("{manifest}{name}\"\n"));
+    let mut client = Client::new(&[&folder]);
+    let main = folder.uri("src/main.mos");
+    client.until("what is missing", |client| {
+        shown(client, &main) == ["asset.missing"]
+    });
+    let watched = |client: &Client| -> Vec<(String, String)> {
+        let asked = client.said.iter().rev();
+        let mut asked = asked.filter(|said| text(said, "method") == "client/registerCapability");
+        let last = asked.next().expect("it asks");
+        let watchers = last.at("params.registrations.0.registerOptions.watchers");
+        let watchers = watchers.and_then(Json::as_arr).unwrap().iter();
+        let patterns = watchers.filter_map(|w| w.get("globPattern"));
+        patterns
+            .filter(|pattern| pattern.get("baseUri").is_some())
+            .map(|pattern| (text(pattern, "baseUri").to_owned(), text(pattern, "pattern").to_owned()))
+            .collect()
+    };
+    client.until("the patterns", |client| watched(client).len() == 2);
+    let patterns = watched(&client);
+    let base = outside.uri("");
+    let base = base.trim_end_matches('/');
+    assert_eq!(patterns[0], (base.to_owned(), "notes.md".to_owned()));
+    assert_eq!(patterns[1], (format!("{base}/more"), "**".to_owned()));
+
+    outside.write("notes.md", "Hello");
+    let changes = vec![obj! { "uri" => outside.uri("notes.md"), "type" => 1 }];
+    let params = obj! { "changes" => Json::Arr(changes) };
+    client.notify("workspace/didChangeWatchedFiles", params);
+    client.until("its end", |client| shown(client, &main).is_empty());
+}
