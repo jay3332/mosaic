@@ -4,6 +4,7 @@ struct Row { name: string, tags: List<string>, n: int }
 struct Small { a: int, b: uint8, c: bool }
 struct Wide { row: Row, at: Point, more: (float, string)?, small: Small }
 struct Tree { left: Tree?, right: Tree?, value: int }
+struct Branch { name: string, below: List<Branch> }
 enum Color3 { case red  case green  case blue }
 enum Shape { case dot  case box(w: int, h: int)  case named(string, Color3?)  case both(Shape, Shape) }
 enum Task2 { case open(Row)  case done(at: float, by: string?)  case none_yet }
@@ -218,6 +219,11 @@ func tree_of(xs: List<int>) -> Tree? {
   for x in xs { t = if let old = t { grown(old, x) } else { Tree(none, none, x) } }
   return t
 }
+// Functions that pass themselves on, alone and in a circle. What uses their values comes before them.
+func branches(all: List<Branch>) -> (string, string) = (all.map(branch_text).join(", "), all.map(even_branch).join(", "))
+func branch_text(b: Branch) -> string = "${b.name}(${b.below.map(branch_text).join(" ")})"
+func even_branch(b: Branch) -> string = "+${b.name}${b.below.map(odd_branch).join("")}"
+func odd_branch(b: Branch) -> string = "-${b.name}${b.below.map(even_branch).join("")}"
 func with_field(r: Row, n: int) -> (Row, Row) { var s = r; s.n = n; s.name = "new"; return (r, s) }
 func wide_fields(w: Wide, x: string) -> Wide { var v = w; v.row.tags = [x]; v.more = (1.5, x); v.small.b = 7; v.at.x += 2px; return v }
 func parts(p: (int, (string, bool))) -> (bool, string, int) { let (a, (b, c)) = p; return (c, b, a) }

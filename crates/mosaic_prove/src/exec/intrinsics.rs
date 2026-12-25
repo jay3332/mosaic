@@ -26,6 +26,10 @@ impl Machine<'_> {
     /// Calls an intrinsic. Also gives the last value of the first argument, if that changes.
     pub(super) fn intrinsic(&mut self, name: &str, func: &Func, args: Vec<Value>) -> Changed {
         let name = intrinsics::normalized(name);
+        if name == mosaic_ir::background::ONCE {
+            // The function that it is given gives the same each time.
+            return (args.into_iter().next().unwrap_or(Value::Void), None);
+        }
         if let Some(value) = self.on_constants(&name, &args) {
             return (value, None);
         }
@@ -57,8 +61,11 @@ impl Machine<'_> {
             self.may_call(arg, 0);
         }
         let value = self.any(&what, func.ret);
-        let ty = func.locals[mosaic_ir::LocalId(func.captures)].ty;
-        let changed = func.inout_self.then(|| self.any(&what, ty));
+        // Not every function has a parameter.
+        let changed = func.inout_self.then(|| {
+            let ty = func.locals[mosaic_ir::LocalId(func.captures)].ty;
+            self.any(&what, ty)
+        });
         (value, changed)
     }
 

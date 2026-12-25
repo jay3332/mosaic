@@ -189,6 +189,7 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
         | Op::Cell { d, .. }
         | Op::TakeCell { d, .. }
         | Op::ReadCell { d, .. }
+        | Op::Known { d, .. }
         | Op::Global { d, .. }
         | Op::Token { d, .. }
         | Op::ReadService { d, .. }
@@ -227,7 +228,8 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
         | Op::Enum { d, at, n, .. }
         | Op::List { d, at, n }
         | Op::Concat { d, at, n }
-        | Op::Closure { d, at, n, .. } => {
+        | Op::Closure { d, at, n, .. }
+        | Op::Background { d, at, n, .. } => {
             row(at, n).for_each(|v| f(v, Take));
             f(d, Write);
         }

@@ -18,11 +18,10 @@ const serve = folder =>
     else answer.writeHead(404).end();
   });
 
-// A page that never gives its thread back answers nothing, and can't be closed either. Where there is no graphics card, `glass` computes its first pictures
-// for a while: two seconds on a quick computer, and more than twenty on those of GitHub.
+// A page that never gives its thread back answers nothing, and can't be closed either.
 const inTime = (work, else_) => {
   let timer;
-  const late = new Promise(done => (timer = setTimeout(() => done(else_()), 120_000)));
+  const late = new Promise(done => (timer = setTimeout(() => done(else_()), 60_000)));
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 };
 

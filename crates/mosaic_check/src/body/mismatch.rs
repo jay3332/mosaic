@@ -1,15 +1,17 @@
 //! What to say when a value has the wrong type.
 
 use mosaic_base::diagnostic::Edit;
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{BinaryOp, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable, UnaryOp};
 use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
+use super::keys::FITS;
 use super::meant::WEIGHT;
-use crate::decl::Sig;
+use crate::decl::{MemberKind, Sig};
+use crate::members::Candidate;
 use crate::suggest::font_weight;
 use crate::text::{char_as_text, has_word, in_text, is_inside};
 
@@ -435,6 +437,20 @@ impl<'a> Body<'_, 'a> {
         if base == TypeTable::STR && self.is_shortcut(target) {
             return self.with_shortcut(diagnostic, span);
         }
+        if target == TypeTable::STR && self.is_shortcut(base) {
+            return diagnostic.note(FITS);
+        }
+        if let Some(inner) = self.value_inside(base)
+            && self.fits(inner, to)
+        {
+            let title = "use its `value`".to_owned();
+            return replace(
+                diagnostic,
+                FixStatus::Likely,
+                title,
+                format!("{object}.value"),
+            );
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }
@@ -549,6 +565,23 @@ impl<'a> Body<'_, 'a> {
             }
             (Ty::Str, _) if let Some(note) = self.instead_of_text(target, &text) => {
                 diagnostic.note(note)
+            }
+            // `hue = 90deg` in a theme, where a `Hue` is a number.
+            (Ty::Dim(_), Ty::Refined(_)) => {
+                let plain = self.c.underlying(target);
+                self.with_conversion(diagnostic, from, plain, span)
+            }
+            (Ty::Dim(Dim::Px | Dim::Deg), Ty::Float | Ty::Int(IntTy::I32))
+                if let Some(number) = text.strip_suffix(unit_word(base).trim_start_matches('1'))
+                    && !number.is_empty()
+                    && number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    && (target == TypeTable::FLOAT || !number.contains('.')) =>
+            {
+                let is_whole = target != TypeTable::FLOAT || number.contains('.');
+                let fraction = if is_whole { "" } else { ".0" };
+                let diagnostic = with_radians(diagnostic, base);
+                let new = format!("{number}{fraction}");
+                replace(diagnostic, FixStatus::Likely, format!("write `{new}`"), new)
             }
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
@@ -673,6 +706,31 @@ impl<'a> Body<'_, 'a> {
             }),
             _ => diagnostic,
         }
+    }
+
+    /// What is in a struct around one value, such as `History<string>`.
+    pub(super) fn value_inside(&mut self, ty: TyId) -> Option<TyId> {
+        let Ty::Struct(id, args) = self.c.kind(ty).clone() else {
+            return None;
+        };
+        // One that is private elsewhere isn't found.
+        let found = self.c.value_members(ty, Symbol::new("value"), &self.env);
+        let [Candidate::Member { id: member, .. }] = found[..] else {
+            return None;
+        };
+        let MemberKind::Field(at) = self.c.members[member].kind else {
+            return None;
+        };
+        let inner = self.c.program.structs[id].fields[at as usize].ty;
+        Some(self.c.subst(inner, &args, None))
+    }
+
+    /// Which side of an operator is a struct around a value that fits the other side.
+    pub(super) fn value_beside(&mut self, sides: [(TyId, Span, TyId); 2]) -> Option<Span> {
+        sides.into_iter().find_map(|(ty, side, other)| {
+            let inside = self.value_inside(ty)?;
+            self.join_two(inside, other).map(|_| side)
+        })
     }
 
     /// How sure it is that a value of another type at `span` is meant as a text: where a text is only shown, it is.

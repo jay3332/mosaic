@@ -329,6 +329,11 @@ impl<'p> Gen<'p> {
             }
             ExprKind::Reload(cell) => self.reload(*cell),
             ExprKind::Closure(id, captures) => self.closure(e, *id, captures),
+            ExprKind::Background(..) | ExprKind::Known(_) => {
+                let message = "`in_background` isn't supported on the web yet";
+                let args = vec![js::Expr::str("program.unsupported"), js::Expr::str(message)];
+                self.call("stop", args, at)
+            }
             ExprKind::Block(stmts, value) => match value {
                 Some(value) if stmts.is_empty() => self.value(value, want),
                 _ => self.block_value(stmts, value.as_deref(), want),

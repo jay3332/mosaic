@@ -526,6 +526,7 @@ impl Visitor for Uses<'_> {
             | ExprKind::Reload(_)
             | ExprKind::Await(_)
             | ExprKind::Spawn(_)
+            | ExprKind::Background(..)
             | ExprKind::MakeService(..)
             | ExprKind::Render(_)
             | ExprKind::CallTrait { .. } => {

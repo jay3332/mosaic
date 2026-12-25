@@ -27,7 +27,9 @@ impl<'a> Body<'_, 'a> {
             }
             (false, true) => {
                 let left = self.value(a, None);
+                let reported = self.c.diagnostics.len();
                 let right = self.beside(b, left.ty);
+                self.is_named_key(op, (left.ty, a), b, reported);
                 (left, right)
             }
             (true, true) => {
@@ -131,6 +133,17 @@ impl<'a> Body<'_, 'a> {
         if let Some((at, new)) = self.compares_case_with_text((left, a), (right, b)) {
             let title = format!("use `{new}`");
             self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
+            return;
+        }
+        if let Some(meant) = self.key_beside_text(op, (left.ty, a.span), b, &diagnostic) {
+            self.report(meant);
+            return;
+        }
+        if let Some(side) =
+            self.value_beside([(left.ty, a.span, right.ty), (right.ty, b.span, left.ty)])
+        {
+            let new = format!("{}.value", self.as_object(side));
+            self.report(diagnostic.fix(FixStatus::Likely, "use its `value`", side, new));
             return;
         }
         // `system.platform == "web"`
