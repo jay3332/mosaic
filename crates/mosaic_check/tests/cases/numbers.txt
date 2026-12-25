@@ -85,12 +85,12 @@ func nearest(a: int, b: uint8, x: float32) -> float32 = x * a + (b * x)
 >>   fix (likely): make the `uint8` a `float32`: 7:66 `b` -> `float32(b)`
 
 ## divisions of whole numbers where a `float` is expected
-type Part = float where 0.0 <= self <= 1.0
+type Part = float where self >= 0.0 && self <= 1.0
 func a(done: int, all: int) -> float = done / all
 func b(done: int, all: int) -> float? = done / all
 func c(done: uint8, all: uint8) -> float32 = done / all
 func d(done: int, all: int) -> bool = done / all > 0.5 || 0.5 <= (done + 1) / all
-func e(done: int, all: int) -> Part = done / all
+func e(done: int, all: int) -> Part? = Part.from(done / all)
 func f(done: int, all: int) -> List<float> = [0.5, done / all]
 func g(a: int, b: int, c: int) -> float = a / b / c
 func h(a: int, b: int, c: int) -> float = a / (b / c)
@@ -104,9 +104,62 @@ component App {
   property done: int
   property all: int
   state part: float = 0.0
-  Bar(part: done / all)
-  Button(on click => { part = done / all; part += done / all }) { "$part" }
+  Column {
+    Bar(part: done / all)
+    Button(on click => { part = done / all; part += done / all }) { "$part" }
+  }
 }
+>> type.whole_division 2:40 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 2:40 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 3:41 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 3:41 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 4:46 `done / all`: `done / all` has no fraction: between `uint8`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float32(done / all)`
+>>   fix (likely): divide with a fraction: 4:46 `done / all` -> `(float(done) / float(all)).to_float32()`
+>> type.whole_division 5:39 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 5:39 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 5:66 `(done + 1) / all`: `(done + 1) / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float((done + 1) / all)`
+>>   fix (likely): divide with a fraction: 5:66 `(done + 1) / all` -> `float(done + 1) / float(all)`
+>> type.whole_division 6:50 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 6:50 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 7:52 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 7:52 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 8:43 `a / b / c`: `a / b / c` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / b / c)`
+>>   fix (likely): divide with a fraction: 8:43 `a / b / c` -> `float(a) / float(b) / float(c)`
+>> type.whole_division 9:43 `a / (b / c)`: `a / (b / c)` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / (b / c))`
+>>   fix (likely): divide with a fraction: 9:43 `a / (b / c)` -> `float(a) / (float(b) / float(c))`
+>> type.whole_division 10:55 `a / b`: `a / b` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(1 + n * 2 - a / b)`
+>>   fix (likely): divide with a fraction: 10:47 `n` -> `float(n)`, 10:55 `a / b` -> `float(a) / float(b)`
+>> type.whole_division 11:51 `a / b`: `a / b` has no fraction: between `int64`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `(-(a / b)).to_float()`
+>>   fix (likely): divide with a fraction: 11:51 `a / b` -> `a.to_float() / b.to_float()`
+>> type.whole_division 12:55 `a / b`: `a / b` has no fraction: between `uint8`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float32(n + a / b)`
+>>   note: make its numbers `float`s first, and the result a `float32` with `.to_float32()`
+>> type.whole_division 13:52 `a / b`: `a / b` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / b)`
+>>   fix (likely): divide with a fraction: 13:52 `a / b` -> `float(a) / float(b)`
+>> type.whole_division 14:49 `a / b`: `a / b` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / b)`
+>>   fix (likely): divide with a fraction: 14:49 `a / b` -> `float(a) / float(b)`
+>> type.whole_division 21:15 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 21:15 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 22:33 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 22:33 `done / all` -> `float(done) / float(all)`
+>> type.whole_division 22:53 `done / all`: `done / all` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(done / all)`
+>>   fix (likely): divide with a fraction: 22:53 `done / all` -> `float(done) / float(all)`
 
 ## divisions that keep their rest, or that say that it isn't needed
 const half: float = 1 / 2
@@ -114,7 +167,7 @@ func a(i: int, columns: int) -> List<float> = [float(i / columns), 7 / 2, i % 2,
 func b(i: int, columns: int) -> px = 40px * (i / columns) + px(i / columns)
 func c(i: uint8, n: uint8) -> float32 = float32(i / n)
 func d(done: int, all: int) -> bool = float(done / all) > 0.5
-func e(i: int, n: int) -> float = [i / n, 2].max() ?? 0
+func e(i: int, n: int) -> float = [i / n, 2].max()
 
 ## dimensions that don't go together
 func a(w: px) -> px = w + 1

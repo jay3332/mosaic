@@ -640,7 +640,7 @@ impl<'a> Body<'_, 'a> {
                     && labels.iter().all(|label| other.has_label(*label))
             };
             if sigs.iter().any(could_be) {
-                let meant = |s: &&Rc<Sig>| Rc::ptr_eq(*s, sig) || could_be(*s);
+                let meant = |s: &&Rc<Sig>| Rc::ptr_eq(*s, sig) || could_be(s);
                 let meant: Vec<&Sig> = sigs.iter().filter(meant).map(|s| &**s).collect();
                 let fitting = meant.iter().copied().filter(|sig| fits(sig)).collect();
                 self.lacks_label(&meant, fitting, given);

@@ -127,12 +127,27 @@ func a(m: Map<float, int>) -> string = json.encode(m)
 func b(m: List<Map<E, int>>) -> string = json.encode(m)
 func c<K: Hashable + Codable, V: Codable>(m: Map<K, V>) -> string = json.encode(m)
 func d<K: Hashable, V: Codable>(m: Open<K, V>) -> string = json.encode(m)
-func e<K: Hashable + Codable>(text: string) -> Map<K, int>? = json.decode(text).value
+func e<K: Hashable + Codable>(text: string) -> Map<K, int>? = json.decode<Map<K, int>>(text).value
 func f(m: Open<(int, int), int>) -> string = json.encode(m)
 func g<V: Codable>(m: Map<string, V>) -> string = json.encode(m)
 func h(m: Map<Way, Map<int64, Map<Name, Open<uint8, int>>>>) -> string = json.encode(m)
 func i<T: Codable>(x: T) -> string = json.encode(x)
 func j(m: Map<int, float>) -> string = i(m)
+>> generic.bound 6:45 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Map<float, int>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>> generic.bound 7:47 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `List<Map<E, int>>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>> generic.bound 8:74 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Map<K, V>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, V>`
+>> generic.bound 9:65 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Open<K, V>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, V>`
+>> generic.bound 10:68 `decode`: `decode` needs a type with the trait `Codable` for `T`, and `Map<K, int>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, int>`
+>> generic.bound 11:51 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Open<(int, int), int>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
 
 ## json without a type
 import json

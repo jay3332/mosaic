@@ -81,6 +81,8 @@ trait Marked { func mark() -> int = 1 }
 struct P<A, B> { a: A, b: B }
 extend<A, B> P<A, List<B>>: Marked { }
 extend<C> P<C, C>: Marked { }
+>> trait.overlap 4:11 `P<C, C>`: `P<C, C>` gets the trait `Marked` twice
+>>   3:14 `P<A, List<B>>`: the first time here
 
 ## a trait with other arguments isn't the same
 trait Source<T> { func read() -> T? = none }
@@ -88,6 +90,8 @@ struct Box<T> { x: T }
 extend<T> Box<T>: Source<T> { }
 extend Box<int>: Source<string> { }
 extend Box<bool>: Source<bool> { }
+>> trait.overlap 5:8 `Box<bool>`: `Box<bool>` gets the trait `Source` twice
+>>   3:11 `Box<T>`: the first time here
 
 ## for types of others
 extend int: Describable { func describe() -> string = "" }
@@ -199,15 +203,26 @@ const d = P(1).to
 const e: (int) -> int = P(1).to
 const f = run(P(1).to)
 const g = run(n => P(1).to(y: n))
+>> call.arguments 4:16 `to`: there are `to(x: int)` and `to(y: int)`, so this needs a label that says which one is meant
+>>   fix (likely): call `to(x: int)`: 4:19 `` -> `x: `
+>>   fix (likely): call `to(y: int)`: 4:19 `` -> `y: `
+>> type.unknown 8:11 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
+>>   note: a call says it with its arguments, and so does a lambda with such a call
+>> type.unknown 9:25 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
+>>   note: a call says it with its arguments, and so does a lambda with such a call
+>> type.unknown 10:15 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
+>>   note: a call says it with its arguments, and so does a lambda with such a call
 
 ## a label that is needed although only one function fits
 struct P { x: int }
-extend P { func to(a: int, b: int = 1) -> int = 1 }
-extend P { func to(c: int) -> int = 2 }
+extend P { func to(first: int, last: int = 1) -> int = 1 }
+extend P { func to(only: int) -> int = 2 }
 const a = P(1).to(1, 2)
-const b = P(1).to(a: 1, 2)
-const c = P(1).to(c: 1)
-const d = P(1).to("a")
+const b = P(1).to(first: 1, last: 2)
+const c = P(1).to(first: 1)
+const d = P(1).to(only: 1)
+>> call.arguments 4:16 `to`: there are `to(first: int, last: int)` and `to(only: int)`, so this needs a label that says which one is meant
+>>   fix (certain): call `to(first: int, last: int)`: 4:19 `` -> `first: `, 4:22 `` -> `last: `
 
 ## a function without its own label beside one that needs it
 struct P { x: int }
@@ -216,6 +231,9 @@ extend P { func to(c: int) -> int = 2 }
 const a = P(1).to()
 const b = P(1).to(1)
 const c = P(1).to(a: 1)
+>> call.arguments 5:16 `to`: there are `to(a: int)` and `to(c: int)`, so this needs a label that says which one is meant
+>>   fix (likely): call `to(a: int)`: 5:19 `` -> `a: `
+>>   fix (likely): call `to(c: int)`: 5:19 `` -> `c: `
 
 ## a file that nobody imports doesn't change what a call means
 // file: main.mos

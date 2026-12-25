@@ -92,8 +92,8 @@ func main() {
   print("${[4, 9].compact_map(_ => none) in [[], []]}")
   print("${missing in [.a]}")
 }
->> type.unknown 3:19 `compact_map`: nothing in this call says what `U` is
->>   note: a value with a type for `U` does, or a type for the result: `let x: … = …`
+>> type.unknown 3:36 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
 >> name.unknown 4:12 `missing`: there is no name `missing` here
 >>   note: `$` puts a value into a text, and the character itself is written `\$`
 

@@ -415,6 +415,19 @@ const c = Swap<string, float>("a", 1)
 const d = Counted("a", 1)
 const e = Odd(1, 2)
 const f = Both(1)
+>> type.mismatch 6:16 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 6:16 `1` -> `"1"`
+>> type.arguments 7:16 `int, string`: `Both` has 1 type parameter, and is given 2
+>> type.mismatch 7:29 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 7:29 `1` -> `"1"`
+>> type.mismatch 8:31 `"a"`: `Swap` takes `a` before `b`
+>>   fix (certain): put them in this order: 8:31 `"a"` -> `1`, 8:36 `1` -> `"a"`
+>> type.mismatch 9:19 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> type.unknown 10:11 `Odd`: nothing in this call says what `A` is
+>>   note: a value with a type for `A` does, or a type for the result: `let x: … = …`
+>> call.arguments 11:17 `)`: `Both` also needs `b: T`
+>>   1:27 `b`: declared here
 
 ## an alias of a struct with a private field
 // file: main.mos
@@ -425,6 +438,8 @@ const c: Noted<int, int> = Turned<int, int>(1, "a")
 // file: a.mos
 export struct Noted<A, B> { a: A, b: B, private more: List<B> = [], private seen: Map<string, A> = [:] }
 export type Turned<A, B> = Noted<B, A>
+>> type.mismatch 4:48 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 
 ## alias in a circle
 type A = B

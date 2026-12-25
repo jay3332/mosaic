@@ -10,6 +10,8 @@ use crate::comps::{Sort, Written};
 use crate::decl::{ExtendId, ModuleId, Structural};
 use crate::members::Env;
 
+const JSON_KEYS: &str = "the keys of a map in JSON are strings, integers or enums without payloads";
+
 impl<'a> Checker<'a> {
     /// Says that a member that is used belongs to another module.
     pub fn private_member(
@@ -117,6 +119,10 @@ impl<'a> Checker<'a> {
                 _ => false,
             };
             if let Some(part) = part.filter(|part| !is_open(part)) {
+                let why = match self.kind(part) {
+                    Ty::Map(..) => JSON_KEYS,
+                    _ => "JSON has nothing for functions, views and handles",
+                };
                 let part = self.show(part);
                 self.report(
                     Diagnostic::error(
@@ -124,7 +130,7 @@ impl<'a> Checker<'a> {
                         at,
                         format!("`{shown}` can't be `Codable`, because it holds a `{part}`"),
                     )
-                    .note("JSON has nothing for functions, views and handles"),
+                    .note(why),
                 );
             }
             return true;
@@ -157,9 +163,7 @@ impl<'a> Checker<'a> {
         let id = match self.kind(ty) {
             Ty::Struct(id, _) => id,
             Ty::Map(key, value) if !self.is_json_key(*key) => {
-                let diagnostic = diagnostic.note(
-                    "the keys of a map in JSON are strings, integers or enums without payloads",
-                );
+                let diagnostic = diagnostic.note(JSON_KEYS);
                 let (key, value) = (self.kind(*key), self.show(*value));
                 return Some(match key {
                     Ty::Param(_, name) => diagnostic.note(format!(

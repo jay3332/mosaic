@@ -149,6 +149,18 @@ func c(o: int?) -> int = wrap(none ?? o).count
 const d = both((1.5, none), 2.0)
 const e = later(_ => none, x => x)
 const f = swap((1.5, -none))
+>> type.unknown 5:25 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+>> type.unknown 6:52 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+>> type.unknown 7:31 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+>> type.unknown 8:22 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+>> type.unknown 9:22 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+>> type.unknown 10:23 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
 
 ## `none` whose type something beside it says
 func wrap<T>(x: T) -> List<T> = [x]
