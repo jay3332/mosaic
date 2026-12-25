@@ -140,7 +140,7 @@ impl Tag {
     }
 
     /// The region, those that it follows, and at last the language alone: `AU`, `001`.
-    fn chain(&self, rules: &str) -> Vec<String> {
+    pub fn chain(&self, rules: &str) -> Vec<String> {
         let mut out: Vec<String> = self.region.iter().cloned().collect();
         while let Some(last) = out.last()
             && out.len() < 5

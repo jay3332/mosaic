@@ -6,6 +6,7 @@ use crate::table::base;
 
 const TABLES: &str = include_str!("../data/cldr.txt");
 const NAMES: &str = include_str!("../data/names.txt");
+const ENGLISH: &str = include_str!("../data/english.txt");
 const RULES: &str = include_str!("../data/matching.txt");
 
 /// What a program uses of a language.
@@ -84,6 +85,35 @@ pub fn language_of(tag: &str) -> Option<&'static str> {
     languages().find(|language| *language == base)
 }
 
+/// A tag without what is usual: `de` for `de-DE`, `zh-Hant` for `zh-TW`. Nothing if there is no table for the language.
+pub fn plain(tag: &str) -> Option<String> {
+    let own = Tag::read(RULES, tag)?;
+    let language = language_of(tag)?;
+    Some(match own.region {
+        Some(region) => [language, "-", &region].concat(),
+        None => language.to_owned(),
+    })
+}
+
+/// The language that most people speak in the country with this code: `el` for `GR`. Only for those that some language has as its own.
+pub fn language_of_region(region: &str) -> Option<&'static str> {
+    let usual = RULES.lines().filter_map(|line| line.strip_prefix("usual "));
+    let tag = usual
+        .into_iter()
+        .find(|tag| tag.rsplit('-').next() == Some(region))?;
+    language_of(tag)
+}
+
+/// Whether there is a region with this code.
+pub fn is_region(region: &str) -> bool {
+    let has = |list: &str| list.split([' ', '-']).any(|word| word == region);
+    let of_tables = || TABLES.lines().filter_map(|line| line.strip_prefix('@'));
+    region.len() > 1
+        && (RULES.lines().any(has)
+            || crate::region::SHARED.lines().any(has)
+            || of_tables().any(|line| line.split(['<', ' ']).any(|word| word == region)))
+}
+
 /// The whole table of a language.
 pub fn table(tag: &str) -> Option<&'static str> {
     let language = language_of(tag)?;
@@ -96,11 +126,41 @@ pub fn table(tag: &str) -> Option<&'static str> {
     Some(rest.find("\n=").map_or(rest, |end| &rest[..=end]))
 }
 
+/// The one of `tags` from which a language takes what it doesn't have itself: `de` for `de-AT`, `es-419` before `es` for `es-MX`.
+pub fn above<'a>(tag: &str, tags: &[&'a str]) -> Option<&'a str> {
+    let own = Tag::read(RULES, tag)?;
+    let others: Vec<(&str, Tag)> = tags
+        .iter()
+        .filter_map(|tag| Some((*tag, Tag::read(RULES, tag)?)))
+        .filter(|(_, other)| other.base == own.base)
+        .collect();
+    own.chain(RULES).iter().skip(1).find_map(|region| {
+        let is_it = |other: &Tag| other.region.as_deref().unwrap_or("") == region;
+        others
+            .iter()
+            .find(|(_, other)| is_it(other))
+            .map(|(tag, _)| *tag)
+    })
+}
+
 /// What a language or a region of it is called by those who speak it: `Deutsch`, `Österreichisches Deutsch`.
 pub fn name(tag: &str) -> Option<&'static str> {
     let own = Tag::read(RULES, tag)?;
     let named = |tag: &str| {
         NAMES
+            .lines()
+            .find_map(|line| line.strip_prefix(tag)?.strip_prefix('='))
+    };
+    own.region
+        .and_then(|region| named(&[&own.base, "-", &region].concat()))
+        .or_else(|| named(&own.base))
+}
+
+/// What a language is called in English, for messages to people who write programs: `German`, `German (Belgium)`.
+pub fn english_name(tag: &str) -> Option<&'static str> {
+    let own = Tag::read(RULES, tag)?;
+    let named = |tag: &str| {
+        ENGLISH
             .lines()
             .find_map(|line| line.strip_prefix(tag)?.strip_prefix('='))
     };

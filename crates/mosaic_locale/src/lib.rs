@@ -19,6 +19,8 @@ mod words;
 
 #[cfg(feature = "data")]
 pub mod data;
+#[cfg(feature = "files")]
+pub mod files;
 
 pub use choose::{Choice, choose};
 pub use date::{Date, DateStyle, Time};
