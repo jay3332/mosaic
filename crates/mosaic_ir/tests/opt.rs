@@ -188,6 +188,41 @@ fn small_functions_become_part_of_their_callers() {
     );
 }
 
+/// What a `mount` itself defers waits until the instance is removed. What a function defers doesn't, also as a part of a `mount`.
+#[test]
+fn a_function_in_a_mount_keeps_its_end() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let busy = b.state(page, "busy", int(1));
+    let ready = b.state(page, "ready", int(0));
+    let text = b.code(|_| {
+        let both = add(cell(busy, T::INT), cell(ready, T::INT));
+        convert(Conversion::ToString, both, T::STR)
+    });
+    b.view(page, ROOT, View::Node(Box::new(text_node(text))));
+    let load = b.method(page, ROOT, "load", &[], T::VOID, |_| {
+        let end = Stmt {
+            kind: StmtKind::Defer(steps(vec![assign_cell(busy, int(0))])),
+            span: Span::default(),
+        };
+        steps(vec![end, assign_cell(ready, int(1))])
+    });
+    let mount = b.method(page, ROOT, "mount", &[], T::VOID, |f| f.call(load, vec![]));
+    b.program.funcs[mount].is_async = true;
+    b.program.comps[page].mounts.push(mount);
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "mount"),
+        "{
+  {
+    defer {
+      @busy = 0
+    }
+    @ready = 1
+  }
+}"
+    );
+}
+
 #[test]
 fn options_and_variants_that_are_only_looked_into_are_never_made() {
     let mut b = Builder::new();
