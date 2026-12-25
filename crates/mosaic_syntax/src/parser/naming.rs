@@ -110,7 +110,12 @@ impl Parser<'_> {
         let text = self.slice(name.span);
         // Types of the library that are written like `float`. The checker keeps their names for them.
         let is_vector = case == Case::Upper && matches!(text, "float2" | "float3" | "float4");
-        if !fits(text, case) && !self.naming.off && !is_vector {
+        // `{ … }` can only follow a component whose name begins with an upper-case letter.
+        let is_fine = match what {
+            "component" => fits(text, case) && text.starts_with(char::is_uppercase),
+            _ => fits(text, case),
+        };
+        if !is_fine && !self.naming.off && !is_vector {
             self.naming.wrong.push((name, case, what));
         }
     }

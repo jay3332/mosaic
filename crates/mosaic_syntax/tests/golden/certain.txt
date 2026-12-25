@@ -1781,3 +1781,20 @@ func f(b: int?, c: bool) {
 }
 2:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
     fix (Likely): write `if`
+
+=== components whose name has no upper-case letter at its start
+component _Row {
+  property content: View
+  Column { content }
+}
+component 名 { Text("a") }
+component App {
+  _Row { Text("a") }
+  名 { Text("a") }
+}
+---
+1:11 warning naming.case at `_Row`: component names are written in UpperCamelCase, unlike `_Row`
+    fix (Likely): rename it to `Row`
+5:11 warning naming.case at `名`: component names are written in UpperCamelCase, unlike `名`
+7:8 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `_Row`
+8:5 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `名`

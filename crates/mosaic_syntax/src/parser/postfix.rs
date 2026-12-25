@@ -334,7 +334,9 @@ impl Parser<'_> {
         if is_member && !is_view {
             return self.trailing_closure(callee, self.implied_closure());
         }
-        if is_view {
+        // `_Row` is something else than the `Row` of the library, and `名` has no upper case.
+        let is_other = text.starts_with('_') || upper == text;
+        if is_view && !is_other {
             diagnostic = diagnostic.fix(
                 if is_member {
                     FixStatus::Likely
@@ -348,7 +350,7 @@ impl Parser<'_> {
         } else if matches!(callee.kind, ExprKind::Call(_)) {
             diagnostic = diagnostic
                 .note("A statement starts with `if`, `for`, `while` or `match` to have a body.");
-        } else if !upper.is_empty() {
+        } else if !upper.is_empty() && !is_other {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("write `{upper}`"),
