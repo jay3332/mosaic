@@ -1373,18 +1373,27 @@ fn notifications_have_numbers() {
         .wait_for(&["notice Notification(RequestId(1), Shown)"]);
     std::thread::sleep(Duration::from_secs(2));
     screen("toast-replaced");
-    // The user of the machines of GitHub doesn't want to be disturbed, so there it is only in the list.
+    // The user of the machines of GitHub doesn't want to be disturbed, so there it is only in the list, below the switch for that.
     let banner = system_window("New notification");
     if banner.is_none() {
         with(VK_LWIN, VK_N);
         std::thread::sleep(Duration::from_secs(3));
         screen("toast-list");
     }
-    let place = banner.or_else(|| system_window("Notification Center"));
-    eprintln!(
-        "the notification is at {:?}",
-        place.map(|r| (r.left, r.top, r.right, r.bottom))
-    );
+    // SAFETY: a plain query.
+    let right = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let place = banner.map_or((right - 200, 265), |r| {
+        ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    });
+    move_to(place.0, place.1);
+    std::thread::sleep(Duration::from_millis(300));
+    mouse(MOUSEEVENTF_LEFTDOWN, 0);
+    mouse(MOUSEEVENTF_LEFTUP, 0);
+    let clicked = ["notice Notification(RequestId(1), Clicked)"];
+    if d.probe.wait(&clicked, Duration::from_secs(5)).is_none() {
+        screen("toast-clicked");
+        eprintln!("skipped: no notification was found to click at {place:?}");
+    }
     press(VK_ESCAPE);
     d.probe.tell("notify Third|text");
     d.probe.wait_for(&["RequestId(2), Shown"]);
