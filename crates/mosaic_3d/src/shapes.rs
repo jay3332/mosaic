@@ -59,7 +59,11 @@ fn lathe(pieces: &[Vec<Ring>]) -> Mesh {
 }
 
 /// Parts that were made here fit together.
-fn finish(parts: Parts) -> Mesh {
+fn finish(mut parts: Parts) -> Mesh {
+    if parts.indices.is_empty() {
+        // A mesh without a list of triangles would take all vertices in their order.
+        parts = Parts::default();
+    }
     Mesh::new(parts).unwrap_or_else(|_| {
         // Sizes that aren't numbers give nothing.
         Mesh::new(Parts::default()).expect("nothing is always right")
@@ -397,6 +401,13 @@ mod tests {
             ] {
                 assert!(mesh.vertices().iter().all(|p| p.at.is_finite()));
             }
+        }
+        for mesh in [
+            Mesh::sphere(-1.0),
+            Mesh::capsule(-1.0, 1.0),
+            Mesh::torus(-2.0, 0.5),
+        ] {
+            assert_eq!(mesh.triangles(), 0);
         }
     }
 }
