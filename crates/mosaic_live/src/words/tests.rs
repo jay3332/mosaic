@@ -311,6 +311,8 @@ fn broken_answers_are_errors() {
 #[test]
 fn why_there_is_no_answer_comes_back() {
     let all = [
+        Lost::Nobody,
+        Lost::Closed("a sandbox".into()),
         Lost::Busy {
             ms: 3000,
             has_begun: true,
@@ -326,4 +328,22 @@ fn why_there_is_no_answer_comes_back() {
         assert_eq!(Lost::read(&lost.json()), Some(lost));
     }
     assert_eq!(Lost::read(&Moment::default().json().0), None);
+}
+
+#[test]
+fn a_newer_program_is_not_misunderstood() {
+    let hello = Hello {
+        words: WORDS,
+        number: 3,
+        name: "Shop".into(),
+        folder: "/code/shop".into(),
+        what: "src/main.mos".into(),
+        target: "window".into(),
+        since: 1_700_000_000,
+    };
+    assert_eq!(Hello::read(&hello.json()), Ok(hello));
+    let newer = Json::parse(&format!("{{\"words\": {}, \"color\": 1}}", WORDS + 1));
+    assert_eq!(Hello::read(&newer.expect("JSON")), Err(Lost::Newer));
+    let other = Json::parse("{\"words\": 1, \"color\": 1}").expect("JSON");
+    assert!(matches!(Hello::read(&other), Err(Lost::Broken(_))));
 }

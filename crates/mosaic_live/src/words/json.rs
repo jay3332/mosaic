@@ -9,9 +9,9 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 
 use super::{
-    Act, Changed, Difference, Differs, Happened, Item, Keys, Look, Lost, Moment, Named, Paint,
-    Pixels, Place, Problem, Question, Refused, STATES, Scrolled, Sent, Spot, Stop, Until, View,
-    Wait, Window,
+    Act, Changed, Difference, Differs, Happened, Hello, Item, Keys, Look, Lost, Moment, Named,
+    Paint, Pixels, Place, Problem, Question, Refused, STATES, Scrolled, Sent, Spot, Stop, Until,
+    View, WORDS, Wait, Window,
 };
 
 /// The largest number that JSON is sure to keep.
@@ -245,6 +245,7 @@ macro_rules! objects {
 }
 objects! {
     Keys { key, shift, control, alt, meta, command }
+    Hello { words, number, name, folder, what, target, since }
     Paint { scale, down_to }
     Window { number, name, title, size, bottom }
     Refused { why, hit, is_gone }
@@ -836,6 +837,8 @@ impl Lost {
     /// As it is sent.
     pub fn json(&self) -> Json {
         match self {
+            Self::Nobody => obj! { "lost" => "nobody" },
+            Self::Closed(why) => obj! { "lost" => "closed", "why" => why.as_str() },
             Self::Busy { ms, has_begun } => {
                 obj! { "lost" => "busy", "ms" => *ms, "has_begun" => *has_begun }
             }
@@ -851,6 +854,8 @@ impl Lost {
     /// Reads what [`json`](Self::json) made. `None` for something else, such as a [`Moment`].
     pub fn read(json: &Json) -> Option<Self> {
         Some(match json.get("lost")?.as_str()? {
+            "nobody" => Self::Nobody,
+            "closed" => Self::Closed(Word::read(json.get("why")?)?),
             "busy" => Self::Busy {
                 ms: Word::read(json.get("ms")?)?,
                 has_begun: Word::read(json.get("has_begun")?)?,
@@ -863,5 +868,22 @@ impl Lost {
             "broken" => Self::Broken(Word::read(json.get("why")?)?),
             _ => return None,
         })
+    }
+}
+
+impl Hello {
+    /// As it is sent.
+    pub fn json(&self) -> Json {
+        Word::json(self)
+    }
+
+    /// Reads what [`json`](Self::json) made.
+    pub fn read(json: &Json) -> Result<Self, Lost> {
+        match json.get("words").and_then(u32::read) {
+            Some(words) if words > WORDS => Err(Lost::Newer),
+            _ => {
+                Word::read(json).ok_or_else(|| Lost::Broken("it doesn't say who it is".to_owned()))
+            }
+        }
     }
 }

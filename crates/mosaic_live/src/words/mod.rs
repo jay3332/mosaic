@@ -485,9 +485,35 @@ impl fmt::Debug for Pixels {
     }
 }
 
+/// Which words there are. A larger number has more of them: every version still knows those before.
+pub const WORDS: u32 = 1;
+
+/// Who a program is. It says so itself, also while it is busy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hello {
+    /// The [words](WORDS) that it knows.
+    pub words: u32,
+    /// What tools call it by. The same program from the same folder gets it again the next time.
+    pub number: u32,
+    /// `Shop`, or the component that is shown.
+    pub name: String,
+    /// The folder that it was started from, or that it is in.
+    pub folder: String,
+    /// What was started: `src/main.mos`, or nothing for the program of the folder.
+    pub what: String,
+    /// Where it shows itself: `window`, `terminal`, `page`.
+    pub target: String,
+    /// When it began, in s since 1970.
+    pub since: u64,
+}
+
 /// Why there is no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lost {
+    /// There is no such program.
+    Nobody,
+    /// The system doesn't let the tool reach the program.
+    Closed(String),
     /// The program is busy with something else for so many ms already.
     Busy {
         /// For how long.
@@ -508,3 +534,35 @@ pub enum Lost {
     /// What came isn't an answer.
     Broken(String),
 }
+
+impl fmt::Display for Lost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nobody => f.write_str("there is no such program"),
+            Self::Closed(why) => {
+                write!(
+                    f,
+                    "the system doesn't let this tool reach the program: {why}"
+                )
+            }
+            Self::Busy { ms, has_begun } => {
+                let time = f64::from(*ms) / 1000.0;
+                write!(f, "the program is busy: it didn't answer for {time:.1}s, ")?;
+                f.write_str(match has_begun {
+                    true => "so this may happen yet",
+                    false => "so nothing was done",
+                })
+            }
+            Self::Ended => f.write_str("the program has ended"),
+            Self::ByPerson => f.write_str("the person who uses the program has closed it to tools"),
+            Self::NotYours => f.write_str("the program belongs to another user"),
+            Self::Full => f.write_str("as many tools use the program as can at once"),
+            Self::Newer => f.write_str(
+                "the program was made with a newer Mosaic. Use the `mosaic` that it was made with",
+            ),
+            Self::Broken(why) => write!(f, "the program can't be understood: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Lost {}

@@ -11,11 +11,11 @@ mod unix;
 mod windows;
 
 #[cfg(not(any(unix, windows)))]
-pub(crate) use nowhere::{Listener, Stream, connect, folders, listen, waiting};
+pub(crate) use nowhere::{Listener, Stream, connect, folders, listen, prepare, waiting};
 #[cfg(unix)]
-pub(crate) use unix::{Listener, Stream, connect, folders, listen, waiting};
+pub(crate) use unix::{Listener, Stream, connect, folders, listen, prepare, waiting};
 #[cfg(windows)]
-pub(crate) use windows::{Listener, Stream, connect, folders, listen, waiting};
+pub(crate) use windows::{Listener, Stream, connect, folders, listen, prepare, waiting};
 
 /// The variable that says where programs wait for tools: in this folder, which has to be short. `off` is nowhere.
 pub const VARIABLE: &str = "MOSAIC_LIVE";

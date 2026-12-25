@@ -15,6 +15,10 @@ pub(crate) fn waiting(_: &Path) -> io::Result<Vec<u32>> {
     Ok(Vec::new())
 }
 
+pub(crate) fn prepare(_: &Path) -> io::Result<()> {
+    Err(ErrorKind::Unsupported.into())
+}
+
 pub(crate) fn listen(_: &Path, _: u32) -> io::Result<Listener> {
     Err(ErrorKind::Unsupported.into())
 }

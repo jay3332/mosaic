@@ -173,9 +173,13 @@ pub(crate) fn waiting(folder: &Path) -> io::Result<Vec<u32>> {
     Ok(numbers)
 }
 
+/// Makes the folder for the numbers if it isn't there. It is in one that belongs to the user.
+pub(crate) fn prepare(folder: &Path) -> io::Result<()> {
+    fs::create_dir_all(folder)
+}
+
 /// Waits for tools at a number.
 pub(crate) fn listen(folder: &Path, number: u32) -> io::Result<Listener> {
-    fs::create_dir_all(folder)?;
     let path = path(folder, number)?;
     let next = instance(&path, FILE_FLAG_FIRST_PIPE_INSTANCE)?;
     Ok(Listener {

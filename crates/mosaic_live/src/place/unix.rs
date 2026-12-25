@@ -63,7 +63,7 @@ fn is_mine(folder: &Path) -> io::Result<bool> {
 }
 
 /// Makes the folder if it isn't there, and makes sure that nobody else can put anything into it.
-fn prepare(folder: &Path) -> io::Result<()> {
+pub(crate) fn prepare(folder: &Path) -> io::Result<()> {
     match DirBuilder::new().mode(0o700).create(folder) {
         Err(why) if why.kind() != ErrorKind::AlreadyExists => return Err(why),
         _ => {}
@@ -95,9 +95,8 @@ pub(crate) fn waiting(folder: &Path) -> io::Result<Vec<u32>> {
     Ok(numbers)
 }
 
-/// Waits for tools. Whoever calls this has made sure that nobody waits at this number.
+/// Waits for tools in a folder that is [ready](prepare). Whoever calls this has made sure that nobody else waits at this number.
 pub(crate) fn listen(folder: &Path, number: u32) -> io::Result<Listener> {
-    prepare(folder)?;
     let path = folder.join(number.to_string());
     match fs::remove_file(&path) {
         Err(why) if why.kind() != ErrorKind::NotFound => return Err(why),
