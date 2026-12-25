@@ -739,7 +739,39 @@ async func known(key: Key) -> bool needs {} = key.text == "a"
 component Page {
   Box(on key(k) => await known(k)) { "" }
 }
->> async.no_wait 4:20 `await `: a `key` handler answers at once whether it has used the key, so it can't wait
+>> async.no_wait 4:20 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+
+## key handlers whose answer waits
+async func ask() -> bool needs {} = true
+async func save() needs {} {}
+func now() -> bool needs {} = true
+component Page {
+  Column {
+    Box(on key(k) => k.is(.enter) && await ask()) { "" }
+    Box(on key => !(await ask())) { "" }
+    Box(on key => if await ask() { true } else { false }) { "" }
+    Box(on key(k) => if k.is(.enter) { await save(); true } else { false }) { "" }
+    Box(on key(k) => if k.is(.enter) { spawn save(); true } else { now() }) { "" }
+    Box(on key(k) => match k.named { case enter => await ask(); case _ => now() == await ask() }) { "" }
+    Box(on key => await save()) { "" }
+    Box(on key(k) => if k.is(.enter) { await save() }) { "" }
+    Box(on key(k) => if k.is(.enter) { await save() } else if now() { spawn save() }) { "" }
+  }
+}
+>> async.no_wait 6:38 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+>> async.no_wait 7:21 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+>> async.no_wait 8:22 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+>> async.no_wait 9:40 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   fix (likely): write `save()`, it goes on by itself: 9:40 `await ` -> ``
+>> async.no_wait 10:40 `spawn`: a `key` handler answers at once and waits for nothing, so it has no use for `spawn`
+>>   fix (certain): write `save()`, it goes on by itself: 10:40 `spawn ` -> ``
+>> async.no_wait 11:52 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+>> async.no_wait 11:84 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
 >>   note: write what has to wait in an `async` function, call it here, and `return true`
 
 ## whether somebody handles an event

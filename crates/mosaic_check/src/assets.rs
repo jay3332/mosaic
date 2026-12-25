@@ -264,6 +264,11 @@ fn ending(path: &str) -> Option<String> {
     (!before.is_empty()).then(|| ending.to_ascii_lowercase())
 }
 
+/// Whether a file is a picture that `asset` takes, by the ending of its path.
+pub fn is_picture(path: &str) -> bool {
+    kind(path) == Some("image")
+}
+
 /// The type of an asset.
 fn kind(path: &str) -> Option<&'static str> {
     let ending = ending(path)?;

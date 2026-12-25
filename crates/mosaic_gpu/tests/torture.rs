@@ -25,13 +25,13 @@ mod shader;
 
 use std::rc::Rc;
 
-use calls::{Call, Manner, Other, Random, play, shrink};
+use calls::{Call, Ink, Manner, Other, Random, THINGS, play, shrink};
 use checked::checked;
 use common::compare;
 use judge::{differs, is_wrong, random_picture, software};
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Gpu, Load, Target};
-use mosaic_paint::{IRect, Pixmap, Renderer, png};
+use mosaic_paint::{Color, IRect, Image, Layer, Painter, Pixmap, Rect, Renderer, Shadow, png};
 use programs::Function;
 
 /// Its size, its calls, and whether they have senseless numbers.
@@ -256,6 +256,75 @@ fn pictures_do_not_depend_on_those_before() {
             }
         }
         println!("{limit}: at most {} in {}", worst.0, worst.1);
+        assert!(problems.is_empty(), "{limit}: {problems:?}");
+    }
+}
+
+/// The same calls with one color for everything, and then the whole picture in this color, blurred. So the same parts of the
+/// same textures have been painted on, whatever the color is.
+fn in_one_color(calls: &[Call], color: Color, (width, height): (u32, u32)) -> Vec<Call> {
+    let ink = || Ink::Color(color);
+    let image = |i: usize, rect: Rect, opacity: f32| {
+        let (width, height) = (THINGS.images[i].width(), THINGS.images[i].height());
+        let pixels = vec![color.premultiplied(); width as usize * height as usize];
+        let image = Image::new(Pixmap::from_pixels(width, height, pixels).unwrap());
+        Call::Other(Other {
+            name: "an image".into(),
+            paint: Rc::new(move |p: &mut dyn Painter| p.image(&image, rect, opacity)),
+        })
+    };
+    let calls = calls.iter().map(|call| match call.clone() {
+        Call::FillRRect(shape, _) => Call::FillRRect(shape, ink()),
+        Call::FillRect(rect, _) => Call::FillRect(rect, color),
+        Call::Image(i, rect, opacity) => image(i, rect, opacity),
+        Call::Border(shape, border, _) => Call::Border(shape, border, ink()),
+        Call::Shadow(shape, shadow) => Call::Shadow(shape, Shadow { color, ..shadow }),
+        Call::FillPath(path, rule, _) => Call::FillPath(path, rule, ink()),
+        Call::Stroke(path, stroke, _, dashes) => Call::Stroke(path, stroke, ink(), dashes),
+        Call::Glyphs(glyphs, _) => Call::Glyphs(glyphs, ink()),
+        other => other,
+    });
+    let all = Rect::new(0.0, 0.0, width as f32, height as f32);
+    let blurred = Layer {
+        blur: 3.0,
+        ..Layer::new(all)
+    };
+    calls
+        .chain([Call::Push(blurred), Call::FillRect(all, color), Call::Pop])
+        .collect()
+}
+
+/// These renderers differ only in what is undefined and in what earlier pictures have left. So whatever they paint is the
+/// same, and here that means every bit.
+#[test]
+fn old_things_are_never_seen() {
+    let first = number("MOSAIC_FIRST", 0);
+    let count = number("MOSAIC_RANDOM", 100);
+    let faint = Color::rgba(0, 0, 0, 1);
+    for limit in [1024, 16384] {
+        let gpus = [(Color::WHITE, 255), (Color::BLACK, 0), (faint, 77)].map(|(color, fill)| {
+            let (gpu, seen) = checked(limit)?;
+            seen.borrow_mut().fill = Some(fill);
+            Some((gpu, color))
+        });
+        let [Some(white), Some(black), Some(faint)] = &gpus else {
+            return;
+        };
+        let mut problems = Vec::new();
+        for seed in first..first + count {
+            let (size, calls, _) = random_picture(seed);
+            let [right, others @ ..] = [white, black, faint].map(|(gpu, color)| {
+                // Something else, and something in the same places.
+                for (size, calls, _) in [random_picture(!seed), random_picture(seed)] {
+                    let calls = in_one_color(&calls, *color, size);
+                    gpu.picture(size.0, size.1, |p| play(&calls, p)).unwrap();
+                }
+                gpu.picture(size.0, size.1, |p| play(&calls, p)).unwrap()
+            });
+            if others.iter().any(|p| p.pixels() != right.pixels()) {
+                problems.push(seed);
+            }
+        }
         assert!(problems.is_empty(), "{limit}: {problems:?}");
     }
 }

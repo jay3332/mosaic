@@ -55,7 +55,9 @@ function look(properties) {
     }).join();
     const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'object-position', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name).replace(/\b0%/g, '0px')).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
-    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(columns(name, css.getPropertyValue(name), css, el)), css)); });
+    // A container contains its width too, without a word about it in `contain`.
+    const value = (name, css, el) => name === 'contain' && css.containerType === 'inline-size' ? css.containerType : columns(name, css.getPropertyValue(name), css, el);
+    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(value(name, css, el)), css)); });
     const g = view.querySelector(':scope > .g');
     const covers = !g || ['x', 'y', 'width', 'height'].every(side => Math.abs(g.getBoundingClientRect()[side] - r[side]) < .1);
     const hasBorder = !g && ['top', 'right', 'bottom', 'left'].some(side => getComputedStyle(view)[`border-${side}-width`] !== '0px');

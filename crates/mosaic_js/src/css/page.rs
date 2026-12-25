@@ -3,8 +3,9 @@
 use std::fmt::Write;
 
 use mosaic_abi::{NodeKind, PropId};
+use mosaic_ir::builder::Builder;
 use mosaic_ir::style::{Style, StyleValue};
-use mosaic_ir::{Const, ExprKind, Program};
+use mosaic_ir::{CompId, Const, ExprKind, Sides};
 
 use super::{Count, Css, Meaning, Options, ViewCss, ViewId};
 
@@ -22,6 +23,8 @@ pub struct Static {
     pub content: String,
     /// The views in it.
     pub children: Vec<Self>,
+    /// If it is the root of a component: which of its own sizes that uses.
+    pub uses_size: Sides,
 }
 
 impl Static {
@@ -33,6 +36,10 @@ impl Static {
             attributes: String::new(),
             content: String::new(),
             children: Vec::new(),
+            uses_size: Sides {
+                width: false,
+                height: false,
+            },
         }
     }
 
@@ -52,11 +59,18 @@ impl Static {
 
 /// The style sheet, and the HTML of each of the views, which are placed in the window independently.
 pub fn page(roots: &[Static], options: Options<'_>) -> (String, Vec<String>) {
-    let program = Program::default();
+    let mut builder = Builder::default();
+    let comps = [(true, false), (false, true), (true, true)].map(|(width, height)| {
+        let sides = Sides { width, height };
+        let comp = builder.component("Sized");
+        builder.program.comps[comp].uses_size = Some(sides);
+        (sides, comp)
+    });
+    let program = builder.program;
     let mut css = Css::new(&program, options);
     let mut ids = Vec::new();
     for root in roots {
-        let id = add(&mut css, root, &mut ids);
+        let id = add(&mut css, root, &comps, &mut ids);
         css.put_in_window(id);
     }
     let sheet = css.finish();
@@ -71,7 +85,12 @@ pub fn page(roots: &[Static], options: Options<'_>) -> (String, Vec<String>) {
 }
 
 /// Adds a view and what is in it. The numbers are in the order in which the elements are written.
-fn add(css: &mut Css<'_>, node: &Static, ids: &mut Vec<ViewId>) -> ViewId {
+fn add(
+    css: &mut Css<'_>,
+    node: &Static,
+    comps: &[(Sides, CompId)],
+    ids: &mut Vec<ViewId>,
+) -> ViewId {
     let name = format!("{:?}", node.kind);
     let id = css.view(
         node.kind,
@@ -81,8 +100,11 @@ fn add(css: &mut Css<'_>, node: &Static, ids: &mut Vec<ViewId>) -> ViewId {
         &name,
     );
     ids.push(id);
+    if let Some((_, comp)) = comps.iter().find(|(sides, _)| *sides == node.uses_size) {
+        css.root(*comp, id);
+    }
     for child in &node.children {
-        let child = add(css, child, ids);
+        let child = add(css, child, comps, ids);
         css.put(id, child, Count::One);
     }
     id

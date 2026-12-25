@@ -15,8 +15,8 @@ use super::surface::Surface;
 use super::window::Window;
 use super::{APPEARANCE, State, end, log, start, state};
 use crate::event::{
-    self, Appearance, Drop, Event, Ime, Notice, PointerPhase, RequestId, Wheel, WheelPhase,
-    WheelUnit,
+    self, Appearance, Drop, Event, Ime, Notice, NotificationEvent, PointerPhase, RequestId, Wheel,
+    WheelPhase, WheelUnit,
 };
 use crate::field::Field;
 use crate::geometry::{Insets, Metrics, Point};
@@ -38,6 +38,7 @@ const METHODS: &[NativeMethod] = &[
     native_method! { fn opened(address: JString) },
     native_method! { fn clipboard(request: jint, text: JString) },
     native_method! { fn chosen(request: jint, paths: [JString]) },
+    native_method! { fn notification(number: jint, event: jint) },
     native_method! { fn dragged(phase: jint, x: jfloat, y: jfloat, paths: [JString], text: JString) },
     native_method! { fn pointer(
         phase: jint, tool: jint, id: jint, x: jfloat, y: jfloat, pressure: jfloat, tilt: jfloat, orientation: jfloat,
@@ -95,7 +96,7 @@ fn window(env: &Env, activity: &JObject) -> Option<(Rc<State>, Rc<Window>)> {
     Some((state, window))
 }
 
-fn string(env: &Env, text: &JString) -> Result<Option<String>> {
+pub(super) fn string(env: &Env, text: &JString) -> Result<Option<String>> {
     if text.is_null() {
         Ok(None)
     } else {
@@ -103,7 +104,7 @@ fn string(env: &Env, text: &JString) -> Result<Option<String>> {
     }
 }
 
-fn paths(env: &mut Env, list: &JObjectArray<JString>) -> Result<Vec<PathBuf>> {
+pub(super) fn paths(env: &mut Env, list: &JObjectArray<JString>) -> Result<Vec<PathBuf>> {
     if list.is_null() {
         return Ok(Vec::new());
     }
@@ -236,6 +237,7 @@ fn low_memory(env: &mut Env, this: JObject) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)] // They are what the activity declares.
 fn appearance(
     env: &mut Env,
     _: JObject,
@@ -292,6 +294,22 @@ fn chosen(env: &mut Env, this: JObject, request: jint, files: JObjectArray<JStri
             RequestId(request as u32),
             files,
         )));
+    }
+    Ok(())
+}
+
+/// The numbers of events are those of `Notes.java`.
+fn notification(env: &mut Env, this: JObject, number: jint, event: jint) -> Result<()> {
+    let event = match event {
+        0 => NotificationEvent::Shown,
+        1 => NotificationEvent::Refused,
+        2 => NotificationEvent::Clicked,
+        3 => NotificationEvent::Closed,
+        button => NotificationEvent::Action(button as usize - 4),
+    };
+    if program(env, &this).is_some() {
+        let request = RequestId(number as u32);
+        reactor::post(Item::Notice(Notice::Notification(request, event)));
     }
     Ok(())
 }

@@ -62,5 +62,6 @@ export const parts = {
   WINDOWS: '`render` in tests',
   KIND: 'what pressed, in the `Pointer` of a click',
   PROBLEM: '`storage.problem`',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
   DEV: 'development builds',
 };

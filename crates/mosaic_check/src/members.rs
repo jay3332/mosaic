@@ -465,6 +465,7 @@ impl<'a> Checker<'a> {
                     };
                     if is_for {
                         names.push(member.name);
+                        self.used.lacks_icons |= self.is_part(member.span.file);
                     }
                 }
             }

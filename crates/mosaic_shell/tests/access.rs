@@ -162,9 +162,11 @@ fn places_are_those_of_the_desktop(desk: &mut support::desk::Desk, wanted: &[&st
     let service = start_service(|program: &str| desk.command(program));
     assert!(ask_service(|program: &str| desk.command(program), &ON));
     let mut probe = desk.probe(&[]);
-    probe.read = 0;
-    probe.wait_for(&["accessibility 1"]);
-    probe.wait_for(&["Focus(true)"]);
+    // In either order.
+    for wanted in ["accessibility 1", "Focus(true)"] {
+        probe.read = 0;
+        probe.wait_for(&[wanted]);
+    }
     let said = output(desk.command(&python).arg(&script).arg("places"));
     for wanted in wanted {
         let found = said.lines().any(|l| l.trim_start().starts_with(wanted));

@@ -103,9 +103,20 @@ impl<'a> Checker<'a> {
         self.settings_of_app(module, ast);
         let targets = self.targets(ast);
         let provides = self.services_of_app(module, ast);
-        let routes = self.routes(module, ast);
-        let windows = self.windows(module, ast);
-        let on_stop = self.on_stop(module, ast);
+        let is_shown = !self.is_out_of_sight(module);
+        let shows_routes = self.apps.router.is_some_and(|(comp, _)| self.is_used(comp));
+        let routes = match is_shown || shows_routes {
+            true => self.routes(module, ast),
+            false => Vec::new(),
+        };
+        let windows = match is_shown {
+            true => self.windows(module, ast),
+            false => Vec::new(),
+        };
+        let on_stop = match is_shown {
+            true => self.on_stop(module, ast),
+            false => None,
+        };
         if let Some(app) = &mut self.program.app {
             app.on_stop = on_stop;
             app.targets = targets;

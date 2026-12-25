@@ -69,7 +69,7 @@ export component App {
 
 ![A white card with round corners on a gray ground: on the left a blue field with an open book, on the right title, author and a sentence](book-card.png)
 
-When arguments don't fit on one line, `mosaic fmt` gives each its own.
+When arguments don't fit on one line, `mosaic fmt` gives each its own. A line has 110 columns, and every character counts as one, also a wide one such as `名`.
 
 `fill: true` means: take the space that is left. The picture is 72 pixels wide, so the column of texts gets the rest. [Chapter 7](07-layout.md) says exactly who gets how much.
 

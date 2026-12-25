@@ -111,6 +111,25 @@ test "its own root view, by the id that somebody else gives" {
   expect view.text.contains("here")
 }
 
+component Given {
+  property children: View
+  Column { children }
+}
+
+component Asker {
+  consume focus
+  Given {
+    Given { Box(id: "deep", role: .group, focusable: true, label: "deep", width: 30px, height: 30px) }
+    Button(on click => focus.to("deep")) { "go" }
+  }
+}
+
+test "what is in a view that is given in a view that is given" {
+  let view = render Asker()
+  view.find(.button, "go").click()
+  expect view.find(.group, "deep").focused
+}
+
 component Mine { Box(id: "mine", focusable: true, label: "mine", width: 10px, height: 10px) }
 
 component Looks {

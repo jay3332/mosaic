@@ -64,6 +64,7 @@ pub use self::windows::{Look, WindowInfo};
 
 use self::cells::Global;
 use self::theme::InForce;
+pub(crate) use self::windows::Seat;
 use self::windows::{Around, Window};
 
 /// A running program: its instances, tasks and windows.
@@ -115,6 +116,8 @@ pub struct Runtime {
     windows: Vec<Window>,
     /// Measures texts for services without any window.
     ruler: Option<Ruler>,
+    /// What the windows of the app were before the program was changed.
+    seats: Vec<Seat>,
     /// What the app or a test provides.
     root: Rc<Level>,
     /// Facts for services without any window.
@@ -344,6 +347,7 @@ impl Runtime {
             services: Vec::new(),
             windows: Vec::new(),
             ruler: None,
+            seats: Vec::new(),
             root: Level::outermost(None, Vec::new()),
             storage: windows::Storage::default(),
             nowhere: Around {
@@ -486,6 +490,7 @@ impl Runtime {
     pub fn set_picture(&mut self, image: ImageRef, picture: Option<Picture>) {
         for window in &mut self.windows {
             window.scene.set_image(image, picture.clone());
+            window.is_stale = true;
         }
     }
 

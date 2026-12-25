@@ -1,6 +1,6 @@
 //! Conditions in a form that selectors and queries can express: one of several lists of facts, all of which hold.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
@@ -142,8 +142,30 @@ pub(crate) type All = Vec<Term>;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct When(pub Vec<All>);
 
-/// More alternatives than anybody writes.
-const MOST: usize = 256;
+/// A condition can have so many alternatives. A view that shows what it is given has one for each view that it is given somewhere.
+const MOST: usize = 4096;
+
+/// The same in a build that people read, and for [`When::not`], which can have many more alternatives than its condition. A build for development still has
+/// everything that a component can be given and never is. With all alternatives, sheets of examples would have up to 25 MB there.
+const MOST_READABLE: usize = 256;
+
+thread_local! {
+    /// How many alternatives a condition can have now.
+    static ROOM: Cell<usize> = const { Cell::new(MOST) };
+    /// An alternative was left out, because there were too many.
+    static LOST: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Makes room for as many alternatives as a build has that people read, or as any other has.
+pub(crate) fn make_room(is_readable: bool) {
+    ROOM.set(if is_readable { MOST_READABLE } else { MOST });
+    LOST.set(false);
+}
+
+/// Whether a condition isn't right because it has too many alternatives. Says it once.
+pub(crate) fn take_lost() -> bool {
+    LOST.replace(false)
+}
 
 impl When {
     pub const fn never() -> Self {
@@ -196,7 +218,11 @@ impl When {
     /// Adds an alternative, unless another one says it already.
     fn add(&mut self, all: All) {
         let covers = |a: &All, b: &All| a.iter().all(|term| b.contains(term));
-        if self.0.len() >= MOST || self.0.iter().any(|other| covers(other, &all)) {
+        if self.0.iter().any(|other| covers(other, &all)) {
+            return;
+        }
+        if self.0.len() >= ROOM.get() {
+            LOST.set(true);
             return;
         }
         self.0.retain(|other| !covers(&all, other));
@@ -224,8 +250,13 @@ impl When {
         }
     }
 
+    /// Whether there is room for the alternatives of another one.
+    pub fn can_take(&self, other: &Self) -> bool {
+        self.0.len() + other.0.len() <= ROOM.get()
+    }
+
     /// Conditions that all hold exactly when this one doesn't.
-    fn denials(&self) -> Vec<Self> {
+    pub fn denials(&self) -> Vec<Self> {
         let deny = |all: &All| Self(all.iter().map(|term| vec![term.not()]).collect());
         self.0.iter().map(deny).collect()
     }
@@ -238,6 +269,10 @@ impl When {
                 none = none.or(Self::always().and_term(&term.not()));
             }
             out = out.and(&none);
+            if out.0.len() > MOST_READABLE {
+                LOST.set(true);
+                out.0.truncate(MOST_READABLE);
+            }
         }
         out
     }
@@ -405,6 +440,16 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
 /// More sets of conditions than this aren't looked at.
 const MOST_SETS: usize = 1500;
 
+/// Whether there are more sets than [`sets`] has found.
+pub(crate) const fn is_cut(sets: &[Set]) -> bool {
+    sets.len() >= MOST_SETS
+}
+
+/// Whether so many conditions can have more sets than [`sets`] looks for.
+pub(crate) const fn may_be_cut(conditions: usize) -> bool {
+    conditions > MOST_SETS.ilog2() as usize
+}
+
 /// Conditions that hold together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Set {
@@ -420,6 +465,16 @@ pub(crate) struct Set {
 /// This looks for one way in which conditions can hold, and never writes down all of them: with a few conditions of fifty alternatives each those are
 /// millions.
 pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) -> Vec<Set> {
+    sets_to_see(whens, is_next, &|_, _| false)
+}
+
+/// The same without what can't be seen: `is_hidden(on, i)` says of a condition in a set that others in it hide what it does. Such a one is left out, and sets
+/// that are the same then are there once. When it holds all the same, the set is still the right one.
+pub(crate) fn sets_to_see(
+    whens: &[When],
+    is_next: &dyn Fn(&[usize], usize) -> bool,
+    is_hidden: &dyn Fn(&[usize], usize) -> bool,
+) -> Vec<Set> {
     let nots: Vec<Vec<When>> = whens.iter().map(When::denials).collect();
     // What two of them say about each other answers most questions about more of them.
     let about = |ask: &dyn Fn(usize, usize) -> bool| -> Vec<Vec<bool>> {
@@ -451,6 +506,10 @@ pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) ->
                 continue;
             }
             let from: Vec<usize> = from.iter().copied().chain([i]).collect();
+            // What is in the set is seen, so a way that needs something hidden isn't needed.
+            if from.iter().any(|j| is_hidden(&on, *j)) {
+                continue;
+            }
             let hold = || from.iter().map(|i| &whens[*i]);
             let Some(way) = way_from(&ways[done], [&whens[i]], hold()) else {
                 continue;
@@ -465,7 +524,9 @@ pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) ->
                 }
             }
             on.sort_unstable();
-            if seen.insert(on.clone()) {
+            // Only now: something that is hidden can still make something else hold.
+            let on: Vec<usize> = on.iter().copied().filter(|j| !is_hidden(&on, *j)).collect();
+            if from.iter().all(|j| on.contains(j)) && seen.insert(on.clone()) {
                 all.push(Set { on, from });
                 ways.push(way);
             }

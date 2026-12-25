@@ -289,9 +289,9 @@ explore Card {
 explore Text { vary dark in [true] }
 explore Unknown { vary dark in [true] }
 >> explore.target 4:15 `depth`: `self.depth` can't be set from outside
->>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, an input of the look as in `theme.look.hue`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >> explore.target 5:8 `titel`: `Card` has no property `titel`
->>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, an input of the look as in `theme.look.hue`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >>   fix (likely): use `title`: 5:8 `titel` -> `title`
 >> const.not_pure 6:32 `wide`: `wide` prints, so a list of values to try can't use it
 >>   note: constants are evaluated while compiling
@@ -310,12 +310,16 @@ explore Card {
   vary title in ["a"]
   vary size in 3px
 }
+explore Card { vary size in []; across theme.look.hue in [] }
+explore Card { vary size in [1px]; across theme.look.hue in [20.0] }
 >> type.mismatch 3:18 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 3:18 `1` -> `"1"`
 >> explore.target 4:8 `title`: `title` is changed twice
 >>   3:8 `title`: the first time is here
 >> type.mismatch 5:16 `3px`: this is a `px`, and a `List<px>` is expected
 >>   fix (likely): make a list with this one item: 5:16 `3px` -> `[3px]`
+>> explore.target 7:29 `[]`: this list is empty, so there is nothing to try
+>> explore.target 7:58 `[]`: this list is empty, so there is nothing to try
 
 ## what can't be judged
 component Card { "Card" }
@@ -721,6 +725,7 @@ app Demo {
 >>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
 >> name.unknown 7:39 `missing`: there is no name `missing` here
 >> name.unknown 7:60 `nam`: there is no name `nam` here
+
 ## a list that gets longer in a window where nothing scrolls
 service todos {
   state items: List<string> = []

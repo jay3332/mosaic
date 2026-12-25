@@ -43,6 +43,8 @@ public class MosaicActivity extends Activity
         implements SurfaceHolder.Callback2, Choreographer.FrameCallback, View.OnApplyWindowInsetsListener {
     private MosaicView view;
     private Files files;
+    /** Only there when the program has shown a notification. */
+    private Notes notes;
     private boolean framePosted;
     private boolean fullscreen;
     /** The keyboard is to be shown as soon as the window has the focus. */
@@ -81,6 +83,9 @@ public class MosaicActivity extends Activity
     private native void clipboard(int request, String text);
 
     native void chosen(int request, String[] paths);
+
+    /** What happened to a notification: see {@link Notes}. */
+    native void notification(int number, int event);
 
     /** Phases: 0 over the window, 1 gone, 2 dropped. */
     native void dragged(int phase, float x, float y, String[] paths, String text);
@@ -228,6 +233,9 @@ public class MosaicActivity extends Activity
     @Override
     protected void onDestroy() {
         Choreographer.getInstance().removeFrameCallback(this);
+        if (notes != null) {
+            notes.end();
+        }
         destroyed();
         super.onDestroy();
     }
@@ -281,7 +289,19 @@ public class MosaicActivity extends Activity
         }
     }
 
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (notes == null || !notes.onAnswer(request)) {
+            super.onRequestPermissionsResult(request, permissions, results);
+        }
+    }
+
     private void sendIntent(Intent intent) {
+        // Without a notification in this run it is about one of another run, and only starts the program.
+        if (notes != null && Notes.isAbout(intent)) {
+            notes.onUsed(intent);
+            return;
+        }
         Uri address = intent == null ? null : intent.getData();
         if (address == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
             return;
@@ -505,6 +525,13 @@ public class MosaicActivity extends Activity
         clipboard(request, text);
     }
 
+    /** The clipboard for more than text. */
+    Class<?> board() {
+        // Android 7 can only make this on the main thread. Other threads get the same one afterwards.
+        getSystemService(Context.CLIPBOARD_SERVICE);
+        return Clipboard.class;
+    }
+
     boolean open(String address) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
@@ -516,6 +543,19 @@ public class MosaicActivity extends Activity
 
     boolean choose(int request, boolean save, boolean many, String[] extensions, String name) {
         return files.choose(request, save, many, extensions, name);
+    }
+
+    void showNotification(int number, String title, String text, String[] actions) {
+        if (notes == null) {
+            notes = new Notes(this);
+        }
+        notes.show(number, title, text, actions);
+    }
+
+    void withdrawNotification(int number) {
+        if (notes != null) {
+            notes.withdraw(number);
+        }
     }
 
     Files files() {

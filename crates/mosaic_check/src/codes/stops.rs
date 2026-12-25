@@ -275,6 +275,33 @@ test "a wrong number" {
 "#,
     ),
     error(
+        "program.interrupted",
+        "The test doesn't end, or needs far too long",
+        "A test can make 500 million calls and rounds of loops, and is stopped after that. Most often a loop doesn't end, because nothing in it changes what its condition asks for. The first one here stays at 0 when it begins there. If there really is that much to do, let the test do it with less.",
+        r#"
+func steps(from: int) -> int {
+  var n = from
+  var count = 0
+  while n != 1 {
+    n = if n % 2 == 0 { n / 2 } else { n * 3 + 1 }
+    count += 1
+  }
+  return count
+}
+"#,
+        r#"
+func steps(from: int) -> int {
+  var n = from
+  var count = 0
+  while n > 1 {
+    n = if n % 2 == 0 { n / 2 } else { n * 3 + 1 }
+    count += 1
+  }
+  return count
+}
+"#,
+    ),
+    error(
         "program.out_of_memory",
         "There is no memory left",
         "The program holds more than it may use. Look for a list or a map that only grows, such as one that remembers all that ever came, and take out what is old.",
@@ -339,6 +366,35 @@ test "a negative number" {
 "#,
     ),
     error(
+        "program.unsupported",
+        "This can't be done here",
+        "Only the block of a test can advance its clock, or do something with a view that it has rendered. A handler that it gives to `render` runs in the middle of a turn, and nothing else can begin there. Let the next line of the test do it. Outside of tests, this code means that whatever runs the program can't do something, such as calling a library that isn't there.",
+        r#"
+component Door {
+  event opened()
+  Button("Open", on click => opened())
+}
+test "the time after opening" {
+  let clock = TestClock()
+  let view = render Door(on opened => clock.advance(1s)) with { clock }
+  view.find(.button, "Open").click()
+}
+"#,
+        r#"
+component Door {
+  event opened()
+  Button("Open", on click => opened())
+}
+test "the time after opening" {
+  let clock = TestClock()
+  let view = render Door() with { clock }
+  view.find(.button, "Open").click()
+  clock.advance(1s)
+  expect view.events == [.opened]
+}
+"#,
+    ),
+    error(
         "test.expect",
         "An `expect` isn't true",
         "The message shows both sides. Either the program is wrong, or the test asks for something else than it should.",
@@ -358,7 +414,7 @@ test "a shout" {
     error(
         "test.gone",
         "Nobody could use this view",
-        "It was found, and then it was removed, or it is hidden, behind another view, or outside of the window without a `Scroll` that could show it. A test can only do what a person can. Look for a view again after something has changed, instead of keeping the old one.",
+        "It was found, and then it was removed, or a `layout` hides it, or it is behind another view, or outside of the window without a `Scroll` that could show it. A test can only do what a person can. Look for a view again after something has changed, instead of keeping the old one.",
         r#"
 component Note {
   state is_open = true

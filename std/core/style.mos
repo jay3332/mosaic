@@ -148,13 +148,14 @@ intrinsic func text_size(text: string, font: Font, width: px?, max_lines: int, f
 /// and a text at 32px isn't twice as wide as at 16px. Ask [Font.measure] for each size that you need, instead of measuring one and
 /// multiplying.
 export struct Font {
-  /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`.
+  /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`. With `fidelity = .exact`, and in tests,
+  /// the last two are the same font as `system`.
   family: string = "system"
   /// Size of the letters.
   size: px = 16px
   /// Height of a line.
   line: px = 24px
-  /// 100 to 900.
+  /// 1 to 1000. Most fonts have some between 100 and 900.
   weight: int = 400
   /// Extra space between characters.
   tracking: px = 0px
@@ -658,13 +659,13 @@ export enum Role {
   case search
 }
 
-/// Yes, no or neither, for `checked` and `expanded`. Instead of `.on` and `.off`, one can write `true` and `false`. (abi)
+/// Yes, no or neither, for `checked`. Instead of `.on` and `.off`, one can write `true` and `false`. (abi)
 export enum Tristate {
   /// It has no such state at all. The default.
   case unset
-  /// Not checked, or closed.
+  /// Not checked.
   case off
-  /// Checked, or open.
+  /// Checked.
   case on
   /// Partly checked, as a box for a whole list of which only some things are chosen.
   case mixed

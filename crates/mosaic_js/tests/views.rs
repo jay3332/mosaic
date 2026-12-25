@@ -5,9 +5,13 @@
 
 mod common;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::sync::LazyLock;
 
-use common::app::{App, Outcome, browser, build, repository, run_tests, run_tests_in_node};
+use common::app::{
+    App, Outcome, browser, build, compile, repository, run_tests, run_tests_in_node,
+};
 use mosaic_abi::{Role, Tristate};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
@@ -20,21 +24,24 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
+/// Its rules ask for the width of a container, and in Node no such query is ever true.
+const ASKS_CONTAINER: &str = "a_rule_in_a_view_that_is_given.mos";
+
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
     if common::has_browser() {
-        check_scenarios(run_tests);
+        check_scenarios(run_tests, &[]);
     }
 }
 
 /// The same without a browser.
 #[test]
 fn scenarios_in_node() {
-    check_scenarios(run_tests_in_node);
+    check_scenarios(run_tests_in_node, &[ASKS_CONTAINER]);
 }
 
-fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
+fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
     let folder = "spec/model/scenarios";
     let mut names: Vec<String> = std::fs::read_dir(repository().join(folder))
         .expect("the scenarios")
@@ -44,7 +51,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos"))
+        .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
     names.sort();
     assert!(!names.is_empty());
@@ -88,6 +95,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
     "crates/mosaic_js/tests/programs/windows.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_interp/tests/library/own_sizes.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
     "examples/todo.mos",
@@ -98,6 +106,8 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/tests.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
+/// These ask where something is, which needs a browser.
+const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
@@ -139,7 +149,7 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    for path in TESTED.iter().chain(more) {
+    for path in TESTED.iter().chain(PLACED).chain(more) {
         for is_dev in [true, false] {
             wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
@@ -147,12 +157,34 @@ fn test_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+/// Any other programs, to look into something: `FILE=…,…`.
+#[test]
+#[ignore = "needs a file"]
+fn test_blocks_of_a_file() {
+    let files = std::env::var("FILE").expect("FILE has the paths of programs");
+    let mut wrong = Vec::new();
+    for path in files.split(',') {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Tests that ask for exact places or for sizes in `%`, for places in something that is rotated, or for what is on its way. Only a browser knows those.
 const EXACT: &[&str] = &[
+    "what a layout does with its children takes no time, also where they move",
     "the pointer in a view is where it is without what turns it, and arrows are steps",
     "a view with a direction lays out what is in it",
     "the pointer, keys, scrolling and places go by the direction of the view",
     "layers go beside a view by its direction, and have it inside",
+    "children of a layout keep the widths that they have themselves",
+    "a layout can make its children wider than they want to be",
+    "the days of a week have the same width, also in a window that was wider",
+    "whatever goes by the width, there is as much room beside it",
+    "in a scroll, which has no height of its own, there is none",
+    "padding counts, and the columns of a grid don't",
+    "what is as high as its content gets nothing from what goes by its height",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.
@@ -196,8 +228,10 @@ fn differences(
         if found.code() != wanted && !is_rounded(&end) || found.printed != memory.printed.join("\n")
         {
             let error = found.error.as_deref().unwrap_or("it is right");
+            let printed = found.printed.lines().chain(std::iter::repeat("nothing"));
+            let other = (printed.zip(&memory.printed)).find(|(found, wanted)| found != wanted);
             wrong.push(format!(
-                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
+                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\nprinted and wanted: {other:?}\n",
                 found.name
             ));
         }
@@ -231,6 +265,8 @@ struct Item {
     states: Vec<String>,
     /// left, top, width, height
     at: [f64; 4],
+    /// The labels of what is inside, if it is called what is written in it.
+    inside: Vec<String>,
 }
 
 /// Roles whose label comes from the texts in them, which browsers and the interpreter then list or don't.
@@ -253,7 +289,36 @@ const NAMED: &[&str] = &[
     "search_field",
 ];
 
+impl std::fmt::Display for Item {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [x, y, width, height] = self.at.map(f64::round);
+        write!(f, "{} {:?}", self.role, self.label)?;
+        if !self.value.is_empty() {
+            write!(f, " = {:?}", self.value)?;
+        }
+        write!(
+            f,
+            " {} at {x} {y}, {width} by {height}",
+            self.states.join(", ")
+        )
+    }
+}
+
 impl Item {
+    /// `other` is what the interpreter shows.
+    fn is_same(&self, other: &Self) -> bool {
+        // Browsers also count everything inside that has a label of its own.
+        let mut label = self.label.clone();
+        for inside in self.inside.iter().filter(|inside| !inside.is_empty()) {
+            if label.matches(inside).count() > other.label.matches(inside).count() {
+                label = words(&label.replacen(inside, "", 1));
+            }
+        }
+        (&self.role, &self.value, &self.states) == (&other.role, &other.value, &other.states)
+            && label == other.label
+            && self.is_at(other)
+    }
+
     fn has_inside(&self, other: &Self) -> bool {
         let [x, y, w, h] = self.at;
         let [left, top, width, height] = other.at;
@@ -280,17 +345,23 @@ impl Item {
 
 /// Without texts that belong to something around them.
 fn clean(items: Vec<Item>) -> Vec<Item> {
-    let mut around: Vec<Item> = Vec::new();
-    let mut out = Vec::new();
+    // Their places in the list.
+    let mut around: Vec<usize> = Vec::new();
+    let mut out: Vec<Item> = Vec::new();
     for item in items {
-        around.retain(|other| other.has_inside(&item));
-        let is_named = NAMED.contains(&item.role.as_str());
+        around.retain(|other| out[*other].has_inside(&item));
+        if item.role != "text" {
+            for other in &around {
+                out[*other].inside.push(item.label.clone());
+            }
+        }
         let is_nothing = item.role == "group" && item.label.is_empty();
-        if is_nothing || item.role == "text" && (!around.is_empty() || item.label.is_empty()) {
+        let is_part = matches!(item.role.as_str(), "text" | "image") && !around.is_empty();
+        if is_nothing || is_part || item.role == "text" && item.label.is_empty() {
             continue;
         }
-        if is_named && item.role != "text" {
-            around.push(item.clone());
+        if NAMED.contains(&item.role.as_str()) && item.role != "text" {
+            around.push(out.len());
         }
         out.push(item);
     }
@@ -323,17 +394,21 @@ fn read(line: &Json) -> Vec<Item> {
         Item {
             label: text(label),
             value: text(value),
+            // A button that stays pressed is one that is checked.
             states: [
                 "checked",
                 "disabled",
                 "expanded",
                 "level",
                 "multiselectable",
+                "pressed",
                 "selected",
             ]
             .into_iter()
             .filter_map(state)
+            .map(|state| state.replace("pressed", "checked"))
             .collect(),
+            inside: Vec::new(),
             at: std::array::from_fn(|i| numbers.get(i).and_then(Json::as_f64).unwrap_or(0.0)),
             role,
         }
@@ -372,11 +447,19 @@ fn shown(session: &mut Session) -> Vec<Item> {
         let is_list = lists.contains(&item.node);
         states.extend(is_list.then(|| "multiselectable: true".to_owned()));
         states.extend(item.selected.then(|| "selected: true".to_owned()));
+        // Browsers have one place for both.
+        let is_described = item.value.is_empty() && matches!(item.role.name(), "image" | "group");
+        let value = if is_described {
+            &item.hint
+        } else {
+            &item.value
+        };
         out.push(Item {
             role: item.role.name().to_owned(),
             label: words(&item.label),
-            value: words(&item.value),
+            value: words(value),
             states,
+            inside: Vec::new(),
             at: [point.x, point.y, size.width, size.height].map(f64::from),
         });
     }
@@ -426,6 +509,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         r#"focus slider "Guests"; press left; press right; press right; focus slider "Volume"; press right; focus tab "Tuesday"; press left; click button "Next page"; click button "Back"; click combo_box "Size"; press escape; click button "From the left"; focus slider "Guests"; press left; click button "As around it"; click button "From the right""#,
     ),
     (
+        "crates/mosaic_js/tests/programs/sometimes.mos",
+        [900, 700],
+        r#"click button "Problem"; click button "Wide"; click button "Problem"; click button "Wide""#,
+    ),
+    (
         "examples/settings.mos",
         [900, 700],
         r#"click radio "Dark"; press tab"#,
@@ -439,45 +527,126 @@ fn shows_the_same() {
         return;
     }
     let mut wrong = Vec::new();
-    for (path, [width, height], actions) in SHOWN {
+    for (path, size, actions) in SHOWN {
         let app = build(path, &Entry::App, true);
-        let setup = Setup {
-            size: Size::new(*width as f32, *height as f32),
-            ..Setup::default()
-        };
-        let memory = Box::new(Memory::default());
-        let session = Session::start(Rc::clone(&app.program), memory, setup, Default::default());
-        let mut session = session.unwrap_or_else(|problem| panic!("{path}: {}", problem.0));
-        let mut wanted = vec![shown(&mut session)];
-        for action in Action::parse_all(actions).unwrap_or_else(|problem| panic!("{}", problem.0)) {
-            session
-                .act(&action)
-                .unwrap_or_else(|trap| panic!("{path}: {trap:?}"));
-            wanted.push(shown(&mut session));
-        }
-        let folder = app.folder.to_str().expect("a path that is text");
-        let found = browser(
-            "shows.mjs",
-            &[folder, &format!("{width}x{height}"), actions],
-        );
-        assert_eq!(found.len(), wanted.len(), "{path}");
-        for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
-            let is_same = |(a, b): (&Item, &Item)| {
-                (&a.role, &a.label, &a.value, &a.states) == (&b.role, &b.label, &b.value, &b.states)
-                    && a.is_at(b)
-            };
-            let at = found.iter().zip(&wanted).position(|pair| !is_same(pair));
-            if at.is_some() || found.len() != wanted.len() {
-                let at = at.unwrap_or(found.len().min(wanted.len()));
-                wrong.push(format!(
-                    "{path}, step {step}, item {at}:\nfound  {:?}\nwanted {:?}\n",
-                    found.get(at),
-                    wanted.get(at)
-                ));
+        wrong.extend(shown_differently(path, &app, *size, actions));
+    }
+    if is_all() {
+        // `MOSAIC_ONLY=player` takes only the programs with that in their paths.
+        let part = std::env::var("MOSAIC_ONLY").unwrap_or_default();
+        for path in EXAMPLES.iter().filter(|path| path.contains(&part)) {
+            let app = AssertUnwindSafe(build(path, &Entry::App, true));
+            for size in [[1100, 800], [390, 844]] {
+                // One that can't be shown says nothing about the others.
+                let shown = catch_unwind(|| shown_differently(path, &app, size, ""));
+                wrong.extend(shown.unwrap_or_else(|problem| {
+                    let text = problem.downcast_ref::<String>().cloned();
+                    vec![format!("{path}: {}", text.unwrap_or_default())]
+                }));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The compiler makes a page of each of them. Much of what it takes for granted about its own work is asked only here.
+#[test]
+fn every_example_is_a_page() {
+    let threads = std::thread::available_parallelism().map_or(2, usize::from);
+    let fails = |path: &str| catch_unwind(|| compile(path, &Entry::App, true)).is_err();
+    let (all, fails) = (&*EXAMPLES, &fails);
+    let wrong: Vec<&String> = std::thread::scope(|scope| {
+        let part = |i: usize| all.iter().skip(i).step_by(threads);
+        let some = |i: usize| move || part(i).filter(|path| fails(path)).collect::<Vec<_>>();
+        let running: Vec<_> = (0..threads).map(|i| scope.spawn(some(i))).collect();
+        let ends = running.into_iter().map(|one| one.join().expect("a list"));
+        ends.flatten().collect()
+    });
+    assert!(wrong.is_empty(), "these can't be made: {wrong:?}");
+}
+
+/// Every program in `examples`, and a page with every component of the library.
+static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let mut all = Vec::new();
+    for folder in ["examples", "examples/apps", "examples/ports"] {
+        let entries = std::fs::read_dir(repository().join(folder)).expect("a folder");
+        for entry in entries {
+            let path = entry.expect("a file").path();
+            // Without an `app`, there is nothing to open.
+            let is_app = |file: &std::path::Path| {
+                std::fs::read_to_string(file).is_ok_and(|text| text.contains("\napp "))
+            };
+            if path.join("mosaic.toml").exists() || is_app(&path) {
+                let path = path.strip_prefix(repository()).expect("a path in it");
+                all.push(
+                    path.to_str()
+                        .expect("a path that is text")
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    all.sort();
+    let gallery = repository().join("crates/mosaic_tools/src/docs/gallery.mos");
+    let gallery = std::fs::read_to_string(gallery).expect("a file");
+    let app = "\napp Shown {\n  window Main {\n    Scroll(size: .fill) { Gallery() }\n  }\n}\n";
+    let file = common::folder("gallery").join("gallery.mos");
+    std::fs::write(&file, gallery + app).expect("a file");
+    all.push(file.to_str().expect("a path that is text").into());
+    all
+});
+
+/// Where a browser shows something else than the interpreter in a window of this size, at the start and after each action: the first item of each step.
+fn shown_differently(
+    path: &str,
+    app: &App,
+    [width, height]: [u32; 2],
+    actions: &str,
+) -> Vec<String> {
+    // This one is built without `navigator.storage`, which Safari has.
+    if common::engine() == "webkit" && path.ends_with("files.mos") {
+        return Vec::new();
+    }
+    let setup = Setup {
+        size: Size::new(width as f32, height as f32),
+        ..Setup::default()
+    };
+    let memory = Box::new(Memory::default());
+    let session = Session::start(Rc::clone(&app.program), memory, setup, Default::default());
+    let mut session = session.unwrap_or_else(|problem| panic!("{path}: {}", problem.0));
+    let mut wanted = vec![shown(&mut session)];
+    for action in Action::parse_all(actions).unwrap_or_else(|problem| panic!("{}", problem.0)) {
+        session
+            .act(&action)
+            .unwrap_or_else(|trap| panic!("{path}: {trap:?}"));
+        wanted.push(shown(&mut session));
+    }
+    let folder = app.folder.to_str().expect("a path that is text");
+    let found = browser(
+        "shows.mjs",
+        &[folder, &format!("{width}x{height}"), actions],
+    );
+    assert_eq!(found.len(), wanted.len(), "{path}");
+    let mut wrong = Vec::new();
+    for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
+        let mut pairs = found.iter().zip(&wanted);
+        let at = pairs.position(|(found, wanted)| !found.is_same(wanted));
+        if at.is_some() || found.len() != wanted.len() {
+            // Both lists as a whole are next to the page, for a tool that compares files.
+            for (name, list) in [("found", &found), ("wanted", &wanted)] {
+                let lines: String = list.iter().map(|item| format!("{item}\n")).collect();
+                let name = format!("{width}x{height}_{step}.{name}");
+                std::fs::write(app.folder.join(name), lines).expect("a file");
+            }
+            let at = at.unwrap_or(found.len().min(wanted.len()));
+            wrong.push(format!(
+                "{path} in {width}x{height}, step {step}, item {at}:\nfound  {:?}\nwanted {:?}\n",
+                found.get(at),
+                wanted.get(at)
+            ));
+        }
+    }
+    wrong
 }
 
 /// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.

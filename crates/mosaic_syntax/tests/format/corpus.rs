@@ -84,6 +84,9 @@ fn line_ends_and_tabs() {
     // One without a line feed is a line break of its own.
     let source = "const a = \"\"\"\n  one\r${x}\r\n  two\r\r\n  \"\"\"\n";
     must_hold("carriage returns in a string", source);
+    let source = "/* a\r\r\n b */\r\n/* a\r\r\n* b\r\n*/\r\n";
+    let expected = "/* a\n b */\n/* a\n * b\n */\n";
+    assert_eq!(must_hold("carriage returns in comments", source), expected);
     let source = "\u{feff}const  a = 1";
     assert_eq!(must_hold("a byte order mark", source), "const a = 1\n");
 }

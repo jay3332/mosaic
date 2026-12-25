@@ -1,12 +1,8 @@
 //! Lists of files as desktops exchange them: `text/uri-list`.
 
 use std::ffi::OsString;
-#[cfg(test)]
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::ffi::OsStringExt;
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 
 use crate::event::Drop;
 use crate::geometry::Point;
@@ -15,11 +11,7 @@ use crate::geometry::Point;
 pub(super) fn dropped(position: Point, list: &[u8]) -> Drop {
     let files = files(list);
     if !files.is_empty() {
-        return Drop::Dropped {
-            position,
-            files,
-            text: None,
-        };
+        return files_dropped(position, files);
     }
     let list = String::from_utf8_lossy(list);
     let lines = list.lines().map(|l| l.trim_matches(['\0', ' ']));
@@ -27,6 +19,18 @@ pub(super) fn dropped(position: Point, list: &[u8]) -> Drop {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
     text_dropped(position, addresses.join("\n"))
+}
+
+/// The same for files.
+pub(super) fn files_dropped(position: Point, files: Vec<PathBuf>) -> Drop {
+    if files.is_empty() {
+        return Drop::Left;
+    }
+    Drop::Dropped {
+        position,
+        files,
+        text: None,
+    }
 }
 
 /// The same for text. When there is none, whatever was dropped didn't arrive.
@@ -42,7 +46,7 @@ pub(super) fn text_dropped(position: Point, text: String) -> Drop {
 }
 
 /// The local files in a list of addresses.
-fn files(list: &[u8]) -> Vec<PathBuf> {
+pub(super) fn files(list: &[u8]) -> Vec<PathBuf> {
     list.split(|&b| b == b'\n' || b == b'\r' || b == 0)
         .filter_map(path)
         .collect()
@@ -81,8 +85,7 @@ pub(super) fn decode(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A path as an address, to check that decoding undoes it.
-#[cfg(test)]
+/// A path as an address.
 pub(super) fn encode(path: &Path) -> String {
     let mut out = String::from("file://");
     for &b in path.as_os_str().as_bytes() {

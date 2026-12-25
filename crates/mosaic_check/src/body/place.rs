@@ -83,7 +83,13 @@ impl<'a> Body<'_, 'a> {
             self.name_positions(&mut read, &mut before);
         }
         let place = self.place(read.clone(), Object::Written(target), how);
-        let place = place.and_then(|p| Some((self.behind(&p, target.span, how)?, p)));
+        let mut place = place.and_then(|p| Some((self.behind(&p, target.span, how)?, p)));
+        let mut looks = Vec::new();
+        if op.is_some()
+            && let Some((Some(behind), place)) = &mut place
+        {
+            looks = self.after_positions(&mut read, place, behind, span);
+        }
         let growing = match read.kind {
             ExprKind::Local(local) => Some(local),
             _ => None,
@@ -130,7 +136,8 @@ impl<'a> Body<'_, 'a> {
             if behind.is_in_state() {
                 self.held_over_wait(&place, target, op, ast_value, &value, span);
             }
-            before.extend(self.assign_behind(place, &behind, value, is_change, span));
+            let stmts = self.assign_behind(place, &behind, value, is_change, span);
+            before.extend(self.if_still_there(looks, stmts, span));
             return before;
         }
         self.wrote(&place, target.span);

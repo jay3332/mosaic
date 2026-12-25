@@ -3,7 +3,7 @@
 //! `VK_ICD_FILENAMES` chooses the driver, and `VK_LAYER_PATH` says where the validation layer is. If it is there, everything that it says is a
 //! failure.
 #![cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
-#![allow(clippy::duplicate_mod)]
+#![allow(clippy::duplicate_mod, clippy::module_inception)]
 
 #[path = "device.rs"]
 mod device;

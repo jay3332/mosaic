@@ -230,6 +230,7 @@ mod tests {
         ("extern.failed", "a library"),
         ("extern.result", "a library"),
         ("gpu.too_long", "a graphics card"),
+        ("program.interrupted", "half a minute"),
         ("program.out_of_memory", "all memory"),
         ("text.unmeasured", "JavaScript without a page"),
     ];

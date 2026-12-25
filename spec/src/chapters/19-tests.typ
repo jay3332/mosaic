@@ -24,11 +24,17 @@ A test fails at the first of these. The rest of it doesn't run:
 
 #stop-rule("test.expect")[The expression of an `expect` is `false`.]
 #stop-rule("test.not_found")[A function that must find a view finds none, or more than one. The message lists the views that there are, with roles and labels.]
-#stop-rule("test.gone")[Something is done with a view that has been removed, or that people can't reach: it is hidden, behind another view, or outside of the window with no `Scroll` that could show it.]
+#stop-rule("test.gone")[Something is done with a view that has been removed, or that people can't reach: a `layout` hides it, it is behind another view, or it is outside of the window with no `Scroll` that could show it.]
 #stop-rule("test.waits")[The test waits for something that never happens, such as a clock that nobody advances.]
 #stop-rule("test.outside")[The program calls something outside that tests don't have.]
+#stop-rule("program.unsupported")[A handler that a test has given advances a test clock or does something with a rendered view. Only the body of a test can do that, because it is outside of all turns.]
+#stop-rule("program.interrupted")[A test takes more steps than the implementation allows.]
 
 A stop of the program (#sec("execution-stopping")) fails the test too, with its own code. Tests can't influence each other, so an implementation may run them in any order and at the same time. It reports them in the order of the source.
+
+#limit("Steps of one test", "at least 500 million")[A test can make 500 million calls and rounds of loops. An implementation may stop one that makes more. The time doesn't count, so a test ends in the same way on every machine.]
+
+#choice[How many more steps a test may take.]
 
 *Services in a test.* What the block calls itself, and what it renders, gets the services after the `with` of the test. The `with` of a `render` is a level inside of that (#sec("async-provide")). Where neither gives anything else, these take the place of the built-in ones:
 
@@ -38,7 +44,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
-  [`notifications`, `share`], [nothing happens, and the result is `false`, also for `ask`],
+  [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, also `ask`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
@@ -58,7 +64,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
 The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
 Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
 
-*Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that `with` gives at the outermost place, or else the one in the table.
+*Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that the `with` of the `render` gives, or else that of the test, or else the one in the table.
 Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start. With `motion: true` it takes its time, as in #sec("tests-moments").
 
 === The test clock <tests-clock>
@@ -127,7 +133,7 @@ It has the type `TestView<C.Event>`. #term("event type")[`C.Event`] is an enum w
 After `render`, and after each function in this chapter that does something, the program runs until it is idle, as defined in #sec("tests-clock"). So the next line of the test sees the outcome.
 
 #error-rule("test.outside_test")[`render` or `expect` is used outside of a test.]
-#error-rule("test.with")[An entry of `with` is neither a service, a context nor one of the names above, or its value has another type.]
+#error-rule("test.with")[An entry of `with` is neither a service, a context nor one of the names above, or is there twice, or its value has another type.]
 
 #example[
 ```mosaic
@@ -236,13 +242,13 @@ A view on its way out isn't found any more, but `shown` of one that was found be
 
 Tests find views in the same way as assistive technology: by role and label. The #term[accessibility tree] is made from the nodes on the screen. It is part of the observable behavior.
 
-Left out are nodes with `hidden`, those that a `layout` hides, those on their way out, all nodes inside of these, and everything behind a modal layer.
+Left out are nodes with `hidden` or `inert`, those that a `layout` hides, those on their way out, all nodes inside of these, and everything behind a modal layer.
 Each other node becomes an _item_ if it has a role by this table. If not, the items inside it take its place.
 
 #table(
   columns: (1fr, auto),
   table.header[Node][Role],
-  [any with `role`], [that one, but `.generic` counts as none],
+  [any with a `role` other than `.generic`], [that one],
   [`TextInput`], [`.text_field`, or `.search_field` with `input: .search`],
   [has an `href`], [`.link`],
   [has a handler for `click`], [`.button`],
@@ -253,9 +259,9 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
   [any other with a label that isn't empty], [`.group`],
 )
 
-- _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between. For others it is `""`.
+- _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between, but not what is in a `Layer`. For others it is `""`.
 - _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text, unless it is 0 and `value_min` equals `value_max`: then nothing was given.
-- _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
+- _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts. A `Layer` inside has all of its items.
 - `hint`, `level`, `checked`, `selected`, `expanded`, `disabled`, `focused`, `value_min`, `value_max` and `live` are given as they are. `disabled` holds for everything inside too.
 
 #choice[What assistive technology is told in addition: the text next to a control as its name if it has none of its own, a description, what a control opens or changes, which one of how many an item is, and places in texts. `find` doesn't use any of it.]
@@ -283,15 +289,15 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
   [`f.text`], [All texts inside it, or its own],
   [`f.label` `f.value`], [As in the accessibility tree],
   [`f.checked` `f.selected` `f.disabled` `f.focused`], [Whether it is. `.mixed` counts as not checked],
-  [`f.bounds`], [Its box in the window, before rounding, where it is without motion (#sec("tests-moments"))],
+  [`f.bounds`], [Its box in the window, before rounding, where it is without motion (#sec("tests-moments")), with the offsets, `scale` and `rotate` of itself and of the views around it. If it is turned, the smallest box around it],
   [`f.shown`], [How it is painted at the moment, as in #sec("tests-moments")],
 )
 
-Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
+Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If the view is somewhere else when the mouse has come, because something that the mouse has left is smaller now, the mouse goes there too. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
 Clicking a disabled control is possible, and nothing happens, as in reality.
 
-*Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each character of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too.
-Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the lower box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
+*Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each grapheme cluster of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too. But a view that a test has found is looked at even if a modal layer is in front of it.
+Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the height of the less high box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
 
 *Spoken.* `spoken` has one text for each item, in tree order. It has these parts, without the empty ones, joined by `", "`:
 
@@ -323,10 +329,10 @@ If there is no such file, it is written, and the result is `true`. If the result
   [`judge a && b`], [What the variants are ranked by],
 )
 
-`p` is a property of the component, a token as in `theme.color.accent`, an input of the theme's look as in `theme.look.hue`, `self.width` or `self.height`, or one of `dark`, `direction`, `reduced_motion` and `can_hover`. `xs` is a constant list of values of its type.
+`p` is a property of the component, a token as in `theme.color.accent`, an input of the theme's look as in `theme.look.hue`, `self.width` or `self.height`, or one of `dark`, `direction`, `reduced_motion`, `can_hover` and `theme`. `xs` is a constant list with at least one value of its type.
 Properties without a default and without a `vary` or `across` get a sample value.
 
-#error-rule("explore.target")[What stands after `explore` isn't a component, or the name after `vary` or `across` is none of the above, or appears twice.]
+#error-rule("explore.target")[What stands after `explore` isn't a component of the program, or it has type parameters. Or the name after `vary` or `across` is none of the above or appears twice, or its list is empty.]
 #error-rule("explore.judge")[`judge` has something else than names from this list, joined by `&&`: `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance`, `density`.]
 
 The outcome is a picture of the variants with numbers, and for each number the edits to the source that would make it the actual look. A variant is left out, and counted in the report, if it breaks a rule of #sec("specs-always"), if text is cut without a sign or sticks out of its container, or if it looks the same as an earlier one at all sizes.
