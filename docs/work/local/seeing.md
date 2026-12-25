@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 07:12 UTC
+Updated: 2026-12-25 07:50 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -72,11 +72,24 @@ Release build with symbols, 25 Dec, 07:03. The load was 34 on 4 cores, so the cl
 - **Not there**: `sample` tests for values, because the checker has no `test` blocks yet, and previews, which the language doesn't have: a component with `--props` takes their place. No terminal but xterm was tried by hand.
 
 ### `run`
-- **Finished, second version**: `mosaic run [what]` shows a package, a file, an address or a component in a window, or in the terminal with `--target terminal`, without a display and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain. A stop of the program is shown in the same way, and code without an end stops after 10 seconds.
-- Where: `crates/mosaic_preview`, whose `README.md` has a table of its files. `mosaic_tools::run` has what the shared branch brought for terminals: the network, files and storage of a program, and the watchdog. Its own loop for the terminal and its sheet were left out, because `mosaic_preview` does the same for windows and terminals in one way.
-- Being tested: `crates/mosaic_preview/src/shown/tests.rs` and `crates/mosaic_cli/tests/terminal/runs.rs`.
-- Next, in this order: pictures in Xvfb and sway; `mosaic new` and `mosaic run` as a beginner; the terminal when the display can't be reached; time and size.
-- `--target web` says that it isn't there yet: `mosaic_js` can't make views.
+- **Finished**: `mosaic run [what]` shows a package, a file, an address or a component in a window, or in the terminal with `--target terminal`, without a display, when the display can't be reached, and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain. A stop of the program is shown in the same way. When it is corrected, the program goes on with its state, and starts anew only if that state stops it again. Code without an end is stopped after 10 seconds.
+- Where: `crates/mosaic_preview`, whose `README.md` has a table of its files. `mosaic_tools::run` has what the shared branch brought for terminals: the network, files and storage of a program, and the watchdog. Its own loop for the terminal and its sheet were left out, because `mosaic_preview` does the same for windows and terminals in one way. The tests of that loop (`running`, `gallery`, `everything` in `crates/mosaic_cli/tests/terminal`) are kept, and run with the joined command.
+- **Not there yet**, and said by the command where it matters: only the first window of an app is shown; C functions can't be called; nothing is painted by a graphics card; `--json` is only for windows, one line for each event.
+- **`--target web` isn't there.** The command says so in a sentence. The generator has got far since this work began: on 25 Dec at 07:36, `cargo run -p mosaic_js --example build -- <example> <folder> --dev` made pages of 20 of the 40 examples, and of what `mosaic new` makes. All 21 opened in Chromium; the six that were looked at (`garden`, `todo`, `mail`, `notes`, `counter`, `stack`) look right. For 12 it panics ("a condition that no selector can say", for example `settings` and `apps/board`), 4 weren't done after 60 seconds (`dashboard`, `ports/fluid`, `ports/puzzles`, `ports/uptime`), and 4 end with an error, 3 of them because they have no `app` or need values.
+- **Next**, if somebody goes on: a small server for `--target web` in `mosaic_preview`, which makes the pages in a thread of its own (it has to outlive a panic and stop after a time), and loads the page again when a file changes. `source.rs` gives it each checked program already.
+- Tried, and didn't work: `kill -INT` for a command that a script has started in the background does nothing, because shells have such commands ignore the signal, and the command respects that. `wtype` loses the first letter unless it waits first (`-s 800`).
+
+#### What `run` costs
+Release build of 25 Dec, 06:04, before the last changes. Others compiled at the same time (load 21 to 28 on 4 cores), so the best run counts, and the median says how much the others disturbed it. From the start of the process to the first picture:
+
+| Program | Window in Xvfb, best of 9 | Median | Processor | Memory | Terminal, best of 11 to 15 |
+|---|---|---|---|---|---|
+| `counter.mos` | 131 ms | 209 ms | 30 ms | 46 MB | 127 ms |
+| `todo.mos` | 176 ms | 248 ms | 50 ms | 53 MB | 136 ms |
+| `mail` | 262 ms | 326 ms | 80 ms | 61 MB | not measured |
+| `apps/board` | 359 ms | 417 ms | 120 ms | 65 MB | not measured |
+
+The time of the processor is counted in steps of 10 ms. A program that waits uses none of it. The command has 24.8 MB and needs only `libc`, `libm` and `libgcc_s` to start (`ldd`); the libraries for windows are opened when a window is. `mosaic --version` takes 2.3 ms.
 
 ### `try`
 - **Finished.** Where: `crates/mosaic_tools/src/stage/trying/` (`mod.rs` has `Attempt`, which does the actions and can go on later, and `Tried`, the answer; `steps.rs` reads actions; `refusal.rs` says why not; `changes.rs` compares two trees; `outside.rs` says what went out; `answer.rs` writes text and JSON), `stage/render/film.rs` for one picture of all steps, `differs.rs` in `mosaic_interp/src/value` for what is different between two values, and `crates/mosaic_cli/src/commands/trying.rs`.
@@ -93,6 +106,9 @@ Release build with symbols, 25 Dec, 07:03. The load was 34 on 4 cores, so the cl
 - `cargo check -p mosaic_tools --target wasm32-unknown-unknown` passes. Nothing was run in WebAssembly, and the size of the playground with the stage in it wasn't measured.
 
 - `render`: tests of the sheets in `stage/render/tests.rs`, and of the command in `crates/mosaic_cli/tests/program/render.rs`, one of them in a terminal that says that it is Kitty, iTerm2 or foot. By hand, and looked at: one and up to twelve combinations, light, dark and both, 12 px and 5304 px high, long properties, hover and focus, `ar`, a program that stops, one with errors, one that shows nothing, two windows, `mail` in six, and Sixel in xterm.
+
+- `run`: 12 tests without a window in `crates/mosaic_preview`, TESTS_TERMINAL
+- `run` by hand: in Xvfb, `mosaic new garden` and `mosaic run` as somebody does it for the first time, with clicks, a change of words, two mistakes, a stop and its correction; in sway at a scale of 1.5, `todo.mos` with typing, a mistake and closing by the compositor. The pictures of both, and those of a terminal in dark and light, were looked at. `SIGTERM` ends it with 0.
 
 Not tested: macOS and Windows. Not made: values from a test's `sample`; they come from types and names.
 
@@ -120,3 +136,7 @@ Not tested: macOS and Windows. Not made: values from a test's `sample`; they com
 - **`mosaic_paint`**: `png::encode` is new inside, see *What `render` costs*. It is used by many tests, and gives the same pixels.
 - **Windows of an app** (`mosaic_interp`): `Session::resize` gives all windows one size, so a second window is shown as large as the first, whatever it says itself.
 - **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
+- **The shared branch** (`mosaic_tools`, `mosaic_cli`): `crates/mosaic_tools/src/run/{terminal,sheet,source}.rs` are gone, `Watchdog` is public and has `forgive`, `system::folder_for` takes a name, `Workspace` has `forget`. Whoever changes these files there will get a conflict: what they did is in `crates/mosaic_preview/src/{terminal,shown,source}.rs` now, and `problems.mos` is what lies over a program.
+- **`mosaic_tui`**: `Screen` takes several scenes, each in front of the one before. `set_title("")` loses the title that the terminal had.
+- **Fields of one line** (`mosaic_scene`, `edit/change.rs`): line breaks in pasted text go away, so "milk⏎bread" becomes "milkbread". Chromium puts a space there, which is what people want.
+- **Three examples have no `app`** and need values: `checkout`, `invite_row`, `kernels`. `run` shows the first two with values that are made up; `checkout` also needs `--with payments=Bank`, which the message says.
