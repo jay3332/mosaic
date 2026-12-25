@@ -47,6 +47,7 @@ export enum TextLength {
   /// `M`, `3km`, `2h`, where nothing else fits.
   case narrow
 
+  /// Its place among the cases, from 0 on.
   computed number: int = match self {
     case long => 0
     case short => 1
