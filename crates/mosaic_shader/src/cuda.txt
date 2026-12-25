@@ -1,5 +1,7 @@
 // What only CUDA has, in its own words: this is C++ and not the dialect. It takes the place of what has the same name in `library.txt`. As
 // there, a block comes after everything that it uses, and only what a program uses becomes part of it.
+//
+// The text for a pixel has none of this, because `mosaic_c` makes C of it.
 
 // As in the other file. It is here because helpers in this one use it.
 __device__ static inline void mo_stop(mo_Run& run, uint code) {

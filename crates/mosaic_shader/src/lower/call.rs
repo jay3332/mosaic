@@ -4,7 +4,7 @@ use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
 
 use super::What;
 use super::body::{Body, Known, Val};
-use super::expr::{known_float, with_all_digits};
+use super::expr::{float, known_float, with_all_digits};
 use crate::shape::Shape;
 
 /// Functions of the standard library that are written for 64 bits. Graphics cards have their own. The optimizer leaves them alone, by
@@ -76,7 +76,7 @@ impl<'a> Body<'a, '_> {
             FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
             _ => func,
         };
-        let more = if self.cx.is_cuda { NATIVE_CUDA } else { &[] };
+        let more = if self.cx.has_own { NATIVE_CUDA } else { &[] };
         let mut natives = NATIVE.iter().chain(more);
         if let Some((_, native)) = natives.find(|(name, _)| *name == decl.name.as_str())
             && args.iter().all(|a| a.shape == Shape::Float)
@@ -85,7 +85,11 @@ impl<'a> Body<'a, '_> {
             if *native == "mo_pow_float32"
                 && let Some(exponent) = known_float(program, &given[1])
             {
-                args[1] = with_all_digits(exponent);
+                args[1] = if self.cx.has_own {
+                    with_all_digits(exponent)
+                } else {
+                    float(exponent as f32)
+                };
             }
             let all: Vec<_> = args.iter().collect();
             return Val::of(call_text(native, &args), Shape::Float, &all);

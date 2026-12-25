@@ -8,8 +8,7 @@
 //! - A declaration is a type, a name and maybe a value: `int x = 5;`. Every variable has a declaration of its own.
 //! - Functions, `if`, `for`, `break`, `continue`, `return`, assignments and the operators of C on operands of the same type. The amount of a
 //!   shift is a `uint`. Operators of different kinds are always in parentheses, because WGSL asks for them.
-//! - A number with `d` at its end has the digits for 64 bits. Only CUDA has a use for them, in what `cuda.txt` defines. Elsewhere it is a
-//!   `float` like others.
+//! - A number with `d` at its end has the digits for 64 bits. Only CUDA gets such numbers, for what `cuda.txt` defines.
 //! - `int(x)`, `uint(x)` and `float(x)` convert, and `native_…` are functions that every language has under some name.
 //! - `RUN` as the first parameter and argument passes on `run`, the structure with everything that belongs to one run, such as whether it
 //!   stopped. Metal and CUDA have no variables that each run has for itself, so they pass a reference. The others have one, and `RUN` is
@@ -164,13 +163,8 @@ impl Language {
     }
 
     fn number(self, number: &str) -> String {
-        if let Some(digits) = number.strip_suffix('d')
-            && let Ok(value) = digits.parse::<f64>()
-        {
-            return match self {
-                Self::Cuda => digits.into(),
-                _ => self.number(&format!("{:?}", value as f32)),
-            };
+        if let Some(digits) = number.strip_suffix('d') {
+            return digits.into();
         }
         let is_float = !number.ends_with('u') && number.contains(['.', 'e']);
         if is_float && matches!(self, Self::Metal | Self::Cuda) {
@@ -418,8 +412,6 @@ static void h(thread mo_Run& run) { run.stop = as_type<uint>(2.0f); }
             Language::Cuda.spell(text),
             "f(x, 0.4166666666666667, (-1e-7))"
         );
-        assert_eq!(Language::Metal.spell(text), "f(x, 0.41666666f, (-1e-7f))");
-        assert_eq!(Language::Wgsl.spell(text), "f(x, 0.41666666, (-1e-7))");
     }
 
     #[test]

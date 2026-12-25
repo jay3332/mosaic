@@ -1,7 +1,7 @@
 # Kernels through CUDA
 Status: working
 Updated: 2026-12-25 14:58 UTC
-Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
+Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`, one line in `crates/mosaic_c/src/views/pixel.rs`
 
 ## Done
 - **The text that `mosaic_shader` writes for CUDA has run on a card, and gives the same bits as the interpreter.** `crates/mosaic_shader/tests/cuda.rs`
@@ -26,6 +26,8 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
   the others had checks around them that CUDA's don't need. `log10` stays ours: `log10f(1e9)` is 9.000001, and the library says that powers of 10 are exact.
 - **Faster:** `/` and `%` without the ways around mistakes of Metal's compiler, and a check of `+` and `-` that is one comparison if a side is a constant. A
   kernel of 16 rounds with `* + % / -` takes three quarters of the time, a loop that only adds 0.7.
+- **`mosaic_c` makes C of the text for CUDA**, for `pixel` on processors: the shared branch has that since today. So the text of `translate_pixel` has none
+  of CUDA's own helpers, which are C++. `text_of_a_pixel_for_cuda_is_almost_c` says which words it can have, and `mosaic_c` knows one more: `__fsqrt_rn`.
 - **Without a card**, `tests/processor.rs` compiles the same functions and kernels as C++ and runs them on the processor, also with the edges, and
   `tests/check.rs` looks at the text.
 
@@ -122,7 +124,7 @@ it looks for a second library there. Not tried: other cards, older drivers, Wind
 
 ## What comes next
 - `mosaic_compute` can't run `Kernel::cuda` yet. `tests/common/cuda.rs` has all that is needed to load and start one, with the functions of the driver.
-- `local/nvidia-rounds` changes the same places in this crate as this branch. In `translate_for`, `is_cuda` has to be set wherever a `Lower` is made.
+- `local/nvidia-rounds` changes the same places in this crate as this branch. In `translate_for`, `has_own` has to be set wherever a `Lower` is made.
 
 ## Questions
 None. What I would like somebody to decide is under *For others*.
