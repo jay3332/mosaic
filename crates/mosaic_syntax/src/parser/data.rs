@@ -56,7 +56,7 @@ impl Parser<'_> {
                 fields.push(p.misordered_field(is_private));
                 p.eat(T::Comma);
             } else if p.tok.kind.is_name()
-                && (p.nth_token(1).newline_before || p.nth(1) == T::RBrace)
+                && (p.nth_token(1).newline_before || matches!(p.nth(1), T::RBrace | T::Eq))
             {
                 fields.push(p.untyped_field(is_private));
             }
@@ -105,24 +105,30 @@ impl Parser<'_> {
         })
     }
 
-    /// `name` alone, while typing.
+    /// `name` alone, while typing, or `name = value`.
     #[cold]
     fn untyped_field(&mut self, is_private: bool) -> Field {
         let name = self.ident();
         self.declare(name, Case::Snake, "field");
-        let text = name.name;
-        self.structural(|_| {
-            Diagnostic::error(
-                "syntax.missing_type",
-                name.span,
-                format!("the field `{text}` needs its type: `{text}: T`"),
-            )
-        });
+        let default =
+            (self.same_line() && self.eat(T::Eq)).then(|| self.beside(|p| p.expr_after("`=`")));
+        if default.is_some() {
+            self.untyped("a field", name, default.as_ref());
+        } else {
+            let text = name.name;
+            self.structural(|_| {
+                Diagnostic::error(
+                    "syntax.missing_type",
+                    name.span,
+                    format!("the field `{text}` needs its type: `{text}: T`"),
+                )
+            });
+        }
         Field {
             docs: None,
             name,
             ty: self.missing_type(),
-            default: None,
+            default,
             is_private,
         }
     }

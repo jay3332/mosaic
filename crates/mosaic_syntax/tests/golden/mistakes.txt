@@ -4053,3 +4053,16 @@ func f() -> bool {
   let e = 3 in (a ?? 1 + 2)
   return (c(d ?? 1) ?? 2) != e
 }
+
+=== fields with a value and without a type
+struct A {
+  x = 1
+  name = "a"
+  b = size(2)
+}
+---
+2:3 error syntax.missing_type at `x`: a field needs its type: `x: T`
+    fix (Likely): add `: int`
+3:3 error syntax.missing_type at `name`: a field needs its type: `name: T`
+    fix (Likely): add `: string`
+4:3 error syntax.missing_type at `b`: a field needs its type: `b: T`
