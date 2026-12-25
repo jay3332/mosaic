@@ -5,7 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::node::Verdict;
-use common::{args, golden, left_out, node, path, sound, web};
+use common::{args, golden, left_out, node, path, project, sound, web};
 use mosaic_bind::{JsOptions, bind_js};
 
 /// The packages in `tests/js`: the folder of each one, and the name that its `package.json` gives it.
@@ -189,13 +189,11 @@ fn names(project: &Path) -> Vec<String> {
     names
 }
 
-/// Everything in a project with real packages: `MOSAIC_BIND_PROJECT=some/folder`. Nothing about them is known, except for
+/// Everything in a project with real packages. Nothing about them is known, except for
 /// what is always true.
 #[test]
 fn whole_packages() {
-    let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
-        return left_out("`MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
-    };
+    let Some(project) = project() else { return };
     let has_page = node::has_page();
     for name in names(&project) {
         match bind_js(
@@ -249,9 +247,7 @@ fn whole_packages() {
 /// comments at their end, and options of the tool in one at the beginning.
 #[test]
 fn programs() {
-    let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
-        return left_out("`MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
-    };
+    let Some(project) = project() else { return };
     if !node::is_there() {
         return left_out("Node isn't there");
     }
