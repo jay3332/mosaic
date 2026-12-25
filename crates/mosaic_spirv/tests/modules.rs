@@ -220,9 +220,13 @@ fn where_barriers_are() {
         let words = mosaic_spirv::kernel(&text).unwrap_or_else(|why| panic!("{body}: {why}"));
         validate("barriers", &words);
         let all = instructions(&words);
-        all.iter()
-            .filter(|(op, _)| *op == mosaic_spirv::BARRIER)
-            .count()
+        let barriers = all.iter().filter(|(op, _)| *op == mosaic_spirv::BARRIER);
+        let count = barriers.count();
+        // `spirv-val` doesn't miss this, but the specification wants it.
+        let ability = [2 << 16 | 17, mosaic_spirv::SUBGROUPS];
+        let asks = all.iter().any(|(_, instruction)| *instruction == ability);
+        assert_eq!(asks, count > 0, "{body}");
+        count
     };
     for (body, right) in [
         ("s = s * 3; y = s + 1;", 0),

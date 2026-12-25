@@ -53,12 +53,14 @@ const RETURN: u16 = 253;
 const RETURN_VALUE: u16 = 254;
 /// What drivers of NVIDIA need at the beginning of a branch that changes variables. They like to give each instruction of a short branch its condition
 /// instead of jumping over all of them. Then they mix up old and new values: in `if c { s = s + z; y = s + 5 }`, `y` can get `z` twice. That happened in
-/// up to 3 % of random functions with such branches, and in none with this, which keeps the jump. It is for a subgroup and the memory of lists, and costs
-/// nothing else. Drivers that are right can leave it out: no kernel has another one.
+/// up to 3 % of random functions with such branches, and in none with this, which keeps the jump. Drivers that are right can leave it out: no kernel has
+/// another one.
 pub const BARRIER: u16 = 225;
-/// Its scope, and what it keeps in order: what was read and written in lists.
+/// Its scope, and what it keeps in order: what was read and written in lists. With the workgroup as its scope it is faster, but doesn't always help.
 const SUBGROUP: u32 = 3;
 const LISTS: u32 = 0x48;
+/// The ability that a module needs to speak of a subgroup. Every card has it from Vulkan 1.1 on.
+pub const SUBGROUPS: u32 = 61;
 /// Variables of a function, in the types of pointers.
 const LOCAL: u32 = 7;
 /// Quotients and remainders of numbers with a point.
@@ -257,6 +259,9 @@ fn exactly(words: &[u32], abilities: &[u32]) -> Vec<u32> {
     let integers = all.find(|(op, i)| *op == TYPE_INT && i[2] == 32);
     let mut atomic = instructions(words).find(|(op, _)| *op == ATOMIC_LEAST);
     let risky = risky(words);
+    if !risky.is_empty() {
+        push(&mut out, CAPABILITY, &[SUBGROUPS]);
+    }
     for &ability in abilities {
         push(&mut out, CAPABILITY, &[ability]);
     }
