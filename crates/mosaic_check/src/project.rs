@@ -224,6 +224,13 @@ impl Project {
         file
     }
 
+    /// Forgets the translations in a file of [`Self::add_translations`].
+    pub fn remove_translations(&mut self, file: FileId) {
+        for package in self.packages.iter_mut() {
+            package.languages.retain(|(_, other)| *other != file);
+        }
+    }
+
     /// The files with translations of all packages.
     pub fn translations(&self) -> impl Iterator<Item = FileId> + '_ {
         let packages = self.packages.iter();
@@ -275,6 +282,44 @@ impl Project {
     /// The package that is built, if there is one.
     pub fn root(&self) -> Option<PackageId> {
         (self.packages.len() > 1).then_some(PackageId(1))
+    }
+
+    /// All packages, first the standard library and then the one that is built.
+    pub fn packages(&self) -> impl Iterator<Item = PackageId> + '_ {
+        self.packages.iter_enumerated().map(|(id, _)| id)
+    }
+
+    /// The package that a file belongs to, whether it is a module or something else.
+    pub fn package_of(&self, file: FileId) -> PackageId {
+        self.files[FileIx(file.0)].package
+    }
+
+    /// The path of a file in its package, as it was added: `cards/track_row.mos`.
+    pub fn path_in_package(&self, file: FileId) -> &str {
+        &self.files[FileIx(file.0)].path
+    }
+
+    /// The packages that imports in this one find, with the names that they have there.
+    pub fn dependencies(&self, of: PackageId) -> impl Iterator<Item = (&str, PackageId)> + '_ {
+        let all = self.packages[of].dependencies.iter();
+        all.map(|(name, on)| (&**name, *on))
+    }
+
+    /// The language that the texts of a package are written in, if its `mosaic.toml` says it.
+    pub fn language(&self, package: PackageId) -> Option<&str> {
+        let (tag, _) = self.packages[package].language.as_ref()?;
+        Some(tag)
+    }
+
+    /// The translations of a package: the language and the file of each.
+    pub fn languages(&self, package: PackageId) -> impl Iterator<Item = (&str, FileId)> + '_ {
+        let all = self.packages[package].languages.iter();
+        all.map(|(tag, file)| (&**tag, *file))
+    }
+
+    /// The version of a package.
+    pub fn version(&self, package: PackageId) -> &str {
+        &self.packages[package].version
     }
 
     /// The name of a package.

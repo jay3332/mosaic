@@ -1,6 +1,6 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
-use mosaic_base::{Span, Symbol};
+use mosaic_base::{FileId, Span, Symbol};
 use mosaic_ir::{CompId, FuncId, GlobalId};
 use mosaic_syntax::ast::ItemKind;
 
@@ -16,6 +16,8 @@ use crate::project::Project;
 pub(crate) struct Used {
     /// The code of the library waits until something uses it.
     is_on: bool,
+    /// So does all other code but that of this file.
+    shown: Option<FileId>,
     /// Everything that was found, whether it is checked already or not.
     funcs: Set<FuncId>,
     globals: Set<GlobalId>,
@@ -62,10 +64,34 @@ pub fn diagnose(project: &Project) -> Checked {
 /// assert!(mono_with(checked.program, &options).is_ok());
 /// ```
 pub fn check_for(project: &Project, library: &[&str]) -> Checked {
+    check_what_is_used(project, library, None)
+}
+
+/// The same for running one file of a program, while somebody writes it: of all others too, only the code that this one uses is checked,
+/// and nothing is said about the rest. Tests have no code, and the app has its windows and routes only if it is in this file or if the
+/// file shows its routes. What takes the look of the whole program, such as the contrast of colors in the library, isn't looked at.
+///
+/// So this is as fast as the file and what it needs are small, however large the program is. Mistakes in declarations are still found
+/// everywhere.
+///
+/// ```
+/// let mut project = mosaic_check::Project::new();
+/// let app = project.add_package("app", "");
+/// let shown = project.add_file(app, "row.mos", "import size.{size}\nexport component Row { Text(\"$size\") }\n");
+/// project.add_file(app, "size.mos", "export const size = 3\nconst other: int = \"4\"\n");
+/// assert!(mosaic_check::check_shown(&project, &[], shown).diagnostics.iter().all(|d| !d.is_error()));
+/// ```
+pub fn check_shown(project: &Project, library: &[&str], shown: FileId) -> Checked {
+    check_what_is_used(project, library, Some(shown))
+}
+
+fn check_what_is_used(project: &Project, library: &[&str], shown: Option<FileId>) -> Checked {
     project.parse_all();
     let looked = on_large_stack(|| {
         let mut checker = Checker::new(project, Look::default());
         checker.used.is_on = true;
+        checker.used.shown = shown;
+        checker.used.has_shaded = shown.is_some();
         checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
         checker.run()
     });
@@ -75,7 +101,29 @@ pub fn check_for(project: &Project, library: &[&str]) -> Checked {
 impl Checker<'_> {
     /// Whether the code of a module is left alone until something uses it, and has no mistakes.
     pub fn is_known_right(&self, module: ModuleId) -> bool {
+        let of = &self.modules[module];
+        self.used.is_on && (of.is_std || self.used.shown.is_some_and(|shown| shown != of.file))
+    }
+
+    /// The same for the library alone.
+    pub fn is_of_library(&self, module: ModuleId) -> bool {
         self.used.is_on && self.modules[module].is_std
+    }
+
+    /// Whether only one file is shown, which isn't this one.
+    pub fn is_out_of_sight(&self, module: ModuleId) -> bool {
+        let shown = self.used.shown;
+        shown.is_some_and(|shown| shown != self.modules[module].file)
+    }
+
+    /// Whether the program runs only as far as one file needs it.
+    pub fn is_for_show(&self) -> bool {
+        self.used.shown.is_some()
+    }
+
+    /// Whether something uses a component.
+    pub fn is_used(&self, comp: CompId) -> bool {
+        self.used.comps.contains(&comp)
     }
 
     /// Whether the code of a function waits until something uses it. What an implementation takes over from a service of the
@@ -116,12 +164,12 @@ impl Checker<'_> {
         if !wanted.is_empty() {
             let comps = self.comps.iter_enumerated();
             let named =
-                comps.filter(|(_, c)| wanted.contains(&c.name) && self.modules[c.module].is_std);
+                comps.filter(|(_, c)| wanted.contains(&c.name) && self.is_known_right(c.module));
             for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
                 self.uses_comp(id);
             }
             let funcs = self.funcs.iter_enumerated();
-            let funcs = funcs.filter(|(_, f)| self.modules[f.module].is_std);
+            let funcs = funcs.filter(|(_, f)| self.is_known_right(f.module));
             let named = funcs.filter(|(id, _)| wanted.contains(&self.program.funcs[*id].name));
             for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
                 self.uses(Mention::Func(id));
@@ -143,7 +191,7 @@ impl Checker<'_> {
                     }
                     self.member_code(id);
                 }
-            } else if !self.uses_defaults() {
+            } else if !self.uses_services() {
                 return;
             }
         }
@@ -183,19 +231,27 @@ impl Checker<'_> {
         }
     }
 
-    /// Notes the implementations that services have by themselves, for all services that checked components consume. Says
-    /// whether there is a new one.
-    fn uses_defaults(&mut self) -> bool {
-        let mut found = Vec::new();
+    /// Notes the implementations that services have by themselves, for all services that checked components consume, and the functions
+    /// of services that others implement: what those say decides what these may do. Says whether there is something new.
+    fn uses_services(&mut self) -> bool {
+        let (mut found, mut funcs) = (Vec::new(), Vec::new());
         for (id, comp) in self.program.comps.iter_enumerated() {
             if self.used.comps.contains(&id) || !self.is_known_right(self.comps[id].module) {
                 let services = comp.consumes.iter();
                 found
                     .extend(services.filter_map(|service| self.program.services[*service].default));
+                if let Some(implements) = &comp.implements {
+                    let service = &self.program.services[implements.service];
+                    found.extend(service.default);
+                    funcs.extend(&service.methods);
+                }
             }
         }
         found.into_iter().for_each(|comp| self.uses_comp(comp));
-        !self.used.open_comps.is_empty()
+        for func in funcs {
+            self.uses(Mention::Func(func));
+        }
+        !self.used.open_comps.is_empty() || !self.used.open_funcs.is_empty()
     }
 
     fn used_func(&mut self, id: FuncId) {

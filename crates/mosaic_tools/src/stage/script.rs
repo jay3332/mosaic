@@ -35,8 +35,10 @@ pub(crate) struct Script {
 struct Key {
     /// Files that count as if they weren't there.
     left_out: BTreeSet<FileId>,
-    /// Components and implementations of the library that are shown, whether the program uses them or not.
+    /// Components and implementations that are shown, whether the program uses them or not.
     library: BTreeSet<String>,
+    /// All other files are only looked at as far as this one uses them.
+    shown: Option<FileId>,
 }
 
 impl Script {
@@ -44,7 +46,9 @@ impl Script {
     fn of(workspace: &Workspace, key: &Key) -> Arc<Self> {
         let known = workspace.scripts();
         let fits = |script: &&Arc<Self>| {
-            script.key.left_out == key.left_out && script.key.library.is_superset(&key.library)
+            script.key.left_out == key.left_out
+                && script.key.shown == key.shown
+                && script.key.library.is_superset(&key.library)
         };
         if let Some(script) = known.borrow().iter().find(fits) {
             return script.clone();
@@ -54,13 +58,21 @@ impl Script {
             project.remove_file(*file);
         }
         let library: Vec<&str> = key.library.iter().map(String::as_str).collect();
-        let checked = mosaic_check::check_for(&project, &library);
+        let checked = match key.shown {
+            Some(shown) => mosaic_check::check_shown(&project, &library, shown),
+            None => mosaic_check::check_for(&project, &library),
+        };
         let script = Arc::new(Self {
             key: key.clone(),
             checked,
         });
         known.borrow_mut().push(script.clone());
         script
+    }
+
+    /// What is wrong with the whole program, if this is about all of it.
+    pub fn of_everything(&self) -> Option<&[Diagnostic]> {
+        (self.key == Key::default()).then_some(&self.checked.diagnostics)
     }
 
     fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
@@ -92,6 +104,8 @@ pub struct Play {
     pub subject: Subject,
     /// What is around it.
     pub around: Surroundings,
+    /// Whether it was made with [`Play::quickly`].
+    is_quick: bool,
     /// The texts that places in the program are in.
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
@@ -106,10 +120,35 @@ pub struct Play {
 
 impl Play {
     /// Checks a program, unless that was done since its last change, and takes what is needed of it.
+    ///
+    /// # Errors
+    /// When what is needed has mistakes, or there is no such subject.
     pub fn new(
         workspace: &Workspace,
         subject: &Subject,
         around: &Surroundings,
+    ) -> Result<Self, Refusal> {
+        Self::of(workspace, subject, around, false)
+    }
+
+    /// The same for somebody who writes the program and wants to see it after every letter: of other files, only what the subject uses is
+    /// checked. That is faster in large programs, and less is known about what is wrong in the rest of it.
+    ///
+    /// # Errors
+    /// When what is needed has mistakes, or there is no such subject.
+    pub fn quickly(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &Surroundings,
+    ) -> Result<Self, Refusal> {
+        Self::of(workspace, subject, around, true)
+    }
+
+    fn of(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &Surroundings,
+        is_quick: bool,
     ) -> Result<Self, Refusal> {
         let shown = subject.file(workspace);
         let Some(shown) = shown else {
@@ -133,9 +172,20 @@ impl Play {
                 return Err(failure.hint(there_are(all.len(), &all.join(", "))).into());
             }
         }
-        let mut key = Key::default();
+        // The library is looked at by what is shown of it.
+        let is_own = !workspace.project().is_std(shown);
+        let mut key = Key {
+            shown: (is_quick && is_own).then_some(shown),
+            ..Key::default()
+        };
         key.library
             .extend(around.services.iter().map(|(_, by)| by.clone()));
+        if is_quick {
+            // If some of them are needed, it is known only after this, and then nothing has to be checked again.
+            let stand_ins = super::stand_ins(workspace).into_iter();
+            let by = stand_ins.filter_map(|(pair, _)| Some(pair.split_once('=')?.1.to_owned()));
+            key.library.extend(by);
+        }
         if let Subject::Component { name, .. } = subject
             && workspace.project().is_std(shown)
         {
@@ -178,6 +228,7 @@ impl Play {
             },
             subject: subject.clone(),
             around: around.clone(),
+            is_quick,
             sources: Rc::new(workspace.sources().clone()),
             left_out,
             places: Rc::new(
@@ -204,7 +255,7 @@ impl Play {
             (&a.theme, &a.services, a.terminal) == (&b.theme, &b.services, b.terminal)
         };
         if !is_same(&self.around, around) {
-            return Self::new(workspace, &self.subject, around);
+            return Self::of(workspace, &self.subject, around, self.is_quick);
         }
         let mut play = self.clone();
         play.around = around.clone();
