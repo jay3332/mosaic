@@ -11,6 +11,8 @@ use super::{Body, Want};
 use crate::decl::Def;
 use crate::text::in_text;
 
+const MAKE_COLOR: &str = "a color is written out, `#cc2827`, or made from numbers: `rgb(204, 40, 39)` from 0 to 255, and `oklch(0.6, 0.15, 30.0)`";
+
 impl<'a> Body<'_, 'a> {
     pub(super) fn call_type_name(
         &mut self,
@@ -63,6 +65,11 @@ impl<'a> Body<'_, 'a> {
             given.name,
             format!("`{text}` can't be called"),
         );
+        if ty.is_some() && ty == self.c.theme_ty() {
+            diagnostic = diagnostic.note(
+                "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: Mine) { … }`",
+            );
+        }
         match ty.map(|ty| self.c.kind(ty)) {
             Some(Ty::Refined(_)) => {
                 diagnostic = Diagnostic::error(
@@ -98,6 +105,7 @@ impl<'a> Body<'_, 'a> {
                     );
                 }
             }
+            Some(Ty::Color) => diagnostic = diagnostic.note(MAKE_COLOR),
             _ => {
                 let has_from = matches!(text.as_str(), "Set");
                 if has_from {
@@ -214,6 +222,9 @@ impl<'a> Body<'_, 'a> {
             Ok(value) => Expr { span, ..value },
             Err(value) => {
                 self.lossy(ty, &value, arg, given, want);
+                // What reads a text gives an optional, so what is around this may be right.
+                let is_text = *self.c.kind(value.ty) == Ty::Str;
+                let ty = if is_text { TypeTable::ERROR } else { ty };
                 Expr::new(ExprKind::Error, ty, span)
             }
         }

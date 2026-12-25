@@ -20,6 +20,8 @@ export struct Texts {
   back: string
   book_new_trip: string
   booking_deleted: string
+  /// Where the system has nothing for sharing. The original only runs where it has.
+  copied: string
   cancel: string
   close: string
   confirm: string

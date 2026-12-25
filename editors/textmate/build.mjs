@@ -323,7 +323,8 @@ const repository = {
           ]),
         ],
       },
-      declaration('struct', UPPER, 'entity.name.type.struct'),
+      // The library has some with a small letter: `float3`.
+      declaration('struct', NAME, 'entity.name.type.struct'),
       declaration('enum', UPPER, 'entity.name.type.enum'),
 
       // Themes: groups and values.
@@ -552,7 +553,7 @@ const repository = {
         [re`${START}(?:await|spawn)\b`, 'keyword.control.flow.async'],
         [re`${START}(?:in|is)\b`, 'keyword.operator.expression'],
         [re`${START}(?:export|async)\b`, 'storage.modifier'],
-        [re`${START}(?:static|mutating|pure|intrinsic)${NAME_AHEAD}`, 'storage.modifier'],
+        [re`${START}(?:private|static|mutating|pure|intrinsic)${NAME_AHEAD}`, 'storage.modifier'],
         [re`${START}(?:bind|raw)${VALUE_AHEAD}`, 'storage.modifier'],
         [re`${START}when${VALUE_AHEAD}`, 'keyword.control.conditional'],
         [re`${START}expect(?:(?=\()|${VALUE_AHEAD})`, 'keyword.other.expect'],

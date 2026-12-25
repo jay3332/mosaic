@@ -3,16 +3,20 @@
 /// Parts of a page, one shown at a time. Tabs that don't fit scroll sideways, and the chosen one may be out of sight at first. With so
 /// many, a `Select` is better.
 export component Tabs<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
-  /// A number after the words, such as how many things are behind it: `count: t => people_in(t).count`.
-  property count: ((T) -> int)? = none
+  property name: (T) -> Words
+  /// A number after the words, such as how many things are behind it: `count: t => people_in(t).count`. No number stands where it
+  /// gives `none`.
+  property count: ((T) -> int?)? = none
   property value: T
   /// What the chosen one shows.
   property children: View
   event change(value: T)
+
+  func counted(option: T) -> string =
+    if let number = count { number(option).map(n => "$n") ?? "" } else { "" }
 
   Column(gap: space.lg) {
     Box(align: .bottom_start) {
@@ -25,7 +29,7 @@ export component Tabs<T: Equatable> {
             Column(
               role: .tab,
               label: name(option),
-              hint: if let number = count { "${number(option)}" } else { "" },
+              hint: counted(option),
               selected: chosen,
               min_height: control.line,
               pad_x: space.sm,
@@ -45,8 +49,8 @@ export component Tabs<T: Equatable> {
               Box(height: 0px)
               Row(gap: raw 6px) {
                 Text(name(option), overflow: .clip)
-                if let number = count {
-                  Text("${number(option)}", font: font.caption.numeric, color: color.text_muted)
+                if counted(option) != "" {
+                  Text(counted(option), font: font.caption.numeric, color: color.text_muted)
                 }
               }
               if chosen {
@@ -68,7 +72,7 @@ context in_side_panel: bool = false
 
 /// An entry of a `SidebarLayout`. Highlighted while the app is at `href` or below it, and `href: "/"` only at the start itself.
 export component NavItem {
-  property text: string
+  property text: Words
   property href: string
   property icon: IconData? = none
   /// Instead of an icon, such as `Avatar(name: "Ana de Vries", diameter: 24px)`. It stands in the column of the icons, so that all words
@@ -142,11 +146,11 @@ export enum BarEdge { case top  case bottom }
 /// It stands in a `Column` before or after what scrolls, and doesn't scroll itself. The title gets shorter first. Where less than some
 /// letters of it are left, the actions go onto a line of their own. It is as wide as there is room.
 export component Bar {
-  property title: string = ""
+  property title: Words = ""
   /// How many lines the title may have. What is longer ends with "…".
   property max_lines: int = 1
   /// Small, below the title, and beside it where the bar is too low for both.
-  property text: string = ""
+  property text: Words = ""
   /// Shows an arrow before the title that leads back, as in a `Page`.
   property back: (() -> void)? = none
   /// Before the title: an `Avatar`, an `Icon`, or an `IconButton` with `offset_x: -space.sm`, so that its picture begins where the
@@ -302,7 +306,7 @@ layout TextAfter(gap: px) {
 ///
 /// What stands below everything, such as a player: `Column(width: .fill, height: .fill) { SidebarLayout(…) { … }  Bar(edge: .bottom) { … } }`.
 export component SidebarLayout {
-  property title: string
+  property title: Words
   /// `NavItem`s. A `Section(title: "Projects") { … }` around some of them puts a small title above them.
   property navigation: View
   /// Below the places, such as the signed-in person.
@@ -368,7 +372,7 @@ export component SidebarLayout {
 }
 
 component SidePanel {
-  property title: string
+  property title: Words
   property navigation: View
   property footer: View?
   property closable: bool = false
@@ -402,7 +406,7 @@ component SidePanel {
 /// wide, and keep what is written into them when the window gets narrower.
 export component DetailLayout {
   /// Of the details, up to two lines. Beside it is a cross that closes them.
-  property title: string
+  property title: Words
   /// Whether the details are shown.
   property open: bool
   /// Between its views is `space.lg`. A list, a group of rows or a table in it reaches up to the edges.
@@ -461,7 +465,7 @@ layout Within() {
 }
 
 component DetailPanel {
-  property title: string
+  property title: Words
   property details: View
   property actions: View?
   property is_wide: bool
@@ -527,7 +531,7 @@ component DetailPanel {
 /// The way from the start of the app to here. The last one is where the person is.
 export component Breadcrumbs {
   /// Words and places, in order.
-  property items: List<(string, string)>
+  property items: List<(Words, string)>
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
       Row(gap: space.xs) {
@@ -557,8 +561,8 @@ export component Breadcrumbs {
 ///
 /// It is as high as what is in it. `SidebarLayout` scrolls it; without one, `Scroll(width: .fill, height: .fill) { Page(…) { … } }` does.
 export component Page {
-  property title: string
-  property subtitle: string = ""
+  property title: Words
+  property subtitle: Words = ""
   /// Shows an arrow before the title, and says what it does, such as `back: () => router.push("/albums")`.
   property back: (() -> void)? = none
   /// Buttons beside the title.
@@ -584,8 +588,8 @@ export component Page {
 }
 
 component PageHead {
-  property title: string
-  property subtitle: string
+  property title: Words
+  property subtitle: Words
   property back: (() -> void)?
   property actions: View?
 
@@ -621,8 +625,8 @@ component PageHead {
 
 /// A part of a page with a title, and `space.lg` between its children.
 export component Section {
-  property title: string
-  property text: string = ""
+  property title: Words
+  property text: Words = ""
   /// 2 for a part of a page, 3 for a part of that, or of a `Dialog` or a `Sheet`.
   property level: int = 2
   /// Beside the title, such as `Link("All orders", href: "/orders")` or a small button. For several, put them into a `Row(gap: space.sm)`.
@@ -689,9 +693,9 @@ layout SideActions(high: px, gap: px) {
 /// }
 /// ```
 export component Disclosure {
-  property title: string
+  property title: Words
   /// Below the title, also while it is closed.
-  property text: string = ""
+  property text: Words = ""
   /// At the end of the line: a `Badge`, a number, a date.
   property end: View? = none
   property children: View

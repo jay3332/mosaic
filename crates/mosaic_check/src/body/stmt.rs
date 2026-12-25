@@ -1,13 +1,13 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::assigned::Assigned;
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
-use super::{Body, Part, Ret, VarKind};
+use super::{Body, LocalName, Part, Ret, VarKind};
 use crate::effects::EffectKind;
 use crate::refine::Facts;
 
@@ -51,6 +51,8 @@ impl<'a> Body<'_, 'a> {
         stmts: &'a [ast::Stmt],
         out: &mut Vec<Stmt>,
     ) -> Option<usize> {
+        let reported = self.c.diagnostics.len();
+        let mut leaves = None;
         for (i, stmt) in stmts.iter().enumerate() {
             let before = self.c.diagnostics.len();
             if !self.statement(stmt, out) {
@@ -67,9 +69,11 @@ impl<'a> Body<'_, 'a> {
                 }
                 stmts[i + 1..].iter().for_each(|s| self.not_reached(s));
             }
-            return Some(i);
+            leaves = Some(i);
+            break;
         }
-        None
+        self.after_guards(stmts, reported);
+        leaves
     }
 
     pub(super) fn unreachable(&mut self, span: Span) {
@@ -344,6 +348,16 @@ impl<'a> Body<'_, 'a> {
                 d.fix(FixStatus::Likely, "remove the `else`", rest, "")
             }));
         }
+        if let PatternKind::Name(_) = pattern.kind
+            && matches!(self.c.kind(found), Ty::Optional(_))
+            && let Some((_, LocalName::Var(var))) = self.names.last()
+            && self.vars[*var].span == pattern.span
+        {
+            // `_` would also match `none`.
+            let test = self.with_test(value_span, "== none");
+            let head = Span::new(span.file, span.start, block.span.start);
+            self.vars[*var].instead = Some((head, format!("if {test} ")));
+        }
         self.matched(&value, &ir, true);
         let otherwise = if otherwise.ty == TypeTable::NEVER {
             otherwise
@@ -352,6 +366,15 @@ impl<'a> Body<'_, 'a> {
         };
         let kind = StmtKind::LetPattern(ir, value, Some(otherwise));
         (Stmt { kind, span }, false)
+    }
+
+    /// `x == none` or `(await f()) != none` for the value at a place.
+    pub(super) fn with_test(&self, value: Span, with: &str) -> String {
+        let text = self.c.text(value);
+        match text.contains(' ') {
+            true => format!("({text}) {with}"),
+            false => format!("{text} {with}"),
+        }
     }
 
     /// The block of a `let … else` whose end can be reached.
@@ -492,25 +515,26 @@ impl<'a> Body<'_, 'a> {
         if frame.must_wait && !frame.in_defer {
             let text = self.c.text(span);
             let name = text.split(['(', '<']).next().unwrap_or(text);
-            self.report(
-                Diagnostic::error(
-                    "async.forgotten",
-                    span,
-                    format!("`{name}` is `async`, and nothing says whether to wait for it"),
-                )
-                .fix(
-                    FixStatus::Likely,
-                    "wait until it has ended",
-                    span.at_start(),
-                    "await ",
-                )
-                .fix(
-                    FixStatus::Likely,
-                    "let it run on its own",
-                    span.at_start(),
-                    "spawn ",
-                ),
+            let mut diagnostic = Diagnostic::error(
+                "async.forgotten",
+                span,
+                format!("`{name}` is `async`, and nothing says whether to wait for it"),
             );
+            // Both are effects, which the function may have to say.
+            let func = self.func.filter(|func| self.c.must_be_pure(*func));
+            let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
+            for (word, title) in [
+                ("await ", "wait until it has ended"),
+                ("spawn ", "let it run on its own"),
+            ] {
+                let mut edits = vec![Edit {
+                    span: span.at_start(),
+                    text: word.into(),
+                }];
+                edits.extend(needs.clone());
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+            }
+            self.report(diagnostic);
             return self.error(span);
         }
         self.effect(EffectKind::Start, span);
@@ -653,9 +677,11 @@ impl<'a> Body<'_, 'a> {
             span: value.map_or(span, |v| v.span),
         };
         let mut is_flexible = false;
+        let mut is_float_literal = false;
         let mut can_be_none = false;
         let result = value.map(|e| {
             is_flexible = self.is_flexible(e);
+            is_float_literal = super::flexible::is_float_literal(e);
             can_be_none = super::expr::can_be_none(e);
             if super::expr::is_only_none(e) {
                 part.ty = TypeTable::ERROR;
@@ -669,6 +695,7 @@ impl<'a> Body<'_, 'a> {
             open.push(super::Returned {
                 part,
                 is_flexible,
+                is_float_literal,
                 can_be_none,
                 has_type: value.is_none_or(|e| !super::expr::is_only_none(e)),
             });

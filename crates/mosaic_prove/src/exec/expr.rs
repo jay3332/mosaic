@@ -74,13 +74,7 @@ impl Machine<'_> {
                 None => self.any("a cell outside of its component", e.ty),
             },
             ExprKind::Global(id) => self.global(*id),
-            ExprKind::Token(id) => {
-                let around = frame.scope.as_ref().map(|s| s.instance().around.clone());
-                match around.as_ref().and_then(|a| a.tokens.get(id)) {
-                    Some(value) => value.clone(),
-                    None => self.token(*id),
-                }
-            }
+            ExprKind::Token(id) => self.token_at(frame.scope.as_ref(), *id),
             ExprKind::Unary(op, a) => {
                 let side = self.side().filter(|_| *op == UnaryOp::Not);
                 let value = self.on_side(side.map(|s| !s), |m| m.expr(a, frame));
@@ -158,7 +152,7 @@ impl Machine<'_> {
             ExprKind::Concat(parts) => {
                 let parts = self.all(parts, frame);
                 let texts: Vec<Text> = parts.iter().map(|p| self.text(p)).collect();
-                Value::Str(Text::joined(texts))
+                Value::Str(self.one_of_few(Text::joined(texts)))
             }
             ExprKind::Call(func, _, args) => {
                 let args = self.on_side(None, |m| m.all(args, frame));

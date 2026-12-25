@@ -4,13 +4,15 @@ use std::fmt::Write;
 
 use mosaic_base::{IndexVec, Span};
 use mosaic_ir::uses::{Body, Uses};
-use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId, TyId};
+use mosaic_ir::{
+    Code, CompId, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId, TyId,
+};
 
 use super::value::bit;
-use super::{Dest, Fun, Key, Problem, Var, tidy};
+use super::{Aside, Dest, Fun, Key, Problem, Var, tidy};
 use crate::analysis::target;
 use crate::context::{Cx, Param};
-use crate::host::Host;
+use crate::host::{Host, Instance};
 use crate::items::{Item, Needs, Op};
 use crate::names::{self, Names};
 use crate::types::layout::{Repr, members};
@@ -26,6 +28,12 @@ pub struct Made {
     pub problems: Vec<Problem>,
 }
 
+/// Names of the frames that the code of a component is in, from the outside in, and of what the functions around it have.
+pub(crate) const FRAMES: &[&str] = &[
+    "self", "b", "b2", "b3", "b4", "b5", "b6", "b7", "f", "cx", "data", "dirty", "before",
+    "parent", "pos",
+];
+
 /// How a function is called.
 pub(super) struct Shape<'p> {
     pub name: String,
@@ -36,8 +44,8 @@ pub(super) struct Shape<'p> {
     pub params: Vec<Param>,
     /// Its type, for one that is only used as a value: it gets that value as its first parameter.
     pub value: Option<TyId>,
-    /// `App *self`
-    pub instance: Option<String>,
+    /// The instance it runs in. A function value has it among its captures.
+    pub instance: Option<Instance>,
     pub ret: TyId,
     pub is_async: bool,
     /// Other files use it.
@@ -58,7 +66,7 @@ impl<'p> Shape<'p> {
                 .is_lambda(cx.program, func)
                 .then(|| cx.analysis.values[&func]),
             instance: if cx.has_instance(func) {
-                host.instance_param(needs, func)
+                host.instance_of(needs, func)
             } else {
                 None
             },
@@ -66,6 +74,11 @@ impl<'p> Shape<'p> {
             is_async: f.is_async,
             is_public: cx.is_public(func),
         }
+    }
+
+    /// Whether it is a function value with something in it.
+    pub fn has_data(&self) -> bool {
+        self.captures > 0 || (self.value.is_some() && self.instance.is_some())
     }
 
     /// The local of a parameter.
@@ -83,7 +96,7 @@ impl<'p> Shape<'p> {
                 .for_each(|name| names.reserve(name));
         }
         if self.instance.is_some() {
-            names.reserve("self");
+            FRAMES.iter().for_each(|name| names.reserve(name));
         }
         let of = |p: usize| match self.locals[self.local(p)].name.as_str() {
             "" => "it".to_owned(),
@@ -102,7 +115,9 @@ impl<'p> Shape<'p> {
         if let Some(ty) = self.value {
             all.push(format!("const struct {}_data *fn", cx.ty(needs, ty)));
         }
-        all.extend(self.instance.clone());
+        if let (Some(instance), None) = (&self.instance, self.value) {
+            all.push(instance.param());
+        }
         for (p, name) in names.iter().enumerate() {
             let ty = self.locals[self.local(p)].ty;
             all.push(match self.params[p] {
@@ -146,6 +161,11 @@ impl<'p> Cx<'p> {
             return;
         };
         let (name, fn_name) = (self.funcs[func].clone(), self.ty(&mut needs, ty).to_owned());
+        let instance = if self.has_instance(func) {
+            out.host.instance_of(&mut needs, func)
+        } else {
+            None
+        };
         if self.analysis.is_lambda(self.program, func) {
             needs.add(Item::Func(func));
             out.need_all(self, &needs);
@@ -192,6 +212,12 @@ impl<'p> Cx<'p> {
             let head = shape.head(self, &mut needs);
             let (_, names) = shape.names();
             let mut args = Vec::new();
+            let mut start = "  MOS_UNUSED(fn);\n".to_owned();
+            if let Some(instance) = &instance {
+                needs.add(Item::Closure(func));
+                start.clear();
+                args.push(format!("((const {name}_data *)fn)->{}", instance.name));
+            }
             for (p, (name, how)) in names.iter().zip(&given).enumerate() {
                 let ty = shape.locals[shape.local(p)].ty;
                 let place = if self.layouts.get(ty).by_pointer() {
@@ -220,13 +246,15 @@ impl<'p> Cx<'p> {
             };
             let callee = &self.funcs[target(self.program, func)];
             out.push(&format!(
-                "static {head} {{\n  MOS_UNUSED(fn);\n{unused}  {give}{callee}({});\n}}\n",
+                "static {head} {{\n{start}{unused}  {give}{callee}({});\n}}\n",
                 args.join(", ")
             ));
         }
-        out.push(&format!(
-            "static const struct {fn_name}_data {name}_value = {{MOS_FN_STATIC, {name}_call}};\n"
-        ));
+        if instance.is_none() {
+            out.push(&format!(
+                "static const struct {fn_name}_data {name}_value = {{MOS_FN_STATIC, {name}_call}};\n"
+            ));
+        }
     }
 
     /// The names of the captures in the struct of a function value.
@@ -249,6 +277,11 @@ impl<'p> Cx<'p> {
         let (name, fn_name) = (&self.funcs[func], self.ty(&mut needs, ty).to_owned());
         let f = &self.program.funcs[func];
         let mut text = format!("typedef struct {name}_data {{\n  struct {fn_name}_data fn;\n");
+        if self.has_instance(func)
+            && let Some(instance) = out.host.instance_of(&mut needs, func)
+        {
+            _ = writeln!(text, "  {};", instance.param());
+        }
         for (i, field) in self.capture_names(func).iter().enumerate() {
             let ty = f.locals[LocalId(i as u32)].ty;
             _ = writeln!(text, "  {} {field};", self.ty(&mut needs, ty));
@@ -264,6 +297,12 @@ impl<'p> Cx<'p> {
         needs.add(Item::Closure(func));
         let (name, f) = (&self.funcs[func], &self.program.funcs[func]);
         let (mut text, mut drops) = (String::new(), String::new());
+        if self.has_instance(func)
+            && let Some(instance) = out.host.instance_of(&mut needs, func)
+        {
+            let frame = instance.frame_of(&format!("c->{}", instance.name));
+            _ = writeln!(drops, "  mos_frame_drop({frame});");
+        }
         for (i, field) in self.capture_names(func).iter().enumerate() {
             let ty = f.locals[LocalId(i as u32)].ty;
             if let Some(drop) = self.drop(&mut needs, ty, &format!("c->{field}")) {
@@ -337,9 +376,11 @@ impl<'p> Cx<'p> {
         let (ok, bad) = (self.layouts.case_name(id, 0), self.layouts.case_name(id, 1));
         out.need_all(self, &needs);
         out.push(&format!(
-            "static {name} {function}(mos_str text) {{\n  \
+            "static {name} {function}(mos_str text, uint8_t names) {{\n  \
              mos_reader reader;\n  {value_name} value = {{0}};\n  \
-             bool ok = mos_json_start(&reader, text) && {read};\n  \
+             bool ok = mos_json_start(&reader, text);\n  \
+             reader.names = names;\n  \
+             ok = ok && {read};\n  \
              mos_json_stop(&reader);\n  \
              if (ok) return ({name}){{.tag = {ok}, .as.{} = value}};\n  \
              return ({name}){{.tag = {bad}, .as.{} = ({error_name}){{reader.error.message, reader.error.path}}}};\n}}\n",
@@ -391,13 +432,15 @@ impl<'p> Cx<'p> {
     }
 }
 
-/// Codes that only call a function which isn't written in Mosaic, for those that are used as values.
+/// Codes that only call a function which isn't written in Mosaic, for those that are used as values or are a part of a service.
 pub(crate) fn wrappers(
     program: &mosaic_ir::Program,
     analysis: &crate::analysis::Analysis,
 ) -> crate::maps::HashMap<FuncId, Code> {
     let mut out = crate::maps::HashMap::default();
-    for id in analysis.values.keys().copied() {
+    let implemented = (program.comps.iter()).filter_map(|comp| comp.implements.as_ref());
+    let methods = implemented.flat_map(|i| i.methods.iter());
+    for id in analysis.values.keys().chain(methods).copied() {
         let f = &program.funcs[id];
         if !matches!(f.body, FuncBody::Intrinsic(_) | FuncBody::Extern(..)) {
             continue;
@@ -427,22 +470,28 @@ pub(crate) fn wrappers(
 /// Translates a function that is written in Mosaic.
 pub fn lower(cx: &Cx, host: &dyn Host, func: FuncId) -> Made {
     let f = &cx.program.funcs[func];
+    let own = host.for_function(func);
+    let host = own.as_deref().unwrap_or(host);
     let mut needs = Needs::default();
     let shape = Shape::of(cx, host, &mut needs, func);
-    let FuncBody::Expr(body) = &f.body else {
-        return Made::default();
+    let (body, of) = match (&f.body, cx.wrappers.get(&func)) {
+        (FuncBody::Expr(body), _) => (body, Body::Func(func)),
+        (FuncBody::Intrinsic(_) | FuncBody::Extern(..), Some(code)) => {
+            (&code.expr, Body::Code(None, code))
+        }
+        _ => return Made::default(),
     };
     let mut made = lower_shape(
         cx,
         host,
         &shape,
         body,
-        Body::Func(func),
+        of,
         f.span,
         cx.analysis.recursive[func],
     );
     needs.extend(&made.needs);
-    if f.captures > 0 {
+    if shape.has_data() {
         needs.add(Item::Closure(func));
     }
     made.needs = needs;
@@ -506,6 +555,48 @@ fn lower_shape<'p>(
         text.push_str("}\n");
         return Made {
             text,
+            needs: fun.needs,
+            problems: fun.problems,
+        };
+    }
+}
+
+/// What a code of a component becomes in the C function that is written around it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Piece {
+    /// The statements.
+    pub aside: Aside,
+    /// What has to come before the function.
+    pub needs: Needs,
+    /// What couldn't be translated.
+    pub problems: Vec<Problem>,
+}
+
+/// Translates a code of a component. `write` evaluates it, or parts of it, and writes the statements that use the values. It can be called
+/// several times, of which the last one counts.
+pub(crate) fn piece<'p>(
+    cx: &Cx<'p>,
+    host: &dyn Host,
+    comp: Option<CompId>,
+    code: &'p Code,
+    indent: usize,
+    write: &mut dyn FnMut(&mut Fun<'_, 'p>),
+) -> Piece {
+    let uses = Uses::of(&cx.calls, Body::Code(comp, code));
+    let mut fun = Fun::new(cx, host, &uses, &code.locals, &code.expr, code.expr.ty);
+    loop {
+        fun.indent = indent;
+        FRAMES.iter().for_each(|name| fun.names.reserve(name));
+        let ((), aside) = fun.aside(|f| {
+            f.enter();
+            write(f);
+            f.leave();
+        });
+        if fun.again() {
+            continue;
+        }
+        return Piece {
+            aside,
             needs: fun.needs,
             problems: fun.problems,
         };
@@ -641,8 +732,20 @@ impl<'p> Fun<'_, 'p> {
         if is_recursive {
             _ = writeln!(text, "  MOS_CHECK_DEPTH({});", self.cx.at(span));
         }
+        let host = self.host;
+        let around = match &shape.instance {
+            Some(_) => host.prologue(&mut self.needs, &self.out),
+            None => String::new(),
+        };
+        let own = (shape.instance.as_ref()).map(|i| {
+            (
+                i,
+                mentions(&self.out, &i.name) || mentions(&around, &i.name),
+            )
+        });
         if shape.value.is_some() {
-            if shape.captures > 0 && mentions(&self.out, "c") {
+            let is_used = own.as_ref().is_some_and(|(_, is_used)| *is_used);
+            if shape.has_data() && (is_used || mentions(&self.out, "c")) {
                 _ = writeln!(
                     text,
                     "  const {0}_data *c = (const {0}_data *)fn;",
@@ -652,9 +755,16 @@ impl<'p> Fun<'_, 'p> {
                 text.push_str("  MOS_UNUSED(fn);\n");
             }
         }
-        if shape.instance.is_some() && !mentions(&self.out, "self") {
-            text.push_str("  MOS_UNUSED(self);\n");
+        match own {
+            Some((instance, true)) if shape.value.is_some() => {
+                _ = writeln!(text, "  {} = c->{};", instance.param(), instance.name);
+            }
+            Some((instance, false)) if shape.value.is_none() => {
+                _ = writeln!(text, "  MOS_UNUSED({});", instance.name);
+            }
+            _ => {}
         }
+        text.push_str(&around);
         for (_, name) in params {
             if !mentions(&self.out, name) {
                 _ = writeln!(text, "  MOS_UNUSED({name});");

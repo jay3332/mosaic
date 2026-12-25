@@ -3,6 +3,8 @@
 import { turn } from './tree.js';
 import { after } from './task.js';
 import { FOCUSABLE, focusing } from './focus.js';
+import { isBehind } from './layer.js';
+import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { readFiles } from './service.js';
 
@@ -34,6 +36,8 @@ export const isHere = n => n.isConnected && !n.closest('[inert]');
 export const press = { _over: false, _of: new Map };
 
 export const onClick = e => {
+  // A pointer doesn't reach it, but assistive technology may.
+  if (isBehind(e.target)) return e.preventDefault();            //?LAYER
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || n.localName === 'a'                                      //?LINK
   );
@@ -45,9 +49,9 @@ export const onClick = e => {
   if (n?._click) turn(n._click, e, n);
   // The link around something that was clicked, or that is disabled, isn't followed.
   if (link && link !== n) e.preventDefault();                   //?LINK
-  else if (link?._go) {                                         //?ROUTER
+  else if (link?._go && insideOf(link)) {                       //?ROUTER
     e.preventDefault();                                         //?ROUTER
-    turn(link._go, link.getAttribute('href').trim());           //?ROUTER
+    turn(link._go, insideOf(link));                             //?ROUTER
   }                                                             //?ROUTER
 };
 export const onDoubleClick = e => {
@@ -187,6 +191,7 @@ export const moveDrag = (p, e, phase) => {
     $delta: { $x: (x - last[0]) * mirror, $y: y - last[1] },
     $velocity: { $x: speed[0], $y: speed[1] },
     $size: { $width: width, $height: height },
+    $claimed: p._owner === el,
   });
 };
 
@@ -287,14 +292,29 @@ export const isApple = () => /Mac|iP/.test(navigator.platform);
 export const keyNumber = key =>
   'Enter,Tab,Space,Escape,Backspace,Delete,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Home,End,PageUp,PageDown,Insert,ContextMenu,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12'
     .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || ([...key].length === 1 ? 0 : 29);
+/** What an American keyboard has where the name of the key doesn't say it. */
+export const SIGNS = {
+  Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',
+  Comma: ',', Period: '.', Slash: '/', IntlBackslash: '<',
+};
+/** What a key types without Shift and Alt, in Latin letters. Only some browsers know the keyboard. In others, it is a guess for signs. */
+export const baseOf = e => {
+  if (keyNumber._keys === undefined) {
+    keyNumber._keys = null;
+    navigator.keyboard?.getLayoutMap?.().then(keys => keyNumber._keys = keys, () => {});
+  }
+  const own = e.key.toLowerCase(), isKnown = !e.altKey && (!e.shiftKey || own !== e.key), isLatin = key => key && /^[\0-\u024f\u1e00-\u1eff]*$/.test(key);
+  return [isKnown ? own : keyNumber._keys?.get(e.code), SIGNS[e.code] || /^(?:Key|Digit)(.)$/.exec(e.code)?.[1].toLowerCase()].find(isLatin) || own;
+};
 /** The std's `Key` */
 export const keyData = e => {
-  const named = keyNumber(e.key), command = isApple() ? e.metaKey : e.ctrlKey;
+  const named = keyNumber(e.key), types = !named || named === 3;
   return {
     $named: named,
-    $text: named && named !== 3 ? '' : command ? e.key.toLowerCase() : e.key,
+    $text: types ? e.key : '',
     $modifiers: modifiers(e),
     $repeated: e.repeat,
-    $command: command,
+    $command: isApple() ? e.metaKey : e.ctrlKey,
+    $base: types ? baseOf(e) : '',
   };
 };

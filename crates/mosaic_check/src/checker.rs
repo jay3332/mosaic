@@ -8,6 +8,7 @@ use mosaic_ir::{
     GlobalId, OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
     print,
 };
+use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
@@ -44,6 +45,10 @@ pub struct Checked {
     pub index: SemanticIndex,
     /// The files that `asset` names, each once.
     pub assets: Vec<Asset>,
+    /// The texts that people read. Empty for a program that has neither translations nor a `language`, and for one with mistakes.
+    pub texts: Texts,
+    /// The translations of the package that was checked, without those of its dependencies.
+    pub translations: Vec<File>,
 }
 
 impl Checked {
@@ -165,6 +170,8 @@ pub(crate) struct Checker<'a> {
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
     pub trait_names: IndexVec<TraitId, TypeParams>,
+    /// The services that a service implements with `for` or a component provides, with the places of their names there.
+    pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
     /// Definitions of all members of services, by their names in the text.
@@ -178,7 +185,16 @@ pub(crate) struct Checker<'a> {
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
+    /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
+    pub codable: Set<StructId>,
+    pub codable_blocks: Set<ExtendId>,
     pub lang: Lang,
+    /// What is kept to find texts for people.
+    pub notes: crate::language::Notes<'a>,
+    /// The texts that people read, found at the end.
+    pub texts: Texts,
+    /// The translations of the package that is checked.
+    pub translations: Vec<File>,
     /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
@@ -200,6 +216,8 @@ pub(crate) struct Checker<'a> {
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
     pub pending_proofs: Vec<crate::consts::PendingProof>,
+    /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
+    pub unclear_with: Set<Span>,
     /// Unknown names that were reported, so that one missing import is one error.
     pub reported: Set<(ModuleId, Symbol)>,
     /// Type parameters that nothing declares, each with the item in which it was reported.
@@ -283,6 +301,7 @@ impl<'a> Checker<'a> {
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
+            implemented: Vec::new(),
             service_cells: Map::default(),
             service_defs: Map::default(),
             event_enums: Map::default(),
@@ -292,7 +311,12 @@ impl<'a> Checker<'a> {
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
+            codable: Set::default(),
+            codable_blocks: Set::default(),
             lang: Lang::default(),
+            notes: crate::language::Notes::new(project),
+            texts: Texts::default(),
+            translations: Vec::new(),
             behind_at: None,
             defaults: Map::default(),
             default_effects: Vec::new(),
@@ -303,6 +327,7 @@ impl<'a> Checker<'a> {
             passed: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
+            unclear_with: Set::default(),
             reported: Set::default(),
             undeclared: Set::default(),
             follow_facts: false,
@@ -371,6 +396,8 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             index: self.index,
             assets: self.assets,
+            texts: self.texts,
+            translations: self.translations,
         };
         let here = self.here;
         Some(Looked { checked, here })

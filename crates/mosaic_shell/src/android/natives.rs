@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use jni::errors::{Result, ThrowRuntimeExAndDefault};
+use jni::errors::{Error, Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JClass, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, NativeMethod, native_method};
@@ -44,8 +44,8 @@ const METHODS: &[NativeMethod] = &[
     ) },
     native_method! { fn scroll(dx: jfloat, dy: jfloat, x: jfloat, y: jfloat, meta: jint, time: jlong) },
     native_method! { fn key(
-        down: jboolean, code: jint, scan: jint, typed: JString, own: JString, dead: jboolean, meta: jint, repeat: jboolean,
-        time: jlong
+        down: jboolean, code: jint, scan: jint, typed: JString, own: JString, plain: JString, dead: jboolean, meta: jint,
+        repeat: jboolean, time: jlong
     ) -> jboolean },
     native_method! { fn commit(text: JString, caret: jint) },
     native_method! { fn compose(text: JString, caret: jint) },
@@ -396,15 +396,14 @@ fn key(
     scan: jint,
     typed: JString,
     own: JString,
+    plain: JString,
     dead: jboolean,
     meta: jint,
     repeat: jboolean,
     time: jlong,
 ) -> Result<jboolean> {
-    let (typed, own) = (
-        string(env, &typed)?.unwrap_or_default(),
-        string(env, &own)?.unwrap_or_default(),
-    );
+    let text = |text: &JString| Ok::<_, Error>(string(env, text)?.unwrap_or_default());
+    let (typed, own, plain) = (text(&typed)?, text(&own)?, text(&plain)?);
     let Some((_, window)) = window(env, &this) else {
         return Ok(false);
     };
@@ -414,6 +413,7 @@ fn key(
         scan,
         typed: &typed,
         own: &own,
+        plain: &plain,
         dead,
         meta,
         repeat,

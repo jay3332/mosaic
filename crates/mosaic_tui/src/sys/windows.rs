@@ -2,12 +2,12 @@
 
 use std::ffi::c_void;
 use std::io;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GlobalFree, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED,
+    CloseHandle, FILETIME, GlobalFree, HANDLE, INVALID_HANDLE_VALUE, SYSTEMTIME, WAIT_FAILED,
 };
 use windows_sys::Win32::System::Console::{
     CONSOLE_SCREEN_BUFFER_INFO, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
@@ -26,6 +26,9 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
+};
+use windows_sys::Win32::System::Time::{
+    FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -508,4 +511,29 @@ pub(crate) fn open_url(url: &str) -> bool {
     };
     // The documentation wants it to be compared like this.
     result as usize > 32
+}
+
+pub(crate) fn utc_offset(at: f64) -> f64 {
+    /// From 1601 to 1970, in steps of 100 ns.
+    const FROM_1601: f64 = 116_444_736_000_000_000.0;
+    let utc = (at.floor() * 10_000.0 + FROM_1601).max(0.0) as u64;
+    // SAFETY: these only write to the variables here, for which all zeros are valid.
+    unsafe {
+        let from = FILETIME {
+            dwLowDateTime: utc as u32,
+            dwHighDateTime: (utc >> 32) as u32,
+        };
+        let mut parts: SYSTEMTIME = std::mem::zeroed();
+        let mut local: SYSTEMTIME = std::mem::zeroed();
+        let mut to: FILETIME = std::mem::zeroed();
+        let done = FileTimeToSystemTime(&raw const from, &raw mut parts) != 0
+            && SystemTimeToTzSpecificLocalTime(null(), &raw const parts, &raw mut local) != 0
+            && SystemTimeToFileTime(&raw const local, &raw mut to) != 0;
+        if !done {
+            return 0.0;
+        }
+        let local = u64::from(to.dwHighDateTime) << 32 | u64::from(to.dwLowDateTime);
+        // Both without the part of a second that the system leaves out.
+        ((local as f64 - utc as f64) / 10_000_000.0).round() * 1000.0
+    }
 }

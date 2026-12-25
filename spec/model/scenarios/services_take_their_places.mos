@@ -1,0 +1,67 @@
+/// `store` uses `journal`, so `journal` is complete first and stands before it in the tree, and both stand before the window. At the end they
+/// go the other way round, in one turn: the watch of the journal doesn't hear what the store writes there last.
+component App {
+  consume store
+  Button(on click => store.add()) { "add" }
+  mount {
+    defer print("window ends")
+    print("window")
+  }
+}
+
+service store {
+  consume journal
+  state made = say("make store")
+  state count = 0
+  func add() { count += 1 }
+  mount {
+    defer {
+      print("store ends with $count")
+      journal.write("store is gone")
+    }
+    print("store")
+    journal.write("store is there")
+  }
+}
+
+service journal {
+  state last: string = ""
+  func write(line: string) { last = line }
+}
+
+service Numbered for journal {
+  state made = say("make journal")
+  state last: string = ""
+  state count = 0
+  func write(line: string) {
+    count += 1
+    last = line
+  }
+  watch last { print("$count: $last") }
+  mount {
+    defer print("journal ends with $count lines")
+    print("journal")
+  }
+}
+
+func say(text: string) -> int {
+  print(text)
+  return 0
+}
+
+test "services take their places" {
+  let view = render App() with { journal: Numbered() }
+  view.find(.button, "add").click()
+}
+
+/* log
+make journal
+make store
+journal
+store
+window
+1: store is there
+window ends
+store ends with 1
+journal ends with 2 lines
+*/

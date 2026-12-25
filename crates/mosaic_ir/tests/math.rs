@@ -217,6 +217,28 @@ fn exact_results() {
         assert_eq!(math::sin_degrees(degrees), sin);
         assert_eq!(math::cos_degrees(degrees), cos);
     }
+    // Nothing is nearer: with 50 digits, they are 0.70710678118654752440… and 0.86602540378443864676….
+    let sixty = 0.866_025_403_784_438_6;
+    let of_eight = [0.0, 0.707_106_781_186_547_6, 1.0, 0.707_106_781_186_547_6];
+    let of_twelve = [0.0, 0.5, sixty, 1.0, sixty, 0.5];
+    for turn in [-720, -360, 0, 360, 3600] {
+        for i in 0..8 {
+            let expected = if i < 4 { of_eight[i] } else { -of_eight[i - 4] };
+            let degrees = f64::from(turn) + 45.0 * i as f64;
+            assert_eq!(math::sin_degrees(degrees), expected);
+            assert_eq!(math::cos_degrees(degrees - 90.0), expected);
+        }
+        for i in 0..12 {
+            let expected = if i < 6 {
+                of_twelve[i]
+            } else {
+                -of_twelve[i - 6]
+            };
+            let degrees = f64::from(turn) + 30.0 * i as f64;
+            assert_eq!(math::sin_degrees(degrees), expected);
+            assert_eq!(math::cos_degrees(degrees - 90.0), expected);
+        }
+    }
     assert!((math::sin_degrees(30.0) - 0.5).abs() < 2e-16);
     for (x, asin, acos) in [
         (0.0, 0.0, 90.0),
@@ -345,6 +367,88 @@ fn numbers(source: &str, keyword: &str) -> Vec<(String, Vec<f64>)> {
         }
     }
     out
+}
+
+/// The functions of `float32` give what the more precise ones for `float` give, rounded, except for a few arguments in a billion, where they give
+/// the number beside it. More arguments with `MATH_ROUNDS`, and the counts with `--nocapture`.
+#[test]
+fn float32_is_rounded_right() {
+    let rounds = std::env::var("MATH_ROUNDS").map_or(ROUNDS, |rounds| rounds.parse().unwrap());
+    let mut r = Rng(7);
+    let narrow = |x: f64| f64::from(x as f32);
+    // How many arguments, and how many wrong results.
+    let mut counts = [("sin", 0_u64, 0_u64), ("exp", 0, 0), ("pow", 0, 0)];
+    let mut check = |which: usize, got: f64, want: f64, x: f64, y: f64| {
+        let (name, tried, wrong) = &mut counts[which];
+        *tried += 1;
+        if got.to_bits() == narrow(want).to_bits() || got.is_nan() && want.is_nan() {
+            return;
+        }
+        *wrong += 1;
+        let apart = (got as f32).to_bits().abs_diff((want as f32).to_bits());
+        assert!(apart == 1, "{name}({x:?}, {y:?}) = {got:?}, not {want:?}");
+    };
+    for _ in 0..rounds {
+        for x in [
+            r.range(-10.0, 10.0),
+            r.wide(-20.0, 100.0),
+            r.wide(-13.0, -9.0),
+        ]
+        .map(narrow)
+        {
+            check(0, math::sin_float32(x), math::sin(x), x, 0.0);
+        }
+        for x in [r.range(-5.0, 5.0), r.range(-110.0, 95.0)].map(narrow) {
+            check(1, math::exp_float32(x), math::exp(x), x, 0.0);
+        }
+        // Halves too, because `pow` multiplies for those.
+        let halves = r.range(-40.0, 40.0).floor() / 2.0;
+        for (x, y) in [
+            (r.range(0.0, 1.0), r.range(0.0, 3.0)),
+            (r.range(0.0, 1000.0), r.range(-3.0, 3.0)),
+            (r.wide(-149.0, 128.0).abs(), r.range(-30.0, 30.0)),
+            (r.range(0.0, 2000.0).floor() / 16.0, halves),
+        ] {
+            let x = narrow(x);
+            check(2, math::pow_float32(x, y), math::pow(x, y), x, y);
+        }
+    }
+    let infinity = f64::INFINITY;
+    for x in [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        2.0,
+        -2.0,
+        infinity,
+        -infinity,
+        f64::NAN,
+    ] {
+        check(0, math::sin_float32(x), math::sin(x), x, 0.0);
+        check(1, math::exp_float32(x), math::exp(x), x, 0.0);
+        for y in [
+            0.0,
+            1.0,
+            -1.0,
+            2.0,
+            3.0,
+            0.5,
+            1e40,
+            infinity,
+            -infinity,
+            f64::NAN,
+        ] {
+            check(2, math::pow_float32(x, y), math::pow(x, y), x, y);
+        }
+    }
+    for (name, tried, wrong) in counts {
+        println!("{name}: {wrong} of {tried} are wrong");
+        assert!(
+            wrong <= 1 + tried / 10_000_000,
+            "{name}: {wrong} of {tried}"
+        );
+    }
 }
 
 #[test]

@@ -50,6 +50,7 @@ pub(crate) struct Recipe {
 pub(crate) enum Ingredient {
     Each(Rc<Node>),
     Same(Rc<[u32]>),
+    Whole(Rc<Node>),
 }
 
 /// What isn't needed on which card any more.
@@ -65,6 +66,7 @@ impl Recipe {
         let args = args.iter().map(|arg| match arg {
             Arg::Each(data) => Ingredient::Each(data.0.clone()),
             Arg::Same(words) => Ingredient::Same(words.clone()),
+            Arg::Whole(data) => Ingredient::Whole(data.0.clone()),
         });
         Self {
             kernel: kernel.clone(),
@@ -76,6 +78,7 @@ impl Recipe {
         let args = self.args.iter().map(|arg| match arg {
             Ingredient::Each(node) => Arg::Each(Data::of(node.clone())),
             Ingredient::Same(words) => Arg::Same(words.clone()),
+            Ingredient::Whole(node) => Arg::Whole(Data::of(node.clone())),
         });
         args.collect()
     }
@@ -83,7 +86,7 @@ impl Recipe {
     /// How many kernels have to run one after the other to make this, if everything is lost.
     pub fn depth(&self) -> u32 {
         let depths = self.args.iter().map(|arg| match arg {
-            Ingredient::Each(node) => node.state.borrow().depth,
+            Ingredient::Each(node) | Ingredient::Whole(node) => node.state.borrow().depth,
             Ingredient::Same(_) => 0,
         });
         1 + depths.max().unwrap_or(0)

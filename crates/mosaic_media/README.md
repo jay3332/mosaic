@@ -49,10 +49,10 @@ Not supported by them: layers 1 and 2 of MPEG, MP3 with a free bit rate, Vorbis 
 | --- | --- | --- |
 | Linux | PulseAudio, then PipeWire, then ALSA, all loaded when they are needed | MPRIS over D-Bus |
 | Windows | WASAPI | `SystemMediaTransportControls`, which need the program's window |
-| macOS, iOS | CoreAudio | `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, and `AVAudioSession` on phones |
+| macOS, iOS | CoreAudio | `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, and `AVAudioSession` on phones. They work only while the first thread runs its loop, as it does in every program with a window |
 | Android | AAudio, from Android 8 on | `MediaSession` with a notification, in `android/java/dev/mosaic/Media.java` |
 
-When a device goes or the person chooses another, the sound goes on there from the same frame. Without a device the time runs in silence, and one is looked for every three seconds.
+When a device goes or the person chooses another, the sound goes on there from the same frame. So a computer plays on over its loudspeakers when headphones are pulled out, as its other programs do, and a phone pauses. Without a device the time runs in silence, and one is looked for every three seconds.
 
 On phones, a player with `Controls` takes the sound from other programs, and gives it back. A player that shall be heard together with others has none.
 

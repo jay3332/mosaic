@@ -43,8 +43,12 @@ pub(super) struct State {
     lines: OnceCell<Vec<u32>>,
     /// Some `{` of the file is never closed. Known with `pairs`.
     open_brace: bool,
+    /// Whether some `}` in the file closes nothing.
+    stray_brace: bool,
     /// Where a bracket starts that isn't closed, and where that was noticed.
     unclosed: Vec<(u32, u32)>,
+    /// Where a `{` was expected first, since the last `}` that closed nothing.
+    no_brace: Option<u32>,
     /// The start of the item in which too deep nesting was reported.
     deep_in: Option<usize>,
     /// The first token of the current item.
@@ -61,6 +65,8 @@ pub(super) struct State {
     pub(super) let_again: Option<(usize, bool)>,
     /// The first and the last token of one line that should have been on a line of their own.
     pub(super) crowded: Option<(usize, usize)>,
+    /// The last `,` after which a line ended that was read as a statement.
+    pub(super) comma: Option<usize>,
     /// The last `e ?? return`.
     pub(super) leaving: Option<super::foreign::Leaving>,
     /// The token after the last block that stood on its own.
@@ -269,6 +275,8 @@ impl Parser<'_> {
             let pairs = match_brackets(&self.tokens);
             let mut all = self.tokens.iter().zip(&pairs);
             self.recovery.open_brace = all.any(|(t, p)| t.kind == T::LBrace && *p == NO_PAIR);
+            let mut all = self.tokens.iter().zip(&pairs);
+            self.recovery.stray_brace = all.any(|(t, p)| t.kind == T::RBrace && *p == NO_PAIR);
             self.recovery.pairs = Some(pairs);
         }
         let pairs = self.recovery.pairs.as_deref().unwrap_or_default();
@@ -366,7 +374,9 @@ impl Parser<'_> {
     /// A declaration that is indented further than the bracket's line is misplaced instead.
     pub(super) fn at_outer_item(&mut self, open: usize) -> bool {
         if !self.tok.newline_before
-            || !(self.starts_item() || self.recovery.block == open && self.starts_member())
+            || !(self.starts_item()
+                || self.starts_method()
+                || self.recovery.block == open && self.starts_member())
         {
             return false;
         }
@@ -395,6 +405,116 @@ impl Parser<'_> {
                 T::Property | T::Event | T::State | T::Computed | T::Consume | T::Mount | T::Watch
             )
             && self.declares()
+    }
+
+    /// True at `mutating func` and the like, which only stand in a type.
+    #[inline]
+    fn starts_method(&self) -> bool {
+        matches!(self.tok.kind, T::Mutating | T::Static | T::Pure)
+            && !self.nth_token(1).newline_before
+            && matches!(
+                self.nth(1),
+                T::Func | T::Async | T::Mutating | T::Static | T::Pure | T::Intrinsic
+            )
+    }
+
+    /// Whether what follows is meant to be in braces, though the `{` in front of it is missing: lines that are indented
+    /// further than this one, or a `}` on the same line that closes nothing in it.
+    pub(super) fn lacks_brace(&mut self) -> bool {
+        if is_closer(self.tok.kind) {
+            return false;
+        }
+        if self.tok.newline_before {
+            return self.indent(self.tok.span.start) > self.indent(self.prev.span.start);
+        }
+        let mut depth = 0u32;
+        let mut close = None;
+        for (i, token) in self.tokens.iter().enumerate().skip(self.pos).take(256) {
+            match token.kind {
+                _ if token.newline_before => return false,
+                T::LParen | T::LBracket | T::LBrace | T::StrStart | T::StrOpen => depth += 1,
+                T::RBrace if depth == 0 => {
+                    close = Some(i);
+                    break;
+                }
+                kind if is_closer(kind) => match depth.checked_sub(1) {
+                    Some(less) => depth = less,
+                    None => return false,
+                },
+                _ => {}
+            }
+        }
+        let Some(close) = close else { return false };
+        let Some(open) = self.pair(close) else {
+            return true;
+        };
+        self.tokens
+            .get(open + 1..=self.pos)
+            .is_some_and(|between| between.iter().any(|t| t.newline_before))
+    }
+
+    /// The same after a function, which has no body in some places: then the indentation alone says nothing.
+    pub(super) fn lacks_body(&mut self) -> bool {
+        if self.starts_item() || self.starts_method() || self.starts_member() || !self.lacks_brace()
+        {
+            return false;
+        }
+        // This looks for all brackets.
+        let _ = self.pair(self.pos);
+        self.recovery.stray_brace
+    }
+
+    /// Reports that `what`, which begins with a `{`, isn't here. If only the `{` is missing, the rest is read with
+    /// `read`, one line at a time.
+    pub(super) fn no_brace(&mut self, what: &str, mut read: impl FnMut(&mut Self)) {
+        if !self.lacks_brace() {
+            self.expected(what);
+            self.recovery.no_brace.get_or_insert(self.tok.span.start);
+            return;
+        }
+        let one_line = !self.tok.newline_before;
+        let line = self.indent(self.prev.span.start);
+        let at = self.missing();
+        let was_quiet = self.quiet();
+        let found = self.found();
+        self.hush();
+        self.deeper(|p| {
+            let outer = std::mem::replace(&mut p.ctx, super::Ctx::BLOCK);
+            while !(is_closer(p.tok.kind)
+                || p.tok.newline_before && (one_line || p.indent(p.tok.span.start) <= line))
+            {
+                if !p.eat(T::Semi) {
+                    read(p);
+                }
+            }
+            p.ctx = outer;
+        });
+        // Further left it closes something else.
+        let closes = self.at(T::RBrace)
+            && !(self.tok.newline_before && self.indent(self.tok.span.start) < line);
+        if closes {
+            self.bump();
+        }
+        if !was_quiet {
+            let mut diagnostic = Diagnostic::error(
+                "syntax.expected",
+                at,
+                format!("expected {what}, but {found}"),
+            );
+            if closes {
+                diagnostic = diagnostic.fix(FixStatus::Likely, "add `{`", at, " {");
+            }
+            self.report(diagnostic);
+        }
+    }
+
+    /// At a `}` that closes nothing. If a `{` was missing before it, all that is in between was read one level too far
+    /// outside.
+    pub(super) fn stray_brace(&mut self) {
+        if let Some(start) = self.recovery.no_brace.take() {
+            let region = (start, self.tok.span.start);
+            self.recovery.unclosed.push(region);
+        }
     }
 
     /// Reports that the bracket at `open` is not closed, which was noticed at the current token.
@@ -569,7 +689,8 @@ impl Parser<'_> {
                     | T::Trait
                     | T::Extend
                     | T::Func
-            ) || self.at_outer_item(open)
+            ) || self.at_loose_member() && self.pair(open).is_none()
+                || self.at_outer_item(open)
                 || self.at_next_field(open))
     }
 

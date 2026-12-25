@@ -52,6 +52,12 @@ pub(crate) enum Duty {
 impl<'a> Checker<'a> {
     /// The type that is written, or [`TypeTable::ERROR`] after a report.
     pub fn written(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
+        let id = self.written_kind(ty, scope);
+        self.notes.written(ty, scope.module, &scope.names);
+        id
+    }
+
+    fn written_kind(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
         match &ty.kind {
             TypeKind::Error => TypeTable::ERROR,
             TypeKind::Optional(inner) => {

@@ -1,0 +1,129 @@
+/// A small program with everything that a translation can do.
+enum Gender { case female  case male  case unknown }
+
+func files(count: int) -> Words = "$count files"
+func added(name: string, count: int, gender: Gender) -> Words = "$name added $count photos".by(gender)
+func door(is_open: bool) -> Words = "The door is moving".by(is_open)
+func rated(stars: float, by: int64) -> Words = "${stars.text(digits: 1)} stars from ${by.compact()} people"
+/// The same hole twice, and in another order.
+func moved(what: string, from: string, to: string) -> Words = "Moved $what from $from to $to"
+/// A text in the hole of another one.
+func owner(name: string?) -> Words = "Owner: ${name ?? "nobody"}"
+/// Only one language has it.
+func colored(name: string) -> Words = "Color of $name"
+/// What stands in holes is evaluated once and in this order, although German changes it.
+func taken() -> Words {
+  var names = ["Ada", "Grace", "Edith"]
+  let text: Words = "Took ${names.pop() ?? "nobody"}, and ${names.count} are left"
+  return text
+}
+const step_names: List<Words> = ["Address", "Payment"]
+func steps() -> string = step_names.listed()
+func greeting(name: string, hello: Words = "Hello") -> Words = "$hello, $name!"
+func greet() -> Words = greeting("Ada")
+
+struct Step { number: int, name: Words = "Step" }
+component Bar {
+  property title: Words = "Steps"
+  property note: Words? = "All of them"
+  Column { Text(title)  if let text = note { Text(text) }  Text(Step(1).name) }
+}
+
+component Terms {
+  state read: List<string> = []
+  Column {
+    Text { "Read the " Span("terms", on click => read.push("terms")) " and the " Span("rules", on click => read.push("rules")) }
+    Text { "You read " Span("${read.count} parts", color: color.text_accent) }
+    Text(read.listed())
+  }
+}
+
+component Page {
+  state count: int = 1
+  Column {
+    Terms()
+    Bar()
+    Button("Add one", on click => count += 1)
+    Text(files(count))
+    provide locale = Locale.of("ru") { Text(files(count)) }
+  }
+}
+
+test "in English" {
+  expect [files(0), files(1), files(2)] == ["No files", "1 file", "2 files"]
+  expect added("Ada", count: 1, gender: .female) == "Ada added a photo"
+  expect added("Ada", count: 3, gender: .male) == "Ada added 3 photos"
+  expect door(true) == "The door is moving"
+  expect rated(1.0, by: 1_200_000) == "1.0 stars from 1.2M people"
+  expect rated(1.0, by: 1) == "1.0 stars from 1 person"
+  expect moved("a", from: "b", to: "c") == "Moved a from b to c"
+  expect [owner("Ada"), owner(none)] == ["Owner: Ada", "Owner: nobody"]
+  expect colored("a") == "Color of a"
+  expect taken() == "Took Edith, and 2 are left"
+  expect steps() == "Address and Payment"
+  expect greet() == "Hello, Ada!"
+}
+
+test "in German" with { locale: Locale.of("de") } {
+  expect [files(0), files(1), files(2)] == ["Keine Dateien", "Eine Datei", "2 Dateien"]
+  expect added("Ada", count: 1, gender: .female) == "Ada hat ihr erstes Foto hinzugefügt"
+  expect added("Ada", count: 1, gender: .unknown) == "Ada hat ein Foto hinzugefügt"
+  expect added("Ada", count: 3, gender: .male) == "Ada hat 3 Fotos hinzugefügt"
+  expect [door(true), door(false)] == ["Die Tür geht auf", "Die Tür geht zu"]
+  expect rated(1.0, by: 1_200_000) == "1,0 Sterne von 1,2\u{a0}Mio. Leuten"
+  expect rated(4.5, by: 1) == "4,5 Sterne von einer Person"
+  expect moved("a", from: "b", to: "c") == "Von b nach c verschoben: a (jetzt in c)"
+  expect [owner("Ada"), owner(none)] == ["Besitzer: Ada", "Besitzer: niemand"]
+  expect colored("a") == "Farbe von a"
+  expect taken() == "Noch 2 ohne Edith"
+  expect steps() == "Adresse und Zahlung"
+  expect greet() == "Hallo, Ada!"
+}
+
+test "in Austria, which has a file of its own" with { locale: Locale.of("de-AT") } {
+  expect [files(1), files(2)] == ["Eine Datei", "2 Dateien"]
+  expect steps() == "Anschrift und Zahlung"
+}
+
+test "in Switzerland, which has none" with { locale: Locale.of("de-CH") } {
+  expect files(1) == "Eine Datei"
+  expect rated(1234.5, by: 3) == "1'234.5 Sterne von 3 Leuten"
+}
+
+test "in British English, which isn't the usual one" with { locale: Locale.of("en-GB") } {
+  expect [colored("a"), files(1)] == ["Colour of a", "1 file"]
+}
+
+test "in Australia, which writes like Britain" with { locale: Locale.of("en-AU") } {
+  expect colored("a") == "Colour of a"
+}
+
+test "in a language that the program doesn't have" with { locale: Locale.of("ja") } {
+  expect [colored("a"), files(1)] == ["Color of a", "1 file"]
+}
+
+test "in Russian, with four forms" with { locale: Locale.of("ru") } {
+  expect [files(1), files(2), files(5), files(11), files(21)] == ["1 файл", "2 файла", "5 файлов", "11 файлов", "21 файл"]
+  expect files(-2) == "-2 файла"
+}
+
+test "in a window" {
+  let view = render Page()
+  expect view.text.contains("Read the terms and the rules") && view.text.contains("1 file") && view.text.contains("1 файл")
+  expect ["Steps", "All of them", "Step"].all(text => view.text.contains(text))
+  view.find(.button, "Add one").click()
+  expect view.text.contains("2 files") && view.text.contains("2 файла")
+}
+
+test "in a window in German" {
+  let view = render Page() with { locale: Locale.of("de") }
+  expect view.text.contains("Lies die Regeln und die Bedingungen") && view.text.contains("Du hast 0 Teile gelesen")
+  expect ["Schritte", "Alle", "Schritt"].all(text => view.text.contains(text))
+  expect view.text.contains("Eine Datei") && view.text.contains("1 файл")
+  view.find(.button, "Regeln").click()
+  expect view.text.contains("Du hast einen Teil gelesen") && view.text.contains("rules")
+  view.find(.button, "Bedingungen").click()
+  expect view.text.contains("Du hast 2 Teile gelesen") && view.text.contains("rules und terms")
+}
+// One number with two places in a text has one form.
+export func twice(n: int) -> Words = "$n of $n files"

@@ -8,14 +8,15 @@ use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
+use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
-use crate::again::is_inside;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
@@ -347,25 +348,39 @@ impl<'a> Body<'_, 'a> {
                 span: given.name,
             });
         }
-        if self.c.lang.claim == Some(func) && !self.claims(given.name) {
+        if self.c.lang.claim == Some(func) && !self.claims(func, given.name) {
             return self.error(span);
         }
         let lang = &self.c.lang;
         let json = match () {
-            () if lang.encode == Some(func) && called.given.get(1) != Some(&true) => {
-                Some(JsonOp::Encode)
-            }
+            // With more than the value, it is a call like others.
+            () if called.given.iter().skip(1).any(|is_given| *is_given) => None,
+            () if lang.encode == Some(func) => Some(JsonOp::Encode),
             () if lang.decode == Some(func) => Some(JsonOp::Decode),
             () => None,
         };
         if lang.encode == Some(func) || lang.decode == Some(func) {
             self.must_be_codable(called.type_args[0], given);
+            // The last parameter of both.
+            let names = called
+                .values
+                .last()
+                .filter(|_| called.given.last() == Some(&true));
+            let names = names.filter(|_| json.is_none());
+            self.must_have_different_names(called.type_args[0], names);
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));
             let expr = Expr::new(ExprKind::Json(op, Box::new(value)), called.ret, span);
             return after(called.before, expr);
+        }
+        if self.c.is_by(func)
+            && let Some(wrong) = self
+                .c
+                .wrong_by(this.as_deref(), called.type_args[0], given.name)
+        {
+            self.report(wrong);
         }
         let mut before = Vec::new();
         let mut values: Vec<Expr> = Vec::with_capacity(called.values.len() + 1);
@@ -412,7 +427,10 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
-        diagnostic = self.c.with_bound(diagnostic, part, "Codable", given.name);
+        diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
+            Some(diagnostic) => diagnostic,
+            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+        };
         self.report(diagnostic);
     }
 
@@ -503,6 +521,9 @@ impl<'a> Body<'_, 'a> {
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
                         diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
                     }
+                    _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
+                        "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
+                    )),
                     _ => diagnostic,
                 }
             };
@@ -598,6 +619,9 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         want: Want,
     ) -> Expr {
+        if self.c.hidden_fields(id, self.env.module).next().is_some() {
+            return self.make_elsewhere(id, known, given, want);
+        }
         let callee = Callee {
             sig: self.c.struct_sig(id),
             known,
@@ -695,6 +719,12 @@ impl<'a> Body<'_, 'a> {
         let Ty::Struct(_, args) = self.c.kind(ty).clone() else {
             return self.error(given.span);
         };
+        if self.names_private_field(id, given) {
+            return Expr::new(ExprKind::Error, ty, given.span);
+        }
+        let hidden = self.c.hidden_fields(id, self.env.module);
+        let hidden: Vec<usize> = hidden.map(|(i, _)| i).collect();
+        let declared = without(&declared, &hidden);
         for arg in given.args {
             if let ast::ArgKind::Value { name: None, .. } = &arg.kind {
                 self.quietly(given);
@@ -737,18 +767,19 @@ impl<'a> Body<'_, 'a> {
         let mut before = Vec::new();
         let value = self.name_value(value, &mut before);
         before.extend(called.before);
-        let mut fields = Vec::with_capacity(called.values.len());
-        for (i, new) in called.values.into_iter().enumerate() {
-            fields.push(if called.given[i] {
-                new
-            } else {
-                let ty = callee.sig.params[i].ty;
-                Expr::new(
-                    ExprKind::Field(Box::new(value.clone()), i as u32),
-                    ty,
-                    given.name,
-                )
-            });
+        let mut fields = Vec::with_capacity(called.values.len() + hidden.len());
+        let mut called = called.values.into_iter().zip(called.given);
+        for i in 0..self.c.program.structs[id].fields.len() {
+            let new = match hidden.contains(&i) {
+                true => None,
+                false => called.next().and_then(|(new, given)| given.then_some(new)),
+            };
+            fields.push(new.unwrap_or_else(|| {
+                let field = self.c.program.structs[id].fields[i].ty;
+                let field = self.c.subst(field, &args, None);
+                let value = Box::new(value.clone());
+                Expr::new(ExprKind::Field(value, i as u32), field, given.name)
+            }));
         }
         let expr = Expr::new(ExprKind::Struct(fields), ty, given.span);
         after(before, expr)
@@ -756,7 +787,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// How the unit of a dimension is written, with the number 1.
-pub(super) fn unit_word(ty: TyId) -> &'static str {
+pub(crate) fn unit_word(ty: TyId) -> &'static str {
     match ty {
         TypeTable::PX => "1px",
         TypeTable::FR => "1fr",

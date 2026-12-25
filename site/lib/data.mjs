@@ -71,7 +71,7 @@ function above(page) {
   return word && word[0].toUpperCase() + word.slice(1);
 }
 
-const count = page => `${page.lines.toLocaleString('en')} lines${page.files.length > 1 ? ` in ${page.files.length} files` : ''}`;
+const count = page => `${page.lines.toLocaleString('en')} lines${page.count > 1 ? ` in ${page.count} files` : ''}`;
 
 /** The pages that a page lists: the first one of a section has all of them, and the one of the tutorials its own. */
 function lists_of(page) {
@@ -130,7 +130,7 @@ function writer(page, { site, target, highlight, root }) {
       case 'list': return { list: { marks: b.ordered ? b.items.map((_, i) => `${b.start + i}.`) : [], items: b.items.map(i => i.flatMap(block)) } };
       case 'table': return { table: { head: b.head.some(c => c.length) ? b.head.map(c => line(c)) : [], at_end: b.align.map(a => a === 'end'), is_long: b.head.length > 2 && b.rows.some(r => r.some(c => join_words(line(c)).map(w => w.text).join('').length > 100)), rows: b.rows.map(r => r.map(c => line(c))) } };
       case 'members': return { members: b.items.map(m => short({ id: m.id, code: program(m.code, 'mosaic', MEMBER_KINDS), docs: m.docs?.length ? line(m.docs) : undefined, colors: m.colors })) };
-      case 'files': return { files: b.files.map(f => ({ name: f.name, to: place(page.path, f.id), lines: f.lines })) };
+      case 'files': return { files: b.files.map(f => ({ name: f.name, to: f.path ? place(f.path, '') : place(page.path, f.id), lines: f.lines })) };
       case 'preview': return b.looks ? { looks: { says: b.alt, all: looks(join(root, 'site/files'), b) } } : { preview: preview(join(root, 'site/files'), b) };
       case 'icons': return { icons: b.list };
       case 'shots': return { shots: { name: b.name, title: page.title } };

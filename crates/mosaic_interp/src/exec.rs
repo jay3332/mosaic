@@ -14,12 +14,13 @@ use std::rc::Rc;
 use mosaic_ir::BinaryOp;
 
 use self::arithmetic::{bytes_op, int_op, overflow};
+pub(crate) use self::parts::to_text;
 use crate::code::{Chunk, Op, Pc, Register, Repr, bits};
 use crate::context::Outside;
 use crate::instance::Scope;
 use crate::runtime::Runtime;
 use crate::stack::{Frame, window};
-use crate::value::{equal, identical};
+use crate::value::{equal, equal_or_shared, identical, identical_at_a_look};
 use crate::{Code, Fields, List, Trap, Value};
 
 /// How often the loop looks whether it should go on.
@@ -311,7 +312,15 @@ impl Runtime {
                         Op::Ne { d, a, b } => set!(d, n[a as usize] != n[b as usize]),
                         Op::EqF { d, a, b } => set!(d, float!(a) == float!(b)),
                         Op::NeF { d, a, b } => set!(d, float!(a) != float!(b)),
-                        Op::EqV { d, a, b } => set!(d, equal(&v[a as usize], &v[b as usize])),
+                        Op::EqV { d, a, b, by_memory } => {
+                            let (a, b) = (&v[a as usize], &v[b as usize]);
+                            let is_equal = if by_memory {
+                                equal_or_shared(a, b)
+                            } else {
+                                equal(a, b)
+                            };
+                            set!(d, is_equal)
+                        }
                         Op::Compare { op, d, a, b } => {
                             set!(d, parts::compares(op, &v[a as usize], &v[b as usize]));
                         }
@@ -410,8 +419,8 @@ impl Runtime {
                             v[map as usize] = to;
                         }
                         Op::Concat { d, at, n: count } => {
-                            let text =
-                                check!(parts::concat(&mut v[at as usize..][..count as usize]));
+                            let some = &mut v[at as usize..][..count as usize];
+                            let text = check!(parts::concat(some, &mut self.joined));
                             v[d as usize].put(text);
                         }
                         Op::Field { d, s, i } => {
@@ -914,7 +923,7 @@ pub(crate) fn too_deep() -> Trap {
 }
 
 /// Whether writing a value changes nothing, as far as this can be found out quickly.
-pub(crate) fn is_same(old: &Value, new: &Value) -> bool {
+pub(crate) fn is_same(old: &Value, new: &Value, is_opaque: impl FnOnce() -> bool) -> bool {
     match (old, new) {
         (
             Value::Bool(_)
@@ -926,7 +935,11 @@ pub(crate) fn is_same(old: &Value, new: &Value) -> bool {
             _,
         )
         | (Value::None | Value::Str(_), _) => identical(old, new),
-        (Value::Enum(a, x), Value::Enum(b, y)) => a == b && x.is_empty() && y.is_empty(),
-        _ => false,
+        (Value::Enum(a, x), Value::Enum(b, y)) if x.is_empty() || y.is_empty() => {
+            a == b && x.len() == y.len()
+        }
+        // What was taken out for a change is another value.
+        (Value::Void, _) => false,
+        _ => !is_opaque() && identical_at_a_look(old, new),
     }
 }

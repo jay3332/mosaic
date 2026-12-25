@@ -43,13 +43,13 @@ export const withAdopted = (make, into) => {
 export const runAdopted = (make, into) => turn(() => {
   freshNodes().add(into);                                      //?ENTER
   try {
-    withAdopted(() => make(top), into);
+    withAdopted(() => top._root = make(top), into);
   } catch (error) {
     console.warn('the HTML is not that of this program', error);   //?DEV
     while (top._in.length) kill(top._in.pop());
     top._made = {}, top._services = 0;                         //?SCOPE
     into.textContent = '';
-    placeNodes(make(top), into, null);
+    placeNodes(top._root = make(top), into, null);
   }
 });
 /** Runs `make` for something that depends on the visitor, and is not in the page. */
@@ -295,7 +295,7 @@ export const show = (r, v, d) => {
   }
 };
 /** Cells that the block of a `View` value depends on have changed. It is updated where it is shown, and only if it still is then. */
-export const refresh = (v, d) => v._live.forEach(b => {
+export const refresh = (v, d) => d < 0 || v._live.forEach(b => {
   b._dirty |= d;
   flag(b, VIEWS);
 });

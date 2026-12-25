@@ -1,7 +1,7 @@
 use mosaic_abi::{Anchor, EventId, Extent, InputKind, NodeKind, PropId, Role, Tristate};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Heard, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size,
-    StyleDef, StyleValue, Value,
+    ArrangeCx, Canvas, EventData, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size, StyleDef,
+    StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -34,10 +34,8 @@ impl Host for Log {
         cx.place(self, 0, 0.0, 0.0, None, None)
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {
@@ -385,7 +383,7 @@ fn finding() {
         words("b").id("two"),
     ]);
     let scene = &screen.scene;
-    let find = |label: &str| find(scene, Role::Button, label);
+    let find = |label: &str| find(scene, None, Role::Button, label);
     assert_eq!(
         find("Save").only("button \"Save\"").unwrap(),
         screen.id("one")
@@ -398,7 +396,7 @@ fn finding() {
         ),
         (2, 3, 0)
     );
-    assert_eq!(find_all(scene, Role::Text).len(), 2);
+    assert_eq!(find_all(scene, None, Role::Text).len(), 2);
     let on_screen = " On the screen are:\n  button \"Save\"\n  button \"Cancel\"\n  button \"Cancel\"\n  text \"a\"\n  text \"b\"";
     for (trap, message) in [
         (
@@ -421,6 +419,41 @@ fn finding() {
         assert_eq!(trap.code(), Code::TestNotFound);
         assert_eq!(trap.message(), format!("{message}{on_screen}"));
     }
+}
+
+#[test]
+fn finding_inside_of_a_view() {
+    let screen = show([
+        button("Save"),
+        column([button("Save").id("inner"), words("a")])
+            .with(PropId::Role, Role::Group)
+            .with(PropId::Label, "Answers")
+            .id("answers"),
+        words("empty").id("empty"),
+    ]);
+    let scene = &screen.scene;
+    let view = Some(screen.id("answers"));
+    let save = find(scene, view, Role::Button, "Save");
+    assert_eq!(save.only("button \"Save\"").unwrap(), screen.id("inner"));
+    assert_eq!(find_all(scene, view, Role::Button).len(), 1);
+    // The view itself isn't inside of it.
+    assert_eq!(find_all(scene, view, Role::Group).len(), 0);
+    let message = |id: &str| {
+        let found = find(scene, Some(screen.id(id)), Role::Button, "Send");
+        found
+            .only("button \"Send\"")
+            .unwrap_err()
+            .message()
+            .to_owned()
+    };
+    assert_eq!(
+        message("answers"),
+        "there is no button \"Send\" in this group \"Answers\". In it are:\n  button \"Save\"\n  text \"a\""
+    );
+    assert_eq!(
+        message("empty"),
+        "there is no button \"Send\" in this text \"empty\". Nothing is in it"
+    );
 }
 
 #[test]
@@ -694,7 +727,7 @@ fn links_in_texts() {
     ];
     assert_eq!(screen.tree(), tree(&expected));
     assert_eq!(text(&screen.scene, None), "Read the docs first\nSave");
-    let link = find(&screen.scene, Role::Link, "the docs").found[0];
+    let link = find(&screen.scene, None, Role::Link, "the docs").found[0];
     assert_eq!(text(&screen.scene, Some(link)), "the docs");
     assert_eq!(spoken(&screen.scene)[1], "the docs, link");
 }

@@ -58,16 +58,28 @@ fn is_there(file: &File, at: &std::ops::Range<usize>) -> bool {
 
 fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let code = mistake.code;
-    // The texts of the rules have names that nothing uses, too, and changes that nothing reads.
-    let unused = ["name.unused", "statement.lost_change"];
-    let is_around = |s: &&Said| s.is_foreseen || s.code != code && unused.contains(&s.code);
-    let right: Vec<Said> = right.iter().filter(|s| !is_around(s)).cloned().collect();
-    let is_meant = |s: &Said| s.code == code && is_there(&mistake.wrong[s.at.0], &s.at.1);
-    let wrong: Vec<Said> = (wrong.iter())
-        .filter(|s| is_meant(s) || !is_around(s))
-        .cloned()
-        .collect();
-    let (right, wrong) = (&right[..], &wrong[..]);
+    // The programs around a mistake have names that nothing uses, changes that nothing reads, and
+    // the like, and a mistake can make more of them.
+    let is_usual = |said: &Said| {
+        let usual = [
+            "name.unused",
+            "needs.unused",
+            "statement.lost_change",
+            "statement.lost_error",
+            "statement.unused",
+            "statement.unreachable",
+            "syntax.parens",
+        ];
+        said.is_foreseen || said.is_warning && usual.contains(&said.code)
+    };
+    let is_meant =
+        |said: &Said| said.code == code && is_there(&mistake.wrong[said.at.0], &said.at.1);
+    let without_usual = |all: &[Said], is_meant: &dyn Fn(&Said) -> bool| -> Vec<Said> {
+        let rest = all.iter().filter(|s| !is_usual(s) || is_meant(s));
+        rest.cloned().collect()
+    };
+    let right = &without_usual(right, &|_| false)[..];
+    let wrong = &without_usual(wrong, &is_meant)[..];
     let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
     let source = |files: &[File]| {
         files
@@ -79,9 +91,13 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let finding = |kind: String, said: &[Said], files: &[File]| {
         Some(Finding::new(
             kind,
-            format!("{}\n{}", source(files).trim_end(), texts(said)),
+            format!("{}\n{}", texts(said).trim_end(), source(files)),
         ))
     };
+    // A rule that prints can stand in a function that a constant calls. That tells nothing.
+    if !right.is_empty() && right.iter().all(|s| s.code == "const.not_pure") {
+        return None;
+    }
     if let Some(first) = right.first() {
         return finding(
             format!("mistake {code}: the right form is {}", first.code),

@@ -362,7 +362,7 @@ contexts:
                 1: keyword.control.case.mosaic
                 2: variable.other.enummember.mosaic
             - include: main
-    - match: '(?<![\w.$])(struct)[ \t]+(\p{Lu}\w*)'
+    - match: '(?<![\w.$])(struct)[ \t]+([\p{L}_]\w*)'
       captures:
         1: storage.type.struct.mosaic
         2: entity.name.type.struct.mosaic
@@ -742,7 +742,7 @@ contexts:
       scope: keyword.operator.expression.mosaic
     - match: '(?<![\w.$])(?:export|async)\b'
       scope: storage.modifier.mosaic
-    - match: '(?<![\w.$])(?:static|mutating|pure|intrinsic)(?=[ \t]+(?!(?:as|case|else|for|in|is)\b)(?!(?:key|where)[ \t]+[\p{L}_])[\p{L}_])'
+    - match: '(?<![\w.$])(?:private|static|mutating|pure|intrinsic)(?=[ \t]+(?!(?:as|case|else|for|in|is)\b)(?!(?:key|where)[ \t]+[\p{L}_])[\p{L}_])'
       scope: storage.modifier.mosaic
     - match: '(?<![\w.$])(?:bind|raw)(?=[ \t]+(?:(?!(?:as|case|else|for|in|is)\b)[\p{L}_\d"''#(\[]|\.(?!\.)|-(?![\s=>])|!(?!=)))'
       scope: storage.modifier.mosaic

@@ -1,6 +1,7 @@
 //! `json.encode` and `json.decode` against the table in chapter 4 of the specification.
 
 use mosaic_base::Symbol;
+use mosaic_ir::const_intrinsics::JsonNames;
 
 use super::*;
 use crate::json::{decode, encode};
@@ -54,6 +55,7 @@ impl Types {
             name: Symbol::new("kids"),
             ty: trees,
             default: None,
+            is_private: false,
         });
         let mut names = vec![
             ("Track", track),
@@ -118,7 +120,7 @@ impl Types {
 
     pub(super) fn write(&mut self, ty: &str, value: &Value, pretty: bool) -> String {
         let ty = self.ty(ty);
-        self.cx(|cx| encode(cx, ty, value, pretty))
+        self.cx(|cx| encode(cx, ty, value, pretty, JsonNames::Same))
             .unwrap()
             .as_str()
             .to_string()
@@ -126,7 +128,7 @@ impl Types {
 
     fn read(&mut self, ty: &str, text: &str) -> Value {
         let ty = self.ty(ty);
-        self.cx(|cx| decode(cx, ty, text)).unwrap()
+        self.cx(|cx| decode(cx, ty, text, JsonNames::Same)).unwrap()
     }
 
     /// Path and message of the error.
@@ -484,7 +486,9 @@ fn deep_values() {
 
     let deeper = Value::structure([vec![deep.as_payload()[0].clone()].into()]);
     let ty = types.ty("Tree");
-    let trap = types.cx(|cx| encode(cx, ty, &deeper, false)).unwrap_err();
+    let trap = types
+        .cx(|cx| encode(cx, ty, &deeper, false, JsonNames::Same))
+        .unwrap_err();
     assert_eq!(trap.code(), Code::TooDeep);
 }
 

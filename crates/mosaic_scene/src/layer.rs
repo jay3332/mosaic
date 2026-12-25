@@ -35,6 +35,11 @@ impl LayerNode {
             Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before
         )
     }
+
+    /// Whether its anchor is the window, and neither a view nor the pointer.
+    pub fn is_in_window(&self) -> bool {
+        !self.is_beside_parent() && self.anchor != Anchor::Pointer
+    }
 }
 
 /// The sizes that a layer's own depend on.
@@ -178,8 +183,9 @@ impl Scene {
                 }
                 self.mark_paint(ix, Flags::MOVED);
             }
+            let beside = self.nodes[ix].layout.beside;
             if let Some(layer) = self.nodes[ix].layer_mut()
-                && layer.limits != limits
+                && (layer.limits != limits || layer.is_in_window() == beside)
             {
                 layer.limits = limits;
                 self.adjust_layout(ix);
@@ -187,8 +193,8 @@ impl Scene {
         }
     }
 
-    /// Layers in the order they are painted in, which is the order in which they came into the tree. One that is inside
-    /// another always comes after that.
+    /// Layers in the order they are painted in: by `z`, and equal ones in the order in which they came into the tree. One
+    /// that is inside another always comes after that.
     pub(crate) fn layers_in_order(&self) -> impl DoubleEndedIterator<Item = u32> + '_ {
         let there = |ix: &u32| self.nodes[*ix].has(Flags::ATTACHED);
         self.layers.iter().copied().filter(there)

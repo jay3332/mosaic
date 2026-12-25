@@ -3,8 +3,9 @@
 use std::rc::Rc;
 
 use mosaic_abi::EventId;
+use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Scene, Size,
+    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
 };
 
 use super::Runtime;
@@ -159,7 +160,11 @@ impl Runtime {
         self.windows[window as usize].is_stale = true;
         let result = f(&mut scene, self);
         self.lent = before;
+        let places = scene.take_places();
         self.spare = Some(std::mem::replace(self.scene_of(window), scene));
+        for place in places {
+            self.call_from_outside(FromOutside::Push, window, &mut [Value::Str(place)]);
+        }
         result
     }
 
@@ -213,24 +218,11 @@ impl Runtime {
         }
     }
 
-    /// Tells an instance its size, if it is another one in a direction that it uses. After the first one it hears of one other in a frame.
-    fn sized(&mut self, scope: &Rc<Scope>, size: Size) -> Heard {
-        let (inst, uses) = (scope.inst(), scope.plan.uses_size);
+    /// An instance has a new size in a direction that it uses.
+    fn sized(&mut self, scope: &Rc<Scope>, size: Size) {
+        let inst = scope.inst();
         let size = (f64::from(size.width), f64::from(size.height));
-        let is_first = !inst.is_sized.get();
-        if !is_first {
-            let old = inst.size.get();
-            let is_new = uses.width && size.0 != old.0 || uses.height && size.1 != old.1;
-            if !is_new || inst.resized_in.get() == self.frame_count {
-                return Heard {
-                    told: false,
-                    later: is_new,
-                };
-            }
-            inst.resized_in.set(self.frame_count);
-        }
-        self.begin_sizes();
-        inst.is_sized.set(true);
+        let is_first = !inst.is_sized.replace(true);
         inst.size.set(size);
         inst.size_changed.set(self.now.next());
         super::changes::mark(scope, &scope.plan.size_readers);
@@ -239,10 +231,8 @@ impl Runtime {
                 scope.flag(Flags::LOADS);
             }
             self.just_sized.push(scope.clone());
-        }
-        Heard {
-            told: true,
-            later: false,
+        } else {
+            inst.resized_in.set(self.frame_count);
         }
     }
 
@@ -338,28 +328,25 @@ impl Host for Runtime {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, _: bool) -> Heard {
-        self.with_scene(scene, |rt, window| {
-            let mut heard = Heard::default();
-            let Some(view) = rt.view_of(window, node) else {
-                return heard;
-            };
-            let instances = view.sized.borrow().clone();
-            for instance in instances.iter().filter(|instance| !instance.gone.get()) {
-                let one = rt.sized(instance, size);
-                heard.told |= one.told;
-                heard.later |= one.later;
-            }
-            heard
-        })
-    }
-
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: std::ops::Range<u32>) {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
-            rt.turn("scrolling", |rt| rt.lazy_range(&view, range, window));
+            let instance = view.sized.borrow().get(watcher).cloned();
+            if let Some(instance) = instance.filter(|instance| !instance.gone.get()) {
+                rt.begin_sizes();
+                rt.sized(&instance, size);
+            }
+        });
+    }
+
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
+        self.with_scene(scene, |rt, window| {
+            let Some(view) = rt.view_of(window, node) else {
+                return;
+            };
+            rt.turn("scrolling", |rt| rt.lazy_ranges(&view, ranges, window));
         });
     }
 

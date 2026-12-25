@@ -48,7 +48,7 @@ const LEADING_WORDS = [
   'component', 'template', 'theme', 'context', 'service', 'layout', 'draw', 'gesture', 'platform', 'extern', 'kernel',
   'test', 'explore', 'app', 'type',
   'property', 'event', 'state', 'computed', 'consume', 'watch',
-  'static', 'mutating', 'pure', 'intrinsic',
+  'private', 'static', 'mutating', 'pure', 'intrinsic',
   'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'on', 'use', 'when',
 ];
 
@@ -144,7 +144,7 @@ export default grammar({
       $.app_declaration,
     ),
 
-    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
+    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'private', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
 
     import_declaration: $ => prec.right(seq(
       'import',
@@ -191,7 +191,8 @@ export default grammar({
     struct_declaration: $ => seq(
       optional($.modifiers),
       'struct',
-      field('name', $.type_identifier),
+      // The library has some with a small letter: `float2`.
+      field('name', choice($.type_identifier, alias($.identifier, $.type_identifier))),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.struct_body),
     ),
@@ -201,6 +202,7 @@ export default grammar({
       '}',
     ),
     field_declaration: $ => seq(
+      optional('private'),
       field('name', $._lower_name),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
@@ -305,6 +307,7 @@ export default grammar({
     ),
 
     property_declaration: $ => seq(
+      optional('private'),
       'property',
       field('name', $._lower_name),
       $._type_annotation,
@@ -317,6 +320,7 @@ export default grammar({
       optional(field('parameters', $.parameters)),
     )),
     state_declaration: $ => seq(
+      optional('private'),
       'state',
       field('name', $._lower_name),
       optional($._type_annotation),

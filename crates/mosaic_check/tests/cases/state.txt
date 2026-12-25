@@ -499,7 +499,7 @@ component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}
 >> name.unknown 1:23 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 2:17 `dark`: `dark` is only known in components
->>   note: constants are evaluated while compiling
+>>   note: constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark
 >> name.unknown 3:26 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 3:59 `dark`: `dark` is only known in components
@@ -825,3 +825,53 @@ service store {
 >> assign.target 18:5 `second.x`: `second` is a `let`, so it can't be assigned to
 >>   note: it is a copy, so `first` stays as it is if it changes
 >>   fix (likely): make `second` a `var`: 17:5 `let` -> `var`
+
+## the last item of a copy
+
+func last(names: List<string>, more: List<string>?) -> string? {
+  var names = names
+  var more = more
+  let a = names.pop()
+  let b = more?.pop()
+  return a ?? b
+}
+func lost(more: List<string>?) {
+  var more = more
+  more?.pop()
+}
+>> warning statement.lost_change 11:3 `more?.pop()`: nothing reads `more` after this, so the change is lost
+>>   10:7 `more`: this is a copy, and what it was copied from stays as it is
+
+## a state that is changed as elsewhere
+component Page {
+  state item_count = 0
+  state open = false
+  Column {
+    Button("$item_count", on click => setItemCount(item_count + 1))
+    Button("Switch", on click { setOpen(!open) })
+    Button("${open.value}", on click => item_count.value += 1)
+    Button("Set", on click => item_count.set(3))
+  }
+}
+>> name.unknown 5:39 `setItemCount`: there is no name `setItemCount` here
+>>   note: a `state` is assigned like a variable: `item_count = …`
+>>   fix (likely): assign `item_count`: 5:39 `setItemCount(item_count + 1)` -> `item_count = item_count + 1`
+>> name.unknown 6:33 `setOpen`: there is no name `setOpen` here
+>>   note: a `state` is assigned like a variable: `open = …`
+>>   fix (likely): assign `open`: 6:33 `setOpen(!open)` -> `open = !open`
+>> type.unknown_member 7:20 `value`: `bool` has no member `value`
+>>   note: a `state` is read as `open`, and assigned with `open = …`
+>>   fix (certain): leave out `.value`: 7:19 `.value` -> ``
+>> type.unknown_member 7:52 `value`: `int` has no member `value`
+>>   note: a `state` is read as `item_count`, and assigned with `item_count = …`
+>>   fix (certain): leave out `.value`: 7:51 `.value` -> ``
+>> type.unknown_member 8:42 `set`: `int` has no member `set`
+>>   note: a `state` is read as `item_count`, and assigned with `item_count = …`
+
+## a state that is changed with a function of its value
+component Page {
+  state count = 0
+  Button("$count", on click => setCount(c => c + 1))
+}
+>> name.unknown 3:32 `setCount`: there is no name `setCount` here
+>>   note: a `state` is assigned like a variable: `count = …`

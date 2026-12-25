@@ -524,6 +524,10 @@ impl<'a> Printer<'a> {
             self.line();
             put!(self, "{key} = {value:?}");
         }
+        for (tag, title) in &app.titles {
+            self.line();
+            put!(self, "title in {tag} = {title:?}");
+        }
         if let Some(icon) = &app.icon {
             self.line();
             put!(self, "icon = {icon:?}");
@@ -557,6 +561,9 @@ impl<'a> Printer<'a> {
                 p.expr(value);
             });
             self.out.push(')');
+            for (tag, title) in &w.titles {
+                put!(self, " title in {tag} = {title:?}");
+            }
         }
         for (pattern, comp) in &app.routes {
             self.line();

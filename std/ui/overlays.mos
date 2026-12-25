@@ -6,7 +6,7 @@
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
 export component Tooltip {
-  property text: string
+  property text: Words
   property keys: string = ""
   Layer(
     anchor: .above_center,
@@ -104,7 +104,7 @@ context menu: MenuHost = MenuHost()
 /// Commands attached to the view it is written in: `MenuItem`s, with a `MenuLine` between groups. Show it with `if`, or use
 /// `MenuButton`. For fields and other controls there is `Popover`.
 export component Menu {
-  property label: string = "Menu"
+  property label: Words = "Menu"
   property children: View
   event close()
   consume clock, focus
@@ -198,7 +198,7 @@ export component Menu {
 
 /// A command in a `Menu`.
 export component MenuItem {
-  property text: string
+  property text: Words
   property icon: IconData? = none
   /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
   property keys: string = ""
@@ -280,7 +280,7 @@ export component MenuLine {
 /// `MenuButton(icon: .ellipsis, label: "More", hide_label: true) { MenuItem("Rename", on click => rename()) }`
 export component MenuButton {
   /// What it says. With `shows`, only assistive technology says it.
-  property label: string
+  property label: Words
   property icon: IconData? = none
   /// Shows only the icon, for toolbars and rows.
   property hide_label: bool = false
@@ -354,13 +354,13 @@ export component MenuButton {
 /// }
 /// ```
 export component Dialog {
-  property title: string
+  property title: Words
   property children: View
   /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
   /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
   property actions: View? = none
   /// The words on the button that closes it.
-  property cancel: string = "Cancel"
+  property cancel: Words = "Cancel"
   event close()
 
   Layer(
@@ -391,11 +391,11 @@ export component Dialog {
 /// What a `Dialog` and a `Sheet` are inside: a title and buttons that stay, and what is between them scrolls, with a line where some of it
 /// is out of sight.
 component Panel {
-  property title: string
+  property title: Words
   property children: View
   property actions: View?
   /// Empty when no button is needed that closes it.
-  property cancel: string = ""
+  property cancel: Words = ""
   property has_cross: bool
   /// It is as high as the window, with the buttons at the bottom of it.
   property is_tall: bool = false
@@ -502,7 +502,7 @@ layout Endings(gap: px) {
 /// It is 420px wide, or as wide as you say with `width`, and leaves some of the window free. Between its children is `space.lg`, and they
 /// scroll while the title and the buttons stay.
 export component Sheet {
-  property title: string
+  property title: Words
   property children: View
   /// `.window_end`, `.window_start` or `.window_bottom`. Unless it is given, a sheet comes from the end, and from below where the window is
   /// too narrow for something beside it.
@@ -539,6 +539,7 @@ export component Sheet {
       has_cross: true,
       is_tall: !from_bottom,
       starts_at_cross: true,
+      height: if from_bottom { .hug } else { .fill },
       radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
       on close => close(),
     ) { children }
@@ -550,10 +551,10 @@ export struct Toast {
   id: int
   /// One with the same key takes its place.
   key: string = ""
-  text: string
+  text: Words
   tone: Tone = .neutral
   /// A button that undoes it or leads further.
-  action: string = ""
+  action: Words = ""
   run: () -> void = () => {}
 
   /// It stays for longer than a moment, so there is a cross.
@@ -574,9 +575,9 @@ export service toasts {
   /// It takes the place of one with the same words, or with the same `key`, so that what somebody does ten times doesn't leave ten messages:
   /// `toasts.show("$n in the cart", key: "cart")`.
   func show(
-    text: string,
+    text: Words,
     tone: Tone = .neutral,
-    action: string = "",
+    action: Words = "",
     key: string = "",
     run: () -> void = () => {},
   ) {
@@ -605,8 +606,10 @@ export service toasts {
 export component Toasts {
   consume toasts
   if !toasts.shown.is_empty {
+    // In front of dialogs, where it can be used too.
     Layer(
       anchor: .window_bottom,
+      z: 1,
       gap: space.lg,
       width: .hug,
       max_width: min(440px, window.width - 2 * space.lg),

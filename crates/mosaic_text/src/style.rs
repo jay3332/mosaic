@@ -88,7 +88,7 @@ pub enum Overflow {
     /// Continue on the next line.
     #[default]
     Wrap,
-    /// End with "…". At most one line unless `max_lines` says otherwise.
+    /// End with "…" if lines are left out. With one line, that line isn't broken.
     Ellipsis,
     /// Continue past the edge, where a view may cut it off. Only line breaks in the text make new lines.
     Clip,
@@ -118,7 +118,7 @@ pub struct ParagraphStyle {
     pub align: Align,
     /// What happens to text that doesn't fit.
     pub overflow: Overflow,
-    /// Most lines to show. 0 is no limit, except that it means one line for [`Overflow::Ellipsis`].
+    /// Most lines to show. 0 is no limit.
     pub max_lines: u32,
     /// Which side reading starts from.
     pub direction: Direction,

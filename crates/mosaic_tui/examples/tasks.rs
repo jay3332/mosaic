@@ -5,7 +5,7 @@
 //! cargo run --release -p mosaic_tui --example tasks
 //! ```
 //!
-//! With `--crash` it panics when F12 is pressed, to see what is left of the terminal.
+//! With `--crash` it panics when F12 is pressed, and runs out of stack with F11, to see what is left of the terminal.
 
 mod kit;
 
@@ -15,7 +15,7 @@ use kit::window::{Program, Window};
 use kit::{Look, View, boxed, column, icon, row, string, text, view};
 use mosaic_abi::{Align, Axis, EventId, Extent, NodeKind, PropId, Role};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Heard, Host, ImageRef, Key, NamedKey, NodeId, Scene, Size, Value,
+    ArrangeCx, Canvas, EventData, Host, ImageRef, Key, NamedKey, NodeId, Scene, Size, Value,
 };
 use mosaic_tui::Options;
 
@@ -324,6 +324,7 @@ impl Program for Tasks {
             ("d", _) | (_, NamedKey::Delete) => self.ask(scene),
             ("n", _) => scene.focus(self.views.field, true),
             (_, NamedKey::F12) if self.crashes => panic!("this is what was asked for"),
+            (_, NamedKey::F11) if self.crashes => self.is_done = sink(1) == 0,
             _ => return false,
         }
         true
@@ -373,16 +374,23 @@ impl Host for Tasks {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: Range<u32>) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {
         None
     }
     fn image_wanted(&mut self, _: &mut Scene, _: ImageRef) {}
+}
+
+/// Never comes to an end.
+fn sink(depth: u64) -> u64 {
+    let room = std::hint::black_box([depth; 64]);
+    if room[0] == 0 {
+        return 0;
+    }
+    sink(depth + 1) + room[1]
 }
 
 fn main() -> std::io::Result<()> {

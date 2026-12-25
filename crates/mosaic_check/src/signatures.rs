@@ -162,6 +162,7 @@ impl<'a> Checker<'a> {
                 name: field.name.name,
                 ty,
                 default: None,
+                is_private: field.is_private,
             });
         }
         let mut generics = std::mem::take(&mut self.program.structs[id].generics);
@@ -271,6 +272,7 @@ impl<'a> Checker<'a> {
             let block = self.extends.push(Extend {
                 module: place.module,
                 seen: Visibility::Everywhere,
+                seen_alone: Visibility::Everywhere,
                 generics: self.program.structs[id].generics.clone(),
                 ty,
                 implements: None,
@@ -289,7 +291,8 @@ impl<'a> Checker<'a> {
                 );
                 let ty = self.program.structs[id].fields[i].ty;
                 self.index.definitions[def].meaning = Meaning::Type(ty);
-                self.member(block, field.name, MemberKind::Field(i as u32), def);
+                let kind = MemberKind::Field(i as u32);
+                self.member(block, field.name, kind, def, field.is_private);
             }
             self.block_members(block, &place.ast.members, Some(place.def), place.exported);
         }
@@ -302,6 +305,7 @@ impl<'a> Checker<'a> {
             let block = self.extends.push(Extend {
                 module: place.module,
                 seen: Visibility::Everywhere,
+                seen_alone: Visibility::Everywhere,
                 generics: self.program.enums[id].generics.clone(),
                 ty,
                 implements: None,
@@ -318,7 +322,7 @@ impl<'a> Checker<'a> {
                     case.docs.as_deref(),
                     Some(place.def),
                 );
-                self.member(block, case.name, MemberKind::Case(i as u32), def);
+                self.member(block, case.name, MemberKind::Case(i as u32), def, false);
                 for (part, (name, _)) in case.payload.iter().enumerate() {
                     let ty = self.program.enums[id].cases[i].payload[part].1;
                     if let Some(name) = name {
@@ -364,21 +368,23 @@ impl<'a> Checker<'a> {
         };
         let implements = ast.implements.as_ref().map(|t| self.trait_ref(t, &scope));
         self.settle(from, &mut generics);
-        let seen = if ast.implements.is_some() {
+        let package = self.modules[module].package;
+        let is_std = package == crate::project::STD_PACKAGE;
+        let is_trait = ast.implements.is_some();
+        let seen_alone = if is_std && (is_trait || exported) {
+            // Extensions in the library are part of the library's types.
             Visibility::Everywhere
         } else if !exported {
             Visibility::Module(module)
         } else {
-            let package = self.modules[module].package;
             match self.package_of(ty) {
                 Some(own) if own == package => Visibility::Everywhere,
                 _ => Visibility::Package(package),
             }
         };
-        // Extensions in the library are part of the library's types.
-        let seen = match seen {
-            Visibility::Package(p) if p == crate::project::STD_PACKAGE => Visibility::Everywhere,
-            other => other,
+        let seen = match is_trait {
+            true if !is_std => Visibility::Users(package),
+            _ => seen_alone,
         };
         if ty == TypeTable::ERROR {
             return;
@@ -387,6 +393,7 @@ impl<'a> Checker<'a> {
         let block = self.extends.push(Extend {
             module,
             seen,
+            seen_alone,
             generics,
             ty,
             implements: implements.flatten(),
@@ -423,7 +430,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Puts a member into the tables.
-    pub fn member(&mut self, of: ExtendId, name: Ident, kind: MemberKind, def: DefinitionId) {
+    pub fn member(
+        &mut self,
+        of: ExtendId,
+        name: Ident,
+        kind: MemberKind,
+        def: DefinitionId,
+        is_private: bool,
+    ) {
         if name.name == Symbol::EMPTY {
             return;
         }
@@ -436,6 +450,7 @@ impl<'a> Checker<'a> {
             of,
             kind,
             def,
+            is_private,
         });
         self.by_name.entry((head, name.name)).or_default().push(id);
         self.by_head.entry(head).or_default().push(id);
@@ -494,10 +509,11 @@ impl<'a> Checker<'a> {
                     } else {
                         MemberKind::Func(func)
                     };
-                    self.member(block, ast.name, kind, def);
+                    self.member(block, ast.name, kind, def, ast.is_private);
                 }
                 TypeMember::Computed {
                     docs,
+                    is_private,
                     is_intrinsic,
                     name,
                     ty,
@@ -538,9 +554,13 @@ impl<'a> Checker<'a> {
                         ret,
                     );
                     self.index.definitions[def].meaning = Meaning::Func(func);
-                    self.member(block, *name, MemberKind::Computed(func), def);
+                    self.member(block, *name, MemberKind::Computed(func), def, *is_private);
                 }
-                TypeMember::Const(docs, ast) => {
+                TypeMember::Const {
+                    docs,
+                    is_private,
+                    decl: ast,
+                } => {
                     type_name.push_str(ast.name.name.as_str());
                     let def = self.index.define(
                         ast.name.name,
@@ -562,7 +582,7 @@ impl<'a> Checker<'a> {
                                 def,
                             },
                         );
-                        self.member(block, ast.name, MemberKind::Const(id), def);
+                        self.member(block, ast.name, MemberKind::Const(id), def, *is_private);
                         continue;
                     }
                     // The IR has no constants with type parameters, but functions with them.
@@ -591,7 +611,13 @@ impl<'a> Checker<'a> {
                         ret,
                     );
                     self.index.definitions[def].meaning = Meaning::Type(ret);
-                    self.member(block, ast.name, MemberKind::GenericConst(func), def);
+                    self.member(
+                        block,
+                        ast.name,
+                        MemberKind::GenericConst(func),
+                        def,
+                        *is_private,
+                    );
                 }
             }
         }

@@ -26,8 +26,8 @@ pub(crate) struct ScrollNode {
     pub sticks: bool,
     /// It showed the end when its content was last laid out, or it is new.
     pub at_end: bool,
-    /// What the program last heard.
-    told: (Point, Size, Size),
+    /// What the program last heard. After the first layout it is told only if the offset isn't 0.
+    told: Option<(Point, Size, Size)>,
     pub bars: Bars,
     /// What its position on the screen is rounded to.
     pub grid: Grid,
@@ -207,15 +207,16 @@ impl Scene {
     pub(crate) fn tell_scrolls(&mut self) {
         for at in 0..self.scrolls.len() {
             let ix = self.scrolls[at];
-            if !self.nodes[ix].listens(EventId::Scroll) {
+            let node = &self.nodes[ix];
+            if !node.listens(EventId::Scroll) || node.has(Flags::SCROLL_CHECK) {
                 continue;
             }
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };
             let now = (scroll.offset, scroll.viewport, scroll.content);
-            if scroll.told != now {
-                scroll.told = now;
+            let before = scroll.told.replace(now);
+            if before.map_or(now.0 != Point::default(), |before| before != now) {
                 let data = EventData::Scroll {
                     offset: now.0,
                     viewport: now.1,

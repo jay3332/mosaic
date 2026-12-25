@@ -57,7 +57,7 @@ pub struct Kernel {
 pub struct Param {
     /// The type of a value.
     pub ty: Type,
-    /// Whether there is a value for each item. Otherwise there is one for all.
+    /// Whether there is a value for each item. Otherwise there is one for all, which is a list of any length for a [`Type::Buffer`].
     pub each: bool,
 }
 
@@ -67,15 +67,41 @@ fn size(ty: &Type) -> usize {
         Type::Void => 0,
         Type::Struct { fields, .. } => fields.iter().map(|(_, ty)| size(ty)).sum(),
         Type::List { item, count, .. } => size(item).saturating_mul(*count as usize),
+        Type::Buffer { item } => size(item),
         _ => 1,
     }
 }
 
 impl Param {
-    /// How many words a value has.
+    /// How many words a value has, and an item of a [`Type::Buffer`].
     pub fn words(&self) -> usize {
         size(&self.ty)
     }
+
+    /// Whether it is a list in the memory of the card.
+    pub fn is_list(&self) -> bool {
+        self.each || self.is_whole()
+    }
+
+    /// Whether every item can read all of this list.
+    pub fn is_whole(&self) -> bool {
+        matches!(self.ty, Type::Buffer { .. })
+    }
+
+    /// How many of the numbers that are the same for all items it needs.
+    fn numbers(&self) -> usize {
+        match () {
+            () if self.each => 0,
+            // The count.
+            () if self.is_whole() => 1,
+            () => self.words(),
+        }
+    }
+}
+
+/// What a kernel has in common.
+fn common(params: &[Param]) -> usize {
+    params.iter().map(Param::numbers).sum()
 }
 
 impl Kernel {
@@ -93,7 +119,7 @@ impl Kernel {
     /// If `each` has another length than the parameters.
     pub fn new(program: &Program, func: FuncId, each: &[bool]) -> Result<Self, Vec<Diagnostic>> {
         let translated =
-            |language| translate_for(program, &[func], language, MOST_CARD_ROUNDS, None);
+            |language| translate_for(program, &[func], language, MOST_CARD_ROUNDS, None, true);
         let module = translated(Language::Metal)?;
         let function = &module.functions[0];
         let decl = &program.funcs[func];
@@ -119,16 +145,24 @@ impl Kernel {
         if !module.inputs.is_empty() {
             return refuse("It reads something that isn't a parameter.");
         }
-        if size(&function.result) == 0 || params.iter().any(|p| p.each && p.words() == 0) {
+        if params.iter().any(|p| p.each && p.is_whole()) {
+            return refuse("The items of a list can't be lists.");
+        }
+        if matches!(function.result, Type::Buffer { .. }) {
+            return refuse(
+                "It has no memory that grows, so a result can't be a list of any length.",
+            );
+        }
+        if size(&function.result) == 0 || params.iter().any(|p| p.is_list() && p.words() == 0) {
             return refuse("Every item and every result needs at least one number.");
         }
-        let common: usize = params.iter().filter(|p| !p.each).map(Param::words).sum();
+        let common = common(&params);
         if common > MOST_WORDS {
             return refuse(&format!(
                 "The values that are the same for all items have {common} numbers, and there is room for {MOST_WORDS}."
             ));
         }
-        if params.iter().filter(|p| p.each).count() > MOST_LISTS {
+        if list_count(&params) > MOST_LISTS {
             return refuse(&format!("There is room for {MOST_LISTS} lists."));
         }
         let glsl = translated(Language::Glsl)?;
@@ -143,7 +177,12 @@ impl Kernel {
             metal: metal(&module, &params),
             compute: compute(&glsl, &params),
             wgsl: web(&wgsl, &params),
-            pixels: pixels(&glsl, &params),
+            // Textures would have to be read in rows, and WebGL 2 has nothing else.
+            pixels: if params.iter().any(Param::is_whole) {
+                String::new()
+            } else {
+                pixels(&glsl, &params)
+            },
             params,
             result,
             exact,
@@ -173,8 +212,7 @@ impl Kernel {
 
 /// How many numbers there are in all, in groups of four.
 fn groups(params: &[Param]) -> usize {
-    let common: usize = params.iter().filter(|p| !p.each).map(Param::words).sum();
-    (RANGE_WORDS + common).div_ceil(4)
+    (RANGE_WORDS + common(params)).div_ceil(4)
 }
 
 /// How a word of the numbers is read.
@@ -183,17 +221,18 @@ fn number(i: usize) -> String {
 }
 
 /// A value from its words, in the dialect.
-fn get(ty: &Type, word: &mut dyn FnMut() -> String) -> String {
+pub(crate) fn get(ty: &Type, word: &mut dyn FnMut() -> String) -> String {
     match ty {
         Type::Struct { name, fields } => {
             let parts: Vec<_> = fields.iter().map(|(_, ty)| get(ty, word)).collect();
             format!("make_{name}({})", parts.join(", "))
         }
         Type::Bool => format!("({} != 0u)", word()),
-        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer => word(),
+        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer | Type::Picture => word(),
         Type::Int(_) => format!("int({})", word()),
         Type::Float => format!("native_as_float({})", word()),
-        // Parameters have no lists, whose length would be unknown.
+        // Parameters have no lists but these.
+        Type::Buffer { .. } => "0u".into(),
         Type::Void | Type::List { .. } => String::new(),
     }
 }
@@ -201,14 +240,16 @@ fn get(ty: &Type, word: &mut dyn FnMut() -> String) -> String {
 /// The words of a value, in the dialect. `flags` counts variables for those of type `bool`, which `out` declares.
 fn put(ty: &Type, value: &str, out: &mut String, flags: &mut usize, words: &mut Vec<String>) {
     match ty {
-        Type::Void => {}
+        Type::Void | Type::Buffer { .. } => {}
         Type::Bool => {
             let name = format!("mo_b{flags}");
             *flags += 1;
             *out += &format!("uint {name} = 0u;\nif ({value}) {{ {name} = 1u; }}\n");
             words.push(name);
         }
-        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer => words.push(value.into()),
+        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer | Type::Picture => {
+            words.push(value.into())
+        }
         Type::Int(_) => words.push(format!("uint({value})")),
         Type::Float => words.push(format!("native_as_uint({value})")),
         Type::Struct { fields, .. } => {
@@ -234,7 +275,8 @@ fn call(
     if function.takes_run {
         args.push(String::from("RUN"));
     }
-    let (mut next, mut list) = (RANGE_WORDS, 0);
+    let (mut next, mut list, mut whole) = (RANGE_WORDS, 0, 0);
+    let mut counts = String::new();
     for param in params {
         if param.each {
             let mut k = 0;
@@ -243,6 +285,11 @@ fn call(
                 item(list, k - 1)
             }));
             list += 1;
+        } else if param.is_whole() {
+            counts += &format!("run.mo_n{whole} = {};\n", number(next));
+            args.push("0u".into());
+            next += 1;
+            whole += 1;
         } else {
             args.push(get(&param.ty, &mut || {
                 next += 1;
@@ -251,7 +298,7 @@ fn call(
         }
     }
     let mut out = format!(
-        "run.stop = 0u;\nrun.rounds = 0u;\n{} mo_r = {}({});\n",
+        "run.stop = 0u;\nrun.rounds = 0u;\n{counts}{} mo_r = {}({});\n",
         function.result.name(),
         function.name,
         args.join(", ")
@@ -283,32 +330,50 @@ fn buffers(module: &Module, params: &[Param], language: Language, min: &str) -> 
 }
 
 fn list_count(params: &[Param]) -> usize {
-    params.iter().filter(|p| p.each).count()
+    params.iter().filter(|p| p.is_list()).count()
+}
+
+/// What the lists are called: `mo_l0` and so on with a value for each item, and `mo_w0` and so on for those that every item reads.
+fn lists(params: &[Param]) -> impl Iterator<Item = (usize, String)> {
+    let (mut each, mut whole) = (0, 0);
+    let names = params.iter().filter(|p| p.is_list()).map(move |param| {
+        let (letter, next) = if param.each {
+            ('l', &mut each)
+        } else {
+            ('w', &mut whole)
+        };
+        *next += 1;
+        format!("mo_{letter}{}", *next - 1)
+    });
+    names.enumerate()
 }
 
 fn metal(module: &Module, params: &[Param]) -> String {
-    let lists: String = (0..list_count(params))
-        .map(|k| format!("device const uint* mo_l{k} [[buffer({})]], ", k + 3))
+    let whole: String = (0..params.iter().filter(|p| p.is_whole()).count())
+        .map(|k| format!("  run.mo_w{k} = mo_w{k};\n"))
+        .collect();
+    let lists: String = lists(params)
+        .map(|(k, name)| format!("device const uint* {name} [[buffer({})]], ", k + 3))
         .collect();
     let min = "atomic_fetch_min_explicit(mo_least, mo_i, memory_order_relaxed);";
     format!(
-        "#include <metal_stdlib>\nusing namespace metal;\n{}kernel void mo_main(constant uint4* mo_c [[buffer(0)]], device atomic_uint* mo_least [[buffer(1)]], device uint* mo_o [[buffer(2)]], {lists}uint mo_id [[thread_position_in_grid]]) {{\n  mo_Run run;\n{}}}\n",
+        "#include <metal_stdlib>\nusing namespace metal;\n{}kernel void mo_main(constant uint4* mo_c [[buffer(0)]], device atomic_uint* mo_least [[buffer(1)]], device uint* mo_o [[buffer(2)]], {lists}uint mo_id [[thread_position_in_grid]]) {{\n  mo_Run run;\n{whole}{}}}\n",
         module.text,
         buffers(module, params, Language::Metal, min)
     )
 }
 
 fn compute(module: &Module, params: &[Param]) -> String {
-    let lists: String = (0..list_count(params))
-        .map(|k| {
+    let lists: String = lists(params)
+        .map(|(k, name)| {
             format!(
-                "layout(std430, binding = {}) readonly buffer mo_L{k} {{ uint mo_l{k}[]; }};\n",
+                "layout(std430, binding = {}) readonly buffer mo_L{k} {{ uint {name}[]; }};\n",
                 k + 2
             )
         })
         .collect();
     format!(
-        "precision highp float;\nprecision highp int;\n{}layout(local_size_x = {GROUP}) in;\nuniform uvec4 mo_c[{}];\nlayout(std430, binding = 0) buffer mo_Least {{ uint mo_least; }};\nlayout(std430, binding = 1) writeonly buffer mo_O {{ uint mo_o[]; }};\n{lists}void main() {{\n  uint mo_id = gl_GlobalInvocationID.x;\n{}}}\n",
+        "precision highp float;\nprecision highp int;\n{lists}{}layout(local_size_x = {GROUP}) in;\nuniform uvec4 mo_c[{}];\nlayout(std430, binding = 0) buffer mo_Least {{ uint mo_least; }};\nlayout(std430, binding = 1) writeonly buffer mo_O {{ uint mo_o[]; }};\nvoid main() {{\n  uint mo_id = gl_GlobalInvocationID.x;\n{}}}\n",
         module.text,
         groups(params),
         buffers(module, params, Language::Glsl, "atomicMin(mo_least, mo_i);")
@@ -316,10 +381,10 @@ fn compute(module: &Module, params: &[Param]) -> String {
 }
 
 fn web(module: &Module, params: &[Param]) -> String {
-    let lists: String = (0..list_count(params))
-        .map(|k| {
+    let lists: String = lists(params)
+        .map(|(k, name)| {
             format!(
-                "@group(0) @binding({}) var<storage, read> mo_l{k}: array<u32>;\n",
+                "@group(0) @binding({}) var<storage, read> {name}: array<u32>;\n",
                 k + 3
             )
         })

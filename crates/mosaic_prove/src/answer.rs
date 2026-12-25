@@ -22,6 +22,21 @@ pub enum Verdict {
     Unknown(Vec<Reason>),
 }
 
+impl Verdict {
+    /// The answer for all runs of which this one is about some, and `other` about the rest.
+    pub(crate) fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Proved(a), Self::Proved(b)) => Self::Proved(Stats {
+                variables: a.variables + b.variables,
+                facts: a.facts + b.facts,
+                steps: a.steps + b.steps,
+            }),
+            (wrong @ Self::Refuted(_), _) | (_, wrong @ Self::Refuted(_)) => wrong,
+            (open @ Self::Unknown(_), _) | (_, open @ Self::Unknown(_)) => open,
+        }
+    }
+}
+
 /// A statement of a `spec`, with whether it is right.
 #[derive(Clone, Debug)]
 pub struct Answer {

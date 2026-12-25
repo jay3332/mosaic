@@ -48,10 +48,17 @@ impl Group {
             P::PadTop | P::PadEnd | P::PadBottom | P::PadStart | P::Gap | P::LineGap => {
                 Self::Layout
             }
-            P::Align | P::Justify | P::Columns | P::Axis => Self::Layout,
+            P::Align | P::Justify | P::Columns | P::Axis | P::Clip => Self::Layout,
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => Self::Layout,
             P::OffsetX | P::OffsetY | P::Z | P::Background | P::Scrim | P::Shadow => Self::Look,
-            P::BorderColor | P::BorderStyle => Self::Look,
+            P::BorderTopColor
+            | P::BorderEndColor
+            | P::BorderBottomColor
+            | P::BorderStartColor
+            | P::BorderTopStyle
+            | P::BorderEndStyle
+            | P::BorderBottomStyle
+            | P::BorderStartStyle => Self::Look,
             P::RadiusTopStart
             | P::RadiusTopEnd
             | P::RadiusBottomEnd
@@ -59,8 +66,8 @@ impl Group {
             | P::Opacity
             | P::Blur
             | P::BackdropBlur => Self::Look,
-            P::Clip | P::Blend | P::Scale | P::Rotate | P::TransformOrigin => Self::Look,
-            P::Color | P::Font | P::TextAlign | P::FocusRing => Self::Inherited,
+            P::Blend | P::Scale | P::Rotate | P::TransformOrigin => Self::Look,
+            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme => Self::Inherited,
             P::Lazy | P::StickToEnd | P::Anchor | P::HoverOnly | P::Modal => Self::Content,
             P::Text | P::Overflow | P::MaxLines | P::Underline | P::Strikethrough => Self::Content,
             P::Value | P::Placeholder | P::Multiline | P::Secure => Self::Content,

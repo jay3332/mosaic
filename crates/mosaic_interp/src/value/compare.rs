@@ -6,13 +6,64 @@ use super::{Fields, Image, List, Value};
 
 /// `a == b`: NaN isn't equal to itself, `0.0 == -0.0`, and the order of maps and sets doesn't count.
 pub fn equal(a: &Value, b: &Value) -> bool {
-    related(a, b, Relation::Equal)
+    related(a, b, Relation::Equal, false)
+}
+
+/// The same for values of a type in which everything equals itself. Then nobody has to look at what both share.
+pub(crate) fn equal_or_shared(a: &Value, b: &Value) -> bool {
+    related(a, b, Relation::Equal, true)
 }
 
 /// Whether going from `a` to `b` is no change: NaN is itself, `0.0` isn't `-0.0`, and the order of maps and sets counts.
 /// Functions and views, and what contains them, are never identical to anything.
 pub fn identical(a: &Value, b: &Value) -> bool {
-    related(a, b, Relation::Identical)
+    related(a, b, Relation::Identical, false)
+}
+
+/// The same with what is known about their type: whether there can be functions or views in them. Without those, nobody has to look at what
+/// both share.
+pub(crate) fn identical_in(is_opaque: bool, a: &Value, b: &Value) -> bool {
+    related(a, b, Relation::Identical, !is_opaque)
+}
+
+/// Whether one look is enough to see that two values are identical. A `false` says nothing. For types without functions and views.
+pub(crate) fn identical_at_a_look(a: &Value, b: &Value) -> bool {
+    looks_identical(a, b, 2)
+}
+
+/// Structs that were made anew with the same parts are common, so their parts are looked at too, as long as they are few.
+fn looks_identical(a: &Value, b: &Value, depth: u32) -> bool {
+    use Value as V;
+    let parts = |a: &Fields, b: &Fields| {
+        let few = |parts: &Fields| depth > 0 && parts.len() <= 16;
+        a.same(b)
+            || few(a)
+                && a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|(a, b)| looks_identical(a, b, depth - 1))
+    };
+    match (a, b) {
+        (V::Struct(a), V::Struct(b)) => parts(a, b),
+        (V::Enum(c, a), V::Enum(d, b)) => c == d && parts(a, b),
+        (V::Some(a), V::Some(b)) => depth > 0 && looks_identical(a, b, depth - 1),
+        (V::List(a), V::List(b)) => a.same(b),
+        (V::Map(a), V::Map(b)) => a.same(b),
+        (V::Set(a), V::Set(b)) => a.same(b),
+        (V::Str(a), V::Str(b)) => a.same(b) || a.as_str().len() <= 64 && a == b,
+        (
+            V::Void
+            | V::None
+            | V::Bool(_)
+            | V::Int(_)
+            | V::UInt64(_)
+            | V::Float(_)
+            | V::Char(_)
+            | V::Color(_),
+            _,
+        ) => identical(a, b),
+        _ => false,
+    }
 }
 
 /// Whether two keys of a map or items of a set are the same: when they are equal, or both NaN.
@@ -20,13 +71,13 @@ pub fn same_key(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Int(a), Value::Int(b)) => a == b,
         (Value::Str(a), Value::Str(b)) => a == b,
-        _ => related(a, b, Relation::SameKey),
+        _ => related(a, b, Relation::SameKey, true),
     }
 }
 
 /// Whether two values are identical, or would be if functions and views were always identical to each other.
 pub fn unchanged(a: &Value, b: &Value) -> bool {
-    related(a, b, Relation::Unchanged)
+    related(a, b, Relation::Unchanged, true)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,38 +88,49 @@ enum Relation {
     Unchanged,
 }
 
+/// How values are compared.
+#[derive(Clone, Copy)]
+struct How {
+    relation: Relation,
+    by_memory: bool,
+}
+
 /// Parts further inside than this are compared later instead of inside each other, to save the stack.
 const DEEP: u32 = 64;
 
 type Later<'a> = Vec<(&'a Value, &'a Value)>;
 
-fn related(a: &Value, b: &Value, relation: Relation) -> bool {
+/// With `by_memory`, what shares its memory needs no look. That is wrong for relations in which something in it isn't related to itself.
+fn related(a: &Value, b: &Value, relation: Relation, by_memory: bool) -> bool {
+    let how = How {
+        relation,
+        by_memory,
+    };
     let mut later = Vec::new();
-    if !check(a, b, relation, DEEP, &mut later) {
+    if !check(a, b, how, DEEP, &mut later) {
         return false;
     }
     while let Some((a, b)) = later.pop() {
-        if !check(a, b, relation, DEEP, &mut later) {
+        if !check(a, b, how, DEEP, &mut later) {
             return false;
         }
     }
     true
 }
 
-fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut Later<'a>) -> bool {
+fn check<'a>(a: &'a Value, b: &'a Value, how: How, depth: u32, later: &mut Later<'a>) -> bool {
     use Value as V;
     if depth == 0 {
         later.push((a, b));
         return true;
     }
-    // Sharing memory proves nothing if there may be NaN or a function in it, except where these are the same as themselves.
-    let shortcut = how == Relation::SameKey;
+    let shortcut = how.by_memory;
     match (a, b) {
         (V::Void, V::Void) | (V::None, V::None) => true,
         (V::Bool(a), V::Bool(b)) => a == b,
         (V::Int(a), V::Int(b)) => a == b,
         (V::UInt64(a), V::UInt64(b)) => a == b,
-        (V::Float(a), V::Float(b)) => match how {
+        (V::Float(a), V::Float(b)) => match how.relation {
             Relation::Equal => a == b,
             Relation::Identical | Relation::Unchanged => {
                 a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
@@ -80,11 +142,15 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut 
         (V::Str(a), V::Str(b)) => a == b,
         (V::Some(a), V::Some(b)) => check(a, b, how, depth - 1, later),
         (V::Struct(a), V::Struct(b)) => (shortcut && a.same(b)) || parts(a, b, how, depth, later),
-        (V::Enum(c, a), V::Enum(d, b)) => c == d && parts(a, b, how, depth, later),
+        (V::Enum(c, a), V::Enum(d, b)) => {
+            c == d && ((shortcut && a.same(b)) || parts(a, b, how, depth, later))
+        }
+        (V::Map(a), V::Map(b)) if shortcut && a.same(b) => true,
+        (V::Set(a), V::Set(b)) if shortcut && a.same(b) => true,
         (V::List(a), V::List(b)) => (shortcut && a.same(b)) || lists(a, b, how, depth, later),
         (V::Map(a), V::Map(b)) => {
             a.len() == b.len()
-                && if matches!(how, Relation::Identical | Relation::Unchanged) {
+                && if matches!(how.relation, Relation::Identical | Relation::Unchanged) {
                     a.iter().zip(b.iter()).all(|((k, v), (l, w))| {
                         check(k, l, how, depth - 1, later) && check(v, w, how, depth - 1, later)
                     })
@@ -97,7 +163,7 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut 
         }
         (V::Set(a), V::Set(b)) => {
             a.len() == b.len()
-                && if matches!(how, Relation::Identical | Relation::Unchanged) {
+                && if matches!(how.relation, Relation::Identical | Relation::Unchanged) {
                     a.iter()
                         .zip(b.iter())
                         .all(|(k, l)| check(k, l, how, depth - 1, later))
@@ -110,18 +176,12 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut 
         (V::Task(a), V::Task(b)) => std::rc::Rc::ptr_eq(a, b),
         (V::Service(a), V::Service(b)) => std::rc::Rc::ptr_eq(a, b),
         (V::Handle(a), V::Handle(b)) => std::rc::Rc::ptr_eq(a, b) || a == b,
-        (V::Func(_), V::Func(_)) | (V::View(_), V::View(_)) => how == Relation::Unchanged,
+        (V::Func(_), V::Func(_)) | (V::View(_), V::View(_)) => how.relation == Relation::Unchanged,
         _ => false,
     }
 }
 
-fn parts<'a>(
-    a: &'a Fields,
-    b: &'a Fields,
-    how: Relation,
-    depth: u32,
-    later: &mut Later<'a>,
-) -> bool {
+fn parts<'a>(a: &'a Fields, b: &'a Fields, how: How, depth: u32, later: &mut Later<'a>) -> bool {
     let (a, b) = (a.as_slice(), b.as_slice());
     a.len() == b.len()
         && a.iter()
@@ -129,7 +189,7 @@ fn parts<'a>(
             .all(|(a, b)| check(a, b, how, depth - 1, later))
 }
 
-fn lists<'a>(a: &'a List, b: &'a List, how: Relation, depth: u32, later: &mut Later<'a>) -> bool {
+fn lists<'a>(a: &'a List, b: &'a List, how: How, depth: u32, later: &mut Later<'a>) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -150,8 +210,16 @@ pub(crate) fn same_image(a: &Image, b: &Image) -> bool {
         (Image::Pixels(width, a), Image::Pixels(other, b)) => {
             width == other && (a.same(b) || a.to_bytes() == b.to_bytes())
         }
+        (Image::Values(width, a), Image::Values(other, b)) => {
+            width == other && (a.same(b) || a.len() == b.len() && float_bits(a).eq(float_bits(b)))
+        }
         _ => false,
     }
+}
+
+/// The bits of `float32` in a list. NaN is the same as itself here, or a picture with one would be a new one each time.
+pub(crate) fn float_bits(list: &List) -> impl Iterator<Item = u32> {
+    list.iter().map(|value| (value.as_float() as f32).to_bits())
 }
 
 /// `a < b` and the like, on the types that have an order without a trait. Nothing if one of them is NaN.
@@ -247,6 +315,7 @@ fn hash_deep(value: &Value, depth: u32) -> u64 {
             Image::Url(text) | Image::Asset(text) => hash_text(text),
             Image::Bytes(bytes) => mix(16, bytes.len() as u64),
             Image::Pixels(width, colors) => mix(mix(19, *width as u64), colors.len() as u64),
+            Image::Values(width, values) => mix(mix(20, *width as u64), values.len() as u64),
         },
         V::Theme(theme) => mix(17, u64::from(theme.id.0)),
         // Can't be keys.
@@ -278,6 +347,38 @@ mod tests {
         assert!(!equal(&shared, &copy) && identical(&shared, &copy) && same_key(&shared, &copy));
         let list = Value::list(vec![nan]);
         assert!(!equal(&list, &list.clone()));
+    }
+
+    #[test]
+    fn sharing_memory() {
+        // Without a function and NaN, both ways say the same, also where only a part is shared.
+        let list = Value::list((0..100).map(Value::Int).collect());
+        let with = |n: i64, list: &Value| Value::structure([Value::Int(n), list.clone()]);
+        let same = with(1, &list);
+        let made_anew = Value::list((0..100).map(Value::Int).collect());
+        for (a, b, is_equal) in [
+            (&same, &same.clone(), true),
+            (&same, &with(1, &list), true),
+            (&same, &with(1, &made_anew), true),
+            (&same, &with(2, &list), false),
+        ] {
+            assert_eq!(equal(a, b), is_equal);
+            assert_eq!(equal_or_shared(a, b), is_equal);
+            assert_eq!(identical_in(false, a, b), is_equal);
+        }
+        assert!(identical_at_a_look(&same, &same.clone()));
+        assert!(identical_at_a_look(&same, &with(1, &list)));
+        // It could be found out, but not at a look.
+        assert!(!identical_at_a_look(&same, &with(1, &made_anew)));
+        assert!(!identical_at_a_look(&same, &with(2, &list)));
+        // Whoever knows that there is a function in it says so.
+        let func = Value::structure([Value::View(std::rc::Rc::new(crate::value::View::Text(
+            "text".into(),
+        )))]);
+        assert!(!identical_in(true, &func, &func.clone()));
+        assert!(unchanged(&func, &func.clone()));
+        let zeros = [f(0.0), f(-0.0)].map(|zero| Value::structure([zero]));
+        assert!(!identical_at_a_look(&zeros[0], &zeros[1]));
     }
 
     #[test]

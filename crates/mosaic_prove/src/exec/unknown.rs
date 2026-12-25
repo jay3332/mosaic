@@ -19,6 +19,9 @@ const DEEPEST_CHOICE: u32 = 64;
 /// How many values one can be, if they can't be joined.
 const MOST_CHOICES: u32 = 4096;
 
+/// How many strings one can be. Two of them are compared one by one.
+const MOST_STRINGS: u32 = 256;
+
 /// Looking through this many positions counts as a step.
 const COMPARED_IN_A_STEP: u64 = 16;
 
@@ -96,6 +99,25 @@ impl Machine<'_> {
             loose,
             value: OnceCell::new(),
         }))
+    }
+
+    /// A value from outside whose shape somebody else has made.
+    pub(super) fn known_later(
+        &mut self,
+        path: Rc<str>,
+        ty: TyId,
+        exists: Formula,
+        value: Value,
+    ) -> Value {
+        let later = Rc::new(Later {
+            ty,
+            path,
+            exists,
+            loose: None,
+            value: OnceCell::from(value),
+        });
+        self.seen.push(later.clone());
+        Value::Later(later)
     }
 
     /// Another value of which nothing is known but its identity.
@@ -255,6 +277,9 @@ impl Machine<'_> {
                 }
                 Value::Cases(Rc::new(all))
             }
+            Ty::Struct(id, _) if loose.is_none() && self.is_locale(*id) => {
+                self.any_locale(path, exists)
+            }
             Ty::Struct(id, _) => {
                 let fields = &program.structs[*id].fields;
                 let parts = fields
@@ -301,7 +326,12 @@ impl Machine<'_> {
     }
 
     /// Conditions of which exactly one holds.
-    fn one_of(&mut self, path: &str, count: usize, loose: Option<LooseId>) -> Vec<Formula> {
+    pub(super) fn one_of(
+        &mut self,
+        path: &str,
+        count: usize,
+        loose: Option<LooseId>,
+    ) -> Vec<Formula> {
         let mut all = vec![Formula::TRUE; count];
         let mut size = count.next_power_of_two();
         while size > 1 {
@@ -552,10 +582,10 @@ impl Machine<'_> {
                 Value::Bool(self.short(Formula::ite(when.clone(), a, b)))
             }
             (Value::Num(a), Value::Num(b)) => Value::Num(self.g.cx.ite(when, a, b)),
-            (Value::Str(a), Value::Str(b)) if a.depth().max(b.depth()) >= DEEPEST_CHOICE => {
-                self.any("one of many strings", mosaic_ir::TypeTable::STR)
+            (Value::Str(a), Value::Str(b)) => {
+                let text = Text::either(when, a, b);
+                Value::Str(self.one_of_few(text))
             }
-            (Value::Str(a), Value::Str(b)) => Value::Str(Text::either(when, a, b)),
             (Value::Parts(a), Value::Parts(b)) if a.len() == b.len() => {
                 let parts = self.join_all(when, &a, &b);
                 Value::parts(parts)
@@ -612,6 +642,15 @@ impl Machine<'_> {
                 self.opaque()
             }
         }
+    }
+
+    /// The same string, or any if it is one of too many.
+    pub(crate) fn one_of_few(&mut self, text: Text) -> Text {
+        if text.depth() <= DEEPEST_CHOICE && text.leaves() <= MOST_STRINGS {
+            return text;
+        }
+        let any = self.any("one of many strings", mosaic_ir::TypeTable::STR);
+        self.text(&any)
     }
 
     /// Gives a large formula a name. Otherwise formulas would grow with every step that joins values.
