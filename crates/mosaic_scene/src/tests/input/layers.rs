@@ -365,9 +365,9 @@ fn a_claimed_press_closes_nothing() {
 #[test]
 fn keys_without_a_focus() {
     let root = row().on(EventId::Key).with([block(40.0, 40.0, RED)]);
-    let mut stage = Stage::new(column().with([root]));
+    let mut stage = Stage::new(root);
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), ["b key"], "the outermost view in the window");
+    assert_eq!(stage.log(), ["a key"], "the outermost view in the window");
     let menu = stage.put(
         layer(Anchor::Below)
             .on(EventId::Key)
@@ -376,11 +376,11 @@ fn keys_without_a_focus() {
     );
     stage.check();
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), ["d key"]);
+    assert_eq!(stage.log(), ["c key"]);
     stage.scene.remove(menu);
     let window = stage.scene.root();
     stage.scene.listen(window, EventId::Key);
     stage.names.push((window, "window".into()));
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), ["b key", "window key"]);
+    assert_eq!(stage.log(), ["a key", "window key"]);
 }
