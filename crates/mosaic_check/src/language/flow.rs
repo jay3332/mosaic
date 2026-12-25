@@ -16,6 +16,7 @@ use mosaic_ir::{
     Arm, CellId, Code, CompId, Const, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, Local,
     LocalId, Program, ServiceId, TyId,
 };
+use mosaic_locale::files::Shown;
 use mosaic_syntax::ast;
 
 use super::mark::{Mark, beginning, holds_text, parts};
@@ -153,7 +154,7 @@ pub(super) enum Hole {
     /// A piece of text, or a value that says nothing about plural.
     Any,
     /// A number of things.
-    Number,
+    Number(Shown),
     /// A value that people write differently in each language, in the form for machines.
     Plain,
 }

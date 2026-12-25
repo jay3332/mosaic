@@ -9,8 +9,8 @@ use mosaic_package::toml_places::{Form as Written, form};
 
 use super::edit::is_name;
 use super::message::{Hole, Message, Part};
-use super::plural::{self, Needed};
-use super::texts::{Texts, Used};
+use super::plural::{self, Example, Needed};
+use super::texts::{Shown, Texts, Used};
 use super::{FILE, FORM, HOLE, MARK, listed};
 use crate::{Form, data};
 
@@ -110,7 +110,7 @@ impl File {
             tag,
             text,
             texts,
-            needed: plural::needed(tag),
+            needed: Vec::new(),
             problems,
             read: File {
                 tag: tag.to_owned(),
@@ -150,8 +150,8 @@ struct Reader<'a> {
     tag: &'a str,
     text: &'a str,
     texts: &'a Texts,
-    /// The forms for whole numbers.
-    needed: Vec<Needed>,
+    /// The forms for numbers, by how they are shown.
+    needed: Vec<(Shown, Vec<Needed>)>,
     problems: Vec<Diagnostic>,
     read: File,
     /// Of the entry that is read now.
@@ -305,8 +305,8 @@ impl Reader<'_> {
             self.unknown_hole(&by, entry.span, None, around.text);
             return None;
         }
-        let known = around.used.map(|used| &used.numbers);
-        if known.is_some_and(|numbers| !numbers.contains(&by)) {
+        let known = around.used;
+        if known.is_some_and(|used| used.shown(&by).is_none()) {
             self.error(
                 FORM,
                 entry.span,
@@ -366,7 +366,7 @@ impl Reader<'_> {
     /// The number that has forms where none is named. If the program isn't known there may be none in the answer.
     fn only_number(&mut self, at: Span, around: &Around) -> Option<Option<Hole>> {
         let holes: Vec<&Hole> = match around.used {
-            Some(used) => used.numbers.iter().collect(),
+            Some(used) => used.numbers.iter().map(|number| &number.hole).collect(),
             None => around.text.holes().collect(),
         };
         let left = |hole: &&&Hole| !around.numbers.contains(hole);
@@ -456,6 +456,10 @@ impl Reader<'_> {
         by: Option<Hole>,
         around: &Around,
     ) -> Option<Vec<(Case, Said)>> {
+        let shown = by.as_ref().zip(around.used);
+        let shown = shown.and_then(|(by, used)| used.shown(by));
+        // Of a text that the program doesn't have, that isn't known.
+        let needed = self.needed(shown.unwrap_or(Shown::Whole));
         let mut cases = Vec::new();
         let mut are_right = true;
         for entry in &table.entries {
@@ -472,7 +476,7 @@ impl Reader<'_> {
                     continue;
                 }
             };
-            let around = self.around_case(&case, by.as_ref(), around);
+            let around = self.around_case(&case, by.as_ref(), &needed, around);
             match self.said(&entry.value, &around) {
                 Some(said) => cases.push((case, said)),
                 None => are_right = false,
@@ -481,16 +485,32 @@ impl Reader<'_> {
         if !are_right {
             return None;
         }
-        self.missing_forms(&cases, at);
+        self.missing_forms(&cases, &needed, at);
         Some(cases)
     }
 
+    /// The forms that the language has for numbers that are shown like this.
+    fn needed(&mut self, shown: Shown) -> Vec<Needed> {
+        if let Some((_, needed)) = self.needed.iter().find(|(known, _)| *known == shown) {
+            return needed.clone();
+        }
+        let needed = plural::needed(self.tag, shown);
+        self.needed.push((shown, needed.clone()));
+        needed
+    }
+
     /// What counts in a form of a number.
-    fn around_case<'a>(&self, case: &Case, by: Option<&Hole>, around: &Around<'a>) -> Around<'a> {
+    fn around_case<'a>(
+        &self,
+        case: &Case,
+        by: Option<&Hole>,
+        needed: &[Needed],
+        around: &Around<'a>,
+    ) -> Around<'a> {
         let mut around = around.clone();
         around.numbers.extend(by.cloned());
-        let needed = self.needed.iter().find(|n| Case::Form(n.form) == *case);
-        if matches!(case, Case::Exactly(_)) || needed.is_some_and(|n| n.only().is_some()) {
+        let needed = needed.iter().find(|n| Case::Form(n.form) == *case);
+        if matches!(case, Case::Exactly(_)) || needed.is_some_and(Needed::is_for_one) {
             around.said = by.cloned();
             around.one_is_said = by.is_none();
         } else if let (Some(needed), Case::Form(Form::Zero | Form::One | Form::Two)) =
@@ -546,14 +566,14 @@ impl Reader<'_> {
     }
 
     /// Reports numbers for which nothing is said.
-    fn missing_forms(&mut self, cases: &[(Case, Said)], at: Span) {
+    fn missing_forms(&mut self, cases: &[(Case, Said)], needed: &[Needed], at: Span) {
         let has = |case: Case| cases.iter().any(|(c, _)| *c == case);
         // One that has three numbers here has many more.
         let all_are_exact = |needed: &Needed| {
-            needed.numbers.len() < 3 && needed.numbers.iter().all(|n| has(Case::Exactly(*n as u64)))
+            let is_exact = |n: &Example| n.value.is_some_and(|n| has(Case::Exactly(n)));
+            needed.numbers.len() < 3 && needed.numbers.iter().all(is_exact)
         };
-        let lacking: Vec<&Needed> = self
-            .needed
+        let lacking: Vec<&Needed> = needed
             .iter()
             .filter(|needed| !has(Case::Form(needed.form)) && !all_are_exact(needed))
             .collect();
@@ -726,6 +746,6 @@ fn numbers(needed: &Needed) -> String {
     } else {
         ", …"
     };
-    let numbers: Vec<String> = needed.numbers.iter().map(usize::to_string).collect();
+    let numbers: Vec<&str> = needed.numbers.iter().map(|n| n.text.as_str()).collect();
     numbers.join(", ") + more
 }

@@ -16,14 +16,34 @@ pub struct Used {
     pub scope: Option<String>,
     /// Where it is.
     pub at: Span,
-    /// The holes with whole numbers, and those that show a number shortened or with a certain number of digits.
-    pub numbers: Vec<Hole>,
+    /// The holes with numbers that forms can go by.
+    pub numbers: Vec<Number>,
     /// What `by` gives it: the cases of the enum, or `true` and `false`. Empty without `by`.
     pub cases: Vec<String>,
     /// What it is for, to tell translators: `button`, `title of the window`. May be empty.
     pub role: String,
     /// Whether it is a text of the program itself. Those of packages have translations there, which the program can replace.
     pub is_own: bool,
+}
+
+/// A hole with a number that forms can go by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Number {
+    /// The hole.
+    pub hole: Hole,
+    /// How the number stands there.
+    pub shown: Shown,
+}
+
+/// How a text shows a number. The form goes by what people read: it is "1 star" and "1.0 stars" in English.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// All digits of a whole number, with or without marks between the thousands.
+    Whole,
+    /// With this many digits after the point.
+    Digits(u32),
+    /// Short: `1.2M`.
+    Short,
 }
 
 /// All texts of a program.
@@ -80,6 +100,14 @@ impl Texts {
 }
 
 impl Used {
+    /// How a number is shown, if the hole has one that forms can go by.
+    pub fn shown(&self, hole: &Hole) -> Option<Shown> {
+        let mut numbers = self.numbers.iter();
+        numbers
+            .find(|number| number.hole == *hole)
+            .map(|number| number.shown)
+    }
+
     /// Whether a translation tells what to show here, whatever the values are. One with forms for `by` does so only where the program
     /// gives something with `by`.
     pub fn fits(&self, said: &Said) -> bool {
@@ -98,7 +126,7 @@ impl Used {
             has("other") || cases.iter().all(|case| has(case))
         } else {
             match &forms.by {
-                Some(by) => self.numbers.contains(by),
+                Some(by) => self.shown(by).is_some(),
                 None => self.numbers.len() == 1,
             }
         };

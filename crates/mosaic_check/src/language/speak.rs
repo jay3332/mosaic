@@ -21,11 +21,11 @@ use mosaic_ir::{
     BlockId, Code, Component, Const, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, Local,
     LocalId, Pattern, Stmt, StmtKind, Ty, TypeTable, View,
 };
-use mosaic_locale::files::{File, Hole, Message, Part, Texts, files_for, said};
+use mosaic_locale::files::{File, Hole, Message, Part, Shown, Texts, files_for, said};
 use mosaic_syntax::ast::StrPart;
 
 use super::choice::{Choice, Test};
-use super::numbers::{Known, Library, Made, Plural, Shown, number_in, number_mut};
+use super::numbers::{Known, Library, Made, Plural, number_in, number_mut};
 use super::tag::language_index;
 use crate::checker::Checker;
 use crate::hash::Map;

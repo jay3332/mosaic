@@ -118,7 +118,8 @@ impl Choice<Message> {
             let rest = named("other").and_then(|(_, said)| then(said));
             return Choice::new(&Test::Case, arms, rest);
         }
-        let number = forms.by.as_ref().or(used.numbers.first())?;
+        let only = used.numbers.first().map(|number| &number.hole);
+        let number = forms.by.as_ref().or(only)?;
         let hole = used.text.holes().position(|hole| hole == number)?;
         Choice::by_number(used, forms, hole, language, is_by)
     }

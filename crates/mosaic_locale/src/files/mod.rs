@@ -19,9 +19,9 @@ pub use compare::{
 };
 pub use edit::{New, remove, set};
 pub use message::{Hole, Message, Part, Unclosed};
-pub use plural::{Needed, needed};
+pub use plural::{Example, Needed, needed};
 pub use read::{Case, Entry, File, Forms, Said};
-pub use texts::{Texts, Used};
+pub use texts::{Number, Shown, Texts, Used};
 
 /// What isn't a file with translations at all: the code of all mistakes in TOML.
 const FILE: &str = mosaic_package::toml::CODE;

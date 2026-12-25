@@ -22,7 +22,7 @@ fn list(project: &Project, checked: &Checked) -> String {
             let _ = write!(out, ", {}", used.role);
         }
         if !used.numbers.is_empty() {
-            let numbers: Vec<&str> = used.numbers.iter().map(|hole| hole.code()).collect();
+            let numbers: Vec<&str> = used.numbers.iter().map(|n| n.hole.code()).collect();
             let _ = write!(out, ", counts {}", numbers.join(" and "));
         }
         if !used.cases.is_empty() {

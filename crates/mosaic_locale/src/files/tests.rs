@@ -7,7 +7,8 @@ use crate::Form;
 
 const DE: FileId = FileId(1);
 
-/// A text of a program: `"$count files" numbers $count` or `"$name left" by female male`, with the component in front of it.
+/// A text of a program: `Files: $count files | $count` or `Feed: $name left | female male`, with the component in front of it. A number
+/// can be shown with digits, `$stars.1`, or short, `$views.short`.
 fn used(line: &str, at: u32) -> Used {
     let (scope, rest) = line.split_once(": ").expect("a component");
     let (text, more) = rest.split_once('|').unwrap_or((rest, ""));
@@ -15,7 +16,17 @@ fn used(line: &str, at: u32) -> Used {
     let mut cases = Vec::new();
     for word in more.split_whitespace() {
         match word.strip_prefix('$') {
-            Some(name) => numbers.push(Hole::new(name)),
+            Some(name) => {
+                let (name, shown) = name.split_once('.').unwrap_or((name, ""));
+                numbers.push(Number {
+                    hole: Hole::new(name),
+                    shown: match shown {
+                        "" => Shown::Whole,
+                        "short" => Shown::Short,
+                        digits => Shown::Digits(digits.parse().expect("a number of digits")),
+                    },
+                });
+            }
             None => cases.push(word.to_owned()),
         }
     }
@@ -623,6 +634,58 @@ fn a_number_needs_its_forms_in_all_languages() {
         ],
     );
     check_all("en", &texts, &[("de", de), ("ru", ru)], &[]);
+}
+
+/// "1 star" and "1.0 stars".
+#[test]
+fn forms_go_by_what_is_shown() {
+    let stars = ["Shop: $stars stars | $stars.1"];
+    let of = |forms: &str| format!("\"$stars stars\" = {{ {forms} }}");
+    check("en", &stars, &of("other = \"$stars stars\""), &[]);
+    check(
+        "en",
+        &stars,
+        &of("0 = \"No stars\", one = \"$stars star\", other = \"$stars stars\""),
+        &[],
+    );
+    check(
+        "fr",
+        &stars,
+        &of("other = \"$stars étoiles\""),
+        &[
+            "error[language.form] \"{ other = \\\"$stars étoiles\\\" }\": French needs the form `one`, for 0.0, 0.1, 0.2, …",
+        ],
+    );
+    check(
+        "ru",
+        &stars,
+        &of("one = \"$stars звезда\", few = \"$stars звезды\", many = \"$stars звёзд\""),
+        &[
+            "error[language.form] \"{ one = \\\"$stars звезда\\\", few = \\\"$stars звезды\\\", many = \\\"$stars звёзд\\\" }\": Russian needs the form `other`, for 0.0, 0.1, 0.2, …",
+        ],
+    );
+    check(
+        "fr",
+        &["Page: $views views | $views.short"],
+        "\"$views views\" = { one = \"$views vue\", other = \"$views vues\" }",
+        &[
+            "error[language.form] \"{ one = \\\"$views vue\\\", other = \\\"$views vues\\\" }\": French needs the form `many`, for 1M, 1.1M, 1.2M, …",
+        ],
+    );
+    let en = of("0 = \"No stars\", other = \"$stars stars\"");
+    let plain = |text: &str| format!("\"$stars stars\" = \"{text}\"");
+    check_all(
+        "en",
+        &stars,
+        &[
+            ("de", &plain("$stars Sterne")),
+            ("en", &en),
+            ("fr", &plain("$stars étoiles")),
+        ],
+        &[
+            "error[language.form] \"\\\"$stars étoiles\\\"\": in English, `$stars` has forms here, and French needs them too: `one` and `other`",
+        ],
+    );
 }
 
 #[test]

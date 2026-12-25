@@ -3,6 +3,7 @@
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{Code, Const, Conversion, Expr, ExprKind, Node, Ty, TyId, View};
+use mosaic_locale::files::Shown;
 use mosaic_syntax::ast::StrPart;
 
 use super::flow::{Flow, Found, Hole, Piece, Role, To};
@@ -91,18 +92,18 @@ impl<'c, 'a> Flow<'c, 'a> {
 
     /// Remembers a text that people read, if there is something to translate or to say about it.
     fn add(&mut self, at: Span, parts: Vec<Piece<'a>>, to: &To) {
-        let is = |wanted: Hole| {
+        let is = |wanted: fn(&Hole) -> bool| {
             let mut parts = parts.iter();
-            parts.any(|part| matches!(part, Piece::Hole { kind, .. } if *kind == wanted))
+            parts.any(|part| matches!(part, Piece::Hole { kind, .. } if wanted(kind)))
         };
         // `"$count ${unit}"`
-        let is_counted = is(Hole::Number)
+        let is_counted = is(|kind| matches!(kind, Hole::Number(_)))
             && parts.iter().all(|part| match part {
                 Piece::Text(text) => text.trim().is_empty(),
                 _ => true,
             });
         let is_sentence = has_letters(&parts) || is_counted;
-        if !is_sentence && !is(Hole::Plain) {
+        if !is_sentence && !is(|kind| *kind == Hole::Plain) {
             return;
         }
         let found = Found {
@@ -153,7 +154,7 @@ impl<'c, 'a> Flow<'c, 'a> {
         };
         match &value.kind {
             ExprKind::Convert(Conversion::ToString, number) => match self.c.kind(number.ty) {
-                Ty::Int(_) => Hole::Number,
+                Ty::Int(_) => Hole::Number(Shown::Whole),
                 Ty::Float | Ty::Float32 | Ty::Dim(mosaic_ir::Dim::Duration) => Hole::Plain,
                 _ => Hole::Any,
             },
@@ -163,7 +164,7 @@ impl<'c, 'a> Flow<'c, 'a> {
                 Hole::Plain
             }
             _ => match number_in(&self.program.types, |id| self.program.funcs[id].name, value) {
-                Some(_) => Hole::Number,
+                Some((_, shown)) => Hole::Number(shown),
                 None => Hole::Any,
             },
         }

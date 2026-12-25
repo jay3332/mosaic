@@ -20,7 +20,7 @@ export func news(person: Person) -> Words = "${person.name} added a photo".by(pe
     error(
         "language.form",
         "A translation has other forms than its language",
-        "Each language has its own forms for numbers: English `one` and `other`, Japanese only `other`, Russian `one`, `few` and `many`. A text needs all forms of its language, and has no others. An exact number such as `0` can always be there, and comes first. A text that the program chooses with `by` has the names of its cases instead.",
+        "Each language has its own forms for numbers: English `one` and `other`, Japanese only `other`, Russian `one`, `few` and `many`. They go by what is shown: it is \"1 star\" and \"1.0 stars\", so a number with a digit after the point needs no `one` in English. A text needs all forms of its language, and has no others. An exact number such as `0` can always be there, and comes first. A text that the program chooses with `by` has the names of its cases instead.",
         r#"
 # file: main.mos
 export func shown(count: int) -> Words = "$count files"

@@ -12,19 +12,9 @@ use mosaic_ir::{
 };
 use mosaic_locale::Form;
 use mosaic_locale::compile::{self, Operand, Relation, Rule, Short};
+use mosaic_locale::files::Shown;
 
 use crate::hash::Map;
-
-/// How a number is shown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Shown {
-    /// All digits of a whole number, with or without marks between the thousands.
-    Whole,
-    /// With this many digits after the point.
-    Digits(u32),
-    /// Short: `1.2M`.
-    Short,
-}
 
 /// The number whose text an expression is.
 pub(super) fn number_in<'e>(

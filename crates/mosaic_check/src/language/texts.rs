@@ -1,7 +1,7 @@
 //! The list of texts that translators get, and warnings about those that they can't translate well.
 
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
-use mosaic_locale::files::{Message, Part, Texts, Used};
+use mosaic_locale::files::{Message, Number, Part, Texts, Used};
 use mosaic_syntax::ast::{self, ItemKind, TypeKind};
 
 use super::NAME;
@@ -36,9 +36,12 @@ impl<'c, 'a> Flow<'c, 'a> {
             let numbers = found.parts.iter().filter_map(|part| match part {
                 Piece::Hole {
                     at,
-                    kind: Hole::Number,
+                    kind: Hole::Number(shown),
                     ..
-                } => Some(self.hole_at(*at)),
+                } => Some(Number {
+                    hole: self.hole_at(*at),
+                    shown: *shown,
+                }),
                 _ => None,
             });
             list.push(Used {
