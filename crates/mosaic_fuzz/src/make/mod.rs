@@ -152,7 +152,8 @@ features! {
     watches,
     /// `-` before unsigned numbers.
     unsigned_minus,
-    /// `a ?? none` where `a` is an optional in an optional.
+    /// Every form of `a ?? b` that is still an optional: `a` can be an optional in an optional, and `b`
+    /// `none`, an `if` or a `match`.
     nested_none,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,

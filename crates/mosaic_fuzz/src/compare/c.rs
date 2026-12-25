@@ -1,6 +1,5 @@
 //! Programs without an interface in C, built with the system's compilers.
 
-use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
@@ -75,10 +74,14 @@ impl C {
         let command = if way == Way::Release { "gcc" } else { "clang" };
         let compiler = Compiler::at(vec![command.to_owned()], Target::host())
             .ok_or_else(|| format!("there is no {command}"))?;
+        let folder = Folder::new(&way.name().replace('-', "_"))?;
+        for (name, text) in SCENE {
+            folder.write(name, text)?;
+        }
         Ok(Self {
             way,
             compiler,
-            folder: Folder::new(&way.name().replace('-', "_"))?,
+            folder,
             builds: 0,
             count: 0,
             checker: Checker::default(),
@@ -113,6 +116,26 @@ impl C {
 /// tests use it too.
 const RUNNER: &str = include_str!("../../../mosaic_c/tests/common/runner.c");
 
+/// A scene for the core, which has no shell here.
+const SCENE: [(&str, &str); 4] = [
+    (
+        "fake_scene.c",
+        include_str!("../../../mosaic_c/runtime/tests/fake_scene.c"),
+    ),
+    (
+        "fake_scene.h",
+        include_str!("../../../mosaic_c/runtime/tests/fake_scene.h"),
+    ),
+    (
+        "fake_work.c",
+        include_str!("../../../mosaic_c/runtime/tests/fake_work.c"),
+    ),
+    (
+        "names.h",
+        include_str!("../../../mosaic_c/runtime/tests/names.h"),
+    ),
+];
+
 impl Batch for C {
     fn build(&mut self, program: &Rc<Program>, mains: &[FuncId]) -> Result<(), Unbuilt> {
         self.clean();
@@ -129,10 +152,7 @@ impl Batch for C {
             return Err(Unbuilt::NotYet(later.iter().map(|p| p.span.file).collect()));
         }
         // The core without a shell: time goes on when all wait.
-        let fake = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../mosaic_c/runtime/tests/fake_scene.c")
-            .display()
-            .to_string();
+        let fake = self.folder.path().join(SCENE[0].0).display().to_string();
         let checked = if options.sanitize {
             "#define CHECKED\n"
         } else {

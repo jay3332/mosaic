@@ -111,7 +111,8 @@ img.ratio { width: fit-content; }
 .B > .fl { width: 100% !important; height: 100% !important; }
 
 /* In a box, views that fill have no say in how large it is where others don't fill: --nx to --xy are their limits. */
-.fx, .fy, .fl { --nx: 0px; --xx: 100%; --ny: 0px; --xy: 100%; }
+.ox > .m { --nx: 0px; --xx: 100%; }
+.oy > .m { --ny: 0px; --xy: 100%; }
 .ox > :is(.fx, .fl):not(.cover) { width: var(--nx) !important; min-width: min(100%, var(--xx)) !important; max-width: none !important; }
 .oy > :is(.fy, .fl):not(img) { height: var(--ny) !important; min-height: min(100%, var(--xy)) !important; max-height: none !important; }
 
@@ -192,14 +193,15 @@ Words used in the tables:
 - A view **has a ratio** when `aspect` is set or it is an `Image` or `Icon`.
 - An `Image` **covers** when its height is `.fill` or `%`.
 - The **frame** is padding and border together, along one axis. For a `Scroll`, whose padding is inside of what scrolls, it is the border alone.
-- *Content fills x*, *content fills y* and *content holds a scroll* are explained under [What a view says about its content](#what-a-view-says-about-its-content). The content of a vertical `Scroll` holds one: itself.
+- px in `width` and `height` of an `Icon` are those of its drawing. **Add the frame first.** All tables here mean the sum.
+- *Content fills x*, *content fills y*, *content holds a scroll* and *can be cut short* are explained under [What a view says about its content](#what-a-view-says-about-its-content). The content of a vertical `Scroll` holds one: itself.
 
 **Width.** The first line that applies:
 
 | `width` | and | Classes | Values |
 |---|---|---|---|
 | own | height is px, `Image` without `aspect` | `w wr` | `width: max-content` with `min_width` in a `Box` or `Grid` |
-| own | height is px, has a ratio | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`, or 1 for an `Icon` |
+| own | height is px, has a ratio | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`. An `Icon` without `aspect` has `width: H - Y + X` |
 | own | `Icon` | `w` | `width:` its size plus the frame |
 | own | `Image` that covers | `fx` | |
 | `.auto` | content fills x | `fx` | |
@@ -214,8 +216,8 @@ Words used in the tables:
 | `height` | and | Classes | Values |
 |---|---|---|---|
 | own | `Image` without `aspect` | `hy` | |
-| own | `Icon` with a width that is own or px, and no `fill` | `h` | `height: calc(W / ratio)`. `W` is the width after `max_width` and `min_width`, and at least the frame. The ratio is `aspect` or 1 |
-| own | `Icon`, not filled y | `hy by` | `--by: calc((100% + X) / ratio - Y)`. `X` and `Y` are the frame across and down |
+| own | `Icon` with a width that is own or px, and no `fill` | `h` | `height: calc(W / aspect)`, or `W - X + Y` without `aspect`. `W` is the width after `max_width` and `min_width`, and at least the frame. `X` and `Y` are the frame across and down |
+| own | `Icon`, not filled y | `hy by` | `--by: calc((100% + X) / aspect - Y)`, or `--by: 100%` without `aspect` |
 | own | `Icon` | `hy` | |
 | own | has a ratio | `hy ratio` | `--ratio:` `aspect` |
 | `.auto` | content fills y | `fy` | |
@@ -231,7 +233,12 @@ Words used in the tables:
 
 | When | Classes | Values |
 |---|---|---|
-| Content holds a scroll, whatever the height is | `s` | |
+| It can be cut short, whatever the height is | `s` | `--line` for a `TextInput` with several lines, see [there](#other-views) |
+| `Text`, own width, no `max_width`, and the height isn't one that gives the width | `tx` | |
+| `Box`, and a child [doesn't fill](#what-a-view-says-about-its-content) x | `ox` | |
+| `Box`, and a child doesn't fill y | `oy` | |
+| Fills x or has `fill`, in a `Box` with `ox` | | `--nx:` `min_width`, `--xx:` `max_width`, those that are set |
+| Fills y or has `fill`, in a `Box` with `oy` | | `--ny:` `min_height`, `--xy:` `max_height`, those that are set |
 | `fill` | `fl` | `--fl:` the weight |
 | `Image` or `Icon` | `pic` | |
 | `Image` that covers | `cover` | |
@@ -284,6 +291,24 @@ Words used in the tables:
 
 A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`. While it is empty it isn't shown, because its lower edge would count as the baseline instead of that of the view.
 
+### What cuts
+
+`clip: true` is `overflow: clip`. It also lets the view get smaller than its content, in a way that doesn't show further out, so most of these views are two elements. The outer one is the view and has the class `cl`. In it is the container with its own classes and values from the table above, but without `m`:
+
+```html
+<div class="m s cl" style="padding: 8px"><div class="C" style="gap: 8px">…</div></div>
+```
+
+- A **`Box`** is one element with both: `m B box cl`.
+- A **`Row`, `Column`, `Flow` or `Grid`** is one element without `cl` and with `min-width: 0` in these cases:
+  - Its height is what something inside follows: a height in `%`, or in a `Column` several children that fill y or one with a weight below 1, through any number of `Row`s, `Flow`s and `Column`s. The outer element would hide from them that the height is given.
+  - There is nothing in it.
+  - Nothing around it asks for the least width of its content: its width is in px, or every container out to such a one, or to the window, stretches it. It can also be in a `Row` or `Flow` of which that is true.
+- A **`Grid` with `.fit`** that would have `limit` has `cl` in its place.
+- A **`Text`** has `cut`, as with `overflow`, and a `<span>` around the text.
+- A **`Scroll`** consists of three elements and has `cut`.
+- `Image`s and `Icon`s are always cut, and nothing changes for them.
+
 ### Other views
 
 **Text** is a block element with the text inside: `white-space: pre-wrap; overflow-wrap: break-word`. An empty one is still one line high: `:empty::before { content: "\200b" }`. With `max_lines: 3` it also has `overflow: clip` and `max-height: 3lh`, plus its padding and border: `calc(3lh + 16px)`.
@@ -294,6 +319,7 @@ With `overflow: .ellipsis` or `.clip` it is two elements. The view also has the 
 |---|---|---|
 | `.ellipsis`, one line | `ell` | |
 | `.ellipsis`, `max_lines: 3` | `ell` | `-webkit-line-clamp: 3; word-break: normal` |
+| `.ellipsis`, `max_lines: 0` | `ell` | `-webkit-line-clamp: none; word-break: normal` |
 | `.clip` | `clip` | `max-height: 3lh` with `max_lines: 3` |
 
 ```html
@@ -309,6 +335,7 @@ One element is enough for `.ellipsis` where one character more or less doesn't m
 ```
 
 The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. A `<textarea>` is as high as its text, and scrolls when the view is lower.
+Where there is little room, a view with `area` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
 
 **Image** is an `<img>`. It says how the picture fits into its box with `object-fit`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
@@ -327,15 +354,16 @@ Browsers size replaced elements by rules of their own, and Safari by others than
 - An `Icon`, unless its height is in px, or is own while the width is own or px. With `fill` it always is. So the usual icons are one element.
 - An `Image` that covers or is filled, and a `Canvas`, in a `Grid`: when the height is in `%` and not filled, or when it fills or is filled and `max_height` is set.
 
-An `Icon` with `by` has its natural width in `--icon`, without the frame, and limits of the height count for it: `H * ratio - X`, but at least 0. `H` is `(size + X) / ratio` after `max_height` and `min_height`, and at least `Y`.
+An `Icon` with `by` has its natural width in `--icon`, without the frame, and limits of the height count for it. With `aspect` that is `H * aspect - X`, but at least 0, and `H` is `(size + X) / aspect` after `max_height` and `min_height`, and at least `Y`. Without, it is `H - Y`, and `H` is `size + Y` after the same.
 An `Icon` of two elements that fills or is filled along a `Row`, `Flow` or horizontal `Scroll` and has a `max_width` also gets `--least: var(--icon)`.
 
 **Platform** views are a `<div>` with the class `cut` around whatever the native component makes.
 
 **Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline-start`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
 
-- In CSS the content of the element is empty, so its widths are given to it: `display: grid; grid-template-columns: minmax(Lpx, Npx)`. `N`, the natural width, is what `arrange` returns with unlimited width, or the natural width of the widest child when that is unlimited too. `L` is the least width of the widest child.
+- In CSS the content of the element is empty, so its widths are given to it: `display: grid; grid-template-columns: minmax(Lpx, Npx)`. `N`, the natural width, is what `arrange` returns with unlimited width, or the natural width of the widest child when that is unlimited too. `L` is the least width of the widest child, or 0 with `clip`.
 - Children that aren't placed get `visibility: hidden` and no size.
+- The height is what `arrange` returns with that width and unlimited height, or the natural height of the highest child when that is unlimited too. Then it runs once more with this height.
 - A custom layout has no baseline, and its children say nothing about filling or scrolling.
 
 ### Scroll
@@ -368,12 +396,13 @@ The content also has `fy` when a child fills y, except in a horizontal `Scroll`.
 
 This gives the same boxes when all of the following is true:
 
+- It has no `clip`.
 - The parent is a `Column`, a `Layer` or the window; or a `Row` or `Flow`, and the `Scroll` has no `max_width`.
 - `min_height` isn't set, or no child fills y.
 - `sticky` isn't set, because `Sy` sets `--kt` and the like for what is in it.
 - There is something in it. Otherwise its baseline is its upper edge and not the lower one, which only matters in something that is aligned by `.baseline`.
 
-In both, a `Column` that is the only child can be the content itself: `<div class="m Sy …"><div class="m C Y …">`, with the classes and values that it has anyway and `Y`. The `Scroll` must have no padding, and the `Column` a width that is `.auto` or `.fill`, a height that is `.auto`, `.hug` or `.fill` with a weight of at least 1, and no `fill`, `aspect`, limits, `align_self` or `sticky`. None of its children may be of a kind for which, directly in the scroll, the content would have to scroll itself (see below).
+In both, a `Column` that is the only child can be the content itself: `<div class="m Sy …"><div class="m C Y …">`, with the classes and values that it has anyway and `Y`. The `Scroll` must have no padding, and the `Column` a width that is `.auto` or `.fill`, a height that is `.auto`, `.hug` or `.fill` with a weight of at least 1, and no `fill`, `aspect`, limits, `align_self`, `clip` or `sticky`. None of its children may be of a kind for which, directly in the scroll, the content would have to scroll itself (see below).
 
 **The content scrolls itself** where the size of a child depends on the size of what scrolls, in a way that a block can't express. The view is as with three elements, and in it is one element with the classes `C Y Sy`, `R X Sx` or `C Y Z Sy Sb`, without `m` and `fy`. It is needed
 
@@ -400,12 +429,13 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 |---|---|---|
 | `w` | Width is px, or follows from the height as in the table for widths | `width` |
 | `w` | Width is `50%` | `width: calc(var(--aw) * 0.5)` |
-| `lx` | Width is `.fill`, or `.auto` when the content fills x | |
-| `ly` | `fill`, or height is `.fill`, or `.auto` when the content fills y | |
+| `lx` | Width is `.fill`, or `.auto` when the content fills x and the anchor is the window | |
+| `ly` | `fill`, or height is `.fill`, or `.auto` when the content fills y and the anchor is the window | |
 | `ratio` | `aspect`, own height and no `fill` | `--ratio` |
 | `h` | Height is px | `height` |
 | `h` | Height is `50%` | `height: calc(var(--ah) * 0.5)` |
 
+- What fills in a layer beside a view is as wide as the layer, and the layer as wide as its content asks. `.pointer` is beside a view too.
 - `align` is `align-items:` across, as for a `Column`. Padding, borders and minimums are as for other views.
 - `max_width: 480px` is `max-width: min(100% - var(--gx), 480px)`, and `max_height` the same with `--gy`.
 - `gap` is not a CSS property here. For the anchors in the window it is the space that stays free at the edges, and the layer gets smaller with it. These two are values that the program sets, not the script that places the layer:
@@ -424,13 +454,14 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 
 ## What a view says about its content
 
-An `.auto` size may act as `.fill`, and views that hold a `Scroll` may shrink. CSS has no way to ask for this, so the compiler works it out from three facts about each view. Children in a `Layer` don't count, and neither does the `Layer` itself.
+An `.auto` size may act as `.fill`, and views that hold a `Scroll` or are cut may shrink. CSS has no way to ask for this, so the compiler works it out from four facts about each view. Children in a `Layer` don't count, and neither does the `Layer` itself.
 
 **About the content** of a view. "A child does" means that the child has the fact of the same name in the next table:
 
 | Kind | Content fills x | Content fills y | Content holds a scroll |
 |---|---|---|---|
-| `Row` `Column` `Box` `Layer` | a child does | a child does | a child does |
+| `Row` `Column` `Layer` | a child does | a child does | a child does |
+| `Box` | it has children, and all do | it has children, and all do | a child does |
 | `Flow` | a child does | no | no |
 | `Grid` | `columns` is a count, `.fit`, or a list with an `fr` | no | no |
 | `Scroll(axis: .vertical)` | a child does | no | yes |
@@ -446,7 +477,15 @@ An `.auto` size may act as `.fill`, and views that hold a `Scroll` may shrink. C
 | Fills y | filled y, or height `.fill`, or height `.auto` and its content fills y — but not when it has a ratio |
 | Holds a scroll | its content holds one, and filled y or the height is neither px nor `%` nor own with a ratio |
 
-An `Image` that covers, or is filled y, is different: it fills x only for a parent whose main axis is x, and fills y only for one whose main axis is y.
+An `Image` that covers, or is filled y, is different: it fills x only for a parent whose main axis is x, and fills y only for one whose main axis is y. In a `Box` it says nothing about an axis that it covers: it doesn't make the box fill, and `ox` or `oy` don't count it as one that doesn't fill. So a `Box` with nothing but such pictures takes no room.
+
+**Can be cut short.** A view can be, if one of these holds:
+
+- It has `clip` and isn't an `Image` or `Icon`.
+- It is a `TextInput` with several lines.
+- Its content holds a scroll.
+- It is a `Column`, `Layer` or `Scroll`, and a child whose height is neither px nor `%` nor own with a ratio can be cut short.
+- It is a `Row` or `Box`, and such a child can be, and gets its height from there: it fills y, holds a scroll, or has the height `.auto` and is stretched.
 
 ## When things change
 
@@ -491,6 +530,9 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`flex-basis: 0px` in a vertical scroll.** Children share the visible part and have at least their own height. With `0%` the browser takes the height of their content as the basis there, and the shares would be on top of that.
 - **`Scroll` and definite sizes.** Something scrolls only if its height is limited. `flex-shrink: 1; min-height: 0` on all views from the scroll outwards (`s`) passes on the limit through columns, `align-self: stretch` (`st`) through rows, boxes and grids. It ends at a height in px, which is a limit itself.
 - **`.box { grid-template: minmax(0, 1fr) / 100% }`** makes percentages and `.fill` in a `Box` mean the box. With `auto` tracks a child that is too large would make the cell larger than the box, and `.center` would center in that. `100%` as the height of the row is the same in Chromium, but not in Firefox when the box hugs.
+- **`.cl` has a grid with `minmax(0, 1fr)` both ways** for the same reason as text that is cut: its least width is 0 for everything around it, and the natural width is that of the container in it.
+- **`ox` and `oy`.** In a cell, `width: 100%` counts as the natural width of its content while the box looks for its own. With `width: 0; min-width: 100%` it counts as 0, because the percentage is 0 there, and is all of the box afterwards. So `min_width` becomes the width, and `max_width` a limit inside of `min-width`.
+- **`tx`**: `overflow-wrap: break-word` breaks a word only if the box is narrower than it, but the least width of a flex item or a hugging box is that of the word. In a `Row` this is what is wanted.
 - **`minmax(0, 1fr)`**: a plain `1fr` can't be narrower than its content, so columns of the same weight would have different widths.
 - **`.grid { grid-auto-rows: minmax(max-content, auto) }`**: rows hug. With `auto` alone, a row with a scroll or picture in it would get lower than its content when the grid has too little height.
 - **`span min(var(--span), var(--in))`**: a span of more columns than there are would add columns.
@@ -520,6 +562,7 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **Lines that exactly fit.** Where a width comes out of a division, as in a grid of three columns, text or a `Flow` that fits exactly may still wrap, or the other way around, because of 1/64 px. This happens in about 1 of 20,000 random trees, and `tests/css` reports them separately.
 - **What sticks out.** A browser also scrolls to things that stick out of the views in a scroll. The engine doesn't count them. A program has them only where `mosaic check` reports that something overflows, or with `offset_x` and `offset_y`.
 - **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, one whose first line begins below its lower edge stands on that edge.
+- **A long word and `max_width`.** Take a `Text` that isn't stretched, with a `max_width`, and a word in it that is longer than its place in a `Column` or cell, but shorter than `max_width`. The engine breaks the word. In a browser the text sticks out of its place, because `max-width: min(100%, 320px)` would count as no limit at all while something around the text looks for its natural width.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
 - **Chinese and Japanese punctuation** that is half as wide (section 12.3) is `text-spacing-trim: normal`, which is the initial value, so nothing has to be written for it. Only Chromium has it, since version 123. Firefox (152) and Safari (26.3) don't know the property and set all signs in full, so a line of such text can be longer there and break earlier. Chromium differs from section 12.3 in this:

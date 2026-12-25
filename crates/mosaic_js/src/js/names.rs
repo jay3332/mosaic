@@ -153,6 +153,14 @@ impl Names {
         found.script(script);
         let mut vars = vec![NONE; script.vars.len()];
         let mut readable = Readable::new(&found.globals);
+        if std::env::var_os("JS_LOOSE").is_some() {
+            for (i, var) in vars.iter_mut().enumerate() {
+                *var = readable.names.len() as u32;
+                let name = script.vars.name(Var(i as u32)).as_str();
+                readable.names.push(format!("UNDECLARED_{name}").into());
+                readable.used_in.push(0);
+            }
+        }
         for var in &found.scopes[0].declared {
             vars[var.0 as usize] = readable.choose(script.vars.name(*var), true);
         }
@@ -424,6 +432,10 @@ impl<'a> Found<'a> {
         let at = var.0 as usize;
         let scope = self.scope();
         let home = self.declared_in[at];
+        if home == NONE && std::env::var_os("JS_LOOSE").is_some() {
+            eprintln!("undeclared {}", self.vars.name(var).as_str());
+            return;
+        }
         debug_assert_ne!(
             home,
             NONE,

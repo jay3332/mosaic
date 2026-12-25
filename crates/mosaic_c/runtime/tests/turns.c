@@ -411,7 +411,7 @@ static void Provider_update(mos_frame *f, uint32_t dirty) {
   mos_walk(f, 1);
   if (self->open && !self->reader) {
     Reader *r = self->reader = mos_frame_new(&Reader_kind, MOS_FRAME_INST, f, 2, f->root);
-    r->level = mos_frame_keep(f), r->window = mos_around_of(f);
+    r->level = mos_frame_keep(f), r->window = mos_around_of(f, 0);
     mos_follow_start(&r->link_level, &self->level_source, &r->inst, Reader_level_cells);
     mos_follow_start(&r->link_window, &r->window->source, &r->inst, Reader_window_cells);
     r->inst.frame.stale = READER_SUM | READER_TWICE;

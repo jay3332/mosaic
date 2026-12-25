@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, PropId};
-use mosaic_ir::{BlockId, CellId};
+use mosaic_ir::{BlockId, CellId, Sides};
 use mosaic_scene::{NodeId, Str};
 
 use super::theme::InForce;
@@ -497,10 +497,8 @@ impl Runtime {
         {
             root.node.set(Some(id));
         }
-        if !view.sized.borrow().is_empty() {
-            let sized = view.sized.borrow();
-            let width = sized.iter().any(|instance| instance.plan.uses_size.width);
-            let height = sized.iter().any(|instance| instance.plan.uses_size.height);
+        for instance in view.sized.borrow().iter() {
+            let Sides { width, height } = instance.plan.uses_size;
             self.scene_of(window).watch_size(id, width, height);
         }
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
@@ -599,7 +597,7 @@ impl Runtime {
             _ => {}
         }
         let old = std::mem::take(shown);
-        self.remove_items(&[Item::Slot(old)], place.window)?;
+        self.let_go(&[Item::Slot(old)], place.window)?;
         place.moved.set(true);
         *shown = match view.as_deref() {
             None => Shown::Nothing,
@@ -709,7 +707,7 @@ impl Runtime {
             return Ok(());
         }
         let old = Item::Choice(which.take(), shown.take());
-        self.remove_items(&[old], place.window)?;
+        self.let_go(&[old], place.window)?;
         place.moved.set(true);
         if let Some((new, block)) = chosen {
             self.fill(&block, place)?;

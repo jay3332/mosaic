@@ -6,8 +6,8 @@ use std::slice::from_ref;
 use mosaic_abi::{Extent, NodeKind, PropId};
 use mosaic_paint::{Cap, Path, Pixmap, Point as PathPoint, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, FillRule, Font, Heard, Host, Input, NodeId, Paint, Point, Rect,
-    Scene, Size, Stop, Str, Stroke, StyleDef, StyleValue,
+    ArrangeCx, Canvas, EventData, FillRule, Font, Host, Input, NodeId, Paint, Point, Rect, Scene,
+    Size, Stop, Str, Stroke, StyleDef, StyleValue,
 };
 
 use super::*;
@@ -60,9 +60,7 @@ impl Host for World<'_> {
     fn draw(&mut self, _: NodeId, canvas: &mut Canvas<'_>, _: Size) {
         self.draw.as_mut().unwrap()(canvas);
     }
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

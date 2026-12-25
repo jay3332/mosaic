@@ -1,0 +1,8 @@
+// Chapter 5, "The value of an `if`": what is missing is the `else`, and nothing else. The type that is expected holds for the
+// block that is there.
+
+const empty: List<int> = if 1 < 2 { [] }
+
+func main() { print("${empty.count}") }
+
+// error type.missing_else in line 4
