@@ -495,6 +495,17 @@ impl Parser<'_> {
     #[cold]
     pub(super) fn block_instead(&mut self, diagnostic: Diagnostic, before: &str) -> Expr {
         let block = self.beside(Self::block);
+        self.report_block_instead(&block, diagnostic, before);
+        Expr {
+            span: block.span,
+            kind: ExprKind::Block(block),
+        }
+    }
+
+    /// Not a part of [`Self::block_instead`], because blocks nest: what this needs would be on the stack for each.
+    #[cold]
+    #[inline(never)]
+    fn report_block_instead(&mut self, block: &Block, diagnostic: Diagnostic, before: &str) {
         let span = block.span;
         // The last value, and whether it is given by a `return`. Without one, only an `if` alone can stay as it is.
         let is_alone = block.stmts.len() == 1;
@@ -565,10 +576,6 @@ impl Parser<'_> {
             }
         };
         self.report(diagnostic);
-        Expr {
-            span,
-            kind: ExprKind::Block(block),
-        }
     }
 
     /// `{ "a": 1 }` and `{ a: 1 }`
