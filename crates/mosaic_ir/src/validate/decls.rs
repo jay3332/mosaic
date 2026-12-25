@@ -524,6 +524,12 @@ impl<'a> Validator<'a> {
                 self.plain(At::NOWHERE, value, value.ty);
             }
         }
+        if let Some(func) = app.on_stop {
+            let func = &program.funcs[func];
+            self.ensure(func.params.len() == 1 && func.ret == TypeTable::VOID, || {
+                "has an `on stop` that doesn't take one problem".into()
+            });
+        }
         for (pattern, comp) in &app.routes {
             self.is_view(*comp);
             let decl = &program.comps[*comp];
