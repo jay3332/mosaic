@@ -141,7 +141,7 @@ impl Paragraph {
     }
 
     /// Where a caret is on a line. At spaces that hang, this is outside of the text.
-    fn caret_x(&self, line: &Line, cursor: Cursor) -> f32 {
+    pub(super) fn caret_x(&self, line: &Line, cursor: Cursor) -> f32 {
         let at = cursor.index.min(line.range().end).max(line.range().start) as u32 - line.first;
         let (mut lead, mut trail) = (None, None);
         self.visit_line(line, |c| {
