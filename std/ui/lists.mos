@@ -1,4 +1,4 @@
-//! Lists and tables.
+//! Lists, tables and trees.
 
 /// Whether something stands straight in a `RowGroup`, and so is one of its rows: from edge to edge, with the room that a `ListRow` has, and
 /// with a line above it, which the group hides for the first. `Switch` and `Disclosure` ask for it, and components of your own can, too.
@@ -1437,6 +1437,279 @@ component TableCells<T> {
       }
     }
   }
+}
+
+/// Something with things inside it, for a `Tree`.
+export struct TreeItem {
+  /// What tells it from all others in the tree.
+  id: string
+  /// Its name.
+  title: Words
+  /// Before the name.
+  icon: IconData? = none
+  /// What is in it. If there is something, it can be opened.
+  children: List<TreeItem> = []
+}
+
+/// An item that is visible in a tree, and where it stands.
+struct TreeRow {
+  item: TreeItem
+  /// Of the item it is in. The outermost have none.
+  parent: string
+  level: int
+}
+
+/// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
+export component Tree {
+  /// What it shows, for screen readers.
+  property label: Words
+  /// The outermost ones, in this order.
+  property items: List<TreeItem>
+  /// The `id` of the one that is open beside it, which stands out.
+  property selected: string = ""
+  /// Lets people choose several items, with a box before each. It holds their ids: `state picked: Set<string> = []`, and
+  /// `chosen: bind picked`. A press beside the box still sends `select`. Shift and the keys do what they do in a `RowList`, with all items
+  /// that can be seen. What can be done with the chosen ones stands in a `SelectionBar`.
+  ///
+  /// Each item is chosen for itself, and stays so when the one it is in is closed. Whether a folder stands for all that is in it is up to you.
+  property chosen: Set<string>? = none
+  /// Ids of the items that are open at first.
+  property open: Set<string> = []
+  /// One was pressed. This is its `id`.
+  event select(id: string)
+  event chosen_change?(chosen: Set<string>)
+  consume focus
+  state opened = open
+  /// The one with the keyboard focus.
+  state at = ""
+  state choosing = Choosing()
+  /// Shift was held when the pointer went down.
+  state shift = false
+  computed rows: List<TreeRow> = visible(items, "", level: 1)
+  /// Without anything to open, titles begin at the edge.
+  computed has_folders = items.any(i => !i.children.is_empty)
+
+  func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
+    var out = [TreeRow(item, parent: parent, level: level)]
+    if opened.contains(item.id) {
+      out.append(visible(item.children, item.id, level: level + 1))
+    }
+    return out
+  })
+
+  func keys() -> List<string> = rows.map(r => r.item.id)
+
+  func turn(at: int, shift: bool) {
+    if let picked = chosen {
+      chosen_change(choosing.turn(at, shift: shift, chosen: picked, keys: keys()))
+    }
+  }
+
+  /// What the keys do where several can be chosen.
+  func choose(k: Key, at: int) -> bool {
+    let picked = chosen else { return false }
+    if k.named is .space && !k.command {
+      turn(at, shift: k.modifiers.shift)
+    } else if k.named is .down | .up && k.modifiers.shift && !k.command && !k.modifiers.alt {
+      let to = row_after(at, by: if k.named is .down { 1 } else { -1 }, shift: true, count: rows.count)
+      chosen_change(choosing.walk(at, next: to, chosen: picked, keys: keys()))
+      focus.to(rows[to].item.id)
+    } else if k.shortcut("a") {
+      chosen_change(with_all(keys(), chosen: picked))
+    } else if k.is(.escape) && rows.any(r => picked.contains(r.item.id)) {
+      chosen_change([])
+    } else {
+      return false
+    }
+    return true
+  }
+
+  Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
+    for (i, row) in rows.enumerated() key row.item.id {
+      let item = row.item
+      let is_open_beside = selected == item.id
+      let is_chosen = if let picked = chosen { picked.contains(item.id) } else { is_open_beside }
+      let is_folder = !item.children.is_empty
+      let is_open = opened.contains(item.id)
+      let ground = if is_chosen { color.accent_soft } else if is_open_beside { color.fill } else { .clear }
+      Row(
+        id: item.id,
+        role: .tree_item,
+        label: item.title,
+        level: row.level,
+        selected: is_open_beside,
+        checked: if chosen == none { .unset } else { is_chosen },
+        expanded: if is_folder { is_open } else { .unset },
+        height: control.entry,
+        pad_x: space.sm,
+        radius: radius.md,
+        cursor: .pointer,
+        background: ground,
+        color: if is_chosen { color.on_accent_soft } else { color.text },
+        when hovered && !disabled { set background = ground.covered(color.hover) },
+        when pressed && !disabled { set background = ground.covered(color.press) },
+        // Rows touch each other, which leaves no room for a ring.
+        focus_ring: color.focus_edge,
+        when focus_visible { set shadow = shadow.focus },
+        when disabled { set opacity = 50%  set cursor = .not_allowed },
+        on focus => at = item.id,
+        on blur => at = "",
+        on click {
+          select(item.id)
+          if is_folder { opened.toggle(item.id) }
+        },
+        on pointer_down(p) => shift = p.modifiers.shift,
+        on key(k) {
+          if choose(k, at: i) {
+            return true
+          } else if k.leads_on(direction) && is_folder {
+            if is_open { focus.to(item.children[0].id) } else { opened.toggle(item.id) }
+          } else if k.leads_back(direction) && is_open && is_folder {
+            opened.toggle(item.id)
+          } else if k.leads_back(direction) && row.parent != "" {
+            focus.to(row.parent)
+          } else {
+            return false
+          }
+          return true
+        },
+      ) {
+        if has_folders {
+          // Below the middle of each arrow that it belongs to, but not across the ground of a chosen one.
+          for _ in 1..<row.level {
+            Box(width: 16px, height: .fill, align: .center) {
+              Box(
+                width: 1px,
+                height: .fill,
+                background: if is_chosen || at == item.id { .clear } else { color.line },
+              )
+            }
+          }
+          Box(width: 16px, height: .fill, align: .center) {
+            if is_folder {
+              Box(
+                size: control.target,
+                align: .center,
+                radius: radius.xs,
+                color: if is_chosen { color.on_accent_soft } else { color.text_muted },
+                // The arrow keys do the same in the row.
+                tab_index: -1,
+                hidden: true,
+                when hovered && !disabled { set background = color.hover },
+                on click => opened.toggle(item.id),
+              ) {
+                Icon(
+                  .chevron_right,
+                  size: 14px,
+                  rotate: if is_open { 90deg } else if direction == .right_to_left { 180deg } else { 0deg },
+                  animate: motion.quick,
+                )
+              }
+            }
+          }
+        }
+        if chosen != none {
+          Box(pad_start: if has_folders { space.xs } else { 0px }, pad_end: space.xs) {
+            Checkbox(
+              label: "Choose ${item.title}",
+              hide_label: true,
+              value: is_chosen,
+              // Space does the same in the row.
+              tab_index: -1,
+              on change(_) {
+                turn(i, shift: shift)
+                shift = false
+              },
+            )
+          }
+        }
+        Row(fill: true, gap: space.sm, pad_start: if has_folders { space.xs } else { 0px }) {
+          if let mark = item.icon {
+            Icon(
+              mark,
+              size: control.icon,
+              color: if is_chosen { color.on_accent_soft } else { color.text_muted },
+            )
+          }
+          Text(item.title, fill: true, overflow: .ellipsis)
+        }
+      }
+    }
+  }
+}
+
+test "the arrow keys open and close a folder in the direction of the writing" {
+  let folder = TreeItem(id: "src", title: "src", children: [TreeItem(id: "main", title: "main.mos")])
+  for direction in TextDirection.cases {
+    let is_mirrored = direction == .right_to_left
+    let view = render Tree(label: "Files", items: [folder]) with { direction }
+    view.find(.tree_item, "src").focus()
+    view.press(if is_mirrored { .left } else { .right })
+    expect view.find_all(.tree_item).count == 2
+    view.press(if is_mirrored { .right } else { .left })
+    expect view.find_all(.tree_item).count == 1
+  }
+}
+
+component Papers {
+  state picked: Set<string> = []
+  event select(id: string)
+  event chosen(chosen: Set<string>)
+  Tree(
+    label: "Papers",
+    items: [
+      TreeItem("roof", "Roof", children: [TreeItem("slate", "Slate"), TreeItem("tiles", "Tiles")]),
+      TreeItem("garden", "Garden", children: [TreeItem("pond", "Pond")]),
+      TreeItem("costs", "Costs"),
+    ],
+    open: ["roof"],
+    chosen: bind picked,
+    on select(id) => select(id),
+  )
+  watch picked { chosen(picked) }
+}
+
+test "a box in a tree chooses an item, and a press beside it opens the item" {
+  let view = render Papers()
+  view.find(.checkbox, "Choose Slate").click()
+  view.find(.tree_item, "Costs").click()
+  expect view.events == [.chosen(["slate"]), .select("costs")]
+  expect view.find(.tree_item, "Slate").checked && !view.find(.tree_item, "Costs").checked
+}
+
+test "the keys of a tree in which several can be chosen" {
+  let view = render Papers()
+  view.find(.tree_item, "Slate").focus()
+  view.press(.space)
+  view.press(.down, modifiers: Modifiers(shift: true))
+  view.press(.down, modifiers: Modifiers(shift: true))
+  expect view.find(.tree_item, "Garden").focused
+  view.press(.up, modifiers: Modifiers(shift: true))
+  view.shortcut("a")
+  view.press(.escape)
+  let all: Set<string> = ["roof", "slate", "tiles", "garden", "costs"]
+  expect view.events
+    == [
+      .chosen(["slate"]),
+      .chosen(["slate", "tiles"]),
+      .chosen(["slate", "tiles", "garden"]),
+      .chosen(["slate", "tiles"]),
+      // Nobody sees what is in the garden.
+      .chosen(all),
+      .chosen([]),
+    ]
+  // Without Shift the keys do what they do in every tree.
+  view.press(.left)
+  expect view.find(.tree_item, "Roof").focused
+}
+
+test "what is chosen in a folder stays so when the folder is closed" {
+  let view = render Papers()
+  view.find(.checkbox, "Choose Tiles").click()
+  view.find(.tree_item, "Roof").click()
+  expect view.find_all(.tree_item).count == 3
+  view.find(.tree_item, "Roof").click()
+  expect view.find(.tree_item, "Tiles").checked
 }
 
 struct Fruit { name: string, price: int }
