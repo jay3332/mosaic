@@ -173,7 +173,7 @@ impl Written<'_> {
     pub fn see(self) -> Option<Seen> {
         let around = self.project.around(self.package, self.path)?;
         let is_right = self.wrong_path().is_none();
-        is_right.then(|| Seen::new(&around, self.wanted == Wanted::Names))
+        is_right.then(|| Seen::new(&around, self.wanted.is_folder()))
     }
 
     /// The bytes of the file, which is there.

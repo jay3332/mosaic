@@ -459,7 +459,11 @@ impl Platform for World {
                 });
                 return None;
             }
-            Image::Url(path) => self.folder.join(path.as_str()),
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(path) => match self.assets.get(path.as_str()) {
+                Some(place) => place.clone(),
+                None => self.folder.join(path.as_str()),
+            },
         };
         let bytes = fs::read(&place).inspect_err(|why| {
             say(&format!("{}: {why}\n", place.display()));

@@ -139,6 +139,8 @@ impl<'p> Fun<'_, 'p> {
                 let function = format!("mos_{name}_{}", int_suffix(ty));
                 self.call_of(&function, &vals, "", e.ty, Fx::NONE)
             }
+            // The program finds pictures by their names, as `mos_image_url` does.
+            "asset_address" => self.wanted(&args[0], Want::Lent),
             "char.code" => self.cast("int32_t", &args[0]),
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),

@@ -63,6 +63,7 @@ mod terms;
 pub(crate) mod test;
 mod tested;
 mod text;
+mod texts;
 mod type_args;
 mod type_call;
 mod unused;
