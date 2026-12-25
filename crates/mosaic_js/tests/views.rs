@@ -86,6 +86,8 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_js/tests/programs/windows.mos",
+    "crates/mosaic_interp/tests/library/direction.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -122,6 +124,9 @@ const TESTED_TOO: &[&str] = &[
     "std/ui/dates.mos",
 ];
 
+/// Tests about motion on its way, which only a browser has.
+const MOVING: &[&str] = &["motion for all of a test, unless a view has none"];
+
 /// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
 #[test]
 fn test_blocks() {
@@ -132,24 +137,42 @@ fn test_blocks() {
     let mut wrong = Vec::new();
     for path in TESTED.iter().chain(more) {
         for is_dev in [true, false] {
-            wrong.extend(differences(path, is_dev, run_tests));
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The same without a browser, where nothing has an exact place.
+/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+const EXACT: &[&str] = &[
+    "the pointer in a view is where it is without what turns it, and arrows are steps",
+    "a view with a direction lays out what is in it",
+    "the pointer, keys, scrolling and places go by the direction of the view",
+    "layers go beside a view by its direction, and have it inside",
+];
+
+/// The same without a browser, where nothing has an exact place and nothing moves.
 #[test]
 fn test_blocks_in_node() {
     let mut wrong = Vec::new();
     for path in TESTED {
-        wrong.extend(differences(path, true, run_tests_in_node));
+        wrong.extend(differences(path, true, run_tests_in_node, MOVING));
     }
+    wrong.retain(|wrong| {
+        !EXACT
+            .iter()
+            .any(|name| wrong.contains(&format!("{name:?}")))
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The tests of a program that end in another way than in the interpreter, or print something else.
-fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
+/// The tests of a program that end in another way than in the interpreter, or print something else. Without those that are `left_out`.
+fn differences(
+    path: &str,
+    is_dev: bool,
+    run: fn(&[App]) -> Vec<Vec<Outcome>>,
+    left_out: &[&str],
+) -> Vec<String> {
     let app = build(path, &Entry::Tests, is_dev);
     let program = Rc::clone(&app.program);
     let found = run(&[app]).remove(0);
@@ -157,6 +180,9 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
     assert_eq!(found.len(), program.tests.len(), "{path}: {error:?}");
     let mut wrong = Vec::new();
     for (i, found) in found.iter().enumerate() {
+        if left_out.contains(&found.name.as_str()) {
+            continue;
+        }
         let platform = Box::new(Memory::default());
         let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
         let end = runtime.run_test(i);
@@ -366,6 +392,8 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         [900, 700],
         r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; click radio "Done"; click radio "All""#,
     ),
+    // Its messages stick to the end.
+    ("examples/chat.mos", [900, 700], ""),
     ("examples/files.mos", [900, 700], ""),
     (
         "crates/mosaic_js/tests/programs/entries.mos",
@@ -379,9 +407,19 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/dashboard.mos", [900, 700], ""),
     (
+        "crates/mosaic_js/tests/programs/values.mos",
+        [900, 700],
+        r#"click button "Next""#,
+    ),
+    (
         "crates/mosaic_js/tests/from_the_right",
         [900, 700],
         r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "crates/mosaic_js/tests/programs/both_ways.mos",
+        [900, 900],
+        r#"focus slider "Guests"; press left; press right; press right; focus slider "Volume"; press right; focus tab "Tuesday"; press left; click button "Next page"; click button "Back"; click combo_box "Size"; press escape; click button "From the left"; focus slider "Guests"; press left; click button "As around it"; click button "From the right""#,
     ),
     (
         "examples/settings.mos",
@@ -436,33 +474,6 @@ fn shows_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// The page around a program can turn icons that mean back or on, also those of the library, though the program never asks for a direction. A program
-/// without one has no rules for it.
-#[test]
-fn icons_that_follow_the_line() {
-    for is_dev in [true, false] {
-        let sheet = |path: &str| {
-            let app = build(path, &Entry::App, is_dev);
-            let files = std::fs::read_dir(&app.folder).expect("a folder");
-            let paths = files.map(|file| file.expect("a file").path());
-            paths
-                .filter(|path| path.extension().is_some_and(|end| end == "css"))
-                .map(|path| std::fs::read_to_string(path).expect("a text"))
-                .collect::<String>()
-                .replace([' ', '\n'], "")
-        };
-        let found = sheet("crates/mosaic_js/tests/programs/back.mos");
-        for part in [
-            "path{scale:var(--flip,1)1",
-            "--flip:var(--dir,1)",
-            "[dir=rtl]{--dir:-1",
-        ] {
-            assert!(found.contains(part), "{part} in {found}");
-        }
-        assert!(!sheet("examples/hello.mos").contains("--dir"));
-    }
 }
 
 /// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.

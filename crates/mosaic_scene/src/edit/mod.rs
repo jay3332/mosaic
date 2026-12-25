@@ -113,8 +113,8 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
 
 /// Called when the text, the font or the direction changed, before layout.
 pub(crate) fn update_paragraph(scene: &mut Scene, ix: u32) {
-    let rtl = scene.rtl;
     let node = &mut scene.nodes[ix];
+    let rtl = node.is_rtl();
     let Content::Input(input) = &mut node.content else {
         return;
     };

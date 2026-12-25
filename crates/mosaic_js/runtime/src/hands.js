@@ -7,9 +7,9 @@ import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, nearest } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, nearest } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
-import { frontLayers, placeLayers } from './layer.js';
+import { frontLayers, placeLayers, placing } from './layer.js';
 import { surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
@@ -173,6 +173,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   const up = child(o), usual = inside._moves,
     view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
   view._el.className = 'C';
+  view._el._shows = view;
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
@@ -222,11 +223,16 @@ export const restart = (view, names) => {
   turn(fillWindow, view);
   rest();
 };
-/** Several can be rendered, each in a window of its own, of which the page shows one. */
+/** Several can be rendered, each in a window of its own, of which the page shows one. The others keep their size and what moves in them: `display:none` would end that. */
 export const bringUp = view => {
   if (hands._view === view) return;
-  if (hands._view) hands._view._focus = document.activeElement, hands._view._el.style.cssText = 'display:none';
+  if (hands._view) {
+    const { _el: el, _size: [width, height] } = hands._view;
+    hands._view._focus = document.activeElement;
+    el.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:-1;pointer-events:none;content-visibility:hidden`;
+  }
   hands._view = view;
+  placing._window = view._el;
   view._el.style.cssText = 'position:fixed;inset:0';
   setSize(...view._size);
   top._root = view._root;
@@ -238,10 +244,18 @@ export const using = view => {
   bringUp(view);
   return view._el;
 };
+/** The element with the window that a view is in. */
+export const windowOf = el => {
+  while (el && el.parentNode !== document.body) el = el.parentNode;
+  return el;
+};
+/** Before something is asked about a view, or done with it: brings up its window. */
 export const viewOf = el => {
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
   untilIdle();
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
+  const view = windowOf(el)?._shows;
+  view && bringUp(view);
   return el;
 };
 
@@ -322,7 +336,7 @@ export const itemsIn = root => {
 };
 /** Those inside of a view as they are in its window, without itself. The outermost have the depth 0. */
 export const itemsWithin = el => {
-  const items = itemsIn(nearest(viewOf(el), n => n.parentNode === document.body)).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
+  const items = itemsIn(windowOf(viewOf(el))).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
   items.forEach(i => { i._depth -= least });
   return items;
 };
@@ -383,7 +397,7 @@ export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
 export const isOff = el => !!isDisabled(viewOf(el));
-export const isFocused = el => document.activeElement === viewOf(el);
+export const isFocused = el => viewOf(el) === document.activeElement;
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
   return atRest(() => rectOf(el));
@@ -415,8 +429,7 @@ export const nameOf = el => {
 export const unreachable = (el, why) => stop('test.gone', `${nameOf(el)} ${why}`);
 /** Scrolls to a view, and gives the middle of what can be seen of it with what is there. */
 export const reach = el => {
-  bringUp([hands._view].find(view => view?._el.contains(viewOf(el))) || hands._view);
-  if (!isShown(el)) unreachable(el, "isn't shown");
+  if (!isShown(viewOf(el))) unreachable(el, "isn't shown");
   el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   rest();
   let { left, right, top, bottom } = el.getBoundingClientRect();
@@ -499,7 +512,7 @@ export const clickOn = el => clickTimes(el, 1);
 export const doubleClickOn = el => clickTimes(el, 2);
 /** With `ms`, this takes as long, with a step for each frame. */
 export const dragBy = (el, by, ms) => {
-  const from = hoverOver(el), sign = document.dir === 'rtl' ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+  const from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
   let at = from;
   pressAt(from, 1);
   for (let i = 1; i <= steps; i++) {
@@ -513,7 +526,7 @@ export const dragBy = (el, by, ms) => {
 };
 /** Turns the wheel. */
 export const scrollBy = (el, by) => {
-  const at = hoverOver(el), x = by.$x * (document.dir === 'rtl' ? -1 : 1), y = by.$y;
+  const at = hoverOver(el), x = by.$x * (isMirrored(el) ? -1 : 1), y = by.$y;
   if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0 })) {
     const scroll = nearest(at[2], n => n === document || canScroll(n, x, y));
     if (scroll && scroll !== document) {

@@ -14,7 +14,7 @@ fn read_trap(json: &Json) -> Option<Trap> {
         return None;
     };
     let code = code.as_str()?;
-    let code = Code::ALL.into_iter().find(|known| known.name() == code)?;
+    let code = Code::from_name(code)?;
     Some(Trap::new(code, message.as_str()?))
 }
 

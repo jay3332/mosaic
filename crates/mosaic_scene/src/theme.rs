@@ -121,6 +121,7 @@ impl Scene {
     pub(crate) fn start_again(&mut self, theme: u8, around: &Inherited) -> Inherited {
         let mut made = Inherited {
             align: around.align,
+            rtl: around.rtl,
             ..Inherited::default()
         };
         let mut values = Vec::new();
@@ -129,7 +130,7 @@ impl Scene {
         });
         let first = Inherited::default();
         for (prop, value) in &values {
-            if *prop != PropId::TextAlign {
+            if !matches!(prop, PropId::TextAlign | PropId::Direction) {
                 made.set(*prop, value, &first, &mut self.fonts.borrow_mut());
             }
         }

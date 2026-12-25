@@ -103,6 +103,7 @@ const LIBRARY: &[&str] = &[
     "RegexGroup",
     "RegexMatch",
     "RegexPlace",
+    "RegexPlain",
     "RegexPlan",
     "RegexScan",
     "RegexStep",

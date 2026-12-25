@@ -274,7 +274,11 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("clipboard", "copy paste"),
     (
         "clock",
-        "time timer now delay timeout interval countdown settimeout setinterval",
+        "time timer now delay timeout interval countdown stopwatch settimeout setinterval",
+    ),
+    (
+        "clock.frame",
+        "game loop tick animation requestanimationframe",
     ),
     (
         "clock.sleep",

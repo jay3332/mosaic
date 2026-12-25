@@ -52,7 +52,7 @@ UNSET = {
 }  # fmt: skip
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
 AHEAD = {}
-INHERITED = ["color", "font", "text_align", "focus_ring"]
+INHERITED = ["color", "font", "text_align", "focus_ring", "direction"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
     "border": "A line along every edge, inside the box.",

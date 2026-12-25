@@ -278,6 +278,8 @@ pub struct Style {
     /// Moves the node and what is inside, after layout.
     pub offset_x: Term,
     pub offset_y: Term,
+    /// The view has a direction of its own, and that is from right to left.
+    pub rtl: Option<[Formula; 2]>,
 }
 
 impl Default for Style {
@@ -308,6 +310,7 @@ impl Default for Style {
             clip: Formula::FALSE,
             beside: Formula::FALSE,
             offset_x: Term::zero(),
+            rtl: None,
             offset_y: Term::zero(),
         }
     }

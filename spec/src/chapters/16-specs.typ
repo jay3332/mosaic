@@ -112,12 +112,12 @@ In words: if $I$ is true at the start, each turn keeps it true, and $I$ implies 
 
 == Facts <specs-facts>
 
-*Views.* `v` is a node that is on the screen in the frame. Edges are measured from the start and top edge of the component's root view, in `px`, so `self.left` and `self.top` are 0.
+*Views.* `v` is a node that is on the screen in the frame. Edges are measured from the start and top edge of the component's root view, in `px`, so `self.left` and `self.top` are 0. Where the start is, the direction of the root view says.
 
 #table(
   columns: (auto, auto, 1fr),
   table.header[Fact][Type][Value],
-  [`left` `right` `top` `bottom`], [`px`], [Edges of the box from layout, without `scale` and `rotate`. In a right-to-left window `left` is still the smaller one of the horizontal edges],
+  [`left` `right` `top` `bottom`], [`px`], [Edges of the box from layout, without `scale` and `rotate`. `left` is the smaller one of the horizontal edges, also where all runs from right to left. In a part that runs against the root view, the first child has the largest `left`],
   [`width` `height`], [`px`], [Size of the box],
   [`natural_width` `natural_height`], [`px`], [The size it would take if nothing limited it (#sec("layout-intrinsic")). For the height, at the width that it has],
   [`index`], [`int`], [Position among the children of its parent, from 0],

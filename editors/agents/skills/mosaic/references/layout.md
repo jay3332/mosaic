@@ -45,7 +45,7 @@ component Header {
 
 - A bar, and what scrolls below it: `Column(width: .fill, height: 100%) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. The same in each column of a `Row(width: .fill, height: 100%)`.
 - Such a screen below something else in a column stands in a `Box(fill: true, min_height: 0px) { … }`.
-- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
+- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone.
 - Something small in the middle, such as signing in: `Scroll(width: .fill, height: 100%) { Box(fill: true, pad: space.lg, align: .center) { Column(width: .fill, max_width: 360px) { … } } }`.
 - A head, columns that scroll, and a foot: `Grid(columns: [200px, 1fr], rows: [.hug, 1fr, .hug], width: .fill, height: 100%) { … }`. A `Scroll` in the row with `1fr` scrolls. A child with `column_span: .all` goes across.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.

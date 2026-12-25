@@ -190,7 +190,7 @@ If no handler has used the key, the first line of this table that fits applies. 
   [everything else], [what the platform does with it],
 )
 
-A key can so do one thing only. Left and Right are those of the keyboard, and Right leads to the end of a line in a window from left to right. In a window from right to left, Left does: it goes to the next view of a focus group and runs `increment`.
+A key can so do one thing only. Left and Right are those of the keyboard, and Right leads to the end of a line where the view runs from left to right. Where it runs from right to left, Left does: it goes to the next view of a focus group and runs `increment`.
 
 `k.leads_back(direction)` is true for the plain arrow that leads to the start of a line, and `k.leads_on(direction)` for the one that leads to its end. The library's `Slider`, `SplitPane`, `Tree` and calendars go by these, so that a key moves the focus or the thumb to where it points.
 

@@ -178,6 +178,11 @@ fn locale_in_views() {
 }
 
 #[test]
+fn direction_of_a_view() {
+    check("direction.mos", include_str!("library/direction.mos"), "");
+}
+
+#[test]
 fn collections() {
     check_functions(
         "collections.mos",
@@ -583,6 +588,15 @@ fn result_of_test(source: &str) -> Result<(), Trap> {
     let platform = Box::new(Memory::default());
     let mut runtime = Runtime::new(program, platform, Options::default());
     runtime.run_test(test.expect("a test with this name"))
+}
+
+#[test]
+fn components_in_other_themes() {
+    check(
+        "other_themes.mos",
+        include_str!("library/other_themes.mos"),
+        "",
+    );
 }
 
 #[test]
