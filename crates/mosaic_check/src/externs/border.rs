@@ -173,7 +173,7 @@ impl Checker<'_> {
                 }
                 if at != At::Argument {
                     return refused(match lang {
-                        Lang::Js => {
+                        Lang::Js if at != At::Property => {
                             "a function can only be an argument or a result, not a part of something"
                                 .into()
                         }

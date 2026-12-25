@@ -11,7 +11,16 @@ Paths: `crates/mosaic_check/src/externs/block.rs`, `crates/mosaic_check/src/effe
 **One thing differs from the answer.** "Calling it counts as an effect unless the `extern` is `pure`" can't be known: the type of a function value is all that a caller sees, and chapter 6 says that calling a value of `(float) -> string` never counts as an effect. So such a function can only come from a `pure func`, and the message says so. Functions without a result can come from every function, because calling them always counts. In `mosaic bind`, `held.rs` stays for the rest: functions with a result, from a function that nobody has called `pure`.
 
 ## How it was tested
-RUNS
+On Linux, with the shared branch at `6cefacd0`, and after `6fc7bc77` again what this changes. `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` are clean for both crates.
+
+| | Passed | Failed |
+|---|---|---|
+| `mosaic_bind` | 89 | 0 |
+| `mosaic_js --test foreign`, which runs the calls in Node | 1, with functions as results and callbacks that ask foreign functions | 0 |
+| `mosaic_check` | all but these | `suggest::tests::every_name_is_there_once`, `certain`, and 8 cases of `golden` |
+
+The ten red ones have nothing to do with this: six names of cases are in `components`, `effects`, `generics`, `habits`, `library` and `specs`, and nothing of theirs is changed here. `local/join` corrects them (`1727b901`, `9e460ea4`). Not tried: packages from npm with the new declarations in a browser.
+
 
 ## Questions
 1. Is that difference right? The other way is a type of functions with a result and with effects, which the language doesn't have. Meanwhile it is as described.
