@@ -165,6 +165,25 @@ impl Walk<'_, '_> {
                     }
                 }
             }
+            // Conditions such as `self.width >= 400px` are taken less exactly here than in a run, and the solver likes to go to the very edge.
+            for size in [&window.0, &window.1] {
+                let is = model.eval(size);
+                if is.is_integer() {
+                    continue;
+                }
+                for whole in [is.ceil(), is.floor()] {
+                    let whole = size.eq(Rational::from(whole));
+                    solver.push();
+                    solver.assert(whole.clone());
+                    let outcome = solver.check();
+                    solver.pop();
+                    if let mosaic_solver::Outcome::Sat(better) = outcome {
+                        solver.assert(whole);
+                        model = better;
+                        break;
+                    }
+                }
+            }
             found = Some(model);
         }
         solver.pop();

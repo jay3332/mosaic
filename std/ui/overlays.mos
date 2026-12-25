@@ -94,7 +94,7 @@ export component Popover {
 }
 
 component HighPopover {
-  Box(pad_top: space.section) {
+  Box(pad_top: raw 100px) {
     Popover(on close {}) {
       for i in 1..100 { Box(height: 20px, role: .group, label: "Line $i") }
     }
