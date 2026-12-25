@@ -320,9 +320,15 @@ impl Project {
         self.parse(self.files());
     }
 
-    /// The same for some of the files.
+    /// The same for some of the files. Those of the library come first, one after the other, so that names are met in the same
+    /// order each time: their numbers say which comes first where a program is written.
     pub(crate) fn parse(&self, files: impl Iterator<Item = FileId>) {
-        let mut todo: Vec<(usize, FileId)> = files
+        let (library, own): (Vec<_>, Vec<_>) = files.partition(|file| self.is_std(*file));
+        for file in library {
+            self.parsed(file);
+        }
+        let mut todo: Vec<(usize, FileId)> = own
+            .into_iter()
             .filter(|f| self.files[FileIx(f.0)].parsed.get().is_none())
             .map(|f| (self.sources.file(f).text.len(), f))
             .collect();
