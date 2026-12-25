@@ -816,7 +816,6 @@ impl<'a> Checker<'a> {
         format!("{}({})", sig.name, params.join(", "))
     }
 
-    /// The name of a function for messages: `Track.rename`.
     /// Whether an enum is `Load`, the type of an `async computed`.
     pub fn is_load(&self, id: EnumId) -> bool {
         self.lang.enums.get(&Symbol::new("Load")) == Some(&id)

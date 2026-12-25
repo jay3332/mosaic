@@ -65,7 +65,7 @@ pub fn numbers(seed: u64) -> Numbers {
     );
     let is_small = b.func("is_small", &[("x", T::INT)], T::BOOL, |f| {
         let is_inside = both(at_least(f.param(0), 0), lt(f.param(0), int(10)));
-        if seed % 2 == 0 {
+        if seed.is_multiple_of(2) {
             return is_inside;
         }
         // The same without 0, for which the condition stops.
