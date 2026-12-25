@@ -71,7 +71,10 @@ fn a_failure_says_what_was_seen() {
     ] {
         assert!(out.contains(part), "{part:?} is missing in\n{out}");
     }
-    assert!(!out.contains("adds one") && !out.contains("the test"), "{out}");
+    assert!(
+        !out.contains("adds one") && !out.contains("the test"),
+        "{out}"
+    );
     let json = folder.run(&["test", "--json"]).json(1);
     assert_eq!(json.at("ok").and_then(Json::as_bool), Some(false));
     let failures = json.at("failures").and_then(Json::as_arr).unwrap();
