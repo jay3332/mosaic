@@ -16,10 +16,11 @@ use super::super::private::without;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
+use super::dead::nones;
 use super::fit::Fitter;
 use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
-use super::template::has_use;
+use super::template::{has_use, place_of};
 use crate::checker::Checker;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::OtherId;
@@ -89,16 +90,18 @@ impl<'a> Body<'_, 'a> {
         if has_templates {
             styling = self.theme_templates(&mut call, &mut last);
         }
+        arguments.sheet = ranked.sheet(&self.c.program.types);
+        let mut nones = nones(&arguments.sheet);
         for asked in std::mem::take(&mut call.templates) {
             // `gestures` took the others.
             if let Some(Used::Template(id)) = self.used(&call, asked) {
                 self.weaker_values(&mut call, &std::mem::take(&mut last));
                 let template = self.template(&call, id, asked, false);
+                self.none_over_template(&mut nones, &template.sheet, place_of(&asked.name));
                 last.own.clone_from(&template.own);
                 styling.over(template, &self.c.program.types);
             }
         }
-        arguments.sheet = ranked.sheet(&self.c.program.types);
         styling.over(arguments, &self.c.program.types);
         if call.rules.iter().any(|(_, styles)| has_use(styles)) {
             self.weaker_values(&mut call, &last);

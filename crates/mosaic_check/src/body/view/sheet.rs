@@ -122,9 +122,14 @@ impl Sheet {
         }
     }
 
-    fn has(&self, prop: PropId) -> bool {
+    /// Everything that it says, under any condition.
+    pub fn all(&self) -> impl Iterator<Item = &Attr> {
         let rules = self.rules.iter().flat_map(|r| &r.attrs);
-        self.attrs.iter().chain(rules).any(|a| a.prop == prop)
+        self.attrs.iter().chain(rules)
+    }
+
+    fn has(&self, prop: PropId) -> bool {
+        self.all().any(|a| a.prop == prop)
     }
 
     fn drop(&mut self, prop: PropId) {

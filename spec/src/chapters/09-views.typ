@@ -7,7 +7,7 @@ how the views of one moment are matched with those of the moment before, which v
 
 == View blocks <views-blocks>
 
-A #term[view block] is the body of a component, the braces after a call of a component, and each block of an `if`, `match`, `for` or `provide` in another view block.
+A #term[view block] is the body of a component, the braces after a call of a component, each block of an `if`, `match`, `for` or `provide` in another view block, and the body of a function or lambda whose result is a `View`.
 It isn't run like the body of a function. It describes a list of views, in the order in which they are written.
 
 #table(
@@ -27,7 +27,7 @@ A `View?` is unwrapped with `if let`. An arm of `match` may have a single statem
 The code in a view block is pure (#sec("statements-purity")): it assigns nothing, calls no events and doesn't wait. It can use everything in the component, the names around it and the tokens.
 How often it is evaluated isn't observable, except with `print`.
 
-#error-rule("view.statement")[A view block contains `var`, `return`, `while`, `break`, `continue`, `defer`, `expect`, `go` or an assignment.]
+#error-rule("view.statement")[A view block contains `var`, `let … else`, `return`, `while`, `break`, `continue`, `defer`, `expect`, `go` or an assignment.]
 #error-rule("view.type")[An expression in a view block has a type other than `View` and `string`.]
 
 Built-in views, components, layouts, drawings and platform views are all called in the same way. A pure function that returns `View` can be called as well. It has no state of its own, and what its views hold belongs to the places where they are shown.
@@ -135,7 +135,7 @@ component Guests {
   + For a slot, compare where its value was written and the instance it belongs to. If both are equal, update it. Otherwise remove its views, and make those of the new value.
 ]
 
-Making and removing follow #sec("components-life"). Removing a view that isn't an instance removes what is in it, from last to first, then sends it `disappear`, if it listens. Handlers for `disappear` can write state; the turn then goes on as after any other write.
+Making and removing follow #sec("components-life") and #sec("execution-life"). Handlers for `disappear` can write state; the turn then goes on as after any other write.
 
 #note[Views are made in the same order in which one reads them. So a program that prints from the first values of its states prints the same lines on every target.]
 
@@ -155,21 +155,22 @@ These are implemented by each target. Everything else in the standard library is
   [`TextInput`], [Text that can be edited], [#sec("text-editing")],
   [`Image`, `Icon`], [A picture, and a drawing in the text color], [#sec("layout-pictures")],
   [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
+  [`Router`], [The view of the current route], [#sec("apps-routes")],
 )
 
 Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window, also of those inside of other layers. Of layers with the same `z`, one that was made later is in front.
 
 A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else can.
 
-*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. One that has the focus, a press or a gesture in it, or in which a drag has begun, stays however far away it is, until that is over: it alone, and not the items between it and the visible part. The list is laid out as if all items existed. When it comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item. In all other places `lazy` has no effect.
+*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. One that has the focus, a press or a gesture in it, or in which a drag has begun, stays however far away it is, until that is over. The item before it and the one after it stay too, because Tab goes there, but not those between them and the visible part. When that is over, they are removed as soon as other items are made or removed. The list is laid out as if all items existed. When an item comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item.
 
-An item stays, however far away it is, while it or something in it has the focus, holds a press or a gesture, or is the item that a drag started from.
+Without a vertical `Scroll` around the column, the window takes its place. On views that aren't in a `for` directly in the column, `lazy` has no effect.
 
 #choice[How far from the visible part an item is made and removed may differ, but an item that would be visible is always made before the frame is painted, and no item is removed that is closer than the height of the visible part. The height that is assumed for items that aren't made yet may differ too. It must be the average height of the items that are, or closer to their true height.]
 
 == Universal arguments <views-arguments>
 
-Every view, built in or not, accepts the #term("universal argument")[universal arguments]:
+Every view, built in or not, accepts the #term("universal argument")[universal arguments], except for `Span`, which has no box of its own (#sec("text-spans")), and `Router`, which has no root view (#sec("apps-routes")):
 
 #table(
   columns: (auto, 1fr),
@@ -235,6 +236,7 @@ The value shown at progress $p$ between $a$ and $b$ is:
   table.header[Kind][Value],
   [numbers, lengths, angles], [$a + (b - a) p$, then limited to what the property allows, such as 0 to 1 for `opacity`],
   [colors], [each of red, green and blue, as stored in the color and multiplied by the opacity, and the opacity, like numbers],
+  [`Insets`, `Corners`, `Border`], [part by part: lengths and colors as above, and the style of a line at once],
   [`Paint`], [part by part, if both have the same case and the same number of stops or layers; otherwise $b$ at once],
   [`Shadow`], [layer by layer. A missing layer counts as one with only zeros and a transparent color. If `inset` differs, $b$ at once],
   [`Extent`], [of the same case, like numbers. Otherwise from the size that the view had to the size it gets, in `px`],
@@ -246,7 +248,7 @@ The value shown at progress $p$ between $a$ and $b$ is:
 `animate: m` makes changes to the view itself gradual, with the motion $m$:
 
 - A change of a property that "moves" (#sec("appendix-properties-views")), whatever its cause: another argument, a `when` rule that starts or stops to hold, or another theme. If it is a property that affects layout, layout uses the value of the moment, and neighbors move along.
-- A change of the view's place within its parent, when its siblings changed or it was given another position in a `for`. The view is painted displaced by the distance to its old place, and the distance goes to 0. This doesn't change any layout.
+- A change of the view's place within its parent, when siblings came, went or changed their order. The view is painted displaced by the distance to its old place, and the distance goes to 0. This doesn't change any layout. If a sibling only changes its size, the view moves with it at once. The sibling's own `animate` makes that gradual.
 
 It doesn't apply to what is inside the view, except that inherited values move with it. A size that changes because the content did changes at once.
 
@@ -287,14 +289,14 @@ The code of `exit` runs once more when the view leaves, with the values that the
 
 - The motion is `motion` of the transition. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
 - With `collapse: true`, the view's size along the main axis of its parent, and one gap next to it, are multiplied by the progress, and its contents are clipped. A leaving view with `collapse` keeps its place among its siblings until it is gone. In a parent without a main axis this is the height.
-- With `.forever`, `enter` starts over as soon as it ends. With `.back_and_forth`, it runs forward and backward in turn. It stops when the view is removed.
+- With `.forever`, `enter` starts over as soon as it ends. With `.back_and_forth`, it runs forward and backward in turn. The delay counts only before the first run. It stops when the view is removed.
 - If a view is made that has the same identity as one that is still leaving, the leaving one disappears, and `enter` starts from the look of the moment. The instance is new, with new state.
 
 *`shared`* links two places. If a view with the name $s$ is removed, and in the same frame another one with the name $s$ is made, neither `exit` nor `enter` runs for the two.
 Instead the new view is painted moved and scaled so that its box is where the old one was, and from there it goes to its own box. The motion is its `animate`, or `motion.settle` if that is `.instant`.
-If several views have the same name, the last one removed and the first one made are linked. An empty name links nothing.
+If several views have the same name, the last one removed and the first one made are linked. Of the views that one statement of a view block removes, the last one in the order of the tree counts as the last. An empty name links nothing.
 
-*Reduced motion.* While `reduced_motion` is on, only opacity changes gradually. Everything else in a motion has its final value at once, and nothing repeats: a repeating `enter` shows the view's normal look.
+*Reduced motion.* While `reduced_motion` is on, only opacity changes gradually. The offsets, `scale`, `rotate` and `collapse` of a transition are left out, so a leaving view fades where it is. All other changes are made at once, and nothing repeats: a repeating `enter` shows the view's normal look.
 
 #example[The row grows from nothing when an item is added to a list that is there already. When the whole list appears for the first time, nothing moves.
 ```mosaic
