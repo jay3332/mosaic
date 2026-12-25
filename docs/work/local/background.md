@@ -18,18 +18,17 @@ None of them holds up the work: without an answer I build what is written last i
 2. **`x.reload()` under rule 9.** The rule speaks only of changed inputs. *Otherwise:* `reload()` cancels the run at once, as today.
 3. **A work of the type `void` that calls no foreign function** does nothing, and section 15 has no message for it. *Otherwise:* a warning in the words of `statement.unused`.
 
-## Where the design doesn't fit the code
-What I build in its place, unless somebody objects:
+## For others
+**Where `cores.md` doesn't fit the code.** The cloud decides about the design. This is what is built in its place, and why:
 
 - **`ExprKind::Background(FuncId, Vec<Expr>)`** in place of `{ work, takes: Vec<(Place, LocalId)> }`: a function and the arguments that are evaluated at the call, like `Closure`. It says the same, since the position is the parameter. Every pass and every target already knows arguments, and tokens, contexts, sizes and states of services, which aren't a `Place`, can be taken too.
 - **The second versions of functions** are made in a pass of their own at the end of `mono`, after `text::record`, so that the inputs of an `async computed` still come from the text. `locale.rs` does the same for one value. After it, a work reads no cell, service or token, and `validate` checks that. So `Program::background` isn't needed yet. The prover gets the right meaning for nothing: the arguments are from the turn of the call, the function runs in the turn of the arrival, and there it stops.
 - **A `computed` "is taken along if it is up to date, and otherwise worked out once"** can't be said with parameters alone. It needs two small things in `mosaic_ir`: the value of a cell if it is up to date, otherwise `none`; and a function that is worked out at most once. A target may begin with `none` and with working it out each time: right, and only slower.
 - **The interpreter can stop only where code jumps back.** `map`, `filter` and `sorted` are written in Mosaic, so they can be cut. Recursion without a loop can't, so calls have to count too; what that costs is measured first, because `quick-interp` works there. The function of a kernel with `over` runs inside of Rust and stays in one piece.
-- **250 ms** (rule 9) needs a timer that belongs to no task. They count from the first change since the run began; from the last one, a slider that doesn't rest would never see the time end.
+- **250 ms** (rule 9) needs a timer that belongs to no task. They count from the first change since *the run that is on its way* began. Counted from the last change, a slider that doesn't rest would never see the time end. Counted from the last value that arrived, one run that takes too long would leave no time at all for those after it: each further change would end them at once, and the photo would stand still, which is what the rule is there to prevent.
 - **Types that can't go, through a type parameter**, have to be followed from each call of a generic function to the lambda, because the checker looks at generic functions once.
 
-## For others
-`mosaic_js` and `mosaic_c` get only an error `unsupported` for the new kind, so until they follow, a program with `in_background` runs under `mosaic run` and in tests, and can't be built. Exactly what they need comes here with step 2.
+**What the targets need.** `mosaic_js` and `mosaic_c` get only an error `unsupported` for the new kind, so until they follow, a program with `in_background` runs under `mosaic run` and in tests, and can't be built. Exactly what they need comes here with step 2.
 
 ## To go on
 1. **Step 1:** build; the tests of `mosaic_syntax`, `mosaic_check`, `mosaic_fuzz`, `mosaic_interp` and `editors/`; `python3 spec/check_grammar.py`; write `spec/src/generated` anew. Then `ready`. Nothing of step 2 is pushed before that.
