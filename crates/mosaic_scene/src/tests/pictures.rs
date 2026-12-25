@@ -63,6 +63,7 @@ fn icon(path: &str, side: f32, color: u32) -> Spec {
         path: path.into(),
         stroke: 2.0,
         fill_rule: FillRule::NonZero,
+        mirrors: false,
     };
     view(NodeKind::Icon)
         .size(side, side)
@@ -669,6 +670,7 @@ fn holes_of_icons() {
             path: path.clone(),
             stroke: 0.0,
             fill_rule,
+            mirrors: false,
         };
         view(NodeKind::Icon)
             .size(side, side)

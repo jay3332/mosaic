@@ -136,6 +136,19 @@ export const setRange = (el, now, min, max) => ['Now', 'Min', 'Max'].forEach((na
   el['ariaValue' + name] = now || min !== max ? x * 0 === 0 ? x : 0 : null;
 });
 
+/**
+ * Whether an entry of a list is chosen. When one says that it isn't, or two are, people can choose several there.
+ * Where only the chosen one says so, as in a list that belongs to a field, choosing another takes its place.
+ */
+export const setChosen = (el, is) => {
+  el.ariaChecked = is;
+  // It isn't in its list before the view around it is ready.
+  if (is) queueMicrotask(() => {
+    const list = el.matches('[role=option],[role=treeitem]') && el.closest('[role=listbox],[role=tree]');
+    if (list && !list.ariaMultiSelectable && (is !== 'true' || list.querySelectorAll('[aria-checked=true]')[1])) list.ariaMultiSelectable = 'true';
+  });
+};
+
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */
 export const announce = (el, urgent) => {
   const how = urgent ? 'assertive' : 'polite', id = 'say-' + how;

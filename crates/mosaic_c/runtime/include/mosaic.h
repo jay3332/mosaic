@@ -115,7 +115,7 @@ typedef struct mos_tracks {
 } mos_tracks;
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST, MOS_TRACKS_FILL };
 
-typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
+typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrors; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
 typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
 typedef struct mos_pointer {

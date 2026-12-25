@@ -29,6 +29,8 @@ const RESET: &str = include_str!("../../runtime/reset.css");
 
 /// Rules that belong to the elements but not to the browser's own look.
 const ICON: &str = ".icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
+/// Icons that mean back and on point the other way where lines begin on the right.
+const MIRRORS: &str = "[data-m]{transform:scaleX(var(--dir,1));transform-origin:50%}";
 /// The picture fills its place, and what is too much of it is cut.
 const IMAGE: &str = "img{object-fit:cover}";
 const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
@@ -408,7 +410,9 @@ impl Page<'_, '_, '_> {
         let frames = self.keyframes(names);
         // What the rules turned out to use.
         let has = |name: &str| {
-            views.contains(name) || frames.contains(name) || name == DIRECTION && asks_direction
+            views.contains(name)
+                || frames.contains(name)
+                || name == DIRECTION && (asks_direction || self.has_mirrors())
         };
 
         let mut out = Writer::new(is_readable);
@@ -425,6 +429,11 @@ impl Page<'_, '_, '_> {
         text += &views;
         text += &frames;
         text
+    }
+
+    /// Whether there can be an icon that follows the line, in a page that can be mirrored.
+    fn has_mirrors(&self) -> bool {
+        self.css.options.can_mirror && self.css.elements.contains("mirrored")
     }
 
     /// The rules for elements that there are.
@@ -479,6 +488,7 @@ impl Page<'_, '_, '_> {
             }
         };
         more(ICON, has_kind(NodeKind::Icon));
+        more(MIRRORS, self.has_mirrors());
         more(IMAGE, has_kind(NodeKind::Image));
         more(EMPTY, has("e"));
         more(

@@ -7,13 +7,13 @@ mod common;
 use std::rc::Rc;
 
 use common::app::{App, browser, build, repository, run_tests};
-use mosaic_abi::Tristate;
+use mosaic_abi::{Role, Tristate};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_interp::{Runtime, Trap};
 use mosaic_js::Entry;
-use mosaic_scene::Size;
+use mosaic_scene::{AccessNode, NodeId, Size};
 
 fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
@@ -252,7 +252,8 @@ fn read(line: &Json) -> Vec<Item> {
             let found = found
                 .as_str()
                 .map_or_else(|| found.to_string(), str::to_owned);
-            let is_unset = found == "false" && matches!(name, "selected" | "disabled");
+            let is_unset =
+                found == "false" && matches!(name, "selected" | "disabled" | "multiselectable");
             (!is_unset && (name != "level" || role == "heading"))
                 .then(|| format!("{name}: {found}"))
         };
@@ -260,10 +261,17 @@ fn read(line: &Json) -> Vec<Item> {
         Item {
             label: text(label),
             value: text(value),
-            states: ["checked", "disabled", "expanded", "level", "selected"]
-                .into_iter()
-                .filter_map(state)
-                .collect(),
+            states: [
+                "checked",
+                "disabled",
+                "expanded",
+                "level",
+                "multiselectable",
+                "selected",
+            ]
+            .into_iter()
+            .filter_map(state)
+            .collect(),
             at: std::array::from_fn(|i| numbers.get(i).and_then(Json::as_f64).unwrap_or(0.0)),
             role,
         }
@@ -279,6 +287,15 @@ fn shown(session: &mut Session) -> Vec<Item> {
         Tristate::On => Some(format!("{name}: true")),
         Tristate::Mixed => Some(format!("{name}: mixed")),
     };
+    // Tables of the web can't say it.
+    let says_several = |item: &&AccessNode| item.several && item.role != Role::Table;
+    let tree = session.scene().access_tree();
+    let lists: Vec<NodeId> = tree
+        .items
+        .iter()
+        .filter(says_several)
+        .map(|item| item.node)
+        .collect();
     let mut out = Vec::new();
     for item in session.items() {
         let (point, size) = session.scene().rect(item.node).unwrap_or_default();
@@ -290,6 +307,8 @@ fn shown(session: &mut Session) -> Vec<Item> {
             (item.level != 0 && item.role.name() == "heading")
                 .then(|| format!("level: {}", item.level)),
         );
+        let is_list = lists.contains(&item.node);
+        states.extend(is_list.then(|| "multiselectable: true".to_owned()));
         states.extend(item.selected.then(|| "selected: true".to_owned()));
         out.push(Item {
             role: item.role.name().to_owned(),
@@ -316,6 +335,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; click radio "Done"; click radio "All""#,
     ),
     ("examples/files.mos", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/programs/entries.mos",
+        [900, 700],
+        r#"click option "Plum" 1; click option "Apple" 2; click option "Plum" 2; click menu_item "Grid"; click tree_item "Letters""#,
+    ),
     ("examples/dashboard.mos", [900, 700], ""),
     ("examples/apps/stack", [900, 700], ""),
 ];

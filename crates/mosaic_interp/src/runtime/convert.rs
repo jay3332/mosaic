@@ -168,6 +168,7 @@ pub(super) fn to_scene(
                     1 => FillRule::EvenOdd,
                     _ => FillRule::NonZero,
                 },
+                mirrors: parts[5].as_bool(),
             }))
         }
     }

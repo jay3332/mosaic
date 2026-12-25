@@ -123,6 +123,46 @@ fn checked_entries() {
     assert_eq!(state(check, "Show hidden files"), Some(Toggled::True));
 }
 
+/// Several entries can be chosen where one says that it isn't, or two are. The one of a field says only that it is the one.
+#[test]
+fn lists_of_several() {
+    let lists = |role: Role, entry: Role, checked: &[Tristate]| {
+        let named = |spec: Spec, role: Role, label: &str| {
+            spec.p(PropId::Role, Value::Enum(role as u8))
+                .p(PropId::Label, string(label))
+        };
+        let entries = checked.iter().map(|checked| {
+            let entry = named(row(), entry, "Entry");
+            // Not every view around an entry is an item.
+            row().with([entry.p(PropId::Checked, Value::Enum(*checked as u8))])
+        });
+        named(column(), role, "Entries").with(entries)
+    };
+    let several = |role: Role, kit: KitRole, entry: Role, checked: &[Tristate]| {
+        let mut world = shown(&lists(role, entry, checked));
+        let tree = Tree::new(world.scene.accesskit_tree(), true);
+        find(&tree, kit, "Entries").is_multiselectable()
+    };
+    use Tristate::{Mixed, Off, On, Unset};
+    let list =
+        |checked: &[Tristate]| several(Role::ListBox, KitRole::ListBox, Role::Option, checked);
+    assert!(list(&[Off, Off]));
+    assert!(list(&[On, Off]));
+    assert!(list(&[On, Unset, On]));
+    assert!(!list(&[Unset, On, Unset]));
+    assert!(!list(&[Unset, Unset]));
+    assert!(!list(&[]));
+    assert!(several(Role::Tree, KitRole::Tree, Role::TreeItem, &[Mixed]));
+    assert!(several(Role::Table, KitRole::Table, Role::TableRow, &[Off]));
+    // Checkboxes in a list say nothing about its entries.
+    assert!(!several(
+        Role::ListBox,
+        KitRole::ListBox,
+        Role::Checkbox,
+        &[Off, On]
+    ));
+}
+
 /// Bounds are in pixels of the window, whatever its scale is.
 #[test]
 fn scales() {

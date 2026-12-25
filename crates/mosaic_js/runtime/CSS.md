@@ -152,7 +152,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |
 | `value_text` | `aria-valuetext`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
 | `level` | the heading's element, or `aria-level` |
-| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button` |
+| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` when an entry says that it isn't chosen, or two are |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |
 | `expanded` | `aria-expanded`, and `aria-haspopup` with the role of a layer that is attached to it |
 | `disabled` | `disabled` on `<button>`, `<input>`, `<textarea>`, `<fieldset>`; otherwise `aria-disabled=true` |

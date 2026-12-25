@@ -18,7 +18,7 @@ const KEYS = {
   enter: 'Enter', tab: 'Tab', space: 'Space', escape: 'Escape', backspace: 'Backspace', delete: 'Delete', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft',
   right: 'ArrowRight', home: 'Home', end: 'End', page_up: 'PageUp', page_down: 'PageDown', shift: 'Shift', control: 'Control', alt: 'Alt', meta: 'Meta',
 };
-const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed'];
+const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed', 'multiselectable'];
 
 /** `click button "Save" 2` as `[verb, words]`, where texts in quotes are `{ text }`. */
 const read = actions => (actions.match(/(?:"(?:\\.|[^"\\])*"|[^";\n])+/g) || []).map(line =>

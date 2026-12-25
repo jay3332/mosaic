@@ -287,7 +287,7 @@ component EditorPane {
     Column(width: .fill, height: .fill, role: .main) {
       Flow(gap: space.sm, pad: space.sm, border_bottom: color.line) {
         if alone {
-          IconButton(icon: .arrow_left, label: "All notes", on click => back())
+          IconButton(icon: .arrow_back, label: "All notes", on click => back())
         }
         Segments(
           label: "Show",

@@ -3,8 +3,9 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, Ty, TyId};
 
+use super::element::boolean;
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
@@ -32,12 +33,16 @@ impl<'p> Gen<'p> {
             has_text: false,
             claims: false,
             mirrors: false,
+            has_mirrored: false,
             sets_dark: false,
         };
         walk::walk_program(&mut asks, self.program);
         let mut elements = Vec::new();
         if asks.has_text {
             elements.push("p");
+        }
+        if asks.has_mirrored {
+            elements.push("mirrored");
         }
         Wanted {
             themes: self.view_facts().given.clone(),
@@ -207,12 +212,28 @@ impl<'p> Gen<'p> {
     }
 }
 
+/// Whether something makes an icon that follows the line, or one that might.
+fn is_mirrored(program: &Program, e: &Expr) -> bool {
+    let ExprKind::Struct(parts) = &e.kind else {
+        return false;
+    };
+    let Ty::Struct(id, _) = program.types.get(e.ty) else {
+        return false;
+    };
+    program.structs[*id].name == Symbol::new("IconData")
+        && parts
+            .get(5)
+            .is_some_and(|part| boolean(part) != Some(false))
+}
+
 /// Looks for what changes the style sheet of the whole program.
 struct Asks<'p> {
     program: &'p Program,
     has_text: bool,
     claims: bool,
     mirrors: bool,
+    /// Has an icon that follows the line.
+    has_mirrored: bool,
     sets_dark: bool,
 }
 
@@ -222,6 +243,7 @@ impl Visitor for Asks<'_> {
             e.kind,
             ExprKind::Convert(mosaic_ir::Conversion::TextView, _)
         );
+        self.has_mirrored |= is_mirrored(self.program, e);
         walk::walk_expr(self, e);
     }
     fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
