@@ -143,6 +143,15 @@ fn notification(text: &str) -> Notification {
 }
 
 /// `400x300`.
+fn size(text: &str) -> Option<Size> {
+    let (width, height) = text.split_once('x')?;
+    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
+}
+
+macro_rules! log {
+    ($($t:tt)*) => { say(&format!($($t)*)) };
+}
+
 fn form(name: &str) -> Form {
     match name {
         "text" => Form::Text,
@@ -201,15 +210,6 @@ fn picture(size: Size) -> Vec<u8> {
 fn sum(bytes: &[u8]) -> u32 {
     let add = |sum: u32, &b: &u8| sum.wrapping_mul(31).wrapping_add(b as i8 as u32);
     bytes.iter().fold(1, add)
-}
-
-fn size(text: &str) -> Option<Size> {
-    let (width, height) = text.split_once('x')?;
-    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
-}
-
-macro_rules! log {
-    ($($t:tt)*) => { say(&format!($($t)*)) };
 }
 
 #[cfg(not(target_os = "android"))]

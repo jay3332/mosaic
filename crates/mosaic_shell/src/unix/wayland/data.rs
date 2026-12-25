@@ -157,7 +157,10 @@ impl Data {
     }
 
     pub(super) fn deadline(&self) -> Option<f64> {
-        self.reads.iter().map(|r| r.deadline).reduce(f64::min)
+        // What is ours and there already doesn't wait.
+        let is_there = |r: &Read| matches!(&r.from, From::Us(piece) if piece.get().is_some());
+        let when = |r: &Read| if is_there(r) { 0.0 } else { r.deadline };
+        self.reads.iter().map(when).reduce(f64::min)
     }
 
     /// Moves what can be moved through the pipes.
