@@ -2,6 +2,8 @@
 
 mod actions;
 mod client;
+#[path = "../../../mosaic_syntax/tests/common/mod.rs"]
+mod common;
 mod completion;
 mod constructs;
 mod documents;
@@ -11,3 +13,4 @@ mod protocol;
 mod random;
 mod reading;
 mod speed;
+mod typing;

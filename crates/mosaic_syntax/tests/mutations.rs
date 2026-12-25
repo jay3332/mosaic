@@ -71,6 +71,13 @@ const JUNK: &[&str] = &[
     "**",
     "…",
     "\u{feff}",
+    // Turns the text around, turns it back, and ends a line for some editors.
+    "\u{202e}",
+    "\u{202c}",
+    "\u{2028}",
+    // A letter with an accent of its own, and one that looks like a Latin letter.
+    "e\u{301}",
+    "\u{430}b",
     "\0",
     "é",
     "𝒳",
