@@ -121,6 +121,8 @@ fn texts_that_people_write() {
             "JetBrainsMono.ttf",
             "a != b => c <= d === e -> f |> g www 0x1F ...  ++ && //",
         ),
+        // The font has the parts of some of these, and not the letters.
+        ("JetBrainsMono.ttf", "ǸǹǏ ǚ Ǭ é\u{323} ê\u{323}"),
         ("arabic.ttf", "السلام عليكم ورحمة الله لا إله مُحَمَّد آب أب ؤ ئ"),
         ("hebrew.ttf", "שָׁלוֹם עוֹלָם (בְּרֵאשִׁית)"),
         ("devanagari.ttf", "नमस्ते दुनिया क्षत्रिय र्क कि हिन्दी श्री ज़"),

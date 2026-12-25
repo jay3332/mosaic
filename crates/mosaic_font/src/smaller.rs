@@ -315,6 +315,8 @@ fn with_relatives(letters: &Letters, known: &Letters, font: &[u8]) -> Letters {
         // Then letters are joined with characters that stand for their forms.
         all.0.insert_range(0xFB50..=0xFDFF);
         all.0.insert_range(0xFE70..=0xFEFC);
+        // Three of several letters together, which have no character of their own.
+        all.0.extend([0xF201, 0xF211, 0xF2EE]);
     }
     // A letter with an accent is one glyph. Only another accent on it makes a font look at its parts, and it has to if it doesn't have the letter.
     let has_marks = all
@@ -442,6 +444,41 @@ mod tests {
         let font = font.write();
         let small = smaller(&font, keep(&"AVE".chars().collect())).unwrap();
         assert!(Tables::read(&small, 0).unwrap().get(b"kern").is_none());
+    }
+
+    #[test]
+    fn arabic_from_before_rules() {
+        // Each form is a character, and has a width that tells which it is.
+        let forms = [
+            (0x644, 'i'),
+            (0x647, 'o'),
+            (0xF201, '@'),
+            (0xFEDE, 'l'),
+            (0xFEDF, 'W'),
+            (0xFEE0, 'm'),
+            (0xFEEA, 'M'),
+        ];
+        let whole = FontRef::new(INTER).unwrap();
+        let glyph = |c| whole.charmap().map(c).unwrap().to_u32();
+        let mut map: Vec<(u32, u32)> = (' '..='~').map(|c| (c.into(), glyph(c))).collect();
+        map.extend(forms.map(|(c, like)| (c, glyph(like))));
+        let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 10, 0, 0, 0, 12, 0, 12, 0, 0];
+        let len = map.len() as u32;
+        let groups = map.iter().flat_map(|(c, glyph)| [*c, *c, *glyph]);
+        for number in [16 + 12 * len, 0, len].into_iter().chain(groups) {
+            cmap.extend(number.to_be_bytes());
+        }
+        let mut font = Tables::read(INTER, 0).unwrap();
+        font.list
+            .retain(|(tag, _)| tag != b"GSUB" && tag != b"GPOS");
+        font.set(b"cmap", cmap);
+        let font = font.write();
+        for (text, like) in [("للل", "Wml"), ("لله", "@")] {
+            let small = smaller(&font, keep(&text.chars().collect())).unwrap();
+            let wanted = width(&font, like);
+            assert_eq!(width(&font, text), wanted, "{text}");
+            assert_eq!(width(&small, text), wanted, "{text}");
+        }
     }
 
     #[test]

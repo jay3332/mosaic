@@ -1,4 +1,4 @@
-//! Files that are damaged, or that somebody has made to do harm. `FILES=1000000` tries more of them.
+//! Files that are damaged, or that somebody has made to do harm. `FILES=1000000 SEED=5` tries more and others.
 
 mod common;
 
@@ -94,7 +94,7 @@ fn nothing_breaks() {
         .iter()
         .filter(|(_, data)| data.len() < 100_000)
         .collect();
-    let mut random = Random(77);
+    let mut random = Random(std::env::var("SEED").map_or(77, |seed| seed.parse().unwrap()));
     let (mut used, mut slowest) = (0, (Duration::ZERO, 0));
     for n in 0..files {
         // Most of what can go wrong is in small ones too, and faster.
