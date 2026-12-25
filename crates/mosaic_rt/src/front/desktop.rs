@@ -427,9 +427,8 @@ impl App for Program {
                 }
             }
             Event::Ime(event) => {
-                for input in keys::ime(&event, &self.field) {
-                    self.input(cx, input);
-                }
+                let input = keys::ime(&event, &self.field);
+                self.input(cx, input);
             }
             Event::Drop(drop) => {
                 let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);

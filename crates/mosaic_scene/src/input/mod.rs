@@ -158,8 +158,16 @@ impl Scene {
             },
             // Nothing would end it in a window that isn't the active one.
             Input::Compose { .. } if self.input.focus.away => return false,
-            Input::Compose { text, selection } => match self.text_input() {
-                Some(ix) => edit::compose(self, ix, &text, selection, host),
+            Input::Compose {
+                text,
+                over,
+                selection,
+            } => match self.text_input() {
+                Some(ix) => edit::compose(self, ix, &text, over, selection, host),
+                None => return false,
+            },
+            Input::Replace { from, to, text } => match self.text_input() {
+                Some(ix) => edit::insert_over(self, ix, (from, to), &text, host),
                 None => return false,
             },
             Input::Select(from, to) => match self.text_input() {
