@@ -1,8 +1,8 @@
 # Corrections for chapter 11, the first part
 
-Status: working
-Updated: 2026-12-25 18:25 UTC
-Paths: crates/mosaic_layout, crates/mosaic_scene/src/{frame,node,scene,scroll,tree}.rs, crates/mosaic_check/src/comps/rules/{sizes,paths,hugs}.rs and their cases, crates/mosaic_prove/src/{boxes,scene,replay}, tests in crates/mosaic_interp, crates/mosaic_fuzz/src/mistake/rules_views.txt, spec/model, spec/src/chapters/{09-views,11-layout,20-apps}.typ, the sentences about sizes in docs and skills, docs/design/css-mapping.md, examples/apps/stack
+Status: ready
+Updated: 2026-12-25 19:33 UTC
+Paths: crates/mosaic_layout, crates/mosaic_scene/src/{frame,node,scene,scroll,tree}.rs, crates/mosaic_check/src/comps/rules/{sizes,paths,hugs}.rs and their cases, crates/mosaic_prove/src/{boxes,scene,replay}, tests in crates/mosaic_interp, crates/mosaic_fuzz/src/mistake/rules_views.txt, spec/model, spec/src/chapters/{09-views,11-layout,20-apps}.typ, the sentences about sizes in docs and skills, docs/design/css-mapping.md, crates/mosaic_js/src/css (`web.rs`, `state.rs`, `look.rs`, `layout.rs`, `setting.rs`, `cascade.rs`, `page.rs`, `finish.rs`) and its tests, examples/apps/stack
 
 *Taken over by the fourth machine on 25 December, 18:05 UTC.*
 
@@ -88,7 +88,22 @@ Until now they were as wide there as their content, for the width that they had 
 On the fourth machine (4 cores, Linux, other builds beside it), with the shared branch of 17:55 UTC taken in:
 
 - `cargo test -p mosaic_layout -p mosaic_scene -p mosaic_prove -p mosaic_interp --features mosaic_interp/check,mosaic_prove/check`: all green, but `everything_in_the_library_fits`, `examples_do_what_they_say` (three examples took longer than allowed beside other builds) and `problems_are_told_in_these_words` of the prover. The three are red on the shared branch too, in `Whole` 51827584302. `library-4` corrects the first.
-- `cargo test -p mosaic_js` in Chromium: see below.
+- `cargo test -p mosaic_js --no-fail-fast` in Chromium: all green but `rules_between_the_parts`, whose page with pictures isn't ready after 30 s, as on the shared branch. `states_look_as_if_written_down` and `test_blocks_in_node` were red in that run. Both were mistakes of the tests, and both are green after their correction: the look that is written down says now too that a view goes by its width, so random pages test this rule.
+- `cargo test -p mosaic_check`: green. `cargo clippy` with `-D warnings` for the six crates and `cargo fmt --check`: green.
+
+**Sizes of pages**, `mosaic build -t web`, raw and with `gzip -9`, on the shared branch and here. They get larger by one or two rules for components that use `self.width`, because what they show would decide it otherwise:
+
+| | shared | here |
+| --- | --- | --- |
+| hello.mos | 1297 / 742 | the same |
+| counter.mos | 13256 / 5966 | the same |
+| todo.mos | 64371 / 24664 | 64391 / 24669 |
+| settings.mos | 91110 / 32473 | 91150 / 32481 |
+| dashboard.mos | 98638 / 37501 | 98741 / 37512 |
+| apps/notes | 160057 / 56893 | 160077 / 56900 |
+| apps/calendar | 134993 / 47586 | 135100 / 47598 |
+| apps/chat | 88580 / 33977 | 88605 / 33988 |
+| ports/conduit | 259269 / 86533 | 259289 / 86537 |
 
 **What tests what.** `mosaic_layout/tests/own_size.rs` compares random trees, some of whose views go by their own size, with a layout from nothing. `mosaic_interp/tests/library/own_sizes.mos` has a program for each finding with its place, and `scrolls.mos` those about scrolling. `cases/sizes.txt` has the messages. `spec/model/layout.py` has the same rule and is compared with the layout in `check_layout.py`.
 
