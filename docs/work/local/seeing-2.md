@@ -30,6 +30,7 @@ With the shared branch at `ab4539ea9`, on Linux only.
 - New tests in `icons.rs`: every icon that is left has the same tree, with the same places, as in the whole file; the library and five examples give the same messages and the same code with some of the icons as with all; eight kinds of wrong names get the same help; two programs in one process have their own icons, also after a change.
 - `golden` compares `check`, which has all icons, with `diagnose`, which has some, for every case. They agree everywhere.
 - The command from before and the one after gave the same answers to 173 of 176 questions: `check`, `check --json` and `tree` for 40 examples and 17 programs with mistakes, most of them about icons, and `icons` and `docs`. The other three are `tree` of `apps/calendar`, `ports/drawing_board` and `ports/glow`. Only the places of problems differ there, because of `9bf6143c8` on the shared branch.
+- With `MOSAIC_STD_TEXT=names`, as in the playground, the new tests pass too, except for the help that comes from the words for icons, which aren't in that library.
 - `cargo test`, with the examples in the documentation: `mosaic_lsp` 107 passed, `mosaic_mcp` 64 passed, `mosaic_tools` 215 passed and 4 failed. Of `mosaic_check`, the 93 tests inside, those 10 examples and `examples`, `library`, `described`, `look` and `random_packages` pass, `golden` and `certain` fail. The other test files of `mosaic_check` weren't run.
 
 **What fails is so on the shared branch too**:
