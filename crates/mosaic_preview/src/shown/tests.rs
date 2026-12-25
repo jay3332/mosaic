@@ -187,6 +187,12 @@ impl Screen {
     }
 
     fn click(&mut self, role: Role, label: &str) {
+        self.press(role, label);
+        self.pass(500.0);
+    }
+
+    /// The same without letting any time pass.
+    fn press(&mut self, role: Role, label: &str) {
         let position = self.place(role, label);
         for (phase, button) in [
             (PointerPhase::Move, None),
@@ -201,7 +207,6 @@ impl Screen {
                 ..Pointer::default()
             }));
         }
-        self.pass(500.0);
     }
 
     fn key(&mut self, named: NamedKey, text: &str) {

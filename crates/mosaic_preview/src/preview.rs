@@ -427,9 +427,6 @@ impl Preview {
         let frame = self.frame(now);
         let moved = frame.moves.iter().map(|moved| moved.area);
         self.unpainted.extend(moved.chain(frame.damage));
-        if !self.unpainted.is_empty() {
-            self.next = Some(self.session.now());
-        }
         let title = self.title.clone();
         let title = title.unwrap_or_else(|| self.window().title);
         let origin = origin(&self.session, &self.sources);
@@ -526,6 +523,9 @@ impl Preview {
 
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
     pub fn next(&mut self) -> Option<f64> {
+        if !self.unpainted.is_empty() {
+            return Some(f64::MIN);
+        }
         let code = self.session.runtime().wake_at();
         let code = code.filter(|_| self.session.stopped().is_none());
         let next = [self.next, code].into_iter().flatten().reduce(f64::min);
@@ -560,6 +560,14 @@ impl Preview {
             frame.damage.append(&mut self.unpainted);
         }
         frame
+    }
+
+    /// Where the picture has changed since the last [`frame`](Self::frame), because tools have done something or looked at it.
+    pub fn changed_since(&mut self) -> Vec<IRect> {
+        if self.is_new {
+            self.unpainted = vec![self.bounds()];
+        }
+        std::mem::take(&mut self.unpainted)
     }
 
     /// The scene of the last frame, for a terminal.

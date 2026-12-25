@@ -411,6 +411,10 @@ impl Shown {
         };
         self.look_for_stop(time);
         self.serve(time);
+        if let Some(program) = &mut self.program {
+            // What is painted is the program as it is after that.
+            frame.damage.extend(program.changed_since());
+        }
         if std::mem::take(&mut self.is_new)
             && let Some(one) = self.program.as_mut().or(self.over.as_mut())
         {

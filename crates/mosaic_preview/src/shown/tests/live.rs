@@ -16,9 +16,19 @@ struct Open {
     screen: Screen,
     wakes: Receiver<()>,
     places: Places,
-    /// Tools ask so quickly that the window does nothing else in between.
-    is_quick: bool,
+    hears: Hears,
     _doors: Folder,
+}
+
+/// When a window hears what a tool asks.
+#[derive(Clone, Copy, PartialEq)]
+enum Hears {
+    /// Between two frames, and some pass until it asks again.
+    Now,
+    /// The same, but it asks again before another frame has passed.
+    AtOnce,
+    /// While a frame is made.
+    InFrame,
 }
 
 impl Open {
@@ -39,7 +49,7 @@ impl Open {
             screen,
             wakes,
             places,
-            is_quick: false,
+            hears: Hears::Now,
             _doors: doors,
         }
     }
@@ -55,8 +65,13 @@ impl Open {
             while !tool.is_finished() {
                 // It doesn't matter how long this is: the clock of the window is another one.
                 let wake = self.wakes.recv_timeout(Duration::from_millis(2));
-                if wake.is_ok() || !self.is_quick {
-                    self.go_on();
+                match self.hears {
+                    Hears::AtOnce if wake.is_err() => {}
+                    Hears::Now | Hears::AtOnce => self.go_on(),
+                    Hears::InFrame => {
+                        self.screen.now += 1000.0 / 60.0;
+                        self.screen.frame();
+                    }
                 }
             }
             // The program has to hear that the tool is gone.
@@ -125,24 +140,22 @@ fn text(answer: &dyn Answer) -> String {
     answer.text(Style::default())
 }
 
-/// As many pixels, and the same ones.
-fn assert_same(picture: &Pixmap, window: &Pixmap) {
+/// Where a picture is another one than that of a window with the same size.
+fn difference(picture: &Pixmap, window: &Pixmap) -> Option<String> {
     assert_eq!(picture.bounds(), window.bounds());
     let all = picture.pixels().iter().zip(window.pixels()).enumerate();
     let others: Vec<_> = all.filter(|(_, (a, b))| a != b).collect();
-    let Some((first, last)) = others.first().zip(others.last()) else {
-        return;
-    };
+    let (first, last) = others.first().zip(others.last())?;
     let width = window.width() as usize;
     let place = |at: usize| (at % width, at / width);
-    panic!(
+    Some(format!(
         "{} pixels are others, from {:?} ({:x?}) to {:?} ({:x?})",
         others.len(),
         place(first.0),
         first.1,
         place(last.0),
         last.1,
-    );
+    ))
 }
 
 const NAMES: &str = "export component App {
@@ -198,15 +211,10 @@ fn the_window_shows_what_a_tool_did() {
         let mut shots = Shots::running(&mut program, None).expect("it answers");
         shots.sheet(Some(2.0)).pixels
     });
-    assert_same(&picture, &open.screen.pixels);
+    assert_eq!(difference(&picture, &open.screen.pixels), None);
 }
 
-/// On a stage nothing moves, so an answer that has something of a motion in it is another one than there.
-#[test]
-fn what_moves_is_told_where_it_comes_to_rest() {
-    let folder = Folder::new(
-        "moves",
-        "export component App {
+const MOVES: &str = "export component App {
   state is_open = false
   state count = 0
   Column(gap: 8px, pad: 8px) {
@@ -221,8 +229,12 @@ fn what_moves_is_told_where_it_comes_to_rest() {
     }
   }
 }
-",
-    );
+";
+
+/// On a stage nothing moves, so an answer that has something of a motion in it is another one than there.
+#[test]
+fn what_moves_is_told_where_it_comes_to_rest() {
+    let folder = Folder::new("moves", MOVES);
     let actions = "click button \"Add\"; click button \"Add\"; click button \"Open\"; click button \"Yes\"; \
                    click button \"Take away\"; click button \"Take away\"";
     let (workspace, subject) = stage::open(folder.0.to_str()).unwrap();
@@ -237,9 +249,9 @@ fn what_moves_is_told_where_it_comes_to_rest() {
     let mut stage = Stage::of(play).expect("it starts");
     stage.session().trace();
     let expected = tried(stage, actions);
-    for is_quick in [false, true] {
+    for hears in [Hears::Now, Hears::AtOnce, Hears::InFrame] {
         let mut open = Open {
-            is_quick,
+            hears,
             ..Open::new(&folder)
         };
         assert_eq!(open.tried(actions), expected);
@@ -251,8 +263,30 @@ fn what_moves_is_told_where_it_comes_to_rest() {
             attempt.picture(Some(2.0)).expect("it answers").pixels
         });
         open.screen.pass(1000.0);
-        assert_same(&picture, &open.screen.pixels);
+        assert_eq!(difference(&picture, &open.screen.pixels), None);
     }
+}
+
+/// Whenever somebody asks for a picture, it is the one that the window comes to, and it still comes there after that.
+#[test]
+fn a_picture_doesnt_depend_on_when_it_is_asked_for() {
+    let folder = Folder::new("whenever", MOVES);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    screen.resize(300, 300);
+    let mut wrong = String::new();
+    for frames in [0, 1, 2, 4, 8, 16] {
+        for label in ["Add", "Add", "Open", "Yes", "Take away", "Take away"] {
+            screen.press(Role::Button, label);
+            screen.pass(f64::from(frames) * 1000.0 / 60.0);
+            let program = screen.shown.program.as_mut().expect("it runs");
+            let picture = program.session.picture_down_to(300.0);
+            screen.pass(1000.0);
+            if let Some(others) = difference(&picture, &screen.pixels) {
+                wrong += &format!("{frames} frames after \"{label}\": {others}\n");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
 }
 
 #[test]
