@@ -4,6 +4,8 @@
 mod common;
 #[path = "common/made.rs"]
 mod made;
+// `vulkan.rs` has this file in a module of the same name.
+#[allow(clippy::module_inception)]
 #[path = "common/programs.rs"]
 mod programs;
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
