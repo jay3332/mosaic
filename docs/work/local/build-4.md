@@ -12,6 +12,8 @@ Paths: `.github/workflows/build.yml`, `crates/mosaic_cli/`, `crates/mosaic_tools
 - **Packages from npm**: `process.env.NODE_ENV` is `"production"` by its place in the code, the condition `production` counts in `exports`, and `packages/licenses.txt` lists the packages, their licenses and the files that were changed.
 - `system.platform()` is a constant in native programs, `terminal` in those for terminals, and what only others need isn't in them.
 
+- From the answers to `measure` and `media-play`: `mosaic run` needs 0.05 s from the command to the first picture, for `counter` as for `apps/chat` (0.44 and 0.48 billion instructions). The 1.3 billion in the table are those of the measuring program, which optimizes for a release, so there is nothing to do for `run`. Section 15 of `additions.md` and the documentation of `at:` say what the moment of a sound is.
+
 ## What the job found
 - Windows: paths in messages weren't shown from the current folder, and Clang didn't find the libraries of the system.
 - A mistake that only the C compiler's warning showed: a view that is given to a component with a number in it kept its first number, as `!5 == 3` is false in C. `tests/programs/given.mos` has it now.
