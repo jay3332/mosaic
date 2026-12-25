@@ -29,6 +29,22 @@ pub(super) fn float(value: f32) -> Val {
     }
 }
 
+/// The same with all digits of 64 bits, for a function that has a use for them in CUDA.
+pub(super) fn with_all_digits(value: f64) -> Val {
+    let short = float(value as f32);
+    if !(value as f32).is_normal() || f64::from(value as f32) == value {
+        return short;
+    }
+    Val {
+        text: if value < 0.0 {
+            format!("({value:?}d)")
+        } else {
+            format!("{value:?}d")
+        },
+        ..short
+    }
+}
+
 /// An integer as a constant.
 pub(super) fn int(value: i64, ty: IntTy) -> Val {
     let text = if ty == IntTy::U32 {
@@ -192,6 +208,18 @@ impl<'a> Body<'a, '_> {
             (Const::Float(value), _) => float(*value as f32),
             (Const::Color(value), _) => Val::new(format!("{value}u"), shape),
             _ => Val::error(),
+        }
+    }
+
+    /// The number that an expression is, if it is a constant.
+    pub fn known_float(&self, e: &Expr) -> Option<f64> {
+        let kind = match &e.kind {
+            ExprKind::Global(id) => &self.cx.program.globals[*id].value.expr.kind,
+            kind => kind,
+        };
+        match kind {
+            ExprKind::Const(Const::Float(value)) => Some(*value),
+            _ => None,
         }
     }
 

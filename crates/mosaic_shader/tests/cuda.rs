@@ -1,61 +1,18 @@
 //! Compiles functions and kernels for CUDA, runs them on a card of NVIDIA, and compares them with the interpreter.
 //!
 //! It needs a card, and NVRTC or `nvcc`, and says so if one of them isn't there. Every piece of work is short, because others use the card, too.
-//! `MOSAIC_CUDA_OPTIONS` has more options for the compilers.
 #![cfg(target_os = "linux")]
 
 mod common;
 
 use std::fmt::Write as _;
 
-use common::cuda::{Card, Compiler, Program as Loaded};
+use common::cuda::{Card, Compiler};
 use common::kernels::{self, Given, Kernels};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::{Case, Judge, Rng};
 use mosaic_ir::Program;
 use mosaic_shader::{CUDA_OPTIONS, Language, translate};
-
-/// A program may have things that it doesn't use, and compare a number without a sign with 0. Compilers say so, and nothing else.
-const QUIET: &[&str] = &["-diag-suppress=177,186,550"];
-
-/// Compiles a text, and has the driver make programs for the card of it. `nvcc` makes PTX for this card, and NVRTC what it makes if nobody says
-/// for which one, which is for much older ones. Options in `more` take the place of those of [`CUDA_OPTIONS`] with the same name.
-fn load<'a>(card: &'a Card, compiler: &Compiler, text: &str, more: &[&str]) -> Loaded<'a> {
-    let name = |option: &str| option.split('=').next().map(String::from);
-    let from_outside = std::env::var("MOSAIC_CUDA_OPTIONS").unwrap_or_default();
-    let own = format!("-arch={}", card.architecture);
-    let mut options = more.to_vec();
-    options.extend(from_outside.split_whitespace());
-    if compiler.name.starts_with("nvcc") {
-        options.push(&own);
-    }
-    for usual in CUDA_OPTIONS.iter().chain(QUIET) {
-        if options.iter().all(|option| name(option) != name(usual)) {
-            options.push(usual);
-        }
-    }
-    let written = |name: &str, text: &str| {
-        if let Ok(to) = std::env::var("MOSAIC_WRITE") {
-            std::fs::write(format!("{to}/{name}"), text).expect("a folder");
-        }
-    };
-    written("cuda.cu", text);
-    let begin = std::time::Instant::now();
-    let (ptx, log) = compiler.compile(text, &options);
-    let compiled = begin.elapsed();
-    written("cuda.ptx", &ptx);
-    assert_eq!(log.trim(), "", "{}", compiler.name);
-    let loaded = card
-        .load(&ptx)
-        .unwrap_or_else(|problem| panic!("{problem}"));
-    println!(
-        "{}: {} bytes of PTX in {compiled:.1?}, loaded in {:.1?}",
-        compiler.name,
-        ptx.len(),
-        begin.elapsed() - compiled
-    );
-    loaded
-}
 
 /// Runs all cases, and compares them.
 fn compare(
@@ -85,7 +42,7 @@ fn compare(
         )
         .unwrap();
     }
-    let loaded = load(card, compiler, &text, more);
+    let loaded = card.compile(compiler, &text, more);
     let mut judge = Judge::new("CUDA", true);
     judge.exact = true;
     for (i, case) in cases.iter().enumerate() {
@@ -95,7 +52,6 @@ fn compare(
             Given::Room(rows * results(i), 0xdead_beef),
         ];
         let words = loaded.run(&format!("main{i}"), rows, 32, &given);
-        let words = words.unwrap_or_else(|problem| panic!("{}: {problem}", case.name));
         judge.compare(case, &module, i, &words[0]);
     }
     judge
@@ -163,6 +119,117 @@ fn every_option_is_needed() {
     }
 }
 
+/// Compares results with those of a function on the processor, which is given the position of each. NaN can have any bits.
+fn check(name: &str, found: &[u32], ours: impl Fn(usize) -> f64 + Sync) {
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    let size = found.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        for (part, found) in found.chunks(size).enumerate() {
+            let ours = &ours;
+            scope.spawn(move || {
+                for (i, found) in found.iter().enumerate() {
+                    let at = part * size + i;
+                    let (found, ours) = (f32::from_bits(*found), ours(at) as f32);
+                    let is_same =
+                        found.to_bits() == ours.to_bits() || found.is_nan() && ours.is_nan();
+                    assert!(is_same, "{name}, {at}: {found:?} and not {ours:?}");
+                }
+            });
+        }
+    });
+}
+
+/// `float32.sin`, `exp` and `pow` give the same bits as on the processor: for every 251st number, and with `MOSAIC_ALL=1` for each. That takes a
+/// minute.
+#[test]
+fn functions_of_float32_are_exact() {
+    use mosaic_ir::math::{exp_float32, pow_float32, sin_float32};
+    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
+        return;
+    };
+    let Some(compiler) = compilers.first() else {
+        return;
+    };
+    let source = "export func f0(a: float32) -> float32 = a.sin()
+export func f1(a: float32) -> float32 = a.exp()
+export func f2(a: float32, b: float32) -> float32 = a.pow(float(b))
+export func f3(a: float32) -> float32 = a.pow(0.4166666666666667)
+";
+    let program = common::compile(source);
+    let funcs: Vec<_> = (0..4)
+        .map(|i| common::find(&program, &format!("f{i}")))
+        .collect();
+    let module = translate(&program, &funcs, Language::Cuda).expect("every one could be");
+    let mut text = module.text.clone();
+    for i in 0..4 {
+        let word = |k| match i {
+            2 => format!("input[at * 2u + {k}u]"),
+            _ => String::from("first + at * step"),
+        };
+        let body = common::call(&module, i, &word, &|k, word| match k {
+            0 => String::new(),
+            _ => format!("output[at] = {word};\n"),
+        });
+        writeln!(
+            text,
+            "extern \"C\" __global__ void main{i}(uint first, uint step, const uint* input, uint* output) {{\nuint at = blockIdx.x * blockDim.x + threadIdx.x;\nmo_Run run;\n{}}}",
+            Language::Cuda.spell(&body)
+        )
+        .unwrap();
+    }
+    let loaded = card.compile(compiler, &text, &[]);
+    const COUNT: usize = 1 << 22;
+    let all = common::setting("MOSAIC_ALL", 0) == 1;
+    let step = if all { 1 } else { 251 };
+    let ones: [(_, &str, fn(f64) -> f64); 3] = [
+        (0, "sin", sin_float32),
+        (1, "exp", exp_float32),
+        (3, "pow", |x| pow_float32(x, 0.4166666666666667)),
+    ];
+    for (i, name, ours) in ones {
+        for first in (0..1u64 << 32).step_by(COUNT * step) {
+            let (first, step) = (first as u32, step as u32);
+            let given = [
+                Given::Value(&[first]),
+                Given::Value(&[step]),
+                Given::Words(&[]),
+                Given::Room(COUNT, 0),
+            ];
+            let found = loaded.run(&format!("main{i}"), COUNT, 256, &given);
+            check(
+                &format!("{name}, from {first:#x} on, each {step}"),
+                &found[0],
+                |at| ours(f32::from_bits(first.wrapping_add(at as u32 * step)).into()),
+            );
+        }
+    }
+    // Any numbers, then such that the result isn't too large or small, and then whole and half exponents.
+    let mut rng = Rng::new(common::setting("MOSAIC_SEED", 1) as u64);
+    for turn in 0..if all { 300 } else { 3 } {
+        let pairs = (0..COUNT).flat_map(|_| {
+            let (x, y) = (f32::from_bits(rng.next()), f32::from_bits(rng.next()));
+            let y = match turn % 3 {
+                0 => y,
+                1 => (rng.next() as f32 / u32::MAX as f32 - 0.5) * 180.0 / x.abs().ln(),
+                _ => (rng.below(161) as f32 - 80.0) * 0.5,
+            };
+            [x.to_bits(), y.to_bits()]
+        });
+        let pairs: Vec<_> = pairs.collect();
+        let given = [
+            Given::Value(&[0]),
+            Given::Value(&[0]),
+            Given::Words(&pairs),
+            Given::Room(COUNT, 0),
+        ];
+        let found = loaded.run("main2", COUNT, 256, &given);
+        check(&format!("pow, turn {turn}"), &found[0], |at| {
+            let [x, y] = [pairs[at * 2], pairs[at * 2 + 1]].map(|word| f32::from_bits(word).into());
+            pow_float32(x, y)
+        });
+    }
+}
+
 /// Runs whole kernels as `mosaic_compute` does.
 fn on_card(kernels: fn() -> Kernels) {
     let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
@@ -170,10 +237,9 @@ fn on_card(kernels: fn() -> Kernels) {
     };
     let kernels = kernels();
     for compiler in compilers {
-        let loaded = load(&card, &compiler, &kernels.text, &[]);
+        let loaded = card.compile(&compiler, &kernels.text, &[]);
         kernels.check("CUDA", &|i, count, given| {
-            let results = loaded.run(&format!("mo_main{i}"), count, 64, given);
-            results.unwrap_or_else(|problem| panic!("{problem}"))
+            loaded.run(&format!("mo_main{i}"), count, 64, given)
         });
     }
 }

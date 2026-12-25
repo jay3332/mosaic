@@ -4,16 +4,20 @@ use std::collections::BTreeSet;
 
 use crate::Language;
 
+/// In the dialect, for all languages.
 const TEXT: &str = include_str!("library.txt");
+/// In the words of CUDA. It takes the place of what has the same name in the other one.
+const CUDA: &str = include_str!("cuda.txt");
 
-/// What each block of the library is called, and its text without the comment before it.
-fn blocks() -> impl Iterator<Item = (&'static str, &'static str)> {
-    TEXT.split("\n\n").filter_map(|block| {
+/// What each block of a library defines, and its text without the comment before it.
+fn blocks(library: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    library.split("\n\n").filter_map(|block| {
         let mut text = block.trim();
         while text.starts_with("//") {
             text = text.split_once('\n')?.1;
         }
-        Some((names(text).next()?, text))
+        let head = text.split(['(', '{']).next()?;
+        Some((names(head).last()?, text))
     })
 }
 
@@ -23,18 +27,28 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| word.starts_with("mo_"))
 }
 
-/// The helpers that `text` uses, and those that they use, in the dialect. Loops may take so many rounds together.
+/// The helpers that `text` uses and that a language has in its own words, with what they use.
+pub(crate) fn own(text: &str, language: Language) -> String {
+    if language != Language::Cuda {
+        return String::new();
+    }
+    let blocks: Vec<_> = blocks(CUDA).collect();
+    let mut wanted: BTreeSet<&str> = names(text).collect();
+    let mut used = Vec::new();
+    for (name, text) in blocks.iter().rev() {
+        if wanted.contains(name) {
+            wanted.extend(names(text));
+            used.extend(["\n", text]);
+        }
+    }
+    used.reverse();
+    used.concat()
+}
+
+/// The other helpers that `text` uses, and those that they use, in the dialect. Loops may take so many rounds together.
 pub(crate) fn needed(text: &str, language: Language, rounds: u32) -> String {
-    let blocks: Vec<_> = blocks()
-        .map(|(first, text)| {
-            // `mo_Lab mo_lab(…)`: the name of a function that gives a type of the library is the second one.
-            let name = match names(text).nth(1) {
-                Some(second) if text.starts_with(&format!("{first} {second}(")) => second,
-                _ => first,
-            };
-            (name, text)
-        })
-        .collect();
+    let blocks: Vec<_> = blocks(TEXT).collect();
+    let is_own = |name| language == Language::Cuda && self::blocks(CUDA).any(|(n, _)| n == name);
     let mut wanted: BTreeSet<&str> = names(text).collect();
     // Everything comes after what it uses.
     let mut used: Vec<String> = Vec::new();
@@ -44,7 +58,8 @@ pub(crate) fn needed(text: &str, language: Language, rounds: u32) -> String {
             None => (*name, false),
         };
         let has_both = blocks.iter().any(|(n, _)| *n == format!("{plain}_high"));
-        if !wanted.contains(plain) || (has_both && is_high != language.has_mulhi()) {
+        let is_other = has_both && is_high != language.has_mulhi();
+        if !wanted.contains(plain) || is_other || is_own(plain) {
             continue;
         }
         wanted.extend(names(text));
@@ -74,17 +89,34 @@ mod tests {
         assert_eq!(needed("x", Language::Glsl, 9).trim(), "");
     }
 
+    #[test]
+    fn cuda_has_its_own_functions_for_float32() {
+        let call = "mo_exp_float32(x)";
+        assert!(needed(call, Language::Metal, 9).contains("\nfloat mo_exp_float32(float x)"));
+        assert_eq!(own(call, Language::Metal), "");
+        assert_eq!(needed(call, Language::Cuda, 9).trim(), "");
+        let text = own(call, Language::Cuda);
+        assert!(text.starts_with("struct mo_Pair {"), "{text}");
+        assert!(text.contains("inline float mo_exp_float32(float v) {"));
+        assert!(!text.contains("mo_sin") && !text.contains("mo_ln"));
+        // One with 32 bits, and one for constants.
+        let text = own("mo_pow_float32(x, y)", Language::Cuda);
+        assert_eq!(text.matches("float mo_pow_float32(").count(), 2);
+        assert_eq!(own("mo_exp(x)", Language::Cuda), "");
+    }
+
     /// The order of the file, and that nothing is used that isn't there.
     #[test]
     fn everything_comes_after_what_it_uses() {
-        let all: Vec<_> = blocks().map(|(_, text)| text).collect();
-        assert!(all.len() > 60, "{}", all.len());
-        let mut known = BTreeSet::from(["mo_Run"]);
-        for text in all {
-            let header = text.split_once('{').unwrap().0;
-            known.extend(names(header));
-            for name in names(text) {
-                assert!(known.contains(name), "`{name}` comes too late");
+        for (library, least) in [(TEXT, 60), (CUDA, 25)] {
+            let all: Vec<_> = blocks(library).collect();
+            assert!(all.len() > least, "{}", all.len());
+            let mut known = BTreeSet::from(["mo_Run"]);
+            for (name, text) in all {
+                known.insert(name);
+                for name in names(text) {
+                    assert!(known.contains(name), "`{name}` comes too late");
+                }
             }
         }
     }

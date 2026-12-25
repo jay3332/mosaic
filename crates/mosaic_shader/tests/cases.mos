@@ -16,6 +16,7 @@ const big: int = 2147483647
 const bits_of_3: uint32 = 3
 const most_bits: uint32 = 4294967295
 const huge: float = 1.0 / 0.0
+const gamma: float = 2.4
 
 // Integers
 
@@ -155,6 +156,11 @@ export func near_ln(a: float) -> float = a.ln()
 export func near_log2(a: float) -> float = a.log2()
 export func near_log10(a: float) -> float = a.log10()
 export func near_pow(a: float, b: float) -> float = a.pow(b)
+// `float32` has functions of its own, which are exact with CUDA.
+export func small_near_sin_f32(a: float32) -> float32 = a.sin()
+export func near_exp_f32(a: float32) -> float32 = a.exp()
+export func near_pow_f32(a: float32, b: float32) -> float32 = a.pow(float(b))
+export func near_gamma_f32(a: float32) -> (float32, float32, float32) = (a.pow(gamma), a.pow(1.0 / 2.4), a.pow(-3.1))
 export func near_cbrt(a: float) -> float = a.cbrt()
 export func small_near_hypot(a: float, b: float) -> float = a.hypot(b)
 export func near_degrees(a: float) -> float = (a * 1deg).sin()

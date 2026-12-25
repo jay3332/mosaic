@@ -25,11 +25,13 @@
 //!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
 //! - GLSL, WGSL and HLSL let the compiler assume that nothing is NaN, and GLSL has 0 without a sign. So a comparison with NaN can give
 //!   anything there, and with it `min`, `max`, `clamp` and mixing colors. `x.is_nan()` and `x == x` look at the bits and are right.
-//! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
+//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
-//!   many digits before the point can be anything from -1 to 1.
+//!   many digits before the point can be anything from -1 to 1. But with CUDA, `float32.sin`, `exp` and `pow` give the same bits as on the
+//!   processor. They take about two to seven times as long as the card's, and hardly longer in a kernel that reads and writes lists. An exponent
+//!   has all of its digits only if it is a constant or a `float32`.
 //! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
 //!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
 //!   until [`MOST_KERNEL_ROUNDS`].

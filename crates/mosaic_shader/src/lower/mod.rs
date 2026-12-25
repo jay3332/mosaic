@@ -458,6 +458,7 @@ impl<'a> Lower<'a> {
         };
         [
             language.head(),
+            &library::own(&functions, language),
             types,
             &sight[0],
             &buffers,

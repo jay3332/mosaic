@@ -697,7 +697,12 @@ impl Judge {
 
     /// How alike the results of a function have to be.
     fn alike(&self, case: &Case) -> Alike {
-        if self.exact && matches!(case.name.as_str(), "near_div_f32" | "near_sqrt") {
+        // The last ones have text of their own for CUDA.
+        let is_exact = match case.name.as_str() {
+            "near_div_f32" | "near_sqrt" => true,
+            name => name.ends_with("_f32") && self.language.starts_with("CUDA"),
+        };
+        if self.exact && is_exact {
             return Alike::Exactly;
         }
         case.alike
@@ -709,13 +714,13 @@ impl Judge {
             (Type::Float, Alike::Near) if self.strict => 6.0,
             (Type::Float, Alike::Near) => match case.name.as_str() {
                 // WGSL only promises 2^-11, and the tangent is their quotient. `exp` may be off by 3 + 2 * |x|.
-                "small_near_sin" | "small_near_cos" => 4096.0,
+                "small_near_sin" | "small_near_cos" | "small_near_sin_f32" => 4096.0,
                 "small_near_tan" => {
                     let tan = f64::from(f32::from_bits(expected)).abs();
                     4096.0 * (1.0 + tan * tan) / tan.max(1.0)
                 }
-                "near_exp" => 256.0,
-                "near_pow" => 1024.0,
+                "near_exp" | "near_exp_f32" => 256.0,
+                "near_pow" | "near_pow_f32" | "near_gamma_f32" => 1024.0,
                 _ => 16.0,
             },
             (Type::Float, _) if !self.strict && case.name.contains("not_contracted") => {

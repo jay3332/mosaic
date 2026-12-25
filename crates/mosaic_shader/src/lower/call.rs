@@ -4,6 +4,7 @@ use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
 
 use super::What;
 use super::body::{Body, Known, Val};
+use super::expr::with_all_digits;
 use crate::shape::Shape;
 
 /// Functions of the standard library that are written for 64 bits. Graphics cards have their own.
@@ -18,9 +19,9 @@ const NATIVE: &[(&str, &str)] = &[
     ("float.pow", "mo_pow"),
     ("float.cbrt", "mo_cbrt"),
     ("float.hypot", "mo_hypot"),
-    ("float32.sin", "mo_sin"),
-    ("float32.exp", "mo_exp"),
-    ("float32.pow", "mo_pow"),
+    ("float32.sin", "mo_sin_float32"),
+    ("float32.exp", "mo_exp_float32"),
+    ("float32.pow", "mo_pow_float32"),
 ];
 
 /// Intrinsics that are one call of a helper.
@@ -49,7 +50,8 @@ impl<'a> Body<'a, '_> {
         {
             return self.panic(message);
         }
-        let args = self.operands(&args.iter().collect::<Vec<_>>());
+        let given = args;
+        let mut args = self.operands(&given.iter().collect::<Vec<_>>());
         let span = self.span;
         if !Body::can_call(self.cx, func, span) {
             return Val::error();
@@ -67,6 +69,12 @@ impl<'a> Body<'a, '_> {
         if let Some((_, native)) = NATIVE.iter().find(|(name, _)| *name == decl.name.as_str())
             && args.iter().all(|a| a.shape == Shape::Float)
         {
+            // The exponent is a `float`, which has more digits on the processor.
+            if *native == "mo_pow_float32"
+                && let Some(exponent) = self.known_float(&given[1])
+            {
+                args[1] = with_all_digits(exponent);
+            }
             let all: Vec<_> = args.iter().collect();
             return Val::of(call_text(native, &args), Shape::Float, &all);
         }

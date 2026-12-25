@@ -1,12 +1,14 @@
 //! A card of NVIDIA through the library of its driver, and compilers for it: the library NVRTC and the program `nvcc`.
 //!
 //! All of them are looked for when a test runs, so tests can be built and run without them, and then say what is missing. `MOSAIC_NVRTC` and
-//! `MOSAIC_NVCC` are the paths of compilers that aren't where they usually are.
+//! `MOSAIC_NVCC` are the paths of compilers that aren't where they usually are, and `MOSAIC_CUDA_OPTIONS` has more options for them.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::{null, null_mut};
+
+use mosaic_shader::CUDA_OPTIONS;
 
 use super::kernels::Given;
 
@@ -80,6 +82,10 @@ library! { Driver {
     cuMemcpyHtoD_v2(Address, *const c_void, usize);
     cuMemcpyDtoH_v2(*mut c_void, Address, usize);
     cuLaunchKernel(Pointer, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, Pointer, *mut Pointer, *mut Pointer);
+    cuEventCreate(*mut Pointer, c_uint);
+    cuEventRecord(Pointer, Pointer);
+    cuEventElapsedTime(*mut f32, Pointer, Pointer);
+    cuEventDestroy_v2(Pointer);
     cuGetErrorName(c_int, *mut *const c_char);
 } }
 
@@ -236,6 +242,9 @@ fn in_folder<T>(use_it: impl FnOnce(&Path) -> T) -> T {
     result
 }
 
+/// A program may have things that it doesn't use, and compare a number without a sign with 0. Compilers say so, and nothing else.
+const QUIET: &[&str] = &["-diag-suppress=177,186,550"];
+
 /// A card with a context of its own.
 pub struct Card {
     driver: Driver,
@@ -330,6 +339,45 @@ impl Card {
         })
     }
 
+    /// Compiles a text, and has the driver make programs for the card of it. `nvcc` makes PTX for this card, and NVRTC what it makes if nobody says
+    /// for which one, which is for much older ones. Options in `more` take the place of those of [`CUDA_OPTIONS`] with the same name.
+    pub fn compile(&self, compiler: &Compiler, text: &str, more: &[&str]) -> Program<'_> {
+        let name = |option: &str| option.split('=').next().map(String::from);
+        let from_outside = std::env::var("MOSAIC_CUDA_OPTIONS").unwrap_or_default();
+        let own = format!("-arch={}", self.architecture);
+        let mut options = more.to_vec();
+        options.extend(from_outside.split_whitespace());
+        if compiler.name.starts_with("nvcc") {
+            options.push(&own);
+        }
+        for usual in CUDA_OPTIONS.iter().chain(QUIET) {
+            if options.iter().all(|option| name(option) != name(usual)) {
+                options.push(usual);
+            }
+        }
+        let written = |name: &str, text: &str| {
+            if let Ok(to) = std::env::var("MOSAIC_WRITE") {
+                std::fs::write(format!("{to}/{name}"), text).expect("a folder");
+            }
+        };
+        written("cuda.cu", text);
+        let begin = std::time::Instant::now();
+        let (ptx, log) = compiler.compile(text, &options);
+        let compiled = begin.elapsed();
+        written("cuda.ptx", &ptx);
+        assert_eq!(log.trim(), "", "{}", compiler.name);
+        let loaded = self
+            .load(&ptx)
+            .unwrap_or_else(|problem| panic!("{problem}"));
+        println!(
+            "{}: {} bytes of PTX in {compiled:.1?}, loaded in {:.1?}",
+            compiler.name,
+            ptx.len(),
+            begin.elapsed() - compiled
+        );
+        loaded
+    }
+
     /// Has the driver make a program of PTX.
     pub fn load(&self, ptx: &str) -> Result<Program<'_>, String> {
         let text = CString::new(ptx).map_err(|e| e.to_string())?;
@@ -388,13 +436,38 @@ pub struct Program<'a> {
 
 impl Program<'_> {
     /// Runs a function for `count` items in groups of `group`, and gives the words of each [`Given::Room`].
-    pub fn run(
+    ///
+    /// # Panics
+    /// If the driver says that something is wrong.
+    pub fn run(&self, name: &str, count: usize, group: usize, given: &[Given]) -> Vec<Vec<u32>> {
+        let done = self.start(name, count, group, given, 1);
+        done.unwrap_or_else(|problem| panic!("{name}: {problem}")).0
+    }
+
+    /// Runs it so many times, with pauses for others, and gives the shortest time in seconds by the clock of the card.
+    ///
+    /// # Panics
+    /// If the driver says that something is wrong.
+    pub fn time(
         &self,
         name: &str,
         count: usize,
         group: usize,
         given: &[Given],
-    ) -> Result<Vec<Vec<u32>>, String> {
+        times: usize,
+    ) -> f64 {
+        let done = self.start(name, count, group, given, times);
+        done.unwrap_or_else(|problem| panic!("{name}: {problem}")).1
+    }
+
+    fn start(
+        &self,
+        name: &str,
+        count: usize,
+        group: usize,
+        given: &[Given],
+        times: usize,
+    ) -> Result<(Vec<Vec<u32>>, f64), String> {
         let (card, driver) = (self.card, self.card.driver);
         let mut function = null_mut();
         let name = CString::new(name).map_err(|e| e.to_string())?;
@@ -427,25 +500,47 @@ impl Program<'_> {
             })
             .collect();
         let (groups, group) = (count.div_ceil(group) as c_uint, group as c_uint);
-        // SAFETY: the caller gives what the function takes. The values are copied before this returns.
-        let started = patiently(|| unsafe {
-            (driver.cuLaunchKernel)(
-                function,
-                groups,
-                1,
-                1,
-                group,
-                1,
-                1,
-                0,
-                null_mut(),
-                values.as_mut_ptr(),
-                null_mut(),
-            )
-        });
-        driver.check(started)?;
-        // SAFETY: waits for all that was started.
-        driver.check(unsafe { (driver.cuCtxSynchronize)() })?;
+        let mut events = [null_mut(); 2];
+        for event in &mut events {
+            // SAFETY: a place for an event.
+            driver.check(unsafe { (driver.cuEventCreate)(event, 0) })?;
+        }
+        let mut shortest = f64::MAX;
+        for turn in 0..times {
+            if turn > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            // SAFETY: the caller gives what the function takes. The values are copied before `cuLaunchKernel` returns.
+            let started = patiently(|| unsafe {
+                (driver.cuEventRecord)(events[0], null_mut());
+                (driver.cuLaunchKernel)(
+                    function,
+                    groups,
+                    1,
+                    1,
+                    group,
+                    1,
+                    1,
+                    0,
+                    null_mut(),
+                    values.as_mut_ptr(),
+                    null_mut(),
+                )
+            });
+            driver.check(started)?;
+            let mut took = 0f32;
+            // SAFETY: waits for all that was started, so both events have happened.
+            unsafe {
+                driver.check((driver.cuEventRecord)(events[1], null_mut()))?;
+                driver.check((driver.cuCtxSynchronize)())?;
+                driver.check((driver.cuEventElapsedTime)(&mut took, events[0], events[1]))?;
+            }
+            shortest = shortest.min(f64::from(took) / 1000.0);
+        }
+        for event in events {
+            // SAFETY: nothing uses it any more.
+            driver.check(unsafe { (driver.cuEventDestroy_v2)(event) })?;
+        }
         let mut results = Vec::new();
         let mut next = addresses.iter();
         for given in given {
@@ -464,13 +559,13 @@ impl Program<'_> {
             // SAFETY: nothing uses it any more.
             driver.check(unsafe { (driver.cuMemFree_v2)(address) })?;
         }
-        Ok(results)
+        Ok((results, shortest))
     }
 }
 
 impl Drop for Program<'_> {
     fn drop(&mut self) {
-        // SAFETY: nothing of it runs, because `run` waits.
+        // SAFETY: nothing of it runs, because `start` waits.
         unsafe { (self.card.driver.cuModuleUnload)(self.module) };
     }
 }
