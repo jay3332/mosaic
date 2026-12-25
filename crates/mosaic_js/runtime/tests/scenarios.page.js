@@ -111,6 +111,16 @@ scenarios.cancel_from_the_inside_out = () => {
     }()));
   }, () => { turn(type), clock.advance(500), turn(type), clock.advance(1000) });
 };
+scenarios.cancelled_while_it_waits_for_a_task = () => {
+  let n = 1, next;
+  return watching({}, o => {
+    const rest = function* (n) { yield* sleep(100), print(`rested for ${n}`) };
+    const data = load(o, 1, false, () => n, function* () { const mine = n; yield* join(start(o, rest(mine))), print(`fetched ${mine}`); return mine });
+    startLoads(o);
+    next = () => { n++, mark(o, 2) };
+    watch(o, () => data._v, () => print(`now it is ${data._v._tag === 2 ? `ready with ${data._v._0}` : 'loading'}`), (a, b) => a === b || a._tag === 2 && b._tag === 2 && a._0 === b._0);
+  }, () => { clock.advance(50), turn(next), clock.advance(100) });
+};
 scenarios.sleeping_for_no_time = () => watching({}, o => {
   mount(o, () => start(o, function* () { for (let i = 1; i <= 3; i++) yield* sleep(0), print(`turn ${i}`) }()));
 }, () => { print('--'), clock.advance(0) });
@@ -309,7 +319,7 @@ scenarios.things_that_wait_for_a_size = () => [up => column(up, (o, n) => {
   let size = 200;
   const Cell = (up, number) => {
     const o = child(up);
-    load(o, 1, false, () => 0, function* () { print(`make cell ${number}`); return 0 }), startLoads(o), o._n = text(line, number);
+    load(o, 1, false, () => number, function* () { print(`make cell ${number}`); return 0 }), startLoads(o), o._n = text(line, number);
     o._p = v => changed(o, number === (number = v) ? 0 : 1), o._u = () => { o._n.firstChild.data = number };
     return o;
   };

@@ -140,6 +140,7 @@ make cell 20
 now 300 wide
 load 3 columns
 make cell 2
+make cell 30
 # 12
 branches_that_depend_on_the_width
 load the wide page
