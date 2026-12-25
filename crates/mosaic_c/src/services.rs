@@ -421,3 +421,56 @@ impl Visitor for Made {
         read::walk_provided(self, provided);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Services;
+    use mosaic_base::Idx;
+    use mosaic_check::{Project, check};
+    use mosaic_ir::ServiceId;
+
+    /// Whoever starts a function of the system's without waiting for it can be gone before it ends. Then the task belongs to the service, which needs
+    /// an instance for that. Nothing else does.
+    #[test]
+    fn tasks_of_a_service_of_the_system() {
+        let source = "
+component App {
+  consume clipboard
+  consume share
+  consume files
+  async computed text = files.read(\"a.txt\")
+  async func copy() {
+    await share.send(\"a text\")
+    let task = spawn clipboard.read_text()
+    print(await task ?? \"\")
+  }
+  Column(on click => copy()) { Text(\"copy\") }
+}
+";
+        let checked = check(&Project::single("test.mos", source));
+        let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+        assert!(checked.is_ok(), "{wrong:?}");
+        let program = checked.program;
+        let services = Services::of(&program, false);
+        let is_function = |service: &str, method: &str| {
+            let at = program.services.iter().position(|s| s.name == service);
+            let id = ServiceId::new(at.expect(service));
+            let has_name = |func| {
+                program.funcs[func]
+                    .name
+                    .as_str()
+                    .ends_with(&format!(".{method}"))
+            };
+            let number = program.services[id]
+                .methods
+                .iter()
+                .position(|func| has_name(*func));
+            let number = number.expect(method) as u32;
+            services.function(&program, id, number).is_some()
+        };
+        assert!(is_function("share", "send"));
+        assert!(is_function("files", "read"));
+        assert!(!is_function("clipboard", "read_text"));
+        assert!(is_function("clipboard", "write_text"));
+    }
+}

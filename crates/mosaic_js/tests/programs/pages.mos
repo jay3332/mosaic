@@ -23,7 +23,15 @@ component Birds {
   }
 }
 
-component About { Column(pad: 16px) { Text("About birds") } }
+component About {
+  let facts = ["They fly", "Most of them"]
+  Column(pad: 16px) {
+    Text("About birds")
+    Row(gap: 4px) {
+      for fact in facts { Text(fact) }
+    }
+  }
+}
 
 component Main {
   Column(width: .fill, height: .fill) {

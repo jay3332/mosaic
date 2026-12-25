@@ -1,0 +1,230 @@
+Calls that are computed when the program is checked.
+
+## a mistake in a call
+const func half(n: int) -> int = if n % 2 == 0 { n / 2 } else { panic("$n is odd") }
+const seven = 7
+func a() -> int = half(4)
+func b() -> int = half(5)
+func c(n: int) -> int = half(n)
+func d() -> int = half(seven) + half(half(6))
+func e(n: int = half(9)) -> int = n
+func f() -> List<int> = [1, 2].map(n => half(n) + half(11))
+func g() -> int { return if false { half(13) } else { 1 } }
+func h() -> int { let five = 5
+  return half(five) }
+>> const.stops 4:19 `half(5)`: this call can't be computed, because it panics with "5 is odd"
+>>   1:65 `panic("$n is odd")`: it stops here
+>>   note: `half` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 6:19 `half(seven)`: this call can't be computed, because it panics with "7 is odd"
+>>   1:65 `panic("$n is odd")`: it stops here
+>>   note: `half` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 6:33 `half(half(6))`: this call can't be computed, because it panics with "3 is odd"
+>>   1:65 `panic("$n is odd")`: it stops here
+>>   note: `half` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 7:17 `half(9)`: this call can't be computed, because it panics with "9 is odd"
+>>   1:65 `panic("$n is odd")`: it stops here
+>>   note: `half` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 8:51 `half(11)`: this call can't be computed, because it panics with "11 is odd"
+>>   1:65 `panic("$n is odd")`: it stops here
+>>   note: `half` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 9:37 `half(13)`: this call can't be computed, because it panics with "13 is odd"
+>>   1:65 `panic("$n is odd")`: it stops here
+>>   note: `half` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## the same mistake at two places
+const func share(of: int) -> int = 100 / of
+func a() -> int = share(0)
+func b() -> int = share(0)
+func c() -> int = share(1) + share(of: 0)
+>> const.stops 2:19 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 3:19 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 4:30 `share(of: 0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## in a component
+const func share(of: int) -> int = 100 / of
+export component Card {
+  property parts: int = share(0)
+  state one = share(0) + share(2)
+  computed all = share(parts) + share(0)
+  Column {
+    Text("${share(0)}")
+    Text("${share(parts)}")
+    if share(0) == 1 { Text("a", pad: px(share(0))) }
+    Button("b", on click { one = share(0) })
+    for i in 1..share(1) { Text("$i", on click { one = share(0) + i }) }
+  }
+}
+>> const.stops 3:25 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 4:15 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> warning name.unused 5:12 `all`: nothing in `Card` uses the computed value `all`
+>>   fix (likely): remove it: 5:3 `computed all = share(parts) + share(0)…` -> ``
+>> const.stops 5:33 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 7:13 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 9:8 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 9:42 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 10:34 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 11:56 `share(0)`: this call can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>>   note: `share` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## in a constant, only the constant is wrong
+const func share(of: int) -> int = 100 / of
+const a = share(0)
+const b = [share(1), share(0)]
+>> const.stops 2:11 `share(0)`: the constant `a` can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+>> const.stops 3:22 `share(0)`: the constant `b` can't be computed, because it divides by zero
+>>   1:36 `100 / of`: it stops here
+
+## functions of types
+struct Money { cents: int
+  static const func of(cents: int) -> Money = if cents < 0 { panic("less than nothing") } else { Money(cents) }
+  const func plus(other: Money) -> Money = Money.of(cents + other.cents)
+}
+const some = Money.of(5)
+func a() -> Money = Money.of(-1)
+func b() -> Money = some.plus(Money(-6))
+func c(m: Money) -> Money = m.plus(Money(-6))
+func d(m: Money) -> Money = some.plus(m)
+>> const.stops 6:21 `Money.of(-1)`: this call can't be computed, because it panics with "less than nothing"
+>>   2:62 `panic("less than nothing")`: it stops here
+>>   note: `Money.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 7:21 `some.plus(Money(-6))`: this call can't be computed, because it panics with "less than nothing"
+>>   2:62 `panic("less than nothing")`: it stops here
+>>   note: `Money.plus` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## with type parameters
+const func first<T>(of: List<T>) -> T = of[0]
+const func same<T: Equatable>(a: T, b: T) -> bool = a == b || panic("not the same")
+func a() -> string = first(["a"])
+func b() -> string = first([])
+func c<T>(of: T) -> T = first([of])
+func d<T>(of: T) -> int = first([])
+func e() -> bool = same([1], [2])
+>> const.stops 4:22 `first([])`: this call can't be computed, because an index isn't in its list
+>>   1:41 `of[0]`: it stops here
+>>   note: `first` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 6:27 `first([])`: this call can't be computed, because an index isn't in its list
+>>   1:41 `of[0]`: it stops here
+>>   note: `first` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 7:20 `same([1], [2])`: this call can't be computed, because it panics with "not the same"
+>>   2:63 `panic("not the same")`: it stops here
+>>   note: `same` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## a function of a trait
+trait Sized { func size() -> int }
+extend int: Sized { func size() -> int = 10 / self }
+const func size_of<T: Sized>(value: T) -> int = value.size()
+func a() -> int = size_of(5)
+func b() -> int = size_of(0)
+>> const.stops 5:19 `size_of(0)`: this call can't be computed, because it divides by zero
+>>   2:42 `10 / self`: it stops here
+>>   note: `size_of` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## a function as an argument
+const func twice(f: (int) -> int) -> int = f(f(0))
+func a() -> int = twice(n => n + 1)
+func b() -> int = twice(n => 1 / n)
+func c(m: int) -> int = twice(n => m / n)
+>> const.stops 3:30 `1 / n`: this call can't be computed, because it divides by zero
+>>   note: `twice` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## too much work stays a call
+const func count(to: int) -> int {
+  var n = 0
+  while n < to { n += 1 }
+  return 1 / (n - to)
+}
+func a() -> int = count(10)
+func b() -> int = count(1_000_000_000)
+>> const.stops 6:19 `count(10)`: this call can't be computed, because it divides by zero
+>>   4:10 `1 / (n - to)`: it stops here
+>>   note: `count` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## functions that call themselves
+const func down(n: int) -> int = if n == 0 { down(3) } else { n }
+const func even(n: int) -> bool = if n == 0 { true } else { odd(n - 1) }
+const func odd(n: int) -> bool = if n == 0 { false } else { even(n - 1) }
+func a() -> bool = even(10) && odd(3) && down(0) == 3
+const func deep(n: int) -> int = deep(n + 1)
+func b() -> int = deep(0)
+>> const.stops 6:19 `deep(0)`: this call can't be computed, because too many calls are inside each other
+>>   5:34 `deep(n + 1)`: it stops here
+>>   note: `deep` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## what a const function can't do
+const func b() -> string needs { random } = random.id()
+const func c() { print("c") }
+const func d() -> Color = color.accent
+func shows(text: string) { print(text) }
+const func e(text: string) -> int { shows(text)
+  return 1 }
+const func f() -> () -> void = () => { }
+>> function.modifier 1:26 `needs { random }`: a `const` function can't have `needs`, because there are no services before the program runs
+>> const.not_pure 1:52 `id`: `random.id` has effects, so a `const` function can't use it
+>>   note: constants are evaluated while compiling
+>> const.not_pure 2:18 `print`: `print` prints, so a `const` function can't use it
+>>   note: constants are evaluated while compiling
+>> const.not_pure 3:33 `accent`: this uses a token, which a `const` function can't do
+>>   note: constants are evaluated while compiling
+>> const.not_pure 5:37 `shows`: `shows` prints, so a `const` function can't use it
+>>   note: constants are evaluated while compiling
+>> const.type 7:19 `() -> void`: a `const` function can't give a `() -> void`, because a constant can't be one
+
+## functions that can't be const
+trait Named { const func name() -> string }
+component Card { const func size() -> int = 1
+  Text("a") }
+service Store { const func size() -> int }
+const async func wait() -> int = 1
+struct Counter { count: int
+  const mutating func add() { count += 1 } }
+func outer() -> int {
+  const func inner() -> int = 1
+  return inner()
+}
+>> function.modifier 1:15 `const`: a function of a trait can't be `const`: each type decides itself what a function of a trait does
+>>   fix (likely): remove `const`: 1:15 `const ` -> ``
+>> function.modifier 2:18 `const`: a function of a component can't be `const`: a `const` function is computed before there is an instance
+>>   fix (likely): remove `const`: 2:18 `const ` -> ``
+>> function.modifier 4:17 `const`: a function of a service can't be `const`: a `const` function is computed before there is an instance
+>>   fix (likely): remove `const`: 4:17 `const ` -> ``
+>> function.modifier 5:1 `const`: an `async` function can't be `const`: nothing can wait while the program is checked
+>>   fix (likely): remove `const`: 5:1 `const ` -> ``
+>> function.modifier 7:3 `const`: a `mutating` function can't be `const`: a constant has no variable that could change
+>>   fix (likely): remove `const`: 7:3 `const ` -> ``
+>> syntax.local_function 9:3 `const`: a function inside a function is a value: `let f = (x) => …`
+>>   fix (certain): make it a value: 9:3 `const func inner() -> int = ` -> `let inner = () => `
+
+## constants keep their names
+const def = 1
+const pure = 2
+const static = 3
+func sum() -> int = def + pure + static
+
+## the pattern of a text
+func a(text: string) -> bool = Regex.of("a(b").matches(text)
+func b(text: string) -> bool = Regex.of("a(b)").matches(text)
+func c(text: string, pattern: string) -> bool = Regex.of(pattern).matches(text)
+>> const.stops 1:32 `Regex.of("a(b")`: this call can't be computed, because it panics with "the pattern “a(b” is wrong at character 2: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant

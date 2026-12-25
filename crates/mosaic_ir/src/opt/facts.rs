@@ -19,6 +19,8 @@ pub(super) struct FuncFacts {
     pub droppable: bool,
     /// It has no effects.
     pub pure: bool,
+    /// Shaders of this program have their own in its place.
+    pub on_cards: bool,
     /// It can call itself, directly or not.
     pub recursive: bool,
     /// Number of expressions and statements.
@@ -61,6 +63,8 @@ pub(super) struct Facts {
 impl Facts {
     /// Needs up-to-date effects.
     pub fn new(program: &Program) -> Self {
+        let has_shaders =
+            !program.kernels.is_empty() || program.comps.iter().any(|c| c.pixel.is_some());
         let mut facts = Self {
             funcs: IndexVec::new(),
             order: Vec::with_capacity(program.funcs.len()),
@@ -78,6 +82,7 @@ impl Facts {
             facts.funcs.push(FuncFacts {
                 pure: func.is_pure && !func.is_async,
                 size: mentioned.size,
+                on_cards: has_shaders && intrinsics::ON_CARDS.contains(&func.name.as_str()),
                 ..FuncFacts::default()
             });
             calls.push(mentioned.funcs);
