@@ -1324,7 +1324,8 @@ struct Reader {
           take(end, kind_of_value(text(at, end).trim(), .text))
         }
       }
-      take(at + 1, .plain)
+      // Behind a block, the next line begins here already.
+      if char_at(at) == '\n' { take(at + 1, .plain) }
     }
   }
 
@@ -1522,6 +1523,7 @@ test "YAML" {
   expect short("a: {b: c, d: [1, true]}", "yaml")
     == "name:a sign:: sign:{ name:b sign:: text:c sign:, name:d sign:: sign:[ number:1 sign:, word:true sign:]}"
   expect short("a: http://b.c:80/d#e", "yaml") == "name:a sign:: text:http://b.c:80/d#e"
+  expect short("a: |\n  b\ncd: e", "yaml") == "name:a sign:: sign:| text:b name:cd sign:: text:e"
   expect short("a: &b !!str *c", "yaml") == "name:a sign:: type:&b type:!!str type:*c"
 }
 
