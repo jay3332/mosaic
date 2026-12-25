@@ -472,3 +472,25 @@ theme A {
   pure func f() -> int { 1 }
 }
 5:7 error syntax.misplaced at `use`: the templates of a theme are chosen directly in it, not in a group
+
+=== a name alone among fields, while typing
+struct A {
+  a: int
+  h
+  b: int
+  const c: int = 1
+}
+struct B {
+  a: int
+  init(x: int) { }
+  b: int
+}
+enum C {
+  case a
+  var name: string { "a" }
+  case b
+}
+---
+3:3 error syntax.missing_type at `h`: the field `h` needs its type: `h: T`
+9:3 error syntax.expected at `init`: expected a field, a function or `}`, but found `init`
+14:3 error syntax.expected at `var`: expected `case`, a function or `}`, but found `var`

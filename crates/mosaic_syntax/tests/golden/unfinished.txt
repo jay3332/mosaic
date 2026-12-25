@@ -533,8 +533,8 @@ struct
 === struct with a field
 struct A { x }
 ---
-(module (struct A))
-1:12 error syntax.expected at `x`: expected a field, a function or `}`, but found `x`
+(module (struct A (field x <error>)))
+1:12 error syntax.missing_type at `x`: the field `x` needs its type: `x: T`
 
 === struct with a colon
 struct A {
