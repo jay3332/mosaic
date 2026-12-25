@@ -1,0 +1,329 @@
+use super::*;
+
+fn read_back(moment: &Moment) -> Moment {
+    let (json, pixels) = moment.json();
+    let json = Json::parse(&json.to_string()).expect("it is JSON");
+    Moment::read(&json, pixels.to_vec()).expect("it is a moment")
+}
+
+fn ask_back(question: &Question) -> Question {
+    let json = Json::parse(&question.json().to_string()).expect("it is JSON");
+    Question::read(&json).expect("it is a question")
+}
+
+fn view(number: u64) -> View {
+    View {
+        number,
+        depth: 0,
+        kind: NodeKind::Column,
+        name: NodeKind::Column.name().into(),
+        is_own: false,
+        place: None,
+        role: Role::None,
+        id: String::new(),
+        label: String::new(),
+        label_is_inside: false,
+        text: String::new(),
+        value: String::new(),
+        placeholder: String::new(),
+        hint: String::new(),
+        spot: Spot::At([0.0, 0.0, 390.0, 844.0]),
+        pad: [0.0; 4],
+        gap: 0.0,
+        states: Vec::new(),
+        opacity: 1.0,
+        scroll: None,
+        items: None,
+        events: Vec::new(),
+        item: None,
+    }
+}
+
+fn place(line: u32) -> Place {
+    Place {
+        file: "src/a-b:1/main.mos".into(),
+        from: (line, 3),
+        to: (line + 1, 4),
+    }
+}
+
+fn differs(at: &str, kind: Difference) -> Differs {
+    Differs {
+        at: at.into(),
+        kind,
+    }
+}
+
+#[test]
+fn an_empty_question_is_short() {
+    assert_eq!(Question::default().json().to_string(), "{}");
+    assert_eq!(ask_back(&Question::default()), Question::default());
+}
+
+#[test]
+fn questions_come_back() {
+    let acts = [
+        Act::Click { view: 7, times: 1 },
+        Act::Click { view: 7, times: 2 },
+        Act::Hover(1),
+        Act::Focus(u64::MAX),
+        Act::Type {
+            view: None,
+            text: "a \"b\"\n".into(),
+        },
+        Act::Type {
+            view: Some(3 << 60 | 5),
+            text: String::new(),
+        },
+        Act::Press(Keys {
+            key: "enter".into(),
+            shift: true,
+            ..Keys::default()
+        }),
+        Act::Drag {
+            view: 1,
+            by: [-1.5, 0.1],
+        },
+        Act::Scroll {
+            view: 1,
+            by: [0.0, 400.0],
+        },
+        Act::Resize([390.0, 844.0]),
+        Act::Back,
+        Act::Set {
+            cell: "Board.filter".into(),
+            value: Json::parse("{\"a\": [1, null, \"b\"]}").expect("JSON"),
+        },
+    ];
+    for act in acts {
+        let question = Question {
+            window: Some(1),
+            act: Some(act),
+            wait: Some(Wait {
+                until: Until::Rest,
+                within: 500.0,
+            }),
+            find: vec![
+                Named::Role(Role::Button, "Save".into()),
+                Named::Role(Role::Button, String::new()),
+                Named::Id("save".into()),
+                Named::Text("Save".into()),
+                Named::Field("Name".into()),
+            ],
+            look: Some(Look {
+                inside: Some(12),
+                most: u32::MAX,
+            }),
+            notes: true,
+            paint: Some(Paint {
+                scale: Some(1.1),
+                down_to: None,
+            }),
+            since: Some(0),
+        };
+        assert_eq!(ask_back(&question), question);
+    }
+}
+
+/// Something else than what was asked for must never happen because a program is older than the tool.
+#[test]
+fn what_is_not_known_is_an_error() {
+    for text in [
+        "[]",
+        "{\"undo\": true}",
+        "{\"act\": {\"click\": 1, \"with\": \"alt\"}}",
+        "{\"act\": {\"click\": 1, \"times\": 2, \"with\": \"alt\"}}",
+        "{\"act\": {\"swipe\": 1}}",
+        "{\"act\": {\"set\": \"count\"}}",
+        "{\"act\": {\"press\": {\"key\": \"a\", \"hyper\": true}}}",
+        "{\"act\": {\"click\": -1}}",
+        "{\"act\": {\"click\": 1.5}}",
+        "{\"wait\": {\"ms\": -1}}",
+        "{\"wait\": {\"ms\": 10, \"rest\": \"soon\"}}",
+        "{\"find\": [{\"role\": \"buton\", \"label\": \"\"}]}",
+        "{\"find\": [{\"text\": \"a\", \"nth\": 2}]}",
+    ] {
+        let json = Json::parse(text).expect(text);
+        assert!(Question::read(&json).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn moments_come_back() {
+    let button = View {
+        number: 1 << 63 | 9,
+        depth: 2,
+        kind: NodeKind::Box,
+        name: "Save Button".into(),
+        is_own: true,
+        place: Some(place(7)),
+        role: Role::Button,
+        id: "save".into(),
+        label: "Save".into(),
+        label_is_inside: true,
+        text: "a".into(),
+        value: "b".into(),
+        placeholder: "c".into(),
+        hint: "d".into(),
+        spot: Spot::At([0.1, 1.0 / 3.0, 1e-7, 16_777_216.0]),
+        pad: [1.0, 2.0, 3.0, 4.5],
+        gap: 2.0,
+        states: STATES.to_vec(),
+        opacity: 0.5,
+        scroll: Some(Scrolled {
+            at: [0.0, 5.0],
+            most: [0.0, 10.0],
+        }),
+        items: Some((vec![0..3, 9..10], 1000)),
+        events: EventId::ALL.to_vec(),
+        item: Some(Item {
+            role: Role::Button,
+            label: "Save".into(),
+            is_disabled: true,
+        }),
+    };
+    let spots = [Spot::Inline, Spot::Away, Spot::Closed, Spot::None];
+    let mut views = vec![view(0), button];
+    views.extend(spots.map(|spot| View {
+        spot,
+        place: Some(place(7)),
+        ..view(2)
+    }));
+    views.push(View {
+        place: Some(place(8)),
+        ..view(3)
+    });
+    let moment = Moment {
+        name: "Mail /message/1".into(),
+        window: 2,
+        windows: vec![Window {
+            number: 2,
+            name: "Main".into(),
+            title: "Mail".into(),
+            size: [390.0, 844.0],
+            bottom: Some(12.5),
+        }],
+        around: vec![("locale".into(), "de".into())],
+        now: 12.25,
+        next: Some(500.0),
+        is_still: true,
+        refused: Some(Refused {
+            why: "it is covered".into(),
+            hit: vec![4, 1, 0],
+            is_gone: false,
+        }),
+        found: vec![vec![1], Vec::new(), vec![2, 3]],
+        views,
+        left_out: 7,
+        focus: vec![1, 0],
+        problems: vec![Problem {
+            kind: "too small".into(),
+            message: "make it larger".into(),
+            view: 1,
+            place: Some(place(9)),
+        }],
+        made_up: vec![("name".into(), "\"Ana\"".into())],
+        waits_for: vec!["GET https://example.com".into()],
+        printed: vec!["a".into(), String::new()],
+        left_out_files: vec!["b.mos".into()],
+        picture: Some(Pixels {
+            width: 2,
+            height: 1,
+            scale: 1.5,
+            data: vec![1, 2, 3, 255, 0, 0, 0, 0],
+        }),
+        entry: 99,
+        changed: vec![Changed {
+            name: "Row[2].draft".into(),
+            path: "App/[2]/Row".into(),
+            parts: vec![
+                differs(
+                    "",
+                    Difference::Other {
+                        from: "1".into(),
+                        to: "2".into(),
+                    },
+                ),
+                differs(
+                    "[1]",
+                    Difference::New {
+                        items: vec!["a".into()],
+                        count: 5,
+                    },
+                ),
+                differs(
+                    ".x",
+                    Difference::Gone {
+                        items: Vec::new(),
+                        count: 1,
+                    },
+                ),
+            ],
+        }],
+        sent: vec![Sent {
+            name: "Row[2]".into(),
+            path: "App/[2]/Row".into(),
+            event: "rename(\"Milk\")".into(),
+            before: 2,
+        }],
+        happened: vec![Happened {
+            kind: "printed".into(),
+            what: "hello".into(),
+        }],
+        stop: Some(Stop {
+            code: "int.overflow".into(),
+            message: "too large".into(),
+            hint: Some("take a `float`".into()),
+            place: Some(place(3)),
+            lines: "  let a = 1\n  b".into(),
+        }),
+    };
+    let back = read_back(&moment);
+    assert_eq!(back, moment);
+    // The same place in the source is there only once.
+    let (json, _) = moment.json();
+    assert_eq!(
+        json.get("places").and_then(Json::as_arr).map(<[_]>::len),
+        Some(2)
+    );
+    assert_eq!(read_back(&Moment::default()), Moment::default());
+}
+
+#[test]
+fn broken_answers_are_errors() {
+    for text in [
+        "[]",
+        "{\"views\": [{}, 3]}",
+        "{\"views\": [{\"view\": 1, \"place\": 0}]}",
+        "{\"views\": [{\"view\": 1, \"kind\": \"Row\", \"color\": 1}]}",
+        "{\"places\": [\"a.mos:1\"]}",
+        "{\"places\": [\"a.mos:1:2-3\"]}",
+        "{\"places\": [\"a.mos:1:2-3:x\"]}",
+        // There are no pixels for it.
+        "{\"picture\": {\"width\": 1, \"height\": 1, \"scale\": 1}}",
+        "{\"picture\": {\"width\": 4000000000, \"height\": 4000000000, \"scale\": 1}}",
+    ] {
+        let json = Json::parse(text).expect(text);
+        assert!(Moment::read(&json, Vec::new()).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn why_there_is_no_answer_comes_back() {
+    let all = [
+        Lost::Busy {
+            ms: 3000,
+            has_begun: true,
+        },
+        Lost::Ended,
+        Lost::ByPerson,
+        Lost::NotYours,
+        Lost::Full,
+        Lost::Newer,
+        Lost::Broken("no".into()),
+    ];
+    for lost in all {
+        assert_eq!(Lost::read(&lost.json()), Some(lost));
+    }
+    assert_eq!(Lost::read(&Moment::default().json().0), None);
+}

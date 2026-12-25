@@ -1,0 +1,510 @@
+//! What a tool asks a program, and what a program answers.
+//!
+//! All sizes are in px, all times in ms, and all views are numbers that never name another view later. As text, everything is JSON: `json` has it.
+
+mod json;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::ops::Range;
+use std::sync::Arc;
+
+use mosaic_abi::{EventId, NodeKind, Role};
+use mosaic_base::json::Json;
+
+/// A program that can be looked at and used: a stage, or one that is running.
+pub trait Program {
+    /// Does what the question says, and then says what there is. The answer is of one moment: nothing happens in the program while it is made.
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost>;
+}
+
+/// Everything is optional. What there is, is done in the order of the fields.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Question {
+    /// The window that all of it is about. Without it, the first one that is open.
+    pub window: Option<u32>,
+    /// What to do.
+    pub act: Option<Act>,
+    /// How long to wait then.
+    pub wait: Option<Wait>,
+    /// Views to find by name, also far outside of what can be seen.
+    pub find: Vec<Named>,
+    /// The views on the window.
+    pub look: Option<Look>,
+    /// What people will have trouble with, and what isn't as it would be elsewhere. This paints the window, so it takes longer than all
+    /// the rest.
+    pub notes: bool,
+    /// A picture of the window.
+    pub paint: Option<Paint>,
+    /// What has happened after this [entry](Moment::entry). 0 is everything that the program still knows.
+    pub since: Option<u64>,
+}
+
+/// Something that a person would do. A whole gesture each, so that nothing stays pressed when a tool goes away.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Clicks a view. What is around it is scrolled to show it, as for everything that is done with the mouse.
+    Click {
+        /// The view.
+        view: u64,
+        /// 2 for a double click.
+        times: u8,
+    },
+    /// Puts the mouse on a view.
+    Hover(u64),
+    /// Gives a view the focus.
+    Focus(u64),
+    /// Types a text.
+    Type {
+        /// The text field in which it replaces what is there, or a view with only one in it. Without it, the text goes to what has the focus.
+        view: Option<u64>,
+        /// The text.
+        text: String,
+    },
+    /// Presses a key.
+    Press(Keys),
+    /// Drags a view.
+    Drag {
+        /// The view.
+        view: u64,
+        /// To the right and down.
+        by: [f32; 2],
+    },
+    /// Turns the wheel over a view.
+    Scroll {
+        /// The view.
+        view: u64,
+        /// How far its content goes on, to the right and down.
+        by: [f32; 2],
+    },
+    /// Makes the window as wide and as high as this.
+    Resize([f32; 2]),
+    /// Goes to the place before, as the button of a phone or a browser does it.
+    Back,
+    /// Gives a state another value.
+    Set {
+        /// Which one: `Board.filter`, or only `count` for a property of the component that is shown.
+        cell: String,
+        /// As `json.decode` reads it.
+        value: Json,
+    },
+}
+
+/// A key with those that are held.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Keys {
+    /// `enter`, `page_down`, or a letter.
+    pub key: String,
+    /// Shift is held.
+    pub shift: bool,
+    /// Control is held.
+    pub control: bool,
+    /// Alt, or Option on a Mac, is held.
+    pub alt: bool,
+    /// The key with the logo is held, which is Command on a Mac.
+    pub meta: bool,
+    /// The one for shortcuts is held: Command on a Mac, else Control.
+    pub command: bool,
+}
+
+/// How long to wait.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wait {
+    /// For what.
+    pub until: Until,
+    /// At most so many ms.
+    pub within: f64,
+}
+
+/// What to wait for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Until {
+    /// Only that the time is over.
+    Over,
+    /// That nothing moves any more and no code of the program is about to go on.
+    Rest,
+}
+
+/// How to say which views are meant, by the rules of tests: chapter 19 of the specification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Named {
+    /// All with this role and this label. An empty label is any.
+    Role(Role, String),
+    /// The one with this `id`.
+    Id(String),
+    /// All that are called this, or say this while they are empty. Controls, if one of them is one.
+    Text(String),
+    /// Text fields with this label, or that say this while they are empty.
+    Field(String),
+}
+
+/// Which views to tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// Only this view and what is inside of it.
+    pub inside: Option<u64>,
+    /// At most so many: those that can be seen, and then those nearest to them.
+    pub most: u32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            inside: None,
+            most: 2_000,
+        }
+    }
+}
+
+/// How to paint a picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Paint {
+    /// Pixels for each px. Without it, as many as the window has.
+    pub scale: Option<f32>,
+    /// Only down to this height.
+    pub down_to: Option<f32>,
+}
+
+/// A program at one moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Moment {
+    /// What is shown: `InviteRow`, or `Mail /message/1` for an app and the place in it.
+    pub name: String,
+    /// The window that this is about. It isn't among the [`windows`](Self::windows) any more if it was closed.
+    pub window: u32,
+    /// All windows that are open.
+    pub windows: Vec<Window>,
+    /// What is around the program, as options of the tools: `dark`, `locale` and `de`.
+    pub around: Vec<(String, String)>,
+    /// The time of the program since its start.
+    pub now: f64,
+    /// When its code goes on by itself, by the same clock. Nothing if it waits for a person or an answer.
+    pub next: Option<f64>,
+    /// Time stands still until the next question.
+    pub is_still: bool,
+    /// Why [`act`](Question::act) wasn't done.
+    pub refused: Option<Refused>,
+    /// The views for each name of [`find`](Question::find), in the order of the screen.
+    pub found: Vec<Vec<u64>>,
+    /// The views, each before what is inside of it. The window itself is the first.
+    pub views: Vec<View>,
+    /// How many views aren't told.
+    pub left_out: u32,
+    /// What has the focus, and all that is around it, from the inside out.
+    pub focus: Vec<u64>,
+    /// What people will have trouble with, if there were [notes](Question::notes) to be taken.
+    pub problems: Vec<Problem>,
+    /// Properties that nobody gave, with the values that were made up for them. With the notes.
+    pub made_up: Vec<(String, String)>,
+    /// What the program has asked for and has no answer to: `GET https://example.com/people`. With the notes.
+    pub waits_for: Vec<String>,
+    /// What it has printed since its start. With the notes.
+    pub printed: Vec<String>,
+    /// Files with errors that don't matter for what is shown. With the notes.
+    pub left_out_files: Vec<String>,
+    /// See [`Question::paint`].
+    pub picture: Option<Pixels>,
+    /// The number of the last thing that has happened.
+    pub entry: u64,
+    /// States that are different from how they were at [`Question::since`].
+    pub changed: Vec<Changed>,
+    /// Events that components of the program have sent since then.
+    pub sent: Vec<Sent>,
+    /// What went out of the program since then: requests, stored values, printed lines.
+    pub happened: Vec<Happened>,
+    /// Why the program has stopped.
+    pub stop: Option<Stop>,
+}
+
+/// A window that is open.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Window {
+    /// Its number.
+    pub number: u32,
+    /// The name that it has in the program, or that of its component.
+    pub name: String,
+    /// What stands above it.
+    pub title: String,
+    /// Width and height of what is inside.
+    pub size: [f32; 2],
+    /// How far down its views reach. Nothing if something is in front of them.
+    pub bottom: Option<f32>,
+}
+
+/// A view as it is on the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    /// Never names another view later.
+    pub number: u64,
+    /// How many views are around it.
+    pub depth: u32,
+    /// What the scene knows it as.
+    pub kind: NodeKind,
+    /// The names of the components whose outermost view it is, or that of its kind.
+    pub name: String,
+    /// The program makes it itself, and not the library.
+    pub is_own: bool,
+    /// Where the program makes it.
+    pub place: Option<Place>,
+    /// What it is for people who can't see it. [`Role::None`] if there is nothing to say, or its kind says the same.
+    pub role: Role,
+    /// Its `id`.
+    pub id: String,
+    /// What it is called for people who can't see it.
+    pub label: String,
+    /// The label is only what the texts inside say.
+    pub label_is_inside: bool,
+    /// The text that it shows itself.
+    pub text: String,
+    /// What is typed or chosen.
+    pub value: String,
+    /// What is shown while nothing is typed.
+    pub placeholder: String,
+    /// More about what it does.
+    pub hint: String,
+    /// Where it is.
+    pub spot: Spot,
+    /// Space inside: at the top, at the end, at the bottom, at the start.
+    pub pad: [f32; 4],
+    /// Space between what is inside.
+    pub gap: f32,
+    /// Words of [`STATES`].
+    pub states: Vec<&'static str>,
+    /// 1 for all that isn't see-through.
+    pub opacity: f32,
+    /// How far it is scrolled, if there is more than what is on the screen.
+    pub scroll: Option<Scrolled>,
+    /// For a list that only makes the items on the screen: which ones, and how many there are.
+    pub items: Option<(Vec<Range<u32>>, u32)>,
+    /// Events that the program listens to.
+    pub events: Vec<EventId>,
+    /// As names find it. Nothing if they don't: it is hidden, behind a dialog, or says nothing by itself.
+    pub item: Option<Item>,
+}
+
+/// Everything that [`View::states`] can say.
+pub const STATES: [&str; 16] = [
+    "checked",
+    "unchecked",
+    "mixed",
+    "expanded",
+    "collapsed",
+    "selected",
+    "disabled",
+    "focused",
+    "hovered",
+    "pressed",
+    "modal",
+    "clip",
+    "hidden",
+    "inert",
+    "leaving",
+    "behind",
+];
+
+/// What names find a view by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// What it is.
+    pub role: Role,
+    /// What it is called.
+    pub label: String,
+    /// It, or something around it, can't be used.
+    pub is_disabled: bool,
+}
+
+/// Where a view is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spot {
+    /// Its top left corner in the window, and its width and height.
+    At([f32; 4]),
+    /// Somewhere in the text around it.
+    Inline,
+    /// Not in the window.
+    Away,
+    /// A layer that isn't open.
+    Closed,
+    /// Its container leaves it out.
+    None,
+}
+
+/// How far something is scrolled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scrolled {
+    /// From the start: to the right and down.
+    pub at: [f32; 2],
+    /// How far it can go.
+    pub most: [f32; 2],
+}
+
+/// A place in the source. As text: `src/main.mos:12:3`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Place {
+    /// The file, from the folder of the program on.
+    pub file: Arc<str>,
+    /// The line and the column where it begins, from 1. Columns count characters.
+    pub from: (u32, u32),
+    /// The line and the column after its end.
+    pub to: (u32, u32),
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.from.0, self.from.1)
+    }
+}
+
+/// Something that people will have trouble with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Problem {
+    /// What is wrong, in a word or two: `too small`.
+    pub kind: String,
+    /// What is wrong, with a way to solve it.
+    pub message: String,
+    /// The view.
+    pub view: u64,
+    /// Where the program makes it.
+    pub place: Option<Place>,
+}
+
+/// Why something wasn't done.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Refused {
+    /// In a sentence without its end, starting lower-case.
+    pub why: String,
+    /// The view that the mouse would hit instead, and all that is around it, from the inside out.
+    pub hit: Vec<u64>,
+    /// The view doesn't exist any more, so somebody who looks again may find another one.
+    pub is_gone: bool,
+}
+
+/// A state with another value than before.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// Which one: `Row[2].draft`, or `todos.items` for a service.
+    pub name: String,
+    /// The instance with all that is around it: `App/Page/[2]/Row`.
+    pub path: String,
+    /// What is different about the value.
+    pub parts: Vec<Differs>,
+}
+
+/// One difference between two values, as small as possible.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Differs {
+    /// Where it is, as a program would write it: `.name`, `[2].done`. Empty for all of the value.
+    pub at: String,
+    /// What it is.
+    pub kind: Difference,
+}
+
+/// See [`Differs`]. Values are as they would be written in the program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Difference {
+    /// It has another value.
+    Other {
+        /// The one before.
+        from: String,
+        /// The one now.
+        to: String,
+    },
+    /// Items that weren't there before, next to each other. `at` is the first one.
+    New {
+        /// The first few of them.
+        items: Vec<String>,
+        /// How many there are.
+        count: usize,
+    },
+    /// Items that are gone, next to each other. `at` is where the first one was.
+    Gone {
+        /// The first few of them.
+        items: Vec<String>,
+        /// How many there are.
+        count: usize,
+    },
+}
+
+/// An event that a component of the program sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// The component, with the item that it is for if there are several: `Row[2]`.
+    pub name: String,
+    /// The instance with all that is around it: `App/Page/[2]/Row`.
+    pub path: String,
+    /// `rename("Milk")`
+    pub event: String,
+    /// How many of the same event came directly before it. Only the last one is here.
+    pub before: usize,
+}
+
+/// Something that a program did to the world outside.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Happened {
+    /// `asked for`, `printed`, `stored`, …
+    pub kind: String,
+    /// What: `GET https://example.com/people`.
+    pub what: String,
+}
+
+/// Why a program has stopped.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stop {
+    /// `int.overflow`
+    pub code: String,
+    /// What happened, for people.
+    pub message: String,
+    /// What to do about it, if that isn't plain.
+    pub hint: Option<String>,
+    /// Where, if known.
+    pub place: Option<Place>,
+    /// The lines of the source that the place is in, if the program knows them.
+    pub lines: String,
+}
+
+/// A picture of a window.
+#[derive(Clone, PartialEq, Default)]
+pub struct Pixels {
+    /// Pixels from side to side.
+    pub width: u32,
+    /// Pixels from top to bottom.
+    pub height: u32,
+    /// Pixels for each px.
+    pub scale: f32,
+    /// In rows without gaps: red, green, blue and how solid it is, a byte each. The colors are multiplied by the last one.
+    pub data: Vec<u8>,
+}
+
+impl fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}x{} pixels, {} for each px",
+            self.width, self.height, self.scale
+        )
+    }
+}
+
+/// Why there is no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// The program is busy with something else for so many ms already.
+    Busy {
+        /// For how long.
+        ms: u32,
+        /// It has begun with the question, so what was to be done may happen yet.
+        has_begun: bool,
+    },
+    /// The program has ended.
+    Ended,
+    /// The person doesn't want tools in this program any more.
+    ByPerson,
+    /// The program is another user's.
+    NotYours,
+    /// As many tools use it as can at once.
+    Full,
+    /// The program is made with a newer Mosaic, which has other words.
+    Newer,
+    /// What came isn't an answer.
+    Broken(String),
+}
