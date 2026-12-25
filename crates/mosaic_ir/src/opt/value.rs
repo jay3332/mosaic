@@ -233,7 +233,7 @@ impl Value {
 
     fn count(&self, left: &mut usize, deep: u32) -> bool {
         let own = match self {
-            Self::Str(s) => 1 + s.len() / 32,
+            Self::Str(s) => size_of_text(s),
             _ => 1,
         };
         let (Some(rest), Some(deep)) = (left.checked_sub(own), deep.checked_sub(1)) else {
@@ -253,6 +253,11 @@ impl Value {
             _ => true,
         }
     }
+}
+
+/// What a text counts in the size of a value.
+pub(super) fn size_of_text(text: &str) -> usize {
+    1 + text.len() / 32
 }
 
 /// The value of an expression made only of constants and function values.

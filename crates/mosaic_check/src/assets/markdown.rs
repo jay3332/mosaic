@@ -376,14 +376,15 @@ pub(crate) fn empty_lines(text: &str) -> usize {
 /// A text in parts, of which only the second, the fourth and so on can have an address that changes. `markdown.mos` reads those and no others, so a long
 /// text costs little.
 pub(crate) fn parts(text: &str, has_pictures: bool) -> Vec<&str> {
-    // An address behind `](` or `]:` that isn't one of the web.
+    // An address behind `](` or `]:` that isn't one of the web, nor a place in the same text.
     let can_change = |rest: &str| {
         let rest = rest.trim_start();
         let rest = rest.strip_prefix('<').unwrap_or(rest);
-        let is_of_the_web = rest.starts_with("https://") || rest.starts_with("http://");
+        let mut others = ["https://", "http://", "#"].iter();
+        let is_other = others.any(|start| rest.starts_with(start));
         let line = rest.split('\n').next().unwrap_or(rest);
         // Nobody goes through a long line for each of its signs.
-        !is_of_the_web && (has_pictures || line.len() > 1000 || line.contains(".md"))
+        !is_other && (has_pictures || line.len() > 1000 || line.contains(".md"))
     };
     let has_address = |part: &str| {
         let mut places = part.match_indices("](").chain(part.match_indices("]:"));
@@ -410,6 +411,8 @@ fn cuts(text: &str) -> Option<Vec<usize>> {
     let mut cuts = Vec::new();
     let mut fence: Option<(Fence, usize)> = None;
     let mut is_behind_empty = true;
+    // Whether one of the lines that belong together begins like `[a]: b`.
+    let mut has_name = false;
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let start = at;
@@ -432,7 +435,10 @@ fn cuts(text: &str) -> Option<Vec<usize>> {
             }
             continue;
         }
-        if line.contains("]:") {
+        let first = |c: char| " \t>-+*.)".contains(c) || c.is_ascii_digit();
+        let is_name = line.trim_start_matches(first).starts_with('[');
+        has_name = is_name || has_name && !is_blank(line);
+        if has_name && line.contains("]:") {
             return None;
         }
         if is_behind_empty && !line.starts_with([' ', '\t']) && !is_blank(line) {
@@ -597,15 +603,19 @@ mod tests {
             "[a](b)\n\n[c]: d",
             "```\na.md",
             "[a](<https://b.c/d.md>)",
+            "[a](#b)",
         ] {
             assert_eq!(parts(text, false), [text]);
         }
+        let text = "a [b]: c\n\n[d](e.md)";
+        assert_eq!(parts(text, false), ["a [b]: c\n\n", "[d](e.md)"]);
         // Programs stay in one piece, also in a list.
         let program = "- ```\n  a\n\n  [b](c.md)\n  ```\n\nd";
         assert_eq!(parts(program, false)[1], &program[..program.len() - 1]);
         // Whatever isn't clear is read as a whole.
         for text in [
             "a\n\n[b][c]\n\n[c]: d.md",
+            "a\n\n> 1. [b\n> c]: d.md",
             "a\n\n    ```\n\n[b](c.md)",
             "a\n\n-\t```\n\n[b](c.md)",
             "a\n\n- ```\n```\n\n[b](c.md)",

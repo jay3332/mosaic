@@ -194,7 +194,8 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
                     Which::All => true,
                     Which::Of(file) => f.span.file == file,
                     Which::TestsOf(file) => {
-                        f.span.file == file && f.name.as_str().starts_with("test_")
+                        let number = f.name.as_str().strip_prefix("test_").unwrap_or("-");
+                        f.span.file == file && number.bytes().all(|c| c.is_ascii_digit())
                     }
                     Which::AboutLanguages | Which::Translated => is_about_languages(&program, f),
                 }

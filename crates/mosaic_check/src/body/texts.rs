@@ -23,7 +23,7 @@ const TITLE: &str = "title";
 const MOST_MISSING: usize = 20;
 
 /// The argument that says where the files are.
-pub(super) fn path_argument<'a>(args: &'a [ast::Arg]) -> Option<&'a ast::Expr> {
+pub(super) fn path_argument(args: &[ast::Arg]) -> Option<&ast::Expr> {
     let values = args.iter().filter_map(|arg| match &arg.kind {
         ArgKind::Value { name, value, .. } => Some((name, value)),
         _ => None,

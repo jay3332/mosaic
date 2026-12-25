@@ -717,7 +717,7 @@ guide = "../docs/guide"
 
 **What the build doesn't do.** It runs no commands and asks no network. If contents come out of another program, that program writes them into a file first, in a line before `mosaic build`: `mosaic docs --all --json > reference.json`. So a build gives the same site each time, and a package can't run anything on somebody's computer.
 
-**How large it may get.** The checker and the optimizer give up on a constant after 10 million steps, and the optimizer keeps none that is larger than 50,000 parts. Such a constant is no mistake. It is computed when the program needs it for the first time, once, on every target. The interpreter has no limit for that. (`mosaic test` and `mosaic render` stop a program after 500 and 100 million steps. A megabyte of Markdown needs fewer than 5 million of them.) So a site can read some megabytes of text, and what its routes need is computed by the interpreter in the build. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover.
+**How large it may get.** The checker and the optimizer give up on a constant after 10 million steps, and the optimizer keeps none that is larger than 50,000 parts (a text of 32 bytes is one), unless it is no larger than what it is made of. Such a constant is no mistake. It is computed when the program needs it for the first time, once, on every target. The interpreter has no limit for that. (`mosaic test` and `mosaic render` stop a program after 500 and 100 million steps. A megabyte of Markdown needs fewer than 5 million of them.) So a site can read some megabytes of text, and what its routes need is computed by the interpreter in the build. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover.
 
 Measured with the Markdown files of this repository, in a build for development, in seconds of one processor:
 
@@ -1465,5 +1465,16 @@ Each is decided as written above.
 - **`title` can always be there**, also if `T` has no such field. If `T` has one, both get it.
 - **`asset.value` with a computed path** works, too. What is in one file can say which other one is read.
 - The empty lines at the start of `text` are left out.
+- **A large folder costs little.** The checker cuts each text at places where Markdown can't hang together: a line that isn't indented, behind an empty one. `markdown.mos` reads only the parts that have a link or a picture whose address changes. Where the checker isn't sure, because an address has a name (`[a]: b.md`) or a program stands in a quote, the text is read as a whole. A test compares both ways with 600 random texts.
+- **The list is data in the program** afterwards, on every target. The limit of 50,000 parts doesn't count for what is no larger than the texts that it is made of.
+
+Measured like the table in [section 3](#3-contents), for checker and optimizer together:
+
+| 235 files with 3.0 MB | Seconds | Memory |
+| --- | --- | --- |
+| No links between them, 1,152 to the web | 0.5 | 82 MB |
+| 1,092 links from one file to another | 3.7 | 84 MB |
+
+Without the parts, both took 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
 Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. What waits: `for` around `route`, `site`, `page(…)`, `feed`, `facts` and `url`.

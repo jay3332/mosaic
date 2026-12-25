@@ -311,24 +311,15 @@ pub(super) fn constant(text: Symbol, span: Span) -> Expr {
     Expr::new(ExprKind::Const(Const::Str(text)), TypeTable::STR, span)
 }
 
-/// For one of the functions without a path.
-/// Whether something else says that a function is expected here decides if its parameter needs a type.
+/// For one of the functions without a path. Where something else says that a function is expected, one with a path helps.
 pub(super) fn not_called(wanted: Wanted, is_expected: bool, span: Span) -> Diagnostic {
     let name = crate::paths::called(wanted);
     let message = format!("`{name}` is called with a path, and can't be a value itself");
-    if wanted.has_type() {
-        return Diagnostic::error("asset.constant", span, message);
+    let problem = Diagnostic::error("asset.constant", span, message);
+    if wanted.has_type() || !is_expected {
+        return problem;
     }
-    let param = if is_expected {
-        "name"
-    } else {
-        "(name: string)"
-    };
-    let lambda = format!("{param} => {name}(name)");
-    Diagnostic::error("asset.constant", span, message).fix(
-        FixStatus::Likely,
-        format!("write `{lambda}`"),
-        span,
-        lambda,
-    )
+    let lambda = format!("name => {name}(name)");
+    let title = format!("write `{lambda}`");
+    problem.fix(FixStatus::Likely, title, span, lambda)
 }
