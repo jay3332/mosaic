@@ -110,6 +110,8 @@ struct Names<'a> {
     imports: HashMap<&'a str, &'a Link<'a>>,
     /// Whether everything is for others that isn't `private` somehow, because it is only declared.
     is_open: bool,
+    /// Whether it says somewhere what it exports, besides the declarations themselves.
+    is_explicit: bool,
     spaces: HashMap<&'a str, Scope>,
 }
 
@@ -250,6 +252,7 @@ impl<'a> World<'a> {
     fn fill(&self, scope: Scope, body: &'a Body<'a>) {
         let names = &mut self.scopes.borrow_mut()[scope];
         names.is_open &= !body.is_explicit;
+        names.is_explicit |= body.is_explicit;
         for decl in &body.decls {
             names.decls.push(decl);
             names.by_name.entry(decl.name).or_default().push(decl);
@@ -428,10 +431,11 @@ impl<'a> World<'a> {
     /// What a module has for others under a name.
     pub fn export(&self, scope: Scope, name: &'a str) -> Option<Entity<'a>> {
         self.step(|| {
-            let (links, own, is_open) = {
+            let (links, own, is_open, is_explicit) = {
                 let names = &self.scopes.borrow()[scope];
                 let own = names.by_name.get(name).cloned().unwrap_or_default();
-                (names.links.clone(), own, names.is_open)
+                let links = names.links.clone();
+                (links, own, names.is_open, names.is_explicit)
             };
             if own
                 .iter()
@@ -462,6 +466,9 @@ impl<'a> World<'a> {
                         let whole = self.path(scope, path)?;
                         return if name == "=" {
                             Some(whole)
+                        } else if name == "default" {
+                            // Without one of its own, `import` takes all of it.
+                            self.member(whole, name)
                         } else {
                             // `import { add } from "lodash"`, where `export = _` and `const _: Lodash`.
                             let field = match whole {
@@ -476,6 +483,10 @@ impl<'a> World<'a> {
             }
             if matches!(name, "default" | "=") {
                 return None;
+            }
+            // TypeScript lets others import `declare class Plugin {}` from a file that doesn't say `export { … }`.
+            if !own.is_empty() && !is_explicit {
+                return Some(self.behind(Symbol { scope, name }));
             }
             links.iter().find_map(|link| match link {
                 Link::All { file, .. } => self.export(self.other(scope, file)?, name),

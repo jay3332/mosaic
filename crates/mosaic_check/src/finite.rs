@@ -4,6 +4,8 @@
 //! belong to a declaration together with a set of parameters, and there are never more of them than uses in the program, also
 //! for a type that contains itself with ever larger arguments.
 
+use std::collections::hash_map::Entry;
+
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{EnumId, Program, StructId, Ty, TyId};
 use mosaic_syntax::ast::Ident;
@@ -260,8 +262,8 @@ impl Checker<'_> {
                     path.reverse();
                     return Some(path);
                 }
-                if !before.contains_key(&part) {
-                    before.insert(part, (at, span));
+                if let Entry::Vacant(place) = before.entry(part) {
+                    place.insert((at, span));
                     open.push(part);
                 }
             }

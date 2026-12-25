@@ -5,4 +5,4 @@ func main() {
   alpha[1].push(3)
 }
 
-// error assign.mutating in line 5
+// error assign.map_entry in line 5

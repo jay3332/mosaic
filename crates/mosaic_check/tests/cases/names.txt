@@ -325,7 +325,7 @@ struct S { x: int
 }
 >> function.modifier 1:1 `pure`: `pure` is for functions of an `extern` block; every other function without `needs` is pure anyway
 >>   fix (likely): remove `pure`: 1:1 `pure ` -> ``
->> function.modifier 2:1 `intrinsic`: `intrinsic` functions are part of the compiler, so only the standard library has them
+>> syntax.reserved 2:1 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
 >> syntax.modifier 3:1 `static`: only functions inside a type can be `static`
 >>   fix (certain): remove `static`: 3:1 `static ` -> ``
 >> syntax.modifier 4:1 `mutating`: only functions inside a type can be `mutating`
@@ -436,6 +436,19 @@ struct Layout {
 >>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
 
+## a service in a function that changes its value
+struct Dice {
+  last: int = 1
+  mutating func roll() { last = random.int(1, 6) }
+  func next() -> int = random.int(1, 6)
+}
+>> context.not_consumed 3:33 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: a `mutating` function only changes its value, so it can't have `needs`
+>>   note: ask `random` where `roll` is called, and give it what comes out as a parameter
+>> context.not_consumed 4:24 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `random` to `needs`: 4:21 `` -> ` needs { random }`
+
 ## a name after its block
 
 func f(open: bool, items: List<int>) -> int {
@@ -481,8 +494,48 @@ func main() { print("a") }
 >> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
 >>   note: `struct`, `enum` and `type` declare types
 
+## intrinsic is for the standard library
+intrinsic type Handle
+extend int { intrinsic computed doubled: int }
+>> syntax.reserved 1:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
+>>   note: `struct`, `enum` and `type` declare types
+>> syntax.reserved 2:14 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
+
 ## values of a type that is there twice
 struct Pair { a: int }
 extend Pair { func same(other: Pair) -> bool = [self, other].count == 2 && self == other }
 struct Pair { a: int }
 func main() { print("${Pair(a: 1) == Pair(a: 1)}") }
+
+## what a module of a library keeps for nothing
+export component Card { Text(title("a")) }
+func title(text: string) -> string = text
+func again(text: string) -> string = again(text)
+/// Not used.
+component Old { property size: int = 1; "$size" }
+service timer { func now() -> int = 1 }
+service Slow for timer { func now() -> int = 2 }
+component Late { consume timer; "${timer.now()}" }
+component Tested { "a" }
+test "a" { expect (render Tested()).text == "a" }
+const spare = 3
+>> warning name.unused 3:6 `again`: nothing in this module uses the function `again`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 3:1 `func again(text: string) -> string = again(text)…` -> ``
+>>   fix (likely): export it: 3:1 `` -> `export `
+>> warning name.unused 5:11 `Old`: nothing in this module uses the component `Old`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 4:1 `/// Not used.…` -> ``
+>>   fix (likely): export it: 5:1 `` -> `export `
+>> warning name.unused 8:11 `Late`: nothing in this module uses the component `Late`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 8:1 `component Late { consume timer; "${timer.now()}" }…` -> ``
+>>   fix (likely): export it: 8:1 `` -> `export `
+>> warning name.unused 11:7 `spare`: nothing in this module uses the constant `spare`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 11:1 `const spare = 3…` -> ``
+>>   fix (likely): export it: 11:1 `` -> `export `
+
+## a module that exports nothing
+component Card { "a" }
+const spare = 3

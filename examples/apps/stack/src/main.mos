@@ -199,7 +199,7 @@ export component Main {
         // It has the focus for nearly the whole game, and the piece shows where the keys go. What is
         // inside inherits this, so the button there has its ring again.
         focus_ring: .clear,
-        role: .image,
+        role: .group,
         label: "The well. Heights from the left: ${heights(game)}",
         border: color.line_strong,
         radius: radius.sm,
