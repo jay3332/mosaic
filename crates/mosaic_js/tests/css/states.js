@@ -32,8 +32,8 @@ function open() {
 // Runs in the page.
 function look(properties) {
   open();
-  // Where the program computes a value, there is no other text for one that does nothing. A look that is written down has no component that goes by its width.
-  const round = text => text.replace(/^inline-size$/, 'none').replace(/-?\d+\.\d+/g, n => +(+n).toFixed(2)).replace('blur(0px)', 'none').replace(/^span 1$/, 'auto').replace(/(?<=gradient\(.*) 0%(?=,)/, '').replace(/ 100%(?=\))/g, '');
+  // Where the program computes a value, there is no other text for one that does nothing.
+  const round = text => text.replace(/-?\d+\.\d+/g, n => +(+n).toFixed(2)).replace('blur(0px)', 'none').replace(/^span 1$/, 'auto').replace(/(?<=gradient\(.*) 0%(?=,)/, '').replace(/ 100%(?=\))/g, '');
   // The browser gives the text of a custom property as it was written.
   const probe = document.head.appendChild(document.createElement('i'));
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
@@ -53,7 +53,8 @@ function look(properties) {
     }).join();
     const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name)).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
-    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(css.getPropertyValue(name)), css)); });
+    // A container contains its width too, without a word about it in `contain`.
+    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(name === 'contain' && css.containerType === 'inline-size' ? css.containerType : css.getPropertyValue(name)), css)); });
     const g = view.querySelector(':scope > .g');
     const covers = !g || ['x', 'y', 'width', 'height'].every(side => Math.abs(g.getBoundingClientRect()[side] - r[side]) < .1);
     const hasBorder = !g && ['top', 'right', 'bottom', 'left'].some(side => getComputedStyle(view)[`border-${side}-width`] !== '0px');

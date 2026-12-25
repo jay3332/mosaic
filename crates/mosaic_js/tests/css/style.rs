@@ -3,7 +3,7 @@
 use mosaic_abi::{Align, Extent, NodeKind, Overflow, PropId};
 use mosaic_ir::builder::{boolean, float, int, make, string};
 use mosaic_ir::style::{Constant, Style, StyleValue};
-use mosaic_ir::{Expr, ExprKind, TypeTable};
+use mosaic_ir::{Expr, ExprKind, Sides, TypeTable};
 use mosaic_js::css::Static;
 use mosaic_layout::{Edges, Tracks};
 
@@ -179,6 +179,7 @@ pub fn tree(arena: &Arena, id: u32) -> Static {
             .iter()
             .map(|&child| tree(arena, child))
             .collect(),
+        uses_size: Sides::default(),
     }
 }
 
