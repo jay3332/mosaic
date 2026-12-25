@@ -5,6 +5,7 @@
 
 mod elements;
 mod items;
+mod loose;
 mod search;
 mod sizes;
 
@@ -25,6 +26,7 @@ use super::element::{Element, case, constant};
 use crate::Options;
 use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
 use items::Item;
+use loose::Loose;
 pub(in crate::code) use search::{is_view, outermost};
 use search::{reachable, readable, values_of_calls};
 
@@ -112,7 +114,7 @@ pub(in crate::code) struct Plan<'p> {
     /// Values for properties that are views.
     given: HashMap<(CompId, CellId), Vec<(CompId, &'p Expr)>>,
     /// Views that go through something else than properties, so that they can be anywhere.
-    loose: Vec<What>,
+    loose: Loose,
     /// What names stand for that an `if let` or `match` gives to a view that is there.
     bound: HashMap<(CompId, CellId), &'p Expr>,
     /// The view of a text.
@@ -162,7 +164,7 @@ impl<'p> Plan<'p> {
             is_root: HashSet::new(),
             known_roots: RefCell::default(),
             given: HashMap::new(),
-            loose: Vec::new(),
+            loose: Loose::new(),
             bound: HashMap::new(),
             text: None,
             views: IndexVec::new(),
@@ -403,7 +405,7 @@ impl<'p> Plan<'p> {
 
     /// Finds out what can be directly in what.
     fn connect(&mut self) {
-        self.loose = self.find_loose();
+        self.loose = loose::find(self);
         for comp in self.comps.clone() {
             if let Some(block) = self.program.comps[comp].blocks.raw.first() {
                 let items = self.items(comp, &block.views, Count::One);
@@ -424,68 +426,6 @@ impl<'p> Plan<'p> {
                 self.nodes[*node].calls.push(id);
             }
         }
-    }
-
-    /// Views that are values in places where nobody follows them: in a list, a state, the result of a function.
-    fn find_loose(&self) -> Vec<What> {
-        struct Search<'a, 'p> {
-            plan: &'a Plan<'p>,
-            comp: Option<CompId>,
-            found: Vec<(Option<CompId>, ViewSource)>,
-        }
-        impl Visitor for Search<'_, '_> {
-            fn expr(&mut self, e: &Expr) {
-                match &e.kind {
-                    ExprKind::ViewBlock(id) => {
-                        self.found.push((self.comp, ViewSource::Block(*id)));
-                    }
-                    ExprKind::MakeView(usage) => {
-                        if let Some(id) = self.plan.uses_at.get(&address(&**usage)) {
-                            self.found.push((None, ViewSource::Use(*id)));
-                        }
-                    }
-                    _ => {}
-                }
-                walk::walk_expr(self, e);
-            }
-        }
-        let mut search = Search {
-            plan: self,
-            comp: None,
-            found: Vec::new(),
-        };
-        let comps: HashSet<CompId> = self.comps.iter().copied().collect();
-        for func in &self.program.funcs {
-            search.comp = func.owner.map(|(comp, _)| comp);
-            if search
-                .comp
-                .is_none_or(|comp| comps.contains(&comp) || !self.is_shown(comp))
-            {
-                walk::walk_func(&mut search, func);
-            }
-        }
-        for comp in &self.comps {
-            search.comp = Some(*comp);
-            for cell in &self.program.comps[*comp].cells {
-                search.cell_decl(cell);
-            }
-        }
-        let mut out = Vec::new();
-        for (comp, source) in search.found {
-            match (comp, source) {
-                (_, ViewSource::Use(id)) => out.push(What::Use(id)),
-                (Some(comp), ViewSource::Block(id)) => {
-                    let views = &self.program.comps[comp].blocks[id].views;
-                    out.extend(
-                        self.items(comp, views, Count::Many)
-                            .iter()
-                            .map(|item| item.what),
-                    );
-                }
-                (None, ViewSource::Block(_)) => {}
-            }
-        }
-        out
     }
 
     fn is_shown(&self, comp: CompId) -> bool {
@@ -704,9 +644,4 @@ impl<'p> Plan<'p> {
         }
         false
     }
-}
-
-enum ViewSource {
-    Block(BlockId),
-    Use(UseIx),
 }

@@ -291,7 +291,10 @@ impl<'a, 'p> Flow<'a, 'p> {
                 let funcs = implementations(table.program, &table.made_by, *service, *method);
                 self.args(&funcs.collect::<Vec<FuncId>>(), 0, args, to, None);
             }
-            ExprKind::Emit(_, args) | ExprKind::CallTrait { values: args, .. } => {
+            // A work runs when this is long over.
+            ExprKind::Emit(_, args)
+            | ExprKind::Background(_, args)
+            | ExprKind::CallTrait { values: args, .. } => {
                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
             }
             ExprKind::MakeService(_, props) => {

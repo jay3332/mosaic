@@ -37,6 +37,8 @@ component Page {
         Text("End", width: 80px, text_align: .end)
       }
       Box(height: 40px, width: 100%, align: .bottom_end) { Text("At the end", offset_x: 10px) }
+      Code("func add(a: int) -> int {\n  a + 1\n}", block: true, language: "mosaic")
+      Code("a line of code that goes on for longer than the block is wide, so that it scrolls", block: true)
     }
   }
 }
