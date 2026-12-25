@@ -25,3 +25,9 @@ export const later = async n => {
   if (n < 0) throw Error('too late');
   return n;
 };
+export const draw = look => {
+  const { size, name, wide } = { size: 1, name: 'a', ...look };
+  return `${name}${size}${wide ? '!' : ''}`;
+};
+export const told = (...all) => all.length;
+export const walk = (items, visit) => items.reduce((sum, n) => sum + (visit ? visit(n) : n), 0);

@@ -67,7 +67,12 @@ impl<'p> Gen<'p> {
         let mut lends = false;
         let args: Vec<_> = (params.iter().zip(&func.locals))
             .map(|(var, local)| {
-                lends |= matches!(self.types.get(local.ty), Ty::Func { .. });
+                // `(() -> void)?` is a function too.
+                let of = match self.types.get(local.ty) {
+                    Ty::Optional(of) => self.types.get(*of),
+                    ty => ty,
+                };
+                lends |= matches!(of, Ty::Func { .. });
                 self.give(
                     js::Expr::from(*var),
                     local.ty,
@@ -75,6 +80,23 @@ impl<'p> Gen<'p> {
                 )
             })
             .collect();
+        let is_optional =
+            |local: &mosaic_ir::Local| matches!(self.types.get(local.ty), Ty::Optional(_));
+        let args = if func
+            .locals
+            .iter()
+            .take(params.len())
+            .next_back()
+            .is_some_and(is_optional)
+        {
+            vec![js::Expr::Spread(Box::new(self.call(
+                "withoutLastNone",
+                args,
+                nowhere(),
+            )))]
+        } else {
+            args
+        };
         let is_closing = program
             .opaques
             .iter()
@@ -278,6 +300,7 @@ impl<'p> Gen<'p> {
             unreachable!("a struct");
         };
         let fields = &self.program.structs[*id].fields;
+        let has_none = (fields.iter()).any(|it| matches!(self.types.get(it.ty), Ty::Optional(_)));
         let props = (fields.iter().enumerate())
             .map(|(i, field)| {
                 let value = self.part(x.into(), ty, i as u32);
@@ -285,7 +308,13 @@ impl<'p> Gen<'p> {
                 Prop::Named(foreign_name(field.name.as_str()), value)
             })
             .collect();
-        js::Func::giving(vec![x], js::Expr::Object(props))
+        let object = js::Expr::Object(props);
+        let object = if has_none {
+            self.call("withoutNone", vec![object], nowhere())
+        } else {
+            object
+        };
+        js::Func::giving(vec![x], object)
     }
 
     /// `v => …`, which makes a value of the program from a foreign one, or refuses it.

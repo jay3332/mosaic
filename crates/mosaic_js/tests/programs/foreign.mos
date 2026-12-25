@@ -5,6 +5,12 @@ struct Point {
   y: float
 }
 
+struct Look {
+  size: int? = none
+  name: string? = none
+  wide: bool = false
+}
+
 enum Mode { case fast  case slow }
 
 type Percent = int where self >= 0 && self <= 100
@@ -26,6 +32,9 @@ extern js "./library.mjs" {
   pure func other_mode(m: Mode) -> Mode = "x => ({ fast: 'slow', slow: 'fast' })[x]"
   func parse(text: string) -> Result<int, string>
   func fail(text: string) -> int
+  func draw(look: Look) -> string
+  func told(a: int, b: int? = none, c: int? = none) -> int
+  func walk(items: List<int>, visit: ((int) -> int)? = none) -> int
   func each(items: List<int>, change: (int) -> int) -> List<int>
   async func later(n: int) -> int
   async func later_or_not(n: int) -> Result<int, string> = "later"
@@ -65,6 +74,10 @@ func ok_each() -> string {
   let step = 10
   return each([1, 2, 3], n => n + step).map(n => "$n").join(" ")
 }
+// What is left out isn't there, so that it doesn't take the place of what the library has.
+func ok_fields() -> string = "${draw(Look())} ${draw(Look(name: "b"))} ${draw(Look(size: 3, wide: true))}"
+func ok_arguments() -> string = "${told(1)} ${told(1, 2)} ${told(1, c: 3)}"
+func ok_walk() -> string = "${walk([1, 2])} ${walk([1, 2], n => n * 10)}"
 func ok_whole() -> int = echo(5.0)
 func ok_percent() -> int = int(percent(100))
 func bad_fraction() -> int = echo(1.5)
