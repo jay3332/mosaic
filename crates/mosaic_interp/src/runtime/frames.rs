@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::EventId;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
+    ArrangeCx, Canvas, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Scene, Size,
 };
 
 use super::Runtime;
@@ -97,6 +97,7 @@ impl Runtime {
     /// Makes a frame of a window at a time of its own clock.
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
+        self.frame_count += 1;
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {
@@ -194,13 +195,25 @@ impl Runtime {
         }
     }
 
-    fn sized(&mut self, scope: &Rc<Scope>, size: Size) {
-        let inst = scope.inst();
+    /// Tells an instance its size, if it is another one in a direction that it uses. After the first one it hears of one other in a frame.
+    fn sized(&mut self, scope: &Rc<Scope>, size: Size) -> Heard {
+        let (inst, uses) = (scope.inst(), scope.plan.uses_size);
         let size = (f64::from(size.width), f64::from(size.height));
-        let is_first = !inst.is_sized.replace(true);
-        if inst.size.replace(size) == size && !is_first {
-            return;
+        let is_first = !inst.is_sized.get();
+        if !is_first {
+            let old = inst.size.get();
+            let is_new = uses.width && size.0 != old.0 || uses.height && size.1 != old.1;
+            if !is_new || inst.resized_in.get() == self.frame_count {
+                return Heard {
+                    told: false,
+                    later: is_new,
+                };
+            }
+            inst.resized_in.set(self.frame_count);
         }
+        self.begin_sizes();
+        inst.is_sized.set(true);
+        inst.size.set(size);
         inst.size_changed.set(self.now.next());
         super::changes::mark(scope, &scope.plan.size_readers);
         if is_first {
@@ -208,6 +221,10 @@ impl Runtime {
                 scope.flag(Flags::LOADS);
             }
             self.just_sized.push(scope.clone());
+        }
+        Heard {
+            told: true,
+            later: false,
         }
     }
 
@@ -294,17 +311,20 @@ impl Host for Runtime {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, _: bool) -> Heard {
         self.with_scene(scene, |rt, window| {
+            let mut heard = Heard::default();
             let Some(view) = rt.view_of(window, node) else {
-                return;
+                return heard;
             };
-            rt.begin_sizes();
             let instances = view.sized.borrow().clone();
             for instance in instances.iter().filter(|instance| !instance.gone.get()) {
-                rt.sized(instance, size);
+                let one = rt.sized(instance, size);
+                heard.told |= one.told;
+                heard.later |= one.later;
             }
-        });
+            heard
+        })
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: std::ops::Range<u32>) {

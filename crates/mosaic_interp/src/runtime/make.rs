@@ -470,11 +470,15 @@ impl Runtime {
                 self.listen(window, id, outer);
                 self.theme_now = theme;
             }
-            if let Some(instance) = instance.filter(|instance| instance.plan.uses_size) {
+            if let Some(instance) = instance.filter(|instance| instance.plan.uses_size.any()) {
                 view.sized.borrow_mut().push(instance);
             }
         }
-        if let Some(inner) = view.inner.as_ref().filter(|inner| inner.plan.uses_size) {
+        if let Some(inner) = view
+            .inner
+            .as_ref()
+            .filter(|inner| inner.plan.uses_size.any())
+        {
             view.sized.borrow_mut().push(inner.clone());
         }
         if let Some(root) = view

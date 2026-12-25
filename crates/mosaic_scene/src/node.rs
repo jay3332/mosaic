@@ -166,8 +166,10 @@ pub(crate) struct Own {
     pub base: Option<Rc<LayoutStyle>>,
     /// How far it is moved to stay at an edge of its scroll.
     pub stuck: Point,
-    /// Size the program last heard of, if it has.
+    /// Size that everybody who watches it knows, if they do.
     pub reported: Option<Size>,
+    /// Size that was sent with the last `resize`.
+    pub sent: Option<Size>,
     /// Width that conditions inside it go by.
     pub width: f32,
     /// How a transition changes its look now.

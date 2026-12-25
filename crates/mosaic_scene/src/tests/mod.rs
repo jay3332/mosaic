@@ -32,8 +32,8 @@ use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_text::FontDb;
 
 use crate::{
-    ArrangeCx, Canvas, Cond, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point,
-    Scene, Size, StyleDef, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Cond, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Picture,
+    Point, Scene, Size, StyleDef, StyleRule, StyleValue, Value,
 };
 
 /// What a program was asked, for comparing.
@@ -50,6 +50,7 @@ pub(crate) enum Call {
 
 type OnEvent = Box<dyn FnMut(&mut Scene, NodeId, EventId, &EventData)>;
 type OnItems = Box<dyn FnMut(&mut Scene, NodeId, Range<u32>)>;
+type OnResized = Box<dyn FnMut(&mut Scene, NodeId, Size, bool) -> Heard>;
 type OnSettle = Box<dyn FnMut(&mut Scene)>;
 type OnDraw = Box<dyn FnMut(NodeId, &mut Canvas<'_>, Size)>;
 type OnArrange = Box<dyn FnMut(&mut dyn Host, &mut ArrangeCx<'_>, NodeId, Size) -> Size>;
@@ -61,6 +62,7 @@ pub(crate) struct Fake {
     pub arranged: usize,
     pub event: Option<OnEvent>,
     pub items: Option<OnItems>,
+    pub resized: Option<OnResized>,
     pub settle: Option<OnSettle>,
     pub draw: Option<OnDraw>,
     pub arrange: Option<OnArrange>,
@@ -106,8 +108,15 @@ impl Host for Fake {
         }
     }
 
-    fn resized(&mut self, _: &mut Scene, node: NodeId, size: Size) {
-        self.calls.push(Call::Resized(node, size));
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, again: bool) -> Heard {
+        let heard = match &mut self.resized {
+            Some(f) => f(scene, node, size, again),
+            None => Heard::once(again),
+        };
+        if heard.told {
+            self.calls.push(Call::Resized(node, size));
+        }
+        heard
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {

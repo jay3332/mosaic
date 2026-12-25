@@ -51,8 +51,8 @@ pub(crate) struct CompPlan {
     pub size_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
-    /// The scene has to watch the size of its root.
-    pub uses_size: bool,
+    /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
+    pub uses_size: Sides,
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
@@ -271,7 +271,7 @@ impl CompPlan {
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
             environment_readers: Readers::default(),
-            uses_size: decl.uses_size.is_some_and(Sides::any),
+            uses_size: decl.uses_size.unwrap_or_default(),
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),
