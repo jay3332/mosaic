@@ -178,7 +178,11 @@ impl Setting {
     pub const REDUCED_MOTION: Self =
         setting("reduced-motion", None, "As for people who want less motion");
     /// Fingers.
-    pub const TOUCH: Self = setting("touch", None, "For fingers, which need larger controls and can't hover");
+    pub const TOUCH: Self = setting(
+        "touch",
+        None,
+        "For fingers, which need larger controls and can't hover",
+    );
     /// Stand-ins for services.
     pub const WITH: Self = setting(
         "with",

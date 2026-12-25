@@ -195,7 +195,9 @@ fn components_with_two_ways_to_the_next() {
                 "component C{i} {{ property a: bool = false; if a {{ C{next}() }} else {{ C{next}({limit}) }} }}\n"
             )
         });
-        format!("{steps}component C40 {{ {end} }}\ncomponent Page {{ Row {{ C0(width: 100px); C0() }} }}")
+        format!(
+            "{steps}component C40 {{ {end} }}\ncomponent Page {{ Row {{ C0(width: 100px); C0() }} }}"
+        )
     };
     let sized = chain("", "Column(width: .fill, pad: self.width * 10%) { \"a\" }");
     soon("components that use their width", &sized);

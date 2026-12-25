@@ -196,7 +196,9 @@ impl Changes {
             }
             (Self::Theme, _) => return wrong("a theme"),
             (Self::Width | Self::Height, _) => return wrong("a length"),
-            (Self::Dark | Self::ReducedMotion | Self::CanHover, _) => return wrong("`true` or `false`"),
+            (Self::Dark | Self::ReducedMotion | Self::CanHover, _) => {
+                return wrong("`true` or `false`");
+            }
             (Self::Direction, _) => return wrong("a direction"),
         }
         Ok(())
