@@ -158,6 +158,7 @@ export extend<T> List<T> {
     return from
   }
   /// Sorted by what `by` gives for each item, smallest first. Equal items keep their order.
+  // The interpreter knows this by the names of both functions, and works out each key once where nobody can tell the difference.
   func sorted<K: Comparable>(by: (T) -> K) -> List<T> = sorted_with((a, b) => by(a).compare(by(b)))
   /// Items in groups that share a key, in order of first appearance.
   func grouped<K>(by: (T) -> K) -> Map<K, List<T>> {
