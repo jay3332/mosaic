@@ -127,7 +127,12 @@ impl Answer for Rendered {
         let views = |file: &File| {
             let views = file.shots.iter().map(|(shot, place)| {
                 let shot = &self.shots[*shot];
-                let sides = [place.left, place.top, place.right - place.left, place.bottom - place.top];
+                let sides = [
+                    place.left,
+                    place.top,
+                    place.right - place.left,
+                    place.bottom - place.top,
+                ];
                 let sides = sides.map(|side| Json::from(f64::from(side)));
                 let mut fields = vec![
                     ("name".into(), shot.name.as_str().into()),
