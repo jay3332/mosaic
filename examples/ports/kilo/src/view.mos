@@ -32,6 +32,7 @@ export func reason(e: FileError) -> string = match e {
   case not_found => "No such file or directory"
   case denied => "Permission denied"
   case failed(message) => message
+  case already_exists => "File exists"
 }
 
 export component EditorView {
@@ -232,7 +233,7 @@ export service FakeFiles for files {
   async func read(path: string) -> Result<string, FileError> =
     if let text = texts[path] { .ok(text) } else { .error(.not_found) }
 
-  async func write_bytes(path: string, data: Bytes) -> Result<void, FileError> {
+  async func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError> {
     await clock.sleep(1s)
     if is_full { return .error(.failed("No space left on device")) }
     written[path] = string.from_bytes(data) ?? ""

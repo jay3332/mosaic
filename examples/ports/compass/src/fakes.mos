@@ -129,9 +129,10 @@ export service Counting for http {
 /// Remembers what was shared.
 export service Shared for share {
   state texts: List<string> = []
-  async func send(text: string, title: string = "", url: string = "") -> bool {
+  property result: ShareResult = .shared
+  async func send(text: string, title: string = "", url: string = "") -> ShareResult {
     texts.push(text)
-    return true
+    return result
   }
 }
 

@@ -16,8 +16,9 @@ service FakeFiles for files {
   async func read_bytes(path: string) -> Result<Bytes, FileError> =
     if let text = texts[path] { .ok(text.to_bytes()) } else { .error(.not_found) }
 
-  async func write(path: string, text: string) -> Result<void, FileError> {
+  async func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError> {
     if is_locked { return .error(.denied) }
+    if !overwrite && texts[path] != none { return .error(.already_exists) }
     texts[path] = text
     return .ok
   }

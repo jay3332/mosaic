@@ -78,6 +78,7 @@ export service shelf {
           case denied => "There is no permission to write in the folder"
           case not_found => "The folder is gone"
           case failed(message) => message
+          case already_exists => e.message
         })
         return
       }
