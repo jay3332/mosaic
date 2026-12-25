@@ -1,11 +1,11 @@
 //! Pictures of a program at several moments: before anything is done, and after each action.
 
-use mosaic_paint::{IRect, Pixmap};
+use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 use super::pen::{Pen, Words};
 use super::sheet::{self, Cell, Sheet};
-use super::{EDGE, Fit, Picture, Room, choose, is_mostly_empty, scale_of_one};
+use super::{EDGE, Fit, Picture, Place, Room, choose, is_mostly_empty, scale_of_one};
 use crate::stage::{Stage, bottom};
 
 /// Pictures of the window of a stage, each taken when it looks like that.
@@ -94,8 +94,7 @@ impl Film {
         Picture {
             scale: self.scale,
             is_smaller: self.is_smaller,
-            places: vec![pixels.bounds()],
-            empty_below: vec![None],
+            places: vec![Place::whole(&pixels)],
             pixels,
         }
     }
@@ -137,15 +136,18 @@ impl Film {
         // They are painted already, so they need the room that they need.
         let plan = sheet.plan(self.scale, Room::ENDLESS);
         let mut pixels = plan.paint(&mut self.pen, self.is_dark);
-        let places: Vec<IRect> = plan.cells.iter().map(|(place, ..)| *place).collect();
-        for (frame, place) in self.frames.iter().zip(&places) {
-            sheet::place(&mut pixels, &frame.pixels, *place);
-        }
+        let places = self.frames.iter().zip(&plan.cells).map(|(frame, placed)| {
+            sheet::place(&mut pixels, &frame.pixels, placed);
+            Place {
+                empty_below: empty,
+                ..Place::of(placed, &frame.pixels)
+            }
+        });
+        let places = places.collect();
         Picture {
             pixels,
             scale: self.scale,
             is_smaller: self.is_smaller,
-            empty_below: vec![empty; places.len()],
             places,
         }
     }
@@ -155,5 +157,6 @@ fn cell(label: &str, size: Size) -> Cell {
     Cell {
         size,
         label: vec![label.to_owned()],
+        columns: Vec::new(),
     }
 }

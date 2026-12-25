@@ -8,6 +8,18 @@ component Save {
 component Whole {
   Column(width: .fill, height: .fill) { \"top\" }
 }
+component Rows {
+  Column(gap: 10px) {
+    for i in 0..<100 key i { Text(\"Row $i\") }
+  }
+}
+component Words {
+  property label: string
+  Text(label)
+}
+component Nothing {
+  if false { \"x\" }
+}
 component Broken {
   property count: int = 0
   Text(\"${10 / count}\")
@@ -40,9 +52,13 @@ fn a_sheet_has_the_pictures_as_they_are() {
         assert_eq!(sheet.scale, scale.unwrap_or(2.0));
         assert_eq!(sheet.places.len(), 4);
         for (shot, place) in sheet.places.iter().enumerate() {
-            assert!(sheet.pixels.bounds().contains(&place.grow(1)));
+            assert!(sheet.pixels.bounds().contains(&place.area.grow(1)));
             let single = shots.single(shot, Some(sheet.scale));
-            assert_eq!(cut(&sheet.pixels, *place), single.pixels.pixels(), "{shot}");
+            assert_eq!(
+                cut(&sheet.pixels, place.area),
+                single.pixels.pixels(),
+                "{shot}"
+            );
         }
     }
 }
@@ -86,6 +102,7 @@ fn there_is_room_for_everything() {
     let cell = |width, height, label: &str| Cell {
         size: Size::new(width, height),
         label: vec![label.into(), "dark".into()],
+        columns: Vec::new(),
     };
     let long = "a label with so many words that it needs several lines, and then some more words";
     let sheets: [Vec<Cell>; 5] = [
@@ -113,11 +130,8 @@ fn there_is_room_for_everything() {
             let plan = sheet.plan(1.0, room);
             assert!(plan.width.max(plan.height) as f32 <= SIDE, "{number}");
             let all = IRect::new(0, 0, plan.width, plan.height);
-            let areas = plan.cells.iter().flat_map(|(place, label, (x, y))| {
-                let size = label.size();
-                let label = IRect::new(*x, *y, size.width.ceil() as i32, size.height as i32);
-                [*place, label]
-            });
+            let cells = plan.cells.iter();
+            let areas = cells.flat_map(|cell| [cell.area, cell.label_area()]);
             let areas: Vec<IRect> = areas.collect();
             for (at, area) in areas.iter().enumerate() {
                 assert!(all.contains(area), "{number}: {area:?} in {all:?}");
@@ -137,11 +151,11 @@ fn phones_stand_next_to_each_other_and_rows_below() {
     let columns = |size: &str| {
         let mut shots = shots("Whole", &[("size", size), ("dark", "both")]);
         let sheet = shots.sheet(None);
-        let first = sheet.places[0].top;
+        let first = sheet.places[0].area.top;
         sheet
             .places
             .iter()
-            .filter(|place| place.top == first)
+            .filter(|place| place.area.top == first)
             .count()
     };
     assert_eq!(columns("390x844"), 2);
@@ -155,14 +169,13 @@ fn what_is_empty_is_left_out() {
     let sizes = [("size", "300x800,300x50"), ("dark", "both")];
     let mut shots = shots("Save", &sizes);
     let sheet = shots.sheet(None);
-    let [empty, full, ..] = sheet.empty_below[..] else {
-        panic!();
-    };
-    let from = empty.expect("a button isn't 800 px high");
+    let from = sheet.places[0]
+        .empty_below
+        .expect("a button isn't 800 px high");
     assert!((20.0..60.0).contains(&from), "{from}");
-    assert_eq!(full, None);
+    assert_eq!(sheet.places[1].empty_below, None);
     // It is still as it was down to there.
-    let place = sheet.places[0];
+    let place = sheet.places[0].area;
     assert_eq!(place.height() as f32, (from + EDGE) * sheet.scale);
     let single = shots.single(0, Some(sheet.scale));
     assert_eq!(single.pixels.height() as f32, 800.0 * sheet.scale);
@@ -171,9 +184,72 @@ fn what_is_empty_is_left_out() {
     // Whoever says how large it is gets all of it.
     let sheet = shots.sheet(Some(1.0));
     assert_eq!(
-        (sheet.empty_below[0], sheet.places[0].height()),
+        (sheet.places[0].empty_below, sheet.places[0].area.height()),
         (None, 800)
     );
+}
+
+#[test]
+fn what_is_too_high_comes_in_columns() {
+    let mut one = shots("Rows", &[("size", "300")]);
+    let height = one.all[0].size.height;
+    assert!(height > 3000.0, "{height}");
+    let sheet = one.sheet(None);
+    let [place] = &sheet.places[..] else {
+        panic!();
+    };
+    assert!(
+        place.columns > 1 && sheet.scale > 0.7,
+        "{place:?} {}",
+        sheet.scale
+    );
+    assert!(sheet.pixels.width().max(sheet.pixels.height()) as f32 <= SIDE);
+    // Every row is in one of them, and none is cut in two.
+    let whole = one.single(0, Some(1.0));
+    let free: Vec<bool> = whole.pixels.pixels().chunks(300).map(is_even).collect();
+    let cell = Cell {
+        size: Size::new(300.0, height),
+        label: Vec::new(),
+        columns: Vec::new(),
+    };
+    let folded = one.folded(0, &[cell]);
+    assert!(folded.len() > 3);
+    for cells in folded {
+        let columns = &cells[0].columns;
+        assert_eq!((columns[0].0, columns[columns.len() - 1].1), (0.0, height));
+        for two in columns.windows(2) {
+            assert_eq!(two[0].1, two[1].0);
+            assert!(two[0].1 > two[0].0 && free[two[0].1 as usize], "{two:?}");
+        }
+    }
+    // Whoever wants all pixels has them in one piece.
+    assert_eq!(whole.places[0].columns, 1);
+    assert_eq!(whole.pixels.height() as f32, height);
+    // Light and dark next to each other too.
+    let sheet = shots("Rows", &[("size", "300"), ("dark", "both")]).sheet(None);
+    assert!(sheet.places.iter().all(|place| place.columns > 1));
+}
+
+#[test]
+fn rows_begin_with_the_same_size_also_if_heights_differ() {
+    let props =
+        r#"[{"label": "A"}, {"label": "A label with so many words that it needs a second line"}]"#;
+    let shots = shots("Words", &[("props", props), ("size", "100,300,500")]);
+    assert_ne!(shots.all[0].size.height, shots.all[3].size.height);
+    assert_eq!(shots.group, 3);
+}
+
+#[test]
+fn nothing_to_be_seen() {
+    let mut nothing = shots("Nothing", &[("dark", "both")]);
+    assert!(
+        nothing
+            .sheet(None)
+            .places
+            .iter()
+            .all(|place| place.is_blank)
+    );
+    assert!(!shots("Save", &[]).sheet(None).places[0].is_blank);
 }
 
 #[test]

@@ -14,11 +14,33 @@ const LABEL: f32 = 13.0;
 const LINES: u32 = 3;
 
 /// One picture that a sheet is to have.
+#[derive(Clone)]
 pub(super) struct Cell {
     /// In px.
     pub size: Size,
     /// What is different about it: the parts of the label.
     pub label: Vec<String>,
+    /// From where to where in px each column goes, for one that is too high to be seen in one piece. Empty if it is.
+    pub columns: Vec<(f32, f32)>,
+}
+
+/// Where a picture goes.
+pub(super) struct Placed {
+    /// All of it.
+    pub area: IRect,
+    /// From which row of the picture on what is seen where: once, or once for each column.
+    pub parts: Vec<(usize, IRect)>,
+    label: (Paragraph, (i32, i32)),
+}
+
+impl Placed {
+    /// The place of the label.
+    #[cfg(test)]
+    pub fn label_area(&self) -> IRect {
+        let (label, (x, y)) = &self.label;
+        let size = label.size();
+        IRect::new(*x, *y, size.width.ceil() as i32, size.height as i32)
+    }
 }
 
 /// How large a sheet can get.
@@ -49,8 +71,8 @@ pub(super) struct Plan {
     pub scale: f32,
     /// What all pictures have in common.
     title: Option<(Paragraph, (i32, i32))>,
-    /// For each picture its place, and its label with its place.
-    pub cells: Vec<(IRect, Paragraph, (i32, i32))>,
+    /// The pictures, in their order.
+    pub cells: Vec<Placed>,
 }
 
 /// Everything that has to be known to make a plan.
@@ -78,6 +100,7 @@ impl Sheet<'_> {
                 || columns.is_multiple_of(group) && count.is_multiple_of(columns);
             let likes = match (is_even, count % columns) {
                 (true, _) => 1.0,
+                (false, 0) if group.is_multiple_of(columns) => 0.98,
                 (false, 0) => 0.9,
                 (false, _) => 0.75,
             };
@@ -127,14 +150,35 @@ impl Sheet<'_> {
     fn arrange(&mut self, columns: usize, scale: f32) -> Plan {
         let letters = (LETTERS * scale.max(1.0).powf(0.6)).round();
         let part = |size: f32| (letters * size).round() as i32;
-        let (margin, gap, under) = (part(1.4), part(1.6), part(0.45));
+        let (margin, gap, under, between) = (part(1.4), part(1.6), part(0.45), part(0.6));
+        // Each picture with the upper left corner at 0.
         let pictures = self.cells.iter().map(|cell| {
-            let side = |side: f32| ((side * scale).round() as i32).max(1);
-            (side(cell.size.width), side(cell.size.height))
+            let side = |side: f32| (side * scale).round() as i32;
+            let width = side(cell.size.width).max(1);
+            let whole = [(0.0, cell.size.height)];
+            let columns = match &cell.columns[..] {
+                [] => &whole[..],
+                columns => columns,
+            };
+            let parts = columns.iter().enumerate().map(|(at, (from, to))| {
+                let (from, to) = (side(*from), side(*to));
+                let left = at as i32 * (width + between);
+                (
+                    from as usize,
+                    IRect::new(left, 0, width, (to - from).max(1)),
+                )
+            });
+            parts.collect::<Vec<_>>()
         });
-        let pictures: Vec<(i32, i32)> = pictures.collect();
+        let pictures: Vec<Vec<(usize, IRect)>> = pictures.collect();
+        let sizes = pictures.iter().map(|parts| {
+            let width = parts.iter().map(|(_, part)| part.right).max();
+            let height = parts.iter().map(|(_, part)| part.bottom).max();
+            (width.unwrap_or(1), height.unwrap_or(1))
+        });
+        let sizes: Vec<(i32, i32)> = sizes.collect();
         let mut widths = vec![0; columns];
-        for (at, (width, _)) in pictures.iter().enumerate() {
+        for (at, (width, _)) in sizes.iter().enumerate() {
             let column = &mut widths[at % columns];
             *column = (*column).max(*width);
         }
@@ -158,8 +202,8 @@ impl Sheet<'_> {
             y += height + part(0.9);
         }
         let mut cells = Vec::new();
-        let mut labels = labels.into_iter();
-        for (row, pictures) in pictures.chunks(columns).enumerate() {
+        let (mut labels, mut pictures) = (labels.into_iter(), pictures.into_iter());
+        for (row, sizes) in sizes.chunks(columns).enumerate() {
             if row > 0 {
                 y += gap;
             }
@@ -167,21 +211,22 @@ impl Sheet<'_> {
             let heights = labels.iter().map(|label| label.size().height.ceil() as i32);
             let above = heights.max().unwrap_or(0);
             let mut x = margin;
-            for ((label, (width, height)), column) in labels.into_iter().zip(pictures).zip(&widths)
-            {
+            let row = labels.into_iter().zip(pictures.by_ref());
+            for (((label, parts), (width, height)), column) in row.zip(sizes).zip(&widths) {
                 let top = y + above + under;
                 // Next to its picture, also if others in the row have more lines.
                 let label_top = y + above - label.size().height.ceil() as i32;
-                cells.push((IRect::new(x, top, *width, *height), label, (x, label_top)));
+                let parts = parts.into_iter();
+                cells.push(Placed {
+                    area: IRect::new(x, top, *width, *height),
+                    parts: parts
+                        .map(|(from, part)| (from, moved(part, x, top)))
+                        .collect(),
+                    label: (label, (x, label_top)),
+                });
                 x += column + gap;
             }
-            y += above
-                + under
-                + pictures
-                    .iter()
-                    .map(|(_, height)| height)
-                    .max()
-                    .unwrap_or(&0);
+            y += above + under + sizes.iter().map(|(_, height)| height).max().unwrap_or(&0);
         }
         Plan {
             width,
@@ -191,6 +236,10 @@ impl Sheet<'_> {
             cells,
         }
     }
+}
+
+fn moved(area: IRect, x: i32, y: i32) -> IRect {
+    IRect::new(area.left + x, area.top + y, area.right + x, area.bottom + y)
 }
 
 /// The first part of a label stands out.
@@ -250,9 +299,11 @@ impl Plan {
         if let Some((title, at)) = &self.title {
             pen.write(&mut canvas, title, *at, colors);
         }
-        for (picture, label, at) in &self.cells {
-            fill(&mut canvas, picture.grow(1), paper.line);
-            pen.write(&mut canvas, label, *at, colors);
+        for cell in &self.cells {
+            for (_, part) in &cell.parts {
+                fill(&mut canvas, part.grow(1), paper.line);
+            }
+            pen.write(&mut canvas, &cell.label.0, cell.label.1, colors);
         }
         drop(canvas);
         sheet
@@ -260,12 +311,20 @@ impl Plan {
 }
 
 /// Puts a picture on a sheet.
-pub(super) fn place(sheet: &mut Pixmap, picture: &Pixmap, at: IRect) {
+pub(super) fn place(sheet: &mut Pixmap, picture: &Pixmap, at: &Placed) {
+    for (from, part) in &at.parts {
+        place_part(sheet, picture, *from, *part);
+    }
+}
+
+/// Puts the rows of a picture from one on where there is place for them.
+fn place_part(sheet: &mut Pixmap, picture: &Pixmap, from: usize, at: IRect) {
     let width = sheet.width() as usize;
     let columns = (picture.width() as usize).min(at.width());
     let rows = picture
         .pixels()
-        .chunks_exact(picture.width().max(1) as usize);
+        .chunks_exact(picture.width().max(1) as usize)
+        .skip(from);
     let start = at.top as usize * width + at.left as usize;
     let places = sheet.pixels_mut()[start..].chunks_mut(width);
     for (to, from) in places.zip(rows).take(at.height()) {

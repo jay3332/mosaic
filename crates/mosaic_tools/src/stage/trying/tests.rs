@@ -143,7 +143,12 @@ fn a_film() {
     assert_eq!(film.count(), 3);
     let sheet = film.sheet();
     assert_eq!(sheet.places.len(), 3);
-    let sizes = [0, 1, 2].map(|at| (sheet.places[at].width(), sheet.places[at].height()));
+    let sizes = [0, 1, 2].map(|at| {
+        (
+            sheet.places[at].area.width(),
+            sheet.places[at].area.height(),
+        )
+    });
     assert!(sizes.iter().all(|size| *size == sizes[0]), "{sizes:?}");
     // The window is higher than the button, but the pictures aren't.
     let (width, height) = sizes[0];
