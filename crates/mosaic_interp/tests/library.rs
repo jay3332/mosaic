@@ -455,7 +455,14 @@ fn background() {
     check("background.mos", source, BACKGROUND);
 }
 
-const ARRIVALS: &str = "";
+const ARRIVALS: &str = "works for one
+27
+works for two
+works for three
+6 27, and four was started
+works for four
+10
+nothing came";
 
 #[test]
 fn arrivals() {

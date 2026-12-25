@@ -1066,7 +1066,7 @@ Those that would find real mistakes, not those that show that it works.
 | | Step | What it touches | After | Size |
 | --- | --- | --- | --- | --- |
 | 1 | `b`, `gb` and `0b` | `mosaic_syntax`, `mosaic_check`, `editors/`, chapter 2 | | small |
-| 2 | **`in_background`, in place.** The special form with its three rules, all messages, `lambda.stale`, `ExprKind::Background`, rule 9, the interpreter in slices, `TestClock.work`. In C and JavaScript it runs in a turn of its own. From here on, programs can be written, and are right everywhere | `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, chapters 6 and 15, `skills/mosaic/references/state.md` | | medium |
+| 2 | **`in_background`, in place.** The special form with its three rules, all messages, `lambda.stale`, `ExprKind::Background`, rule 9, the interpreter in slices, `TestClock.work`. In C and JavaScript it runs in a turn of its own. From here on, programs can be written, and are right everywhere. *Built* | `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, chapters 6 and 15, `skills/mosaic/references/state.md` | | medium |
 | 3 | `turn.long`, `list.copied` | `mosaic_interp`, `mosaic_c/runtime`, `mosaic_js/runtime`, `mosaic_cli`, `mosaic_mcp` | 2 | small |
 | 4 | C: 118, texts with U+FFFD, `count:`, `free:`, `out` for texts, handles that keep others open | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt` (`foreign.rs`), `editors/`, chapter 18 | | medium |
 | 5 | `File` and `files` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `mosaic_tui`, `examples/` | 1 | medium |

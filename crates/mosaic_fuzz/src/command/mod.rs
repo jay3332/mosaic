@@ -203,11 +203,6 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             _ => return Err(format!("there is no option {arg}")),
         }
     }
-    let targets = ["js", "js-dev", "c", "c-gcc", "c-dev"];
-    let is_target = |part: &String| targets.contains(&part.as_str());
-    if !o.backends.is_empty() || o.parts.iter().any(is_target) {
-        o.set.allowed.works = false;
-    }
     Ok(o)
 }
 

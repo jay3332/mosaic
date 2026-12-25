@@ -144,7 +144,7 @@ features! {
     services,
     /// Tasks, and `async computed`.
     tasks,
-    /// Work in the background. The targets that make programs don't have it yet, so it is left out where they are asked for.
+    /// Work in the background.
     works,
     /// Views in slots.
     slots,

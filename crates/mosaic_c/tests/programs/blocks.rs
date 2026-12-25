@@ -142,12 +142,18 @@ fn blocks_of_the_examples() {
     each(&cases, &compare);
 }
 
-/// Any other program, to look into something: `FILE=…`.
+/// Any other program, or all in a folder, to look into something: `FILE=…`.
 #[test]
 #[ignore = "needs a file"]
 fn blocks_of_a_file() {
     let file = std::env::var("FILE").expect("FILE is the path of a program");
-    each(&[Case::new(std::path::Path::new(&file))], &compare);
+    let path = std::path::Path::new(&file);
+    let cases = if path.is_dir() {
+        Case::all(path)
+    } else {
+        vec![Case::new(path)]
+    };
+    each(&cases, &compare);
 }
 
 /// The programs that were written again in Mosaic.

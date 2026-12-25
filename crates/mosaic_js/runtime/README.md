@@ -300,6 +300,7 @@ yield* join(t);                                    // await t
 yield* all([begin(o, f()), begin(o, g())]);        // await (f(), g())
 yield* mapAsync(o, items, x => load(x), 4);        // await items.map_async(load, at_once: 4)
 yield* sleep(300); yield* frame();                 // clock.sleep, clock.frame
+yield* work(() => sum(rows2));                     // await in_background(() => rows.sum())
 ```
 
 - A task belongs to the instance `o`, whose removal cancels it, also when a handler or an `appear` in a block has started it. Cancelling runs `finally` from the inside out, at the `yield` where it waits.
@@ -308,6 +309,7 @@ yield* sleep(300); yield* frame();                 // clock.sleep, clock.frame
 - `frame()` gives the time from the turn that called it to the next frame, never below 0. The turn after it has the time of that frame, also for `clock.now()`, and not the later one at which the browser runs it.
 - `all` cancels its parts, the last one first, when whoever waits is cancelled. Tasks with names go on.
 - `sleep` counts from the time at which the turn began, so timers of the same length that a turn starts end in the order in which they were started.
+- `work` runs the function in a turn of its own, in place, after what else is due. It has everything that it reads: the compiler has made constants of it. In tests it is `testWork(clock, f)`, which asks the `TestClock` how long works take. `once(f)` works out a value at its first call.
 - A new operation of the platform: `yield wait(done => { …; return () => { /* stop it */ } })` inside a `function*`. `done(value)` runs a turn. `settled(promise)` waits for a promise.
 - What can be ready at once and must not run a turn: return without `yield`.
 
@@ -318,7 +320,8 @@ startLoads(o);                                                      // right aft
 ```
 
 - `watch(o, read, run, same)`: several values are an array, with a `same` for it. `run` gives the task if the block is async, which is cancelled when the value changes again, after the new value is remembered. `read` calls `share` for collections.
-- `load(o, bit, fallible, inputs, call, same)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`. `reload(o, list)` is `list.reload()`.
+- `load(o, bit, fallible, inputs, call, same, late, wraps)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`, and `wraps` if its value can be `none` itself. `reload(o, list)` is `list.reload()`.
+- `late` is there if the call only computes: `then => after(250, then)`. Then a run that is outdated may go on for so long, and if it arrives, it sets `_last` before the next one begins.
 - If something needs `self.width` or `self.height`, see section 8.
 
 ## 8. Contexts, services, surroundings, sizes

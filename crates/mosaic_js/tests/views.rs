@@ -149,6 +149,25 @@ fn test_blocks_in_node() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Any other program, or all in a folder, to look into something: `FILE=…`.
+#[test]
+#[ignore = "needs a file"]
+fn test_blocks_of_a_file() {
+    let file = std::env::var("FILE").expect("FILE is the path of a program");
+    let mut files = vec![file.clone()];
+    if let Ok(folder) = std::fs::read_dir(&file) {
+        let paths = folder.map(|file| file.expect("a file").path());
+        let paths = paths.filter(|path| path.extension().is_some_and(|end| end == "mos"));
+        files = paths.map(|path| path.display().to_string()).collect();
+        files.sort();
+    }
+    let all = files.iter();
+    let wrong: Vec<String> = all
+        .flat_map(|path| differences(path, true, run_tests_in_node))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The tests of a program that end in another way than in the interpreter, or print something else.
 fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
     let app = build(path, &Entry::Tests, is_dev);
