@@ -48,6 +48,7 @@ pub fn again(
                 "{} again when a file changes. Ctrl+C stops it.",
                 match call.command {
                     Some(command) if command.name == "test" => "Tests",
+                    Some(command) if command.name == "prove" => "Proves",
                     _ => "Checks",
                 }
             ));

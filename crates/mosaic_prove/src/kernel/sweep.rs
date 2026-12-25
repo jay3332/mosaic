@@ -126,8 +126,8 @@ impl Sweep {
     /// The values of new gates.
     fn simulate(&mut self) {
         for values in &mut self.values {
-            for at in values.len()..self.circuit.gates.len() {
-                let new = self.circuit.gates[at].value(
+            for gate in &self.circuit.gates[values.len()..] {
+                let new = gate.value(
                     |_| unreachable!("there are no new inputs"),
                     |lit| value(values, lit),
                 );
