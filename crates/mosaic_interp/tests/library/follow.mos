@@ -1,0 +1,54 @@
+//! Type arguments that follow from the only implementation of a trait.
+
+trait Puzzle<P> {
+  func size() -> P
+  func is_solved() -> bool
+}
+
+struct Net { w: int }
+extend Net: Puzzle<int> {
+  func size() -> int = w
+  func is_solved() -> bool = w == 1
+}
+
+struct Box<T> { item: T }
+extend<T> Box<T>: Puzzle<List<T>> {
+  func size() -> List<T> = [item]
+  func is_solved() -> bool = true
+}
+
+func ending<P, S: Puzzle<P>>(of: S) -> string = if of.is_solved() { "Solved" } else { "" }
+func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
+func other<P, S: Puzzle<P>>(of: S) -> string = ending(of)
+func shown<P, S: Puzzle<P>>(of: S, text: (P) -> string) -> string = text(of.size())
+func same<P: Equatable, S: Puzzle<P>>(of: S, as: P) -> bool = of.size() == as
+
+struct Game<P, S: Puzzle<P>> { puzzle: S }
+extend<P, S: Puzzle<P>> Game<P, S> {
+  func text() -> string = ending(puzzle)
+  computed size: P = puzzle.size()
+}
+
+type Small = int where self < 10
+trait Named<N> {
+  func name() -> N
+}
+extend int: Named<string> {
+  func name() -> string = "n$self"
+}
+func name_of<N, T: Named<N>>(of: T) -> N = of.name()
+
+test "follows" {
+  expect ending(Net(w: 1)) == "Solved"
+  expect size_of(Net(w: 3)) == 3
+  expect size_of(Box("a")) == ["a"]
+  expect other(Net(w: 2)) == ""
+  expect shown(Net(w: 2), n => "${n + 1}") == "3"
+  expect shown(Box(2), l => "${l.count}") == "1"
+  expect same(Net(w: 2), as: 2)
+  expect Game(Net(w: 1)).text() == "Solved"
+  expect Game(Net(w: 1)).size == 1
+  expect [Net(w: 1), Net(w: 2)].map(ending) == ["Solved", ""]
+  let small: Small = 3
+  expect name_of(small) == "n3"
+}

@@ -35,6 +35,7 @@ Every item is either covered by a containment test or is a limit of this list, n
 - A font can make a text as wide as it wants within limits: a digit, a sign or a small letter of ASCII is at most as wide as its size, and any other letter that is usual in texts of the program (Latin, Greek, Cyrillic, `m`, `w`, `%`, `&`, `@`) 1.5 times, or 8 px if that is more. So `"99+"` at 12 px surely fits into 36 px, as does a number that is known to have at most three digits, and a text from outside, which can have any letters and any number of them, has no limit. Equal texts in the same font have the same width, the least width is that of the longest word or less, and the baseline is within one size of the middle of the line. `tests/fonts.rs` asks the bundled fonts about the letters; a font that somebody brings along and that is wider than that is a limit of the model.
 - What a component gets as `children` can be any views of any size. Their boxes are among `children` and `descendants`. What they are and what is inside of them belongs to whoever passes them in, so `texts`, `images` and `controls` don't have them.
 - With an `app`, only its themes are in use. Without one, any theme of the program may be, except for `TerminalTheme`, whose sizes are for cells of a terminal.
+- The locale is one that `Locale.of` or the settings of a person can give: a language that the program has, with any region or none. Statements hold in all of them. A `Locale` that a program makes by hand from a tag that it doesn't have is a limit of the model. The direction of the layout isn't tied to the language, because `direction` can be set by itself.
 - What a function from outside gives (`format` of a property, for example) can be anything at every call. In an example it gives the same each time.
 
 ## Values
@@ -48,6 +49,7 @@ An expression of the program is evaluated symbolically.
 | `bool` | Formula |
 | enum, optional | Tag (one boolean per case, exactly one holds) and the payloads of each case, made when first needed |
 | struct, tuple | Its parts |
+| `Locale` | A tag that is one of the languages of the program, or one of them with an unknown region. Texts of the program are known for each. A program with many languages is looked at in four of them at a time, because the solver gives up on all at once. What a function such as `date.text()` gives is any text, a different one for each language. An example says "the language is `de`" |
 | `string` | Unknown text with `count` ≥ 0, its natural and least width per font (`string` constants included, since fonts differ), and equality with constants |
 | list, map, set | Count ≥ 0, and items made when first needed: item *i* for a symbolic *i* satisfies the item type |
 | `Color` | Constant, or unknown |

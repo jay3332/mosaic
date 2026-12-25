@@ -29,7 +29,9 @@ use mosaic_ir::ThemeId;
 use mosaic_scene::{NodeId, Str};
 
 pub use compare::{compare, equal, hash, identical, same_key, unchanged};
-pub(crate) use compare::{float_bits, same_image};
+pub(crate) use compare::{
+    equal_or_shared, float_bits, identical_at_a_look, identical_in, same_image,
+};
 pub use fields::Fields;
 pub use func::{Block, Callee, Closure, View};
 pub use list::{List, ListIter, MOST_BYTES, MOST_ITEMS, room_for};

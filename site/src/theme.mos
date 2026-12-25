@@ -47,7 +47,6 @@ export theme Site {
     green: Color = #52b870
     on_green: Color = #10112a
     indigo: Color = #585ade
-    on_indigo: Color = #ffffff
     violet: Color = #9a63c5
     orchid: Color = #bb69c0
   }

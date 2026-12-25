@@ -77,10 +77,17 @@ func walked(from: Point) -> Point {
   at *= from
   return at
 }
+func grown(from: float2, by: int64) -> float2 {
+  var at = from
+  at *= by
+  return at
+}
 >> type.operator 4:3 `at += 1px`: `+` doesn't work between a `Point` and a `px`
 >>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
 >> type.operator 5:3 `at *= from`: `*` doesn't work on a `Point`
 >>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+>> type.operator 10:3 `at *= by`: `*` doesn't work between a `float2` and an `int64`
+>>   fix (likely): make the `int64` a `float`: 10:9 `by` -> `by.to_float()`
 
 ## Own structs have none
 
@@ -105,6 +112,6 @@ enum Kind { case float4 }
 
 func lit(color: vec3, light: Vector3) -> float3 = color * light
 >> name.unknown 2:17 `vec3`: there is no type `vec3` here
->>   fix (certain): use `float3`: 2:17 `vec3` -> `float3`
+>>   fix (likely): use `float3`: 2:17 `vec3` -> `float3`
 >> name.unknown 2:30 `Vector3`: there is no type `Vector3` here
->>   fix (certain): use `float3`: 2:30 `Vector3` -> `float3`
+>>   fix (likely): use `float3`: 2:30 `Vector3` -> `float3`

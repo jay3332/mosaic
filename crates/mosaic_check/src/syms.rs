@@ -34,6 +34,7 @@ symbols! {
     over = "over",
     comparable = "Comparable",
     describable = "Describable",
+    by = "string.by",
 }
 
 /// The names that the language gives a meaning.

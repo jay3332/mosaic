@@ -39,8 +39,6 @@ impl Scene {
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
         }
-        // Nodes with someone who was told a size, which happens once in a frame.
-        let mut told = Vec::new();
         let mut scrolls_told = false;
         let mut looks = 0;
         let mut endless = false;
@@ -50,7 +48,7 @@ impl Scene {
                 // Something changes back and forth, like a view that is wide only while it is narrow.
                 break;
             }
-            if self.tell_sizes(&mut told, host, now) {
+            if self.tell_sizes(host, now) {
                 continue;
             }
             host.mounted(self, now);
@@ -74,7 +72,7 @@ impl Scene {
                 break;
             }
         }
-        for ix in told {
+        for ix in std::mem::take(&mut self.told) {
             if let Some(own) = &mut self.nodes[ix].own {
                 let watchers = own.watchers.iter_mut().chain(&mut own.listener);
                 watchers.for_each(|watcher| watcher.told = false);
@@ -361,7 +359,7 @@ impl Scene {
 
     /// Tells those about a new size that watch it, except who heard about one in this frame already. The first size doesn't
     /// count for that. True if someone was told something.
-    fn tell_sizes(&mut self, told: &mut Vec<u32>, host: &mut dyn Host, now: f64) -> bool {
+    fn tell_sizes(&mut self, host: &mut dyn Host, now: f64) -> bool {
         let mut list = std::mem::take(&mut self.resized);
         list.retain(|&ix| self.nodes[ix].has(Flags::RESIZED));
         self.sort_by_tree(&mut list);
@@ -385,7 +383,7 @@ impl Scene {
             }
             let mut all = own.watchers.iter().chain(&own.listener);
             if all.clone().any(|watcher| watcher.told) {
-                told.push(ix);
+                self.told.push(ix);
             }
             if all.any(|watcher| watcher.has_news(size)) {
                 // They hear about it in the next frame.

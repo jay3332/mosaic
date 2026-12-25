@@ -162,6 +162,7 @@ impl<'a> Checker<'a> {
                 name: field.name.name,
                 ty,
                 default: None,
+                is_private: field.is_private,
             });
         }
         let mut generics = std::mem::take(&mut self.program.structs[id].generics);
@@ -271,6 +272,7 @@ impl<'a> Checker<'a> {
             let block = self.extends.push(Extend {
                 module: place.module,
                 seen: Visibility::Everywhere,
+                seen_alone: Visibility::Everywhere,
                 generics: self.program.structs[id].generics.clone(),
                 ty,
                 implements: None,
@@ -303,6 +305,7 @@ impl<'a> Checker<'a> {
             let block = self.extends.push(Extend {
                 module: place.module,
                 seen: Visibility::Everywhere,
+                seen_alone: Visibility::Everywhere,
                 generics: self.program.enums[id].generics.clone(),
                 ty,
                 implements: None,
@@ -365,21 +368,23 @@ impl<'a> Checker<'a> {
         };
         let implements = ast.implements.as_ref().map(|t| self.trait_ref(t, &scope));
         self.settle(from, &mut generics);
-        let seen = if ast.implements.is_some() {
+        let package = self.modules[module].package;
+        let is_std = package == crate::project::STD_PACKAGE;
+        let is_trait = ast.implements.is_some();
+        let seen_alone = if is_std && (is_trait || exported) {
+            // Extensions in the library are part of the library's types.
             Visibility::Everywhere
         } else if !exported {
             Visibility::Module(module)
         } else {
-            let package = self.modules[module].package;
             match self.package_of(ty) {
                 Some(own) if own == package => Visibility::Everywhere,
                 _ => Visibility::Package(package),
             }
         };
-        // Extensions in the library are part of the library's types.
-        let seen = match seen {
-            Visibility::Package(p) if p == crate::project::STD_PACKAGE => Visibility::Everywhere,
-            other => other,
+        let seen = match is_trait {
+            true if !is_std => Visibility::Users(package),
+            _ => seen_alone,
         };
         if ty == TypeTable::ERROR {
             return;
@@ -388,6 +393,7 @@ impl<'a> Checker<'a> {
         let block = self.extends.push(Extend {
             module,
             seen,
+            seen_alone,
             generics,
             ty,
             implements: implements.flatten(),

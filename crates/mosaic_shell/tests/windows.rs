@@ -478,13 +478,13 @@ fn keys_and_text() {
     d.probe.forget();
     press(VK_A);
     d.probe
-        .wait_for(&[r#"pressed: true, named: Character, character: "a", text: "a", physical: KeyA, repeat: false"#]);
+        .wait_for(&[r#"pressed: true, named: Character, character: "a", base: "a", text: "a", physical: KeyA, repeat: false"#]);
     d.probe.wait_for(&["pressed: false", "physical: KeyA"]);
     with(VK_SHIFT, VK_A);
     d.probe.wait_for(&["Modifiers", "shift: true"]);
     d.probe.wait_for(&["named: Shift"]);
     d.probe.wait_for(&[
-        r#"character: "A", text: "A", physical: KeyA"#,
+        r#"character: "A", base: "a", text: "A", physical: KeyA"#,
         "shift: true",
     ]);
     // What no key types comes as text, also in two halves.
@@ -495,7 +495,8 @@ fn keys_and_text() {
     with(VK_CONTROL, VK_C);
     let line = d.probe.wait_for(&["pressed: true", "physical: KeyC"]);
     assert!(
-        line.contains(r#"character: "c", text: "", "#) && line.contains("shortcut: true"),
+        line.contains(r#"character: "c", base: "c", text: "", "#)
+            && line.contains("shortcut: true"),
         "{line}"
     );
     for k in [VK_RETURN, VK_LEFT, VK_F5, VK_F10, VK_BACK] {
@@ -528,7 +529,8 @@ fn keys_and_text() {
     d.probe.wait_for(&["pressed: true", "physical: KeyI"]);
     d.probe.forget();
     type_text("ü");
-    d.probe.wait_for(&["Key", r#"character: "ü", text: "ü""#]);
+    d.probe
+        .wait_for(&["Key", r#"character: "ü", base: "ü", text: "ü""#]);
 }
 
 /// Types Japanese with the input method of Windows, if the user has it: `Add-WindowsCapability -Online -Name Language.Basic~~~ja-JP~0.0.1.0`.
