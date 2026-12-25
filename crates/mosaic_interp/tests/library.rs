@@ -464,7 +464,7 @@ fn parts_of_texts() {
         struct Head { order: int = 0 }\n\
         const files = markdown.files<Head>(\"all\", at: name => \"/$name\")\n\
         const texts = asset.names(\"all\").filter(name => name.ends_with(\".md\")).map(name => asset.text(\"all/$name\"))\n\
-        func moved(to: string) -> string = if to == \"x.md\" { \"/x\" } else if to == \"p.png\" { \"all/p.png\" } else { to }\n\
+        func moved(to: string) -> string = if to == \"x.md\" || to.starts_with(\"x.md#\") { \"/x\" + to.slice(4) } else if to == \"p.png\" { \"all/p.png\" } else { to }\n\
         test \"parts and the whole\" {\n\
           expect files.count == texts.count && files.count > 400\n\
           for (i, file) in files.enumerated() {\n\
