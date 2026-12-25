@@ -10,27 +10,29 @@ const GAP = 4;
  * Puts a card above or below a line. It is as high as it wants to be, or as there is room.
  * @param {HTMLElement} card It has `position: fixed`, and `--room` in its `max-height`.
  * @param {{ left: number, top: number, bottom: number }} line
- * @param {boolean} [wantsAbove] Above if there is enough room.
- * @returns {boolean} Whether it is above.
+ * @param {{ side?: 'above' | 'below', isOnlyThere?: boolean, top?: number }} [options] `side`: where it goes if there is enough room, or in any case with `isOnlyThere`.
+ *   `top`: how far up it may go. That is the end of the bar, if nothing is said.
+ * @returns {{ isAbove: boolean, isWhole: boolean }} `isWhole`: whether there is enough room for all of it.
  */
-export const putNear = (card, line, wantsAbove = false) => {
-  const { style } = card, above = line.top - GAP - get('program').getBoundingClientRect().top - GAP, below = innerHeight - EDGE - line.bottom - GAP;
+export const putNear = (card, line, { side = 'below', isOnlyThere = false, top = get('program').getBoundingClientRect().top + GAP } = {}) => {
+  const { style } = card, above = line.top - GAP - top, below = innerHeight - EDGE - line.bottom - GAP;
   style.removeProperty('--room');
-  const { width, height } = card.getBoundingClientRect(), isAbove = wantsAbove ? above >= height || above >= below : below < height && above > below;
-  style.setProperty('--room', `${Math.max(isAbove ? above : below, 0)}px`);
+  const { width, height } = card.getBoundingClientRect();
+  const isAbove = isOnlyThere ? side === 'above' : side === 'above' ? above >= height || above >= below : below < height && above > below, room = Math.max(isAbove ? above : below, 0);
+  style.setProperty('--room', `${room}px`);
   style.left = `${Math.max(Math.min(line.left, innerWidth - EDGE - width), EDGE)}px`;
   // It grows away from the line.
   style.top = isAbove ? 'auto' : `${line.bottom + GAP}px`;
   style.bottom = isAbove ? `${innerHeight - line.top + GAP}px` : 'auto';
-  return isAbove;
+  return { isAbove, isWhole: room >= height };
 };
 
 /** Puts a card beside another one, where there is room for it. Gives whether there is. @param {HTMLElement} card @param {HTMLElement} other @param {number} least */
 export const putBeside = (card, other, least) => {
   const { style } = card, { left, right, top, bottom } = other.getBoundingClientRect(), after = innerWidth - EDGE - right - GAP, before = left - EDGE - GAP;
-  const isAfter = after >= Math.min(card.getBoundingClientRect().width, Math.max(least, before));
   if (Math.max(after, before) < least) return false;
-  style.maxWidth = `${isAfter ? after : before}px`;
+  const isAfter = after >= least;
+  style.setProperty('--width', `${isAfter ? after : before}px`);
   style.left = isAfter ? `${right + GAP}px` : 'auto';
   style.right = isAfter ? 'auto' : `${innerWidth - left + GAP}px`;
   const isHung = other.style.bottom === 'auto';

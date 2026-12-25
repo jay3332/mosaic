@@ -21,10 +21,10 @@ import { textIn, written } from './words.js';
 
 /** After one of these there may be something without a letter. The server knows whether. */
 const SIGNS = '.(,:{$ ';
-/** So long nobody types before the first entry is explained, although nobody has chosen it, and before its picture is asked for. */
+/** So long nobody types before it is said aloud that there is a list, and before pictures are asked for. */
 const REST = 600, SOON = 80;
 /** Documentation needs so many pixels beside the list. */
-const LEAST = 220;
+const LEAST = 240;
 /** So many entries are in the row of a phone. */
 const ROW = 24;
 
@@ -60,6 +60,7 @@ export class Completion {
    * @param {(method: string, params: object, options?: { isLast?: boolean }) => Promise<any>} heard.ask
    * @param {() => boolean} heard.isTouched Whether the keyboard is one on the screen.
    * @param {(places: import('./snippet.js').Place[]) => void} heard.done Something was inserted, with these places to fill in.
+   * @param {() => void} heard.show The list is there now.
    */
   constructor(editor, { card, about, row }, heard) {
     this.#editor = editor;
@@ -89,8 +90,9 @@ export class Completion {
   get isShown() {
     return !this.#card.hidden || !this.#row.hidden;
   }
-  get isAbove() {
-    return !this.#card.hidden && this.#isAbove;
+  /** On which side of the line the list is. */
+  get side() {
+    return this.#card.hidden ? undefined : this.#isAbove ? 'above' : 'below';
   }
 
   /** Something was typed, or changed in another way. @param {Piece} change @param {How} how */
@@ -113,11 +115,9 @@ export class Completion {
 
   /** Whether what is typed still is about the same word. @param {number} first @param {number} start @param {string} letter */
   #goesOn(first, start, letter) {
-    const word = this.#editor.text.slice(first, start);
-    if (!word || [...word].every(isLetter)) return true;
-    // Names of modules have other signs in them too.
-    const small = word.toLowerCase();
-    return !!this.#offer?.entries.some(({ searched }) => searched.toLowerCase().startsWith(small)) || isLetter(letter) && this.#offer === undefined;
+    const word = this.#editor.text.slice(first, start), small = word.toLowerCase();
+    // Names of modules have other signs in them too, but after one that asks something else begins.
+    return [...word].every(isLetter) || !SIGNS.includes(letter) && !!this.#offer?.entries.some(({ searched }) => searched.toLowerCase().startsWith(small));
   }
 
   /** Somebody wants to see what there is. */
@@ -139,7 +139,8 @@ export class Completion {
     const items = /** @type {any[]} */ (Array.isArray(answer) ? answer : answer?.items ?? []);
     // Since the question, only letters were typed or deleted in the same word, so the places are still right.
     const entries = items.map(item => entryOf(editor, item, at)), chosen = this.#isChosen && this.#found[this.#at]?.entry.name;
-    this.#offer = { from: Math.min(from, ...entries.slice(0, 1).map(entry => entry.from)), entries, isPart: !!answer?.isIncomplete };
+    // After a point, the server may mean another word than the one that the question began with.
+    this.#offer = { from: entries[0]?.from ?? from, entries, isPart: !!answer?.isIncomplete };
     this.#update(this.#caret, at);
     if (!this.isShown) {
       if (isWanted) say('There are no suggestions');
@@ -178,12 +179,10 @@ export class Completion {
       this.#tellThatItIsThere();
     }
     this.#all.style.setProperty('--count', String(this.#found.length));
-    if (isNew) this.place();
+    if (isNew) this.place(), this.#heard.show();
     this.#card.scrollTo(0, 0);
     this.#fill();
     this.#about.hidden = true;
-    clearTimeout(this.#resting);
-    this.#resting = setTimeout(() => this.#explain(), REST);
     clearTimeout(this.#soon);
     this.#soon = setTimeout(() => this.#draw(), SOON);
   }
@@ -199,7 +198,7 @@ export class Completion {
     if (this.#card.hidden || !this.#offer) return;
     const { left, top, bottom } = this.#editor.rectOf(this.#offer.from), padding = 2.125 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     // Names are right below what is typed.
-    this.#isAbove = putNear(this.#card, { left: left - padding, top, bottom });
+    this.#isAbove = putNear(this.#card, { left: left - padding, top, bottom }).isAbove;
     if (!this.#about.hidden) this.#about.hidden = !putBeside(this.#about, this.#card, LEAST);
   }
 
@@ -279,7 +278,7 @@ export class Completion {
 
   /** Icons are best shown as what they are. The server only has their pictures when somebody asks for them, so this is done for those that can be seen, after a rest. */
   async #draw() {
-    const entries = [...this.#all.children].map(option => this.#found[Number(option.id.split('-')[1])]?.entry).filter(entry => entry?.item.kind === 21 && entry.name.startsWith('.') && !entry.about);
+    const entries = [...this.#all.children].map(option => this.#found[Number(option.id.split('-')[1])]?.entry).filter(entry => entry?.item.kind === 21 && (entry.name.startsWith('.') || entry.details === 'IconData') && !entry.about);
     if (!entries.length) return;
     await Promise.all(entries.map(entry => this.#aboutOf(entry).then(text => pictures.set(entry, written(text).map(block => block.querySelector('.picture')).find(Boolean) ?? undefined))));
     if (!this.#card.hidden) this.#fill();

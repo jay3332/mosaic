@@ -442,7 +442,7 @@ const links = new Links(get('tip').parentElement, { isMac, editor: inSight, ask:
 get('editor').addEventListener('scroll', () => {
   hover.hide();
   completion.place();
-  signature.follow();
+  signature.place();
 }, { passive: true });
 
 /** Goes to where something is declared. @param {Editor} from @param {number} at */
@@ -579,8 +579,9 @@ const completion = new Completion(editor, { card: get('suggestions'), about: get
     places.begin(all);
     signature.typed('keys');
   },
+  show: () => signature.place(),
 });
-const signature = new Signature(editor, get('signature'), { ask: tellHere, isBelow: () => completion.isAbove });
+const signature = new Signature(editor, get('signature'), { ask: tellHere, taken: () => completion.side });
 
 // ---- The right side
 

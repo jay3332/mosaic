@@ -68,7 +68,8 @@ export class Hover {
     if (this.#card.contains(/** @type {Node} */ (target)) || this.#hasFocus) return;
     this.#resting = setTimeout(() => {
       const editor = this.#heard.editor(), at = buttons ? undefined : editor.placeAt(clientX, clientY), shown = this.#shown;
-      if (at === undefined) this.hide();
+      // Another card is in between, or a button.
+      if (at === undefined || target !== editor.area) this.hide();
       else if (shown?.editor !== editor || at < shown.from || at >= Math.max(shown.to, shown.from + 1)) this.#look(editor, at, false);
     }, this.isShown ? LEAVE : REST);
   }
@@ -111,7 +112,7 @@ export class Hover {
     this.#shown = { editor, from, to };
     const { left, top, bottom } = editor.rectOf(from);
     // The lines below are those that somebody reads next.
-    putNear(card, { left: left - 12, top, bottom }, true);
+    putNear(card, { left: left - 12, top, bottom }, { side: 'above' });
   }
 
   /** Shows these problems, and nothing else. @param {Problem[]} problems @param {Editor} editor @param {number} at */
