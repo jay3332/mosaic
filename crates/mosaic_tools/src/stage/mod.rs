@@ -257,7 +257,8 @@ impl Stage {
         outside.expect("a stage begins with it, and a session keeps its platform")
     }
 
-    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one.
+    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this
+    /// one if the program gave it one, or its name in the program.
     pub fn name(&mut self) -> String {
         let mut name = match (&self.play.subject, &self.play.program.app) {
             (Subject::App(place), Some(app)) => match place {
@@ -272,6 +273,10 @@ impl Stage {
             let title = titles.iter().rev().find(|(of, _)| *of == window);
             if let Some((_, title)) = title {
                 name.push_str(&format!(" {title:?}"));
+            } else if let Some(app) = &self.play.program.app
+                && let Some(declared) = app.windows.get(window as usize)
+            {
+                name.push_str(&format!(" {}", declared.name));
             }
         }
         name
