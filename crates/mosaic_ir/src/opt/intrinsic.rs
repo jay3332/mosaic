@@ -1,7 +1,7 @@
 //! Pure intrinsics on known values.
 //!
-//! What gives different results on different backends, such as the case of letters outside of Latin and Cyrillic (which depends on the version
-//! of Unicode), is left to the program.
+//! What gives different results on different backends, such as the case of a few letters that depends on the version of Unicode, is left to the
+//! program.
 
 use std::sync::Arc;
 
@@ -17,10 +17,25 @@ fn i32_of(value: i128) -> Result<i32> {
     i32::try_from(value).map_err(|_| Stop::Unknown)
 }
 
-/// Whether every version of Unicode that is in use says the same about the case of this character, and whether it is a letter: Latin with the
-/// accents of most languages in Europe, and Cyrillic.
+/// Whether every version of Unicode that is in use says that this is a letter, or that it isn't: Latin with the accents of most languages in
+/// Europe, and Cyrillic.
 fn is_settled(c: char) -> bool {
     matches!(c, '\0'..='\u{17f}' | '\u{400}'..='\u{45f}')
+}
+
+/// Whether the upper and lower case of each character are the same in Unicode 12.1, which is from 2019, and in 17. They are for all but 196,
+/// which got another case since then, or are new themselves.
+fn has_settled_cases(text: &str) -> bool {
+    !text.chars().any(|c| {
+        matches!(c, '\u{19b}' | '\u{264}' | '\u{1c89}'..='\u{1c8a}' | '\u{2c2f}' | '\u{2c5f}' | '\u{a7c0}'..='\u{a7dc}'
+            | '\u{a7f5}'..='\u{a7f6}' | '\u{10570}'..='\u{105bc}' | '\u{10d50}'..='\u{10d85}' | '\u{16ea0}'..='\u{16ed3}')
+    })
+}
+
+/// Whether the lower case of a text depends on what stands around a letter: `Σ` is `ς` at the end of a word, and what belongs to a word is another
+/// question for Unicode.
+fn has_sigma_in_word(text: &str) -> bool {
+    text.contains('Σ') && text != "Σ"
 }
 
 /// Clamps a position to `0..=count`.
@@ -169,8 +184,10 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             let found = c::index_of(s, part, i32_of(*from)?);
             Ok(Value::option(found.map(|i| Int(i as i128))))
         }
-        ("string.upper", [Str(s)]) if s.chars().all(is_settled) => Ok(Value::text(c::upper(s))),
-        ("string.lower", [Str(s)]) if s.chars().all(is_settled) => Ok(Value::text(c::lower(s))),
+        ("string.upper", [Str(s)]) if has_settled_cases(s) => Ok(Value::text(c::upper(s))),
+        ("string.lower", [Str(s)]) if has_settled_cases(s) && !has_sigma_in_word(s) => {
+            Ok(Value::text(c::lower(s)))
+        }
         ("string.replace", [Str(s), Str(part), Str(with)]) => {
             // Never more pieces than characters, each at most as long as `with`.
             if s.len().saturating_mul(with.len().max(1)) > LONGEST * 16 {

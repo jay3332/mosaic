@@ -301,9 +301,16 @@ func c(text: string, pattern: string) -> bool = Regex.of(pattern).matches(text)
 func a(text: string) -> bool = Regex.of("(?i)é(").matches(text)
 func b(text: string) -> bool = Regex.of("(?i)ж(").matches(text)
 func c(text: string) -> bool = Regex.of("(?i)é").matches(text)
+func d(text: string) -> bool = Regex.of("(?i)Σµა(").matches(text)
+func e(text: string) -> bool = Regex.of("(?i)[α-ω").matches(text)
+func f(text: string) -> bool = Regex.of("(?i)[α-ω]+").matches(text)
 >> const.stops 1:32 `Regex.of("(?i)é(")`: this call can't be computed, because it panics with "the pattern “(?i)é(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
 >> const.stops 2:32 `Regex.of("(?i)ж(")`: this call can't be computed, because it panics with "the pattern “(?i)ж(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 4:32 `Regex.of("(?i)Σµა(")`: this call can't be computed, because it panics with "the pattern “(?i)Σµა(” is wrong at character 8: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 5:32 `Regex.of("(?i)[α-ω")`: this call can't be computed, because it panics with "the pattern “(?i)[α-ω” is wrong at character 5: This “[” is never closed. For the character itself, write “\[”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
 
 ## numbers of the library that would stop
