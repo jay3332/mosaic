@@ -1,6 +1,5 @@
 //! Which request is answered by what.
 
-use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -9,10 +8,10 @@ use mosaic_base::obj;
 use mosaic_check::Project;
 
 use crate::analysis::Analysis;
+use crate::answers::Answers;
 use crate::packages::Target;
 use crate::protocol::{Problem, Reply, uri};
 use crate::question::Question;
-use crate::server::Server;
 use crate::{
     actions, colors, completion, definition, folding, formatting, highlight, hints, hover, preview,
     references, rename, selection, signature, symbols, tokens,
@@ -49,12 +48,7 @@ const CHECKED: &[(&str, Checked)] = &[
 ];
 
 /// Answers a request.
-pub fn reply<W: Write>(
-    server: &mut Server<W>,
-    method: &str,
-    params: &Json,
-    stop: &AtomicBool,
-) -> Reply {
+pub fn reply(server: &mut Answers, method: &str, params: &Json, stop: &AtomicBool) -> Reply {
     let Some(method) = method.strip_prefix("textDocument/") else {
         return match method {
             "workspace/symbol" => symbols::of_workspace(server, params, stop),
@@ -102,15 +96,17 @@ fn unknown(method: &str) -> Problem {
     Problem::Unknown(format!("`{method}` isn't there"))
 }
 
-fn target<W>(server: &mut Server<W>, params: &Json) -> Result<Target, Problem> {
+fn target(server: &mut Answers, params: &Json) -> Result<Target, Problem> {
     let uri = uri(params)?;
-    let document = server.documents.get(uri);
-    let target = document.and_then(|document| server.packages.find(document));
+    let target = match server.documents.get(uri) {
+        Some(document) => server.packages.find(document),
+        None => server.packages.given(uri),
+    };
     target.ok_or_else(|| Problem::Invalid(format!("`{uri}` isn't open")))
 }
 
-fn question<'a, W>(
-    server: &'a mut Server<W>,
+fn question<'a>(
+    server: &'a mut Answers,
     target: Target,
     params: &'a Json,
     stop: &'a AtomicBool,

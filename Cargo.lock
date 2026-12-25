@@ -620,6 +620,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_js",
+ "mosaic_lsp",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
