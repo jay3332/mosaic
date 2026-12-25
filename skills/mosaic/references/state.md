@@ -195,6 +195,43 @@ component ProductScreen {
 
 A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
 
+## What stays after closing
+
+`storage` keeps texts between runs, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
+
+```mosaic
+struct Item { name: string, bought: bool = false }
+
+component Shopping {
+  consume storage
+  state items = json.decode<List<Item>>(storage.get("items") ?? "[]").or([])
+  state draft = ""
+  watch items { storage.set("items", json.encode(items)) }
+
+  func add() {
+    let name = draft.trim()
+    if name != "" && !items.any(item => item.name == name) { items.push(Item(name: name)) }
+    draft = ""
+  }
+
+  Column(gap: space.md) {
+    TextField(label: "Thing to buy", value: bind draft, on submit => add())
+    for (i, item) in items.enumerated() key item.name {
+      Checkbox(label: item.name, value: bind items[i].bought)
+    }
+  }
+}
+
+test "keeps the list after closing" {
+  let today = render Shopping()
+  today.find(.text_field, "Thing to buy").type("Milk")
+  today.press(.enter)
+  today.find(.checkbox, "Milk").click()
+  let tomorrow = render Shopping()
+  expect tomorrow.find(.checkbox, "Milk").checked == true
+}
+```
+
 ## The system
 
 These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.

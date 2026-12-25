@@ -181,6 +181,13 @@ pub const COMMANDS: &[Command] = &[
                 value: None,
             },
             LIMIT,
+            Opt {
+                name: "edited",
+                letter: None,
+                about: "For the hooks of programs for agents: reads from standard input which files were just changed, and answers with \
+                        their problems in the form that the program knows",
+                value: None,
+            },
         ],
         example: "mosaic check examples/mail --watch",
         run: check::check,
@@ -479,7 +486,8 @@ pub const COMMANDS: &[Command] = &[
         name: "docs",
         about: "Finds and shows documentation of the library and the package",
         details: "A name shows everything about it: `Button`, `List.sorted`, `color.accent`. Other words find what they describe. \
-                  `tokens` lists the tokens of the theme, and nothing gives all names.",
+                  `tokens` lists the tokens of the theme, and nothing gives all names. The guides for coding agents are here as well: `mosaic`, \
+                  `mosaic-design`, `references/state.md`.",
         arguments: &[Argument {
             name: "words",
             about: "A name, or what it should do",
@@ -550,7 +558,8 @@ pub const COMMANDS: &[Command] = &[
         about: "Runs the server for coding agents, which they start by themselves",
         details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
                   keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
-                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.\n\n\
+                  It reads nothing outside of the folder. If the agent starts it somewhere else, name the folder after `mcp`. \
+                  Without that, in the folder of a plugin or in your own one, the first whole path that the agent gives decides.\n\n\
                   With `--http` it is for agents on this computer that can only connect to an address. Who has the address can use the \
                   server, so give it to nobody else.",
         arguments: &[Argument {
@@ -583,7 +592,9 @@ pub const COMMANDS: &[Command] = &[
         details: "The guides are about this version of Mosaic. Run it again after an update: guides that nobody has changed are replaced.\n\n\
                   They go into `.agents/skills`, which most agents read, and into `.claude/skills` for Claude Code. If the folder has \
                   `.junie` or `.cline`, they go in there, too. For other agents, name the folder where they keep their skills: if it is \
-                  called `skills`, the guides go straight into it.",
+                  called `skills`, the guides go straight into it.\n\n\
+                  Zed has no plugins that bring a server. If the folder is your home folder, the server goes into the settings of Zed, too. It asks \
+                  before it changes settings that are there.",
         arguments: &[],
         options: &[Opt {
             name: "install",
