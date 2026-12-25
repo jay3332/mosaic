@@ -764,6 +764,40 @@ mod tests {
         scene
     }
 
+    /// A box with a hole in every side, on a floor. Light comes through the holes to its inside.
+    fn box_with_holes(both_sides: bool) -> Scene {
+        use crate::texture::{Look, Picture, Pictures, Textures};
+        let hole = Picture {
+            width: 4,
+            height: 4,
+            pixels: (0..16)
+                .map(|i| {
+                    let is_hole = [5, 6, 9, 10].contains(&i);
+                    [255, 255, 255, if is_hole { 0 } else { 255 }]
+                })
+                .collect(),
+        };
+        let pictures = Pictures {
+            color: Some(&hole),
+            ..Pictures::default()
+        };
+        let sharp = Look {
+            sharp: true,
+            ..Look::default()
+        };
+        let material = Material {
+            both_sides,
+            cover: Cover::Cut(0.5),
+            textures: Textures::pack(&pictures, false, sharp).unwrap(),
+            ..Material::new(0xff_ffff)
+        };
+        let mut scene = Scene::new();
+        scene.add(thing(Mesh::plane(9.0, 9.0)), Place::ORIGIN);
+        let holes = Thing::Mesh(Arc::new(Mesh::cuboid(4.0, 3.0, 4.0)), Arc::new(material));
+        scene.add(holes, Place::at(0.0, 1.6, 0.0).turned(Turn::y(20.0)));
+        scene
+    }
+
     /// Compares what the texture with shadows says with rays from the light, to everything that is seen.
     #[test]
     fn shadows_are_where_rays_say() {
@@ -776,8 +810,11 @@ mod tests {
                 vec3(-1.0, 4.0, 1.0),
             ),
         ];
-        for (light, at) in lights {
-            let mut scene = scene();
+        let scenes = [scene(), box_with_holes(true), box_with_holes(false)];
+        for ((light, at), mut scene) in lights
+            .into_iter()
+            .flat_map(|l| scenes.iter().map(move |s| (l, s.clone())))
+        {
             scene.add(light, at);
             let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
             let mut view = View::new(80, 60, camera);

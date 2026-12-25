@@ -1,6 +1,6 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 14:03 UTC
+Updated: 2026-12-25 14:15 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
@@ -22,7 +22,7 @@ What there is now, by the numbers of the list:
 | 8 | `Scene::set_own_place(id, place)` moves and scales the thing itself, not what is in it, so that one `Mesh::sphere(1.0)` is enough for all balls. Round shapes take fewer corners where nobody can see it. `Scene::remove` doesn't depend any more on how much else is there | `scene.rs`, `shapes.rs` |
 | 9 | `Light.fades`, `Mesh::disc(radius, hole)`, `Place::rod(from, to, radius)` for `Mesh::cylinder(1.0, 1.0)` | `light.rs`, `shapes.rs`, `math.rs` |
 
-**What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
+**What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). Something closed with holes (`Cover::Cut`) keeps light away with all of its walls that can be seen, no longer only with those that are away from the light. So light falls through the holes to its inside, and not through the wall between them: the green cylinder in `examples/pictures.rs` is the only thing that looks different in the four pictures of the examples. `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
 
 ### How steps 3 and 4 use it
 - **A picture beside the program**: `let mut copy = scene.clone();`, and in a thread `Painter::paint_until(&mut copy, &view, threads, &stop)`. `stop` is asked every few milliseconds by all threads: whether a newer picture is wanted, or whether ten seconds are over. The painter stays with the thread, because it keeps the shadows. While something moves, `view` has fewer pixels, `content` as many times smaller, and `Quality::LOW`.
@@ -37,7 +37,7 @@ What there is now, by the numbers of the list:
 ## How it was tested
 `cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 13:45 UTC, for commit `53850b79`: **all 110 tests pass**, and `cargo clippy -p mosaic_3d --all-targets --no-deps -- -D warnings` and `cargo fmt --check` are quiet.
 
-- **Both painters** paint 40 random scenes alike, with groups in groups that are turned, squashed, mirrored and partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes, shapes that are made with fewer corners, and boxes in larger pictures. 2,800 more were compared by hand (`SCENES=2400 SEED=1000`, `SCENES=400 SEED=40`): five are beyond the limits of the test, and none of them because of the nine points. In two all of the background differs by 1 of 255; in two, textures with strong waves differ where triangles meet; in one, both sides of flat rings are at the same distance.
+- **Both painters** paint 40 random scenes alike, with groups in groups that are turned, squashed, mirrored and partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes, shapes that are made with fewer corners, and boxes in larger pictures. 2,800 more were compared by hand (`SCENES=2400 SEED=1000`, `SCENES=400 SEED=40`): five are beyond the limits of the test. In two (3179, 3226) all of the background differs by 1 of 255; in two (1863, 2891), textures with strong waves differ where triangles meet; in one (2871), both sides of flat rings are at the same distance. That is what their pictures show, and nothing in them looks like one of the nine points, but the code before them can't paint these scenes, so it isn't proved.
 - **What rays meet, what can be seen, and the boxes** in the world and in the picture are compared with a slow search over all triangles with 64 bits (`src/scene/slow.rs`), in 60 to 80 random scenes and for cloth that moves. With `SCENES=500` none of 20,000 rays, 11,120 places and the boxes of 2,470 things in pictures differed, and no pixel was beside its box. One of these tests failed all the same, because it asked for a sixth of the places to be hidden, and it was 16 %; now it asks for a tenth.
 
 The pictures of `tests/looks.rs` were looked at, in both painters: nothing of the inside shows through what is partly there, and with few corners everything looks like with many.

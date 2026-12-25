@@ -53,7 +53,7 @@ fn opacity_mixes_pictures() {
                 }),
                 ..Pictures::default()
             },
-            true,
+            false,
             Look {
                 sharp: true,
                 ..Look::default()
