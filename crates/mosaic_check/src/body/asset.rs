@@ -66,6 +66,10 @@ impl<'a> Body<'_, 'a> {
             self.c.assets.push(asset);
         }
         let name = Expr::new(ExprKind::Const(name), TypeTable::STR, written.span);
-        Expr::new(ExprKind::Call(func, Vec::new(), vec![name]), called.ret, span)
+        Expr::new(
+            ExprKind::Call(func, Vec::new(), vec![name]),
+            called.ret,
+            span,
+        )
     }
 }

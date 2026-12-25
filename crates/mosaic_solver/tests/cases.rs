@@ -584,14 +584,20 @@ fn facts_that_are_constant() {
 #[test]
 fn models_know_what_they_are_about() {
     let mut solver = Solver::new();
-    let (x, flag) = (solver.real("x"), Formula::from(solver.boolean("flag")));
+    let (x, flag) = (
+        Term::from(solver.real("x")),
+        Formula::from(solver.boolean("flag")),
+    );
     solver.assert(x.ge(1) & &flag);
     let Outcome::Sat(model) = solver.check() else {
         panic!("a case")
     };
     let before = !(x.lt(2) | flag.clone().iff(x.ge(5)));
     assert!(model.knows(&(&x + 1)) && model.knows_all_of(&before));
-    let (later, other) = (solver.real("y"), Formula::from(solver.boolean("other")));
+    let (later, other) = (
+        Term::from(solver.real("y")),
+        Formula::from(solver.boolean("other")),
+    );
     assert!(!model.knows(&(&x + &later)) && model.knows(&3.into()));
     for formula in [&before & &other, !later.ge(1), before.iff(other)] {
         assert!(!model.knows_all_of(&formula), "{formula:?}");

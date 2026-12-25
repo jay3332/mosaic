@@ -45,7 +45,11 @@ impl<'a> Checker<'a> {
                     .note("the first route that fits is shown, so put special ones above general ones"),
                 );
             }
-            let names: Vec<Symbol> = parts.iter().filter_map(Part::name).map(Symbol::new).collect();
+            let names: Vec<Symbol> = parts
+                .iter()
+                .filter_map(Part::name)
+                .map(Symbol::new)
+                .collect();
             above.push((parts, pattern.span));
             let name = Ident {
                 name: Symbol::new(&format!("route{}", number + 1)),
@@ -198,7 +202,11 @@ mod tests {
     use super::*;
 
     fn read(pattern: &str) -> Vec<Part<'_>> {
-        pattern[1..].split('/').filter(|p| !p.is_empty()).map(part).collect()
+        pattern[1..]
+            .split('/')
+            .filter(|p| !p.is_empty())
+            .map(part)
+            .collect()
     }
 
     #[test]
@@ -221,12 +229,14 @@ mod tests {
 
     #[test]
     fn what_a_pattern_can_be() {
-        for right in ["/", "/a", "/a/:b", "/:a/:b", "/a/*rest", "/*rest", "/Größe", "/a.b"] {
+        for right in [
+            "/", "/a", "/a/:b", "/:a/:b", "/a/*rest", "/*rest", "/Größe", "/a.b",
+        ] {
             assert!(is_fine(right), "{right}");
         }
         for wrong in [
-            "", "a", "//", "/a/", "/a//b", "/a?b", "/a#b", "/a%20b", "/a:b", "/a*", "/*a/b", "/:a/:a",
-            "/:", "/*", "/:a:b", "/:1",
+            "", "a", "//", "/a/", "/a//b", "/a?b", "/a#b", "/a%20b", "/a:b", "/a*", "/*a/b",
+            "/:a/:a", "/:", "/*", "/:a:b", "/:1",
         ] {
             assert!(!is_fine(wrong), "{wrong}");
         }

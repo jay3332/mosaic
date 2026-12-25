@@ -22,7 +22,11 @@ fn theme_as_constants() -> String {
     let theme = include_str!("../../../std/ui/theme.mos");
     let (_, theme) = theme.split_once("export theme Base {\n").expect("a theme");
     let (theme, _) = theme.split_once("\n}\n").expect("its end");
-    let lines = || theme.lines().filter(|line| !line.trim_start().starts_with("//"));
+    let lines = || {
+        theme
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+    };
     let groups: Vec<_> = lines()
         .filter_map(|line| line.strip_prefix("  ")?.strip_suffix(" {"))
         .filter(|name| name.chars().all(|c| c.is_ascii_lowercase()))

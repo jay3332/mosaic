@@ -28,7 +28,10 @@ const main_words = text => {
 const main_grid = (width, height) => {
   let grid = filled(height, filled(width, 0));
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) grid = ownList(grid, 1), (grid[y] = ownList(grid[y], grid))[x] = mul(x, y);
+    for (let x = 0; x < width; x++) {
+      const v = mul(x, y);
+      grid = ownList(grid, 1), (grid[y] = ownList(grid[y], grid))[x] = v;
+    }
   }
   return grid;
 };

@@ -18,7 +18,7 @@ use crate::checker::{Checker, Mention};
 use crate::consts::STEPS;
 use crate::decl::{FuncInfo, ModuleId, Owner, ParamSig, Sig, Source, TypeDef};
 use crate::effects::{Effect, EffectKind};
-use crate::hash::Map;
+use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
 use crate::syms::sym;
@@ -132,9 +132,9 @@ impl<'a> Checker<'a> {
             if let Some(written) = &param.ty {
                 sig.ty = self.kernel_type(sig.ty, written, "a parameter");
             }
-            let def =
-                self.index
-                    .define_param(param.name.name, param.name.span, sig.ty, Some(def));
+            let def = self
+                .index
+                .define_param(param.name.name, param.name.span, sig.ty, Some(def));
             self.kernels.all[id].params.push(def);
             params.push(sig);
         }
@@ -207,7 +207,7 @@ impl<'a> Checker<'a> {
             return ty;
         };
         let why = match self.kind(bad) {
-            Ty::View => "a view",
+            Ty::View | Ty::ViewRef => "a view",
             Ty::Opaque(_) => "a handle",
             _ => "a function",
         };
@@ -232,7 +232,7 @@ impl<'a> Checker<'a> {
         seen.push(ty);
         if matches!(
             self.kind(ty),
-            Ty::Func { .. } | Ty::View | Ty::Task(_) | Ty::Opaque(_)
+            Ty::Func { .. } | Ty::View | Ty::ViewRef | Ty::Task(_) | Ty::Opaque(_)
         ) {
             return Some(ty);
         }
@@ -362,6 +362,53 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
+    /// Reports versions of kernels that call their kernel, whose results would follow from themselves.
+    pub fn kernels_in_themselves(&mut self) {
+        for id in (0..self.kernels.all.len()).map(|i| KernelId(i as u32)) {
+            let kernel = &self.program.kernels[id];
+            let versions = kernel.impls.iter().map(|(_, func)| *func);
+            for version in std::iter::once(kernel.reference)
+                .chain(versions)
+                .collect::<Vec<_>>()
+            {
+                let kernel = self.program.kernels[id].func;
+                let mut calls = Vec::new();
+                self.each_call(version, &mut calls);
+                let mut seen = Set::default();
+                let found = calls
+                    .into_iter()
+                    .find(|(called, _)| self.leads_to(*called, kernel, &mut seen));
+                let Some((called, span)) = found else {
+                    continue;
+                };
+                let name = self.kernels.all[id].ast.name.name;
+                let message = if called == kernel {
+                    format!("a kernel can't call itself, and this is part of `{name}`")
+                } else {
+                    let called = self.func_name(called);
+                    format!("`{called}` calls `{name}`, and this is part of `{name}`")
+                };
+                self.report(Diagnostic::error("kernel.itself", span, message).note(
+                    "all versions are compared with the reference, which has to say by itself what comes out; a loop can do what a call of itself would",
+                ));
+            }
+        }
+    }
+
+    fn leads_to(&self, from: FuncId, to: FuncId, seen: &mut Set<FuncId>) -> bool {
+        if from == to {
+            return true;
+        }
+        if !seen.insert(from) {
+            return false;
+        }
+        let mut calls = Vec::new();
+        self.each_call(from, &mut calls);
+        calls
+            .into_iter()
+            .any(|(called, _)| self.leads_to(called, to, seen))
+    }
+
     // `verify`
 
     /// Checks that a kernel with versions says how they are compared, and that one without doesn't.
@@ -409,9 +456,8 @@ impl<'a> Checker<'a> {
                 format!("`{text}` isn't a way to verify a kernel")
             },
         );
-        let meant = name.and_then(|name| {
-            similar(name.as_str(), ["exhaustive", "solver", "sampled"])
-        });
+        let meant =
+            name.and_then(|name| similar(name.as_str(), ["exhaustive", "solver", "sampled"]));
         diagnostic = match meant {
             Some(meant) => {
                 let new = if meant == "sampled" {
@@ -449,11 +495,7 @@ impl<'a> Checker<'a> {
             .iter()
             .try_fold(1u128, |count, p| Some(count * self.count_of_values(p.ty)?))
             .is_some_and(|count| count <= 1 << 32);
-        let way = if few {
-            "exhaustive"
-        } else {
-            "sampled(10000)"
-        };
+        let way = if few { "exhaustive" } else { "sampled(10000)" };
         self.report(
             Diagnostic::error(
                 "kernel.unverified",
@@ -588,14 +630,12 @@ impl<'a> Checker<'a> {
                 (Outcome::Stops(..), _) => "finding out this number stops the program".to_string(),
                 _ => "it can't be found out while compiling what this number is".to_string(),
             };
-            self.report(
-                Diagnostic::error("kernel.verify", span, message).fix(
-                    FixStatus::Likely,
-                    "try 10000",
-                    span,
-                    "10000",
-                ),
-            );
+            self.report(Diagnostic::error("kernel.verify", span, message).fix(
+                FixStatus::Likely,
+                "try 10000",
+                span,
+                "10000",
+            ));
         }
     }
 }

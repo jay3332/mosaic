@@ -350,7 +350,9 @@ impl<'a> Body<'_, 'a> {
                 }
                 None
             }
-            ExprKind::Field(of, _) if matches!(self.c.program.types.get(of.ty), Ty::Service(..)) => {
+            ExprKind::Field(of, _)
+                if matches!(self.c.program.types.get(of.ty), Ty::Service(..)) =>
+            {
                 self.not_a_place(whole, how, OF_SERVICE);
                 None
             }
@@ -406,7 +408,9 @@ impl<'a> Body<'_, 'a> {
                     self.c.funcs[func].source,
                     crate::decl::Source::Value(_) | crate::decl::Source::Intrinsic
                 );
-                let what = if is_computed {
+                let what = if self.c.is_foreign_const(func) {
+                    "a constant"
+                } else if is_computed {
                     "a computed value"
                 } else {
                     "the result of a call"

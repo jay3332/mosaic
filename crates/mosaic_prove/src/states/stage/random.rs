@@ -224,7 +224,7 @@ impl Stage {
 impl Run<'_> {
     /// What has happened since the last time.
     fn seen(&mut self, by: By) -> Seen {
-        let now = self.cells();
+        let now = self.state().cells;
         let mut world = self.world.borrow_mut();
         let chance = world.chance.as_mut().expect("it is random");
         let calls = std::mem::take(&mut chance.calls);

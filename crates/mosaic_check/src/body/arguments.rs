@@ -148,14 +148,16 @@ impl<'a> Body<'_, 'a> {
                 ),
                 None => given.name,
             };
-            self.report(
-                Diagnostic::error(
-                    "call.arguments",
-                    at,
-                    format!("`{}` also needs {shown}", sig.name),
-                )
-                .label(missing[0].span, "declared here"),
+            let mut diagnostic = Diagnostic::error(
+                "call.arguments",
+                at,
+                format!("`{}` also needs {shown}", sig.name),
             );
+            // Some are part of the language.
+            if missing[0].span != Span::default() {
+                diagnostic = diagnostic.label(missing[0].span, "declared here");
+            }
+            self.report(diagnostic);
         }
         by.iter().map(Option::is_some).collect()
     }

@@ -189,8 +189,9 @@ impl Written<'_> {
         let mut parts = better.split('/');
         if !parts.all(|p| !p.is_empty() && p != "." && p != "..") {
             return Some(
-                self.error("an asset is a file inside of the package")
-                    .note("the path starts at the folder of `mosaic.toml`, and can't lead out of it"),
+                self.error("an asset is a file inside of the package").note(
+                    "the path starts at the folder of `mosaic.toml`, and can't lead out of it",
+                ),
             );
         }
         if better == self.path {

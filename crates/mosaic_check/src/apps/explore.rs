@@ -37,7 +37,13 @@ impl<'a> Checker<'a> {
         let mut seen = Map::default();
         let mut of = |c: &mut Self, dimensions: &'a [(ast::Expr, ast::Expr)]| {
             let each = dimensions.iter().filter_map(|(what, values)| {
-                c.dimension(module, found.as_ref().map(|(_, sig)| &**sig), what, values, &mut seen)
+                c.dimension(
+                    module,
+                    found.as_ref().map(|(_, sig)| &**sig),
+                    what,
+                    values,
+                    &mut seen,
+                )
             });
             each.collect::<Vec<_>>()
         };
@@ -79,13 +85,13 @@ impl<'a> Checker<'a> {
                 Def::Other(id) if self.others[id].is_view() => "built in",
                 def => self.what(def),
             };
-            self.report(
-                Diagnostic::error(
-                    "explore.target",
-                    span,
-                    format!("`{name}` is {what}, and `explore` makes variants of a component of the program"),
+            self.report(Diagnostic::error(
+                "explore.target",
+                span,
+                format!(
+                    "`{name}` is {what}, and `explore` makes variants of a component of the program"
                 ),
-            );
+            ));
             return None;
         };
         if !sig.sig.generics.is_empty() {
@@ -95,7 +101,9 @@ impl<'a> Checker<'a> {
                     span,
                     format!("nothing says which types `{name}` should have"),
                 )
-                .note("write a component without type parameters that shows it, and explore that one"),
+                .note(
+                    "write a component without type parameters that shows it, and explore that one",
+                ),
             );
             return None;
         }
@@ -141,10 +149,7 @@ impl<'a> Checker<'a> {
             code: "const.not_pure",
             goal: Goal::Nowhere,
         });
-        Some(Dimension {
-            what,
-            values: code,
-        })
+        Some(Dimension { what, values: code })
     }
 
     /// What stands before `in`, with the type of its values.
@@ -255,7 +260,12 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             return None;
         }
-        let token = self.tokens.groups.get(&group.name)?.get(&name.name).copied();
+        let token = self
+            .tokens
+            .groups
+            .get(&group.name)?
+            .get(&name.name)
+            .copied();
         let Some(token) = token else {
             let names: Vec<Symbol> = self.tokens.groups[&group.name].keys().copied().collect();
             let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
@@ -270,10 +280,7 @@ impl<'a> Checker<'a> {
         };
         let ty = self.token_type(token);
         self.index.refer(name.span, self.tokens.infos[token].def);
-        Some((
-            DimensionKind::Token(self.program.tokens[token].name),
-            ty,
-        ))
+        Some((DimensionKind::Token(self.program.tokens[token].name), ty))
     }
 
     /// `contrast && balance`

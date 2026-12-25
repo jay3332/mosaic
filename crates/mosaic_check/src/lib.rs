@@ -16,6 +16,7 @@ mod declarations;
 mod effects;
 mod expansion;
 mod exports;
+mod externs;
 mod finish;
 mod functions;
 mod hash;

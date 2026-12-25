@@ -74,19 +74,14 @@ impl<'a> Checker<'a> {
         });
         let (Some((main, func)), second) = (found.next(), found.next()) else {
             let texts: Vec<String> = choices.iter().map(|m| format!("`{}`", m.text())).collect();
-            let what = if choices.len() == 1 {
-                "places its children"
-            } else {
-                "paints something"
+            let what = match choices.len() {
+                1 => "doesn't place its children",
+                _ => "doesn't paint anything",
             };
             let name = ast.name.name;
             self.report(
-                Diagnostic::error(
-                    "component.root",
-                    ast.name.span,
-                    format!("nothing in `{name}` {what}"),
-                )
-                .note(format!("it needs {}", texts.join(" or "))),
+                Diagnostic::error("component.root", ast.name.span, format!("`{name}` {what}"))
+                    .note(format!("it needs {}", texts.join(" or "))),
             );
             return;
         };
@@ -137,7 +132,8 @@ impl<'a> Checker<'a> {
         let wrong = if params.len() != 2 {
             Some(span)
         } else {
-            let wrong = (params.iter().zip(main.params)).find(|((ty, _), (_, name))| !is_same(*ty, name));
+            let wrong =
+                (params.iter().zip(main.params)).find(|((ty, _), (_, name))| !is_same(*ty, name));
             let is_ret = match main.ret {
                 Some(name) => is_same(ret, name),
                 None => ret == TypeTable::VOID,
@@ -196,7 +192,9 @@ impl<'a> Checker<'a> {
         };
         func.locals = IndexVec::from_iter([local("canvas", canvas), local("size", size)]);
         func.body = FuncBody::Expr(Expr::new(call, TypeTable::VOID, span));
-        self.program.comps[comp].funcs.push((Symbol::new("paint"), id));
+        self.program.comps[comp]
+            .funcs
+            .push((Symbol::new("paint"), id));
         Some(id)
     }
 }

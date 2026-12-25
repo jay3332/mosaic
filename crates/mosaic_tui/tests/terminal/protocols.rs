@@ -1,7 +1,7 @@
 //! Every example of the documents that terminals follow: the keyboard protocol of Kitty and the control sequences of
 //! xterm. Whole, cut into two at every byte, one byte at a time, and with things between them that nobody knows.
 
-use mosaic_tui::{Item, Parser, Reply};
+use mosaic_tui::{Item, Missing, Parser, Reply};
 
 use super::input::{parse, parse_in, told};
 
@@ -117,11 +117,20 @@ const KITTY: &[(&str, &str)] = &[
 /// The same for xterm, in all the modes that its document describes.
 const XTERM: &[(&str, &str)] = &[
     // Cursor keys, normal and application.
-    ("\x1b[A\x1b[B\x1b[C\x1b[D\x1b[H\x1b[F", "up down right left home end"),
-    ("\x1bOA\x1bOB\x1bOC\x1bOD\x1bOH\x1bOF", "up down right left home end"),
+    (
+        "\x1b[A\x1b[B\x1b[C\x1b[D\x1b[H\x1b[F",
+        "up down right left home end",
+    ),
+    (
+        "\x1bOA\x1bOB\x1bOC\x1bOD\x1bOH\x1bOF",
+        "up down right left home end",
+    ),
     // The keypad.
     ("\x1bO \x1bOI", "space tab"),
-    ("\x1bOM\x1bOj\x1bOk\x1bOl\x1bOm\x1bOn\x1bOo", "enter * + , - . /"),
+    (
+        "\x1bOM\x1bOj\x1bOk\x1bOl\x1bOm\x1bOn\x1bOo",
+        "enter * + , - . /",
+    ),
     ("\x1bOp\x1bOq\x1bOy\x1bOX", "0 1 9 ="),
     // Function keys.
     ("\x1bOP\x1bOQ\x1bOR\x1bOS", "f1 f2 f3 f4"),
@@ -138,7 +147,10 @@ const XTERM: &[(&str, &str)] = &[
     ("\x1b[1;7A", "ctrl+alt+up"),
     ("\x1b[1;8A", "ctrl+alt+shift+up"),
     ("\x1b[1;9A", "meta+up"),
-    ("\x1b[1;2P\x1b[1;2Q\x1b[1;2R\x1b[1;2S", "shift+f1 shift+f2 shift+f3 shift+f4"),
+    (
+        "\x1b[1;2P\x1b[1;2Q\x1b[1;2R\x1b[1;2S",
+        "shift+f1 shift+f2 shift+f3 shift+f4",
+    ),
     ("\x1b[1;5R\x1b[1;6R", "ctrl+f3 ctrl+shift+f3"),
     ("\x1b[15;5~\x1b[3;3~", "ctrl+f5 alt+delete"),
     ("\x1b[Z", "shift+tab"),
@@ -147,10 +159,19 @@ const XTERM: &[(&str, &str)] = &[
     ("\x1b[27;2;13~", "shift+enter"),
     ("\x1b[27;6;65~", "ctrl+shift+a"),
     ("\x1b[27;5;49~", "ctrl+1"),
-    ("\x1b[27;5;8~\x1b[27;5;127~", "ctrl+backspace ctrl+backspace"),
-    ("\x1b[9;5u\x1b[65;6u\x1b[49;5u", "ctrl+tab ctrl+shift+a ctrl+1"),
+    (
+        "\x1b[27;5;8~\x1b[27;5;127~",
+        "ctrl+backspace ctrl+backspace",
+    ),
+    (
+        "\x1b[9;5u\x1b[65;6u\x1b[49;5u",
+        "ctrl+tab ctrl+shift+a ctrl+1",
+    ),
     // Alt sends Escape first.
-    ("\x1ba\x1b1\x1b\x7f\x1b ", "alt+a alt+1 alt+backspace alt+space"),
+    (
+        "\x1ba\x1b1\x1b\x7f\x1b ",
+        "alt+a alt+1 alt+backspace alt+space",
+    ),
     ("\x1bé", "alt+é"),
 ];
 
@@ -159,7 +180,8 @@ const GARBAGE: &[&str] = &[
     // Other attributes, the state of the printer, parameters, and what the window is like.
     "\x1b[>41;354;0c",
     "\x1b[=1;2c",
-    "\x1b[0n",
+    "\x1b[3n",
+    "\x1b[0;1n",
     "\x1b[?13n",
     "\x1b[?27;1;0;0n",
     "\x1b[2;1;1;120;120;1;0x",
@@ -205,7 +227,10 @@ fn every_example_is_understood() {
     for (bytes, wanted) in all() {
         let got = told(&parse(bytes.as_bytes()));
         if got != wanted {
-            wrong.push(format!("{}: {got:?} instead of {wanted:?}", bytes.escape_debug()));
+            wrong.push(format!(
+                "{}: {got:?} instead of {wanted:?}",
+                bytes.escape_debug()
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -295,7 +320,10 @@ fn mouse_in_every_encoding() {
         parse(bytes).iter().map(one).collect()
     };
     assert_eq!(place(b"\x1b[<0;1;1M"), [(0, 0)]);
-    assert_eq!(place(b"\x1b[<32;-3;7M\x1b[<0;-12;-1m"), [(-4, 6), (-13, -2)]);
+    assert_eq!(
+        place(b"\x1b[<32;-3;7M\x1b[<0;-12;-1m"),
+        [(-4, 6), (-13, -2)]
+    );
     assert_eq!(place(b"\x1b[<32;0;0M"), [(-1, -1)]);
     assert_eq!(place(b"\x1b[M !!\x1b[M#%'"), [(0, 0), (4, 6)]);
     let bytes = b"\x1b[<32;-3;7M";
@@ -327,18 +355,27 @@ fn a_paste_that_pauses() {
         }
         std::mem::take(&mut items)
     };
-    assert_eq!(feed(&mut parser, b"\x1b[200~rm a\r", true), [paste("rm a\n")]);
+    assert_eq!(
+        feed(&mut parser, b"\x1b[200~rm a\r", true),
+        [paste("rm a\n")]
+    );
     assert_eq!(feed(&mut parser, b"rm b\r", true), [paste("rm b\n")]);
     assert_eq!(feed(&mut parser, b"end\x1b[201~", false), [paste("end")]);
     assert_eq!(told(&feed(&mut parser, b"x\r", false)), "x enter");
     // Cut within its end.
-    assert_eq!(feed(&mut parser, b"\x1b[200~abc\x1b[20", true), [paste("abc")]);
+    assert_eq!(
+        feed(&mut parser, b"\x1b[200~abc\x1b[20", true),
+        [paste("abc")]
+    );
     assert_eq!(feed(&mut parser, b"1~", false), []);
     assert_eq!(told(&feed(&mut parser, b"y", false)), "y");
     // If its end never comes, the keys that people press then help.
     for key in ["\x03", "\x1b", "\x1b[A"] {
         feed(&mut parser, b"\x1b[200~abc", true);
-        assert_eq!(feed(&mut parser, key.as_bytes(), true), parse(key.as_bytes()));
+        assert_eq!(
+            feed(&mut parser, key.as_bytes(), true),
+            parse(key.as_bytes())
+        );
         assert_eq!(told(&feed(&mut parser, b"y", false)), "y");
     }
 }
@@ -347,19 +384,44 @@ fn a_paste_that_pauses() {
 /// for as long as a connection may stop, or its rest would be typed.
 #[test]
 fn what_is_worth_waiting_for() {
-    let waits = |bytes: &[u8]| {
+    let missing = |bytes: &[u8]| {
         let mut parser = Parser::new();
         parser.feed(bytes);
         while parser.next().is_some() {}
-        (parser.is_waiting(), parser.is_in_string())
+        parser.is_waiting().then(|| parser.missing())
     };
-    for short in ["\x1b", "\x1b[", "\x1bO", "\x1b]", "\x1bP", "\x1b\x1b"] {
-        assert_eq!(waits(short.as_bytes()), (true, false), "{short:?}");
+    assert_eq!(missing(b"\x1b"), Some(Missing::First));
+    for short in ["\x1b[", "\x1bO", "\x1b]", "\x1bP", "\x1b\x1b"] {
+        assert_eq!(
+            missing(short.as_bytes()),
+            Some(Missing::Second),
+            "{short:?}"
+        );
     }
-    for long in ["\x1b[<", "\x1b[<35;1", "\x1b[1;", "\x1b]1", "\x1b[200~a", "\x1b\x1b[1"] {
-        assert_eq!(waits(long.as_bytes()), (true, true), "{long:?}");
+    for long in [
+        "\x1b[<",
+        "\x1b[<35;1",
+        "\x1b[1;",
+        "\x1b[200~a",
+        "\x1b\x1b[1",
+    ] {
+        assert_eq!(missing(long.as_bytes()), Some(Missing::Rest), "{long:?}");
     }
-    assert!(!waits(b"").0 && !waits(b"abc").0);
+    for answer in [
+        "\x1b[?1",
+        "\x1b]11;rgb",
+        "\x1b]52;c;YW",
+        "\x1bP1$r0",
+        "\x1bP>|XT",
+        "\x1b_Gi=1",
+    ] {
+        assert_eq!(
+            missing(answer.as_bytes()),
+            Some(Missing::Answer),
+            "{answer:?}"
+        );
+    }
+    assert_eq!((missing(b""), missing(b"abc")), (None, None));
 }
 
 /// Answers of real terminals.
@@ -369,6 +431,7 @@ fn answers_of_real_terminals() {
         [Item::Reply(reply)] => reply.clone(),
         other => panic!("{other:?}"),
     };
+    assert_eq!(reply(b"\x1b[0n"), Reply::Ready);
     // xterm, tmux, foot, Ghostty.
     let name = |name: &str| Reply::Name(name.into());
     assert_eq!(reply(b"\x1bP>|XTerm(390)\x1b\\"), name("XTerm(390)"));
@@ -379,6 +442,9 @@ fn answers_of_real_terminals() {
         reply(b"\x1b]11;rgba:0000/8080/ffff/cccc\x1b\\"),
         Reply::Color(11, 0x0080_ffff)
     );
-    assert_eq!(reply(b"\x1b[?64;1;2;4;22c"), Reply::Attributes(vec![64, 1, 2, 4, 22]));
+    assert_eq!(
+        reply(b"\x1b[?64;1;2;4;22c"),
+        Reply::Attributes(vec![64, 1, 2, 4, 22])
+    );
     assert_eq!(reply(b"\x1b[?1;2c"), Reply::Attributes(vec![1, 2]));
 }

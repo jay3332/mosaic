@@ -42,6 +42,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         theme: base,
         dark_theme: theme("BaseDark").unwrap_or(base),
         terminal_theme: theme("TerminalTheme").unwrap_or(base),
+        terminal_dark_theme: theme("TerminalThemeDark").unwrap_or(base),
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: vec![Window {
@@ -92,7 +93,9 @@ fn only_component(project: &Project, program: &Program) -> Result<CompId, Box<Di
 
 fn not_one(project: &Project, found: &[(CompId, &Component)]) -> Diagnostic {
     let files = project.files().filter(|file| !project.is_std(*file));
-    let start = files.min().map_or_else(Span::default, |file| Span::new(file, 0, 0));
+    let start = files
+        .min()
+        .map_or_else(Span::default, |file| Span::new(file, 0, 0));
     match found {
         [(_, first), (_, second), ..] => Diagnostic::error(
             "app.missing",

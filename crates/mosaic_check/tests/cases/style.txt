@@ -84,28 +84,34 @@ component A {
   }
 }
 >> warning style.literal 2:15 `8px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   note: the nearest token is `space.sm`, which is `8px`
+>>   fix (likely): use `space.sm`: 2:15 `8px` -> `space.sm`
 >>   fix (likely): say that it is meant to be the same in every theme: 2:15 `` -> `raw `
 >> warning style.literal 2:25 `12px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   note: the nearest token is `space.md`, which is `12px`
+>>   fix (likely): use `space.md`: 2:25 `12px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 2:25 `` -> `raw `
 >> warning style.literal 3:22 `#ff0000`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.text`, `color.text_muted`, …
+>>   note: the nearest token is `color.danger`, which is `#cc2827`
+>>   fix (likely): use `color.danger`: 3:22 `#ff0000` -> `color.danger`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:22 `` -> `raw `
 >> warning style.literal 5:21 `Font(size: 12px)`: this font is written out, so no theme can change it
->>   note: there are `font.caption`, `font.small`, `font.body`, `font.label`, `font.lead`, …
+>>   note: the nearest token is `font.caption`
+>>   fix (likely): use `font.caption`: 5:21 `Font(size: 12px)` -> `font.caption`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:21 `` -> `raw `
 >> warning style.literal 6:31 `4px`: this radius is written out, so no theme can change it
->>   note: there are `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, …
+>>   note: the nearest token is `radius.xs`, which is `4px`
+>>   fix (likely): use `radius.xs`: 6:31 `4px` -> `radius.xs`
 >>   fix (likely): say that it is meant to be the same in every theme: 6:31 `` -> `raw `
->> warning style.literal 7:44 `Border(#000000, width: 1px)`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.text`, `color.text_muted`, …
+>> warning style.literal 7:51 `#000000`: this color is written out, so no theme can change it
+>>   note: there are `color.line`, `color.line_strong`, `color.accent`, `color.accent_strong`, `color.accent_soft` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
 >> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
->>   note: there are `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: there are `shadow.sm`, `shadow.md` and `shadow.lg`
 >>   fix (likely): say that it is meant to be the same in every theme: 8:74 `` -> `raw `
->> warning style.literal 11:14 `if 1 < 2 { 3px } else { space.md }`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>> warning style.literal 11:25 `3px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 11:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 11:14 `` -> `raw `
 
 ## raw where nothing is literal
@@ -193,12 +199,19 @@ component A {
 >>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
 >> component.unknown_argument 10:24 `opacty`: `Button` has no property `opacty`
 >>   fix (likely): use `opacity`: 10:24 `opacty` -> `opacity`
+>> warning style.overridden 11:24 `opacity`: this never has an effect: `opacity` is always set again
+>>   15:24 `opacity`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last
 >> type.mismatch 11:34 `"x"`: this is a `string`, and a `Ratio` is expected
 >> style.rule_property 12:24 `busy`: `busy` is a property of the component, whose code can't know about the pointer and the focus
 >> style.rule_property 13:24 `children`: `children` is a property of the component, whose code can't know about the pointer and the focus
+>> warning style.overridden 15:24 `opacity`: this never has an effect: `opacity` is always set again
+>>   15:43 `opacity`: this comes later
+>>   fix (likely): leave it out: 15:19 ` set opacity = 50%` -> ``
 >> style.rule_property 16:24 `theme`: `theme` is one for the whole view, so it can't depend on a condition
 >> warning style.literal 17:30 `13px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   note: the nearest token is `space.md`, which is `12px`
+>>   fix (likely): use `space.md`: 17:30 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 17:30 `` -> `raw `
 
 ## what only rules know

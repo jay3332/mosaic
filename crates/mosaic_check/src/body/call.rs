@@ -12,7 +12,7 @@ use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::again::is_inside;
 use crate::checker::Mention;
-use crate::decl::{OtherId, ParamSig, Sig, Structural};
+use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
@@ -167,6 +167,7 @@ impl<'a> Body<'_, 'a> {
                 self.reload(cell, given.span)
             }
             Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
             {
@@ -216,7 +217,8 @@ impl<'a> Body<'_, 'a> {
             };
         }
         self.quietly(given);
-        self.later(given.span)
+        self.not_a_value(Def::Other(id), given.name);
+        self.error(given.span)
     }
 
     /// Checks the arguments of something that takes none.
@@ -274,6 +276,9 @@ impl<'a> Body<'_, 'a> {
             let value = self.use_target(Target::Func { func, known, this }, want, given.name);
             return self.call_value(value, given, want);
         }
+        if self.is_out_of_place(func, given.name) || self.wrong_claim(func, given.name, true) {
+            return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
         let has_self = sig.this.is_some();
         let callee = Callee {
             defaults: Defaults::Func(func, u32::from(has_self)),
@@ -283,6 +288,9 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let called = self.call_with(&callee, given, want);
+        if !self.gets_components(func, u32::from(has_self), &called.values) {
+            return Expr::new(ExprKind::Error, called.ret, given.span);
+        }
         self.called(func, given);
         self.finish_call(func, this, called, &callee.sig, given)
     }

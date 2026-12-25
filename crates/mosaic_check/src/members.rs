@@ -293,6 +293,7 @@ impl<'a> Checker<'a> {
             TypeDef::List => Head::List,
             TypeDef::Map => Head::Map,
             TypeDef::Set => Head::Set,
+            TypeDef::Component => return None,
             TypeDef::Plain(ty) => return self.head(ty),
             TypeDef::Alias(id) => {
                 let (_, ty) = self.alias(id);

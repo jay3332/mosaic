@@ -198,7 +198,7 @@ impl<'a> Checker<'a> {
         let comp = self.new_comp(name, module, sort, CompKind::Service, env, names);
         self.comps[comp].def = Some(def);
         self.comps[comp].written = written;
-        let declared = self.declare_members(comp, def);
+        let declared = self.declare_members(comp, &[], def);
         self.program.comps[comp].implements = Some(self.implements_of(comp, service));
         (comp, declared)
     }

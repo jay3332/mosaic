@@ -88,7 +88,14 @@ impl Trouble {
             "a" => self.is_busy = !self.is_busy,
             "c" => {
                 let result = catch_unwind(|| panic!("caught in the same thread"));
-                self.say(2, if result.is_err() { "went on" } else { "nothing" });
+                self.say(
+                    2,
+                    if result.is_err() {
+                        "went on"
+                    } else {
+                        "nothing"
+                    },
+                );
             }
             "t" => {
                 let waker = cx.waker();

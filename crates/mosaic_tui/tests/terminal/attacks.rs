@@ -50,17 +50,30 @@ fn check_bytes(bytes: &[u8], about: &str) {
     let mut rest = sent;
     while let Some(c) = rest.chars().next() {
         let skipped = if let Some(body) = rest.strip_prefix("\x1b[") {
-            let end = body.find(|c: char| ('@'..='~').contains(&c)).expect("its end");
+            let end = body
+                .find(|c: char| ('@'..='~').contains(&c))
+                .expect("its end");
             let letter = &body[end..=end];
-            assert!("ABCDHJKXbrsSTmhlqu".contains(letter), "{about}: {:?}", &body[..=end]);
+            assert!(
+                "ABCDHJKXbrsSTmhlqu".contains(letter),
+                "{about}: {:?}",
+                &body[..=end]
+            );
             2 + end + 1
         } else if let Some(body) = rest.strip_prefix("\x1b]8;") {
             let end = body.find("\x1b\\").expect("its end");
-            assert!(body[..end].chars().all(|c| ('!'..='~').contains(&c)), "{about}");
+            assert!(
+                body[..end].chars().all(|c| ('!'..='~').contains(&c)),
+                "{about}"
+            );
             4 + end + 2
         } else {
             let is_move = matches!(c, '\r' | '\n' | '\x08');
-            assert!(is_move || is_letter(c), "{about}: {:?}", &sent[..sent.len() - rest.len() + 1]);
+            assert!(
+                is_move || is_letter(c),
+                "{about}: {:?}",
+                &sent[..sent.len() - rest.len() + 1]
+            );
             c.len_utf8()
         };
         rest = &rest[skipped..];
@@ -72,8 +85,14 @@ fn check_bytes(bytes: &[u8], about: &str) {
 fn check_terminal(terminal: &Emulator, about: &str) {
     assert_eq!(terminal.title, "", "{about}");
     assert_eq!(terminal.bells, 0, "{about}");
-    assert!(terminal.clipboard.is_empty() && terminal.asked.is_empty(), "{about}");
-    assert!(terminal.pictures.is_empty() && terminal.images.is_empty(), "{about}");
+    assert!(
+        terminal.clipboard.is_empty() && terminal.asked.is_empty(),
+        "{about}"
+    );
+    assert!(
+        terminal.pictures.is_empty() && terminal.images.is_empty(),
+        "{about}"
+    );
 }
 
 fn everywhere(words: &str) -> View {
@@ -104,7 +123,10 @@ fn hostile_text() {
     for depth in [Depth::True, Depth::Ansi, Depth::None] {
         for joins in [true, false] {
             for words in HOSTILE {
-                let can = Abilities { joins, ..Abilities::default() };
+                let can = Abilities {
+                    joins,
+                    ..Abilities::default()
+                };
                 let mut world = World::with(30, 40, can, |mut c| {
                     c.colors = depth;
                     c
@@ -114,7 +136,10 @@ fn hostile_text() {
                 check_bytes(&world.all, words);
                 check_terminal(&world.terminal, words);
                 let plain = world.screen.plain_text();
-                assert!(plain.chars().all(|c| c == '\n' || is_letter(c)), "{plain:?}");
+                assert!(
+                    plain.chars().all(|c| c == '\n' || is_letter(c)),
+                    "{plain:?}"
+                );
             }
         }
     }
@@ -157,7 +182,10 @@ fn marks_without_letters() {
         "\u{E0067}\u{E007F}b",
     ] {
         for joins in [true, false] {
-            let can = Abilities { joins, ..Abilities::default() };
+            let can = Abilities {
+                joins,
+                ..Abilities::default()
+            };
             let mut world = World::with(12, 3, can, |c| c);
             world.add(&row().with([text("x"), text(words)]));
             world.add(&row().with([text("👩"), text(words)]));
@@ -166,6 +194,44 @@ fn marks_without_letters() {
             assert_eq!(world.terminal.cell(0, 1).text, "👩", "{words:?}");
             assert!(world.terminal.line(0).ends_with('b'), "{words:?}");
         }
+    }
+}
+
+/// What only says how the character before it is meant, or joins it with the next one, changes nothing where that makes no
+/// sense: some terminals would take another number of cells then.
+#[test]
+fn marks_that_mean_nothing() {
+    for (words, letters) in [
+        (" \u{200D}\u{FE0F}漢b", " 漢b"),
+        ("a\u{FE0F}漢", "a漢"),
+        ("漢\u{FE0E}b", "漢b"),
+        ("⚡\u{FE0E}b", "⚡b"),
+        ("a\u{200D}漢b", "a漢b"),
+        ("👩\u{200D}b", "👩b"),
+        ("☺\u{FE0E}b", "☺\u{FE0E}b"),
+        ("❤\u{FE0F}b", "❤\u{FE0F}b"),
+        ("1\u{FE0F}\u{20E3}b", "1\u{FE0F}\u{20E3}b"),
+        ("👩\u{200D}🚀b", "👩\u{200D}🚀b"),
+        ("क\u{94D}\u{200D}b", "क\u{94D}b"),
+    ] {
+        let world = World::show(12, 2, &row().with([text("("), text(words), text(")")]));
+        assert_eq!(world.terminal.line(0), format!("({letters})"), "{words:?}");
+    }
+}
+
+/// The flag of a region has seven characters. Tmux, which has no room for them, gets the first.
+#[test]
+fn flags_of_regions() {
+    let england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    for (joins, shown) in [(true, england), (false, "🏴")] {
+        let can = Abilities {
+            joins,
+            ..Abilities::default()
+        };
+        let mut world = World::with(12, 1, can, |c| c);
+        world.add(&row().with([text(england), text(")")]));
+        world.check();
+        assert_eq!(world.terminal.line(0), format!("{shown})"));
     }
 }
 
@@ -189,13 +255,25 @@ fn addresses() {
             .p(PropId::Href, string(href))]);
         let world = World::show(10, 1, &link);
         check_bytes(&world.all, href);
-        world.terminal.cell(0, 0).pen.link.clone().unwrap_or_default()
+        world
+            .terminal
+            .cell(0, 0)
+            .pen
+            .link
+            .clone()
+            .unwrap_or_default()
     };
     assert_eq!(to("https://a/b?c=d&e;f#g%20h"), "https://a/b?c=d&e;f#g%20h");
     assert_eq!(to("https://a/one two"), "https://a/one%20two");
     assert_eq!(to("https://a/é漢"), "https://a/%C3%A9%E6%BC%A2");
     // Neither what opens something else than a page, nor what isn't an address.
-    for none in ["file:///etc/passwd", "javascript:x", "/page", "https://a/\x1b\\\x07x", ""] {
+    for none in [
+        "file:///etc/passwd",
+        "javascript:x",
+        "/page",
+        "https://a/\x1b\\\x07x",
+        "",
+    ] {
         assert_eq!(to(none), "", "{none:?}");
     }
     // Longer ones than any terminal takes are no links, rather than others.

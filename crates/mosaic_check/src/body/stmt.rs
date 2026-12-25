@@ -189,8 +189,8 @@ impl<'a> Body<'_, 'a> {
                 self.expect(e, span, out);
                 false
             }
-            ast::StmtKind::Go(_) => {
-                self.later(span);
+            ast::StmtKind::Go(to) => {
+                self.go(*to, span, out);
                 true
             }
         }
@@ -516,6 +516,10 @@ impl<'a> Body<'_, 'a> {
         };
         let result = match value {
             None if matches!(ret, TypeTable::VOID | TypeTable::ERROR) => None,
+            // Only handlers of keys have a result, and then the key wasn't used.
+            None if self.frame().handler.is_some() && ret == TypeTable::BOOL => {
+                Some(Expr::new(ExprKind::Const(Const::Bool(false)), ret, word))
+            }
             None => {
                 let shown = self.show(ret);
                 self.report(Diagnostic::error(

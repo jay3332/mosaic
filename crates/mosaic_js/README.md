@@ -15,7 +15,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 
 | Place | What it does |
 |---|---|
-| `src/output.rs` | `generate`, `Options`, `Entry`, the files that come out |
+| `src/output.rs` | `generate`, `Options`, `Entry`, the files that come out, addresses of files (`asset_address`) |
 | `src/js/` | A tree for JavaScript, its reader (`read`), names (`names`) and printer (`print`, `write`). Nothing in it knows Mosaic |
 | `src/runtime.rs` | Reads `runtime/src/*.js` and takes the functions that a program uses. `NEEDS` says which parts (`//? NAME` lines) come with which function |
 | `src/code/` | Functions, statements, expressions, values, async code, services, foreign functions, JSON, tests |
@@ -33,7 +33,8 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `stmt.rs`, `pattern.rs`, `place.rs` | Statements, patterns, and changes of parts of values (`a[i].b = c`) |
 | `ops.rs`, `intrinsics.rs` | Operators and conversions, functions of the library that the runtime has |
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
-| `tasks.rs` | Async functions, tasks, tests, and who gets the hidden parameter `o` |
+| `tasks.rs` | Async functions, tasks, and who gets the hidden parameter `o` |
+| `testing.rs` | The list of the tests, with what each has after `with` |
 | `members.rs` | Cells, functions and effects of components and services, and whole services |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
 | `views.rs` | The door to the generator of views |
@@ -60,7 +61,7 @@ program ─ Facts ─ Gen ─────────────── Script �
   the program must not be copied in between. Ranges are only looked for in release, because that takes longer than everything else together. In dev
   every operation that could stop the program has its check.
 - What can't be generated goes to `Gen::missing` with its place. `generate` gives the list as an error.
-- `Entry::Tests` gives other functions for services (`in_test` in `intrinsics.rs`), and `TestClock` and `TestRandom` in place of the clock and the random
+- `Entry::Tests` gives a script that exports `tests`, a list of `[name, function, with]`, and `runTest(function, with)`. It has other functions for services (`in_test` in `intrinsics.rs`), and `TestClock` and `TestRandom` in place of the clock and the random
   numbers. `mono` must have run with `tests`, so that both are still there.
 - A kernel always runs its reference. Functions of `Lanes` exist only inside of its other versions, so they are never reached.
 - Everything is generated in the order of the program or of its first use, and never in the order of a hash map.
@@ -72,7 +73,7 @@ These places are open:
 - `Entry::App` in `src/output.rs`: the start of an app, its files, prerendering, the base path. `Options::prerender`, `base_path` and `fidelity` aren't
   read by anything yet.
 - `src/code/views.rs`: a function for each thing in code that needs views: tokens, themes, views as values, `render`, handlers of events, and the
-  functions of the library for windows and canvases.
+  functions of the library for windows and canvases, and `dark`, `theme` and the like after the `with` of a test.
 - `Gen::missing`: `views.rs` uses it now. Nothing should be left of it at the end.
 
 A component is a function `(up, …properties) => …`, and so is a service. `Gen::instance` in `members.rs` makes one without views, and shows the order:
@@ -96,7 +97,7 @@ A component is a function `(up, …properties) => …`, and so is a service. `Ge
 | `tests/random.rs` | Random programs of `mosaic_ir`'s tests against its reference machine: values, output, places of stops |
 | `tests/fuzz.rs` | Random programs of `mosaic_fuzz` as text, against what it expects and what the interpreter does |
 | `tests/library.rs` | All pure functions of the library and the examples with many inputs, against the interpreter |
-| `tests/tests.rs` | Test blocks with tasks and services, against the interpreter. What the services do there is `runtime/src/outside.js` |
+| `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`. `UPDATE=1` writes the files |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |

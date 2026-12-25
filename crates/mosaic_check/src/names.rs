@@ -144,9 +144,8 @@ impl<'a> Checker<'a> {
         // A type by itself is no value.
         let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
         let is_type_fine = wanted != Wanted::Value || matches!(next, "(" | "." | "<");
-        let is_wanted = |def: Def| {
-            wanted.accepts(def) && (is_type_fine || !matches!(def, Def::Type(_)))
-        };
+        let is_wanted =
+            |def: Def| wanted.accepts(def) && (is_type_fine || !matches!(def, Def::Type(_)));
         let accepted = |names: &Map<Symbol, Entry>| {
             let names = names.iter().filter(|(_, e)| is_wanted(e.def));
             names.map(|(n, _)| n.as_str()).collect::<Vec<_>>()

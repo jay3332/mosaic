@@ -116,10 +116,9 @@ impl Checker<'_> {
             _ => None,
         };
         if let Some(why) = wrong {
-            self.report(
-                Diagnostic::error("app.setting", span, why)
-                    .note("it is the name of the app for devices and stores, such as `com.example.notes`"),
-            );
+            self.report(Diagnostic::error("app.setting", span, why).note(
+                "it is the name of the app for devices and stores, such as `com.example.notes`",
+            ));
         }
         let Some(app) = &mut self.program.app else {
             return;
@@ -130,8 +129,8 @@ impl Checker<'_> {
             "version" => app.version = text,
             "icon" => app.icon = Some(text),
             "fidelity" => {
-                app.fidelity = [Fidelity::Native, Fidelity::Balanced, Fidelity::Exact]
-                    [case.min(2) as usize];
+                app.fidelity =
+                    [Fidelity::Native, Fidelity::Balanced, Fidelity::Exact][case.min(2) as usize];
             }
             "optimize" => {
                 app.optimize = [

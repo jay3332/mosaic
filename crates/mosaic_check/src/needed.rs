@@ -224,7 +224,10 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
             let from = out.len();
             out.extend(of.params.iter().filter_map(default));
             let code = of.reference.iter();
-            out.extend(code.chain(of.impls.iter().map(|(_, code)| code)).map(span_of));
+            out.extend(
+                code.chain(of.impls.iter().map(|(_, code)| code))
+                    .map(span_of),
+            );
             out.extend(of.verify.iter().chain(&of.keep).map(|e| e.span));
             // They can stand in any order.
             out[from..].sort_by_key(|span| span.start);

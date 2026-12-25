@@ -338,6 +338,21 @@ impl Words<'_, '_> {
         if let (Some(theme), Shown::Truth(true)) = (path.strip_prefix("theme "), &input.value) {
             return short(format!("the theme is `{theme}`"));
         }
+        if let Some((view, size)) = path.rsplit_once('.')
+            && view
+                .rsplit('/')
+                .next()
+                .is_some_and(|step| step.starts_with("view["))
+            && let Some(how) = [("width", "wide"), ("height", "high")]
+                .iter()
+                .find(|(name, _)| *name == size)
+        {
+            let (_, how) = how;
+            return short(format!(
+                "something passed to it is {} {how}",
+                shown(&input.value)
+            ));
+        }
         if let Some((view, how)) = path.rsplit_once('.')
             && view.contains('#')
             && input.value == Shown::Truth(true)

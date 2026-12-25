@@ -549,3 +549,24 @@ draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, siz
 draw Turned { func paint(size: Size, canvas: Canvas) {} }
 draw Short { func pixel(at: Point) -> Color = #ffffff }
 layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
+>> component.root 1:6 `Nothing`: `Nothing` doesn't paint anything
+>>   note: it needs `func paint(canvas: Canvas, size: Size)` or `func pixel(at: Point, size: Size) -> Color`
+>> component.root 2:8 `Nowhere`: `Nowhere` doesn't place its children
+>>   note: it needs `func arrange(children: Children, limits: Limits) -> Size`
+>> component.root 3:61 `pixel`: a drawing has `paint` or `pixel`, and not both
+>>   3:18 `paint`: the other one is here
+>> component.root 4:26 `size`: `paint` is written `func paint(canvas: Canvas, size: Size)`
+>> component.root 5:19 `pixel`: `pixel` is written `func pixel(at: Point, size: Size) -> Color`
+>> component.root 6:21 `arrange`: `arrange` is written `func arrange(children: Children, limits: Limits) -> Size`
+
+## what nothing uses, beside a template and a theme
+theme Quiet { radius { md = 2px } }
+
+template Low for Button { set height = 24px }
+
+export component A {
+  consume clock
+  Button(use Low, on click => print("go")) { "Go" }
+}
+>> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
+>>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``

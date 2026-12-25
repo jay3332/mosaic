@@ -1,9 +1,7 @@
 //! Code of kernels, and running one on whole lists with `f.over(…)`.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{
-    Expr, ExprKind, FuncBody, FuncId, KernelId, Local, Ty, TyId, TypeTable,
-};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, KernelId, Local, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::infer::{Defaults, Given};
@@ -140,9 +138,9 @@ impl<'a> Body<'_, 'a> {
         self.report(
             Diagnostic::error("kernel.keep", span, "`self` has no value by itself here").fix(
                 FixStatus::Likely,
-                "use the speedup",
-                span.at_end(),
-                ".speedup",
+                "ask for the speedup",
+                span,
+                "self.speedup >= 1.2x",
             ),
         );
         true
@@ -198,12 +196,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `f.over(…)`: each argument is a list, or one value for all.
-    pub(super) fn call_over(
-        &mut self,
-        kernel: KernelId,
-        value: Expr,
-        given: Given<'a>,
-    ) -> Expr {
+    pub(super) fn call_over(&mut self, kernel: KernelId, value: Expr, given: Given<'a>) -> Expr {
         let span = given.span;
         let func = self.c.program.kernels[kernel].func;
         let one = self.c.sig(func);
@@ -238,7 +231,8 @@ impl<'a> Body<'_, 'a> {
                 self.value(arg.value, Some(TypeTable::ERROR));
                 continue;
             };
-            let (value, is_many) = self.one_or_many(&many.params[param], one.params[param].ty, arg.value);
+            let (value, is_many) =
+                self.one_or_many(&many.params[param], one.params[param].ty, arg.value);
             failed |= value.ty == TypeTable::ERROR;
             is_list[param] = is_many;
             values[param] = Some(value);

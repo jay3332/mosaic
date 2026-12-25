@@ -45,6 +45,7 @@ impl<'a> Checker<'a> {
                     self.primitive_signature(id, ast, module, def)
                 }
                 ItemKind::Platform(ast) => self.platform_signature(id, ast, module, def),
+                ItemKind::Gesture(ast) => self.gesture_signature(id, ast, module, def),
                 _ => continue,
             };
             self.views.insert(id, Rc::new(sig));
@@ -264,7 +265,7 @@ impl<'a> Checker<'a> {
             quiet: false,
         });
         self.comps[comp].written = written.collect();
-        let sig = self.declare_members(comp, def);
+        let sig = self.declare_members(comp, &[], def);
         // A type parameter that is the key of a map is hashable without saying so.
         let mut generics = env.generics.to_vec();
         self.settle(from, &mut generics);
@@ -282,15 +283,22 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether an item of a module can be used outside of its package.
-    fn is_exported(&self, module: ModuleId, name: Symbol, def: Def) -> bool {
+    pub(super) fn is_exported(&self, module: ModuleId, name: Symbol, def: Def) -> bool {
         let entry = self.modules[module].names.get(&name);
         entry.is_some_and(|e| e.exported && e.def == def)
     }
 
     /// Makes cells, events and functions of the members, and the names by which code finds them.
-    pub(super) fn declare_members(&mut self, comp: CompId, parent: DefinitionId) -> Declared {
+    /// `params` stand after the name, and are properties too.
+    pub(super) fn declare_members(
+        &mut self,
+        comp: CompId,
+        params: &'a [ast::Param],
+        parent: DefinitionId,
+    ) -> Declared {
         let mut members = Members::default();
         let mut declared = Declared::default();
+        self.declare_params(comp, params, parent, &mut members, &mut declared);
         let written = self.comps[comp].written.clone();
         for of in &written {
             let before = self.before();
@@ -302,6 +310,56 @@ impl<'a> Checker<'a> {
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
         self.comps[comp].members = Rc::new(names.collect());
         declared
+    }
+
+    /// Parameters after a name, as properties.
+    fn declare_params(
+        &mut self,
+        comp: CompId,
+        params: &'a [ast::Param],
+        parent: DefinitionId,
+        members: &mut Members,
+        declared: &mut Declared,
+    ) {
+        let module = self.comps[comp].module;
+        let scope = TypeScope::module(module);
+        for param in params {
+            let ty = self.declared_type(param, &scope, "a parameter");
+            let cell_def = self.define_member(param.name, None, parent, ty);
+            let cell = Cell {
+                name: param.name.name,
+                ty,
+                kind: CellKind::Prop,
+                block: None,
+                span: param.name.span,
+            };
+            let info = CellInfo {
+                state: match param.default {
+                    Some(_) => CellState::New,
+                    None => CellState::Done,
+                },
+                value: param.default.as_ref(),
+                def: Some(cell_def),
+                ..CellInfo::done(module)
+            };
+            let cell = self.new_cell(comp, cell, info);
+            let default = param.default.as_ref().map(|d| no_code(d.span));
+            self.program.comps[comp].props.push(Prop { cell, default });
+            declared.prop_defs.push(cell_def);
+            declared.cells.push(cell);
+            declared.params.push(ParamSig {
+                name: param.name.name,
+                ty,
+                has_default: param.default.is_some(),
+                span: param.name.span,
+            });
+            let kind = InstanceKind::Cell(cell, Change::Property);
+            let what = InstanceName {
+                def: cell_def,
+                kind,
+            };
+            self.add_member(comp, param.name, what, members);
+        }
     }
 
     fn declare_member(
@@ -425,11 +483,17 @@ impl<'a> Checker<'a> {
             self.check_reserved(name);
             return;
         }
-        if let Some((_, first)) = members.get(&name.name) {
+        if let Some((before, first)) = members.get(&name.name) {
             let word = self.comp_word(comp);
+            let is_platform = matches!(self.program.comps[comp].kind, CompKind::Platform(_));
+            let is_event = |what: &InstanceName| matches!(what.kind, InstanceKind::Event(..));
+            let code = match is_platform && is_event(before) != is_event(&what) {
+                true => "platform.name",
+                false => "component.duplicate_member",
+            };
             self.report(
                 Diagnostic::error(
-                    "component.duplicate_member",
+                    code,
                     name.span,
                     format!("this {word} already has a member `{}`", name.name),
                 )
@@ -610,45 +674,10 @@ impl<'a> Checker<'a> {
         let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
         self.comps[comp].def = Some(def);
         self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
+        self.comps[comp].specs = &ast.specs;
         let mut members = Members::default();
         let mut declared = Declared::default();
-        for param in &ast.params {
-            let ty = self.declared_type(param, &scope, "a parameter");
-            let cell_def = self.define_member(param.name, None, def, ty);
-            let cell = Cell {
-                name: param.name.name,
-                ty,
-                kind: CellKind::Prop,
-                block: None,
-                span: param.name.span,
-            };
-            let info = CellInfo {
-                state: match param.default {
-                    Some(_) => CellState::New,
-                    None => CellState::Done,
-                },
-                value: param.default.as_ref(),
-                def: Some(cell_def),
-                ..CellInfo::done(module)
-            };
-            let cell = self.new_cell(comp, cell, info);
-            let default = param.default.as_ref().map(|d| no_code(d.span));
-            self.program.comps[comp].props.push(Prop { cell, default });
-            declared.prop_defs.push(cell_def);
-            declared.cells.push(cell);
-            declared.params.push(ParamSig {
-                name: param.name.name,
-                ty,
-                has_default: param.default.is_some(),
-                span: param.name.span,
-            });
-            let kind = InstanceKind::Cell(cell, Change::Property);
-            let what = InstanceName {
-                def: cell_def,
-                kind,
-            };
-            self.add_member(comp, param.name, what, &mut members);
-        }
+        self.declare_params(comp, &ast.params, def, &mut members, &mut declared);
         for ast in &ast.funcs {
             let of = self.index.define(
                 ast.name.name,
@@ -676,38 +705,6 @@ impl<'a> Checker<'a> {
             events: Vec::new(),
             def,
             target: ViewTarget::Canvas(comp, node),
-        }
-    }
-
-    fn platform_signature(
-        &mut self,
-        id: OtherId,
-        ast: &'a ast::Platform,
-        module: ModuleId,
-        def: DefinitionId,
-    ) -> ViewSig {
-        let impls = ast.impls.iter();
-        let impls = impls.map(|(target, path)| (target.name, path.value.clone()));
-        let kind = CompKind::Platform(impls.collect());
-        let env = Env::module(module);
-        let names = TypeParams::from([]);
-        let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
-        self.comps[comp].def = Some(def);
-        self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
-        let written = ast.members.iter().map(|member| Written {
-            member,
-            module,
-            quiet: false,
-        });
-        self.comps[comp].written = written.collect();
-        let declared = self.declare_members(comp, def);
-        ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
-            prop_defs: declared.prop_defs,
-            cells: declared.cells,
-            events: declared.events,
-            def,
-            target: ViewTarget::Canvas(comp, NodeKind::Platform),
         }
     }
 

@@ -34,6 +34,13 @@ fn script(program: &Program, mains: &[FuncId], options: &Options) -> Text {
     module(g, Vec::new(), runs, options).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// The source without its test, which shows a component that calls the function that does everything.
+fn without_test(case: &Case) -> String {
+    let mut source = case.source();
+    source.truncate(source.rfind("\ntest \"").expect("the last item is a test") + 1);
+    source
+}
+
 /// The function of a program that does everything.
 fn main_of(program: &Program, accepted: &Accepted, job: &Job) -> FuncId {
     let name = job
@@ -44,6 +51,9 @@ fn main_of(program: &Program, accepted: &Accepted, job: &Job) -> FuncId {
     let found = funcs.find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == name);
     found.expect("it is used by the test").0
 }
+
+/// Seeds with their cases, which are modules of one program.
+type Group<'a> = Vec<(u64, &'a Case, Accepted)>;
 
 fn check(name: &str, options: &Options, fast: bool) {
     let (first, count) = (from_env("FIRST_SEED", 1), from_env("SEEDS", 200));
@@ -57,10 +67,10 @@ fn check(name: &str, options: &Options, fast: bool) {
             .iter()
             .map(|seed| pure(*seed, Settings::default()))
             .collect();
-        let sources: Vec<String> = cases.iter().map(Case::source).collect();
+        let sources: Vec<String> = cases.iter().map(without_test).collect();
         let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
         let accepted = checker.accepts(&sources);
-        let mut groups: Vec<(Rc<Program>, Vec<(u64, &Case, Accepted)>)> = Vec::new();
+        let mut groups: Vec<(Rc<Program>, Group<'_>)> = Vec::new();
         for ((seed, case), accepted) in seeds.iter().zip(&cases).zip(accepted) {
             match accepted {
                 Ok(accepted) => {
@@ -117,6 +127,8 @@ fn check(name: &str, options: &Options, fast: bool) {
                 if found.printed != wanted.lines || end != wanted.end {
                     let at = (found.printed.iter().zip(&wanted.lines)).take_while(|(a, b)| a == b);
                     let at = at.count();
+                    let source = folder.join(format!("{seed}.mos"));
+                    std::fs::write(source, without_test(case)).expect("a source");
                     wrong.push(format!(
                         "seed {seed} in {file}.mjs, line {at}: {:?} instead of {:?}; it {end} ({:?}) and should have {}",
                         found.printed.get(at),

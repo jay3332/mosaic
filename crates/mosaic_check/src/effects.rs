@@ -190,7 +190,7 @@ impl<'a> Checker<'a> {
         let needs = info.needs.is_some();
         match info.owner {
             Owner::Service(_) => Does {
-                effects: !has_code,
+                effects: !has_code && !self.is_platform(id),
                 prints: false,
                 reads: true,
             },
@@ -199,6 +199,12 @@ impl<'a> Checker<'a> {
                 prints: false,
                 reads: needs,
             },
+            // Foreign code only runs with the program. A constant can be read there at any time.
+            Owner::Extern(_) => Does {
+                effects: needs || info.source.func().is_some_and(|ast| !ast.is_pure),
+                prints: false,
+                reads: true,
+            },
             // An `intrinsic` function of a service that has its own implementation.
             Owner::Component(comp)
                 if matches!(info.source, Source::Func(_))
@@ -206,7 +212,7 @@ impl<'a> Checker<'a> {
                     && matches!(self.comps[comp].sort, Sort::Service(_)) =>
             {
                 Does {
-                    effects: true,
+                    effects: !self.is_platform(id),
                     prints: false,
                     reads: true,
                 }
@@ -222,6 +228,11 @@ impl<'a> Checker<'a> {
                 reads: needs,
             },
         }
+    }
+
+    /// Whether this is `system.platform`. It asks nothing, since it is fixed when the program is built.
+    fn is_platform(&self, id: FuncId) -> bool {
+        self.is_std_func(id) && self.program.funcs[id].name == "system.platform"
     }
 
     /// Whether a function is one that must have no effects because it doesn't say that it has some.

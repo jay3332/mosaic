@@ -346,7 +346,7 @@ Code that reads a token, not a style, depends on the theme: it needs the cell `M
 - `mos_finished`, `mos_mounted`, `mos_wake` and `mos_window_closed` are whole turns, without a `mos_settle` after them. `mos_end` is one for each window that is left and one for each service.
 - `mos_stack_end` is the address where `MOS_CHECK_DEPTH` stops the program: the library sets it in `main`, with room left for itself. For WebAssembly it comes from `__stack_low`, and the linker needs `--stack-first`: otherwise recursion that is too deep writes over the program's data before anything notices.
 
-The library must provide everything declared in `mosaic.h` above "What the library calls in the program", and allocate what programs free with `mos_alloc(size)`: a string of n bytes has exactly `mos_str_size(n)`, a list `sizeof(mos_list) + room * size`.
+The library must provide everything declared in `mosaic.h` above "What the library calls in the program", and allocate what programs free with `mos_alloc(size)`: a string of n bytes has exactly `mos_str_size(n)`, which has room for one byte more, a list `sizeof(mos_list) + room * size`.
 
 ## 13. What things cost
 
@@ -376,7 +376,7 @@ MOS_LANES mos_lanes16_u8 f_add_light_simd(mos_lanes16_u8 a, mos_lanes16_u8 b) { 
 
 `foreign.h` has what crosses the border.
 
-**C.** A library gets a C file of its own, which includes its header, so that its names can't clash with those of the program. That file has a small function for each foreign one with types that need no header, and the program declares these. Before the call `mos_foreign_text` checks for zeros in texts, and after it `mos_foreign_string` copies and checks what came back. `mos_stop_result` says what is wrong.
+**C.** A library gets a C file of its own, which includes its header, so that its names can't clash with those of the program. That file has a small function for each foreign one with types that need no header, and the program declares these. Before the call `mos_foreign_text` checks for zeros in a text and writes one after its end, for which `mos_str_size` always leaves room. After the call `mos_foreign_string` copies and checks what came back. `mos_stop_result` says what is wrong.
 
 **Handles** are `mos_foreign`: a counted block with the pointer. It is closed when the last owner is gone, when the program closes it itself (`mos_foreign_take`), or at the end of the program, the newest first: `mos_end` calls `mos_foreign_end`.
 

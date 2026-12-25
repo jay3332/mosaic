@@ -617,7 +617,12 @@ impl<'a> Body<'_, 'a> {
 
     /// Makes sure that parts are evaluated in the order in which they are written, `order`, and not in the one in which they
     /// are needed.
-    pub(super) fn keep_order(&mut self, values: &mut [Option<Expr>], order: &[usize], before: &mut Vec<Stmt>) {
+    pub(super) fn keep_order(
+        &mut self,
+        values: &mut [Option<Expr>],
+        order: &[usize],
+        before: &mut Vec<Stmt>,
+    ) {
         let mut last = None;
         let mut in_order = true;
         for param in order {

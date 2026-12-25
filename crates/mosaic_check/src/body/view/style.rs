@@ -266,7 +266,7 @@ impl<'a> Body<'_, 'a> {
         for style in styles {
             match &style.kind {
                 StyleKind::Use(template) => {
-                    let template = self.template(of, template, is_live);
+                    let template = self.template_in_style(of, template, is_live);
                     all.over(template, &self.c.program.types);
                 }
                 StyleKind::Set { name, raw, value } => {
@@ -355,7 +355,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Code {
         let code = self.code(|b| b.check(value, ty));
         if !raw {
-            self.written_out(name, value);
+            self.written_out(name, value, &code.expr);
         }
         code
     }
@@ -532,7 +532,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// A test whether a size is in a range.
-fn in_range(cell: CellId, from: Option<f64>, below: Option<f64>, span: Span) -> Expr {
+pub(super) fn in_range(cell: CellId, from: Option<f64>, below: Option<f64>, span: Span) -> Expr {
     let test = |op, limit: f64| {
         let size = Expr::new(ExprKind::Cell(cell), TypeTable::PX, span);
         let limit = Expr::new(ExprKind::Const(Const::Float(limit)), TypeTable::PX, span);

@@ -101,17 +101,13 @@ impl Follower<'_, '_, '_> {
                 let log = explored.turns.follow.0.borrow();
                 self.at.iter().any(|class| {
                     let waits = explored.classes[*class].waits.iter().enumerate();
-                    let sleepers =
-                        waits.filter(|(point, _)| log.points[*point].waits == Waits::Time);
-                    // Those inside of components aren't counted.
-                    let count = |(point, count)| {
-                        if explored.is_counted(point) {
-                            *count
-                        } else {
-                            2
-                        }
-                    };
-                    sleepers.map(count).sum::<u8>() > 1
+                    let sleepers = waits.map(|(point, count)| match log.points[point].waits {
+                        Waits::Time if explored.is_counted(point) => *count,
+                        // Those inside of components aren't counted.
+                        Waits::Time => 2,
+                        _ => 0,
+                    });
+                    sleepers.sum::<u8>() > 1
                 })
             }
             _ => false,

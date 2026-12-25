@@ -1,4 +1,6 @@
 // The library that `foreign.mos` uses.
+export const most = 41;
+export const moment = (...given) => 'now ' + given.length;
 export const start_counter = n => ({ n });
 export const stop = c => { c.stopped = true };
 export const say = (what, many, mode, tint, letter) => [what, typeof many, many + 1n, mode, tint.toString(16), letter].join('|');

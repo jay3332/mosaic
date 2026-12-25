@@ -59,6 +59,19 @@ pub struct Parser {
     pub(crate) awaits_positions: u32,
 }
 
+/// Why something isn't complete, see [`Parser::missing`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// There is nothing but Escape, which is a key as well.
+    First,
+    /// There are two characters, which are a key held with Alt if nothing follows.
+    Second,
+    /// It can only be the start of an answer.
+    Answer,
+    /// It can't be a key.
+    Rest,
+}
+
 /// What is dropped until its end.
 #[derive(Clone, Copy, Debug)]
 enum Skip {
@@ -108,20 +121,33 @@ impl Parser {
         }
     }
 
-    /// Whether what is there can't be a key, however long the rest takes to arrive. Someone who presses Escape doesn't want
-    /// to wait, but the rest of a sequence that is given up too early would be typed.
-    pub fn is_in_string(&self) -> bool {
-        match &self.paste {
-            Some(paste) => paste.is_steady(),
-            None => self.skips.is_some() || self.bytes.len() - self.done > 2,
-        }
-    }
-
-    /// Whether what is there can only be the start of an answer, which arrives in the end even if the connection is stuck.
-    pub fn is_in_answer(&self) -> bool {
+    /// What is missing, if [`is_waiting`](Self::is_waiting) says that something is. It tells how long to wait: someone who
+    /// presses Escape doesn't want to, but the rest of a sequence that is given up too early would be typed.
+    pub fn missing(&self) -> Missing {
         let rest = &self.bytes[self.done..];
-        let starts = [&b"\x1b]1"[..], b"\x1b]52;", b"\x1bP1$r", b"\x1bP>|", b"\x1b_G", b"\x1b[?"];
-        self.paste.is_none() && starts.iter().any(|start| rest.starts_with(start))
+        if let Some(paste) = &self.paste {
+            return if paste.is_steady() {
+                Missing::Rest
+            } else {
+                Missing::First
+            };
+        }
+        // These are no keys, so they arrive in the end even if the connection is stuck.
+        let answers = [
+            &b"\x1b]1"[..],
+            b"\x1b]5",
+            b"\x1bP1$",
+            b"\x1bP>|",
+            b"\x1b_G",
+            b"\x1b[?",
+        ];
+        match rest.len() {
+            _ if self.skips.is_some() => Missing::Rest,
+            _ if answers.iter().any(|start| rest.starts_with(start)) => Missing::Answer,
+            0 | 1 => Missing::First,
+            2 => Missing::Second,
+            _ => Missing::Rest,
+        }
     }
 
     /// The next thing that is complete.

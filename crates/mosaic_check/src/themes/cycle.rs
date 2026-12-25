@@ -25,7 +25,10 @@ impl Uses {
     fn of(e: &Expr) -> Vec<(Step, Span)> {
         let mut used = Used::default();
         used.expr(e);
-        let tokens = used.tokens.into_iter().map(|(id, at)| (Step::Token(id), at));
+        let tokens = used
+            .tokens
+            .into_iter()
+            .map(|(id, at)| (Step::Token(id), at));
         let funcs = used.funcs.into_iter().map(|(id, at)| (Step::Func(id), at));
         let mut all: Vec<_> = tokens.chain(funcs).collect();
         all.sort_by_key(|(_, at)| (at.file, at.start));
@@ -87,12 +90,14 @@ impl Checker<'_> {
             while let Some((at, next, _)) = path.last_mut() {
                 let inside = match *at {
                     Step::Token(id) => &of_tokens[id.index()],
-                    Step::Func(id) => uses.0.entry(id).or_insert_with(|| {
-                        match &self.program.funcs[id].body {
-                            FuncBody::Expr(body) => Uses::of(body),
-                            _ => Vec::new(),
-                        }
-                    }),
+                    Step::Func(id) => {
+                        uses.0
+                            .entry(id)
+                            .or_insert_with(|| match &self.program.funcs[id].body {
+                                FuncBody::Expr(body) => Uses::of(body),
+                                _ => Vec::new(),
+                            })
+                    }
                 };
                 let Some((to, span)) = inside.get(*next).copied() else {
                     marks.insert(*at, Mark::Done);
@@ -151,12 +156,12 @@ impl Checker<'_> {
             diagnostic = diagnostic.label(pair[1].1, format!("`{from}` uses `{to}` here"));
         }
         // A theme can make a circle out of values that are right in the one that it extends.
-        let inherited = steps.iter().any(|(step, _)| {
-            matches!(step, Step::Token(id) if self.giver(theme, *id) != Some(theme))
-        });
+        let inherited = steps.iter().any(
+            |(step, _)| matches!(step, Step::Token(id) if self.giver(theme, *id) != Some(theme)),
+        );
         if inherited {
-            diagnostic = diagnostic
-                .note("values that a theme takes over use the tokens that it has itself");
+            diagnostic =
+                diagnostic.note("values that a theme takes over use the tokens that it has itself");
         }
         self.report(diagnostic);
     }

@@ -18,6 +18,7 @@ mod pattern;
 mod place;
 mod stmt;
 mod tasks;
+mod testing;
 mod types;
 mod views;
 
@@ -577,7 +578,8 @@ impl<'p> Gen<'p> {
         };
         // A parameter that changes needs a value of its own first.
         let mut copies = Vec::new();
-        for i in first..first + func.params as usize {
+        let locals = slots.iter_mut().enumerate();
+        for (i, slot) in locals.skip(first).take(func.params as usize) {
             let local = LocalId::new(i);
             let decl = &func.locals[local];
             let name = decl.name.as_str();
@@ -592,7 +594,7 @@ impl<'p> Gen<'p> {
             if changes && !is_self && self.types.owns(decl.ty) {
                 copies.push(var);
             }
-            slots[i] = Slot {
+            *slot = Slot {
                 value: var.into(),
                 owns: changes,
             };

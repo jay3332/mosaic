@@ -455,6 +455,12 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn entry(&mut self, entry: Entry, name: Ident) -> Target<'a> {
         match entry.def {
             Def::Error => Target::Error,
+            Def::Func(func) if self.c.is_foreign_const(func) => {
+                self.effect(EffectKind::Call(func), name.span);
+                let ty = self.c.program.funcs[func].ret;
+                let read = ExprKind::Call(func, Vec::new(), Vec::new());
+                Target::Value(Expr::new(read, ty, name.span))
+            }
             Def::Func(func) => Target::Func {
                 func,
                 known: Vec::new(),
@@ -893,6 +899,22 @@ impl<'a> Body<'_, 'a> {
                     false => diagnostic.note(format!("`{text}(…)` makes one")),
                 };
             }
+            Def::Other(id) => match self.c.others[id].item.kind {
+                ast::ItemKind::Gesture(_) => {
+                    diagnostic = diagnostic.note(format!(
+                        "`use {text}(…)` in the arguments of a view attaches it"
+                    ));
+                }
+                ast::ItemKind::Template(_) => {
+                    diagnostic = diagnostic.note(format!(
+                        "`use {text}(…)` in the arguments of a view gives it this look"
+                    ));
+                }
+                ast::ItemKind::Service(_) if !self.is_constant => {
+                    diagnostic = diagnostic.note(format!("`{text}(…)` makes one"));
+                }
+                _ => {}
+            },
             _ => {}
         }
         self.report(diagnostic);

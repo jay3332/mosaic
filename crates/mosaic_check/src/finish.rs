@@ -144,14 +144,9 @@ impl<'a> Checker<'a> {
     /// Leaves out what only follows from something else, adds what the parser found, and sorts by place.
     pub fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
-        // In code that isn't checked yet, or can't be read, a name may well be used.
-        let partial = self.partial.iter().copied().chain(
-            self.others
-                .iter()
-                .filter(|o| !o.is_checked())
-                .map(|o| o.module),
-        );
-        let partial: Set<FileId> = partial.map(|m| self.modules[m].file).collect();
+        // In code that isn't checked or can't be read, a name may well be used.
+        let partial = self.partial.iter().map(|m| self.modules[*m].file);
+        let partial: Set<FileId> = partial.collect();
         let lost = self.without_items();
         // What is wrong itself isn't unused as well.
         let wrong: Set<(FileId, u32)> = self

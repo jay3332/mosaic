@@ -33,7 +33,12 @@ pub(crate) struct Context {
     pub parents: Vec<ViewId>,
     /// What it means under conditions.
     pub changes: Vec<(When, Place)>,
+    /// There is an element between the view and what it is in.
+    pub is_boxed: bool,
 }
+
+/// The element around a view that has one of its own.
+pub(crate) const AROUND: Classes = C::COLUMN.with(C::Z);
 
 /// Values for one element of a view under a condition.
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +266,21 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 let is_used =
                     |view: &&ViewId| web.window.contains(view) || web.parents.contains_key(view);
                 let some_used = all.iter().any(|view| is_used(&view));
+                if web.boxed.contains(view) {
+                    let place = Place {
+                        parent: AROUND,
+                        outer: C::NONE,
+                    };
+                    let used = all.iter().filter(|view| !some_used || is_used(view));
+                    add(Context {
+                        place,
+                        classes: place,
+                        parents: used.copied().collect(),
+                        changes: Vec::new(),
+                        is_boxed: true,
+                    });
+                    continue;
+                }
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
                     add(self.context_in(*parent, web.has_theme(node)));
                 }
@@ -271,6 +291,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     classes: window,
                     parents: Vec::new(),
                     changes: Vec::new(),
+                    is_boxed: false,
                 });
             }
         }
@@ -281,6 +302,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 classes: place,
                 parents: Vec::new(),
                 changes: Vec::new(),
+                is_boxed: false,
             });
         }
         contexts
@@ -347,6 +369,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             classes: self.place_by_classes(parent).seen(),
             parents: vec![parent],
             changes,
+            is_boxed: false,
         }
     }
 
@@ -692,6 +715,15 @@ fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<
             name.clone(),
             new.map_or_else(|| usual.to_string(), Clone::clone),
         );
+    }
+    // The `::before` of an icon calculates with these, and it has rules of its own.
+    if wanted.raw.contains_key("--by") {
+        for helper in ["--icon", "--least"] {
+            let [old, new] = [given, wanted].map(|all| all.raw.get(helper).unwrap_or(&"initial"));
+            if old != new {
+                out.insert(helper.into(), (*new).into());
+            }
+        }
     }
     out.into_iter().collect()
 }

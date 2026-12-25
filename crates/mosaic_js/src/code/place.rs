@@ -93,17 +93,23 @@ impl<'p> Gen<'p> {
     }
 
     /// Puts values into constants that must not be evaluated after ownership was taken: those that could stop the program before a position
-    /// does, that keep something, or that change it. The positions in front of one are evaluated before it.
+    /// does, that keep something, or that change it. The positions in front of one are evaluated before it. `reads` if the last position is read
+    /// before the values.
     fn settle_values(
         &mut self,
         root: PlaceRoot,
         steps: &mut [Step],
         values: &mut [js::Expr],
         from: &[&'p Expr],
+        reads: bool,
     ) {
-        let is_checked = steps
-            .iter()
-            .any(|step| matches!(step, Step::Index(_, false)));
+        // Positions that are read first must not depend on the values: that one is in its list can be known because the program would have stopped
+        // in a value.
+        let last = steps.len().wrapping_sub(1);
+        let is_checked = steps.iter().enumerate().any(|(i, step)| match step {
+            Step::Index(_, is_safe) => !is_safe || reads || i != last,
+            _ => false,
+        });
         let var = super::pattern::var_of(&self.root(root));
         let may_wait = |g: &Self, value: &js::Expr, e: &'p Expr| {
             if g.is_stable(value) {
@@ -146,7 +152,9 @@ impl<'p> Gen<'p> {
             js::Expr::Var(_) => true,
             js::Expr::Member(of, name, false) => name.ours && self.is_quiet(of),
             js::Expr::Unary(_, a) => self.is_quiet(a),
-            js::Expr::Binary(_, sides) => self.is_quiet(&sides.0) && self.is_quiet(&sides.1),
+            js::Expr::Binary(_, sides) | js::Expr::Index(sides, _) => {
+                self.is_quiet(&sides.0) && self.is_quiet(&sides.1)
+            }
             js::Expr::Cond(parts) => {
                 self.is_quiet(&parts.0) && self.is_quiet(&parts.1) && self.is_quiet(&parts.2)
             }
@@ -406,7 +414,7 @@ impl<'p> Gen<'p> {
             return;
         }
         let (mut steps, mut values) = self.path(place, &[(value, Want::Store)]);
-        self.settle_values(place.root, &mut steps, &mut values, &[value]);
+        self.settle_values(place.root, &mut steps, &mut values, &[value], false);
         let spot = self.follow(place.root, steps);
         let value = values.pop().expect("the value");
         self.write_spot(spot, value, false);
@@ -520,7 +528,7 @@ impl<'p> Gen<'p> {
             let name = intrinsics::normalized(name.as_str());
             let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Store)).collect();
             let (mut steps, mut values) = self.path(place, &parts);
-            self.settle_values(place.root, &mut steps, &mut values, &from);
+            self.settle_values(place.root, &mut steps, &mut values, &from, true);
             let is_root = steps.is_empty();
             let mut spot = self.follow(place.root, steps);
             // Fields around it are changed in place, as what is changed is a collection.
@@ -551,7 +559,7 @@ impl<'p> Gen<'p> {
             parts.push((arg, want));
         }
         let (mut steps, mut values) = self.path(place, &parts);
-        self.settle_values(place.root, &mut steps, &mut values, &from);
+        self.settle_values(place.root, &mut steps, &mut values, &from, true);
         let is_root = steps.is_empty();
         let spot = self.follow(place.root, steps);
         let owns = self.types.owns(place.ty);

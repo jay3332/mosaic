@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, KernelId, Pattern, RefinedId, ServiceId,
-    StructId, TraitId, Ty, TyId, TypeTable,
+    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, KernelId, Pattern, RefinedId,
+    ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -66,6 +66,8 @@ pub(super) enum Target<'a> {
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
     Reload(CellId),
+    /// `v.inside`, `s.reaches`: what a `spec` can ask about something and something else.
+    Relation(Box<Expr>, Ident),
     /// `f.over` of a kernel, with `f` as a value.
     Over(KernelId, Box<Expr>),
     /// Something of components, views or tests.
@@ -146,6 +148,11 @@ impl<'a> Body<'_, 'a> {
                 return match self.instance_name(name.name) {
                     Some(member) => self.instance_member(&member, name.span),
                     None => {
+                        if self.knows_views()
+                            && let Some(fact) = self.fact_of_self(object.span, name)
+                        {
+                            return fact;
+                        }
                         let fact = match name.name.as_str() {
                             "width" => Some("self.width"),
                             "height" => Some("self.height"),
@@ -153,7 +160,14 @@ impl<'a> Body<'_, 'a> {
                         };
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
+                            if let Some(of) = self.template_without_size() {
+                                self.no_own_size(of, fact, whole);
+                                return Target::Error;
+                            }
                             return Target::Value(self.fact(fact, whole));
+                        }
+                        if let Some(wrong) = self.fact_of_self(object.span, name) {
+                            return wrong;
                         }
                         self.unknown_of_instance(name);
                         Target::Error
@@ -321,6 +335,9 @@ impl<'a> Body<'_, 'a> {
         }
         if name.name.as_str().starts_with(|c: char| c.is_ascii_digit()) {
             return self.tuple_part(value, name);
+        }
+        if let Ty::ViewRef | Ty::StateRef(_) | Ty::TransitionRef(_) = self.c.kind(value.ty) {
+            return self.fact_of(value, name);
         }
         if let Ty::Service(_, comp) = *self.c.kind(value.ty) {
             return self.member_of_service(value, comp, name);

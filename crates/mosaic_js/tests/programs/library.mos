@@ -234,3 +234,16 @@ func read_ints(text: string) -> string {
     case error(e) => "${e.path}: ${e.message.is_empty}"
   }
 }
+
+// The position on the left is in the list because the program stops on the right if it isn't.
+func longer(items: List<(int, string)>, i: int, more: string) -> List<(int, string)> {
+  var all = items
+  all[i].1 = all[i].1 + more
+  return all
+}
+
+func deeper(rows: List<List<int>>, y: int, x: int) -> List<List<int>> {
+  var all = rows
+  all[y][x] = all[y][x] / x
+  return all
+}

@@ -85,7 +85,10 @@ fn least(world: &World, (width, height): (usize, usize), own: (usize, usize)) ->
             for palette in &PALETTES {
                 let found = contrast(palette[fg], palette[bg]);
                 if found < least.0 {
-                    least = (found, format!("{} ({fg} on {bg}) in {}", cell.text, world.terminal.line(y)));
+                    least = (
+                        found,
+                        format!("{} ({fg} on {bg}) in {}", cell.text, world.terminal.line(y)),
+                    );
                 }
             }
         }
@@ -111,11 +114,7 @@ fn letters_of_all_colors() {
     for is_dark in [true, false] {
         let mut world = sixteen(80, 100, is_dark);
         let mut any = || random.below(0x100_0000) as u32;
-        let cell = |fg: u32, bg: u32| {
-            text("ab")
-                .color(fg << 8 | 0xff)
-                .fill(bg << 8 | 0xff)
-        };
+        let cell = |fg: u32, bg: u32| text("ab").color(fg << 8 | 0xff).fill(bg << 8 | 0xff);
         let mut pairs = Vec::new();
         while pairs.len() < 4000 {
             let (fg, bg) = (any(), any());
@@ -147,7 +146,13 @@ fn designs() {
                 look.success,
                 look.warning,
             ];
-            let behind = [look.surface, look.raised, look.sunken, look.soft, look.selection];
+            let behind = [
+                look.surface,
+                look.raised,
+                look.sunken,
+                look.soft,
+                look.selection,
+            ];
             let page = behind
                 .into_iter()
                 .map(|bg| {
@@ -155,9 +160,15 @@ fn designs() {
                     row().fill(bg).gap(8.0).with(words)
                 })
                 .chain([
-                    row().fill(look.accent).with([text("on accent").color(look.on_accent)]),
-                    row().fill(look.soft).with([text("on soft").color(look.on_soft)]),
-                    row().gap(8.0).with([look.button("Cancel"), look.main_button("Save")]),
+                    row()
+                        .fill(look.accent)
+                        .with([text("on accent").color(look.on_accent)]),
+                    row()
+                        .fill(look.soft)
+                        .with([text("on soft").color(look.on_soft)]),
+                    row()
+                        .gap(8.0)
+                        .with([look.button("Cancel"), look.main_button("Save")]),
                     look.danger_button("Delete"),
                     look.option(true).with([text("chosen")]),
                     look.option(false).with([text("not chosen")]),
@@ -175,6 +186,38 @@ fn designs() {
             let (found, what) = least(&world, (60, 20), own);
             // Gray on black is quiet, but still there.
             assert!(found >= 1.65, "{found}: {what}\n{}", world.terminal.text());
+        }
+    }
+}
+
+/// What is chosen looks different, however few colors there are, and whether the terminal is as the design or not.
+#[test]
+fn what_is_chosen() {
+    for colors in [Depth::True, Depth::Indexed, Depth::Ansi, Depth::None] {
+        for look in [DARK, LIGHT] {
+            for is_dark in [true, false] {
+                let mut world = World::with(20, 6, Abilities::default(), |mut c| {
+                    c.colors = colors;
+                    if !is_dark {
+                        (c.foreground, c.background) = (0x0000_00ff, 0xffff_ffff);
+                    }
+                    c
+                });
+                world.put_surface(Some(look.surface));
+                let page = look.window().with([
+                    look.option(true).with([text("this")]),
+                    look.option(false).with([text("other")]),
+                ]);
+                world.add(&page);
+                world.check();
+                let pen = |words: &str| {
+                    let (x, y) = world.terminal.find(words).expect("an option");
+                    world.terminal.cell(x, y).pen.clone()
+                };
+                let (this, other) = (pen("this"), pen("other"));
+                let what = format!("{colors:?}, {:08x} on {is_dark}", look.surface);
+                assert_ne!((this.bg, this.reverse), (other.bg, other.reverse), "{what}");
+            }
         }
     }
 }

@@ -41,9 +41,9 @@ pub(crate) fn turn() -> u32 {
     unsafe { mos_turn }
 }
 
-/// How much the core allocates for a string: `mos_str_size`.
+/// How much the core allocates for a string: `mos_str_size`. There is room for a zero at the end.
 pub(crate) const fn text_size(bytes: u32) -> usize {
-    let size = size_of::<Text>() + bytes as usize;
+    let size = size_of::<Text>() + bytes as usize + 1;
     if size <= 64 {
         return size.next_multiple_of(16);
     }
@@ -289,7 +289,7 @@ mod tests {
     fn text_takes_what_the_core_expects() {
         // The same steps as `mos_str_size`, written differently.
         let expected = |bytes: usize| {
-            let size = 12 + bytes;
+            let size = 13 + bytes;
             if size <= 64 {
                 return size.div_ceil(16) * 16;
             }
@@ -299,7 +299,7 @@ mod tests {
             }
             size.div_ceil(top / 4) * (top / 4)
         };
-        for bytes in (0..5000).chain([65_523, 65_524, 65_525, 1 << 30]) {
+        for bytes in (0..5000).chain([65_522, 65_523, 65_524, 1 << 30]) {
             assert_eq!(text_size(bytes), expected(bytes as usize), "{bytes}");
         }
     }

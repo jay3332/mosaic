@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, Span};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, StyleKind};
 
@@ -13,7 +13,7 @@ use super::fit::Fitter;
 use super::sheet::{Styling, alone};
 use crate::checker::Checker;
 use crate::comps::{CodeRole, Sort, ViewSig, ViewTarget};
-use crate::decl::{OtherId, Sig, TypeParams};
+use crate::decl::{Sig, TypeParams};
 use crate::effects::Effect;
 use crate::members::Env;
 use crate::templates::{TemplateId, Used};
@@ -71,7 +71,10 @@ impl<'a> Checker<'a> {
             Code::constant(Expr::new(ExprKind::Cell(*cell), ty, ast.name.span))
         };
         let types: Vec<TyId> = sig.sig.params.iter().map(|p| p.ty).collect();
-        let values = props.iter().zip(types.iter().copied()).map(|one| Some(read(one)));
+        let values = props
+            .iter()
+            .zip(types.iter().copied())
+            .map(|one| Some(read(one)));
         let of = Use {
             on: target,
             values: values.collect(),
@@ -96,6 +99,8 @@ impl<'a> Checker<'a> {
         };
         let styling = body.styles(&of, &ast.rules, false);
         self.templates.open.pop();
+        let module = self.templates.infos[id].module;
+        self.note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
         let says = is_known.then(|| Rc::new(styling));
         self.templates.infos[id].says = Some(says.clone());
         says
@@ -148,28 +153,42 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Body<'_, 'a> {
-    /// What a template says about a view, with the values that it has here. `is_live` says that a condition around it
-    /// depends on the pointer or the focus.
-    pub(super) fn template(
+    /// What stands after `use`. If that is nothing, its arguments are looked at on their own.
+    pub(super) fn used(&mut self, of: &Use<'a>, asked: &'a ast::Use) -> Option<Used> {
+        let module = self.env.module;
+        let found = of.on.and_then(|on| self.c.used(&asked.name, module, on));
+        if found.is_none() {
+            self.unknown_arguments(asked.args.as_deref().unwrap_or(&[]));
+        }
+        found
+    }
+
+    /// `use` among styles, where only templates can stand.
+    pub(super) fn template_in_style(
         &mut self,
         of: &Use<'a>,
         asked: &'a ast::Use,
         is_live: bool,
     ) -> Styling {
-        let module = self.env.module;
-        let found = of.on.and_then(|on| self.c.used(&asked.name, module, on));
-        let args = asked.args.as_deref().unwrap_or(&[]);
-        let id = match found {
-            Some(Used::Template(id)) => id,
-            Some(Used::Gesture(gesture)) => {
-                self.gesture(gesture, asked);
-                return Styling::default();
+        match self.used(of, asked) {
+            Some(Used::Template(id)) => self.template(of, id, asked, is_live),
+            Some(Used::Gesture(_)) => {
+                self.gesture_in_style(asked);
+                Styling::default()
             }
-            None => {
-                self.unknown_arguments(args);
-                return Styling::default();
-            }
-        };
+            None => Styling::default(),
+        }
+    }
+
+    /// What a template says about a view, with the values that it has here. `is_live` says that a condition around it
+    /// depends on the pointer or the focus.
+    pub(super) fn template(
+        &mut self,
+        of: &Use<'a>,
+        id: TemplateId,
+        asked: &'a ast::Use,
+        is_live: bool,
+    ) -> Styling {
         let name = place_of(&asked.name);
         let sig = self.c.templates.infos[id].sig.clone();
         self.enter(Ret::Nothing, false);
@@ -198,7 +217,8 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// What the themes say about a component with the templates that they use for it.
-    pub(super) fn theme_templates(&mut self, call: &mut Use<'a>) -> Styling {
+    /// `last` is what the last one says about properties, which the caller notes for the next template.
+    pub(super) fn theme_templates(&mut self, call: &mut Use<'a>, last: &mut Styling) -> Styling {
         let mut all = Styling::default();
         for at in 0..self.c.themes.uses.len() {
             let one = &self.c.themes.uses[at];
@@ -207,6 +227,7 @@ impl<'a> Body<'_, 'a> {
             }
             let (template, holds, name) = (one.template, one.holds, call.given.name);
             let args = one.args.clone();
+            self.weaker_values(call, &std::mem::take(last));
             let args = args.into_iter().map(|token| {
                 let ty = self.c.program.tokens[token?].ty;
                 Some(Code::constant(Expr::new(ExprKind::Token(token?), ty, name)))
@@ -215,7 +236,7 @@ impl<'a> Body<'_, 'a> {
             let holds = Expr::new(ExprKind::Token(holds), TypeTable::BOOL, name);
             let styling = self.fitted(template, args, call, name);
             let styling = styling.when(&StyleCond::Code(Code::constant(holds)));
-            self.weaker_values(call, &styling);
+            last.own.clone_from(&styling.own);
             all.over(styling, &self.c.program.types);
         }
         all
@@ -277,6 +298,30 @@ impl<'a> Body<'_, 'a> {
         (!found.failed).then_some(found.values)
     }
 
+    /// What the template with this code is for, if that has no size that its rules can ask for.
+    pub(in crate::body) fn template_without_size(&self) -> Option<Symbol> {
+        let Sort::Template(id) = self.c.comps[self.comp()?].sort else {
+            return None;
+        };
+        let target = self.c.templates.infos[id].target;
+        let sig = target.and_then(|target| self.c.view_sig(target))?;
+        (!matches!(sig.target, ViewTarget::Comp(_))).then_some(sig.sig.name)
+    }
+
+    pub(in crate::body) fn no_own_size(&mut self, of: Symbol, size: &str, at: Span) {
+        self.report(
+            Diagnostic::error(
+                "template.property",
+                at,
+                format!("only components know their size, and `{of}` is a view that is built in"),
+            )
+            .note(format!(
+                "make a component that shows it, which can use its own `{size}`, or use `{}`",
+                size.replace("self", "window")
+            )),
+        );
+    }
+
     /// Looks at arguments of something that isn't known.
     fn unknown_arguments(&mut self, args: &'a [ast::Arg]) {
         for arg in args {
@@ -284,12 +329,6 @@ impl<'a> Body<'_, 'a> {
                 self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
             }
         }
-    }
-
-    /// Gestures aren't checked yet, so nothing is known of what this one does, and the module counts as checked in part.
-    fn gesture(&mut self, _gesture: OtherId, asked: &'a ast::Use) {
-        self.unknown_arguments(asked.args.as_deref().unwrap_or(&[]));
-        self.c.partial.insert(self.env.module);
     }
 
     /// Whether the code is that of a template.

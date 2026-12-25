@@ -307,7 +307,8 @@ fn kernels(old: &Program, new: &Program) -> Vec<Weakened> {
         };
         let (kept, kept_before) = (enough(new, now, "new"), enough(old, before, "old"));
         // Something slower is kept now.
-        if kept_before.is_some_and(|before| !kept.as_ref().is_some_and(|now| now.implies(&before))) {
+        if kept_before.is_some_and(|before| !kept.as_ref().is_some_and(|now| now.implies(&before)))
+        {
             let how = How::Kept;
             lost.push(Lost { how, span });
         }

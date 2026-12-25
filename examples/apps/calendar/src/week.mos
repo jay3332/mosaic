@@ -150,6 +150,8 @@ component DayColumn {
 
   Box(
     width: .fill,
+    // Its events are as wide as it says, so they can't say how wide it has to be.
+    min_width: 0px,
     height: hour * (24 - first),
     align: .top_start,
     border_start: color.line,

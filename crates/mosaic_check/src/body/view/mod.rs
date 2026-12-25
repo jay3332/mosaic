@@ -14,12 +14,14 @@ mod block;
 mod call;
 mod dead;
 mod fit;
+mod gesture;
 mod handler;
 mod literal;
 mod native;
 mod render;
 mod root;
 mod sheet;
+mod sized;
 mod style;
 mod template;
 mod text;
@@ -33,8 +35,10 @@ use mosaic_syntax::ast::Ident;
 
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
+pub(super) use gesture::Phases;
 pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;
+pub(crate) use sized::AllSized;
 
 use super::{Body, Ret, VarId};
 use crate::checker::Checker;

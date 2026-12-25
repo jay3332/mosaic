@@ -1,0 +1,224 @@
+## a view of the platform
+
+struct Coordinate { latitude: float, longitude: float }
+
+/// A map.
+export platform MapView {
+  property center: Coordinate
+  property zoom: float = 10.0
+  property layers: List<string> = []
+  event move(center: Coordinate)
+  event ready?()
+  impl ios "TripMaps.MapAdapter"
+  impl android "com.example.maps.MapAdapter"
+  impl web "./map.js"
+}
+
+export component Trip {
+  state center = Coordinate(latitude: 1, longitude: 2)
+  Column {
+    MapView(center, height: 200px, label: "Map", on move(to) => center = to)
+    MapView(center: center, zoom: 3, label: "Map", on ready => print("ready"), on move => print("moved"))
+  }
+}
+
+## targets
+
+platform Map {
+  property zoom: float
+  impl iphone "TripMaps.MapAdapter"
+  impl web "./map.js"
+  impl web "./other.js"
+  impl terminal "Map"
+  impl playstation "Map"
+}
+
+platform Chart {
+  impl weeb "Chart"
+}
+>> platform.impl 4:8 `iphone`: there is no target `iphone`
+>>   fix (likely): use `ios`: 4:8 `iphone` -> `ios`
+>> platform.impl 6:8 `web`: `Map` has two classes for `web`
+>>   5:8 `web`: the first one is here
+>> platform.impl 7:8 `terminal`: a terminal has no views of its own, so there is nothing to implement
+>>   note: there, a platform view is an empty box with its label
+>> platform.impl 8:8 `playstation`: there is no target `playstation`
+>>   note: the targets are `web`, `macos`, `windows`, `linux`, `ios` and `android`
+>> platform.impl 12:8 `weeb`: there is no target `weeb`
+>>   fix (likely): use `web`: 12:8 `weeb` -> `web`
+
+## names
+
+platform Map {
+  property color: Color
+  property zoom: float
+  property label: string
+  event zoom(to: float)
+  event click()
+  impl web "./map.js"
+}
+>> platform.name 3:12 `color`: every view has an argument `color` already
+>>   note: it works for platform views without a property; a property needs another name
+>> platform.name 5:12 `label`: every view has an argument `label` already
+>>   note: it works for platform views without a property; a property needs another name
+>> platform.name 6:9 `zoom`: this component already has a member `zoom`
+>>   4:12 `zoom`: the first one is here
+
+## types
+
+enum Kind { case a  case b(int) }
+
+struct Place { kind: Kind }
+
+platform Chart {
+  property names: Map<string, int> = [:]
+  property place: Place
+  property run: () -> void
+  property content: View
+  property letters: List<string>
+  event chose(place: Place)
+  impl web "./map.js"
+  impl linux "map_view"
+}
+
+platform OnlyWeb {
+  property names: Map<string, int> = [:]
+  property letters: List<string>
+  impl web "./map.js"
+}
+>> extern.type 7:19 `Map<string, int>`: the class for `linux` is written in C, which can't be given a `Map<string, int>`
+>>   note: C has no map that is the same as this one
+>> extern.type 8:19 `Place`: the class for `web` is written in JavaScript, which can't be given a `Place`, because of the `Kind` in it
+>>   note: JavaScript gets the names of cases, but not what they hold
+>> extern.type 9:17 `() -> void`: the class for `web` is written in JavaScript, which can't be given a `() -> void`
+>>   note: a function can only be given as an argument
+>> extern.type 10:21 `View`: the class for `web` is written in JavaScript, which can't be given a `View`
+>>   note: views only exist in the program itself
+>> extern.type 11:21 `List<string>`: the class for `linux` is written in C, which can't be given a `List<string>`
+>>   note: C gets lists of numbers only, as an address and a count
+>> extern.type 12:22 `Place`: the class for `web` is written in JavaScript, which can't be given a `Place`, because of the `Kind` in it
+>>   note: JavaScript gets the names of cases, but not what they hold
+
+## calls
+
+platform Map {
+  property zoom: float
+  event move(to: float)
+  impl web "./map.js"
+}
+
+component Trip {
+  Column {
+    Map(label: "Map", on move(to) => print("$to"))
+    Map(zoom: "a", label: "Map")
+    Map(zoom: 1, label: "Map", on moved => print("x"))
+    Map(zoom: 1, label: "Map", on move(_) { }) { Text("a") }
+  }
+}
+>> component.missing_property 10:5 `Map`: `Map` also needs `zoom: float`
+>>   3:12 `zoom`: declared here
+>> event.unhandled 11:5 `Map`: nothing here handles the event `move` of `Map`
+>>   4:9 `move`: declared here
+>>   fix (likely): handle it: 11:32 `` -> `, on move(_) { }`
+>> type.mismatch 11:15 `"a"`: this is a `string`, and a `float` is expected
+>>   note: `float.parse("a")` reads a number, and gives `none` for other texts
+>> event.unknown 12:35 `moved`: neither `Map` nor views in general have an event `moved`
+>>   fix (likely): use `move`: 12:35 `moved` -> `move`
+>> component.no_children 13:48 `{`: `Map` has no property `children`, so nothing can stand in it
+
+## an app for other targets
+
+platform Map {
+  property zoom: float
+  impl web "./map.js"
+}
+
+platform Unused {
+  property zoom: float
+  impl web "./map.js"
+}
+
+component Trip {
+  consume system
+  Column {
+    Map(zoom: 10, label: "Map")
+    if system.platform() == "android" {
+      Other()
+    }
+    if system.platform() == "web" && true {
+      Unused(zoom: 1, label: "Map")
+    }
+  }
+}
+
+component Other {
+  Map(zoom: 10, label: "Map")
+}
+
+app Trips {
+  targets { web, ios, terminal, android }
+  window Main(title: "Trip") { Trip() }
+}
+>> warning platform.target 30:18 `ios`: `Map` is an empty box on `ios`, for which it has no `impl`
+>>   15:5 `Map(zoom: 10, label: "Map")`: shown here
+>>   note: add an `impl ios` to it, or show something else when `system.platform()` is `"ios"`
+>> warning platform.target 30:33 `android`: `Map` is an empty box on `android`, for which it has no `impl`
+>>   15:5 `Map(zoom: 10, label: "Map")`: shown here
+>>   note: add an `impl android` to it, or show something else when `system.platform()` is `"android"`
+
+## functions for other targets
+
+extern swift "CoreHaptics" {
+  func buzz()
+}
+extern c "beep.h" {
+  func native_beep()
+}
+extern js "./beep.js" {
+  func web_beep()
+}
+extern kotlin "android.os" {
+  func vibrate()
+}
+
+func beep() needs { system } {
+  if system.platform() == "web" { web_beep() } else { native_beep() }
+}
+
+func feel() needs { system } {
+  match system.platform() {
+    case "ios" | "macos" => buzz()
+    case "android" => vibrate()
+    case _ => beep()
+  }
+}
+
+func either() needs { system } {
+  if system.platform() != "ios" || system.platform() == "ios" && true { return }
+  buzz()
+}
+
+component Buzzer {
+  consume system
+  Column {
+    Button(on click => beep()) { "Beep" }
+    Button(on click => feel()) { "Feel" }
+    Button(on click => either()) { "Either" }
+    Button(on click => native_beep()) { "Native" }
+    Button(on click => buzz()) { "Buzz" }
+  }
+}
+
+app Buzz {
+  targets { ios, web, android }
+  window Main(title: "Buzz") { Buzzer() }
+}
+>> extern.target 44:18 `web`: the app calls `native_beep`, which is written in C and can't run on `web`
+>>   38:24 `native_beep()`: called here
+>>   note: C runs on `macos`, `windows`, `linux`, `ios`, `android` and `terminal`; call something else when `system.platform()` is `"web"`
+>> extern.target 44:18 `web`: the app calls `buzz`, which is written in Swift and can't run on `web`
+>>   39:24 `buzz()`: called here
+>>   note: Swift runs on `macos` and `ios`; call something else when `system.platform()` is `"web"`
+>> extern.target 44:23 `android`: the app calls `buzz`, which is written in Swift and can't run on `android`
+>>   39:24 `buzz()`: called here
+>>   note: Swift runs on `macos` and `ios`; call something else when `system.platform()` is `"android"`

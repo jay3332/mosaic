@@ -7,10 +7,11 @@
 mod app;
 mod constants;
 mod explore;
+mod reach;
 mod router;
 mod routes;
 mod start;
-mod targets;
+pub(crate) mod targets;
 mod windows;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -112,20 +113,14 @@ fn or_similar<'n>(
     }
 }
 
-/// Notes where each name was, and reports one that was there already.
+/// Notes where each name was, and says what is wrong with one that was there already.
 #[derive(Default)]
 struct Once(Map<Symbol, Span>);
 
 impl Once {
-    fn add(&mut self, name: Symbol, span: Span, code: &'static str) -> Result<(), Diagnostic> {
-        match self.0.insert(name, span) {
-            None => Ok(()),
-            Some(first) => Err(Diagnostic::error(
-                code,
-                span,
-                format!("`{name}` is there twice"),
-            )
-            .label(first, "the first one is here")),
-        }
+    fn add(&mut self, name: Symbol, span: Span, code: &'static str) -> Option<Diagnostic> {
+        let first = self.0.insert(name, span)?;
+        let twice = Diagnostic::error(code, span, format!("`{name}` is there twice"));
+        Some(twice.label(first, "the first one is here"))
     }
 }

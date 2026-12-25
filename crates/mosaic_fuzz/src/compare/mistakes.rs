@@ -57,7 +57,7 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     // The programs around a mistake have names that nothing uses.
     let without_unused = |all: &[Said]| -> Vec<Said> {
         all.iter()
-            .filter(|s| s.code != "name.unused" || code == "name.unused")
+            .filter(|s| s.code == code || !matches!(s.code, "name.unused" | "needs.unused"))
             .cloned()
             .collect()
     };
@@ -145,7 +145,9 @@ fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
 /// Looks at one program with a mistake by itself.
 fn judge_alone(mistake: &Mistake) -> Option<Finding> {
     let wrong = alone(&mistake.wrong);
-    if mistake.right.len() == mistake.wrong.len() {
+    let is_edit = mistake.right.len() == mistake.wrong.len()
+        && (mistake.right.iter().zip(&mistake.wrong)).all(|(old, new)| old.path == new.path);
+    if is_edit {
         let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
         let (new, edited) = (
             texts(&wrong),

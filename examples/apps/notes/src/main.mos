@@ -39,10 +39,11 @@ enum Pane {
 export component Main {
   consume shelf
   consume toasts
-  consume focus
 
   state query = ""
   state tag: string? = none
+  /// How often the search was asked for. The list moves the focus when it changes.
+  state searches = 0
   state chosen: string? = none
   state pane: Pane = .both
   state commanding = false
@@ -71,7 +72,7 @@ export component Main {
   func commands() -> List<Command> {
     let always = [
       Command(title: "New note", icon: .file_plus, keys: "⌘N", run: () => add()),
-      Command(title: "Search", icon: .search, keys: "⌘F", run: () => focus.to("search")),
+      Command(title: "Search", icon: .search, keys: "⌘F", run: () => searches += 1),
       Command(title: "Show both pages", group: "View", icon: .columns_2, run: () => pane = .both),
       Command(title: "Only write", group: "View", icon: .pencil, run: () => pane = .write),
       Command(title: "Only read", group: "View", icon: .book_open, run: () => pane = .read),
@@ -103,7 +104,7 @@ export component Main {
       } else if k.shortcut("k") {
         commanding = true
       } else if k.shortcut("f") {
-        focus.to("search")
+        searches += 1
       } else {
         return false
       }
@@ -116,6 +117,7 @@ export component Main {
         chosen: chosen,
         query: bind query,
         tag: bind tag,
+        searches: searches,
         on choose(id) => chosen = id,
         on add => add(),
         on step(by) => step(by),
@@ -147,6 +149,7 @@ component NoteList {
   property chosen: string?
   property query: string
   property tag: string?
+  property searches: int
   event choose(id: string)
   event query_change(query: string)
   event tag_change(tag: string?)
@@ -154,8 +157,10 @@ component NoteList {
   event step(by: int)
   consume shelf
   consume clock
+  consume focus
 
   state now: Instant = clock.now()
+  watch searches { focus.to("search") }
   mount {
     while true {
       await clock.sleep(30s)
@@ -364,7 +369,7 @@ test "writes a note and saves it a moment later" {
   let clock = TestClock()
   let files = FakeFiles()
   let view = render Main() at (1200px, 800px) with { clock, files }
-  view.find(.button, "New note").click()
+  view.shortcut("n")
   view.find(.text_field, "Text of the note").type("Milk #shop")
   expect view.text.contains("Saving")
   clock.advance(1s)
@@ -376,14 +381,16 @@ test "writes a note and saves it a moment later" {
 test "says when it can't save" {
   let clock = TestClock()
   let view = render Main() at (1200px, 800px) with { clock, files: FakeFiles(broken: true) }
-  view.find(.button, "New note").click()
+  view.shortcut("n")
   clock.advance(1s)
   expect view.text.contains("no permission")
 }
 
 test "searches and brings a note back" {
   let view = render Main() at (1200px, 800px) with { clock: TestClock(), files: FakeFiles() }
-  view.find(.search_field, "Search notes").type("bridge")
+  view.shortcut("f")
+  expect view.find(.search_field, "Search notes").focused
+  view.type("bridge")
   view.find(.option, "Porto in May").click()
   view.find(.button, "Delete note").click()
   expect view.text.contains("Nothing found")

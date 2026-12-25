@@ -150,7 +150,11 @@ impl<'a> Checker<'a> {
         if hidden.is_arg {
             let value = self.themes.infos[of.theme].values.get(&token);
             let ty = self.program.tokens[token].ty;
-            return Some(value.cloned().unwrap_or_else(|| Expr::new(ExprKind::Error, ty, span)));
+            return Some(
+                value
+                    .cloned()
+                    .unwrap_or_else(|| Expr::new(ExprKind::Error, ty, span)),
+            );
         }
         let kind = ExprKind::Const(Const::Bool(self.holds(theme, hidden.of)));
         Some(Expr::new(kind, TypeTable::BOOL, span))

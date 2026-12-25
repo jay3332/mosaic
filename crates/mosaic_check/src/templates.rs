@@ -169,7 +169,11 @@ impl<'a> Checker<'a> {
         });
         self.same_template(id);
         let name = ast.name.name;
-        self.templates.named.entry((module, name)).or_default().push(id);
+        self.templates
+            .named
+            .entry((module, name))
+            .or_default()
+            .push(id);
         if exported && self.modules[module].is_std {
             self.templates.library.entry(name).or_default().push(id);
         }
@@ -188,9 +192,15 @@ impl<'a> Checker<'a> {
                 Diagnostic::error(
                     "template.duplicate",
                     name.span,
-                    format!("this module already has a template `{name}` for `{of}`", name = name.name),
+                    format!(
+                        "this module already has a template `{name}` for `{of}`",
+                        name = name.name
+                    ),
                 )
-                .label(self.templates.infos[first].ast.name.span, "the first one is here")
+                .label(
+                    self.templates.infos[first].ast.name.span,
+                    "the first one is here",
+                )
                 .note("templates for different components can have the same name"),
             );
         }
@@ -308,7 +318,11 @@ impl<'a> Checker<'a> {
             return Some(Used::Gesture(gesture));
         }
         // The mistake can be in the head of the template.
-        if all.templates.iter().any(|id| self.templates.infos[*id].target.is_none()) {
+        if all
+            .templates
+            .iter()
+            .any(|id| self.templates.infos[*id].target.is_none())
+        {
             return None;
         }
         self.unknown_template(last, &all, module, on);
@@ -343,9 +357,8 @@ impl<'a> Checker<'a> {
                     let of = self.others[id].module;
                     let named = self.templates.named.get(&(of, last.name));
                     let named = named.into_iter().flatten().copied();
-                    let is_seen = |id: &TemplateId| {
-                        of == module || self.templates.infos[*id].exported
-                    };
+                    let is_seen =
+                        |id: &TemplateId| of == module || self.templates.infos[*id].exported;
                     all.templates.extend(named.filter(is_seen));
                 }
                 ItemKind::Gesture(_) => all.gesture = Some(id),
@@ -360,7 +373,9 @@ impl<'a> Checker<'a> {
     }
 
     fn unknown_template(&mut self, name: Ident, all: &Called, module: ModuleId, on: OtherId) {
-        let of = self.view_sig(on).map_or(Symbol::EMPTY, |view| view.sig.name);
+        let of = self
+            .view_sig(on)
+            .map_or(Symbol::EMPTY, |view| view.sig.name);
         let mut diagnostic = Diagnostic::error(
             "template.unknown",
             name.span,
@@ -369,10 +384,8 @@ impl<'a> Checker<'a> {
         let infos = &self.templates.infos;
         if let Some(other) = all.templates.first().map(|id| &infos[*id]) {
             let target = self.text(other.ast.target.span);
-            diagnostic = diagnostic.label(
-                other.ast.name.span,
-                format!("this one is for `{target}`"),
-            );
+            diagnostic =
+                diagnostic.label(other.ast.name.span, format!("this one is for `{target}`"));
         } else if let Some(def) = all.other {
             diagnostic = diagnostic.note(format!("`{}` is {}", name.name, self.what(def)));
         }

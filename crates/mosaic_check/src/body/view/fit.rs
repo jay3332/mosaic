@@ -13,9 +13,10 @@ use mosaic_ir::{
 };
 
 use super::args::Use;
-use super::sheet::{Own, Sheet, Styling, moved};
+use super::sheet::{Own, Sheet, Styling, alone, moved};
+use super::sized::{OWN_HEIGHT, OWN_WIDTH, own_width_in};
 use crate::checker::Checker;
-use crate::comps::{CellInfo, no_code};
+use crate::comps::{CellInfo, Sort, no_code};
 use crate::decl::{FuncInfo, OtherId, Owner};
 use crate::hash::Map;
 use crate::templates::TemplateId;
@@ -40,7 +41,7 @@ pub(super) struct Fitter<'f, 'a> {
     type_args: Vec<TyId>,
     funcs: Map<(CompId, FuncId), FuncId>,
     /// Copies of blocks, and whether their views are there.
-    blocks: Map<BlockId, (BlockId, bool)>,
+    blocks: Map<(CompId, BlockId), (BlockId, bool)>,
     /// The locals of the code that is being copied.
     locals: IndexVec<LocalId, Local>,
     /// The use of the template.
@@ -66,12 +67,7 @@ struct Prop {
 }
 
 impl<'f, 'a> Fitter<'f, 'a> {
-    pub fn new(
-        c: &'f mut Checker<'a>,
-        shape: CompId,
-        to: (CompId, BlockId),
-        span: Span,
-    ) -> Self {
+    pub fn new(c: &'f mut Checker<'a>, shape: CompId, to: (CompId, BlockId), span: Span) -> Self {
         Self {
             c,
             from: shape,
@@ -118,10 +114,32 @@ impl<'f, 'a> Fitter<'f, 'a> {
         self.type_args.clone_from(&of.type_args);
     }
 
+    /// Notes the values of the properties in a call, to put them into code of the component itself.
+    pub fn values(&mut self, of: &Use<'a>, values: &[Option<Code>]) {
+        for (at, value) in values.iter().enumerate() {
+            let cell = of.sig.cells[at];
+            self.props.push(Prop {
+                cell,
+                own: Some(cell),
+                name: of.sig.sig.params[at].name,
+                ty: of.types[at],
+                value: value.clone(),
+            });
+        }
+        self.of = of.sig.comp();
+        self.on = of.on;
+        self.type_args.clone_from(&of.type_args);
+    }
+
     /// What a template says here.
     pub fn styling(mut self, says: &Styling) -> Styling {
         let mut sheet = Sheet::default();
-        let attrs = says.sheet.attrs.iter().map(|attr| self.attr(attr)).collect();
+        let attrs = says
+            .sheet
+            .attrs
+            .iter()
+            .map(|attr| self.attr(attr))
+            .collect();
         let mut fitted = vec![Sheet {
             attrs,
             rules: Vec::new(),
@@ -171,7 +189,7 @@ impl<'f, 'a> Fitter<'f, 'a> {
         }
     }
 
-    fn fitted(&mut self, code: &Code) -> Code {
+    pub fn fitted(&mut self, code: &Code) -> Code {
         let mut code = code.clone();
         self.code(&mut code);
         code
@@ -243,11 +261,16 @@ impl<'f, 'a> Fitter<'f, 'a> {
                 let code = self.fitted(&code);
                 self.settled(decl.name, code)
             }
-            CellKind::Environment(name) => {
-                Value::Cell(self.c.fact_cell(self.to.0, name.as_str()))
+            CellKind::Environment(name) => Value::Cell(self.c.fact_cell(self.to.0, name.as_str())),
+            CellKind::SelfWidth | CellKind::SelfHeight => {
+                let is_width = matches!(decl.kind, CellKind::SelfWidth);
+                Value::Cell(match (self.is_for_template(), is_width) {
+                    (true, true) => self.c.fact_cell(self.to.0, "self.width"),
+                    (true, false) => self.c.fact_cell(self.to.0, "self.height"),
+                    (false, true) => OWN_WIDTH,
+                    (false, false) => OWN_HEIGHT,
+                })
             }
-            CellKind::SelfWidth => Value::Cell(self.c.fact_cell(self.to.0, "self.width")),
-            CellKind::SelfHeight => Value::Cell(self.c.fact_cell(self.to.0, "self.height")),
             // Something that a pattern in a copied block binds.
             _ => Value::Cell(self.copied_cell(cell)),
         }
@@ -290,9 +313,13 @@ impl<'f, 'a> Fitter<'f, 'a> {
     fn cond(&mut self, cond: &StyleCond) -> StyleCond {
         match cond {
             StyleCond::Code(code) => {
-                let code = self.fitted(code);
+                let mut code = self.fitted(code);
                 match truth(&code.expr) {
                     Some(known) => always(known),
+                    None if without_known(&mut code.expr) => {
+                        let code = alone(&code.locals, code.expr);
+                        self.c.native(self.to.0, code)
+                    }
                     None => self.c.native(self.to.0, code),
                 }
             }
@@ -301,10 +328,18 @@ impl<'f, 'a> Fitter<'f, 'a> {
                 StyleCond::Any(any) if any.is_empty() => always(true),
                 other => StyleCond::Not(Box::new(other)),
             },
+            StyleCond::SelfWidth(from, below) if !self.is_for_template() => {
+                StyleCond::Code(own_width_in(*from, *below, self.span))
+            }
             StyleCond::All(parts) => self.conds(parts, true),
             StyleCond::Any(parts) => self.conds(parts, false),
             other => other.clone(),
         }
+    }
+
+    /// Whether a template for the same component gets the code. It has the same sizes.
+    fn is_for_template(&self) -> bool {
+        matches!(self.c.comps[self.to.0].sort, Sort::Template(_))
     }
 
     fn conds(&mut self, parts: &[StyleCond], is_all: bool) -> StyleCond {
@@ -346,7 +381,8 @@ impl<'f, 'a> Fitter<'f, 'a> {
         let id = self.c.new_func(copy.name, copy.span, new);
         self.funcs.insert(key, id);
         copy.owner = Some(self.to);
-        copy.generics.clone_from(&self.c.program.comps[self.to.0].generics);
+        copy.generics
+            .clone_from(&self.c.program.comps[self.to.0].generics);
         self.ty(&mut copy.ret);
         let outer = std::mem::replace(&mut self.locals, std::mem::take(&mut copy.locals));
         self.local_types();
@@ -368,7 +404,7 @@ impl<'f, 'a> Fitter<'f, 'a> {
 
     /// Makes room for a copy of a block.
     fn copied_block(&mut self, block: BlockId) -> BlockId {
-        if let Some((copy, _)) = self.blocks.get(&block) {
+        if let Some((copy, _)) = self.blocks.get(&(self.from, block)) {
             return *copy;
         }
         let parent = self.c.program.comps[self.from].blocks[block].parent;
@@ -377,14 +413,18 @@ impl<'f, 'a> Fitter<'f, 'a> {
             _ => self.to.1,
         };
         let copy = self.c.new_block(self.to.0, Some(parent));
-        self.blocks.insert(block, (copy, false));
+        self.blocks.insert((self.from, block), (copy, false));
         copy
     }
 
     /// Copies what stands in a block.
     fn fill_block(&mut self, block: BlockId) -> BlockId {
         let copy = self.copied_block(block);
-        let is_filled = &mut self.blocks.get_mut(&block).expect("just made").1;
+        let is_filled = &mut self
+            .blocks
+            .get_mut(&(self.from, block))
+            .expect("just made")
+            .1;
         if std::mem::replace(is_filled, true) {
             return copy;
         }
@@ -405,7 +445,8 @@ impl<'f, 'a> Fitter<'f, 'a> {
             let of = &mut self.c.program.comps[self.to.0];
             of.cells[cell_copy].kind = CellKind::Let(code);
             of.blocks[copy].lets.push(cell_copy);
-            self.known.insert((self.from, *cell), Value::Cell(cell_copy));
+            self.known
+                .insert((self.from, *cell), Value::Cell(cell_copy));
         }
         let mut views = of.views;
         for view in &mut views {
@@ -539,6 +580,28 @@ pub(super) fn truth(e: &Expr) -> Option<bool> {
     }
 }
 
+/// Takes the parts that always hold out of `a && b`, and those that never do out of `a || b`. Says whether there are any.
+fn without_known(e: &mut Expr) -> bool {
+    let (a, b, neutral) = match &mut e.kind {
+        ExprKind::Unary(UnaryOp::Not, inner) => return without_known(inner),
+        ExprKind::And(a, b) => (a, b, Some(true)),
+        ExprKind::Or(a, b) => (a, b, Some(false)),
+        _ => return false,
+    };
+    let other = match (truth(a) == neutral, truth(b) == neutral) {
+        (true, _) => b,
+        (_, true) => a,
+        _ => {
+            let changed = without_known(a);
+            return without_known(b) || changed;
+        }
+    };
+    without_known(other);
+    let other = std::mem::replace(&mut other.kind, ExprKind::None);
+    e.kind = other;
+    true
+}
+
 /// Whether two values that are written out are the same.
 fn same(a: &Expr, b: &Expr) -> Option<bool> {
     match (&a.kind, &b.kind) {
@@ -553,12 +616,11 @@ fn same(a: &Expr, b: &Expr) -> Option<bool> {
             if a != b {
                 return Some(false);
             }
-            let parts = xs.iter().zip(ys).map(|(x, y)| same(x, y));
-            parts.fold(Some(true), |all, one| match (all, one) {
-                (Some(false), _) | (_, Some(false)) => Some(false),
-                (Some(true), Some(true)) => Some(true),
-                _ => None,
-            })
+            let parts: Vec<_> = xs.iter().zip(ys).map(|(x, y)| same(x, y)).collect();
+            if parts.contains(&Some(false)) {
+                return Some(false);
+            }
+            parts.iter().all(Option::is_some).then_some(true)
         }
         _ => None,
     }

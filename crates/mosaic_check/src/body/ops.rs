@@ -311,7 +311,7 @@ impl<'a> Body<'_, 'a> {
         }
         let (left, right) = match self.moments(op, left, right, span) {
             Ok(value) => return value,
-            Err(operands) => operands,
+            Err(operands) => *operands,
         };
         match self.dimensions(op, left, right, span) {
             Ok(value) => value,

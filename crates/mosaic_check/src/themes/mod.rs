@@ -12,6 +12,8 @@ mod check;
 mod contrast;
 mod cycle;
 pub(crate) mod list;
+pub(crate) mod literals;
+mod shades;
 mod uses;
 mod values;
 
@@ -47,6 +49,10 @@ pub(crate) struct Themes<'a> {
     pub uses: Vec<uses::ThemeUse<'a>>,
     /// Tokens that are only there for these.
     hidden: Map<TokenId, uses::Hidden>,
+    /// Values that are written out where there should be a token.
+    pub literals: Vec<literals::Literal>,
+    /// Backgrounds that views make from colors.
+    shades: Vec<shades::Shade>,
     /// Those of the app, when they are known.
     pub app: Option<AppThemes>,
     /// What values do besides giving a value.
@@ -167,10 +173,13 @@ impl<'a> Checker<'a> {
 
     fn unknown_theme(&mut self, name: Ident, module: ModuleId) {
         let near = |module_of: ModuleId| module_of == module || self.modules[module_of].is_std;
-        let known = self.others.iter().filter_map(|other| match &other.item.kind {
-            ItemKind::Theme(theme) if near(other.module) => Some(theme.name.name.as_str()),
-            _ => None,
-        });
+        let known = self
+            .others
+            .iter()
+            .filter_map(|other| match &other.item.kind {
+                ItemKind::Theme(theme) if near(other.module) => Some(theme.name.name.as_str()),
+                _ => None,
+            });
         let known = known.collect();
         self.unknown_of(name, module, "theme", known);
     }
@@ -302,7 +311,10 @@ impl<'a> Checker<'a> {
             let params = f.locals.iter().take(f.params as usize);
             params.map(|local| local.ty).collect::<Vec<_>>()
         };
-        a.generics.iter().map(bounds).eq(b.generics.iter().map(bounds))
+        a.generics
+            .iter()
+            .map(bounds)
+            .eq(b.generics.iter().map(bounds))
             && types(a) == types(b)
             && a.ret == b.ret
             && a.is_async == b.is_async
@@ -391,9 +403,9 @@ impl<'a> Checker<'a> {
             return false;
         };
         let value = info.tokens.get(&token).map(|t| &t.value.kind);
-        let has_funcs = info.base.is_some_and(|b| {
-            !Rc::ptr_eq(&info.funcs, &self.themes.infos[b].funcs)
-        });
+        let has_funcs = info
+            .base
+            .is_some_and(|b| !Rc::ptr_eq(&info.funcs, &self.themes.infos[b].funcs));
         matches!(value, Some(ast::ExprKind::Bool(is)) if *is == dark)
             && info.tokens.len() == 1
             && info.uses.is_empty()

@@ -83,6 +83,7 @@ impl<'a> Checker<'a> {
             theme: base,
             dark_theme: base,
             terminal_theme: self.std_theme("TerminalTheme").unwrap_or(base),
+            terminal_dark_theme: base,
             fidelity: Fidelity::default(),
             optimize: Optimize::default(),
             windows: Vec::new(),
@@ -169,7 +170,7 @@ impl<'a> Checker<'a> {
                     "the settings are {}",
                     crate::text::list_of_names(SETTINGS.iter())
                 )));
-            } else if let Err(twice) = once.add(name.name, name.span, "app.setting") {
+            } else if let Some(twice) = once.add(name.name, name.span, "app.setting") {
                 self.report(twice);
                 continue;
             }
@@ -233,7 +234,7 @@ impl<'a> Checker<'a> {
                 }
             };
             let provided = self.provided_by_app(service, value, name.span, module);
-            if let Err(twice) = once.add(name.name, name.span, "app.provide") {
+            if let Some(twice) = once.add(name.name, name.span, "app.provide") {
                 self.report(twice);
             } else if let Some(provided) = provided {
                 found.push((service, provided));

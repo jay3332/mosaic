@@ -148,16 +148,16 @@ fn ends_while_it_is_stopped() {
         return;
     }
     let args = ["--norc", "--noprofile", "-i"];
-    for name in ["tasks", "ask"] {
+    for (name, option, shown) in [("tasks", "", "Water"), ("trouble", "--lines", "ready")] {
         let mut session = Session::start_with("/bin/bash", &args, (80, 24), true, |c| {
             c.env("PS1", "% ");
         });
         session.wait_for("%");
-        session.type_in(format!("{}\r", example(name).display()).as_bytes());
-        session.wait_until("start", |t| t.find("Water").is_some() || t.find("What").is_some());
+        session.type_in(format!("{} {option}\r", example(name).display()).as_bytes());
+        session.wait_for(shown);
         session.type_in(b"\x1a");
         session.wait_for("Stopped");
-        session.type_in(b"clear() { printf '\\e[2J\\e[H'; }; clear; kill %1; wait\r");
+        session.type_in(b"kill %1; sleep 0.5\r");
         session.wait_for("Terminated");
         let t = &session.terminal;
         assert!(!t.is_on_other_page() && t.keyboard.is_empty());

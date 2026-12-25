@@ -381,6 +381,12 @@ impl Checker<'_> {
             both: used(axis.other()).is_some(),
         };
         let why = sizes.roots(of, &mut Vec::new(), 0);
+        if let Some(why) = &why
+            && let Some(first) = self.comps[of].copy_of
+            && self.is_reported(first, axis, why)
+        {
+            return;
+        }
         if why.is_none()
             && let Some(choice) = sizes.same_everywhere()
         {
@@ -432,17 +438,37 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether a copy of a component has a mistake that the component itself or another copy has too.
+    fn is_reported(&self, first: CompId, axis: Axis, why: &Why) -> bool {
+        let mut own = self.comps[first].sizes.iter();
+        let own = own.find(|(name, _)| name.as_str().ends_with(axis.word()));
+        let own = own.map(|(_, span)| *span);
+        let place = self.place_of(why);
+        self.diagnostics.iter().any(|d| {
+            d.code == "layout.cyclic"
+                && (own == Some(d.span) || d.labels.iter().any(|label| label.span == place))
+        })
+    }
+
+    fn place_of(&self, why: &Why) -> Span {
+        match why.kind {
+            Change::Add => self.name_at(why.at),
+            _ => why.at,
+        }
+    }
+
     fn cyclic(&self, of: CompId, axis: Axis, at: Span, why: &Why) -> Diagnostic {
         let word = axis.word();
         let name = self.comps[of].name;
-        let place = match why.kind {
-            Change::Add => self.name_at(why.at),
-            _ => why.at,
+        let place = self.place_of(why);
+        let whose = match self.comps[of].copy_of {
+            Some(_) => ", which a template needs,",
+            None => "",
         };
         let diagnostic = Diagnostic::error(
             "layout.cyclic",
             at,
-            format!("`self.{word}` is only known if the {word} of `{name}` doesn't depend on what it shows"),
+            format!("`self.{word}`{whose} is only known if the {word} of `{name}` doesn't depend on what it shows"),
         )
         .label(place, why.message.clone());
         self.with_size(diagnostic, axis, why)

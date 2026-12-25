@@ -11,7 +11,7 @@ use crate::grid::{Cell, attr};
 use crate::screen::{CELL_HEIGHT, CELL_WIDTH};
 
 /// From this thickness in px on, lines are made of blocks.
-pub(super) const BLOCKS: f32 = 4.0;
+const BLOCKS: f32 = 4.0;
 
 /// How much brighter or darker a small round thing is than what is behind it, if it isn't only an outline.
 const SOLID: i32 = 80;
@@ -119,7 +119,11 @@ impl Drawer<'_> {
         let e = area.edges;
         let part = common(&e, &area.clip, self.grid.bounds());
         let halves = |side: usize| {
-            let unit = if side % 2 == 0 { CELL_HEIGHT } else { CELL_WIDTH };
+            let unit = if side.is_multiple_of(2) {
+                CELL_HEIGHT
+            } else {
+                CELL_WIDTH
+            };
             let cells = |px: f32| ((px / unit + 0.5).floor() as i32).max(1);
             match has[side] {
                 true => cells(lines.widths[side] * 2.0).min(cells(lines.widths[side]) * 2),
@@ -127,8 +131,14 @@ impl Drawer<'_> {
             }
         };
         // Up to here, and from here on, in halves of cells.
-        let (top, bottom) = (e.top * 2 + halves(TOP_SIDE), e.bottom * 2 - halves(BOTTOM_SIDE));
-        let (left, right) = (e.left * 2 + halves(LEFT_SIDE), e.right * 2 - halves(RIGHT_SIDE));
+        let (top, bottom) = (
+            e.top * 2 + halves(TOP_SIDE),
+            e.bottom * 2 - halves(BOTTOM_SIDE),
+        );
+        let (left, right) = (
+            e.left * 2 + halves(LEFT_SIDE),
+            e.right * 2 - halves(RIGHT_SIDE),
+        );
         for y in part.top..part.bottom {
             let rows = [y * 2, y * 2 + 1].map(|y| y < top || y >= bottom);
             for x in part.left..part.right {
@@ -147,7 +157,9 @@ impl Drawer<'_> {
     fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
         let e = area.edges;
         let is_small = e.right - e.left <= 3;
-        for (side, x, letter) in [(LEFT_SIDE, e.left, '▏'), (RIGHT_SIDE, e.right - 1, '▕')] {
+        // Two bars that near to each other don't look like a box.
+        let [first, last] = if is_small { ['[', ']'] } else { ['▏', '▕'] };
+        for (side, x, letter) in [(LEFT_SIDE, e.left, first), (RIGHT_SIDE, e.right - 1, last)] {
             let is_seen = self
                 .grid
                 .get(x, e.top)
@@ -162,7 +174,7 @@ impl Drawer<'_> {
         }
     }
 
-    /// A small box with a border, as in front of a choice: `▏▕` or `○`, and `◉` if the border fills most of it.
+    /// A small box with a border, as in front of a choice: `[]` or `○`, and `◉` if the border fills most of it.
     fn draw_mark(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
         let e = area.edges;
         let is_full = lines.widths[TOP_SIDE] >= 3.0;
@@ -179,14 +191,16 @@ impl Drawer<'_> {
             let inside = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
             self.unfill(e, &area.clip);
             let behind = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
-            if e.right - e.left == 2 && (brightness(inside) - brightness(behind)).abs() > SOLID {
-                // Something to hold on to, in the middle of two cells.
-                for (x, half) in [(x, '▐'), (x + 1, '▌')] {
-                    if contains(&area.clip, x, y) {
-                        self.put(x, y, half as u32, inside, 1.0);
-                    }
-                }
-                return;
+            let is_solid = (brightness(inside) - brightness(behind)).abs() > SOLID;
+            // Something to hold on to, as on a slider, has a stronger border than something to choose.
+            let slides = !is_full && lines.widths[TOP_SIDE] >= 1.75;
+            if e.right - e.left == 2 && (is_solid || slides) {
+                let (color, opacity) = if is_solid {
+                    (inside, 1.0)
+                } else {
+                    (color, area.opacity)
+                };
+                return self.draw_knob(area, color, opacity);
             }
         }
         let letter = match (is_round, is_full) {
@@ -216,13 +230,19 @@ impl Drawer<'_> {
     pub fn join_lines(&mut self, area: IRect) {
         let area = area.intersect(&self.grid.bounds());
         for y in area.top..area.bottom {
-            for x in area.left..area.right {
+            let mut from = area.left;
+            // Few cells have lines.
+            while let Some(at) = self
+                .grid
+                .row(y, from, area.right)
+                .iter()
+                .position(|cell| cell.layer() != 0)
+            {
+                let x = from + at as i32;
+                from = x + 1;
                 let Some(&cell) = self.grid.get(x, y) else {
                     continue;
                 };
-                if cell.layer() == 0 {
-                    continue;
-                }
                 let Some(own) = Arms::of(cell.text) else {
                     continue;
                 };

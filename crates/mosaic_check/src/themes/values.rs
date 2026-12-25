@@ -140,7 +140,9 @@ impl<'a> Checker<'a> {
                 values.push(value);
             }
             if !replaced.is_empty() {
-                let known = shared.iter().position(|s| Rc::ptr_eq(&s.replaced, &replaced));
+                let known = shared
+                    .iter()
+                    .position(|s| Rc::ptr_eq(&s.replaced, &replaced));
                 let known = known.unwrap_or_else(|| {
                     let new = self.swapped(&replaced);
                     shared.push(Swapped { replaced, new });

@@ -150,11 +150,7 @@ impl Checker<'_> {
     }
 
     /// Tokens that code uses under a theme, and those that their values are made from.
-    fn needed_tokens(
-        &self,
-        theme: ThemeId,
-        places: &Map<TokenId, Span>,
-    ) -> Vec<(TokenId, Span)> {
+    fn needed_tokens(&self, theme: ThemeId, places: &Map<TokenId, Span>) -> Vec<(TokenId, Span)> {
         let mut all: Map<TokenId, Span> = places.clone();
         let mut todo: Vec<TokenId> = places.keys().copied().collect();
         while let Some(token) = todo.pop() {
@@ -200,7 +196,11 @@ impl Checker<'_> {
             diagnostic = diagnostic.label(at, "it is used here");
         }
         // Another theme may have everything that is missing.
-        let lacks = |id: ThemeId| missing.iter().any(|(token, _)| self.giver(id, *token).is_none());
+        let lacks = |id: ThemeId| {
+            missing
+                .iter()
+                .any(|(token, _)| self.giver(id, *token).is_none())
+        };
         let having = self.themes.infos.iter_enumerated();
         let mut having: Vec<ThemeId> = having
             .filter(|(id, info)| info.item.is_some() && !lacks(*id))
@@ -208,7 +208,9 @@ impl Checker<'_> {
             .collect();
         having.sort_by_key(|id| self.theme_chain(*id).count());
         let edits = if is_own {
-            let edits = missing.iter().map(|(token, _)| self.copied_value(theme.id, *token));
+            let edits = missing
+                .iter()
+                .map(|(token, _)| self.copied_value(theme.id, *token));
             edits.collect::<Option<Vec<Edit>>>()
         } else {
             None
@@ -256,7 +258,9 @@ impl Checker<'_> {
         let text = &self.project.sources.file(after.file).text;
         let rest = &text[after.end as usize..];
         let brace = after.end + rest.find('{')? as u32 + 1;
-        let is_open = text[brace as usize..].trim_start_matches([' ', '\t']).starts_with('\n');
+        let is_open = text[brace as usize..]
+            .trim_start_matches([' ', '\t'])
+            .starts_with('\n');
         let new = match is_open {
             true => format!("\n{indent}{line}"),
             false => format!(" {line} "),
@@ -276,7 +280,10 @@ impl Checker<'_> {
         used.expr(value);
         // Functions of a theme are only known there.
         let can_move = used.funcs.iter().all(|(func, _)| !self.is_of_theme(*func))
-            && used.tokens.iter().all(|(t, _)| self.giver(theme, *t).is_some());
+            && used
+                .tokens
+                .iter()
+                .all(|(t, _)| self.giver(theme, *t).is_some());
         let text = self.text(ast.value.span).to_string();
         can_move.then(|| self.token_edit(theme, token, &text))?
     }
@@ -352,10 +359,17 @@ impl Checker<'_> {
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
-        self.contrasts(&all);
+        let low = self.contrasts(&all);
+        self.check_shades(&all, &low);
     }
 
-    fn token_stops(&self, theme: ThemeId, token: TokenId, places: &[Span], why: &Why) -> Diagnostic {
+    fn token_stops(
+        &self,
+        theme: ThemeId,
+        token: TokenId,
+        places: &[Span],
+        why: &Why,
+    ) -> Diagnostic {
         let name = self.token_name(token);
         let mut diagnostic = self.stops(name, self.place_under(theme, token), places, why);
         diagnostic.message = diagnostic.message.replacen("the constant", "the token", 1);

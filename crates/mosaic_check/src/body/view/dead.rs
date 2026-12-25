@@ -5,6 +5,7 @@
 
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::visit::each_expr;
 use mosaic_ir::{Const, ExprKind, StyleCond, Ty, UnaryOp, print};
 
 use super::super::Body;
@@ -86,7 +87,11 @@ impl Body<'_, '_> {
         self.written.next += 1;
         self.written.path.push(self.written.next);
         let outer = OpenRule(self.written.is_never);
-        if !outer.0 && let Some(why) = self.never(cond) {
+        // What is wrong with the condition was reported.
+        self.written.is_never |= has_error(cond);
+        if !self.written.is_never
+            && let Some(why) = self.never(cond)
+        {
             let mut diagnostic = Diagnostic::warning(
                 "style.never",
                 at,
@@ -159,7 +164,10 @@ impl Body<'_, '_> {
                         && by.strength > one.strength
                         && !by.can_be_none
                         && by.keys.contains(key)
-                        && by.conds.iter().all(|(cond, _)| self.implies(&one.conds, cond))
+                        && by
+                            .conds
+                            .iter()
+                            .all(|(cond, _)| self.implies(&one.conds, cond))
                 });
                 winner = winner.or(found.map(|(_, by)| by));
                 found.is_some()
@@ -172,7 +180,10 @@ impl Body<'_, '_> {
             let mut diagnostic = Diagnostic::warning(
                 "style.overridden",
                 one.at,
-                format!("this never has an effect: `{}` is always set again", one.name),
+                format!(
+                    "this never has an effect: `{}` is always set again",
+                    one.name
+                ),
             );
             diagnostic = diagnostic.label(
                 by.at,
@@ -187,7 +198,9 @@ impl Body<'_, '_> {
                 let whole = self.with_space_before(one.whole);
                 diagnostic.fix(FixStatus::Likely, "leave it out", whole, "")
             } else {
-                diagnostic.note("of two rules that hold, the later one wins, so the more special one goes last")
+                diagnostic.note(
+                    "of two rules that hold, the later one wins, so the more special one goes last",
+                )
             };
             self.report(diagnostic);
         }
@@ -303,6 +316,21 @@ struct Why {
     around: Option<Span>,
 }
 
+fn has_error(cond: &StyleCond) -> bool {
+    match cond {
+        StyleCond::Not(inner) => has_error(inner),
+        StyleCond::All(parts) | StyleCond::Any(parts) => parts.iter().any(has_error),
+        StyleCond::Code(code) => {
+            let mut has_error = false;
+            each_expr(&code.expr, &mut |e| {
+                has_error |= matches!(e.kind, ExprKind::Error)
+            });
+            has_error
+        }
+        _ => false,
+    }
+}
+
 /// The parts that all have to hold.
 fn flat(cond: &StyleCond, out: &mut Vec<StyleCond>) {
     match cond {
@@ -362,7 +390,11 @@ fn together(all: &[StyleCond], of: Size) -> Range {
 }
 
 fn inside(range: Range, wanted: Range) -> bool {
-    let from = wanted.0.is_none_or(|wanted| range.0.is_some_and(|from| from >= wanted));
-    let below = wanted.1.is_none_or(|wanted| range.1.is_some_and(|below| below <= wanted));
+    let from = wanted
+        .0
+        .is_none_or(|wanted| range.0.is_some_and(|from| from >= wanted));
+    let below = wanted
+        .1
+        .is_none_or(|wanted| range.1.is_some_and(|below| below <= wanted));
     from && below
 }

@@ -63,7 +63,10 @@ fn stopped_without_asking() {
 #[test]
 fn panics_that_end_nothing() {
     for args in [&[][..], &["--lines"]] {
-        for (key, message) in [(b"t", "in another thread"), (b"c", "caught in the same thread")] {
+        for (key, message) in [
+            (b"t", "in another thread"),
+            (b"c", "caught in the same thread"),
+        ] {
             let mut session = trouble(args);
             session.type_in(key);
             session.wait_until("everything again", |t| {
@@ -173,7 +176,10 @@ fn ignored_signals() {
         u64::from_str_radix(mask.trim(), 16).expect("a number")
     };
     let all = bits(&[libc::SIGHUP, libc::SIGINT, libc::SIGTSTP, libc::SIGTERM]);
-    assert_eq!(session(&[libc::SIGHUP, libc::SIGTSTP]) & all, bits(&[libc::SIGHUP, libc::SIGTSTP]));
+    assert_eq!(
+        session(&[libc::SIGHUP, libc::SIGTSTP]) & all,
+        bits(&[libc::SIGHUP, libc::SIGTSTP])
+    );
     assert_eq!(session(&[]) & all, 0);
 }
 
@@ -193,15 +199,23 @@ fn there_and_back() {
     }
     // While it is painting.
     session.type_in(b"a");
+    session.terminal.is_changing = true;
     for n in 0..40 {
         session.resize(80 - n % 7 * 9, 24 - n % 5 * 4);
         session.pump(Duration::from_millis(1));
     }
     session.resize(80, 24);
     session.type_in(b"a");
+    session.wait_for("x a a");
+    session.terminal.is_changing = false;
+    let shown = session.terminal.clone();
+    assert!(shown.text().starts_with(READY), "{}", shown.text());
+    // Everything is there, as it is if all of it is painted again.
     session.type_in(b"\x0c");
-    let text = session.terminal.text();
-    assert!(text.starts_with(READY), "{text}");
+    let line = |t: &super::emulator::Emulator, y| (y != 1).then(|| t.line(y));
+    for y in 0..24 {
+        assert_eq!(line(&shown, y), line(&session.terminal, y));
+    }
     session.type_in(b"q");
     assert!(session.end().success());
     session.is_clean();
@@ -240,7 +254,11 @@ fn slow_connection() {
     session.master.write_all(b"a").unwrap();
     unsafe {
         let flags = libc::fcntl(session.master.as_raw_fd(), libc::F_GETFL);
-        libc::fcntl(session.master.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+        libc::fcntl(
+            session.master.as_raw_fd(),
+            libc::F_SETFL,
+            flags | libc::O_NONBLOCK,
+        );
     }
     let start = Instant::now();
     let (mut buffered, mut taken, mut worst) = (Vec::new(), 0, 0);
@@ -273,13 +291,19 @@ fn slow_connection() {
         worst = worst.max(buffered.len() - taken);
         std::thread::sleep(Duration::from_millis(1));
     }
-    let frames = String::from_utf8_lossy(&buffered).matches("\x1b[?2026h").count();
+    let frames = String::from_utf8_lossy(&buffered)
+        .matches("\x1b[?2026h")
+        .count();
     // Half a second is the most that anyone should see late, and it still moves.
     assert!(worst < 500 * BYTES_PER_MS, "{worst} bytes late");
     assert!(frames > 12, "only {frames} frames");
     unsafe {
         let flags = libc::fcntl(session.master.as_raw_fd(), libc::F_GETFL);
-        libc::fcntl(session.master.as_raw_fd(), libc::F_SETFL, flags & !libc::O_NONBLOCK);
+        libc::fcntl(
+            session.master.as_raw_fd(),
+            libc::F_SETFL,
+            flags & !libc::O_NONBLOCK,
+        );
     }
     session.answers = true;
     session.terminal.feed(&buffered[taken..]);
@@ -298,11 +322,19 @@ fn painted_over() {
         let (x, y) = session.terminal.position();
         // Another program, with `wall` for example. The cursor comes back, as it does for a shell in the background.
         let row = if args.is_empty() { 0 } else { 3 };
-        session.terminal.feed(format!("\x1b[{};1Hsomeone else wrote this here and there", row + 1).as_bytes());
-        session.terminal.feed(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
+        session
+            .terminal
+            .feed(format!("\x1b[{};1Hsomeone else wrote this here and there", row + 1).as_bytes());
+        session
+            .terminal
+            .feed(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
         assert_ne!(session.terminal.text(), before);
         session.type_in(b"\x0c");
-        assert_eq!(session.terminal.text(), before.replace("keys: x", "keys: x ctrl+l"), "{args:?}");
+        assert_eq!(
+            session.terminal.text(),
+            before.replace("keys: x", "keys: x ctrl+l"),
+            "{args:?}"
+        );
         session.type_in(b"q");
         assert!(session.end().success());
         session.is_clean();
@@ -345,5 +377,8 @@ fn half_a_terminal() {
         .unwrap();
     drop(child.stdout.take());
     let output = child.wait_with_output().unwrap();
-    assert!(output.status.success() && output.stderr.is_empty(), "{output:?}");
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
 }

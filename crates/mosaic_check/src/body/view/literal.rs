@@ -1,10 +1,12 @@
 //! Values that belong into a theme.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Ty, TyId};
+use mosaic_base::{Span, Symbol};
+use mosaic_ir::visit::each_expr;
+use mosaic_ir::{Expr, Ty, TyId};
 use mosaic_syntax::ast::{self, ArgKind, ExprKind, StmtKind, StrPart};
 
 use super::super::Body;
+use crate::themes::literals::Literal;
 
 /// Properties whose values are the business of the theme, and what a token for them is called.
 const WITH_TOKENS: &[&str] = &[
@@ -45,68 +47,44 @@ struct Found {
 }
 
 impl<'a> Body<'_, 'a> {
-    /// Warns about a value that is written out where there should be a token.
-    pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr) {
-        if !WITH_TOKENS.contains(&name.as_str()) {
+    /// Notes a value that is written out where there should be a token. `code` is what became of it.
+    pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr, code: &Expr) {
+        if !WITH_TOKENS.contains(&name.as_str()) || self.quiet {
             return;
         }
         let is_border = name.as_str().starts_with("border");
-        if !self.is_literal(value, is_border) {
+        let Some(literal) = self.literal_part(value, is_border) else {
             return;
-        }
-        let (kind, group) = match name.as_str() {
-            "pad" | "pad_x" | "pad_y" | "pad_top" | "pad_end" | "pad_bottom" | "pad_start"
-            | "gap" | "line_gap" => ("distance", "space"),
-            "radius" => ("radius", "radius"),
-            "font" => ("font", "font"),
-            "shadow" => ("shadow", "shadow"),
-            "animate" => ("motion", "motion"),
-            _ => ("color", "color"),
         };
-        let mut diagnostic = Diagnostic::warning(
-            "style.literal",
-            value.span,
-            format!("this {kind} is written out, so no theme can change it"),
-        );
-        if let Some(tokens) = self.c.tokens.groups.get(&Symbol::new(group)) {
-            let mut tokens: Vec<_> = tokens.iter().collect();
-            tokens.sort_by_key(|(_, id)| **id);
-            let shown: Vec<String> = tokens
-                .iter()
-                .take(5)
-                .map(|(name, _)| format!("`{group}.{name}`"))
-                .collect();
-            let more = if tokens.len() > shown.len() {
-                ", …"
-            } else {
-                ""
-            };
-            if !shown.is_empty() {
-                diagnostic = diagnostic.note(format!("there are {}{more}", shown.join(", ")));
+        let at = literal.span;
+        let mut lowered = None;
+        each_expr(code, &mut |e| {
+            if lowered.is_none() && e.span == at {
+                lowered = Some(e.clone());
             }
-        }
-        self.report(diagnostic.fix(
-            FixStatus::Likely,
-            "say that it is meant to be the same in every theme",
-            value.span.at_start(),
-            "raw ",
-        ));
+        });
+        self.c.themes.literals.push(Literal {
+            name,
+            at,
+            whole: value.span,
+            value: lowered,
+            module: self.env.module,
+        });
     }
 
-    /// Whether a value is written out. Of a choice, this is asked of each branch.
-    fn is_literal(&mut self, e: &'a ast::Expr, is_border: bool) -> bool {
+    /// The part of a value that is written out. Of a choice, that is one of the branches.
+    fn literal_part(&mut self, e: &'a ast::Expr, is_border: bool) -> Option<&'a ast::Expr> {
         match &e.kind {
-            ExprKind::Paren(inner) => self.is_literal(inner, is_border),
-            ExprKind::If(i) => {
-                let or_else = i.or_else.as_ref();
-                self.is_literal_block(&i.then, is_border)
-                    || or_else.is_some_and(|b| self.is_literal_block(b, is_border))
+            ExprKind::Paren(inner) => self.literal_part(inner, is_border),
+            ExprKind::If(i) => self.literal_in(&i.then, is_border).or_else(|| {
+                let or_else = i.or_else.as_ref()?;
+                self.literal_in(or_else, is_border)
+            }),
+            ExprKind::Match(m) => {
+                let mut arms = m.arms.iter();
+                arms.find_map(|arm| self.literal_in(&arm.body, is_border))
             }
-            ExprKind::Match(m) => m
-                .arms
-                .iter()
-                .any(|arm| self.is_literal_block(&arm.body, is_border)),
-            ExprKind::Block(block) => self.is_literal_block(block, is_border),
+            ExprKind::Block(block) => self.literal_in(block, is_border),
             ExprKind::Call(call) if is_border && self.makes(e.span, &["Border"]) => {
                 let args = call.args.iter().flatten();
                 let mut values = args.filter_map(|arg| match &arg.kind {
@@ -114,20 +92,20 @@ impl<'a> Body<'_, 'a> {
                     _ => None,
                 });
                 let color = values.find(|(name, _)| name.is_none_or(|n| n.name == "color"));
-                color.is_some_and(|(_, color)| self.is_literal(color, false))
+                self.literal_part(color?.1, false)
             }
             _ => {
                 let mut found = Found::default();
                 self.look(e, &mut found);
-                found.is_literal && !found.has_names
+                (found.is_literal && !found.has_names).then_some(e)
             }
         }
     }
 
-    fn is_literal_block(&mut self, block: &'a ast::Block, is_border: bool) -> bool {
+    fn literal_in(&mut self, block: &'a ast::Block, is_border: bool) -> Option<&'a ast::Expr> {
         match block.stmts.last().map(|s| &s.kind) {
-            Some(StmtKind::Expr(e)) => self.is_literal(e, is_border),
-            _ => false,
+            Some(StmtKind::Expr(e)) => self.literal_part(e, is_border),
+            _ => None,
         }
     }
 

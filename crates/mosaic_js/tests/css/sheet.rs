@@ -1,11 +1,13 @@
 //! What is written for a few small pages, word for word.
 
-use mosaic_abi::{Interaction, NodeKind, PropId};
+use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
 use mosaic_ir::builder::{boolean, color, float, make};
-use mosaic_ir::style::{Cond, Style, StyleRule, StyleValue};
-use mosaic_ir::{Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, TypeTable};
-use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, ViewCss};
+use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
+use mosaic_ir::{
+    CellId, Code, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
+};
+use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, Target, ViewCss};
 
 use super::style::{structure, value, variant};
 
@@ -298,4 +300,85 @@ fn equal_rules_are_shared() {
         .map(|view| view.classes[0].as_str())
         .collect();
     assert_eq!(classes, ["m R a", "m C a", "m R b", "m R"]);
+}
+
+/// Without `fit` a picture covers, and without `border_style` a border is solid. Browsers begin with other values.
+#[test]
+fn values_that_are_missing_are_those_of_mosaic() {
+    let mut program = Program::default();
+    let ty = program.types.intern(Ty::Optional(TypeTable::VOID));
+    let style = |base, rules| Style { base, rules };
+    let optional = mosaic_ir::builder::cell(CellId(0), ty);
+    let code = Code {
+        locals: Default::default(),
+        deps: Default::default(),
+        expr: make(
+            ExprKind::If(
+                Box::new(boolean(true)),
+                Box::new(make(ExprKind::None, ty)),
+                Some(Box::new(optional)),
+            ),
+            ty,
+        ),
+    };
+    let slot = Slot {
+        index: 0,
+        source: Source::Code {
+            code: &code,
+            expr: &code.expr,
+        },
+        kind: ValueKind::Enum,
+        some: None,
+    };
+    let mut css = Css::new(&program, Options::default());
+    for (kind, prop) in [
+        (NodeKind::Image, PropId::Fit),
+        (NodeKind::Box, PropId::BorderStyle),
+    ] {
+        let hovered = when(
+            Cond::Interaction(Interaction::Hovered),
+            vec![(prop, StyleValue::Slot(0))],
+        );
+        let style = style(vec![], vec![hovered]);
+        let view = css.view(kind, (&style, &[slot]), None, Meaning::default(), "view");
+        css.put_in_window(view);
+    }
+    let sheet = css.finish();
+    assert!(sheet.text.contains("img{object-fit:cover}"));
+    let unset: Vec<_> = sheet
+        .views
+        .iter()
+        .flat_map(|view| &view.values)
+        .map(|value| (&value.target, value.can_be_none, value.unset()))
+        .collect();
+    let variable = Target::Variable("--0".into());
+    assert_eq!(
+        unset,
+        [(&variable, true, "cover"), (&variable, true, "solid")]
+    );
+}
+
+/// The height of an icon that is as wide as what it is in comes from `::before`, and that has to know the size too when a condition brings it.
+#[test]
+fn an_icon_that_begins_to_fill_has_its_size() {
+    let program = Program::default();
+    let filled = when(
+        Cond::Interaction(Interaction::Hovered),
+        vec![
+            (
+                PropId::Width,
+                value(&super::style::extent(mosaic_abi::Extent::Fill(1.0))),
+            ),
+            (PropId::MinHeight, value(&float(40.0))),
+        ],
+    );
+    let style = Style {
+        base: Vec::new(),
+        rules: vec![filled],
+    };
+    let sheet = sheet(&program, Options::default(), &[(NodeKind::Icon, style)]);
+    let (_, hovered) = own(&sheet).split_once(":hover{").expect("a rule");
+    for part in ["--by:100%", "--icon:40px"] {
+        assert!(hovered.contains(part), "{part} in {hovered}");
+    }
 }

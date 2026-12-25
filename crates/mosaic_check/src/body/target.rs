@@ -26,6 +26,9 @@ impl<'a> Body<'_, 'a> {
                 {
                     return self.generic_const(func, &known, want, span);
                 }
+                if self.is_out_of_place(func, span) || self.wrong_claim(func, span, false) {
+                    return self.error(span);
+                }
                 self.func_value(
                     super::func_value::Named::Func(func),
                     known,
@@ -81,6 +84,7 @@ impl<'a> Body<'_, 'a> {
             Target::Event(number, sig) => self.event_value(number, &sig, span),
             Target::Reload(cell) => self.reload_value(cell, span),
             Target::Over(kernel, _) => self.over_as_value(kernel, span),
+            Target::Relation(value, name) => self.relation_alone(&value, name),
             Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
             Target::Type(of) => {
                 let shown = self.shorten(span);
@@ -132,11 +136,8 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             Target::Other(id) => {
-                if self.c.others[id].is_view() {
-                    self.not_a_value(Def::Other(id), span);
-                    return self.error(span);
-                }
-                self.later(span)
+                self.not_a_value(Def::Other(id), span);
+                self.error(span)
             }
             Target::NotAValue(def) => {
                 self.not_a_value(def, span);

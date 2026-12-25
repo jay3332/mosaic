@@ -16,8 +16,10 @@ pub(crate) struct AppThemes {
     pub light: ThemeId,
     /// What stands in the `app`, or the dark form of `light`.
     pub dark: ThemeId,
-    /// For terminals, light and dark.
+    /// For terminals.
     pub terminal: ThemeId,
+    /// Its dark form, for terminals with a dark background.
+    pub terminal_dark: ThemeId,
     /// The app has a terminal among its targets, or says which theme it has there.
     pub has_terminal: bool,
     /// Where `theme` is set, or the name of the app.
@@ -37,7 +39,8 @@ pub(super) struct UsedTheme {
 }
 
 impl<'a> Checker<'a> {
-    /// Finds the themes of the app, if there is one. A program without one is shown in `Base` and `BaseDark`.
+    /// Finds the themes of the app, if there is one. A program without one is shown in `Base` and `BaseDark`, and terminals
+    /// show it in `TerminalTheme` and its dark form.
     pub fn find_app_themes(&mut self) {
         // A package that this one uses can have an app too, which isn't the one that is built.
         let root = self.project.root();
@@ -46,6 +49,9 @@ impl<'a> Checker<'a> {
             .filter(|(_, other)| matches!(other.item.kind, ItemKind::App(_)))
             .find(|(_, other)| root.is_none_or(|root| self.modules[other.module].package == root));
         let Some((id, _)) = app else {
+            if let Some(terminal) = self.std_theme("TerminalTheme") {
+                self.theme_form(terminal, true);
+            }
             return;
         };
         self.themes.app = self.app_themes(id);
@@ -53,7 +59,7 @@ impl<'a> Checker<'a> {
             return;
         };
         (app.theme, app.dark_theme) = (found.light, found.dark);
-        app.terminal_theme = found.terminal;
+        (app.terminal_theme, app.terminal_dark_theme) = (found.terminal, found.terminal_dark);
     }
 
     fn app_themes(&mut self, id: OtherId) -> Option<AppThemes> {
@@ -62,7 +68,9 @@ impl<'a> Checker<'a> {
         };
         let setting = |name: &str| {
             let mut settings = ast.settings.iter();
-            settings.find(|(n, _)| n.name == name).map(|(_, value)| value)
+            settings
+                .find(|(n, _)| n.name == name)
+                .map(|(_, value)| value)
         };
         let base = self.std_theme("Base")?;
         let light = setting("theme").map(|value| (value.span, self.theme_setting(id, value)));
@@ -71,16 +79,18 @@ impl<'a> Checker<'a> {
         let has_terminal = terminal.is_some() || ast.targets.iter().any(|t| t.name == "terminal");
         let terminal = terminal.and_then(|value| self.theme_setting(id, value));
         let of_app = light.and_then(|(_, theme)| theme).unwrap_or(base);
+        let terminal = match terminal {
+            Some(terminal) => terminal,
+            None => self.std_theme("TerminalTheme").unwrap_or(base),
+        };
         Some(AppThemes {
             light: of_app,
             dark: match dark {
                 Some(dark) => dark,
                 None => self.theme_form(of_app, true),
             },
-            terminal: match terminal {
-                Some(terminal) => terminal,
-                None => self.std_theme("TerminalTheme").unwrap_or(base),
-            },
+            terminal,
+            terminal_dark: self.theme_form(terminal, true),
             has_terminal,
             place: light.map_or(ast.name.span, |(span, _)| span),
             is_set: light.is_some(),
@@ -177,10 +187,15 @@ impl<'a> Checker<'a> {
             add(app.dark, Some(app.place), !app.is_set);
             if app.has_terminal {
                 add(app.terminal, Some(app.place), !app.is_set);
+                add(app.terminal_dark, Some(app.place), !app.is_set);
             }
         }
-        let mut named: Vec<(ThemeId, Span)> =
-            self.themes.named.iter().map(|(id, at)| (*id, *at)).collect();
+        let mut named: Vec<(ThemeId, Span)> = self
+            .themes
+            .named
+            .iter()
+            .map(|(id, at)| (*id, *at))
+            .collect();
         named.sort_unstable_by_key(|(_, at)| (at.file, at.start));
         for (id, place) in named {
             add(id, Some(place), false);
@@ -191,7 +206,12 @@ impl<'a> Checker<'a> {
     /// Themes whose values are checked: those that the program uses, and all that the project declares.
     pub(super) fn checked_themes(&self) -> Vec<ThemeId> {
         let mut all: Vec<ThemeId> = self.used_themes().iter().map(|used| used.id).collect();
-        all.extend(self.themes.infos.indices().filter(|id| self.is_own_theme(*id)));
+        all.extend(
+            self.themes
+                .infos
+                .indices()
+                .filter(|id| self.is_own_theme(*id)),
+        );
         all.sort_unstable();
         all.dedup();
         all

@@ -362,6 +362,7 @@ impl<'a> Pieces<'a> {
 pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item]) -> Output {
     let written = |f: &FuncId| matches!(cx.program.funcs[*f].body, FuncBody::Expr(_));
     let mut funcs = cx.analysis.reachable(
+        cx.program,
         roots
             .iter()
             .map(|f| crate::analysis::target(cx.program, *f)),

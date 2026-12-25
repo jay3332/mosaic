@@ -11,7 +11,10 @@ use super::world::{World, capabilities};
 /// Something of everything.
 fn everything() -> View {
     let look = DARK;
-    let list = (0..30).map(|n| look.option(n == 2).with([text(&format!("Line {n} with 漢字 and 👩‍🚀"))]));
+    let list = (0..30).map(|n| {
+        look.option(n == 2)
+            .with([text(&format!("Line {n} with 漢字 and 👩‍🚀"))])
+    });
     look.window().pad(8.0, 16.0).gap(16.0).with([
         text("A title").font(700),
         row().gap(8.0).with([
@@ -20,8 +23,15 @@ fn everything() -> View {
             look.switch("On", true),
         ]),
         look.field("name", "Name", "漢字", "What it is called"),
-        look.card().with([text("In a card"), look.divider(), look.progress("done", 0.4)]),
-        boxed().size(120.0, 64.0).border(8.0, look.accent).with([icon("star", 16.0)]),
+        look.card().with([
+            text("In a card"),
+            look.divider(),
+            look.progress("done", 0.4),
+        ]),
+        boxed()
+            .size(120.0, 64.0)
+            .border(8.0, look.accent)
+            .with([icon("star", 16.0)]),
         view(NodeKind::Scroll)
             .grow()
             .full_width()
@@ -75,7 +85,9 @@ fn lines_of_all_sizes() {
         let can = Abilities::default();
         let mut world = World::make(30, 12, can, capabilities(can), true);
         world.put_surface(surface);
-        let lines = text("one").set(PropId::Text, 1, string("one")).named("lines");
+        let lines = text("one")
+            .set(PropId::Text, 1, string("one"))
+            .named("lines");
         world.add(&column().full_width().with([lines, text("last")]));
         world.check();
         let node = world.names["lines"];
@@ -107,6 +119,38 @@ fn check_halves(terminal: &Emulator, about: &str) {
 
 const WIDE: &str = "漢👩‍🚀🇳🇱漢漢👩‍🚀漢";
 
+/// Tmux gives marks for the letter in the last column to the one before, unless lines wrap. Nothing may wrap, though.
+#[test]
+fn marks_in_the_last_column() {
+    let can = Abilities {
+        joins: false,
+        slips: true,
+        ..Abilities::default()
+    };
+    let letters = [
+        ("e\u{301}", 1),
+        ("か\u{3099}", 2),
+        ("ก\u{E34}", 1),
+        ("क\u{94D}", 1),
+        ("e\u{301}\u{323}", 1),
+        ("👩", 2),
+    ];
+    for (letter, wide) in letters {
+        for (before, first) in [("x", 1), ("漢", 2), ("e\u{301}", 1)] {
+            for room in 0..3 {
+                let columns = first + wide + room;
+                let mut world = World::with(columns, 2, can, |c| c);
+                let line = format!("{before}{letter}");
+                world.add(&column().with([text(&line), text(&line).named("words")]));
+                world.check();
+                for y in 0..2 {
+                    assert_eq!(world.terminal.line(y), line, "{room} columns are left");
+                }
+            }
+        }
+    }
+}
+
 /// Cut by the edges of a box, which moves over them.
 #[test]
 fn cut_by_edges() {
@@ -124,12 +168,18 @@ fn cut_by_edges() {
         let mut world = World::new(16, 3);
         world.add(&row().with([text("("), clipped(0, width), text(")")]));
         for from in (-16..=width).chain((-16..=width).rev().step_by(3)) {
-            world.scene.set(world.names["words"], 0, 1, Value::F32(from as f32 * 8.0));
+            world
+                .scene
+                .set(world.names["words"], 0, 1, Value::F32(from as f32 * 8.0));
             world.check();
             let about = format!("{width} wide, from {from}");
             check_halves(&world.terminal, &about);
             assert_eq!(world.terminal.cell(0, 0).text, "(", "{about}");
-            assert_eq!(world.terminal.cell(width as usize + 1, 0).text, ")", "{about}");
+            assert_eq!(
+                world.terminal.cell(width as usize + 1, 0).text,
+                ")",
+                "{about}"
+            );
         }
     }
 }
@@ -149,9 +199,14 @@ fn cut_by_what_is_in_front() {
             world.add(&column().with(lines));
             world.add(&layer);
             for x in (0..18).chain((0..18).rev()) {
-                world.scene.set(world.names["layer"], 0, 1, Value::F32(x as f32 * 8.0));
+                world
+                    .scene
+                    .set(world.names["layer"], 0, 1, Value::F32(x as f32 * 8.0));
                 world.check();
-                check_halves(&world.terminal, &format!("{color:08x}, {width} wide at {x}"));
+                check_halves(
+                    &world.terminal,
+                    &format!("{color:08x}, {width} wide at {x}"),
+                );
             }
         }
     }
@@ -161,10 +216,16 @@ fn cut_by_what_is_in_front() {
 #[test]
 fn cut_by_scrolling() {
     for margins in [true, false] {
-        let can = Abilities { margins, ..Abilities::default() };
+        let can = Abilities {
+            margins,
+            ..Abilities::default()
+        };
         let mut world = World::with(24, 8, can, |c| c);
         let lines = |by: usize| {
-            column().with((0..40).map(move |n| text(&format!("{}{WIDE}{n}", " ".repeat(n * by % 3))).p(PropId::Overflow, Value::Enum(Overflow::Clip as u8))))
+            column().with((0..40).map(move |n| {
+                text(&format!("{}{WIDE}{n}", " ".repeat(n * by % 3)))
+                    .p(PropId::Overflow, Value::Enum(Overflow::Clip as u8))
+            }))
         };
         let side = |axis: Axis, name: &str| {
             view(NodeKind::Scroll)
@@ -193,9 +254,16 @@ fn cut_by_scrolling() {
 fn too_little_room() {
     for align in TextAlign::ALL {
         for width in 0..14 {
-            for words in ["漢字", "👩‍🚀👩‍🚀 a", "a 漢", "a very long word: Donaudampfschiff", "مرحبا بك"] {
+            for words in [
+                "漢字",
+                "👩‍🚀👩‍🚀 a",
+                "a 漢",
+                "a very long word: Donaudampfschiff",
+                "مرحبا بك",
+            ] {
                 let one = |view: View| {
-                    view.width(width as f32 * 8.0).p(PropId::TextAlign, Value::Enum(*align as u8))
+                    view.width(width as f32 * 8.0)
+                        .p(PropId::TextAlign, Value::Enum(*align as u8))
                 };
                 let page = column().align(Align::Start).with([
                     one(text(words)),

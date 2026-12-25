@@ -11,7 +11,9 @@ const RED: u32 = 0xd040_40ff;
 const GREEN: u32 = 0x3080_50ff;
 const PAGE: u32 = 0x1212_12ff;
 
-const WIDTHS: [f32; 12] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 12.0, 16.0, 20.0, 24.0, 40.0];
+const WIDTHS: [f32; 12] = [
+    1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 12.0, 16.0, 20.0, 24.0, 40.0,
+];
 
 fn shows(cell: &Cell, color: u32) -> bool {
     let color = Color::Rgb(color >> 8);
@@ -70,7 +72,10 @@ fn thick_frames_have_no_gaps() {
             let most = (width / unit).ceil().max(1.0) as usize;
             (least..=most).contains(&cells)
         };
-        assert!(near(side, 8.0) && near(top, 16.0), "{width} px: {side} and {top} cells");
+        assert!(
+            near(side, 8.0) && near(top, 16.0),
+            "{width} px: {side} and {top} cells"
+        );
     }
 }
 
@@ -78,7 +83,14 @@ fn thick_frames_have_no_gaps() {
 #[test]
 fn frames_that_are_cut() {
     for width in WIDTHS {
-        for (dx, dy) in [(-3.0, -1.0), (-28.0, -11.0), (5.0, 3.0), (-1.0, 0.0), (0.0, -5.0), (12.0, 7.0)] {
+        for (dx, dy) in [
+            (-3.0, -1.0),
+            (-28.0, -11.0),
+            (5.0, 3.0),
+            (-1.0, 0.0),
+            (0.0, -5.0),
+            (12.0, 7.0),
+        ] {
             let moved = |more: (f32, f32)| {
                 boxed().size(1.0, 1.0).with([frame(width, (240.0, 192.0))
                     .f(PropId::OffsetX, (dx + more.0) * 8.0)
@@ -88,7 +100,10 @@ fn frames_that_are_cut() {
             let large = World::show(80, 40, &on_page([moved((30.0, 14.0))]));
             for y in 0..6 {
                 for x in 0..14 {
-                    let (a, b) = (small.terminal.cell(x, y), large.terminal.cell(x + 30, y + 14));
+                    let (a, b) = (
+                        small.terminal.cell(x, y),
+                        large.terminal.cell(x + 30, y + 14),
+                    );
                     assert_eq!(a, b, "{width} px by {dx}, {dy}: {x}, {y}");
                 }
             }
@@ -103,7 +118,11 @@ fn frames_that_overlap() {
         let above = WIDTHS[WIDTHS.len() - 1 - n];
         let page = on_page([
             frame(below, (240.0, 96.0)),
-            boxed().size(160.0, 96.0).fill(PAGE).border(above, 0x4040_d0ff).with([text("over")])
+            boxed()
+                .size(160.0, 96.0)
+                .fill(PAGE)
+                .border(above, 0x4040_d0ff)
+                .with([text("over")])
                 .f(PropId::OffsetX, 80.0)
                 .f(PropId::OffsetY, -48.0),
         ]);
@@ -112,7 +131,11 @@ fn frames_that_overlap() {
         // Nothing of the one below is seen through the one above, however thick they are.
         for y in 4..9 {
             for x in 11..29 {
-                assert!(!shows(screen.cell(x, y), RED), "{below} under {above} px: {x}, {y}\n{}", screen.text());
+                assert!(
+                    !shows(screen.cell(x, y), RED),
+                    "{below} under {above} px: {x}, {y}\n{}",
+                    screen.text()
+                );
             }
         }
     }
@@ -122,13 +145,25 @@ fn frames_that_overlap() {
 #[test]
 fn frames_without_an_inside() {
     for width in WIDTHS {
-        for size in [(8.0, 16.0), (16.0, 16.0), (16.0, 32.0), (24.0, 32.0), (80.0, 16.0), (8.0, 80.0), (0.0, 0.0), (3.0, 3.0)] {
+        for size in [
+            (8.0, 16.0),
+            (16.0, 16.0),
+            (16.0, 32.0),
+            (24.0, 32.0),
+            (80.0, 16.0),
+            (8.0, 80.0),
+            (0.0, 0.0),
+            (3.0, 3.0),
+        ] {
             let page = on_page([row().with([frame(width, size), text("|")]), text("-")]);
             let mut world = World::show(20, 8, &page);
             let (x, _) = world.terminal.find("|").expect("what is after it");
             for y in 0..8 {
                 for x in x + 1..20 {
-                    assert!(!shows(world.terminal.cell(x, y), RED), "{width} px, {size:?}");
+                    assert!(
+                        !shows(world.terminal.cell(x, y), RED),
+                        "{width} px, {size:?}"
+                    );
                 }
             }
             world.resize(1, 1);
@@ -158,7 +193,11 @@ fn thick_frames() {
             .p(PropId::BorderColor, mosaic_scene::Value::Color(look.focus))
             .with([text(&format!("{width} px"))])
     };
-    let list = |widths: &[f32]| row().gap(16.0).with(widths.iter().map(|w| one(*w)).collect::<Vec<_>>());
+    let list = |widths: &[f32]| {
+        row()
+            .gap(16.0)
+            .with(widths.iter().map(|w| one(*w)).collect::<Vec<_>>())
+    };
     let page = look.window().pad(16.0, 16.0).gap(16.0).with([
         list(&[1.0, 2.0, 3.0, 4.0]),
         list(&[6.0, 8.0, 12.0, 20.0]),

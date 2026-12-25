@@ -102,7 +102,12 @@ impl Checker<'_> {
             let of = comp.implements.as_ref().map(|i| i.service);
             of == Some(service) && comp.name != name
         };
-        let known: Vec<_> = self.program.comps.iter().filter(is_implementation).collect();
+        let known: Vec<_> = self
+            .program
+            .comps
+            .iter()
+            .filter(is_implementation)
+            .collect();
         let ready: Vec<Symbol> = (known.iter())
             .filter(|comp| comp.props.iter().all(|p| p.default.is_some()))
             .map(|comp| comp.name)

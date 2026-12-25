@@ -129,8 +129,7 @@ impl<'a> Body<'_, 'a> {
                 return None;
             }
             Target::Func { func, .. } if self.c.sig(func).ret == TypeTable::VIEW => {
-                let shows =
-                    self.view_value(inner.span, |b, out| b.view(inner, out));
+                let shows = self.view_value(inner.span, |b, out| b.view(inner, out));
                 return self.shown_by_test(shows, TypeTable::NEVER);
             }
             _ => {
@@ -331,7 +330,11 @@ impl<'a> Body<'_, 'a> {
             } else {
                 ret
             };
-            stmts.push(Expr::new(ExprKind::Call(then, Vec::new(), values), ty, span));
+            stmts.push(Expr::new(
+                ExprKind::Call(then, Vec::new(), values),
+                ty,
+                span,
+            ));
         }
         let stmts = stmts.into_iter().map(|e| Stmt {
             kind: StmtKind::Expr(e),

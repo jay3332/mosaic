@@ -265,6 +265,18 @@ impl<'a> Body<'_, 'a> {
                     format!("{object}.to_float()"),
                 );
             }
+            (Ty::Int(_) | Ty::Float, Ty::Float32) => {
+                let object = match self.c.kind(value.ty) {
+                    Ty::Float => object,
+                    _ => format!("{object}.to_float()"),
+                };
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    "take the nearest `float32`",
+                    whole,
+                    format!("{object}.to_float32()"),
+                );
+            }
             (Ty::Float | Ty::Float32 | Ty::Int(_), Ty::Int(_)) => {
                 if let Some(new) = self.fallible(value.ty, ty, arg.span) {
                     diagnostic = diagnostic.note(format!(

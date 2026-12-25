@@ -243,12 +243,29 @@ impl Value {
 
 /// The digits of a number without `.`, and the position of the `.` in them.
 fn digits(x: f64) -> (String, i32) {
-    let text = format!("{:e}", x.abs());
-    let (digits, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
-    (
-        digits.replace('.', ""),
-        exponent.parse::<i32>().expect("the exponent is a number") + 1,
-    )
+    let parts = |text: String| {
+        let (digits, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
+        let exponent: i32 = exponent.parse().expect("the exponent is a number");
+        (digits.replace('.', ""), exponent + 1)
+    };
+    let (mut digits, point) = parts(format!("{:e}", x.abs()));
+    // The specification doesn't say what happens if two texts are equally near. All parts of Mosaic
+    // take the even digit, as JavaScript does, and Rust the larger one.
+    let last = digits.pop().expect("there is a digit");
+    let (exact, at) = parts(format!("{:.800e}", x.abs()));
+    let is_half = at == point
+        && exact.starts_with(&digits)
+        && exact[digits.len() + 1..].starts_with('5')
+        && exact[digits.len() + 2..].bytes().all(|d| d == b'0');
+    let below = exact.as_bytes()[digits.len()];
+    digits.push(if is_half && below % 2 == 0 {
+        char::from(below)
+    } else {
+        last
+    });
+    let text = format!("0.{digits}e{point}");
+    debug_assert_eq!(text.parse(), Ok(x.abs()), "{digits}");
+    (digits, point)
 }
 
 /// The text of a `float`.
@@ -357,6 +374,8 @@ mod tests {
             (0.000001, "0.000001"),
             (f64::from(0.1f32), "0.10000000149011612"),
             (5e-324, "5e-324"),
+            (-692.33331298828125, "-692.3333129882812"),
+            (692.33331298828125 + 0.0001220703125, "692.3334350585938"),
         ] {
             assert_eq!(float_text(x), text);
         }

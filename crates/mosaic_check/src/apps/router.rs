@@ -28,7 +28,14 @@ impl<'a> Checker<'a> {
     ) -> ViewSig {
         let names = TypeParams::from([]);
         let env = Env::module(module);
-        let comp = self.new_comp(ast.name, module, Sort::Primitive, CompKind::View, env, names);
+        let comp = self.new_comp(
+            ast.name,
+            module,
+            Sort::Primitive,
+            CompKind::View,
+            env,
+            names,
+        );
         self.program.comps[comp].exported = true;
         self.new_block(comp, None);
         self.comps[comp].def = Some(def);
@@ -116,7 +123,10 @@ impl<'a> Checker<'a> {
             let file = &self.project.files[crate::project::FileIx(span.file.0)];
             *to == def && file.package == root
         });
-        let Some(first) = uses.map(|(span, _)| *span).min_by_key(|s| (s.file, s.start)) else {
+        let Some(first) = uses
+            .map(|(span, _)| *span)
+            .min_by_key(|s| (s.file, s.start))
+        else {
             return;
         };
         self.report(

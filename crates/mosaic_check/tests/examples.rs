@@ -12,7 +12,10 @@ use mosaic_check::{Project, load};
 fn wrong(name: &str, project: &Project, is_whole: bool) -> String {
     let checked = check_all(project);
     let mut out = String::new();
-    let told = checked.diagnostics.iter().filter(|d| is_whole || d.is_error());
+    let told = checked
+        .diagnostics
+        .iter()
+        .filter(|d| is_whole || d.is_error());
     for diagnostic in told {
         out += &mosaic_base::render::text(project.sources(), diagnostic, false);
     }
@@ -138,7 +141,10 @@ fn blocks_of_the_language() {
     let mut used = 0;
     let mut all = String::new();
     let blocks: Vec<&str> = text.split("```mosaic\n").skip(1).collect();
-    assert!(blocks.len() > 10, "the blocks are written in another way now");
+    assert!(
+        blocks.len() > 10,
+        "the blocks are written in another way now"
+    );
     for block in blocks {
         let mut code = block.split("```").next().unwrap().to_owned();
         for (_, besides) in BESIDES.iter().filter(|(of, _)| block.contains(of)) {

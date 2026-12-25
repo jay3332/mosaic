@@ -59,7 +59,8 @@ impl Checker<'_> {
             );
         }
         // Others see everything of a service, and a drawing has nothing else.
-        if self.comps[comp].sort != Sort::Component || self.has_mistake(comp) {
+        let is_private = matches!(self.comps[comp].sort, Sort::Component | Sort::Gesture(_));
+        if !is_private || self.has_mistake(comp) {
             return;
         }
         let members = self.comps[comp].members.clone();
@@ -84,11 +85,12 @@ impl Checker<'_> {
     /// Whether an error was reported in the text of a component. What it was meant to use isn't known then.
     fn has_mistake(&self, comp: CompId) -> bool {
         let info = &self.comps[comp];
-        self.diagnostics.iter().filter(|d| d.is_error()).any(|d| {
-            info.written.iter().any(|w| {
-                let of = w.member.span;
-                of.file == d.span.file && of.start <= d.span.start && d.span.end <= of.end
-            })
+        let is_inside =
+            |of: Span, at: Span| of.file == at.file && of.start <= at.start && at.end <= of.end;
+        let errors = self.diagnostics.iter().filter(|d| d.is_error());
+        errors.map(|d| d.span).any(|at| match info.sort {
+            Sort::Gesture(id) => is_inside(self.others[id].item.span, at),
+            _ => info.written.iter().any(|w| is_inside(w.member.span, at)),
         })
     }
 

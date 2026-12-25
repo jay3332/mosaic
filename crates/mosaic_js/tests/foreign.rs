@@ -32,6 +32,7 @@ bad_fraction: extern.result: the foreign function `echo` gave 1.5, which isn't a
 bad_mode: extern.result
 bad_percent: extern.result
 bad_range: extern.result
+ok_constants: 41 40 now 0
 ok_counter: 7
 ok_each: 11 12 13
 ok_error: "x" has no digits
@@ -44,8 +45,13 @@ ok_whole: 5
 too late
 extern.failed: the foreign function `later` failed: too late"#;
 
-/// A function of the `extern` block: its name, and its text after `=`.
-type Declared = (String, Option<String>);
+/// A function or constant of the `extern` block.
+struct Declared {
+    name: String,
+    /// Its text after `=`.
+    foreign: Option<String>,
+    is_const: bool,
+}
 
 /// The source with ordinary functions and a struct in place of the `extern` block, because the checker doesn't lower those yet.
 fn without_extern(source: &str) -> (String, Vec<Declared>) {
@@ -58,17 +64,32 @@ fn without_extern(source: &str) -> (String, Vec<Declared>) {
         } else if is_inside && line.trim_start().starts_with("type ") {
             changed += "struct Counter { id: int }";
         } else if is_inside {
-            let line = line.trim_start().trim_start_matches("pure ");
+            let mut line = line.trim_start().trim_start_matches("pure ").to_owned();
+            let is_const = line.starts_with("const ");
+            if is_const {
+                line = line.replace("const ", "func ").replacen(':', "() ->", 1);
+            }
             let (head, text) = match line.split_once(" = ") {
                 Some((head, text)) => (head, Some(text.trim_matches('"').to_owned())),
-                None => (line, None),
+                None => (&*line, None),
             };
             changed += &format!("{head} {{ panic(\"\") }}");
             let name = head.split_once("func ").expect("a function").1;
             let name = name.split('(').next().expect("a name");
-            functions.push((name.to_owned(), text));
+            functions.push(Declared {
+                name: name.to_owned(),
+                foreign: text,
+                is_const,
+            });
         } else {
-            changed += line;
+            let mut line = line.to_owned();
+            for constant in functions.iter().filter(|f| f.is_const) {
+                line = line.replace(
+                    &format!("{{{}}}", constant.name),
+                    &format!("{{{}()}}", constant.name),
+                );
+            }
+            changed += &line;
         }
         changed.push('\n');
     }
@@ -97,10 +118,11 @@ fn with_extern(program: &mut Program, functions: &[Declared]) {
     let library = mosaic_ir::ExternId(program.externs.len() as u32);
     let funcs: Vec<ExternFunc> = functions
         .iter()
-        .map(|(name, foreign)| ExternFunc {
-            func: id_of(name),
-            foreign: foreign.clone(),
+        .map(|f| ExternFunc {
+            func: id_of(&f.name),
+            foreign: f.foreign.clone(),
             outs: Vec::new(),
+            is_const: f.is_const,
         })
         .collect();
     let close = Some(id_of("stop_counter"));
@@ -133,7 +155,7 @@ fn a_library() {
     let (source, functions) = without_extern(include_str!("programs/foreign.mos"));
     let project = Project::single("foreign.mos", source);
     let mut checked = mosaic_check::check(&project);
-    for found in checked.diagnostics.iter().filter(|found| found.is_error()) {
+    if let Some(found) = checked.diagnostics.iter().find(|found| found.is_error()) {
         panic!(
             "{}",
             mosaic_base::render::text(project.sources(), found, false)
