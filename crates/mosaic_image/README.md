@@ -63,8 +63,15 @@ Catmull-Rom.
 
 Files with more pixels than `Options::max_pixels` (2^26 unless changed) are refused before decoding. No input may make
 the crate panic. Decoding takes 4 to 10 bytes per pixel besides the file, and 16 at most, which a turned progressive
-CMYK JPEG needs. For SVG, where the size of the file and of the picture say little about the work, there are budgets for
-work and memory, after which it fails with `Error::Unsupported` or `Error::TooLarge`.
+CMYK JPEG needs.
+
+For SVG, the size of the file and of the picture say little about the work, so there are budgets, after which it fails
+with `Error::Unsupported` or `Error::TooLarge`:
+
+- **Time**: everything is counted in steps of about a nanosecond. A small picture gets a quarter of a second, and more
+  with its size and that of the file, but none gets more than about two seconds on a laptop.
+- **Memory**: canvases, clips and masks take at most 16 bytes for each of `max_pixels` together. Lines and elements take
+  up to 40 MB, less with a smaller `max_pixels`, and up to 100 times the size of the file.
 
 ## Own decoders or crates
 

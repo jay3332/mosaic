@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use super::budget::TEXT;
 use crate::Error;
 
 /// How deep elements can be nested. Drawing takes some stack for each level.
@@ -135,6 +136,19 @@ impl<'a> Document<'a> {
             .iter()
             .find(|(n, _)| *n == name)
             .map(|(_, value)| &**value)
+    }
+
+    /// How many steps it takes to go through an element's attributes. The data of shapes is counted when it is read.
+    pub fn cost(&self, element: usize) -> u64 {
+        let costs = self.attributes(element).iter().map(|(name, value)| {
+            let is_data = matches!(*name, "d" | "points");
+            30 + if is_data {
+                0
+            } else {
+                TEXT * value.len() as u64
+            }
+        });
+        costs.sum()
     }
 
     /// The elements directly inside another one.

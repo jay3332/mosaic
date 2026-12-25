@@ -1,7 +1,18 @@
 //! From outlines to how much of each pixel they cover.
 
+use std::ops::Range;
+
+use super::budget::Budget;
 use super::path::Lines;
-use super::values::Point;
+use super::values::{Point, Transform};
+use crate::{Error, filled};
+
+/// `a * b / 255`, rounded to nearest. With numbers of 16 bits, processors do more at once than with others.
+#[inline]
+pub(super) fn mul255(a: u8, b: u8) -> u8 {
+    let t = u16::from(a) * u16::from(b) + 128;
+    ((t + (t >> 8)) >> 8) as u8
+}
 
 /// How much of each pixel in a rectangle is covered. Nothing is covered outside.
 #[derive(Default)]
@@ -15,6 +26,26 @@ pub(super) struct Mask {
 }
 
 impl Mask {
+    /// A mask for these pixels that covers nothing.
+    pub fn new(area: Area, budget: &mut Budget) -> Result<Mask, Error> {
+        if area.is_empty() {
+            return Ok(Mask::default());
+        }
+        budget.take_memory(area.pixels() / 4)?;
+        budget.spend(area.pixels() / 16)?;
+        Ok(Mask {
+            x: area.left,
+            y: area.top,
+            width: area.width(),
+            height: area.height(),
+            data: filled(area.width() * area.height(), 0)?,
+        })
+    }
+
+    pub fn free(self, budget: &mut Budget) {
+        budget.give_memory_back(self.data.len() as u64 / 4);
+    }
+
     /// The part of row `y` from `x` on, up to its end. Empty outside.
     pub fn row(&self, x: usize, y: usize) -> &[u8] {
         let row = y.wrapping_sub(self.y);
@@ -24,14 +55,24 @@ impl Mask {
         &self.data[(row * self.width + (x - self.x).min(self.width))..(row + 1) * self.width]
     }
 
-    /// What this takes in memory, in units of colored pixels.
-    pub fn pixels(&self) -> u64 {
-        self.data.len() as u64 / 4
+    /// The same part to change, for a row that is there.
+    pub fn row_mut(&mut self, x: usize, y: usize) -> &mut [u8] {
+        let row = (y - self.y) * self.width;
+        &mut self.data[row + x - self.x..row + self.width]
     }
 
-    /// How much of one pixel is covered.
-    pub fn at(&self, x: usize, y: usize) -> u8 {
-        self.row(x, y).first().copied().unwrap_or(0)
+    /// Reduces values for the pixels from `x` on by what is covered here.
+    pub fn reduce(&self, x: usize, y: usize, values: &mut [u8]) {
+        // What is left of this mask and what is right of it.
+        let outside = self.x.saturating_sub(x).min(values.len());
+        let (before, values) = values.split_at_mut(outside);
+        before.fill(0);
+        let row = self.row(x.max(self.x), y);
+        let (inside, after) = values.split_at_mut(row.len().min(values.len()));
+        after.fill(0);
+        for (v, covered) in inside.iter_mut().zip(row) {
+            *v = mul255(*v, *covered);
+        }
     }
 }
 
@@ -74,6 +115,14 @@ impl Area {
         }
     }
 
+    pub fn width(&self) -> usize {
+        self.right - self.left
+    }
+
+    pub fn height(&self) -> usize {
+        self.bottom - self.top
+    }
+
     pub fn is_empty(&self) -> bool {
         self.left >= self.right || self.top >= self.bottom
     }
@@ -82,41 +131,181 @@ impl Area {
         if self.is_empty() {
             0
         } else {
-            ((self.right - self.left) * (self.bottom - self.top)) as u64
+            (self.width() * self.height()) as u64
         }
     }
 }
 
-/// Finds how much of each pixel in `area` is inside of the lines. With `even_odd`, what is inside twice is outside again.
-///
-/// `work` goes down by the number of steps. When it is used up, the result is incomplete.
-pub(super) fn fill(lines: &Lines, even_odd: bool, area: Area, work: &mut u64) -> Mask {
-    let (width, height) = (area.right - area.left, area.bottom - area.top);
-    // Each cell has by how much the covered part changes from the pixel to its left. The two on the right are for what
-    // is outside.
-    let stride = width + 2;
-    let mut cells = vec![0.0f32; stride * height];
-    *work = work.saturating_sub(area.pixels() + lines.points.len() as u64);
-    let origin = [area.left as f32, area.top as f32];
-    let place = |p: Point| [p[0] - origin[0], p[1] - origin[1]];
-    'all: for (points, _) in lines.parts() {
-        let Some(last) = points.last() else { continue };
-        let mut from = place(*last);
-        for &to in points {
-            let to = place(to);
-            if *work == 0 {
-                break 'all;
-            }
-            line(from, to, &mut cells, stride, height, work);
-            from = to;
+/// The number of cells that are kept at once, unless the lines have more points or one row is longer. They fit into the
+/// cache of a processor.
+const CELLS: usize = 1 << 18;
+
+/// How many pixels are looked at together, as most of them are the same as their neighbors.
+pub(super) const RUN: usize = 16;
+
+/// Finds how much of each pixel in an area is inside of lines, a number of rows at a time.
+pub(super) struct Cells {
+    area: Area,
+    /// The rows that are there, counted from the top of the area.
+    rows: Range<usize>,
+    /// By how much the covered part changes from the pixel to the left. Each row has two more on the right, for what is
+    /// outside.
+    data: Vec<f32>,
+    /// The first of the cells in each row that aren't 0, and the one after the last. All pixels outside are not covered,
+    /// so rows with lines that go on to the right have no such end.
+    changed: Vec<[usize; 2]>,
+}
+
+/// Gets the place in the picture and the coverage of pixels that are next to each other, and returns how many steps it
+/// took.
+pub(super) type Take<'t> = &'t mut dyn FnMut(usize, usize, &mut [u8]) -> u64;
+
+const UNCHANGED: [usize; 2] = [usize::MAX, 0];
+
+impl Cells {
+    /// Cells for the first rows of an area that is not empty, and for all of them if there are many points. `data` can be
+    /// what `free` returned, which saves some time.
+    pub fn new(
+        area: Area,
+        points: usize,
+        mut data: Vec<f32>,
+        budget: &mut Budget,
+    ) -> Result<Cells, Error> {
+        let stride = area.width() + 2;
+        // All lines are looked at again for the next rows. That must not take longer than the pixels do.
+        let cells = CELLS.max(points.saturating_mul(4));
+        let rows = (cells / stride).clamp(1, area.height());
+        let len = stride * rows;
+        if data.len() < len {
+            budget.take_memory(Cells::memory(len))?;
+            budget.spend(len as u64 / 4)?;
+            data = filled(len, 0.0)?;
         }
+        Ok(Cells {
+            area,
+            rows: 0..rows,
+            data,
+            changed: filled(rows, UNCHANGED)?,
+        })
     }
 
-    let mut data = Vec::with_capacity(width * height);
-    for row in cells.chunks_exact(stride) {
-        let mut sum = 0.0;
-        data.extend(row[..width].iter().map(|change| {
-            sum += change;
+    /// What cells take in units of colored pixels. A small number is always possible.
+    fn memory(len: usize) -> u64 {
+        len.saturating_sub(CELLS) as u64
+    }
+
+    /// Returns the cells for others, unless they are many.
+    pub fn free(self, budget: &mut Budget) -> Vec<f32> {
+        if self.data.len() <= CELLS {
+            return self.data;
+        }
+        budget.give_memory_back(Cells::memory(self.data.len()));
+        Vec::new()
+    }
+
+    /// Adds the inside of lines, which `transform` maps to pixels.
+    pub fn add(
+        &mut self,
+        lines: &Lines,
+        transform: &Transform,
+        budget: &mut Budget,
+    ) -> Result<(), Error> {
+        budget.spend(3 * lines.points.len() as u64)?;
+        let origin = [self.area.left as f32, self.area.top as f32];
+        let place = |p: Point| {
+            let p = transform.apply(p);
+            [p[0] - origin[0], p[1] - origin[1]]
+        };
+        for (points, _) in lines.parts() {
+            let Some(last) = points.last() else { continue };
+            let mut from = place(*last);
+            for &to in points {
+                let to = place(to);
+                self.line(from, to, budget)?;
+                from = to;
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds the area to the right of a line. It counts as negative for lines that go up.
+    fn line(&mut self, from: Point, to: Point, budget: &mut Budget) -> Result<(), Error> {
+        let (sign, top, bottom) = if from[1] < to[1] {
+            (1.0, from, to)
+        } else {
+            (-1.0, to, from)
+        };
+        let Range { start, end } = self.rows;
+        if top[1] == bottom[1] || bottom[1] <= start as f32 || top[1] >= end as f32 {
+            return Ok(());
+        }
+        let slope = (bottom[0] - top[0]) / (bottom[1] - top[1]);
+        let stride = self.area.width() + 2;
+        let last = (stride - 2) as f32;
+        let first_row = top[1].max(start as f32) as usize;
+        let end_row = (bottom[1].ceil() as usize).min(end);
+        let rows = end_row.saturating_sub(first_row);
+        // Flat lines change many cells of a row.
+        budget.spend(rows as u64 * (10 + 3 * slope.abs().min(last) as u64))?;
+        let cells = self.data.chunks_exact_mut(stride).zip(&mut self.changed);
+        for (i, (cells, changed)) in cells.skip(first_row - start).take(rows).enumerate() {
+            let row = first_row + i;
+            let y0 = top[1].max(row as f32);
+            let y1 = bottom[1].min((row + 1) as f32);
+            let mut part = (y1 - y0) * sign;
+            let x = |y: f32| top[0] + (y - top[1]) * slope;
+            let (a, b) = (x(y0), x(y1));
+            let (mut left, mut right) = (a.min(b), a.max(b));
+            if left < 0.0 || right > last {
+                // Where the line is further left, all pixels are to the right of it. Where it is further right, none are.
+                let width = (right - left).max(1e-6);
+                let before = (-left / width).clamp(0.0, 1.0);
+                let after = ((right - last) / width).clamp(0.0, 1.0);
+                cells[0] += part * before;
+                part *= (1.0 - before - after).max(0.0);
+                if right > last {
+                    changed[1] = stride;
+                }
+                (left, right) = (left.clamp(0.0, last), right.clamp(0.0, last));
+            }
+            let first = left as usize;
+            let start = left - first as f32;
+            let end = right.ceil() as usize;
+            changed[0] = changed[0].min(first);
+            changed[1] = changed[1].max(end.max(first + 1) + 1);
+            if end <= first + 1 {
+                // Inside of one pixel, on average in the middle.
+                let covered = part * (1.0 - (start + right - first as f32) * 0.5);
+                cells[first] += covered;
+                cells[first + 1] += part - covered;
+                continue;
+            }
+            // By how much the area to the right grows per pixel.
+            let step = part / (right - left);
+            // Up to the end of the first pixel, and from the start of the last one, there is a triangle.
+            let first_part = 0.5 * step * (1.0 - start) * (1.0 - start);
+            cells[first] += first_part;
+            let mut before = first_part;
+            let mut total = step * (1.0 - start);
+            for cell in &mut cells[first + 1..end - 1] {
+                let covered = total + 0.5 * step;
+                *cell += covered - before;
+                before = covered;
+                total += step;
+            }
+            let rest = right - (end - 1) as f32;
+            let covered = part - 0.5 * step * rest * rest;
+            cells[end - 1] += covered - before;
+            cells[end] += part - covered;
+        }
+        Ok(())
+    }
+
+    /// Passes on how much of each pixel is covered, for all rows that are there, and goes on to the rows below. Leaves out
+    /// pixels at both ends of a row that aren't covered.
+    fn finish(&mut self, even_odd: bool, budget: &mut Budget, take: Take<'_>) -> Result<(), Error> {
+        let width = self.area.width();
+        let covered = |sum: f32| {
             let covered = if even_odd {
                 let rest = sum.abs() % 2.0;
                 rest.min(2.0 - rest)
@@ -124,85 +313,60 @@ pub(super) fn fill(lines: &Lines, even_odd: bool, area: Area, work: &mut u64) ->
                 sum.abs().min(1.0)
             };
             (covered * 255.0 + 0.5) as u8
-        }));
+        };
+        let mut result = filled(width, 0)?;
+        let rows = self.data.chunks_exact_mut(width + 2);
+        for (y, (cells, changed)) in self.rows.clone().zip(rows.zip(&mut self.changed)) {
+            let [first, end_of_changes] = std::mem::replace(changed, UNCHANGED);
+            let end_of_row = end_of_changes.min(width);
+            let mut sum = 0.0;
+            let mut steps = 40;
+            let mut x = first;
+            while x < end_of_row {
+                // Where nothing changes, everything is covered like the pixel before.
+                let is_same = |run: &&[f32; RUN]| run.iter().fold(0, |a, v| a | v.to_bits()) == 0;
+                let (runs, _) = cells[x..end_of_row].as_chunks();
+                let end = x + RUN * runs.iter().take_while(is_same).count();
+                result[x..end].fill(covered(sum));
+                steps += (end - x) as u64 / 8 + RUN as u64;
+                x = (end + RUN).min(end_of_row);
+                for (v, change) in result[end..x].iter_mut().zip(&cells[end..x]) {
+                    sum += change;
+                    *v = covered(sum);
+                }
+            }
+            if first < end_of_changes {
+                cells[first..end_of_changes].fill(0.0);
+            }
+            if first < end_of_row {
+                let result = &mut result[first..end_of_row];
+                steps += take(self.area.left + first, self.area.top + y, result);
+            }
+            budget.spend(steps + (end_of_row.saturating_sub(first)) as u64 / 8)?;
+        }
+        self.rows = self.rows.end..(2 * self.rows.end - self.rows.start).min(self.area.height());
+        Ok(())
     }
-    Mask {
-        x: area.left,
-        y: area.top,
-        width,
-        height,
-        data,
-    }
-}
 
-/// Adds the area to the right of a line. It counts as negative for lines that go up.
-fn line(from: Point, to: Point, cells: &mut [f32], stride: usize, height: usize, work: &mut u64) {
-    let (sign, top, bottom) = if from[1] < to[1] {
-        (1.0, from, to)
-    } else {
-        (-1.0, to, from)
-    };
-    if top[1] == bottom[1] || bottom[1] <= 0.0 || top[1] >= height as f32 {
-        return;
-    }
-    let slope = (bottom[0] - top[0]) / (bottom[1] - top[1]);
-    let last = (stride - 2) as f32;
-    let first_row = top[1].max(0.0) as usize;
-    let end_row = (bottom[1].ceil() as usize).min(height);
-    *work = work.saturating_sub(end_row.saturating_sub(first_row) as u64);
-    for (row, cells) in cells
-        .chunks_exact_mut(stride)
-        .enumerate()
-        .take(end_row)
-        .skip(first_row)
-    {
-        let y0 = top[1].max(row as f32);
-        let y1 = bottom[1].min((row + 1) as f32);
-        let mut part = (y1 - y0) * sign;
-        let x = |y: f32| top[0] + (y - top[1]) * slope;
-        let (a, b) = (x(y0), x(y1));
-        let (mut left, mut right) = (a.min(b), a.max(b));
-        if left < 0.0 || right > last {
-            // Where the line is further left, all pixels are to the right of it. Where it is further right, none are.
-            let width = (right - left).max(1e-6);
-            let before = (-left / width).clamp(0.0, 1.0);
-            let after = ((right - last) / width).clamp(0.0, 1.0);
-            cells[0] += part * before;
-            part *= (1.0 - before - after).max(0.0);
-            (left, right) = (left.clamp(0.0, last), right.clamp(0.0, last));
+    /// Goes through all rows of the area. See `finish`.
+    pub fn fill(
+        &mut self,
+        lines: &Lines,
+        transform: &Transform,
+        even_odd: bool,
+        budget: &mut Budget,
+        take: Take<'_>,
+    ) -> Result<(), Error> {
+        while !self.rows.is_empty() {
+            self.add(lines, transform, budget)?;
+            self.finish(even_odd, budget, take)?;
         }
-        let first = left as usize;
-        let start = left - first as f32;
-        let end = right.ceil() as usize;
-        if end <= first + 1 {
-            // Inside of one pixel, on average in the middle.
-            let covered = part * (1.0 - (start + right - first as f32) * 0.5);
-            cells[first] += covered;
-            cells[first + 1] += part - covered;
-            continue;
-        }
-        // By how much the area to the right grows per pixel.
-        let step = part / (right - left);
-        // Up to the end of the first pixel, and from the start of the last one, there is a triangle.
-        let first_part = 0.5 * step * (1.0 - start) * (1.0 - start);
-        cells[first] += first_part;
-        let mut before = first_part;
-        let mut total = step * (1.0 - start);
-        for cell in &mut cells[first + 1..end - 1] {
-            let covered = total + 0.5 * step;
-            *cell += covered - before;
-            before = covered;
-            total += step;
-        }
-        let rest = right - (end - 1) as f32;
-        let covered = part - 0.5 * step * rest * rest;
-        cells[end - 1] += covered - before;
-        cells[end] += part - covered;
+        Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::test_util::Random;
 
@@ -213,10 +377,25 @@ mod tests {
         bottom: 10,
     };
 
+    /// The mask that `Cells` give.
+    pub fn draw(lines: &Lines, even_odd: bool, area: Area) -> Mask {
+        let budget = &mut Budget::small();
+        let mut mask = Mask::new(area, budget).unwrap();
+        let mut cells = Cells::new(area, lines.points.len(), Vec::new(), budget).unwrap();
+        let mut take = |x, y, covered: &mut [u8]| {
+            mask.row_mut(x, y)[..covered.len()].copy_from_slice(covered);
+            0
+        };
+        cells
+            .fill(lines, &Transform::IDENTITY, even_odd, budget, &mut take)
+            .unwrap();
+        mask
+    }
+
     fn mask(polygons: &[&[Point]], even_odd: bool, area: Area) -> Mask {
         let mut lines = Lines::default();
         polygons.iter().for_each(|p| lines.push(p.iter().copied()));
-        fill(&lines, even_odd, area, &mut 1_000_000)
+        draw(&lines, even_odd, area)
     }
 
     #[test]
@@ -237,7 +416,7 @@ mod tests {
             mask(&[&rect, &rect], true, ALL),
             mask(&[&rect, &rect], false, ALL),
         ];
-        assert_eq!(twice.map(|mask| mask.at(4, 2)), [0, 255]);
+        assert_eq!(twice.map(|mask| mask.row(4, 2)[0]), [0, 255]);
         // Turning the other way takes back.
         let back = [rect[3], rect[2], rect[1], rect[0]];
         assert!(

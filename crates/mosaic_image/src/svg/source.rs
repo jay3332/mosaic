@@ -1,9 +1,10 @@
 //! What shapes are painted with: solid colors and gradients.
 
-use super::paint::{Gradient, Shape, Source, Spread};
+use super::paint::{Gradient, Shape, Source, Spread, Stop};
 use super::style::{Paint, Style};
 use super::values::{Length, Transform, fraction};
 use super::{Painter, Place, box_transform, diagonal};
+use crate::Error;
 use crate::color::premultiply;
 
 impl<'a> Painter<'a> {
@@ -15,17 +16,17 @@ impl<'a> Painter<'a> {
         style: &Style<'a>,
         bounds: [f32; 4],
         place: Place<'_>,
-    ) -> Option<Source> {
+    ) -> Result<Option<Source>, Error> {
         if let Paint::Server(id, _) = paint
             && let Some(element) = self.find(id)
             && matches!(self.name(element), "linearGradient" | "radialGradient")
         {
             return self.gradient(element, opacity, style, bounds, place);
         }
-        style
+        Ok(style
             .solid(paint, opacity)
             .filter(|color| color[3] > 0)
-            .map(solid)
+            .map(solid))
     }
 
     fn gradient(
@@ -35,7 +36,7 @@ impl<'a> Painter<'a> {
         style: &Style<'a>,
         bounds: [f32; 4],
         place: Place<'_>,
-    ) -> Option<Source> {
+    ) -> Result<Option<Source>, Error> {
         // A gradient can take over everything from another one.
         let mut chain = vec![element];
         while chain.len() < 8
@@ -43,25 +44,58 @@ impl<'a> Painter<'a> {
         {
             chain.push(next);
         }
+        let Some(stops) = self.stops(&chain, opacity, style)? else {
+            return Ok(None);
+        };
+        self.budget.spend(10_000)?;
+        Ok(self.place_gradient(&chain, &stops, bounds, place))
+    }
+
+    /// Places and colors of the first gradient that has any.
+    fn stops(
+        &mut self,
+        chain: &[usize],
+        opacity: f32,
+        style: &Style<'a>,
+    ) -> Result<Option<Vec<Stop>>, Error> {
         let document = self.document;
-        let is_stop = |child: &usize| self.document.elements[*child].name == "stop";
+        let is_stop = |child: &usize| document.elements[*child].name == "stop";
+        for &element in chain {
+            let count = document.elements[element].end - element;
+            self.budget
+                .spend(document.cost(element) + 3 * count as u64)?;
+        }
         let owner = chain
             .iter()
             .copied()
-            .find(|&e| document.children(e).any(|child| is_stop(&child)))?;
-        let mut stops: Vec<(f32, [u8; 4])> = Vec::new();
+            .find(|&e| document.children(e).any(|child| is_stop(&child)));
+        let Some(owner) = owner else { return Ok(None) };
+        let mut stops: Vec<Stop> = Vec::new();
         for child in document.children(owner).filter(is_stop) {
             let place = document
                 .get(child, "offset")
                 .and_then(fraction)
                 .unwrap_or(0.0);
-            let stop = self.style(child, style);
-            let color = stop.solid(stop.stop_color, stop.stop_opacity * opacity)?;
+            let stop = self.style(child, style)?;
+            let Some(color) = stop.solid(stop.stop_color, stop.stop_opacity * opacity) else {
+                return Ok(None);
+            };
             stops.push((
                 stops.last().map_or(place, |(last, _)| last.max(place)),
                 color,
             ));
         }
+        Ok(Some(stops))
+    }
+
+    fn place_gradient(
+        &self,
+        chain: &[usize],
+        stops: &[Stop],
+        bounds: [f32; 4],
+        place: Place<'_>,
+    ) -> Option<Source> {
+        let document = self.document;
         let last = solid(stops.last()?.1);
 
         let get = |name| chain.iter().find_map(|&e| document.get(e, name));
@@ -79,7 +113,7 @@ impl<'a> Painter<'a> {
             [1.0; 2]
         };
         let length = |name, whole: f32| get(name).and_then(Length::read).map(|v| v.of(whole));
-        let shape = if self.name(element) == "linearGradient" {
+        let shape = if self.name(chain[0]) == "linearGradient" {
             let from = [
                 length("x1", w).unwrap_or(0.0),
                 length("y1", h).unwrap_or(0.0),
@@ -88,7 +122,10 @@ impl<'a> Painter<'a> {
             if from == to {
                 return Some(last);
             }
-            Shape::Linear(from, to)
+            // From the first point along the line to the second.
+            let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+            transform = transform.after(Transform([dx, dy, -dy, dx, from[0], from[1]]));
+            Shape::Linear
         } else {
             let to = [
                 length("cx", w).unwrap_or(0.5 * w),
@@ -102,11 +139,12 @@ impl<'a> Painter<'a> {
                 length("fx", w).unwrap_or(to[0]),
                 length("fy", h).unwrap_or(to[1]),
             ];
+            let from_radius = length("fr", diagonal([w, h])).unwrap_or(0.0);
+            transform = transform.after(Transform::translate(from[0], from[1]));
             Shape::Radial {
-                from,
-                from_radius: length("fr", diagonal([w, h])).unwrap_or(0.0),
-                to,
-                to_radius,
+                from_radius,
+                to: [to[0] - from[0], to[1] - from[1]],
+                growth: to_radius - from_radius,
             }
         };
         let spread = match get("spreadMethod") {
@@ -114,12 +152,11 @@ impl<'a> Painter<'a> {
             Some("repeat") => Spread::Repeat,
             _ => Spread::Pad,
         };
-        self.work = self.work.saturating_sub(10_000);
         Some(Source::Gradient(Gradient {
-            inverse: transform.inverse()?,
+            transform: transform.inverse()?,
             shape,
             spread,
-            colors: Gradient::colors(&stops),
+            colors: Gradient::colors(stops),
         }))
     }
 }

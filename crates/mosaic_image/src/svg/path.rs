@@ -33,21 +33,21 @@ impl Lines {
         self.parts.push((self.points.len(), true));
     }
 
-    pub fn transform(&mut self, transform: &Transform) {
-        self.points
-            .iter_mut()
-            .for_each(|p| *p = transform.apply(*p));
+    /// How much memory this takes, in points.
+    pub fn size(&self) -> usize {
+        self.points.len() + 2 * self.parts.len()
     }
 
-    /// The smallest and the largest coordinates.
-    pub fn bounds(&self) -> [f32; 4] {
+    /// The smallest and the largest coordinates after a transform.
+    pub fn bounds(&self, transform: &Transform) -> [f32; 4] {
         let start = [
             f32::INFINITY,
             f32::INFINITY,
             f32::NEG_INFINITY,
             f32::NEG_INFINITY,
         ];
-        self.points.iter().fold(start, |[l, t, r, b], &[x, y]| {
+        self.points.iter().fold(start, |[l, t, r, b], &p| {
+            let [x, y] = transform.apply(p);
             [l.min(x), t.min(y), r.max(x), b.max(y)]
         })
     }
@@ -65,6 +65,8 @@ pub(super) struct Outline {
     fineness: f32,
     /// How many lines a curve needs per radian that it turns by.
     lines_per_turn: f32,
+    /// The size at which path data ends, which can be a bit more in the end.
+    limit: usize,
 }
 
 /// By how many radians a line through these points turns.
@@ -82,7 +84,8 @@ fn turn(points: &[Point]) -> f32 {
 
 impl Outline {
     /// `size` is how many pixels a unit has, and `width` is the width in units of the pen that will follow the lines.
-    pub fn new(size: f32, width: f32) -> Outline {
+    /// Path data ends when the lines are larger than `limit`.
+    pub fn new(size: f32, width: f32, limit: usize) -> Outline {
         // The error of a line is an eighth of the second derivative. A tenth of a pixel is not visible.
         let fineness = (size.max(1e-6) / (8.0 * 0.1)).sqrt();
         // The end of a line is askew by half of the turn per line, which matters at the sides of a wide pen.
@@ -94,6 +97,7 @@ impl Outline {
             is_open: false,
             fineness,
             lines_per_turn,
+            limit,
         }
     }
 
@@ -275,7 +279,7 @@ impl Outline {
         let mut command = b'?';
         // The last handle, if the last command was a curve, for commands that continue it smoothly.
         let mut handle = None;
-        while let Some(c) = scanner.peek() {
+        while let Some(c) = scanner.peek().filter(|_| self.lines.size() <= self.limit) {
             if c.is_ascii_alphabetic() {
                 command = c;
                 scanner.next();
@@ -370,7 +374,7 @@ mod tests {
     use super::*;
 
     fn lines(text: &str) -> Lines {
-        let mut outline = Outline::new(100.0, 0.0);
+        let mut outline = Outline::new(100.0, 0.0, 10_000);
         outline.data(text);
         outline.finish()
     }
@@ -395,7 +399,7 @@ mod tests {
     fn round_shapes_have_their_radius() {
         // A full circle from two arcs, the flags without separators, and an ellipse.
         let circle = lines("M10 0A10 10 0 11-10 0A10 10 0 0110 0z");
-        let mut outline = Outline::new(100.0, 0.0);
+        let mut outline = Outline::new(100.0, 0.0, 10_000);
         outline.ellipse([0.0, 0.0], [10.0, 10.0]);
         for result in [circle, outline.finish()] {
             assert!(result.points.len() > 40);
@@ -407,16 +411,22 @@ mod tests {
             );
             assert!(
                 result
-                    .bounds()
+                    .bounds(&Transform::IDENTITY)
                     .iter()
                     .all(|v| (v.abs() - 10.0).abs() < 0.01)
             );
         }
         // Radii that are too small grow, and the sweep decides on which side the arc is.
         let half = lines("M0 0A1 1 0 0 1 10 0");
-        assert!((half.bounds()[1] + 5.0).abs() < 0.01 && half.bounds()[3].abs() < 0.01);
+        assert!(
+            (half.bounds(&Transform::IDENTITY)[1] + 5.0).abs() < 0.01
+                && half.bounds(&Transform::IDENTITY)[3].abs() < 0.01
+        );
         let turned = lines("M0 0A5 2.5 90 0 0 0 10");
-        assert!((turned.bounds()[0] + 2.5).abs() < 0.01 && turned.bounds()[2].abs() < 0.01);
+        assert!(
+            (turned.bounds(&Transform::IDENTITY)[0] + 2.5).abs() < 0.01
+                && turned.bounds(&Transform::IDENTITY)[2].abs() < 0.01
+        );
     }
 
     #[test]

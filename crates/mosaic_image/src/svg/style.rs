@@ -1,8 +1,10 @@
 //! How elements look: presentation attributes, `style` attributes, and simple style sheets.
 
+use super::budget::{Budget, TEXT};
 use super::stroke::{Cap, Join};
 use super::values::{Length, Scanner, color, fraction};
 use super::xml::Document;
+use crate::Error;
 
 /// What an area is painted with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,7 +38,7 @@ fn url(text: &str) -> Option<(&str, &str)> {
 }
 
 /// All properties of an element that matter here.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) struct Style<'a> {
     // Those that elements take over from the one around them.
     pub color: [u8; 4],
@@ -50,7 +52,8 @@ pub(super) struct Style<'a> {
     pub join: Join,
     pub cap: Cap,
     pub miter: f32,
-    pub dashes: Vec<Length>,
+    /// The lengths as they are written, as only strokes need them.
+    pub dashes: &'a str,
     pub dash_offset: Length,
     pub is_visible: bool,
     // The others.
@@ -80,7 +83,7 @@ impl Default for Style<'_> {
             join: Join::Miter,
             cap: Cap::Butt,
             miter: 4.0,
-            dashes: Vec::new(),
+            dashes: "",
             dash_offset: Length::new(0.0),
             is_visible: true,
             is_displayed: true,
@@ -103,7 +106,9 @@ impl<'a> Style<'a> {
         document: &'a Document<'_>,
         rules: &'a [Rule<'a>],
         element: usize,
-    ) -> Style<'a> {
+        budget: &mut Budget,
+    ) -> Result<Style<'a>, Error> {
+        budget.spend(200 + document.cost(element))?;
         let new = Style::default();
         let mut style = Style {
             is_displayed: new.is_displayed,
@@ -115,32 +120,41 @@ impl<'a> Style<'a> {
             is_overflow_visible: new.is_overflow_visible,
             stop_color: new.stop_color,
             stop_opacity: new.stop_opacity,
-            ..self.clone()
+            ..*self
         };
         for (name, value) in document.attributes(element) {
             style.set(name, value);
         }
-        let class = document.get(element, "class").unwrap_or("");
+        let tag = document.elements[element].name;
         let id = document.get(element, "id").unwrap_or("");
-        let fitting = rules
-            .iter()
-            .filter(|rule| rule.applies_to(document.elements[element].name, id, class));
+        let class = document.get(element, "class").unwrap_or("");
+        let count = class.split_ascii_whitespace().count() as u64;
         let own = document.get(element, "style");
-        for text in fitting.clone().map(|rule| rule.properties).chain(own) {
-            style.set_all(text, false);
+        // Important ones count more than all others.
+        for important in [false, true] {
+            let mut has_others = false;
+            budget.spend(5 * rules.len() as u64)?;
+            for rule in rules {
+                if !rule.can_apply_to(tag, id) {
+                    continue;
+                }
+                budget.spend(10 * count * u64::from(rule.count))?;
+                if rule.has_classes(class) {
+                    budget.spend(TEXT * rule.properties.len() as u64)?;
+                    has_others |= style.set_all(rule.properties, important);
+                }
+            }
+            has_others |= style.set_all(own.unwrap_or(""), important);
+            if !has_others {
+                break;
+            }
         }
-        // Important ones count even more than the element's own.
-        for text in fitting
-            .map(|rule| rule.properties)
-            .filter(|text| text.contains('!'))
-        {
-            style.set_all(text, true);
-        }
-        style
+        Ok(style)
     }
 
-    /// Changes the properties that are important, or the others.
-    fn set_all(&mut self, text: &'a str, important: bool) {
+    /// Changes the properties that are important, or the others. Returns whether there are others.
+    fn set_all(&mut self, text: &'a str, important: bool) -> bool {
+        let mut has_others = false;
         for (name, value) in text
             .split(';')
             .filter_map(|property| property.split_once(':'))
@@ -148,8 +162,11 @@ impl<'a> Style<'a> {
             let (value, mark) = value.split_once('!').unwrap_or((value, ""));
             if mark.is_empty() != important {
                 self.set(name.trim_ascii(), value);
+            } else {
+                has_others = true;
             }
         }
+        has_others
     }
 
     /// Changes a property. Ignores what is unknown or wrong.
@@ -189,12 +206,7 @@ impl<'a> Style<'a> {
                 }
             }
             "stroke-miterlimit" => put(&mut self.miter, number()),
-            "stroke-dasharray" => {
-                let lengths = value
-                    .split([',', ' ', '\t', '\n'])
-                    .filter(|v| !v.is_empty());
-                self.dashes = lengths.map_while(Length::read).collect();
-            }
+            "stroke-dasharray" => self.dashes = value,
             "stroke-dashoffset" => put(&mut self.dash_offset, Length::read(value)),
             "visibility" => self.is_visible = value == "visible",
             "display" => self.is_displayed = value != "none",
@@ -222,24 +234,35 @@ impl<'a> Style<'a> {
     }
 }
 
+/// Reads the lengths of dashes and gaps, up to the first thing that is none.
+pub(super) fn read_lengths(text: &str) -> impl Iterator<Item = Length> {
+    text.split([',', ' ', '\t', '\n'])
+        .filter(|v| !v.is_empty())
+        .map_while(Length::read)
+}
+
 /// Properties for the elements that a selector fits.
 pub(super) struct Rule<'a> {
     /// Parts of the selector, empty for anything. Classes are separated by dots.
     tag: &'a str,
     id: &'a str,
     classes: &'a str,
-    weight: usize,
+    /// The number of classes.
+    count: u32,
+    weight: u32,
     properties: &'a str,
 }
 
 impl<'a> Rule<'a> {
-    fn applies_to(&self, tag: &str, id: &str, class: &str) -> bool {
-        (self.tag.is_empty() || self.tag == tag)
-            && (self.id.is_empty() || self.id == id)
-            && self
-                .classes
-                .split('.')
-                .all(|c| c.is_empty() || class.split_ascii_whitespace().any(|name| name == c))
+    fn can_apply_to(&self, tag: &str, id: &str) -> bool {
+        (self.tag.is_empty() || self.tag == tag) && (self.id.is_empty() || self.id == id)
+    }
+
+    /// Whether all classes of the selector are among those of an element.
+    fn has_classes(&self, class: &str) -> bool {
+        self.classes
+            .split('.')
+            .all(|c| c.is_empty() || class.split_ascii_whitespace().any(|name| name == c))
     }
 
     /// Reads a selector of a name, an id and classes. Others are not supported.
@@ -257,13 +280,14 @@ impl<'a> Rule<'a> {
         if classes.contains('#') {
             return None;
         }
-        let count = classes.matches('.').count();
+        let count = classes.matches('.').count() as u32;
         let weight =
-            usize::from(!id.is_empty()) << 16 | count.min(255) << 8 | usize::from(!tag.is_empty());
+            u32::from(!id.is_empty()) << 16 | count.min(255) << 8 | u32::from(!tag.is_empty());
         Some(Rule {
             tag,
             id,
             classes,
+            count,
             weight,
             properties,
         })
@@ -326,9 +350,10 @@ mod tests {
             clip: Some("x"),
             ..Style::default()
         };
-        let root = base.of(&document, &rules, 0);
+        let budget = &mut Budget::small();
+        let root = base.of(&document, &rules, 0, budget).unwrap();
         assert_eq!(root.clip, None);
-        let style = root.of(&document, &rules, 1);
+        let style = root.of(&document, &rules, 1, budget).unwrap();
         assert_eq!(
             (style.fill, style.fill_opacity),
             (Paint::Color([0, 128, 0, 255]), 0.5)
@@ -339,12 +364,15 @@ mod tests {
         );
         assert_eq!(style.stroke_width, Length::new(3.0));
         assert_eq!(
-            root.of(&document, &rules, 2).fill,
+            root.of(&document, &rules, 2, budget).unwrap().fill,
             Paint::Color([1, 2, 3, 255])
         );
-        let style = root.of(&document, &rules, 3);
+        let style = root.of(&document, &rules, 3, budget).unwrap();
         assert_eq!(style.fill, Paint::Server("x", Some([210, 180, 140, 255])));
         assert_eq!(style.stroke, Paint::Color([0, 0, 255, 255]));
-        assert_eq!(style.dashes, [Length::new(4.0)]);
+        assert_eq!(
+            read_lengths(style.dashes).collect::<Vec<_>>(),
+            [Length::new(4.0)]
+        );
     }
 }

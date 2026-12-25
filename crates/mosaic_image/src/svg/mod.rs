@@ -2,6 +2,7 @@
 //! paths, masks, `use`, nested viewports, and simple style sheets. Text, filters, patterns, markers, and pictures inside
 //! are left out.
 
+mod budget;
 mod clip;
 mod paint;
 mod path;
@@ -12,11 +13,12 @@ mod style;
 mod values;
 mod xml;
 
+use budget::Budget;
 use paint::{Canvas, Source};
 use path::{Lines, Outline};
-use raster::{Area, Mask, fill};
+use raster::{Area, Cells, Mask, Take};
 use stroke::{Pen, dash, stroke};
-use style::{Paint, Rule, Style, read_rules, without_comments};
+use style::{Paint, Rule, Style, read_lengths, read_rules, without_comments};
 use values::{Length, Point, Scanner, Transform};
 use xml::{Document, MAX_DEPTH};
 
@@ -77,15 +79,15 @@ fn paint(bytes: &[u8], options: &Options) -> Result<(Pixels, Vec<&'static str>),
         rules: &rules,
         width: width as usize,
         height: height as usize,
-        work: pixels.saturating_mul(16).saturating_add(1 << 28),
-        memory: options.max_pixels.saturating_mul(4) - pixels,
+        budget: Budget::new(pixels, bytes.len(), options),
         spare: Vec::new(),
+        cells: Vec::new(),
         left_out: Vec::new(),
     };
     let mut canvas = Canvas::new(width as usize, height as usize)?;
     let (view, viewport) = view(&document, 0, size);
     let transform = Transform::scale(width as f32 / size[0], height as f32 / size[1]).after(view);
-    let style = Style::default().of(&document, &rules, 0);
+    let style = painter.style(0, &Style::default())?;
     let place = Place {
         transform,
         viewport,
@@ -206,12 +208,11 @@ struct Painter<'a> {
     rules: &'a [Rule<'a>],
     width: usize,
     height: usize,
-    /// Steps that are left, about a nanosecond each. A small file can ask for more than anyone would wait for.
-    work: u64,
-    /// Pixels of canvases that can still be allocated. Masks count for a quarter.
-    memory: u64,
+    budget: Budget,
     /// Empty canvases that are not in use.
     spare: Vec<Canvas>,
+    /// What the last shape needed, for the next one.
+    cells: Vec<f32>,
     /// Elements that would be seen and aren't drawn, each name once.
     left_out: Vec<&'static str>,
 }
@@ -242,9 +243,8 @@ impl<'a> Painter<'a> {
         )
     }
 
-    fn style(&mut self, element: usize, parent: &Style<'a>) -> Style<'a> {
-        self.work = self.work.saturating_sub(200 + 4 * self.rules.len() as u64);
-        parent.of(self.document, self.rules, element)
+    fn style(&mut self, element: usize, parent: &Style<'a>) -> Result<Style<'a>, Error> {
+        parent.of(self.document, self.rules, element, &mut self.budget)
     }
 
     fn leave_out(&mut self, name: &str) {
@@ -254,25 +254,14 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn check_work(&self) -> Result<(), Error> {
-        if self.work == 0 {
-            Err(Error::Unsupported("a drawing with this much detail"))
-        } else {
-            Ok(())
-        }
-    }
-
-    fn take_memory(&mut self, pixels: u64) -> Result<(), Error> {
-        self.memory = self.memory.checked_sub(pixels).ok_or(Error::TooLarge)?;
-        Ok(())
-    }
-
     /// An empty canvas, which goes to `spare` later.
     fn canvas(&mut self) -> Result<Canvas, Error> {
         if let Some(canvas) = self.spare.pop() {
             return Ok(canvas);
         }
-        self.take_memory((self.width * self.height) as u64)?;
+        let pixels = (self.width * self.height) as u64;
+        self.budget.take_memory(pixels)?;
+        self.budget.spend(pixels / 4)?;
         Canvas::new(self.width, self.height)
     }
 
@@ -309,7 +298,7 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
         canvas: &mut Canvas,
     ) -> Result<(), Error> {
-        self.check_work()?;
+        self.budget.spend(10)?;
         let name = self.name(element);
         let is_group = matches!(name, "g" | "a" | "switch" | "svg" | "use");
         // An element can contain itself through `use`.
@@ -317,7 +306,7 @@ impl<'a> Painter<'a> {
         if place.depth > MAX_DEPTH || !(is_drawn || NOT_DRAWN.contains(&name)) {
             return Ok(());
         }
-        let style = self.style(element, parent);
+        let style = self.style(element, parent)?;
         if !style.is_displayed || style.opacity == 0.0 {
             return Ok(());
         }
@@ -333,7 +322,6 @@ impl<'a> Painter<'a> {
         let mut own_clip = Mask::default();
         if let Some(clip) = self.find_kind(style.clip, "clipPath") {
             own_clip = self.clip(clip, element, place)?;
-            self.take_memory(own_clip.pixels())?;
             place.clip = Some(&own_clip);
         }
         if !self.visible(place.clip).is_empty() {
@@ -350,13 +338,17 @@ impl<'a> Painter<'a> {
                     &mut layer,
                     (style.opacity * 255.0 + 0.5) as u8,
                     mask.as_ref(),
-                );
+                    &mut self.budget,
+                )?;
+                if let Some(mask) = mask {
+                    mask.free(&mut self.budget);
+                }
                 self.spare.push(layer);
             } else {
                 self.draw_content(element, &style, style.opacity, place, canvas)?;
             }
         }
-        self.memory += own_clip.pixels();
+        own_clip.free(&mut self.budget);
         Ok(())
     }
 
@@ -393,7 +385,7 @@ impl<'a> Painter<'a> {
                 let [x, y] = self.point(element, ["x", "y"], place.viewport);
                 let place = place.transformed(Transform::translate(x, y));
                 if matches!(self.name(target), "svg" | "symbol") {
-                    let style = self.style(target, style);
+                    let style = self.style(target, style)?;
                     self.draw_viewport(target, element, &style, place, canvas)
                 } else {
                     self.draw(target, style, place, canvas)
@@ -404,9 +396,8 @@ impl<'a> Painter<'a> {
                     element,
                     style.stroke_width.of(diagonal(place.viewport)),
                     place,
-                );
-                self.draw_shape(&lines, style, opacity, place, canvas);
-                Ok(())
+                )?;
+                self.draw_shape(&lines, style, opacity, place, canvas)
             }
         }
     }
@@ -448,11 +439,10 @@ impl<'a> Painter<'a> {
         if style.is_overflow_visible {
             return self.draw_children(element, style, inner, canvas);
         }
-        let clip = self.clip_rect([0.0, 0.0, size[0], size[1]], place);
+        let clip = self.clip_rect([0.0, 0.0, size[0], size[1]], place)?;
         if Area::of(&clip).is_empty() {
             return Ok(());
         }
-        self.take_memory(clip.pixels())?;
         self.draw_children(
             element,
             style,
@@ -462,7 +452,7 @@ impl<'a> Painter<'a> {
             },
             canvas,
         )?;
-        self.memory += clip.pixels();
+        clip.free(&mut self.budget);
         Ok(())
     }
 
@@ -478,12 +468,16 @@ impl<'a> Painter<'a> {
     }
 
     /// The lines of a shape in its own coordinates, for a pen with the given width.
-    fn outline(&mut self, element: usize, width: f32, place: Place<'_>) -> Lines {
-        let mut outline = Outline::new(place.transform.size(), width);
+    fn outline(&mut self, element: usize, width: f32, place: Place<'_>) -> Result<Lines, Error> {
+        let mut outline = Outline::new(place.transform.size(), width, self.budget.lines);
         let view = place.viewport;
         let length = |name| self.length(element, name, diagonal(view));
         match self.name(element) {
-            "path" => outline.data(self.document.get(element, "d").unwrap_or("")),
+            "path" => {
+                let data = self.document.get(element, "d").unwrap_or("");
+                self.budget.spend(4 * data.len() as u64)?;
+                outline.data(data);
+            }
             "rect" => {
                 let (w, h) = (
                     self.length(element, "width", view[0]),
@@ -515,7 +509,9 @@ impl<'a> Painter<'a> {
                 outline.line_to(self.point(element, ["x2", "y2"], view));
             }
             name => {
-                let mut numbers = Scanner::new(self.document.get(element, "points").unwrap_or(""));
+                let points = self.document.get(element, "points").unwrap_or("");
+                self.budget.spend(4 * points.len() as u64)?;
+                let mut numbers = Scanner::new(points);
                 let mut is_first = true;
                 while let (Some(x), Some(y)) = (numbers.number(), numbers.number()) {
                     if std::mem::take(&mut is_first) {
@@ -530,8 +526,9 @@ impl<'a> Painter<'a> {
             }
         }
         let lines = outline.finish();
-        self.work = self.work.saturating_sub(10 * lines.points.len() as u64);
-        lines
+        self.budget.check_lines(&lines)?;
+        self.budget.spend(10 * lines.points.len() as u64)?;
+        Ok(lines)
     }
 
     fn draw_shape(
@@ -541,79 +538,144 @@ impl<'a> Painter<'a> {
         opacity: f32,
         place: Place<'_>,
         canvas: &mut Canvas,
-    ) {
+    ) -> Result<(), Error> {
         if !style.is_visible || lines.points.is_empty() {
-            return;
+            return Ok(());
         }
-        let bounds = lines.bounds();
-        if let Some(source) = self.source(
-            style.fill,
-            style.fill_opacity * opacity,
-            style,
-            bounds,
-            place,
-        ) {
-            self.draw_lines(lines.clone(), style.fill_even_odd, &source, place, canvas);
+        let bounds = lines.bounds(&Transform::IDENTITY);
+        let fill_opacity = style.fill_opacity * opacity;
+        if let Some(source) = self.source(style.fill, fill_opacity, style, bounds, place)? {
+            self.draw_lines(lines, style.fill_even_odd, &source, place, canvas)?;
         }
         let whole = diagonal(place.viewport);
         let width = style.stroke_width.of(whole);
-        if width <= 0.0 {
-            return;
+        let stroke_opacity = style.stroke_opacity * opacity;
+        if width > 0.0
+            && let Some(source) = self.source(style.stroke, stroke_opacity, style, bounds, place)?
+        {
+            self.draw_stroke(lines, style, &source, place, canvas)?;
         }
-        if let Some(source) = self.source(
-            style.stroke,
-            style.stroke_opacity * opacity,
-            style,
-            bounds,
-            place,
-        ) {
-            let pattern: Vec<f32> = style.dashes.iter().map(|v| v.of(whole)).collect();
-            let dashed = dash(lines, &pattern, style.dash_offset.of(whole));
-            let pen = Pen {
-                width,
-                join: style.join,
-                cap: style.cap,
-                miter: style.miter,
-            };
-            let area = stroke(
-                dashed.as_ref().unwrap_or(lines),
-                &pen,
-                0.1 / place.transform.size(),
-            );
-            self.work = self.work.saturating_sub(10 * area.points.len() as u64);
-            self.draw_lines(area, false, &source, place, canvas);
+        Ok(())
+    }
+
+    fn draw_stroke(
+        &mut self,
+        lines: &Lines,
+        style: &Style<'a>,
+        source: &Source,
+        place: Place<'_>,
+        canvas: &mut Canvas,
+    ) -> Result<(), Error> {
+        let whole = diagonal(place.viewport);
+        self.budget.spend(10 * style.dashes.len() as u64)?;
+        let pattern: Vec<f32> = read_lengths(style.dashes).map(|v| v.of(whole)).collect();
+        let dashed = dash(lines, &pattern, style.dash_offset.of(whole));
+        let lines = dashed.as_ref().unwrap_or(lines);
+        self.budget.spend(10 * lines.size() as u64)?;
+        let pen = Pen {
+            width: style.stroke_width.of(whole),
+            join: style.join,
+            cap: style.cap,
+            miter: style.miter,
+        };
+        // Most strokes have few pieces, and are drawn like other shapes. The others don't fit into memory at once.
+        let mut cells = None;
+        let mut area = self.visible(place.clip);
+        let reach = pen.reach();
+        let [left, top, right, bottom] = lines.bounds(&Transform::IDENTITY);
+        let around = rectangle([left - reach, top - reach, right + reach, bottom + reach]);
+        let around = around.bounds(&place.transform);
+        if around.iter().all(|v| v.is_finite()) {
+            area = area.around(around);
         }
+        if area.is_empty() {
+            return Ok(());
+        }
+        let tolerance = 0.1 / place.transform.size();
+        let rest = stroke(
+            lines,
+            &pen,
+            tolerance,
+            &mut self.budget,
+            &mut |pieces, budget| {
+                let cells = match &mut cells {
+                    Some(cells) => cells,
+                    None => cells.insert(Cells::new(area, usize::MAX, Vec::new(), budget)?),
+                };
+                cells.add(pieces, &place.transform, budget)
+            },
+        )?;
+        let Some(mut cells) = cells else {
+            return self.draw_lines(&rest, false, source, place, canvas);
+        };
+        canvas.use_area(&area);
+        cells.fill(
+            &rest,
+            &place.transform,
+            false,
+            &mut self.budget,
+            &mut |x, y, covered| canvas.paint(x, y, covered, place.clip, source),
+        )?;
+        cells.free(&mut self.budget);
+        Ok(())
     }
 
     fn draw_lines(
         &mut self,
-        lines: Lines,
+        lines: &Lines,
         even_odd: bool,
         source: &Source,
         place: Place<'_>,
         canvas: &mut Canvas,
-    ) {
-        let mask = self.cover(lines, even_odd, place);
-        // Gradients take several times as long as solid colors.
-        self.work = self.work.saturating_sub(Area::of(&mask).pixels() * 4);
-        canvas.paint(&mask, place.clip, source);
+    ) -> Result<(), Error> {
+        let area = self
+            .visible(place.clip)
+            .around(lines.bounds(&place.transform));
+        if !area.is_empty() {
+            canvas.use_area(&area);
+        }
+        self.fill(lines, even_odd, area, place, &mut |x, y, covered| {
+            canvas.paint(x, y, covered, place.clip, source)
+        })
     }
 
     /// Which pixels the inside of lines covers, as far as they can be seen.
-    fn cover(&mut self, mut lines: Lines, even_odd: bool, place: Place<'_>) -> Mask {
-        lines.transform(&place.transform);
-        let area = self.visible(place.clip).around(lines.bounds());
+    fn cover(&mut self, lines: &Lines, even_odd: bool, place: Place<'_>) -> Result<Mask, Error> {
+        let area = self
+            .visible(place.clip)
+            .around(lines.bounds(&place.transform));
+        let mut mask = Mask::new(area, &mut self.budget)?;
+        self.fill(lines, even_odd, area, place, &mut |x, y, covered| {
+            mask.row_mut(x, y)[..covered.len()].copy_from_slice(covered);
+            covered.len() as u64 / 8
+        })?;
+        Ok(mask)
+    }
+
+    /// Finds how much of the pixels in an area is inside of lines. See `Cells::finish`.
+    fn fill(
+        &mut self,
+        lines: &Lines,
+        even_odd: bool,
+        area: Area,
+        place: Place<'_>,
+        take: Take<'_>,
+    ) -> Result<(), Error> {
         if area.is_empty() {
-            return Mask::default();
+            return Ok(());
         }
-        fill(&lines, even_odd, area, &mut self.work)
+        let cells = std::mem::take(&mut self.cells);
+        let mut cells = Cells::new(area, lines.points.len(), cells, &mut self.budget)?;
+        cells.fill(lines, &place.transform, even_odd, &mut self.budget, take)?;
+        self.cells = cells.free(&mut self.budget);
+        Ok(())
     }
 
     /// The bounds of an element in its own coordinates, for clips and masks that are relative to them.
-    fn bounds(&mut self, element: usize, place: Place<'_>) -> [f32; 4] {
-        let mut all = Lines::default();
-        self.add_bounds(element, Transform::IDENTITY, place, &mut all);
-        all.bounds()
+    fn bounds(&mut self, element: usize, place: Place<'_>) -> Result<[f32; 4], Error> {
+        let mut all = Lines::default().bounds(&Transform::IDENTITY);
+        self.add_bounds(element, Transform::IDENTITY, place, &mut all)?;
+        Ok(all)
     }
 
     fn add_bounds(
@@ -621,20 +683,23 @@ impl<'a> Painter<'a> {
         element: usize,
         transform: Transform,
         place: Place<'_>,
-        all: &mut Lines,
-    ) {
-        if place.depth > MAX_DEPTH || self.work == 0 {
-            return;
+        all: &mut [f32; 4],
+    ) -> Result<(), Error> {
+        self.budget.spend(200)?;
+        if place.depth > MAX_DEPTH {
+            return Ok(());
         }
         let place = place.transformed(Transform::IDENTITY);
         if is_shape(self.name(element)) {
-            let mut lines = self.outline(element, 0.0, place);
-            lines.transform(&transform);
-            if !lines.points.is_empty() {
-                let [left, top, right, bottom] = lines.bounds();
-                all.push([[left, top], [right, bottom]]);
-            }
-            return;
+            let lines = self.outline(element, 0.0, place)?;
+            let [left, top, right, bottom] = lines.bounds(&transform);
+            *all = [
+                all[0].min(left),
+                all[1].min(top),
+                all[2].max(right),
+                all[3].max(bottom),
+            ];
+            return Ok(());
         }
         let document = self.document;
         let shift = self.point(element, ["x", "y"], place.viewport);
@@ -650,8 +715,9 @@ impl<'a> Painter<'a> {
             let transform = transform
                 .after(Transform::translate(shift[0], shift[1]))
                 .after(own);
-            self.add_bounds(child, transform, place, all);
+            self.add_bounds(child, transform, place, all)?;
         }
+        Ok(())
     }
 }
 
@@ -663,6 +729,13 @@ fn is_shape(name: &str) -> bool {
         name,
         "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
     )
+}
+
+/// The lines around a rectangle with these bounds.
+fn rectangle([left, top, right, bottom]: [f32; 4]) -> Lines {
+    let mut lines = Lines::default();
+    lines.push([[left, top], [right, top], [right, bottom], [left, bottom]]);
+    lines
 }
 
 /// What percentages of lengths that are neither horizontal nor vertical refer to.

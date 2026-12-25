@@ -1,0 +1,250 @@
+//! What SVG drawings may cost, and how parts of them look that other programs write.
+#![cfg(feature = "svg")]
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+use mosaic_image::{Error, Options, Pixels, decode};
+
+/// Counts what each thread has allocated.
+struct Counting;
+
+thread_local! {
+    static CURRENT: Cell<isize> = const { Cell::new(0) };
+    static PEAK: Cell<isize> = const { Cell::new(0) };
+}
+
+fn count(change: isize) {
+    CURRENT.set(CURRENT.get() + change);
+    PEAK.set(PEAK.get().max(CURRENT.get()));
+}
+
+// SAFETY: Everything is passed on to the allocator of the system. Counting does not allocate, as the thread-local
+// numbers are constants at the start and need no destructor.
+#[allow(unsafe_code)]
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count(layout.size() as isize);
+        // SAFETY: The caller promises what `System` needs.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        count(-(layout.size() as isize));
+        // SAFETY: The caller promises what `System` needs, and `at` came from it.
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// The most memory that decoding has at once.
+fn peak(file: &str, options: Options) -> (Result<Pixels, Error>, usize) {
+    let before = CURRENT.get();
+    PEAK.set(before);
+    let result = decode(file.as_bytes(), options);
+    (result, (PEAK.get() - before) as usize)
+}
+
+fn svg(size: usize, content: &str) -> String {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='{size}'>{content}</svg>"
+    )
+}
+
+fn at(target: (u32, u32)) -> Options {
+    Options {
+        target: Some(target),
+        ..Options::default()
+    }
+}
+
+/// Groups with the numbers up to `levels`, of which each draws the one before it ten times.
+fn nested(levels: usize, inside: &str) -> String {
+    let mut text = format!("<defs><g id='g0'>{inside}</g>");
+    for i in 1..=levels {
+        let uses = format!("<use href='#g{}'/>", i - 1).repeat(10);
+        text += &format!("<g id='g{i}'>{uses}</g>");
+    }
+    text + "</defs>"
+}
+
+#[test]
+fn everything_that_takes_time_is_counted() {
+    let uses = "<use href='#a'/>".repeat(5000);
+    for (what, size, content) in [
+        (
+            "bounds of groups that are empty",
+            100,
+            nested(8, "")
+                + "<clipPath id='c' clipPathUnits='objectBoundingBox'/><use clip-path='url(#c)' href='#g8'/>",
+        ),
+        (
+            "rules that share many properties",
+            100,
+            format!(
+                "<style>{}*{{{}}}</style><g/>",
+                "*,".repeat(20_000),
+                "x:y;".repeat(10_000)
+            ),
+        ),
+        (
+            "many classes",
+            100,
+            format!(
+                "<style>{}{{}}</style><g class='{}a'/>",
+                ".a".repeat(20_000),
+                "b ".repeat(20_000)
+            ),
+        ),
+        (
+            "a long style",
+            100,
+            format!("<g id='a' style='{}'/>{uses}", "x:y;".repeat(20_000)),
+        ),
+        (
+            "colors without a value",
+            100,
+            format!("<g id='a' style='{}'/>{uses}", "fill:x;".repeat(4_000)),
+        ),
+        (
+            "path data without lines",
+            100,
+            format!("<path id='a' d='{}'/>{uses}", "M0 0".repeat(20_000)),
+        ),
+        (
+            "unknown elements",
+            100,
+            format!("<g id='a'>{}</g>{uses}", "<b/>".repeat(20_000)),
+        ),
+        (
+            "layers with two pixels",
+            1000,
+            nested(
+                3,
+                "<g opacity='.5'><path d='M0 0h1v1z'/><path d='M999 999h1v1z'/></g>",
+            ) + "<use href='#g3'/>",
+        ),
+        (
+            "dashes that nobody sees",
+            10,
+            format!("<path id='a' d='M0 0H400' stroke='red' stroke-dasharray='0 .01'/>{uses}"),
+        ),
+        (
+            "flat lines",
+            2000,
+            format!(
+                "<path id='a' d='M0 0{}'/>{uses}",
+                "l2000 1-2000-1".repeat(100)
+            ),
+        ),
+    ] {
+        let result = decode(svg(size, &content).as_bytes(), Options::default());
+        assert!(matches!(result, Err(Error::Unsupported(_))), "{what}");
+    }
+}
+
+#[test]
+fn ordinary_drawings_can_be_large() {
+    let hills: String = (0..16)
+        .map(|i| {
+            let (a, b) = (20 + 7 * i, 60 + 8 * i);
+            format!("<path d='M0 {a}C96 {i} 288 {b} 384 {a}V216H0z' fill='#4{i:x}8'/>")
+        })
+        .collect();
+    let hills = format!("<svg viewBox='0 0 384 216'>{hills}</svg>");
+    assert!(decode(hills.as_bytes(), at((3840, 2160))).is_ok());
+
+    let roads: String = (0..60)
+        .map(|i| {
+            format!(
+                "<path d='M0 {i}C100 {} 300 {} 400 {}'/>",
+                400 - i,
+                9 * i,
+                390 - 6 * i
+            )
+        })
+        .collect();
+    let roads =
+        format!("<svg viewBox='0 0 400 400'><g fill='none' stroke='#888'>{roads}</g></svg>");
+    assert!(decode(roads.as_bytes(), at((3000, 3000))).is_ok());
+}
+
+#[test]
+fn small_pictures_take_little_memory() {
+    let dots = "stroke='red' stroke-width='90000' stroke-linecap='round'";
+    let clips: String = (0..40)
+        .map(|i| {
+            let area = "d='M0 0h999v999h-999z'";
+            format!(
+                "<clipPath id='c{i}'><path {area}/><path clip-path='url(#c{})' {area}/></clipPath>",
+                i + 1
+            )
+        })
+        .collect();
+    // Each with the size of the picture, and how many bytes the largest canvas and the file can explain.
+    for (what, size, content) in [
+        (
+            "dots",
+            10,
+            format!("<path d='M0 0{}' {dots}/>", "z".repeat(100_000)),
+        ),
+        (
+            "dots from dashes",
+            10,
+            format!("<path d='M0 0H400' {dots} stroke-dasharray='0 .01'/>"),
+        ),
+        (
+            "curves",
+            10,
+            format!("<path d='M0 0T{}'/>", "1e9 1 ".repeat(20_000)),
+        ),
+        (
+            "nested dashes",
+            10,
+            format!(
+                "<g stroke-dasharray='{}'>{}{}</g>",
+                "1 ".repeat(50_000),
+                "<g>".repeat(100),
+                "</g>".repeat(100)
+            ),
+        ),
+        (
+            "nested clips",
+            1000,
+            clips + "<path clip-path='url(#c0)' d='M0 0h1v1z'/>",
+        ),
+    ] {
+        let file = svg(size, &content);
+        let options = Options {
+            max_pixels: 1_000_000,
+            ..Options::default()
+        };
+        let (_, memory) = peak(&file, options);
+        let limit = 16 * 1_000_000 + 60 * file.len() + 2_000_000;
+        assert!(memory < limit, "{what}: {memory} and not {limit}");
+    }
+}
+
+#[test]
+fn long_strokes_look_like_short_ones() {
+    // So many round ends that they don't fit into memory at once.
+    let line = |dashes: &str| {
+        let content = format!(
+            "<path d='M20 50H80' stroke='red' stroke-width='20' stroke-linecap='round' {dashes}/>"
+        );
+        decode(svg(100, &content).as_bytes(), Options::default()).unwrap()
+    };
+    let (whole, dashed) = (line(""), line("stroke-dasharray='0 .01'"));
+    let covered =
+        |pixels: &Pixels| -> Vec<u8> { pixels.data.iter().skip(3).step_by(4).copied().collect() };
+    for (i, (a, b)) in covered(&whole)
+        .into_iter()
+        .zip(covered(&dashed))
+        .enumerate()
+    {
+        // Pixels at the edge are covered a bit by many ends, which adds up.
+        assert!(a.abs_diff(b) < 8 || (1..255).contains(&a), "{i}: {a} {b}");
+    }
+}
