@@ -231,3 +231,37 @@ test "the pointer, keys, scrolling and places go by the direction of the view" {
     }
   }
 }
+
+component Notes {
+  property way: TextDirection?
+  Column(direction: way, width: 300px, align: .center) {
+    Box(id: "marked", width: 100px, height: 20px) {
+      Layer(id: "below", anchor: .below) { Box(width: 40px, height: 10px) }
+      Layer(id: "after", anchor: .after, direction: .left_to_right) { Word(label: "after") }
+      Layer(id: "edge", anchor: .window_start) { Word(label: "edge") }
+    }
+  }
+}
+
+component Word {
+  property label: string
+  Text(if direction is .right_to_left { "$label: right" } else { "$label: left" })
+}
+
+test "layers go beside a view by its direction, and have it inside" {
+  for way in [TextDirection.left_to_right, .right_to_left] {
+    for around in [TextDirection.left_to_right, .right_to_left] {
+      let view = render Notes(way) with { direction: around } at (600px, 400px)
+      let is_right = way is .right_to_left
+      let at = view.by_id("marked").bounds
+      let below = view.by_id("below").bounds
+      let after = view.by_id("after").bounds
+      let edge = view.by_id("edge").bounds
+      expect if is_right { below.x + below.width == at.x + at.width } else { below.x == at.x }
+      expect if is_right { (after.x + after.width).rounded() == at.x } else { after.x == at.x + at.width }
+      expect if is_right { (edge.x + edge.width).rounded() == 600px } else { edge.x == 0px }
+      expect view.text.contains(if is_right { "edge: right" } else { "edge: left" })
+      expect view.text.contains("after: left")
+    }
+  }
+}

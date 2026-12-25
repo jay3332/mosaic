@@ -10,8 +10,6 @@ use mosaic_ir::{
     *,
 };
 
-type T = TypeTable;
-
 const ROOT: BlockId = BlockId(0);
 
 /// A program that is being made, with components that read `direction`.
