@@ -1,0 +1,16 @@
+//! paint 354 fit
+
+export component Preview {
+  Column(gap: space.xl) {
+    Column(gap: space.sm) {
+      Heading("Growing tomatoes", level: 1)
+      Text("From a seed in March to the first salad in July.", color: color.text_muted)
+    }
+    Column(gap: space.sm) {
+      Heading("Sowing", level: 2)
+      Text("Sow indoors, eight weeks before the last frost.")
+      Heading("What you need", level: 3, pad_top: space.sm)
+      Text("Small pots, fine soil and a bright window.")
+    }
+  }
+}

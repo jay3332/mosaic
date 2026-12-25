@@ -58,7 +58,7 @@ impl Checker<'_> {
         if programs.is_empty() || partly.any(|m| programs.contains(&m.package)) {
             return;
         }
-        let uses = self.uses(&programs);
+        let uses = self.where_used(&programs);
         let mut found = Vec::new();
         for module in &self.modules {
             if !programs.contains(&module.package) {
@@ -72,7 +72,7 @@ impl Checker<'_> {
     }
 
     /// Where what these packages declare is used. The name of a token in a theme isn't a use: it gives the value.
-    fn uses(&self, programs: &Set<PackageId>) -> Uses {
+    fn where_used(&self, programs: &Set<PackageId>) -> Uses {
         let modules = self.modules.iter();
         let modules = modules.filter(|m| programs.contains(&m.package));
         let files: Set<_> = modules.clone().map(|m| m.file).collect();

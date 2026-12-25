@@ -1,0 +1,16 @@
+//! paint 354 fit
+
+export component Preview {
+  state birds: List<string> = []
+  if birds.is_empty {
+    EmptyState(
+      title: "No birds yet",
+      text: "Write down the first one that you see from your window.",
+      icon: .bird,
+    ) {
+      Button(use Primary, icon: .plus, on click => birds.push("Robin")) { "Add a bird" }
+    }
+  } else {
+    RowList(items: birds, key: b => b, row: b => ListRow(title: b))
+  }
+}

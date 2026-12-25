@@ -16,6 +16,9 @@ use crate::view::{Lens, View};
 
 /// The most lights that one picture has.
 pub(crate) const LAMPS: usize = 32;
+/// The most things that all shadows of a picture are cast by, counted once for each shadow that they are on. With more, the
+/// lights that come last cast none.
+const CASTERS: usize = 1 << 22;
 /// The largest part of a tile that a soft shadow is blurred with.
 const WIDEST: f32 = 0.15;
 
@@ -88,8 +91,10 @@ pub(crate) struct Frame<'a> {
     pub clear: Vec<Draw<'a>>,
     pub lamps: Vec<Lamp>,
     pub shadows: Vec<Shadow>,
-    /// What casts shadows on each of them.
-    pub casters: Vec<Vec<Draw<'a>>>,
+    /// Everything, also what can't be seen.
+    pub all: Vec<Draw<'a>>,
+    /// What casts shadows on each of them, by its place in `all`. Everything could be in the light of every lamp.
+    pub casters: Vec<Vec<u32>>,
     /// Texels to a side of the texture with all shadows.
     pub shadow_size: u32,
     /// The light from all around, its strength, and the sine and cosine of its turn.
@@ -208,7 +213,8 @@ impl<'a> Frame<'a> {
                 count(&mut h, &row);
             }
             h.write_usize(casters.len());
-            for d in casters {
+            for &d in casters {
+                let d = &self.all[d as usize];
                 h.write_u64(d.mesh.id());
                 h.write_u64(d.pose.map_or(0, |p| p.id));
                 for row in d.world.rows() {
@@ -327,6 +333,7 @@ impl<'a> Frame<'a> {
             ahead: ahead.with(if wide { 1.0 } else { 0.0 }),
             solid,
             clear,
+            all,
             lamps: lamps.into_iter().map(|(lamp, _)| lamp).collect(),
             shadows,
             casters,
@@ -410,26 +417,28 @@ fn margin(k: f32, softness: f32, b: f32) -> f32 {
 
 impl Seen<'_> {
     /// Where the pictures of the shadows are, and what is on them.
-    fn shadows<'a>(
+    fn shadows(
         &self,
         lamps: &mut [(Lamp, bool)],
-        visible: &[Draw<'a>],
-        all: &[Draw<'a>],
+        visible: &[Draw],
+        all: &[Draw],
         size: u32,
-    ) -> (Vec<Shadow>, Vec<Vec<Draw<'a>>>) {
+    ) -> (Vec<Shadow>, Vec<Vec<u32>>) {
         let receivers: Vec<Bounds> = visible
             .iter()
             .filter(|d| !d.material.plain)
             .map(|d| d.bounds)
             .collect();
-        let casters: Vec<Draw> = all
+        let casters: Vec<(u32, Bounds)> = all
             .iter()
-            .filter(|d| d.material.casts_shadow && d.material.cover != Cover::Add)
-            .copied()
+            .enumerate()
+            .filter(|(_, d)| d.material.casts_shadow && d.material.cover != Cover::Add)
+            .map(|(i, d)| (i as u32, d.bounds))
             .collect();
         let (mut shadows, mut on) = (Vec::new(), Vec::new());
         // How large each of them should be, as how often the whole size is halved.
         let mut halved: Vec<u32> = Vec::new();
+        let mut left = CASTERS;
         for (lamp, _) in lamps.iter_mut().filter(|(_, casts)| *casts) {
             let first = shadows.len();
             let of_lamp = if lamp.kind[0] == SUN {
@@ -437,9 +446,11 @@ impl Seen<'_> {
             } else {
                 around(lamp, &receivers, &casters)
             };
-            if of_lamp.iter().all(|(_, on)| on.is_empty()) {
+            let count: usize = of_lamp.iter().map(|(_, on)| on.len()).sum();
+            if count == 0 || count > left {
                 continue;
             }
+            left -= count;
             lamp.kind[1] = first as f32;
             lamp.kind[2] = of_lamp.len() as f32;
             let large = match of_lamp.iter().filter(|(_, on)| !on.is_empty()).count() {
@@ -454,7 +465,7 @@ impl Seen<'_> {
             }
         }
         // Halves the largest until all of them fit.
-        let used = |halved: &[u32], on: &[Vec<Draw>]| -> f64 {
+        let used = |halved: &[u32], on: &[Vec<u32>]| -> f64 {
             let sizes = halved.iter().zip(on).filter(|(_, on)| !on.is_empty());
             sizes.map(|(&h, _)| 1.0 / f64::from(1 << (2 * h))).sum()
         };
@@ -504,13 +515,13 @@ impl Seen<'_> {
         })
     }
 
-    fn sun<'a>(
+    fn sun(
         &self,
         lamp: &Lamp,
         receivers: &[Bounds],
-        casters: &[Draw<'a>],
+        casters: &[(u32, Bounds)],
         size: u32,
-    ) -> Vec<(Shadow, Vec<Draw<'a>>)> {
+    ) -> Vec<(Shadow, Vec<u32>)> {
         let ahead = -vec3(lamp.at[0], lamp.at[1], lamp.at[2]);
         // Seen from the light, up is on the left of right as always.
         let (right, up) = (-ahead).across();
@@ -565,7 +576,7 @@ impl Seen<'_> {
                 // The largest distance isn't known yet, so this is for all of it.
                 let casters = casters
                     .iter()
-                    .fold(b.min.z, |m, c| m.min(along(&c.bounds, ahead).0));
+                    .fold(b.min.z, |m, (_, c)| m.min(along(c, ahead).0));
                 let depth = (b.max.z - casters).max(1e-6);
                 margin(1.0 / half, lamp.kind[3], 1.0 / depth)
             };
@@ -582,10 +593,10 @@ impl Seen<'_> {
             let half = half * (1.0 + 1.0 / (size >> 4).max(1) as f32);
             let center = b.center();
             let (x, y) = (snap(center.x, right), snap(center.y, up));
-            for c in casters {
-                let (l, r) = along(&c.bounds, right);
-                let (d, u) = along(&c.bounds, up);
-                let (front, _) = along(&c.bounds, ahead);
+            for (i, c) in casters {
+                let (l, r) = along(c, right);
+                let (d, u) = along(c, up);
+                let (front, _) = along(c, ahead);
                 if r >= x - half
                     && l <= x + half
                     && u >= y - half
@@ -593,7 +604,7 @@ impl Seen<'_> {
                     && front < b.max.z
                 {
                     near = near.min(front);
-                    between.push(*c);
+                    between.push(*i);
                 }
             }
             let depth = (b.max.z - near).max(half * 1e-3);
@@ -614,11 +625,7 @@ impl Seen<'_> {
 }
 
 /// The shadows of a light that is in one place: one for a narrow spot, and six in the order X, -X, Y, -Y, Z, -Z for others.
-fn around<'a>(
-    lamp: &Lamp,
-    receivers: &[Bounds],
-    casters: &[Draw<'a>],
-) -> Vec<(Shadow, Vec<Draw<'a>>)> {
+fn around(lamp: &Lamp, receivers: &[Bounds], casters: &[(u32, Bounds)]) -> Vec<(Shadow, Vec<u32>)> {
     let at = vec3(lamp.at[0], lamp.at[1], lamp.at[2]);
     let to = vec3(lamp.to[0], lamp.to[1], lamp.to[2]);
     let receivers: Vec<&Bounds> = receivers.iter().filter(|b| reaches(lamp, b)).collect();
@@ -662,15 +669,15 @@ fn around<'a>(
             .iter()
             .filter(|b| there(&widest, b))
             .fold(0.0_f32, |far, b| far.max(along(b, ahead).1 - at.dot(ahead)));
-        let mut own: Vec<Draw> = Vec::new();
+        let mut own: Vec<u32> = Vec::new();
         let mut near = far;
         if far > 0.0 {
             let widest = shadow(WIDEST, 1.0, 2.0);
-            for c in casters.iter().filter(|c| there(&widest, &c.bounds)) {
-                let front = along(&c.bounds, ahead).0 - at.dot(ahead);
+            for (i, c) in casters.iter().filter(|(_, c)| there(&widest, c)) {
+                let front = along(c, ahead).0 - at.dot(ahead);
                 if front < far {
                     near = near.min(front);
-                    own.push(*c);
+                    own.push(*i);
                 }
             }
         }
@@ -786,6 +793,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A list for each side of each light, with everything in it, would be larger than the scene many times over.
+    #[test]
+    fn many_things_around_many_lights() {
+        let mut scene = Scene::new();
+        let many = crate::Many {
+            mesh: Arc::new(Mesh::cuboid(9.0, 9.0, 9.0)),
+            material: Arc::new(Material::new(0xff_ffff)),
+            places: vec![(crate::Place::ORIGIN, [1.0; 4]); 30_000],
+            facing: false,
+        };
+        scene.add(crate::Thing::Many(Arc::new(many)), Vec3::ZERO);
+        for _ in 0..LAMPS {
+            scene.add(Light::point(1.0), Vec3::ZERO);
+        }
+        scene.update();
+        let camera = Camera::looking(vec3(0.0, 0.0, 30.0), Vec3::ZERO);
+        let mut view = View::new(16, 16, camera);
+        view.quality = Quality::LOW;
+        let frame = Frame::new(&scene, &view);
+        let on: usize = frame.casters.iter().map(Vec::len).sum();
+        assert!(on <= CASTERS && on > CASTERS / 2, "{on}");
+        assert_eq!(frame.lamps.len(), LAMPS);
+        assert!(frame.lamps[0].kind[1] >= 0.0 && frame.lamps[LAMPS - 1].kind[1] < 0.0);
     }
 
     fn scene_hit(scene: &Scene, ray: &crate::hit::Ray) -> Option<Vec3> {

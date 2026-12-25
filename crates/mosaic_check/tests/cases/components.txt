@@ -491,6 +491,38 @@ component A {
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
 
+## what a service and its implementation consume
+service base {
+  func one() -> int = 1
+}
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+service Three for sum {
+  func total() -> int = 3
+}
+service Four for sum {
+  consume base
+  func total() -> int = 4
+}
+service Five for sum {
+  consume base, base
+  func total() -> int = base.one() * 5
+}
+component App {
+  consume sum
+  "${sum.total()}"
+}
+>> warning needs.unused 16:11 `base`: the service `Four` doesn't use `base`
+>>   fix (certain): remove `base`: 16:3 `consume base…` -> ``
+>> name.duplicate 20:17 `base`: `base` is needed twice
+>>   20:11 `base`: the first time here
+
 ## members of other instances
 component A { state open = false; Text("$open") }
 component B { Text("${A.open}") }
@@ -515,6 +547,23 @@ func wrong(e: A.Event) -> string = match e { case change(_) => "x" }
 >>   fix (certain): use `_` where a value isn't needed: 5:38 `n` -> `_`
 >> match.missing 13:36 `match e`: no arm is for `done`
 >>   fix (likely): add the arm: 13:67 `` -> `  case done => panic("not written yet")`
+
+## events with events in them
+component A {
+  event e(other: A.Event)
+  Text("x")
+}
+component B {
+  event done()
+  event inside(event: B.Event, c: C.Event)
+  Text("x")
+}
+component C { event many(all: List<C.Event>, b: B.Event?); Text("x") }
+component D { event e(f: F.Event); Text("x") }
+component F { event e(d: D.Event); Text("x") }
+const b: B.Event = .inside(.done, .many([], none))
+>> type.infinite 1:11 `A`: every `A.Event` would contain another one, without end
+>> type.infinite 12:11 `F`: every `F.Event` would contain another one, through `D.Event`
 
 ## a component isn't a type
 component A { Text("x") }

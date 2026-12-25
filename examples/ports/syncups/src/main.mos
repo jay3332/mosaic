@@ -1,5 +1,6 @@
 //! Daily Sync-ups: an app that keeps and runs daily stand-up meetings.
 
+import dependencies.{speech}
 import fakes.{DeepLink, FakeFiles, FakeSpeech}
 import models.{Id, Meeting, SyncUp, sample_sync_ups}
 import record_meeting.{RecordMeeting}

@@ -1,0 +1,32 @@
+//! paint 354 fit
+
+struct Extra { icon: IconData, name: string }
+
+const extras = [
+  Extra(.waves_ladder, "Six lanes"),
+  Extra(.thermometer_sun, "27 degrees"),
+  Extra(.shower_head, "Warm showers"),
+  Extra(.lock, "Lockers"),
+  Extra(.person_wheelchair, "No steps"),
+  Extra(.coffee, "Café"),
+]
+
+export component Preview {
+  Column(gap: space.xl) {
+    Row(gap: space.lg) {
+      Icon(.person_swimming, size: 48px, stroke_width: 1.25)
+      Column {
+        Text("North pool", font: font.heading)
+        Text("Open until 21:30, €4.50", font: font.small, color: color.text_muted)
+      }
+    }
+    Grid(columns: 2, gap: space.md) {
+      for extra in extras key extra.name {
+        Row(gap: space.sm) {
+          Icon(extra.icon, size: 20px, color: color.text_accent)
+          extra.name
+        }
+      }
+    }
+  }
+}

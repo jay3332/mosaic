@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use mosaic_abi::{EventId, NodeKind};
 
 use crate::canvas::Canvas;
-use crate::node::{Content, Flags, dirty};
+use crate::node::{Content, Flags, Node, dirty};
 use crate::scene::Window;
 use crate::tree::View;
-use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, edit, input, motion};
+use crate::{EventData, Frame, Host, Scene, Size, access, edit, input, motion};
 
 /// How often layout may lead to changes that need layout again: items of lazy containers, sizes of layers, conditions
 /// about widths. What isn't settled by then waits for the next frame.
@@ -325,7 +325,9 @@ impl Scene {
     pub(crate) fn component_resized(&mut self, ix: u32) {
         let size: Size = self.nodes[ix].rect().size().into();
         let node = &mut self.nodes[ix];
-        let new = node.own().reported != Some(size);
+        let before = node.own().reported;
+        let new = resized_for_component(node, before, size)
+            || node.listens(EventId::Resize) && before != Some(size);
         if new && node.has(Flags::ATTACHED) && !node.has(Flags::RESIZED) {
             node.set(Flags::RESIZED);
             self.resized.push(ix);
@@ -359,31 +361,34 @@ impl Scene {
             .extend(list.iter().filter(|&&ix| nodes[ix].has(Flags::TOLD)));
         list.retain(|&ix| !nodes[ix].has(Flags::TOLD));
         self.sort_by_tree(&mut list);
+        let mut news = Vec::new();
         list.retain(|&ix| {
+            let id = self.nodes.id(ix);
             let node = &mut self.nodes[ix];
             node.clear(Flags::RESIZED);
             let size: Size = node.rect().size().into();
-            let before = node.own().reported.replace(size);
-            if before.is_some_and(|before| before != size) {
-                node.set(Flags::TOLD);
+            let before = node.own().reported;
+            let for_component = resized_for_component(node, before, size);
+            let is_new = for_component || node.listens(EventId::Resize) && before != Some(size);
+            if is_new {
+                node.own().reported = Some(size);
+                if before.is_some() {
+                    node.set(Flags::TOLD);
+                }
+                news.push((id, size, for_component));
             }
-            before != Some(size)
+            is_new
         });
         if list.is_empty() {
             return false;
         }
         told.extend_from_slice(&list);
-        let ids: Vec<(NodeId, Size)> = list
-            .iter()
-            .filter_map(|&ix| Some((self.nodes.id(ix), self.nodes[ix].own().reported?)))
-            .collect();
-        for &(node, size) in &ids {
-            let watched = |ix| self.nodes[ix].has(Flags::WATCHED);
-            if self.nodes.find(node).is_some_and(watched) {
+        for &(node, size, for_component) in &news {
+            if for_component && self.nodes.find(node).is_some() {
                 host.resized(self, node, size);
             }
         }
-        for (node, size) in ids {
+        for (node, size, _) in news {
             if let Some(ix) = self.nodes.find(node) {
                 self.raise(ix, EventId::Resize, EventData::Size(size));
             }
@@ -472,4 +477,15 @@ impl Scene {
             }
         }
     }
+}
+
+/// Whether the component with this root view uses something of the size that is new.
+fn resized_for_component(node: &mut Node, before: Option<Size>, size: Size) -> bool {
+    if !node.has(Flags::WATCHED) {
+        return false;
+    }
+    let (width, height) = node.own().used;
+    before.is_none_or(|before| {
+        width && before.width != size.width || height && before.height != size.height
+    })
 }

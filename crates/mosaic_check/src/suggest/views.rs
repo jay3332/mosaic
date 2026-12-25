@@ -212,7 +212,7 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     near(
         "Stepper",
         "NumberField(…)",
-        "`NumberField` changes a number with two buttons, and `Steps` shows how far along somebody is.",
+        "`NumberField` takes a whole number, typed or changed with two buttons, and `Steps` shows how far along somebody is.",
     ),
     near(
         "Form",
@@ -605,8 +605,10 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     same("contentMode", "fit"),
     same("resizeMode", "fit"),
     same("contentScale", "fit"),
-    same("href", "to"),
-    same("destination", "to"),
+    same("to", "href"),
+    same("destination", "href"),
+    same("url", "href"),
+    same("link", "href"),
     same("alt", "label"),
     same("ariaLabel", "label"),
     same("accessibilityLabel", "label"),

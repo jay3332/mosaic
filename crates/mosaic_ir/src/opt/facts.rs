@@ -46,6 +46,8 @@ struct Failing {
     cells: IndexVec<CompId, BitSet>,
     /// Cells of services that are one of these in some component.
     services: BTreeSet<(ServiceId, u32)>,
+    /// Contexts whose default is one. What a component provides is computed when it is made, whoever reads it.
+    contexts: BitSet,
 }
 
 /// Facts about every function of a program.
@@ -116,11 +118,19 @@ impl Facts {
                 found.globals.insert(id.index());
             }
         }
+        for (id, context) in program.contexts.iter_enumerated() {
+            if !self.droppable(program, None, &context.default.expr) {
+                found.contexts.insert(id.index());
+            }
+        }
         for (id, comp) in program.comps.iter_enumerated() {
             let fails = |cell: &Cell| match &cell.kind {
                 CellKind::Computed(code) | CellKind::Let(code) => {
                     !self.droppable(program, Some(id), &code.expr)
                 }
+                // The component has a cell of its own for what it reads from elsewhere.
+                CellKind::Service(service, i) => self.failing.services.contains(&(*service, *i)),
+                CellKind::Context(id) => self.failing.contexts.contains(id.index()),
                 _ => false,
             };
             let cells = comp.cells.iter_enumerated().filter(|(_, cell)| fails(cell));

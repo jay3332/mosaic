@@ -438,7 +438,7 @@ impl<'a> Body<'_, 'a> {
         let callee = Callee {
             sig,
             known,
-            this: None,
+            this: Some(this.ty),
             defaults: Defaults::Func(func, 1),
             direct: Direct::To(func),
         };

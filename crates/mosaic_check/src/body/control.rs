@@ -9,6 +9,7 @@ use mosaic_syntax::ast;
 use super::expr::can_be_none;
 use super::flexible::{is_flexible, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
+use super::proof::is_constant;
 use super::{Body, LocalName, Part, VarKind, Want};
 use crate::patterns;
 use crate::refine::Facts;
@@ -434,17 +435,34 @@ impl<'a> Body<'_, 'a> {
                 return value;
             }
             let ty = value.ty;
-            let kind = if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
+            if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
                 stmts.push(Stmt {
                     span: value.span,
                     kind: StmtKind::Expr(value),
                 });
-                ExprKind::Block(stmts, None)
-            } else {
-                ExprKind::Block(stmts, Some(Box::new(value)))
-            };
-            Expr::new(kind, ty, block.span)
+                return Expr::new(ExprKind::Block(stmts, None), ty, block.span);
+            }
+            let kind = ExprKind::Block(stmts, Some(Box::new(value)));
+            b.prove_value(Expr::new(kind, ty, block.span), want, last.span)
         })
+    }
+
+    /// Converts the value of a block to a refinement type where it stands, because what is known there proves the condition. A block that
+    /// is a constant is evaluated as a whole.
+    fn prove_value(&mut self, mut block: Expr, want: Want, span: Span) -> Expr {
+        let Some(want) = want else {
+            return block;
+        };
+        let inner = self.c.below_optionals(want);
+        if !matches!(self.c.kind(inner), Ty::Refined(_)) || is_constant(&block) {
+            return block;
+        }
+        if let ExprKind::Block(_, Some(value)) = &mut block.kind {
+            let own = std::mem::replace(&mut **value, Expr::new(ExprKind::Error, want, span));
+            **value = self.convert(own, want, span);
+            block.ty = want;
+        }
+        block
     }
 
     // If

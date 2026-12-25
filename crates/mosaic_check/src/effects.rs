@@ -126,7 +126,9 @@ impl<'a> Checker<'a> {
         self.component_effects(&does);
         self.hidden_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
-            self.function_effects(id, &does);
+            if !self.func_waits(id) {
+                self.function_effects(id, &does);
+            }
         }
         for pending in std::mem::take(&mut self.pending_unused) {
             let does_something = pending.calls.iter().any(|f| {

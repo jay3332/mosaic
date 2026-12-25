@@ -168,6 +168,8 @@ const f = [1, 2].map(3)
 >>   fix (likely): write `int`: 4:26 `string` -> `int`
 >> type.unknown 5:11 `x`: nothing here says which type `x` has
 >>   note: write it: `(x: int) => …`
+>> type.mismatch 6:22 `3`: `change` must be a `(int) -> U`, and this is an `int`
+>>   collections.mos `change`: declared here
 
 ## the result of a lambda
 const a = [1, 2].map(x => { if x > 1 { return 1 }; return 2 })
@@ -210,6 +212,30 @@ const c: (int) -> string = twice
 >> type.mismatch 4:19 `two`: `change` must be a `(int) -> U`, and this is a `(int, int) -> int`
 >>   collections.mos `change`: declared here
 >> type.mismatch 5:28 `twice`: this is a `(int) -> int`, and a `(int) -> string` is expected
+
+## numbers and lists where a function belongs
+const a = [1, 2].map(2)
+const b = [1, 2].map(-2).join(";")
+const c = [1, 2].map([3])
+const d = [1, 2].map(.half)
+const e = [1, 2].map(none)
+func first<T>(all: List<T>) -> T? = all.first
+const f = first(1)
+const g = first((1, 2))
+>> type.mismatch 1:22 `2`: `change` must be a `(int) -> U`, and this is an `int`
+>>   collections.mos `change`: declared here
+>> type.mismatch 2:22 `-2`: `change` must be a `(int) -> U`, and this is an `int`
+>>   collections.mos `change`: declared here
+>> type.mismatch 3:22 `[3]`: `change` must be a `(int) -> U`, and this is a `List<int>`
+>>   collections.mos `change`: declared here
+>> type.unknown 4:23 `half`: nothing here says which type `.half` belongs to
+>>   note: write the type before it: `Direction.half`
+>> type.unknown 5:22 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+>> type.mismatch 7:17 `1`: `all` must be a `List<T>`, and this is an `int`
+>>   6:15 `all`: declared here
+>> type.mismatch 8:17 `(1, 2)`: `all` must be a `List<T>`, and this is a `(int, int)`
+>>   6:15 `all`: declared here
 
 ## generic functions as values
 func same<T>(x: T) -> T = x

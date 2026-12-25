@@ -1,0 +1,11 @@
+//! paint 354 fit
+//! wide 612 fit
+
+export component Preview {
+  Grid(columns: .fit(min: 130px), gap: space.xl) {
+    Stat(label: "Books lent today", value: "318", change: "+12%", tone: .success)
+    Stat(label: "New readers", value: "9", change: "+4", tone: .success)
+    Stat(label: "Returned late", value: "23", change: "+7", tone: .warning)
+    Stat(label: "Rooms booked", value: "5")
+  }
+}

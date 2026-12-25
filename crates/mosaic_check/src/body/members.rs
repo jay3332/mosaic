@@ -592,6 +592,14 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, def);
                 }
                 let value = self.up_to(value, on);
+                if self.c.program.funcs[func].inout_self {
+                    return Target::Mutating {
+                        func,
+                        known: args.into_iter().map(Some).collect(),
+                        this: Box::new(value),
+                        object,
+                    };
+                }
                 Target::Trait {
                     of,
                     args,

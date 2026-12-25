@@ -77,13 +77,12 @@ func clock_time(text: string) -> Duration? {
 /// A moment as the server writes it, to the second.
 export func write_time(moment: Instant) -> string {
   let time = Time.at(moment)
-  return "${Date.at(moment).iso}T${time.text}:${time.second.padded(2)}.000Z"
+  return "${Date.at(moment).iso}T${time.iso}:${time.second.padded(2)}.000Z"
 }
 
 /// `February 14, 2018`, where clocks are `offset` from UTC.
 export func long_date(moment: Instant, offset: Duration = 0s) -> string {
-  let date = Date.at(moment, offset: offset)
-  return "${date.month_name} ${date.day}, ${date.year}"
+  return Date.at(moment, offset: offset).text(.long)
 }
 
 /// A text that can stand between two `/` of an address, or behind a `=`.

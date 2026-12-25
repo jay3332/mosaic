@@ -158,15 +158,15 @@ fn follow_presses(rt: &mut Runtime, node: Number) {
     }
 }
 
-/// After a layout that changed the size of the node, `mos_resized` is called with `cx`.
+/// After a layout that changed the width or the height of the node, whichever was asked for, `mos_resized` is called with `cx`.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx) {
+pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height: bool) {
     with(|rt| {
         if let Some(more) = rt.nodes.more(node) {
             more.watcher = Some(cx);
         }
         if let Some((scene, id)) = rt.at(node) {
-            scene.watch_size(id);
+            scene.watch_size(id, width, height);
         }
     });
 }

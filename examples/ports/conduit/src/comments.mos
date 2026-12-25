@@ -49,9 +49,9 @@ component CommentList {
       NewComment(slug, cred: cred, on posted(comment) => list = [comment].concat(list))
     } else {
       Flow(gap: space.xs, font: font.body, color: color.text_muted) {
-        Link("Sign in", to: Place.sign_in.path)
+        Link("Sign in", href: Place.sign_in.path)
         Text("or")
-        Link("sign up", to: Place.sign_up.path)
+        Link("sign up", href: Place.sign_up.path)
         Text("to comment.")
       }
     }

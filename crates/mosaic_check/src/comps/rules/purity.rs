@@ -101,6 +101,7 @@ impl Checker<'_> {
         if self.diagnostics.iter().any(is_void) {
             return;
         }
+        let effect = &self.in_lambda(*effect, does);
         let found = self.reached(*effect, does);
         if !matches!(found, EffectKind::Write(_) | EffectKind::Emit(_)) {
             let mut diagnostic = self.not_pure(effect, does);
@@ -147,6 +148,22 @@ impl Checker<'_> {
             _ => Diagnostic::error("state.in_view", effect.span, message)
                 .note("change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value"),
         });
+    }
+
+    /// What a lambda does that runs here, at its place in the lambda.
+    fn in_lambda(&self, effect: Effect, does: &[Does]) -> Effect {
+        let mut at = effect;
+        for _ in 0..self.funcs.len() {
+            let EffectKind::Closure(func) = at.kind else {
+                break;
+            };
+            let mut inside = self.funcs[func].effects.iter().copied();
+            let Some(next) = inside.find(|e| self.is_effect(e, does)) else {
+                break;
+            };
+            at = next;
+        }
+        at
     }
 
     /// What an effect is in the end, after all calls.

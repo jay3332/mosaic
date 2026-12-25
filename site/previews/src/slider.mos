@@ -1,0 +1,17 @@
+//! paint 354 fit
+
+export component Preview {
+  state brightness = 70.0
+  state warmth = 2700.0
+  Column(gap: space.xl) {
+    Slider(label: "Brightness", value: bind brightness, name: v => "${v.round()}%")
+    Slider(
+      label: "Warmth",
+      value: bind warmth,
+      low: 2200.0,
+      high: 6500.0,
+      step: 100.0,
+      name: v => "${v.round()} K",
+    )
+  }
+}

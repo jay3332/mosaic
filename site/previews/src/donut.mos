@@ -1,0 +1,14 @@
+//! paint 354 fit
+
+export component Preview {
+  Donut(
+    label: "What a loaf costs",
+    parts: [("Work", 2.1), ("Flour and salt", 0.9), ("Rent", 0.7), ("Energy", 0.5)],
+    format: v => "€${v.fixed(2)}",
+  ) {
+    Column(align: .center) {
+      Text("€4.20", font: font.title.numeric)
+      Text("a loaf", font: font.caption, color: color.text_muted)
+    }
+  }
+}

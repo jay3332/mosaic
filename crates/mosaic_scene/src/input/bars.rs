@@ -349,7 +349,7 @@ pub(crate) fn update_bars(scene: &mut Scene) {
         }
         let id = scene.nodes.id(ix);
         let scale = scene.window.scale;
-        let still = scene.reduced_motion || scene.motion.still;
+        let still = scene.takes_no_time();
         let active = [false, true].map(|sideways| {
             let which = Which {
                 scroll: id,

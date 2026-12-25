@@ -1,0 +1,17 @@
+//! paint 156 76 --steps 'hover Next song; wait 2s'
+
+export component Preview {
+  state playing = false
+  state song = 3
+  state repeating = true
+  Row(gap: space.xs) {
+    IconButton(icon: .skip_back, label: "Previous song", disabled: song == 1, on click => song -= 1)
+    IconButton(
+      icon: if playing { .pause } else { .play },
+      label: if playing { "Pause" } else { "Play" },
+      on click => playing = !playing,
+    )
+    IconButton(icon: .skip_forward, label: "Next song", on click => song += 1)
+    IconButton(icon: .repeat, label: "Repeat", active: repeating, on click => repeating = !repeating)
+  }
+}

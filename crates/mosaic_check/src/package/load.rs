@@ -46,7 +46,7 @@ impl Default for Loader {
 }
 
 /// A program with all its files.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Loaded {
     /// The packages with their modules. Also when something is wrong: then it has what was found.
     pub project: Project,

@@ -62,6 +62,12 @@ impl<'a> Walker<'a> {
                 self.modifiers();
                 self.decl(decl);
             }
+            MemberKind::Open { ty, .. } => {
+                self.any();
+                self.space();
+                self.any();
+                self.type_note(Some(ty));
+            }
             MemberKind::Consume(names) => {
                 self.tok(T::Consume);
                 self.space();

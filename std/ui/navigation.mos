@@ -1,6 +1,7 @@
 //! Moving around an app.
 
-/// Parts of a page, one shown at a time.
+/// Parts of a page, one shown at a time. Tabs that don't fit scroll sideways, and the chosen one may be out of sight at first. With so
+/// many, a `Select` is better.
 export component Tabs<T: Equatable> {
   property label: string
   property options: List<T>
@@ -12,31 +13,39 @@ export component Tabs<T: Equatable> {
   event change(value: T)
 
   Column(gap: space.lg) {
-    Scroll(axis: .horizontal, border_bottom: if look.ruled { Border(color.line) } else { .off }) {
-      Row(role: .tab_list, label: label, gap: space.lg, focus_group: .horizontal) {
-        for option in options key option {
-          let chosen = option == value
-          Column(
-            role: .tab,
-            label: name(option),
-            selected: chosen,
-            min_height: control.line,
-            justify: .between,
-            cursor: .pointer,
-            radius: radius.xs,
-            font: font.label,
-            color: if chosen { color.text } else { color.text_muted },
-            animate: motion.quick,
-            when hovered { set color = color.text },
-            on click => change(option),
-          ) {
-            // It has the same room above it as below, and none where lines are cells.
-            Box(height: 0px)
-            Text(name(option), overflow: .clip)
-            if chosen {
-              Box(height: 2px, background: color.accent, shared: "tab-line")
-            } else {
-              Box(height: 2px)
+    Box(align: .bottom_start) {
+      if look.ruled { Box(height: 1px, width: .fill, background: color.line) }
+      // The words begin where the content below begins, and the room beside them, for the ring, reaches out of it.
+      Scroll(axis: .horizontal, offset_x: -space.sm) {
+        Row(role: .tab_list, label: label, gap: space.sm, focus_group: .horizontal) {
+          for option in options key option {
+            let chosen = option == value
+            Column(
+              role: .tab,
+              label: name(option),
+              selected: chosen,
+              min_height: control.line,
+              pad_x: space.sm,
+              justify: .between,
+              cursor: .pointer,
+              radius: radius.sm,
+              focus_ring: color.focus_edge,
+              font: font.label,
+              color: if chosen { color.text } else { color.text_muted },
+              animate: motion.quick,
+              when hovered && !disabled { set color = color.text },
+              when disabled { set opacity = 50%  set cursor = .not_allowed },
+              when focus_visible { set shadow = shadow.focus },
+              on click => change(option),
+            ) {
+              // It has the same room above it as below, and none where lines are cells.
+              Box(height: 0px)
+              Text(name(option), overflow: .clip)
+              if chosen {
+                Box(height: 2px, background: color.accent, shared: "tab-line")
+              } else {
+                Box(height: 2px)
+              }
             }
           }
         }
@@ -46,82 +55,299 @@ export component Tabs<T: Equatable> {
   }
 }
 
-/// An entry of a `SidebarLayout`. Highlighted while the app is at `to` or below it.
+/// Whether what is drawn is in the side panel of a `SidebarLayout`.
+context in_side_panel: bool = false
+
+/// An entry of a `SidebarLayout`. Highlighted while the app is at `href` or below it, and `href: "/"` only at the start itself.
 export component NavItem {
   property text: string
-  property to: string
+  property href: string
   property icon: IconData? = none
+  /// Instead of an icon, such as `Avatar(name: "Ana de Vries", diameter: 24px)`. It stands in the column of the icons, so that all words
+  /// begin at the same place, and may be up to 28px wide.
+  property lead: View? = none
   /// Such as the number of unread messages.
   property count: int = 0
   consume router
-  computed here = router.path == to || (to != "/" && router.path.starts_with("$to/"))
+  computed here = router.path == href || (href != "/" && router.path.starts_with("$href/"))
 
   Row(
     role: .link,
     label: text,
-    href: to,
+    href: href,
     selected: here,
     height: control.height,
-    pad_x: space.md,
+    pad_x: space.lg,
     gap: space.md,
     radius: radius.md,
+    focus_ring: color.focus_edge,
     font: font.label,
     cursor: .pointer,
     color: if here { color.text } else { color.text_muted },
-    background: if here { color.hover } else { .clear },
+    background: if here { color.press } else { .clear },
     animate: motion.quick,
-    when hovered { set background = color.hover  set color = color.text },
-    on click => router.push(to),
+    when window.width < 800px { set height = control.large },
+    when hovered && !here && !disabled { set background = color.hover  set color = color.text },
+    when pressed && !here && !disabled { set background = color.press  set color = color.text },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    when focus_visible { set shadow = shadow.focus },
+    on click => router.push(href),
   ) {
-    if let mark = icon { Icon(mark, size: 18px) }
-    Text(text, fill: true, overflow: .ellipsis)
+    if let mark = icon { Icon(mark, size: control.icon) }
+    if let start = lead {
+      LeadPlace(most: control.height, width: control.icon) { start }
+    }
+    Text(text, overflow: .ellipsis)
     if count > 0 {
-      Badge(if count > 99 { "99+" } else { "$count" })
+      Text(
+        if count > 99 { "99+" } else { "$count" },
+        fill: true,
+        text_align: .end,
+        font: font.caption.medium.numeric,
+        color: color.text_muted,
+      )
     }
   }
 }
 
+/// What is wider than its place stands in the middle of it, and reaches out by the same on both sides. A picture is no higher than `most`,
+/// so that it takes one line where lines are cells.
+layout LeadPlace(most: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let wide = children[0].natural_width
+    let height = min(children[0].measure(width: wide).height, most)
+    children[0].place(x: (limits.width - wide) / 2, y: 0px, width: wide, height: height)
+    return Size(limits.width, height)
+  }
+}
+
+/// Whether what is drawn is in a part of the window that has a name of its own for assistive technology.
+context in_pane: bool = false
+
+/// Where a `Bar` stands. Its line is on the other side.
+export enum BarEdge { case top  case bottom }
+
+/// A line at the top or the bottom of a window or a pane: what it is about, and what can be done.
+///
+/// `Bar(title: "Fern & Fold") { Button(use Quiet, icon: .shopping_cart, href: "/cart") { "Cart" } }`
+///
+/// It stands in a `Column` before or after what scrolls, and doesn't scroll itself. The title gets shorter first. Where less than some
+/// letters of it are left, the actions go onto a line of their own. It is as wide as there is room.
+export component Bar {
+  property title: string = ""
+  /// Small, below the title, and beside it where the bar is too low for both.
+  property text: string = ""
+  /// Shows an arrow before the title that leads back, as in a `Page`.
+  property back: (() -> void)? = none
+  /// Before the title: an `Avatar`, an `Icon`, or an `IconButton` with `offset_x: -space.sm`, so that its picture begins where the
+  /// content begins.
+  property lead: View? = none
+  /// At the end, such as buttons. A field with `fill: true` takes the room that the title leaves, and between two `Spacer()`s something
+  /// stands in the middle of it.
+  property children: View
+  property edge: BarEdge = .top
+  /// At least. `control.line` is right for a line of small things, such as the number of words.
+  property height: px = control.bar
+  /// The same as that of a `Page` below it, so that both begin and end at the same places. The line still goes from edge to edge.
+  property max_width: px? = none
+  /// 1 where the title is the name of the page, because no `Page` below it has one, and 2 for a pane beside the page. Otherwise it is no
+  /// heading.
+  property level: int = 0
+  consume in_pane
+
+  /// There is no room for two lines.
+  computed is_low = height < control.bar || control.bar < 44px
+  computed side = if max_width == none || self.width < 600px { space.lg } else { space.xl }
+
+  Column(
+    role: if in_pane { .generic } else if edge is .top { .banner } else { .footer },
+    width: .fill,
+    min_height: height,
+    align: .center,
+    justify: .center,
+    border_bottom: if edge is .top { Border(color.line) } else { .off },
+    border_top: if edge is .bottom { Border(color.line) } else { .off },
+  ) {
+    BarParts(
+      gap: space.md,
+      line: control.height,
+      least: height - 2 * space.xs,
+      room: space.sm,
+      width: 100%,
+      max_width: max_width ?? px.unlimited,
+      pad_x: side,
+    ) {
+      Row(gap: space.md) {
+        if let go = back {
+          // The arrow begins where the content begins, and the room around it reaches out.
+          Box(width: control.target, align: .center) {
+            IconButton(icon: .arrow_left, label: "Back", offset_x: raw -6px, on click => go())
+          }
+        }
+        if let start = lead {
+          if control.bar < 44px {
+            LeadPlace(most: control.height) { start }
+          } else {
+            start
+          }
+        }
+      }
+      if is_low {
+        TextAfter(gap: space.md) { words() }
+      } else {
+        Column { words() }
+      }
+      Row(gap: if is_low { space.md } else { space.sm }, justify: .end, font: font.small) { children }
+    }
+  }
+
+  func words() -> View {
+    if title != "" {
+      Text(
+        title,
+        role: if level > 0 { .heading } else { .text },
+        level: level,
+        font: if height < control.bar { font.label } else { font.subheading },
+        overflow: .ellipsis,
+      )
+    }
+    if text != "" {
+      Text(
+        text,
+        font: if is_low { font.small } else { font.caption },
+        color: color.text_muted,
+        overflow: .ellipsis,
+      )
+    }
+  }
+}
+
+/// What a `Bar` begins with, its words and its actions. The actions are as wide as they want to be, and the words get the rest. Where that is
+/// less than some letters, the actions go below. Each of the two lines is at least as high as `line`, and what is higher than `least` has
+/// `room` above and below it.
+layout BarParts(gap: px, line: px, least: px, room: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (lead, words, actions) = (children[0], children[1], children[2])
+    let start = if lead.natural_width > 0px { lead.natural_width + gap } else { 0px }
+    let wish = actions.natural_width
+    let between = if words.natural_width > 0px && wish > 0px { gap } else { 0px }
+    let width =
+      if limits.width == px.unlimited { start + words.natural_width + between + wish } else { limits.width }
+    let rest = width - start - between - wish
+    let is_split = wish > 0px && start + between > 0px && rest < min(words.natural_width, 96px)
+    let words_width = max(min(words.natural_width, if is_split { width - start } else { rest }), 0px)
+    let begin = if is_split { 0px } else { start + words_width + between }
+    let lead_height = lead.measure(width: lead.natural_width).height
+    let words_height = words.measure(width: words_width).height
+    let actions_height = actions.measure(width: width - begin).height
+    var height = max(lead_height, words_height)
+    if is_split {
+      height = max(height, line)
+    } else {
+      height = max(height, actions_height)
+    }
+    let around = if is_split || height > least { room } else { 0px }
+    lead.place(x: 0px, y: around + (height - lead_height) / 2)
+    words.place(x: start, y: around + (height - words_height) / 2, width: words_width)
+    if !is_split {
+      actions.place(x: begin, y: around + (height - actions_height) / 2, width: width - begin)
+      return Size(width, height + around * 2)
+    }
+    let below = max(actions_height, line)
+    actions.place(x: 0px, y: around + height + room + (below - actions_height) / 2, width: width)
+    return Size(width, height + below + room * 3)
+  }
+}
+
+/// The first of two texts stays whole as long as it can, and the second one gets the rest.
+layout TextAfter(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    var height = 0px
+    for child in children {
+      height = max(height, child.measure(width: child.natural_width).height)
+    }
+    for child in children {
+      let room = limits.width - x
+      // Of less than this, only the dots would be left.
+      if x > 0px && room < min(child.natural_width, 32px) { break }
+      child.place(
+        x: x,
+        y: (height - child.measure(width: child.natural_width).height) / 2,
+        width: min(child.natural_width, room),
+      )
+      x += min(child.natural_width, room) + gap
+    }
+    return Size(max(x - gap, 0px), height)
+  }
+}
+
 /// A column of places beside the content. On narrow screens it turns into a bar with a button that opens it.
+///
+/// It is as high as the window, or as what is around it, and scrolls its content. Something with a height of `.fill` in it still gets as
+/// high as what is in it, so for a conversation with its own `Bar`s and `Scroll` say `height: 100%`:
+///
+/// `SidebarLayout(…) { Column(width: .fill, height: 100%) { Bar(title: "launch") { … }  Scroll(fill: true) { … }  Bar(edge: .bottom) { … } } }`
+///
+/// What stands below everything, such as a player: `Column(width: .fill, height: .fill) { SidebarLayout(…) { … }  Bar(edge: .bottom) { … } }`.
 export component SidebarLayout {
   property title: string
-  /// `NavItem`s, and headings between them.
+  /// `NavItem`s. A `Section(title: "Projects") { … }` around some of them puts a small title above them.
   property navigation: View
   /// Below the places, such as the signed-in person.
   property footer: View? = none
   property children: View
   state open = false
   consume router
+  computed is_wide = self.width >= 800px
 
-  if self.width >= 800px {
-    Row(width: .fill, height: .fill, align: .stretch) {
-      Column(
-        role: .navigation,
-        label: title,
+  // The content stays at its place in both forms, so that it keeps what is written into it when a window gets narrower or a phone is turned.
+  Row(width: .fill, height: .fill, align: .stretch) {
+    if is_wide {
+      SidePanel(
+        title: title,
+        navigation: navigation,
+        footer: footer,
         width: 248px,
-        pad: space.md,
-        gap: space.sm,
         background: color.surface_sunken,
         border_end: color.line,
-      ) {
-        Row(height: control.large, pad_x: space.md) { Text(title, font: font.heading, overflow: .ellipsis) }
-        Scroll(fill: true) {
-          Column(gap: space.xxs) { navigation }
-        }
-        if let end = footer { end }
-      }
-      Scroll(fill: true, role: .main) { children }
+      )
     }
-  } else {
-    Column(width: .fill, height: .fill) {
-      Row(role: .banner, height: control.bar, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
-        IconButton(icon: .menu, label: "Menu", on click => open = true)
-        Text(title, font: font.heading, overflow: .ellipsis, fill: true)
+    Column(fill: true, min_width: 0px) {
+      if !is_wide {
+        Bar(
+          title: title,
+          lead: Box(width: control.target, align: .center) {
+            IconButton(use Large, icon: .menu, label: "Menu", offset_x: raw -2px, on click => open = true)
+          },
+        )
       }
-      Scroll(fill: true, role: .main) { children }
-      if open {
-        Sheet(title: title, edge: .window_start, width: 288px, on close => open = false) {
-          Column(gap: space.xxs) { navigation }
-          if let end = footer { end }
+      Scroll(fill: true, role: .main) {
+        provide in_pane = true { children }
+      }
+      if open && !is_wide {
+        Layer(
+          role: .dialog,
+          label: title,
+          anchor: .window_start,
+          modal: true,
+          scrim: color.scrim,
+          width: 288px,
+          height: 100%,
+          enter: Transition(offset_x: -288px, motion: motion.settle),
+          exit: Transition(offset_x: -288px, motion: motion.exit),
+          on dismiss => open = false,
+        ) {
+          SidePanel(
+            title: title,
+            navigation: navigation,
+            footer: footer,
+            closable: true,
+            height: .fill,
+            background: color.surface_raised,
+            shadow: shadow.lg,
+            on close => open = false,
+          )
         }
       }
     }
@@ -130,64 +356,315 @@ export component SidebarLayout {
   watch router.path { open = false }
 }
 
+component SidePanel {
+  property title: string
+  property navigation: View
+  property footer: View?
+  property closable: bool = false
+  event close?()
+  Column(role: .navigation, label: title) {
+    Row(height: control.bar, pad_start: space.sm + space.lg, pad_end: space.xs, gap: space.xs) {
+      Text(title, font: font.subheading, overflow: .ellipsis)
+      if closable {
+        Spacer()
+        IconButton(use Large, icon: .x, label: "Close", on click => close())
+      }
+    }
+    Scroll(fill: true, pad_x: space.sm, pad_y: space.xs) {
+      Column(gap: space.xxs) {
+        provide in_side_panel = true { navigation }
+      }
+    }
+    if let end = footer {
+      Column(pad: space.sm) { end }
+    }
+  }
+}
+
+/// The content, and beside it details about something in it: a thread, comments, an invoice. Where there is no room for both, the details
+/// lie over the content, as a `Sheet` does.
+///
+/// `DetailLayout(title: "Thread", open: thread != none, details: Replies(), on close => thread = none) { Page(…) { … } }`
+///
+/// It takes the room that there is, in a `SidebarLayout` or below a `Bar`, and needs 760px for both. The content and the details scroll by
+/// themselves. Content with its own `Bar`s and `Scroll` goes into a `Column(height: 100%)`. The details stand at the end of the window, 360px
+/// wide, and keep what is written into them when the window gets narrower.
+export component DetailLayout {
+  /// Of the details. Beside it is a cross that closes them.
+  property title: string
+  /// Whether the details are shown.
+  property open: bool
+  /// Between its views is `space.lg`. A list, a group of rows or a table in it reaches up to the edges.
+  property details: View
+  /// Stays below the details: buttons, the main one last, or a field to answer in.
+  property actions: View? = none
+  property children: View
+  /// The cross or Escape was pressed, or what is beside a sheet.
+  event close()
+  computed is_wide = self.width >= 760px
+
+  Within(width: .fill, height: .fill) {
+    Row(
+      align: .stretch,
+      on key(k) {
+        if !open || !k.is(.escape) { return false }
+        close()
+        return true
+      },
+    ) {
+      Scroll(fill: true, min_width: 0px) { children }
+      if open {
+        // The place for the details. They are in a layer in both forms, because only then they keep what is written into them when the
+        // window gets narrower.
+        Box(
+          fill: true,
+          max_width: if is_wide { 360px } else { 0px },
+          align: .top_end,
+          enter: Transition(collapse: true, motion: motion.settle),
+          exit: Transition(collapse: true, motion: motion.exit),
+        ) {
+          Box(width: 0px, height: 100%) {
+            DetailPanel(
+              title: title,
+              details: details,
+              actions: actions,
+              is_wide: is_wide,
+              on close => close(),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+/// As large as the space there is, and never larger because of what is in it. A `Scroll` around it would otherwise make it as high as its
+/// content, and then nothing in it scrolls by itself.
+layout Within() {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = if limits.width == px.unlimited { 0px } else { limits.width }
+    let height = if limits.height == px.unlimited { 0px } else { limits.height }
+    children[0].place(x: 0px, y: 0px, width: width, height: height)
+    return Size(width, height)
+  }
+}
+
+component DetailPanel {
+  property title: string
+  property details: View
+  property actions: View?
+  property is_wide: bool
+  event close()
+  computed from_bottom = !is_wide && window.width < 600px
+  computed hidden_at = Transition(
+    offset_x: if from_bottom { 0px } else if is_wide { 360px } else { 420px },
+    offset_y: if from_bottom { 420px } else { 0px },
+    with_parent: true,
+  )
+
+  Layer(
+    role: if is_wide { .aside } else { .dialog },
+    label: title,
+    // Before the end of the place, which is over it.
+    anchor: if is_wide { .before } else if from_bottom { .window_bottom } else { .window_end },
+    modal: !is_wide,
+    scrim: if is_wide { .clear } else { color.scrim },
+    width: if is_wide { 360px } else if from_bottom { 100% } else { 420px },
+    height: if from_bottom { .hug } else { 100% },
+    // Some of what is behind it stays free, because a press there closes it.
+    max_width: if from_bottom { 640px } else if is_wide { 360px } else { window.width - space.group },
+    max_height: if from_bottom { window.height - space.group } else { window.height },
+    when focus_visible { set focus_ring = .clear },
+    enter: hidden_at.with(motion: motion.settle),
+    exit: hidden_at.with(motion: motion.exit),
+    on dismiss => if !is_wide { close() },
+    on key(k) {
+      if !k.is(.escape) { return false }
+      close()
+      return true
+    },
+  ) {
+    Column(
+      height: if from_bottom { .auto } else { .fill },
+      background: if is_wide { color.surface } else { color.surface_raised },
+      radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
+      border_start: if is_wide { Border(color.line) } else { .off },
+      shadow: if is_wide { .off } else { shadow.lg },
+      clip: true,
+      color: color.text,
+      font: font.small,
+      text_align: .start,
+    ) {
+      provide in_pane = true {
+        Bar(title: title, level: 2) {
+          // Its picture ends where the content ends.
+          IconButton(icon: .x, label: "Close", offset_x: raw 9px, on click => close())
+        }
+        Scroll(fill: true) {
+          Column(pad: space.lg, gap: space.lg) {
+            provide card_pad = space.lg { details }
+          }
+        }
+        if let end = actions {
+          Bar(edge: .bottom) { end }
+        }
+      }
+    }
+  }
+}
+
 /// The way from the start of the app to here. The last one is where the person is.
 export component Breadcrumbs {
   /// Words and places, in order.
   property items: List<(string, string)>
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
-      if i > 0 { Icon(.chevron_right, size: 14px) }
-      if i == items.count - 1 {
-        Text(item.0, color: color.text)
-      } else {
-        Link(item.0, to: item.1, color: color.text_muted)
+      Row(gap: space.xs) {
+        if i > 0 { Icon(.chevron_right, size: 14px, color: color.line_strong) }
+        if i == items.count - 1 {
+          Text(item.0, color: color.text, overflow: .ellipsis)
+        } else {
+          // Not a `Link`, which is underlined where the accent is gray. Here the place says what it is.
+          Text(
+            item.0,
+            role: .link,
+            href: item.1,
+            overflow: .ellipsis,
+            pad_y: space.xxs,
+            radius: radius.xs,
+            cursor: .pointer,
+            when hovered { set color = color.text  set underline = true },
+            when pressed { set opacity = 70% },
+          )
+        }
       }
     }
   }
 }
 
-/// Content of a comfortable width in the middle of the screen, with a title.
+/// Content of a comfortable width in the middle of the screen, with a title and `space.xl` between its children.
+///
+/// It is as high as what is in it. `SidebarLayout` scrolls it; without one, `Scroll(width: .fill, height: .fill) { Page(…) { … } }` does.
 export component Page {
   property title: string
   property subtitle: string = ""
+  /// Shows an arrow before the title, and says what it does, such as `back: () => router.push("/albums")`.
+  property back: (() -> void)? = none
   /// Buttons beside the title.
   property actions: View? = none
+  /// Of the page with the room at its sides, `space.xl` each: `960px` leaves 912px for what is in it. It stays in the middle. Forms and text
+  /// are easier to read in a narrower one, such as `720px`.
+  property max_width: px = 960px
   property children: View
 
   Column(align: .center, width: .fill) {
     Column(
       width: 100%,
-      max_width: 960px,
+      max_width: max_width,
       pad_x: space.xl,
       pad_y: space.xxl,
       gap: space.xl,
       when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl },
     ) {
-      Flow(gap: space.lg, justify: .between, align: .end) {
-        Column(gap: space.xs) {
-          Heading(title, level: 1)
-          if subtitle != "" { Text(subtitle, color: color.text_muted) }
-        }
-        if let buttons = actions {
-          Row(gap: space.sm) { buttons }
-        }
-      }
+      PageHead(title: title, subtitle: subtitle, back: back, actions: actions)
       children
     }
   }
 }
 
-/// A part of a page with a title.
+component PageHead {
+  property title: string
+  property subtitle: string
+  property back: (() -> void)?
+  property actions: View?
+
+  // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
+  computed drop = min((font.title.line - control.height) / 2.0, 4px)
+
+  Flow(width: .fill, gap: space.lg, justify: .between, align: .start) {
+    // It needs as much as the longest word, or all there is, where a longer word breaks. Buttons that leave less go below.
+    Box(fill: true, max_width: self.width, align: .top_start) {
+      // And at least this.
+      Box(width: if back == none { 120px } else { 192px })
+      Column(
+        width: .fill,
+        gap: space.xs,
+        pad_top: max(-drop, 0px),
+        pad_start: if back == none { 0px } else { control.height - space.md + space.sm },
+      ) {
+        Heading(title, level: 1)
+        if subtitle != "" { Text(subtitle, color: color.text_muted) }
+      }
+      if let go = back {
+        // The arrow itself begins where the content begins, and the room around it reaches out.
+        Box(pad_top: max(drop, 0px), offset_x: -space.md) {
+          IconButton(icon: .arrow_left, label: "Back", on click => go())
+        }
+      }
+    }
+    if let buttons = actions {
+      Row(width: .hug, pad_top: max(drop, 0px), gap: space.sm) { buttons }
+    }
+  }
+}
+
+/// A part of a page with a title, and `space.lg` between its children.
 export component Section {
   property title: string
   property text: string = ""
+  /// 2 for a part of a page, 3 for a part of that, or of a `Dialog` or a `Sheet`.
+  property level: int = 2
+  /// Beside the title, such as `Link("All orders", href: "/orders")` or a small button. For several, put them into a `Row(gap: space.sm)`.
+  property actions: View? = none
   property children: View
-  Column(gap: space.md) {
-    Column(gap: space.xxs) {
-      Heading(title, level: 2)
-      if text != "" { Text(text, font: font.small, color: color.text_muted) }
+  consume in_side_panel
+
+  if in_side_panel {
+    Column(gap: space.xxs, pad_top: space.lg) {
+      Row(gap: space.xs, pad_start: space.lg, pad_bottom: space.xs) {
+        Text(
+          title,
+          fill: true,
+          role: .heading,
+          level: level,
+          overflow: .ellipsis,
+          font: font.caption.medium,
+          color: color.text_muted,
+        )
+        if let buttons = actions {
+          SideActions(high: font.caption.line, gap: space.xs) { buttons }
+        }
+      }
+      children
     }
-    children
+  } else {
+    // Further from what is before it than things within it are from each other.
+    Column(gap: if level < 3 { space.md } else { space.sm }, pad_top: space.sm) {
+      Flow(width: .fill, gap: space.sm, justify: .between, align: .end) {
+        Column(fill: true, min_width: 120px, gap: space.xxs) {
+          Heading(title, level: level)
+          if text != "" { Text(text, font: font.small, color: color.text_muted) }
+        }
+        if let buttons = actions {
+          Row(width: .hug, gap: space.sm) { buttons }
+        }
+      }
+      Column(gap: space.lg) { children }
+    }
+  }
+}
+
+/// Buttons beside a small title: they don't make its line higher, and reach out of it above and below by the same.
+layout SideActions(high: px, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    for i in 0..<children.count {
+      let size = children[i].measure(width: min(children[i].natural_width, limits.width))
+      if i > 0 { x += gap }
+      children[i].place(x: x, y: (high - size.height) / 2, width: size.width, height: size.height)
+      x += size.width
+    }
+    return Size(x, high)
   }
 }
 
@@ -199,27 +676,56 @@ export component Disclosure {
   property start_open: bool = false
   state open = start_open
   Column {
-    Row(
-      role: .button,
-      label: title,
-      expanded: open,
-      height: control.large,
-      gap: space.sm,
-      cursor: .pointer,
-      radius: radius.sm,
-      on click => open = !open,
-    ) {
-      Icon(
-        .chevron_right,
-        size: control.icon,
-        color: color.text_muted,
-        rotate: if open { 90deg } else { 0deg },
-        animate: motion.settle,
-      )
-      Text(title, font: font.label, fill: true)
+    DisclosureLine(by: space.sm) {
+      Row(
+        role: .button,
+        label: title,
+        expanded: open,
+        gap: space.sm,
+        pad_x: space.sm,
+        pad_y: space.row,
+        align: .start,
+        cursor: .pointer,
+        radius: radius.md,
+        focus_ring: color.focus_edge,
+        animate: motion.quick,
+        when hovered && !disabled { set background = color.hover },
+        when pressed && !disabled { set background = color.press },
+        when disabled { set opacity = 50%  set cursor = .not_allowed },
+        when focus_visible { set shadow = shadow.focus },
+        on click => open = !open,
+      ) {
+        // In the middle of the first line.
+        Box(pad_top: space.xxs) {
+          Icon(
+            .chevron_right,
+            size: control.icon,
+            color: color.text_muted,
+            rotate: if open { 90deg } else { 0deg },
+            animate: motion.settle,
+          )
+        }
+        Text(title, font: font.label)
+      }
     }
     if open {
-      Box(pad_start: space.xl, pad_bottom: space.md, enter: .expand, exit: .expand) { children }
+      Column(
+        gap: space.md,
+        pad_start: control.icon + space.sm,
+        pad_bottom: space.lg,
+        font: font.small,
+        enter: .expand,
+        exit: .expand,
+      ) { children }
     }
+  }
+}
+
+/// The line begins where the content around it begins, and the room beside it, for its ground and the ring, reaches out of it.
+layout DisclosureLine(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = if limits.width == px.unlimited { children[0].natural_width } else { limits.width + by * 2 }
+    children[0].place(x: -by, y: 0px, width: width)
+    return Size(width - by * 2, children[0].height)
   }
 }
