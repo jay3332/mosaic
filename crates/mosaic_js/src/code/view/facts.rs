@@ -203,7 +203,9 @@ impl Facts {
         let mut read = read.iter().map(CellId::new);
         about.asks(code)
             || read.any(|id| about.changes(comp, id, &mut seen, &mut props))
-            || props.iter().any(|prop| self.moving.contains(&(comp, *prop)))
+            || props
+                .iter()
+                .any(|prop| self.moving.contains(&(comp, *prop)))
     }
 }
 
