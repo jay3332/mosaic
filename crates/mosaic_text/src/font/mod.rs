@@ -164,6 +164,7 @@ impl Spacing {
     }
 
     /// What every glyph with a width gets more, in px. None if it isn't as simple as that.
+    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     pub fn extra(&self) -> Option<f32> {
         (!self.whole).then_some(self.extra * self.size)
     }
@@ -206,6 +207,7 @@ pub struct Font {
     /// It is the font of Apple's with color emoji.
     has_pictures: bool,
     /// It has accents without saying where they go. See [`Font::places_marks`].
+    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     places_marks: bool,
     /// Characters that it has, but that are taken from another font.
     signs: Signs,
