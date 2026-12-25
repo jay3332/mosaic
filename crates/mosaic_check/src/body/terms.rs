@@ -99,6 +99,13 @@ impl Reader<'_, '_> {
         self.c.terms.unknown(operation, operands, kind, refinement)
     }
 
+    /// The same for what a function gives back.
+    fn result(&mut self, operation: &str, operands: &[Term], ty: TyId) -> Term {
+        let term = self.unknown(operation, operands, ty);
+        self.c.terms.is_given_back(term);
+        term
+    }
+
     fn all(&mut self, exprs: &[Expr]) -> Vec<Term> {
         exprs.iter().map(|e| self.term(e)).collect()
     }
@@ -254,13 +261,13 @@ impl Reader<'_, '_> {
                 }
                 let values = self.all(values);
                 let name = format!("{}.{}", self.c.show(*self_ty), self.c.func_name(func));
-                self.unknown(&name, &values, ty)
+                self.result(&name, &values, ty)
             }
             ExprKind::CallValue(f, args) if matches!(self.c.kind(f.ty), Ty::Func { is_async: false, ret, .. } if *ret != TypeTable::VOID) =>
             {
                 let mut parts = vec![self.term(f)];
                 parts.extend(self.all(args));
-                self.unknown("call", &parts, ty)
+                self.result("call", &parts, ty)
             }
             ExprKind::CheckRefined(id, a) => {
                 let a = self.term(a);
@@ -309,11 +316,11 @@ impl Reader<'_, '_> {
             BinaryOp::Mul => terms.times(a, b, kind),
             BinaryOp::Div => terms.over(a, b, kind),
             BinaryOp::Rem => terms.rem(a, b, kind),
-            BinaryOp::BitAnd => self.unknown("&", &[a, b], ty),
-            BinaryOp::BitOr => self.unknown("|", &[a, b], ty),
-            BinaryOp::BitXor => self.unknown("^", &[a, b], ty),
-            BinaryOp::Shl => self.unknown("<<", &[a, b], ty),
-            BinaryOp::Shr => self.unknown(">>", &[a, b], ty),
+            BinaryOp::BitAnd => self.result("&", &[a, b], ty),
+            BinaryOp::BitOr => self.result("|", &[a, b], ty),
+            BinaryOp::BitXor => self.result("^", &[a, b], ty),
+            BinaryOp::Shl => self.result("<<", &[a, b], ty),
+            BinaryOp::Shr => self.result(">>", &[a, b], ty),
             _ => self.fresh(ty),
         }
     }
@@ -347,7 +354,7 @@ impl Reader<'_, '_> {
             let shown: Vec<String> = type_args.iter().map(|t| self.c.show(*t)).collect();
             name = format!("{name}<{}>", shown.join(", "));
         }
-        self.unknown(&name, args, ty)
+        self.result(&name, args, ty)
     }
 
     /// The condition for a value to match a pattern. Names in the pattern go to `bound` with their values.

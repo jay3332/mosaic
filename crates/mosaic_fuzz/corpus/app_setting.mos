@@ -1,8 +1,8 @@
-// Chapter 20, "Apps": a setting has a value that it can't have.
+// Chapter 20, "Apps": a setting has a value of another type.
 
 app Alpha {
   title = 2
   window Main() { "alpha" }
 }
 
-// error app.setting in line 4
+// error type.mismatch in line 4

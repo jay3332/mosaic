@@ -127,7 +127,11 @@ impl Window {
             Some((text, cursor)) if !text.is_empty() => {
                 self.composing.set(true);
                 let cursor = Some(cursor);
-                self.event(Event::Ime(Ime::Preedit { text, cursor }));
+                self.event(Event::Ime(Ime::Preedit {
+                    text,
+                    replace: None,
+                    cursor,
+                }));
             }
             // Nothing left.
             _ => self.end_composition(),
@@ -137,6 +141,7 @@ impl Window {
     fn end_composition(&self) {
         if self.composing.replace(false) {
             self.event(Event::Ime(Ime::Preedit {
+                replace: None,
                 text: String::new(),
                 cursor: None,
             }));

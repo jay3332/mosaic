@@ -27,6 +27,7 @@ std::process::exit(report.exit().code().into());
 | `stage` | `Stage`: a component or a whole app that runs without a window, and what `tree`, `render`, `try` and `state` say about one or about a program that is running |
 | `live` | What a program that the interpreter runs answers to tools, and finding the program that somebody means |
 | `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
+| `prove` | What `spec` blocks and kernels say, and whether that is so |
 | `fix` | Making the fixes that are certain, until none is left |
 | `format` | Formatting files and texts |
 | `declarations` | What a file declares, with signatures and doc comments |

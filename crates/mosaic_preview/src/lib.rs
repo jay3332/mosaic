@@ -196,9 +196,6 @@ struct Show {
     start: Instant,
 }
 
-/// Languages that are written from right to left.
-const RIGHT_TO_LEFT: [&str; 10] = ["ar", "ckb", "dv", "fa", "he", "iw", "ps", "ug", "ur", "yi"];
-
 impl Show {
     /// The language of the person: what was asked for, or that of the system.
     fn language(&self, system: &str) -> String {
@@ -207,14 +204,12 @@ impl Show {
     }
 
     /// What the person prefers: what was asked for, or what the system says.
-    fn look(&self, dark: bool, reduced_motion: bool, language: &str) -> Look {
-        let language = self.language(language);
-        let first = language.split(['-', '_', '.']).next().unwrap_or("");
-        let is_rtl = RIGHT_TO_LEFT.contains(&first);
+    fn look(&self, dark: bool, reduced_motion: bool) -> Look {
         Look {
             dark: self.run.dark.unwrap_or(dark),
             reduced_motion: reduced_motion || self.run.around.reduced_motion,
-            rtl: self.run.around.rtl.unwrap_or(is_rtl),
+            // The language of the program that is shown decides.
+            rtl: self.run.around.rtl,
         }
     }
 

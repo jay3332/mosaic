@@ -20,15 +20,16 @@ mod pointer;
 #[cfg(test)]
 mod tests;
 mod texts;
+mod told;
 
-use mosaic_abi::{NodeKind, Overflow, PropId};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
 use mosaic_paint::IRect;
 use mosaic_text::Span;
 
 use crate::look::{color, yes};
 use crate::node::{Content, Flags};
 use crate::sheet::Group;
-use crate::text::{paragraph_style, string};
+use crate::text::{Shape, direction, paragraph_style, string};
 use crate::{Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputState};
 
 pub(crate) use cells::{paint as paint_cells, selected_color};
@@ -79,6 +80,7 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
         PropId::Placeholder => new.placeholder = string(value),
         PropId::Multiline => new.multiline = yes(value),
         PropId::Secure => new.secure = yes(value),
+        PropId::TextDirection => new.direction = direction(value),
         PropId::PlaceholderColor => new.placeholder_color = color(value),
         PropId::CaretColor => new.caret_color = color(value),
         PropId::SelectionColor => new.selection_color = color(value),
@@ -91,7 +93,8 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
     };
     let same = old.value == new.value
         && old.placeholder == new.placeholder
-        && (old.multiline, old.secure) == (new.multiline, new.secure);
+        && (old.multiline, old.secure) == (new.multiline, new.secure)
+        && old.direction == new.direction;
     new.block = std::mem::take(&mut old.block);
     new.editor = old.editor.take();
     let value = std::mem::replace(&mut new.value, std::mem::take(&mut old.value));
@@ -120,7 +123,13 @@ pub(crate) fn update_paragraph(scene: &mut Scene, ix: u32) {
     } else {
         (Overflow::Clip, 1)
     };
-    let mut style = paragraph_style(&node.inherited, overflow, lines, rtl);
+    let own = Shape {
+        overflow,
+        max_lines: lines,
+        wrap: TextWrap::Auto,
+        direction: input.direction,
+    };
+    let mut style = paragraph_style(&node.inherited, own, rtl);
     style.editable = true;
     let mut block = std::mem::take(&mut input.block);
     let shown = input.shown();
@@ -230,11 +239,24 @@ pub(crate) fn compose(
     scene: &mut Scene,
     ix: u32,
     text: &Str,
+    over: Option<(u32, u32)>,
     selection: Option<(u32, u32)>,
     host: &mut dyn Host,
 ) {
     scene.edit.dragging = None;
-    change::compose(scene, ix, text, selection, host);
+    change::compose(scene, ix, text, over, selection, host);
+}
+
+/// An input method puts text in the place of a part of the `TextInput` with the focus. See [`crate::Input::Replace`].
+pub(crate) fn insert_over(
+    scene: &mut Scene,
+    ix: u32,
+    over: (u32, u32),
+    text: &Str,
+    host: &mut dyn Host,
+) {
+    scene.edit.dragging = None;
+    change::insert_over(scene, ix, over, text, host);
 }
 
 /// An input method selects something in the `TextInput` with the focus. See [`crate::Input::Select`].

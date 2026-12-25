@@ -11,6 +11,7 @@ mod find;
 mod languages;
 mod live;
 mod lsp;
+mod prove;
 mod render;
 mod seeing;
 mod shells;

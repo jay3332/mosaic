@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::Fit;
-use mosaic_paint::{Image, Numbers, Path, Pixmap, Rect as PxRect, Sampled};
+use mosaic_paint::{Affine, Image, Numbers, Path, Pixmap, Rect as PxRect, Sampled};
 
 use crate::glyphs::QuickMap;
 use crate::{Icon, ImageRef, Size, Str};
@@ -73,6 +73,8 @@ impl Default for ImageNode {
 #[derive(Debug)]
 pub(crate) struct IconNode {
     pub icon: Rc<Icon>,
+    /// Its path is the other way round.
+    pub mirrored: bool,
     /// Thickness of its lines at its own size, or 0 when it is filled.
     pub lines: f32,
     /// Tells its path from others.
@@ -107,8 +109,9 @@ pub(crate) struct Pictures {
     /// Asked for since the last time the host was told.
     pub wanted: Vec<ImageRef>,
     icons: Vec<Option<Parsed>>,
-    /// Where the path data of an icon is in memory, and the number of the icon.
-    numbers: QuickMap<usize, u32>,
+    /// The number of an icon by where its path data is in memory, and by the bits of the size of its canvas, which is negative
+    /// if it is shown the other way round.
+    numbers: QuickMap<(usize, u32), u32>,
     /// Icons were removed, so their numbers will mean others.
     pub renumbered: bool,
 }
@@ -142,10 +145,11 @@ impl Pictures {
         }
     }
 
-    /// Reads the path of an icon, or finds it.
-    pub fn icon(&mut self, icon: &Icon) -> (u32, Rc<Path>) {
-        let address = icon.path.address();
-        if let Some(&number) = self.numbers.get(&address)
+    /// Reads the path of an icon, or finds it. If it is `mirrored`, left and right change places.
+    pub fn icon(&mut self, icon: &Icon, mirrored: bool) -> (u32, Rc<Path>) {
+        let size = if mirrored { -icon.size } else { icon.size };
+        let key = (icon.path.address(), size.to_bits());
+        if let Some(&number) = self.numbers.get(&key)
             && let Some(Some(parsed)) = self.icons.get(number as usize)
         {
             return (number, parsed.path.clone());
@@ -154,7 +158,11 @@ impl Pictures {
             self.forget_unused();
         }
         // Path data with a mistake shows nothing; tools report it.
-        let path = Rc::new(Path::from_svg(&icon.path).unwrap_or_default());
+        let mut path = Path::from_svg(&icon.path).unwrap_or_default();
+        if mirrored {
+            path.transform(&Affine::new(-1.0, 0.0, 0.0, 1.0, icon.size, 0.0));
+        }
+        let path = Rc::new(path);
         let parsed = Some(Parsed {
             _text: icon.path.clone(),
             path: path.clone(),
@@ -170,7 +178,7 @@ impl Pictures {
                 self.icons.len() - 1
             }
         } as u32;
-        self.numbers.insert(address, number);
+        self.numbers.insert(key, number);
         (number, path)
     }
 
@@ -240,17 +248,23 @@ mod tests {
             path: path.clone(),
             stroke: 2.0,
             fill_rule: FillRule::NonZero,
+            mirrored: true,
         };
         let mut pictures = Pictures::default();
         let line = Str::from("M4 12h16");
-        let (first, path) = pictures.icon(&icon(&line));
+        let (first, path) = pictures.icon(&icon(&line), false);
         assert!(!path.is_empty());
-        let (again, same) = pictures.icon(&icon(&line));
+        let (again, same) = pictures.icon(&icon(&line), false);
         assert!(first == again && Rc::ptr_eq(&path, &same));
+        let (other, turned) = pictures.icon(&icon(&line), true);
+        assert!(other != first && turned.bounds() == path.bounds());
+        let arrow = Str::from("M4 12h2");
+        let bounds = pictures.icon(&icon(&arrow), true).1.bounds();
+        assert_eq!((bounds.left, bounds.right), (18.0, 20.0));
         for n in 0..3 * MOST_ICONS {
-            pictures.icon(&icon(&Str::from(format!("M4 {n}h16"))));
+            pictures.icon(&icon(&Str::from(format!("M4 {n}h16"))), false);
         }
         assert!(pictures.icons.len() <= MOST_ICONS + 1 && pictures.renumbered);
-        assert_eq!(pictures.icon(&icon(&line)).0, first);
+        assert_eq!(pictures.icon(&icon(&line), false).0, first);
     }
 }

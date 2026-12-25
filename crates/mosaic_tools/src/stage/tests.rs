@@ -313,6 +313,22 @@ fn nothing_gets_out() {
         text.contains("no service `htp`") && text.contains("`http`"),
         "{text}"
     );
+    // A program gives such a value in a test, where it writes the service itself. Here nothing does.
+    let given = LETTERS.replace("for http {\n", "for http {\n  property status: int\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let text = refused(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        text.contains("gives it a value for `status`, a `int`"),
+        "{text}"
+    );
+    let given = given.replace("status: int\n", "status: int = 200\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let mut fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        words(&mut fine).contains("there: 200"),
+        "{}",
+        words(&mut fine)
+    );
 }
 
 #[test]
@@ -355,8 +371,11 @@ export component A {
         mosaic_scene::Place::At(at, _) => at.x,
         _ => panic!(),
     };
+    let mut mirrored = open_one(&small, "A", &[("rtl", "")]);
+    assert!(left(&mut mirrored) > 300.0 && left(&mut usual) < 100.0);
+    // It has no Arabic, so it is in English for everybody.
     let mut arabic = open_one(&small, "A", &[("locale", "ar")]);
-    assert!(left(&mut arabic) > 300.0 && left(&mut usual) < 100.0);
+    assert_eq!(left(&mut arabic), left(&mut usual));
     let mut later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
     assert_ne!(words(&mut later), words(&mut usual));
     let text = refused(&small, "A", &[("theme", "Nothing")]);

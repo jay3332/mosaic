@@ -19,7 +19,6 @@ use mosaic_tools::live::{self, Journal, Origin, Trace, Watched};
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
-use mosaic_tools::stage::Surroundings;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
@@ -259,7 +258,7 @@ impl Preview {
             }
             Event::Ime(event) => {
                 let text = self.field.as_ref().map_or("", |field| &*field.text);
-                keys::ime(&event, text)
+                vec![keys::ime(&event, text)]
             }
             Event::Drop(Drop::Over(position)) => vec![Input::DragOver(Some(point(position)))],
             Event::Drop(Drop::Left) => vec![Input::DragOver(None)],
@@ -487,15 +486,11 @@ impl Preview {
             reduced_motion,
             rtl,
         } = self.around.look;
-        let language = &self.around.place.language;
-        let usual = Surroundings {
-            language: language.clone(),
-            ..Surroundings::default()
-        };
-        let mut all = vec![("locale".to_owned(), language.clone())];
+        let language = self.around.place.language.clone();
+        let mut all = vec![("locale".to_owned(), language)];
         for (name, is_so) in [
             ("dark", dark),
-            ("rtl", rtl && !usual.is_rtl()),
+            ("rtl", rtl == Some(true)),
             ("reduced-motion", reduced_motion),
         ] {
             all.extend(is_so.then(|| (name.to_owned(), String::new())));
