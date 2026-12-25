@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use mosaic_ir::Optimize;
 
@@ -9,6 +10,9 @@ use super::Error;
 use crate::context::Options;
 use crate::driver;
 use crate::target::{System, Target};
+
+/// Tests build many programs at once, and all of them need the library. The first one makes it, and the others wait for that.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Where a program can be seen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,6 +30,8 @@ pub enum Front {
 pub enum Library<'a> {
     /// This file. It was made for the same target, with everything that the program needs.
     File(&'a Path),
+    /// The same, without and with the renderer for graphics cards. An installed `mosaic` may not have the second.
+    Ready(&'a Path, Option<&'a Path>),
     /// Cargo builds it from the source of Mosaic, which is in this folder.
     Source(&'a Path),
 }
@@ -93,10 +99,12 @@ fn installed_libraries_have_what_programs_need() {
         ("TERMINAL", System::MacOs, Front::Terminal),
         ("TERMINAL", System::Linux { musl: false }, Front::Terminal),
     ] {
-        let line = format!(
-            "\n{name} = \"{}\"\n",
-            features(system, &[front], false, false, false)
-        );
+        let plain = features(system, &[front], false, false, false);
+        if front == Front::Window {
+            let with_card = features(system, &[front], true, false, false);
+            assert_eq!(with_card, format!("{plain},gpu"), "as the script writes it");
+        }
+        let line = format!("\n{name} = \"{plain}\"\n");
         assert!(script.contains(&line), "tools/libraries.py has no{line}");
     }
 }
@@ -165,6 +173,11 @@ impl Library<'_> {
     ) -> Result<PathBuf, Error> {
         let root = match self {
             Self::File(path) => return Ok(path.to_owned()),
+            Self::Ready(_, None) if has_card => return Err(Error::NoRenderer),
+            Self::Ready(plain, card) => {
+                let path = card.filter(|_| has_card).unwrap_or(plain);
+                return Ok(path.to_owned());
+            }
             Self::Source(root) => root,
         };
         let level = match level {
@@ -188,6 +201,7 @@ impl Library<'_> {
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
         let library = driver::kept(cache, &parts, "library.a")?;
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         if library.exists() {
             return Ok(library);
         }

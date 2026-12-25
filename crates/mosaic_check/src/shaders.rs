@@ -744,6 +744,8 @@ struct Uses<'a> {
     program: &'a Program,
     layer: TyId,
     kept: Vec<Span>,
+    /// The functions around this place, because one can use itself as a value.
+    around: Vec<FuncId>,
 }
 
 impl<'a> Uses<'a> {
@@ -752,12 +754,18 @@ impl<'a> Uses<'a> {
             program,
             layer,
             kept: Vec::new(),
+            around: Vec::new(),
         }
     }
 
     fn func(&mut self, func: FuncId) {
+        if self.around.contains(&func) {
+            return;
+        }
         if let FuncBody::Expr(body) = &self.program.funcs[func].body {
+            self.around.push(func);
             self.expr(body);
+            self.around.pop();
         }
     }
 

@@ -26,6 +26,8 @@ const CURSORS: &[&str] = &[
     "move",
     "ew-resize",
     "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
     "not-allowed",
     "wait",
     "none",
@@ -120,8 +122,8 @@ pub(crate) struct Setting {
     pub isolates: bool,
     /// Views in it ask for its width: names for the components whose root it is.
     pub container: Option<String>,
-    /// The properties that `animate` moves. `None` is all that change.
-    pub moves: Option<Vec<&'static str>>,
+    /// The properties that `animate` moves.
+    pub moves: Vec<&'static str>,
     /// People press it, and it isn't a `<button>`.
     pub is_pressed: bool,
     /// Something in it can show its exit when it is gone, and is placed in it then.
@@ -195,8 +197,10 @@ pub(crate) fn add(
     copy(PropId::SelectionColor, "--picked", Format::Color);
     copy(PropId::PlaceholderColor, "--hint", Format::Color);
     copy(PropId::Font, "font", Format::Font);
+    let points = if setting.can_mirror { SIDED } else { POINTS };
     if is_picture {
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
+        copy(PropId::Align, "object-position", Format::Word(points));
     }
     let degrees = match setting.normal.flips {
         true => Format::IconDegrees,
@@ -247,7 +251,6 @@ pub(crate) fn add(
         look.set("position", "relative");
     }
     background(look, kind, state, setting);
-    let points = if setting.can_mirror { SIDED } else { POINTS };
     if let Some(point) = state.text(PropId::TransformOrigin, Format::Word(points)) {
         look.set("transform-origin", point);
     }
@@ -257,6 +260,19 @@ pub(crate) fn add(
         } else {
             look.set("container", format!("{container}/inline-size"));
         }
+    } else if state.by_width && !state.is_empty && kind != NodeKind::Canvas {
+        look.set("contain", "inline-size");
+    }
+    // The style sheet would let the content count: `0%` is its height where nothing around has one, and it is the least height in a scroll.
+    if state.by_height && state.place.parent.has(Classes::COLUMN) {
+        look.set("flex-basis", "0px");
+        if state.limit(PropId::MinHeight).is_none() {
+            look.set("min-height", "0px");
+        }
+    }
+    // The lengths among its columns would count without this.
+    if state.by_width && kind == NodeKind::Grid {
+        look.set("contain-intrinsic-inline-size", "0px");
     }
     let selects = match state.test(PropId::Selectable) {
         Some(Test::True) => Some("text"),
@@ -313,10 +329,16 @@ pub(crate) fn add(
     }
 }
 
-/// Adds what an image has that is an element in the view: how it fits, and corners like those of the view inside of its border.
-pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
-    if let Some(fit) = state.text(PropId::Fit, Format::Word(FITS)) {
-        look.set("object-fit", fit);
+/// Adds what an image has that is an element in the view: how it fits and where it is, and corners like those of the view inside of its border.
+pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    let points = if setting.can_mirror { SIDED } else { POINTS };
+    for (prop, name, words) in [
+        (PropId::Fit, "object-fit", FITS),
+        (PropId::Align, "object-position", points),
+    ] {
+        if let Some(text) = state.text(prop, Format::Word(words)) {
+            look.set(name, text);
+        }
     }
     let [top, end, bottom, start] = EDGES.map(|edge| state.length(edge));
     let edges = [
@@ -485,15 +507,13 @@ fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
 /// `animate`, and `enter` where it is an animation of the style sheet. Such a one isn't there for people who want less motion, but for a fade.
 fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Option<&Expr>) {
     if let Some(motion) = state.text(PropId::Animate, Format::Motion) {
-        let all = match &setting.moves {
-            None => motion,
-            Some(names) if names.is_empty() => "none".into(),
-            Some(names) => {
-                let each = names.iter().map(|name| format!("{name} {motion}"));
-                each.collect::<Vec<_>>().join(",")
-            }
-        };
-        look.set("transition", all);
+        // `all` would also move what only a browser moves, what is inherited, and what the runtime writes: where a layer or the child of a `layout` is.
+        let each = setting.moves.iter().map(|name| format!("{name} {motion}"));
+        let all = each.collect::<Vec<_>>().join(",");
+        look.set(
+            "transition",
+            if all.is_empty() { "none".into() } else { all },
+        );
     }
     let Some(Val::Const(constant)) = state.get(PropId::Enter) else {
         return;
@@ -552,24 +572,4 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
         P::Color => &["color"],
         _ => &[],
     }
-}
-
-/// Whether a browser would move this from one value to the next, which `animate` doesn't do.
-pub(crate) const fn would_move(prop: PropId) -> bool {
-    use PropId as P;
-    matches!(
-        prop,
-        P::Fill
-            | P::Aspect
-            | P::Z
-            | P::Columns
-            | P::Font
-            | P::TransformOrigin
-            | P::MaxLines
-            | P::ColumnSpan
-            | P::RowSpan
-            | P::StrokeWidth
-            | P::CaretColor
-            | P::Data
-    )
 }

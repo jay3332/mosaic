@@ -206,13 +206,12 @@ impl Runtime {
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
                     let since = self.time_of(Some(&clock));
-                    let gives = Value::Float(super::time::TEST_FRAME);
                     self.timers.insert(Timer {
                         due: since + super::time::TEST_FRAME,
                         since,
                         number,
                         clock: Some(clock),
-                        wakes: Wakes::Task(task.clone(), gives),
+                        wakes: Wakes::Frame(task.clone()),
                     });
                     Pending::Timer(number)
                 }

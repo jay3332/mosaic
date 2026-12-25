@@ -75,10 +75,10 @@ impl<I: Copy + Eq> Layout<I> {
         let model = Model::of(kind, style);
         let (content, mut facts) = match model {
             Model::Leaf => return leaf_content(tree, id, kind),
-            Model::Grid => {
-                let shares = crate::grid::shares_width(&style.columns);
-                (self.grid_content(tree, id), if_so(shares, Flags::FILLS_X))
-            }
+            Model::Grid => (
+                self.grid_content(tree, id),
+                crate::grid::facts(tree, id, style),
+            ),
             Model::Custom => (self.custom_content(tree, id), Flags::default()),
             _ => line_content(tree, id, style, model),
         };
@@ -87,8 +87,7 @@ impl<I: Copy + Eq> Layout<I> {
             facts = facts.and(Flags::RATIO);
             cache.ratio.set(sane_ratio(style.aspect));
         }
-        facts = facts.and(if_so(tree.apart(id).is_some(), Flags::APART));
-        finish_content(style, part_of_room(tree, id), cache, content, facts);
+        finish_content(tree, id, content, facts);
     }
 
     /// Gives the children of `top`, and everything inside that changes with them, their widths, and then finds their natural heights.
@@ -284,8 +283,7 @@ fn leaf_content<T: Tree>(tree: &T, id: T::Id, kind: NodeKind) {
         facts = facts.and(Flags::RATIO);
         cache.ratio.set(sane_ratio(ratio));
     }
-    facts = facts.and(if_so(tree.apart(id).is_some(), Flags::APART));
-    finish_content(style, part_of_room(tree, id), cache, content, facts);
+    finish_content(tree, id, content, facts);
 }
 
 /// Keeps sizes that follow from a ratio finite.
@@ -295,17 +293,23 @@ fn sane_ratio(ratio: f32) -> f32 {
 
 /// Records what is known once the content widths of a node are.
 #[inline]
-fn finish_content(
-    style: &LayoutStyle,
-    room: f32,
-    cache: &NodeCache,
-    mut content: Widths,
-    mut facts: Flags,
-) {
+fn finish_content<T: Tree>(tree: &T, id: T::Id, mut content: Widths, mut facts: Flags) {
+    let style = tree.style(id);
+    let cache = tree.cache(id);
+    // What goes by a size has no say in it. So these facts are the same whatever is inside.
+    let (uses_width, uses_height) = (tree.uses_width(id), tree.uses_height(id));
+    if uses_width {
+        facts = facts.and(Flags::FILLS_X);
+    }
+    if uses_height {
+        let like_a_scroll = Flags::SHRINKS_Y.and(Flags::HOLDS_SCROLL);
+        facts = facts.and(Flags::FILLS_Y).and(like_a_scroll);
+    }
     facts = facts.and(if_so(
-        style.is_free() && !facts.any(Flags::SPECIAL),
+        style.is_free() && !facts.any(Flags::SPECIAL) && !uses_height,
         Flags::FREE,
     ));
+    facts = facts.and(if_so(tree.apart(id).is_some(), Flags::APART));
     if style.is_bare() {
         facts = facts.and(Flags::BARE);
     } else {
@@ -313,17 +317,20 @@ fn finish_content(
         content.natural += inset;
         content.least += inset;
     }
-    facts = facts.and(if_so(room != 1.0, Flags::FOLDED));
+    facts = facts.and(if_so(part_of_room(tree, id) != 1.0, Flags::FOLDED));
     let scrolls = facts.has(Flags::SCROLLS);
     let clips = style.clip && !facts.any(Flags::IMAGE.and(Flags::ICON));
     facts = facts.and(if_so(clips, Flags::SHRINKS_Y));
-    if clips || (scrolls && style.axis != Axis::Vertical) {
+    if uses_width || clips || (scrolls && style.axis != Axis::Vertical) {
         // The padding of a scroll is part of what scrolls.
         content.least = if scrolls {
             style.border_x()
         } else {
             style.inset_x()
         };
+        if uses_width {
+            content.natural = content.least;
+        }
     }
     cache.widths.set(Widths {
         natural: at_most(content.natural, UNLIMITED),

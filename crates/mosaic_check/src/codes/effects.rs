@@ -54,7 +54,7 @@ component Copy {
     error(
         "async.no_wait",
         "This code can't wait",
-        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once. That includes the handler of a `key` that answers with `return`: `save()` without `await` starts there and goes on by itself.",
+        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once. That includes the handler of a `key` that answers, with `return` or with a `bool` after `=>`: `save()` without `await` starts there and goes on by itself.",
         r#"
 func pause() needs { clock } {
   await clock.sleep(1s)

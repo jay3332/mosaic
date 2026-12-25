@@ -50,6 +50,22 @@ fn program<const N: usize>(tokens: &[(&str, [Expr; N])]) -> Program {
     program
 }
 
+/// The point that a view turns around can come from a theme, and the direction of text is known there too.
+#[test]
+fn tokens_know_the_direction_of_text() {
+    let points = program(&[("look.point", [0, 2].map(|point| variant(point, Vec::new())))]);
+    let base = vec![(PropId::TransformOrigin, StyleValue::Token(TokenId(0)))];
+    let rules = Vec::new();
+    let options = Options {
+        can_mirror: true,
+        ..Options::default()
+    };
+    let text = sheet(&points, options, &[(NodeKind::Box, Style { base, rules })]);
+    for part in ["var(--dir,1)", "[dir=rtl]{--dir:-1;"] {
+        assert!(own(&text).contains(part), "{part} in {}", own(&text));
+    }
+}
+
 fn when(cond: Cond, values: Vec<(PropId, StyleValue)>) -> StyleRule {
     StyleRule { cond, values }
 }
@@ -247,6 +263,7 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
         rules: Vec::new(),
     };
     let none = make(ExprKind::None, TypeTable::VOID);
+    let quick = || variant(1, [120.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec());
     let views = [
         // Turns forever.
         (
@@ -265,17 +282,32 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
             NodeKind::Row,
             with(vec![(PropId::Enter, transition(0.5, 1.0, 0.0, 0, true))]),
         ),
-        // The runtime has to see when it comes and goes.
+        // The runtime has to see when it comes and goes. Nothing about it changes by itself.
         (
             NodeKind::Column,
             with(vec![
-                (
-                    PropId::Animate,
-                    variant(1, [120.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec()),
-                ),
+                (PropId::Animate, quick()),
                 (PropId::Enter, transition(0.0, 1.0, 0.0, 0, false)),
                 (PropId::Exit, transition(0.0, 0.5, 0.0, 0, true)),
             ]),
+        ),
+        // Only what changes moves, and `z` never does.
+        (
+            NodeKind::Column,
+            Style {
+                rules: vec![StyleRule {
+                    cond: Cond::Interaction(Interaction::Hovered),
+                    values: vec![
+                        (PropId::Opacity, value(&float(0.5))),
+                        (PropId::Z, value(&int(2))),
+                        (PropId::Scale, value(&float(2.0))),
+                    ],
+                }],
+                ..with(vec![
+                    (PropId::Opacity, float(0.8)),
+                    (PropId::Animate, quick()),
+                ])
+            },
         ),
         (NodeKind::Column, with(vec![(PropId::Enter, none)])),
     ];
@@ -285,14 +317,15 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
         "@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}\
          .a{height:1lh;width:1lh;--icon:1lh}\
          @media(prefers-reduced-motion:no-preference){\
-         .a{animation:.3s linear infinite b}.b{animation:.3s linear infinite alternate a}}\
-         .c{animation:.3s linear a}\
-         .d{transition:.12s linear}\
+         .a{animation:.3s linear infinite b}.c{animation:.3s linear infinite alternate a}}\
+         .d{animation:.3s linear a}\
+         .b{opacity:.8;transition:.12s linear;transition-property:opacity,scale}\
+         @media(hover:hover){.b:hover{opacity:.5;scale:2;z-index:2}}\
          @keyframes a{0%{opacity:.5}}@keyframes b{0%{transform:rotate(-360deg)}}"
     );
     let played = |view: &ViewCss| [&view.enter, &view.exit, &view.animate].map(Clone::clone);
-    let [first @ .., column, last] = sheet.views.raw.as_slice() else {
-        panic!("five views")
+    let [first @ .., column, _, last] = sheet.views.raw.as_slice() else {
+        panic!("six views")
     };
     for view in first.iter().chain([last]) {
         assert_eq!(played(view), [None, None, None]);

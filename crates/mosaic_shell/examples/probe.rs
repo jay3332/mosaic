@@ -14,9 +14,16 @@
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
 //! - `PROBE_LIVE=1`: also tell assistive programs how many letters there are, in a slider and in a text that speaks for itself.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
+//! - `PROBE_PRIMARY=1`: the middle button pastes what is selected, here or in another program.
+//! - `PROBE_SESSION=1`: hear of sleep and of the end of the session. `PROBE_SESSION=300` also takes that long to save, in milliseconds.
 //! - `PROBE_FOLDER=path`: where dialogs start.
-//! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `title text`, `write text` into the text field, `choose title` for a dialog,
-//!   `limits 300x200 400x300`, or one of the letters below. `\0` stands for a zero byte.
+//! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `select text` for the middle button of others, `selected` to read
+//!   what they have selected, `offer html=<b>a</b>|text=a|png=64x48|files=/a;/b|application/x-own=@file` for the clipboard in these forms at once,
+//!   where `later:500:png=64x48` makes one when it is wanted and takes 500 ms for it, `forms` for those that are there, `read png` for one of them,
+//!   `title text`, `write text` into the text field, `choose title` for a dialog,
+//!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
+//!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
+//!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -70,6 +77,8 @@ struct Probe {
     save: bool,
     /// Lines of standard input that nobody has acted on yet.
     told: Arc<Mutex<Vec<String>>>,
+    /// The file for the next picture from the clipboard.
+    keep: Option<std::path::PathBuf>,
     /// Which of `SHAPES` the pointer has everywhere.
     shape: Option<usize>,
     #[cfg(feature = "accessibility")]
@@ -126,6 +135,16 @@ fn number(name: &str) -> Option<f64> {
     variable(name)?.parse().ok()
 }
 
+/// `title|text|a button|…`
+fn notification(text: &str) -> Notification {
+    let mut parts = text.split('|').map(|part| part.replace("\\n", "\n"));
+    Notification {
+        title: parts.next().unwrap_or_default(),
+        text: parts.next().unwrap_or_default(),
+        actions: parts.collect(),
+    }
+}
+
 /// `400x300`.
 fn size(text: &str) -> Option<Size> {
     let (width, height) = text.split_once('x')?;
@@ -134,6 +153,66 @@ fn size(text: &str) -> Option<Size> {
 
 macro_rules! log {
     ($($t:tt)*) => { say(&format!($($t)*)) };
+}
+
+fn form(name: &str) -> Form {
+    match name {
+        "text" => Form::Text,
+        "html" => Form::Html,
+        "png" => Form::Png,
+        "files" => Form::Files,
+        other => Form::Other(other.to_owned()),
+    }
+}
+
+/// A form and its content: `text=a`, or `later:500:text=a`.
+fn offer(what: &str) -> Offer {
+    if let Some(rest) = what.strip_prefix("later:") {
+        let (pause, rest) = rest.split_once(':').unwrap();
+        let pause = std::time::Duration::from_millis(pause.parse().unwrap());
+        let (window, rest) = (std::thread::current().id(), rest.to_owned());
+        let name = rest.split('=').next().unwrap().to_owned();
+        return Offer::later(form(&name), move || {
+            let here = std::thread::current().id() == window;
+            let place = if here { "the" } else { "another" };
+            log!("makes {name} on {place} thread");
+            std::thread::sleep(pause);
+            Some(content(&rest))
+        });
+    }
+    content(what).into()
+}
+
+fn content(what: &str) -> Content {
+    let (name, value) = what.split_once('=').unwrap();
+    let bytes = || match value.strip_prefix('@') {
+        Some(file) => std::fs::read(file).unwrap(),
+        None => value.as_bytes().to_vec(),
+    };
+    let text = || String::from_utf8(bytes()).unwrap();
+    match form(name) {
+        Form::Text => Content::Text(text()),
+        Form::Html => Content::Html(text()),
+        Form::Png => Content::Png(size(value).map_or_else(bytes, picture)),
+        Form::Files => Content::Files(value.split(';').map(Into::into).collect()),
+        Form::Other(name) => Content::Other(name, bytes()),
+    }
+}
+
+/// A PNG with the pattern of the windows.
+fn picture(size: Size) -> Vec<u8> {
+    let (width, height) = (size.width as u32, size.height as u32);
+    let color = |i| color(i % width, i / width, width, height);
+    let rgb: Vec<u8> = (0..width * height).flat_map(color).collect();
+    let mut png = Vec::new();
+    write_png(&mut png, width, height, &rgb).unwrap();
+    png
+}
+
+/// A number that says whether two programs have the same bytes, as `Arrays.hashCode` in Java.
+fn sum(bytes: &[u8]) -> u32 {
+    let add = |sum: u32, &b: &u8| sum.wrapping_mul(31).wrapping_add(b as i8 as u32);
+    bytes.iter().fold(1, add)
 }
 
 #[cfg(not(target_os = "android"))]
@@ -377,7 +456,27 @@ impl Probe {
         let text = rest.replace("\\0", "\0");
         match word {
             "copy" => cx.write_clipboard(&text),
+            "select" => cx.write_primary_selection(&text),
+            "selected" => log!("paste {:?}", cx.read_primary_selection()),
+            "offer" => cx.offer_clipboard(text.split('|').map(offer).collect()),
+            "forms" => log!("forms {:?}", cx.clipboard_forms()),
+            "read" => log!("read {:?}", cx.read_clipboard_as(form(rest))),
+            // Where the next picture goes that is read.
+            "keep" => self.keep = Some(rest.into()),
             "title" => cx.set_title(id, &text),
+            // `notify title|text|a button|…`
+            "notify" => {
+                log!("notify {:?}", cx.show_notification(notification(&text)));
+            }
+            // The same behind its number.
+            "renotify" => {
+                let (request, text) = text.split_once(' ').unwrap();
+                let request = RequestId(request.parse().unwrap());
+                cx.replace_notification(request, notification(text));
+            }
+            #[cfg(target_os = "macos")]
+            "play" => play(rest),
+            "withdraw" => cx.withdraw_notification(RequestId(rest.parse().unwrap())),
             // Many of them at once.
             "titles" => {
                 (0..rest.parse().unwrap()).for_each(|i: u32| cx.set_title(id, &format!("{i}")))
@@ -506,6 +605,9 @@ impl App for Probe {
         self.input = flag("PROBE_TEXT");
         self.save = variable("PROBE_SAVE").is_some();
         log!("start {:?}", cx.appearance());
+        if flag("PROBE_SESSION") {
+            cx.watch_session();
+        }
         for _ in 0..number("PROBE_WINDOWS").unwrap_or(1.0) as u32 {
             self.open(cx);
         }
@@ -563,6 +665,12 @@ impl App for Probe {
                     cx.set_cursor(id, cursor);
                 }
                 cx.request_frame(id);
+                if p.phase == PointerPhase::Down
+                    && p.button == Some(Button::Middle)
+                    && flag("PROBE_PRIMARY")
+                {
+                    log!("paste {:?}", cx.read_primary_selection());
+                }
                 if p.phase == PointerPhase::Down && self.input {
                     // Saying it again brings back a keyboard that was put away.
                     self.field(cx, id);
@@ -736,10 +844,39 @@ impl App for Probe {
         log!("notice {notice:?}");
         match notice {
             Notice::Appearance => log!("appearance {:?}", cx.appearance()),
+            Notice::ClipboardContent(_, Some(Content::Png(bytes) | Content::Other(_, bytes))) => {
+                log!("content {} bytes, sum {}", bytes.len(), sum(&bytes));
+                if let Some(file) = self.keep.take() {
+                    std::fs::write(file, bytes).unwrap();
+                    log!("kept");
+                }
+            }
             // Into the text field, where tests see it that can't read the log.
             Notice::Open(addresses) => {
+                // Phones have no standard input, so there these come as addresses.
+                if let Some(line) = addresses[0].strip_prefix("mosaic:tell/") {
+                    let line = line.replace('+', " ").replace("%7C", "|");
+                    let line = line.replace("%3C", "<").replace("%3E", ">");
+                    line.split("%0A").for_each(|line| self.obey(cx, line));
+                    return;
+                }
                 self.text = addresses.join(" ");
                 self.windows.iter().for_each(|w| self.describe(cx, w.id));
+            }
+            Notice::Sleep | Notice::Ending => {
+                let long = number("PROBE_SESSION").unwrap_or_default();
+                std::thread::sleep(std::time::Duration::from_millis(long as u64));
+                // Whatever happens, asking for something is harmless.
+                self.windows
+                    .iter()
+                    .for_each(|w| cx.set_title(w.id, "Saved"));
+                log!("saved");
+            }
+            Notice::Notification(_, NotificationEvent::Clicked | NotificationEvent::Action(_)) => {
+                self.windows
+                    .first()
+                    .iter()
+                    .for_each(|w| cx.focus_window(w.id));
             }
             _ => {}
         }
@@ -749,6 +886,52 @@ impl App for Probe {
     fn accessibility(&mut self, cx: &mut Shell, id: WindowId) -> Option<accesskit::TreeUpdate> {
         log!("accessibility {}", id.0);
         Some(tree(cx.metrics(id), self.checked, &self.text))
+    }
+}
+
+/// Does what the system does when the computer sleeps, when it wakes up, and when the user logs out: nobody else can do that to one program.
+#[cfg(target_os = "macos")]
+fn play(what: &str) {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, msg_send_id};
+    use objc2_app_kit::{
+        NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
+    };
+    // SAFETY: the methods have these types.
+    unsafe {
+        let name = match what {
+            "sleep" => NSWorkspaceWillSleepNotification,
+            "wake" => NSWorkspaceDidWakeNotification,
+            _ => {
+                let word = |word: &[u8; 4]| u32::from_be_bytes(*word);
+                let own = std::process::id() as i32;
+                let target: Retained<AnyObject> = msg_send_id![class!(NSAppleEventDescriptor), descriptorWithProcessIdentifier: own];
+                let event: Retained<AnyObject> = msg_send_id![
+                    class!(NSAppleEventDescriptor),
+                    appleEventWithEventClass: word(b"aevt"),
+                    eventID: word(b"quit"),
+                    targetDescriptor: &*target,
+                    returnID: -1i16,
+                    transactionID: 0i32
+                ];
+                let logout: Retained<AnyObject> = msg_send_id![class!(NSAppleEventDescriptor), descriptorWithEnumCode: word(b"logo")];
+                let _: () =
+                    msg_send![&event, setAttributeDescriptor: &*logout, forKeyword: word(b"why?")];
+                const NO_REPLY: usize = 1;
+                // Not now, because the system wouldn't do that in the middle of the program either.
+                let send = block2::RcBlock::new(move || {
+                    let nothing = std::ptr::null_mut::<*mut AnyObject>();
+                    let sent: Option<Retained<AnyObject>> = msg_send_id![&event, sendEventWithOptions: NO_REPLY, timeout: 5.0f64, error: nothing];
+                    log!("played {}", sent.is_some());
+                });
+                let main: Retained<AnyObject> = msg_send_id![class!(NSRunLoop), mainRunLoop];
+                let _: () = msg_send![&main, performBlock: &*send];
+                return;
+            }
+        };
+        let center = NSWorkspace::sharedWorkspace().notificationCenter();
+        center.postNotificationName_object(name, None);
     }
 }
 
@@ -919,6 +1102,7 @@ fn main() {
     let options = Options {
         id: "org.mosaic.Probe".into(),
         name: "Probe".into(),
+        primary_selection: flag("PROBE_PRIMARY"),
         ..Options::default()
     };
     if let Err(error) = run(options, Probe::default()) {

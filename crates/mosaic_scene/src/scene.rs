@@ -1,6 +1,7 @@
 //! The scene: what programs call.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use mosaic_abi::{Address, EventId, Interaction, NodeKind, PropId};
 use mosaic_layout::{Layout, NodeCache, Rect};
@@ -67,8 +68,9 @@ pub struct Scene {
     pub(crate) system: System,
     /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
     pub(crate) backdrop: Option<u32>,
-    /// In a cell because text is measured while layout reads the tree.
-    pub(crate) fonts: RefCell<FontDb>,
+    /// In a cell because text is measured while layout reads the tree, and shared with every [`Ruler`](crate::Ruler). Nothing borrows it while
+    /// the program runs.
+    pub(crate) fonts: Rc<RefCell<FontDb>>,
     pub(crate) pictures: Pictures,
     pub(crate) glyphs: Glyphs,
     pub(crate) layout: Layout<u32>,
@@ -80,8 +82,12 @@ pub struct Scene {
     // Nodes in the tree with something special. They may contain nodes that are gone until `sweep` runs.
     /// In the order they are painted in: by `z`, and equal ones as they came.
     pub(crate) layers: Vec<u32>,
-    /// The same layers in the order they came.
-    layers_made: Vec<u32>,
+    /// By what `layers` are sorted: the `z` of each, and a number that is larger for those that came later.
+    layer_order: QuickMap<u32, (i32, u64)>,
+    /// How many of those numbers there are.
+    layers_came: u64,
+    /// The `z` of a layer is another one than `layers` are sorted by.
+    layers_unsorted: bool,
     pub(crate) scrolls: Vec<u32>,
     pub(crate) lazies: Vec<u32>,
     pub(crate) stickies: Vec<u32>,
@@ -154,14 +160,16 @@ impl Scene {
             rtl: false,
             system: System::default(),
             backdrop: Some(0xffff_ffff),
-            fonts: RefCell::new(fonts),
+            fonts: Rc::new(RefCell::new(fonts)),
             pictures: Pictures::default(),
             glyphs: Glyphs::default(),
             layout: Layout::new(),
             now: 0.0,
             in_frame: false,
             layers: Vec::new(),
-            layers_made: Vec::new(),
+            layer_order: QuickMap::default(),
+            layers_came: 0,
+            layers_unsorted: false,
             scrolls: Vec::new(),
             lazies: Vec::new(),
             stickies: Vec::new(),
@@ -347,6 +355,8 @@ impl Scene {
     /// A change of the other side alone is none. For the root node of a component, once for each instance that has it
     /// as its root: their numbers are 0, 1 and so on.
     ///
+    /// What is in the node has no say in that side of it from then on, so that the size comes to rest: see [`mosaic_layout::Tree::uses_width`].
+    ///
     /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
     pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
         self.watch(node, Watcher::new(width, height));
@@ -387,6 +397,7 @@ impl Scene {
         if let Some(ix) = self.nodes.find(node) {
             let width = watcher.width;
             self.nodes[ix].own().watchers.push(watcher);
+            self.mark_layout(ix, true);
             if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
@@ -660,53 +671,82 @@ impl Scene {
         add(&mut self.stickies, sticky);
         add(&mut self.backdrops, backdrop);
         if kind == NodeKind::Layer {
-            self.list_layer(ix, maybe_there);
+            self.list_layer(ix);
         }
     }
 
     /// Puts a layer above all others with its `z`. One that was only moved to another place in the tree stays where it
     /// was among them, unless that is now below the layer it is in.
-    fn list_layer(&mut self, ix: u32, maybe_there: bool) {
-        let at = self.layers_made.iter().position(|&l| l == ix);
-        if maybe_there && let Some(at) = at {
-            let around = self.nodes.parent(ix).and_then(|p| self.layer_of(p));
-            if around.is_none_or(|around| self.layers_made[..at].contains(&around)) {
-                return self.order_layers();
+    fn list_layer(&mut self, ix: u32) {
+        let before = self.layer_order.get(&ix).copied();
+        let around = self.nodes.parent(ix).and_then(|p| self.layer_of(p));
+        let around = around.and_then(|around| self.layer_order.get(&around));
+        let (z, after) = around.copied().unwrap_or((i32::MIN, 0));
+        let came = match before {
+            Some((_, came)) if came > after => came,
+            _ => {
+                self.layers_came += 1;
+                self.layers_came
             }
-            self.layers_made.remove(at);
-        }
-        self.layers_made.push(ix);
-        self.order_layers();
-    }
-
-    /// Sorts the layers of the window again, after one has come or its `z` is another one.
-    pub(crate) fn order_layers(&mut self) {
-        let mut order: Vec<(i32, u32)> = Vec::with_capacity(self.layers_made.len());
-        for &ix in &self.layers_made {
-            order.push((self.z_of_layer(ix), ix));
-        }
-        order.sort_by_key(|&(z, _)| z);
-        let order: Vec<u32> = order.into_iter().map(|(_, ix)| ix).collect();
-        if order == self.layers {
+        };
+        // The one around it may have another `z` by now, and keeps its place until all are sorted.
+        let now = (self.z_of_layer(ix).max(z), came);
+        if before == Some(now) {
             return;
         }
-        let old = std::mem::replace(&mut self.layers, order);
+        let place = |scene: &Self, order: (i32, u64)| {
+            let others = &scene.layer_order;
+            scene.layers.partition_point(|ix| others[ix] < order)
+        };
+        if let Some(before) = before {
+            self.layers.remove(place(self, before));
+            self.layer_moved(ix);
+        }
+        self.layers.insert(place(self, now), ix);
+        self.layer_order.insert(ix, now);
         self.layers_stale = true;
-        let known = self.layers.iter().filter(|ix| old.contains(ix));
-        let moved = known.zip(&old).filter(|(now, before)| now != before);
+    }
+
+    /// Notes that a layer has another `z`. They are sorted again before the next layout, once for all that changed.
+    pub(crate) fn order_layers(&mut self) {
+        self.layers_unsorted = true;
+    }
+
+    /// Sorts the layers of the window again if the `z` of any has changed.
+    pub(crate) fn sort_layers(&mut self) {
+        if !std::mem::take(&mut self.layers_unsorted) {
+            return;
+        }
+        let mut order = Vec::with_capacity(self.layers.len());
+        for &ix in &self.layers {
+            let came = self.layer_order[&ix].1;
+            order.push((self.z_of_layer(ix), came, ix));
+        }
+        order.sort_unstable();
+        for &(z, came, ix) in &order {
+            self.layer_order.insert(ix, (z, came));
+        }
+        let old = std::mem::take(&mut self.layers);
+        self.layers.extend(order.iter().map(|&(_, _, ix)| ix));
+        let moved = self.layers.iter().zip(&old).filter(|(now, old)| now != old);
         let moved: Vec<u32> = moved.map(|(now, _)| *now).collect();
-        // They look different where they are on top of each other.
+        self.layers_stale |= !moved.is_empty();
         for ix in moved {
-            if self.nodes[ix].has(Flags::ATTACHED) {
-                self.remember(ix);
-                self.mark_paint(ix, Flags::MOVED);
-                access::changed(self, ix);
-            }
+            self.layer_moved(ix);
+        }
+    }
+
+    /// A layer looks different where it is on top of others now, or below them.
+    fn layer_moved(&mut self, ix: u32) {
+        if self.nodes[ix].has(Flags::ATTACHED) {
+            self.remember(ix);
+            self.mark_paint(ix, Flags::MOVED);
+            access::changed(self, ix);
         }
     }
 
     /// The `z` that a layer has among all others. One inside of another is never behind that.
-    fn z_of_layer(&self, ix: u32) -> i32 {
+    pub(crate) fn z_of_layer(&self, ix: u32) -> i32 {
         let mut z = i32::MIN;
         let mut at = Some(ix);
         while let Some(layer) = at {
@@ -730,7 +770,7 @@ impl Scene {
         let nodes = &self.nodes;
         let there = |ix: u32| nodes[ix].has(Flags::ATTACHED);
         self.layers.retain(|&ix| there(ix));
-        self.layers_made.retain(|&ix| there(ix));
+        self.layer_order.retain(|&ix, _| there(ix));
         self.scrolls.retain(|&ix| there(ix));
         self.lazies
             .retain(|&ix| there(ix) && nodes[ix].lazy().is_some());

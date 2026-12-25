@@ -182,12 +182,21 @@ component Bravo { Alpha(a: space.md) { "a" } }
 component Alpha { Row(‹width: .fill¦gap: space.md›) { "${«self.width»}" } }
 === layout.cyclic
 component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» > 9px { 1px } else { 2px }) { "a" } }
+=== layout.cyclic
+component Alpha { Row(width: .fill) { "${self.width}" } }
+component Bravo { Column(width: ‹.fill¦.hug›) { «Alpha()» } }
+=== layout.column_span view
+Grid(columns: ‹4¦.fit(min: 100px)›) { Text("a", column_span: «2») }
+=== layout.column_span view
+Grid(columns: .fill(min: 100px)) { Text("a", column_span: «‹.all¦3›») }
 === layout.no_component
 draw Alpha { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, «‹size¦self›.width» / 4, #ff0000) } }
 component Bravo { Alpha(width: 20px, height: 20px) }
 === layout.no_component
 layout Alpha { func arrange(children: Children, limits: Limits) -> Size = Size(«‹limits¦self›.width», 10px) }
 component Bravo { Alpha { "a" } }
+=== style.none warning view
+Text("a", «max_lines»: ‹2¦none›)
 === style.limit view
 Row(min_width: ‹50%¦«.fill»›) { "a" }
 === layout.overflow warning prove
@@ -203,3 +212,5 @@ Column { ‹Text("a")¦Span("a")› }
 === gpu.unsupported
 draw Alpha() { func pixel(at: Point, size: Size, behind: Layer) -> Color { let charlie = ‹1.0¦«behind»›; return behind.at(at) } }
 component Bravo { Alpha(width: 20px, height: 20px) }
+=== asset.constant
+component Alpha { property alpha: string; property bravo: image; Image(‹bravo¦asset(«alpha»)›, label: alpha) }

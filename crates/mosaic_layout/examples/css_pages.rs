@@ -1,7 +1,9 @@
 //! Writes pages that show random trees with the CSS of `docs/design/css-mapping.md`, together with the boxes this crate computes for them.
 //! `tests/css/compare.js` opens the pages in a browser and compares.
 //!
-//! `cargo run -p mosaic_layout --example css_pages -- <directory> <first seed> <trees> [trees per page]`
+//! `cargo run -p mosaic_layout --example css_pages -- <directory> <first seed> <trees> [trees per page] [grids]`
+//!
+//! With `grids`, half of the containers are a `Grid`.
 //!
 //! The style sheet is read out of the document, so the document is what is tested. The rest of the document (which classes a view gets) is
 //! written out again here, without using the code of the crate.
@@ -41,6 +43,18 @@ fn has_ratio(node: &Node) -> bool {
     node.style.aspect > 0.0 || matches!(node.kind, Some(NodeKind::Image | NodeKind::Icon))
 }
 
+fn has_weight(list: &[Extent]) -> bool {
+    list.iter().any(|e| matches!(e, Extent::Fill(_)))
+}
+
+/// Whether what is in a `Grid` can become lower with it.
+fn shares_height(node: &Node) -> bool {
+    node.style
+        .rows
+        .as_ref()
+        .is_some_and(|rows| has_weight(rows))
+}
+
 fn own(extent: Extent) -> bool {
     matches!(extent, Extent::Auto | Extent::Hug)
 }
@@ -67,7 +81,9 @@ fn child_facts(node: &Node, inside: Facts, main: char) -> Facts {
     Facts {
         fills_x: filled_x
             || matches!(style.width, Extent::Fill(_))
-            || (style.width == Extent::Auto && inside.fills_x && !(has_ratio(node) && height_px)),
+            || (style.width == Extent::Auto
+                && inside.fills_x
+                && (node.uses_width || !(has_ratio(node) && height_px))),
         fills_y: filled_y
             || matches!(style.height, Extent::Fill(_))
             || (style.height == Extent::Auto && inside.fills_y && !by_ratio),
@@ -135,9 +151,11 @@ fn facts(arena: &Arena, id: u32) -> Facts {
     let mut found = match kind {
         NodeKind::Grid => Facts {
             fills_x: match &node.style.columns {
-                Tracks::List(list) => list.iter().any(|e| matches!(e, Extent::Fill(_))),
+                Tracks::List(list) => has_weight(list),
                 _ => true,
             },
+            holds_scroll: found.holds_scroll && shares_height(node),
+            cut_short: found.cut_short && shares_height(node),
             ..Facts::default()
         },
         NodeKind::Flow => Facts {
@@ -166,6 +184,8 @@ fn facts(arena: &Arena, id: u32) -> Facts {
         _ => found,
     };
     found.cut_short |= cuts;
+    // What it shows has no say in its width.
+    found.fills_x |= node.uses_width;
     found
 }
 
@@ -188,8 +208,8 @@ fn y_word(align: Align) -> &'static str {
     }
 }
 
-/// In a cell, `.start` and `.end` are the middle of those sides.
-fn y_word_in_cell(align: Align) -> &'static str {
+/// In a `Box`, `.start` and `.end` are the middle of those sides.
+fn y_word_in_box(align: Align) -> &'static str {
     match align {
         Align::Start | Align::End => "center",
         _ => y_word(align),
@@ -248,6 +268,15 @@ fn picture(size: Size) -> String {
             let _ = write!(url, "%{byte:02x}");
             url
         })
+}
+
+/// The attribute that says which picture an element shows. One that isn't there yet has none.
+fn source(size: Size) -> String {
+    if size.width > 0.0 {
+        format!(" src=\"{}\"", picture(size))
+    } else {
+        String::new()
+    }
 }
 
 /// Classes and inline style of one element.
@@ -341,8 +370,12 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     // Width
     let in_cell = matches!(parent, Some(NodeKind::Box | NodeKind::Grid));
     let covers = image && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
+    // The style sheet contains a `<canvas>` along both axes.
+    if node.uses_width && (kind != NodeKind::Canvas || ratio) {
+        contain(&mut look);
+    }
     match (style.width, style.height) {
-        (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio => {
+        (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio && !node.uses_width => {
             look.add("w wr");
             if !image || style.aspect > 0.0 {
                 let mut frame = style.border.top + style.border.bottom;
@@ -503,12 +536,25 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
         if matches!(align, Align::Start | Align::End) {
             look.add("am");
         }
-        look.set("--ax", x);
-        look.set("--ay", y);
+        if is_upright(align) {
+            look.add("ac");
+        }
+        // Nobody can scroll to what is before the start of the content.
+        let in_scroll = parent == Some(NodeKind::Scroll);
+        let within = |word| match word {
+            "center" if in_scroll => "safe center",
+            "end" if in_scroll => "safe end",
+            _ => word,
+        };
+        look.set("--ax", within(x));
+        look.set("--ay", within(y));
     }
     if style.column_span > 1 {
         look.add("sp");
-        look.set("--span", style.column_span);
+        match style.column_span {
+            u16::MAX => look.set("--col", "1 / -1"),
+            n => look.set("--span", n),
+        }
     }
     if style.row_span > 1 {
         look.set("grid-row", format_args!("span {}", style.row_span));
@@ -529,6 +575,12 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     look
 }
 
+/// Says that what a view shows has no say in its width.
+fn contain(look: &mut Look) {
+    look.set("contain", "inline-size");
+    look.set("contain-intrinsic-inline-size", 0);
+}
+
 /// A layer is laid out in the window, whatever it is written in, so its classes don't depend on the parent.
 fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
     let style: &LayoutStyle = &node.style;
@@ -542,8 +594,11 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
             look.set(name, format_args!("{gap}px"));
         }
     }
+    if node.uses_width {
+        contain(&mut look);
+    }
     match (style.width, style.height) {
-        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 => {
+        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 && !node.uses_width => {
             look.add("w");
             let frame = style.border.top + style.border.bottom + style.pad.top + style.pad.bottom;
             let h = h.min(style.max_height).max(style.min_height).max(frame);
@@ -603,6 +658,24 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
     look
 }
 
+/// Whether a place says nothing about the width in a `Grid`, where the child is stretched then.
+fn is_upright(align: Align) -> bool {
+    matches!(
+        align,
+        Align::Start | Align::Center | Align::End | Align::Baseline
+    )
+}
+
+/// Entries of `columns` or `rows`.
+fn tracks(list: &[Extent]) -> String {
+    let entry = |e: &Extent| match e {
+        Extent::Px(v) => format!("{v}px "),
+        Extent::Fill(w) => format!("minmax(0,{w}fr) "),
+        _ => "max-content ".to_string(),
+    };
+    list.iter().map(entry).collect()
+}
+
 /// Says so on a column, box or grid that doesn't stretch its children sideways.
 fn doesnt_stretch(look: &mut Look, align: Align) {
     if x_word(align) != "stretch" {
@@ -651,7 +724,7 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
                     if baseline {
                         "start"
                     } else {
-                        y_word_in_cell(align)
+                        y_word_in_box(align)
                     },
                 );
                 look.set("justify-items", x_word(align));
@@ -662,9 +735,13 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
             look.add("B grid");
             look.set("gap", format_args!("{line_gap}px {gap}px"));
             if let Some(align) = align {
-                look.set("align-items", y_word_in_cell(align));
-                look.set("justify-items", x_word(align));
-                doesnt_stretch(look, align);
+                look.set("align-items", y_word(align));
+                if is_upright(align) {
+                    look.add("av");
+                } else {
+                    look.set("justify-items", x_word(align));
+                    doesnt_stretch(look, align);
+                }
                 if align == Align::Baseline {
                     look.add("bl");
                 }
@@ -677,22 +754,24 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
                     look.add(&format!("c{n}"));
                     format!("repeat({n},minmax(0,1fr))")
                 }
-                Tracks::Fit(v) => {
+                Tracks::Fit { least, most, fills } => {
                     look.add("fit");
-                    format!("repeat(auto-fill,minmax(min({v}px,100%),1fr))")
+                    let word = if *fills { "auto-fit" } else { "auto-fill" };
+                    let mut low = format!("min({least}px,100%)");
+                    if *most != Tracks::NO_LIMIT {
+                        low = format!("max({low},(100% + {gap}px)/{most}.5 - {gap}px)");
+                    }
+                    format!("repeat({word},minmax({low},1fr))")
                 }
                 Tracks::List(list) => {
                     look.add(&format!("c{}", list.len()));
-                    list.iter()
-                        .map(|e| match e {
-                            Extent::Px(v) => format!("{v}px "),
-                            Extent::Fill(w) => format!("minmax(0,{w}fr) "),
-                            _ => "max-content ".to_string(),
-                        })
-                        .collect()
+                    tracks(list)
                 }
             };
             look.set("grid-template-columns", columns);
+            if let Some(rows) = &style.rows {
+                look.set("grid-template-rows", tracks(rows));
+            }
         }
         _ => {}
     }
@@ -701,13 +780,16 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
 /// Whether a picture or canvas has a height that comes from its cell in a grid, but isn't just that of the cell. Then it is two elements.
 fn asks_cell(arena: &Arena, node: &Node) -> bool {
     let style = &node.style;
-    let in_grid = node
-        .parent
-        .is_some_and(|p| arena.nodes[p as usize].kind == Some(NodeKind::Grid));
+    let parent = node.parent.map(|p| &arena.nodes[p as usize]);
+    let Some(grid) = parent.filter(|p| p.kind == Some(NodeKind::Grid)) else {
+        return false;
+    };
     let filled = style.fill > 0.0 || matches!(style.height, Extent::Fill(_));
-    in_grid
-        && ((filled && !style.max_height.is_nan())
-            || (style.fill <= 0.0 && matches!(style.height, Extent::Ratio(_))))
+    // Only a row that is written out can be lower than what stands in it.
+    let least = style.pad.top + style.pad.bottom + style.border.top + style.border.bottom;
+    let can_be_higher = grid.style.rows.is_some() && (least > 0.0 || !style.min_height.is_nan());
+    (filled && (!style.max_height.is_nan() || can_be_higher))
+        || (style.fill <= 0.0 && matches!(style.height, Extent::Ratio(_)))
 }
 
 /// Whether the height of an icon is a length. Otherwise it is two elements.
@@ -970,18 +1052,14 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             look.add("rel");
             *html += &look.open("div", "");
             *html += &if kind == NodeKind::Image {
-                format!(
-                    "<img class=\"over\" src=\"{}\"></div>",
-                    picture(node.picture)
-                )
+                format!("<img class=\"over\"{}></div>", source(node.picture))
             } else {
                 "<canvas class=\"over\"></canvas></div>".to_string()
             };
             return;
         }
         NodeKind::Image => {
-            let source = format!(" src=\"{}\"", picture(node.picture));
-            *html += &look.open("img", &source);
+            *html += &look.open("img", &source(node.picture));
             return;
         }
         NodeKind::Icon if has_plain_height(style) => {
@@ -1043,7 +1121,9 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             *html += "</canvas>";
             return;
         }
-        NodeKind::Grid if matches!(style.columns, Tracks::Fit(_)) && has_width_limits(style) => {
+        NodeKind::Grid
+            if matches!(style.columns, Tracks::Fit { .. }) && has_width_limits(style) =>
+        {
             look.add(if clips(node) { "cl" } else { "limit" });
             let mut grid = Look::default();
             arranges(&mut grid, kind, style);
@@ -1229,16 +1309,14 @@ fn has_more(arena: &Arena, id: u32) -> bool {
     })
 }
 
-/// Makes some views inside scrolls stick, but none inside another one that does.
+/// Makes some views inside scrolls stick, also inside of others that do.
 fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
-    // Whether a view is in a scroll, and whether it sticks or something around it does.
-    let mut known: Vec<(bool, bool)> = Vec::new();
+    let mut in_scroll: Vec<bool> = Vec::new();
     for id in 0..arena.nodes.len() {
         let parent = arena.nodes[id].parent.map(|p| p as usize);
         let inside =
-            parent.is_some_and(|p| known[p].0 || arena.nodes[p].kind == Some(NodeKind::Scroll));
-        let mut sticks = parent.is_some_and(|p| known[p].1);
-        if inside && !sticks && rng.chance(30) {
+            parent.is_some_and(|p| in_scroll[p] || arena.nodes[p].kind == Some(NodeKind::Scroll));
+        if inside && rng.chance(30) {
             arena.nodes[id].style.sticky = rng.pick(&[
                 Sticky::Top,
                 Sticky::Top,
@@ -1246,9 +1324,8 @@ fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
                 Sticky::Start,
                 Sticky::End,
             ]);
-            sticks = true;
         }
-        known.push((inside, sticks));
+        in_scroll.push(inside);
     }
 }
 
@@ -1261,14 +1338,15 @@ fn style_sheet() -> &'static str {
 }
 
 /// A tree whose root is sometimes a layer.
-fn tree(seed: u64) -> Arena {
+fn tree(seed: u64, grids: bool) -> Arena {
     let choices = Choices {
         depth: 6,
         nodes: 60,
         programs: false,
         layers: false,
+        grids,
     };
-    let mut arena = common::random_tree(seed, choices);
+    let mut arena = common::random_tree_by_size(seed, choices);
     if seed % 2 == 1 {
         add_sticky(&mut arena, &mut Rng(!seed));
     }
@@ -1278,6 +1356,13 @@ fn tree(seed: u64) -> Arena {
             root.kind = Some(NodeKind::Layer);
             root.style.align_self = None;
             root.style.beside = seed % 16 == 7;
+        }
+    }
+    for node in &mut arena.nodes {
+        // CSS has nothing like it for the height alone. A picture as the root view of a component stands in an element of its own.
+        node.uses_height = false;
+        if matches!(node.kind, Some(NodeKind::Image | NodeKind::Icon)) {
+            node.uses_width = false;
         }
     }
     for id in 0..arena.nodes.len() as u32 {
@@ -1338,7 +1423,7 @@ fn with_frames(arena: &Arena) -> Arena {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [directory, first, count, rest @ ..] = args.as_slice() else {
-        eprintln!("usage: css_pages <directory> <first seed> <trees> [trees per page]");
+        eprintln!("usage: css_pages <directory> <first seed> <trees> [trees per page] [grids]");
         std::process::exit(2);
     };
     let first: u64 = first.parse().expect("first seed is a number");
@@ -1346,6 +1431,7 @@ fn main() {
     let per_page: u64 = rest
         .first()
         .map_or(100, |n| n.parse().expect("trees per page is a number"));
+    let grids = rest.get(1).is_some_and(|word| word == "grids");
 
     let mut page = first;
     while page < first + count {
@@ -1361,7 +1447,7 @@ fn main() {
         html += "</style>\n";
         let mut expected = String::from("[");
         for seed in page..end {
-            let arena = tree(seed);
+            let arena = tree(seed, grids);
             let mut rng = Rng(seed ^ 0x5eed);
             let rtl = rng.chance(25);
             let is_layer = arena.nodes[0].kind == Some(NodeKind::Layer);

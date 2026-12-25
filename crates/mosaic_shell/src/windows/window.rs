@@ -271,7 +271,11 @@ impl Window {
                 );
                 let room = info.rcWork;
                 let frame = self.outer(Size::default(), self.dpi());
-                let px = |all: i32, frame: i32| ((all - frame).max(1) as f32 / scale).floor();
+                // A monitor that the system says nothing about has a side of 0, and then the size is as asked for.
+                let px = |all: i32, frame: i32| match all {
+                    0 => 0.0,
+                    _ => ((all - frame).max(1) as f32 / scale).floor(),
+                };
                 let size = self.options.first_size(Size::new(
                     px(room.right - room.left, frame.0),
                     px(room.bottom - room.top, frame.1),

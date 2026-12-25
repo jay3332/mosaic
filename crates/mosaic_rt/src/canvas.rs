@@ -9,6 +9,7 @@ use crate::abi::{self, List, OptF64, PathCommand, TextRef};
 use crate::convert::{align, fill_rule, font, image, paint, path, point, rect, stroke};
 use crate::core::{borrow, keep};
 use crate::host::{ARRANGING, Arranging};
+use crate::runtime::with as state;
 
 /// `mos_canvas`: what the program draws on while its `draw` runs.
 pub struct Canvas(*mut scene::Canvas<'static>);
@@ -108,6 +109,44 @@ pub unsafe extern "C" fn mos_canvas_measure(
 ) -> f64 {
     // SAFETY: the program keeps the promises of the header.
     unsafe { on(canvas).measure(borrow(text), &font(&*of)).into() }
+}
+
+/// `Font.measure`: how large a text is in the first window, whose fonts all others have too.
+///
+/// # Safety
+/// `text` and `of` are lent by the program, and the answer goes to `size`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_text_measure(
+    text: TextRef,
+    of: *const abi::Font,
+    width: OptF64,
+    max_lines: i32,
+    size: *mut abi::TextSize,
+) {
+    // SAFETY: the program keeps the promises of the header.
+    let (text, font) = unsafe { (borrow(text), font(&*of)) };
+    let room = scene::Room {
+        width: width.get(),
+        max_lines: max_lines.max(0) as u32,
+    };
+    let in_window = state(|rt| {
+        let window = rt.windows.first_mut()?;
+        Some(window.ruler.measure(text, &font, room))
+    });
+    let found = in_window.unwrap_or_else(|| {
+        // Before there is a window, and after the last one.
+        let mut ruler = state(|rt| rt.ruler.take()).unwrap_or_else(crate::front::ruler);
+        let found = ruler.measure(text, &font, room);
+        state(|rt| rt.ruler = Some(ruler));
+        found
+    });
+    let found = abi::TextSize {
+        width: found.width.into(),
+        height: found.height.into(),
+        lines: found.lines as i32,
+    };
+    // SAFETY: the program has room for it there.
+    unsafe { size.write(found) };
 }
 
 /// The `layout` that runs.

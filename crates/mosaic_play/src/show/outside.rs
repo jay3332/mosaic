@@ -99,7 +99,9 @@ impl Platform for Outside {
             // There is nobody else who could change something.
             Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
-            Request::Notify { .. } | Request::SaveAs(..) => Answer::Agreed(false),
+            Request::AskToNotify | Request::Notify { .. } | Request::SaveAs(..) => {
+                Answer::Agreed(false)
+            }
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::ReadClipboard => Answer::Text(None),
             Request::Foreign { function, .. } => {
@@ -135,11 +137,12 @@ impl Platform for Outside {
         }
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn copy_text(&mut self, text: &str) -> bool {
         if let Some(stage) = &mut self.stage {
             stage.copy_text(text);
         }
         self.ask("copy", text);
+        true
     }
 
     fn set_title(&mut self, _: u32, title: &str) {

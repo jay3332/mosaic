@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request};
+use mosaic_interp::platform::{Answer, OperationId, Platform, Request, StorageProblem};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
@@ -28,6 +28,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::ListFolder(path) => (asked, format!("the files in {path:?}")),
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
+        Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
@@ -182,9 +183,13 @@ impl<P: Platform> Platform for Watched<P> {
         self.inner.store(key, value);
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.inner.storage_problem()
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
         self.trace.note("copied", || format!("{text:?}"));
-        self.inner.copy_text(text);
+        self.inner.copy_text(text)
     }
 
     fn set_title(&mut self, window: u32, title: &str) {

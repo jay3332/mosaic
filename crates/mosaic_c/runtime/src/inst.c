@@ -118,6 +118,8 @@ static void row_sort(row *r) {
 // Making and removing -------------------------------------------------------------------------------------------------
 
 static row queue, later, unseen; // to update in this pass and in the next, and frames that wait for their first layout
+static row titled;               // instances that say a title for their window
+static bool title_due;           // something has changed since the windows got their titles
 static mos_frame place;          // not a frame, but where the pass is: at view `pos`, or item `index` of it, of the frame `up`. Null between passes
 static struct {
   mos_inst *inst;
@@ -134,6 +136,7 @@ void *mos_frame_new(const mos_kind *kind, uint8_t flags, mos_frame *up, uint32_t
   f->pos = (uint16_t)pos;
   f->parent = parent;
   if (kind->mounted || kind->disappear) f->flags |= MOS_FRAME_UNSEEN, row_add(&unseen, f);
+  if (kind->title) row_add(&titled, f), title_due = true;
   return f;
 }
 
@@ -228,6 +231,14 @@ void mos_global_add(mos_inst *service, void *slot) {
   queue.mixed = queue.count > 0, later.mixed = later.count > 0;
 }
 
+#if defined(MOS_TESTS)
+void mos_global_end(mos_inst *service) {
+  global_count--;
+  for (uint32_t i = service->frame.index; i < global_count; i++) (globals[i] = globals[i + 1]).inst->frame.index = i;
+  mos_frame_remove(&service->frame, false);
+}
+#endif
+
 mos_node mos_node_after(mos_frame *f, uint32_t pos) {
   uint32_t index = 0;
   for (pos++; f; f = f->up) {
@@ -258,9 +269,12 @@ void mos_frame_nodes(mos_frame *f, void (*each)(mos_node node)) {
 
 void mos_queue(mos_frame *f) {
   f->flags |= MOS_FRAME_QUEUED;
+  title_due = true;
   // What comes before the place where a pass is had its turn.
   row_add(!place.up || order(&place, f) < 0 ? &queue : &later, f);
 }
+
+static void say_titles(void);
 
 static void spread(void) {
   // A change can go on through services that use others, in any order.
@@ -413,6 +427,7 @@ void mos_settle(void) {
     if (over && (watched || fetched || views_wait())) endless();
     if (!watched && !fetched) update_views();
   }
+  say_titles();
   rounds = 0;
   mos_circles_free(false);
   mos_turn++;
@@ -451,18 +466,66 @@ void mos_resized(void *cx, mos_size size) {
 typedef struct window {
   mos_frame *main;
   mos_around *around;
+  mos_str title; // that components have given it, or its own if none does any more. Null if none ever did
+  mos_str own;   // null is that of the app
   struct window *next;
 } window;
 static window *windows;
+static bool titles_said; // by components, the last time
 static uint32_t window_order;
 
 // While the main component of a window is made, it has no window yet.
 static window *opening;
 static const mos_kind empty_window = {.name = "nothing", .size = sizeof(mos_frame)};
-static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME}; // for services that are there without a window
+static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME, .now.storage_problem = MOS_NO_CASE}; // for services that are there without a window
+
+static const mos_frame *main_of(const mos_frame *f) {
+  while (f && f->up) f = f->up;
+  return f;
+}
+
+// Of the components that say a title, the last one in the order of the tree counts. What it is in comes before a component.
+static mos_str title_in(const mos_frame *main) {
+  // Frames got their place in the tree after they were noted.
+  titled.mixed = true;
+  row_sort(&titled);
+  for (uint32_t i = titled.count; i--;) {
+    mos_frame *f = titled.items[i];
+    mos_str title = main_of(f) == main ? f->kind->title((mos_inst *)f) : NULL;
+    if (title) return title;
+  }
+  return NULL;
+}
+
+// At the end of a turn.
+static void say_titles(void) {
+  if (!title_due) return;
+  title_due = false;
+  if (!titled.count && !titles_said) return;
+  titles_said = false;
+  for (window *w = windows; w; w = w->next) {
+    mos_str title = title_in(w->main);
+    if (title) titles_said = true;
+    else if (!w->title) continue;
+    else title = w->own ? mos_str_keep(w->own) : mos_str_utf8(mos_program->title, strlen(mos_program->title));
+    if (w->title && mos_str_eq(title, w->title)) {
+      mos_str_drop(title);
+      continue;
+    }
+    mos_str_set_some(&w->title, title);
+    mos_window_set_title(w->main->parent, title);
+  }
+}
+
+#if defined(MOS_TESTS)
+mos_str mos_title_in(const mos_frame *main) {
+  mos_str title = title_in(main);
+  return title ? title : MOS_EMPTY;
+}
+#endif
 
 static mos_around *around_of(const mos_frame *f) {
-  while (f && f->up) f = f->up;
+  f = main_of(f);
   for (window *w = windows; w; w = w->next)
     if (w->main == f) return w->around;
   return opening ? opening->around : windows ? windows->around : &nowhere;
@@ -497,6 +560,8 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
   if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
+  if (old.fonts != new.fonts) cells |= 1 << MOS_AROUND_FONTS;
+  if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
@@ -518,7 +583,7 @@ void mos_around_enter(mos_around **at, mos_frame *up, uint32_t pos, uint32_t the
 
 static window *begin_window(const mos_surroundings *around) {
   window *w = mos_alloc(sizeof *w);
-  *w = (window){NULL, mos_alloc(sizeof(mos_around)), windows};
+  *w = (window){NULL, mos_alloc(sizeof(mos_around)), NULL, NULL, windows};
   *w->around = (mos_around){.owners = 1, .now = *around, .theme = MOS_NO_THEME};
   return opening = w;
 }
@@ -533,6 +598,7 @@ static mos_frame *end_window(window *w, mos_frame *main) {
 }
 mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
   window *w = begin_window(around);
+  w->own = mos_program->windows[number].title;
   return end_window(w, mos_program->windows[number].open(root));
 }
 mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings *around) {
@@ -549,6 +615,7 @@ void mos_window_closed(mos_frame *main) {
   window *w = *at;
   mos_frame_remove(main, true);
   *at = w->next;
+  mos_str_drop_some(w->title);
   mos_around_drop(w->around);
   mos_free(w, sizeof *w);
   mos_settle();
@@ -567,8 +634,8 @@ void mos_end(void) {
   if (ends) mos_settle();
   if (globals) mos_free(globals, global_room * sizeof *globals);
   globals = NULL, global_room = 0;
-  row *rows[] = {&queue, &later, &unseen};
-  for (int i = 0; i < 3; i++) {
+  row *rows[] = {&queue, &later, &unseen, &titled};
+  for (int i = 0; i < 4; i++) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);
     row_free(rows[i]);
   }

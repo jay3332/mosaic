@@ -1,10 +1,14 @@
 //! Browsers: the page has one canvas with a context of WebGL 2, which is always current. Its content stays from frame to
 //! frame.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use mosaic_paint::IRect;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-/// The context.
+static IS_USED: AtomicBool = AtomicBool::new(false);
+
+/// The context. There is only one at a time, because whoever paints remembers what is bound, and wouldn't hear of others.
 pub(crate) struct Context;
 
 /// The canvas.
@@ -14,6 +18,9 @@ impl Context {
     /// # Safety
     /// There is nothing to know. This is unsafe because it is elsewhere.
     pub unsafe fn new(_: RawDisplayHandle, _: Option<RawWindowHandle>) -> Result<Self, String> {
+        if IS_USED.swap(true, Ordering::Relaxed) {
+            return Err("the canvas is painted by another one".into());
+        }
         Ok(Self)
     }
 
@@ -34,6 +41,12 @@ impl Context {
 
     pub fn enter(&self, _: Option<&Surface>) -> bool {
         true
+    }
+}
+
+impl Drop for Context {
+    fn drop(&mut self) {
+        IS_USED.store(false, Ordering::Relaxed);
     }
 }
 

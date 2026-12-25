@@ -64,7 +64,7 @@ component Pair { "one"  "two" }        // error component.root
 What needs the size of the instance waits until it is known (#sec("execution-size")).
 
 #algorithm("Remove an instance", takes: [an instance])[
-  + Remove what its views show, from last to first, and each thing's contents before the thing itself.
+  + Remove the instances in its views, from last to first, in the same way (#sec("execution-life")).
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
   + Run the `defer`s of every `mount` that has ended, the last `mount` first, and in it the last `defer` first.

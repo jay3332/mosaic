@@ -234,9 +234,3 @@ test "settings are kept while one types" {
   view.find(.text_field, label: "Username").type(" ana ")
   expect storage.values == ["github.username": "ana"]
 }
-
-/// What was copied last.
-service TestClipboard for clipboard {
-  state text = ""
-  func write_text(text: string) { self.text = text }
-}

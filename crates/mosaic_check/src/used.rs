@@ -1,7 +1,7 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_ir::{CompId, FuncId, GlobalId};
+use mosaic_ir::{CompId, FuncId, GlobalId, ServiceId};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::ItemKind;
 
@@ -95,8 +95,8 @@ fn check_what_is_used(project: &Project, library: &[&str], shown: Option<FileId>
     project.parse(project.files().filter(|file| !project.has_icons(*file)));
     let icons = used_icons(project);
     let checked = on_large_stack(|| {
-        let check = |icons: &[_]| check_with(project, library, shown, icons);
-        check(&icons).or_else(|| check(&[]))
+        check_with(project, library, shown, &icons)
+            .or_else(|| check_with(project, library, shown, &[]))
     });
     checked.expect("nothing stops it with all icons")
 }
@@ -171,6 +171,14 @@ impl Checker<'_> {
     pub fn uses_comp(&mut self, id: CompId) {
         if self.used.is_on && self.used.comps.insert(id) {
             self.used.open_comps.push(id);
+        }
+    }
+
+    /// Notes that code outside of components uses a service, such as `on stop` of an app or a function. For what components consume
+    /// see [`Self::uses_defaults`].
+    pub fn uses_service(&mut self, id: ServiceId) {
+        if let Some(comp) = self.program.services[id].default {
+            self.uses_comp(comp);
         }
     }
 
@@ -288,6 +296,7 @@ impl Checker<'_> {
                 }
             }
             Owner::Service(of) => {
+                self.uses_service(of);
                 if let Some(at) = place(&self.program.services[of].methods) {
                     let all = self
                         .program

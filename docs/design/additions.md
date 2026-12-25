@@ -573,7 +573,7 @@ app Needle {
 }
 ```
 
-**`asset(path)`** is a constant for a file of the package. The path is a string without computed parts, from the folder of `mosaic.toml`. The ending says the type, without regard to capital letters, and one table in one place has them: `png jpg jpeg webp gif svg` give `image`; `mp3 wav flac m4a ogg opus mp4 webm` give `Media`; `vtt` gives `string`; `glb` gives `ModelData` ([things in space](space.md)). For a `Media`, the tool reads `length` and `size` while it builds. `image` and `asset` for pictures come first, as entry 26 needs them.
+**`asset(path)`** is a constant for a file of the package. The path is known while the program is built ([websites 3](websites.md#3-contents)), and starts at the folder of `mosaic.toml`. The ending says the type, without regard to capital letters, and one table in one place has them: `png jpg jpeg webp gif svg` give `image`; `mp3 wav flac m4a ogg opus mp4 webm` give `Media`; `vtt` gives `string`; `glb` gives `ModelData` ([things in space](space.md)). For a `Media`, the tool reads `length` and `size` while it builds. `image` and `asset` for pictures come first, as entry 26 needs them.
 
 **`Media`** has `address: string`, `title`, `by`, `album`, `cover: image?`, `length: Duration?`, `size: Size?`, and `Media.url("https://…")`. Two with the same address are the same recording, whatever their titles are.
 
@@ -737,7 +737,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Sticky views (36, 37) | They lie above their siblings, unless these have a larger `z`. What they cover doesn't count as visible when something is scrolled into view | Nobody wants to see lines through a heading |
 | Going to a place (39) | An address with `#part` scrolls to the view with this `id`, so that it is at the top, below what sticks there. `focus.to` scrolls as little as possible, as before | |
 | Layers (L 5, L 6, L 20) | A layer that belongs to a view stays 8px away from the edges of the window, if there is room. It begins with the looks of texts of the window, not with those around the place where it is written. It grows out of its anchor: `transform_origin` that nobody has set is the corner or the middle of the edge that touches the anchor | The library had to repair each of these in four places |
-| Lengths from the own size (59) | A length that is made from `self.width` counts like a percentage: for the natural width as if it weren't there, for the least width as 0. The same for heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
+| Lengths from the own size (59) | A component that uses `self.width` counts for the widths around it as if it showed nothing, only with its padding, border and limits. The same for `self.height` and heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
 | `min_height` where space is unlimited (60) | What fills in a `Scroll` is at least as high as its content needs. `min_height` can only add to that. The same sideways | "At least" must not hide the end of a page. In CSS it is the same |
 | Weights in a row as wide as its content (L 12) | Its natural width is the largest `natural width / weight` of the children that fill, times all their weights, and the others beside it | Two halves of equal width need twice the wider one |
 | Limits (72, L 14) | `min_width` and the others also take percentages. The larger limit gives way to the smaller one: `min_width: 256px, max_width: 100%` is "256px, but never more than there is" | It changes the case where both are set and contradict each other. Until now the least size won, and nobody has asked for that |
@@ -835,7 +835,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 - `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
 - `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
 - `Random(seed: 1)`, a struct with the members of `random`, by the algorithm of chapter 19 (174).
-- `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes one wherever it takes a text. `Method.options`, `Request(redirects:)` and `Response.url` (176).
+- `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes texts, so it is `http.get(address.text())`: a function that takes both would need a rule of its own in the language. `Method.options`, `Request(redirects:)` and `Response.url` (176).
 - `SplitPane(keep: .first)`, `.second` or `.share`: what stays when the window changes (175). A `Menu` is as high as its entries if there is room, and `max_height` counts.
 - `canvas.clip` takes a `Path`, and both `clip` and `fill_path` take a `fill_rule` (172). A hole is a path with a second outline and `.even_odd`.
 - An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). `T??` stays a type of its own, as chapter 4 has it: `get` of a `Map<string, int?>` gives one.

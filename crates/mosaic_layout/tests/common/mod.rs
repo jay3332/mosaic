@@ -127,6 +127,10 @@ pub struct Node {
     pub apart: Option<f32>,
     /// See [`Tree::one_line`].
     pub one_line: Option<f32>,
+    /// See [`Tree::uses_width`].
+    pub uses_width: bool,
+    /// See [`Tree::uses_height`].
+    pub uses_height: bool,
     /// The direction in it, if it isn't that of its parent. See [`Tree::is_rtl`].
     pub rtl: Option<bool>,
     /// The limits of each run of the program.
@@ -258,6 +262,12 @@ impl Tree for Arena {
     fn one_line(&self, id: u32) -> Option<f32> {
         self.nodes[id as usize].one_line
     }
+    fn uses_width(&self, id: u32) -> bool {
+        self.nodes[id as usize].uses_width
+    }
+    fn uses_height(&self, id: u32) -> bool {
+        self.nodes[id as usize].uses_height
+    }
     fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
         let node = &self.nodes[id as usize];
         node.runs.borrow_mut().push(limits);
@@ -357,6 +367,8 @@ pub struct Choices {
     pub programs: bool,
     /// `Layer`s anywhere in the tree.
     pub layers: bool,
+    /// Half of the containers are a `Grid`.
+    pub grids: bool,
 }
 
 pub const ALIGNS: [Align; 11] = [
@@ -400,20 +412,50 @@ fn random_edges(rng: &mut Rng, most: i32) -> Edges {
     }
 }
 
+/// `.fit(min: least)`
+pub fn fit(least: f32) -> Tracks {
+    Tracks::Fit {
+        least,
+        most: Tracks::NO_LIMIT,
+        fills: false,
+    }
+}
+
+fn random_list(rng: &mut Rng) -> Vec<Extent> {
+    (0..1 + rng.below(4))
+        .map(|_| match rng.below(6) {
+            0 | 1 => Extent::Hug,
+            2 => Extent::Px(rng.from(0, 90)),
+            3 => Extent::Fill(rng.pick(&[2.0, 0.5, 0.25])),
+            _ => Extent::Fill(1.0),
+        })
+        .collect()
+}
+
 pub fn random_tracks(rng: &mut Rng) -> Tracks {
     match rng.below(10) {
         0..3 => Tracks::Count(1 + rng.below(4) as u16),
-        3..5 => Tracks::Fit(rng.from(30, 160)),
-        _ => Tracks::List(
-            (0..1 + rng.below(4))
-                .map(|_| match rng.below(6) {
-                    0 | 1 => Extent::Hug,
-                    2 => Extent::Px(rng.from(0, 90)),
-                    3 => Extent::Fill(rng.pick(&[2.0, 0.5, 0.25])),
-                    _ => Extent::Fill(1.0),
-                })
-                .collect(),
-        ),
+        3..5 => fit(rng.from(30, 160)),
+        _ => Tracks::List(random_list(rng).into()),
+    }
+}
+
+/// What came later than the others. It has numbers of its own, so that a tree keeps everything else that it had in older reports.
+fn random_later(rng: &mut Rng, kind: NodeKind, style: &mut LayoutStyle) {
+    if style.column_span > 1 && rng.chance(25) {
+        style.column_span = u16::MAX;
+    }
+    if kind != NodeKind::Grid {
+        return;
+    }
+    if rng.chance(45) {
+        style.rows = Some(random_list(rng).into());
+    }
+    if let Tracks::Fit { most, fills, .. } = &mut style.columns {
+        *fills = rng.chance(50);
+        if rng.chance(50) {
+            *most = 1 + rng.below(5) as u16;
+        }
     }
 }
 
@@ -481,6 +523,7 @@ pub fn random_style(rng: &mut Rng, kind: NodeKind) -> LayoutStyle {
     if kind == NodeKind::Scroll {
         style.axis = rng.pick(&[Axis::Vertical, Axis::Vertical, Axis::Horizontal, Axis::Both]);
     }
+    random_later(&mut Rng(!rng.0), kind, &mut style);
     style
 }
 
@@ -535,6 +578,11 @@ pub fn random_node(
             82..90 => NodeKind::Canvas,
             _ => NodeKind::Box,
         }
+    };
+    let kind = if choices.grids && deep && inner && Rng(!rng.0).chance(50) {
+        NodeKind::Grid
+    } else {
+        kind
     };
     let style = random_style(rng, kind);
     let id = arena.add(parent, kind, style);
@@ -600,6 +648,23 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
         }
         if node.kind == Some(NodeKind::Custom) && rng.chance(20) {
             node.program = Program::Whole;
+        }
+    }
+    arena
+}
+
+/// The same tree, but some of its views go by their own size, and some pictures aren't there yet.
+pub fn random_tree_by_size(seed: u64, choices: Choices) -> Arena {
+    let mut arena = random_tree(seed, choices);
+    let mut rng = Rng(seed ^ 0x51_2E);
+    for node in &mut arena.nodes {
+        node.uses_width = rng.chance(6);
+        node.uses_height = rng.chance(6);
+    }
+    let mut rng = Rng(seed ^ 0x1_4AD);
+    for node in &mut arena.nodes {
+        if node.kind == Some(NodeKind::Image) && rng.chance(15) {
+            node.picture = Size::default();
         }
     }
     arena

@@ -78,7 +78,8 @@ fn our_own_title_bar_works_and_colors_come_from_files() {
     let bar = |desk: &mut Desk| desk.picture(0).at(window.left + 100, window.top - 18);
     until("a light title bar", || bar(&mut desk) == [0xeb; 3]);
     let file = desk.folder.join("config/kdeglobals");
-    let dark = "[Colors:Window]\nBackgroundNormal=42,46,50\n[KDE]\nAnimationDurationFactor=1\n";
+    let dark = "[Colors:Window]\nBackgroundNormal=42,46,50\n[KDE]\nAnimationDurationFactor=1\n\
+                [Colors:Selection]\nBackgroundNormal=61,174,233\n[General]\nfont=Noto Sans,12,-1,5,50,0,0,0,0,0\n";
     std::fs::write(file, dark).unwrap();
     // As KDE's settings do it.
     output(desk.command("dbus-send").args([
@@ -87,7 +88,11 @@ fn our_own_title_bar_works_and_colors_come_from_files() {
         "/kdeglobals",
         "org.kde.kconfig.notify.ConfigChanged",
     ]));
-    probe.wait_for(&["appearance", "dark: true, reduced_motion: false"]);
+    probe.wait_for(&[
+        "appearance",
+        "dark: true, reduced_motion: false",
+        "accent: Some([61, 174, 233]), text_scale: 1.2",
+    ]);
     until("a dark title bar", || bar(&mut desk) == [0x30; 3]);
     let from = desk.global(window, 484.0, 100.0);
     desk.drag(from, (from.0 + 40.0, from.1));

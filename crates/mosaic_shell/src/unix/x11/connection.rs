@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use super::ffi::*;
+use crate::clipboard::MAX_BYTES;
 use crate::platform::dl::missing;
 use crate::shell::Error;
 
@@ -307,7 +308,7 @@ impl Connection {
                 (self.x.XFree)(data.cast());
                 offset += (items as usize * format as usize / 32) as c_long;
             }
-            if left == 0 || self.is_broken() {
+            if left == 0 || out.len() > MAX_BYTES || self.is_broken() {
                 return (kind, out);
             }
         }
@@ -318,6 +319,44 @@ impl Connection {
         let (_, bytes) = self.property(window, name, false);
         let (longs, _) = bytes.as_chunks::<{ size_of::<c_ulong>() }>();
         longs.iter().map(|b| c_ulong::from_ne_bytes(*b)).collect()
+    }
+
+    /// The numbers of these names.
+    pub(super) fn atoms(&self, names: &[impl AsRef<str>]) -> Vec<Atom> {
+        let names = names.iter().map(|name| CString::new(name.as_ref()));
+        let names: Vec<_> = names.map(Result::unwrap_or_default).collect();
+        let pointers: Vec<_> = names.iter().map(|name| name.as_ptr()).collect();
+        let mut atoms = vec![0; names.len()];
+        let count = names.len() as c_int;
+        // SAFETY: both arrays have as many entries as passed, and the names are C strings.
+        unsafe {
+            (self.x.XInternAtoms)(
+                self.display,
+                pointers.as_ptr(),
+                count,
+                0,
+                atoms.as_mut_ptr(),
+            );
+        }
+        atoms
+    }
+
+    /// The names of these numbers. What isn't one has none.
+    pub(super) fn atom_names(&self, atoms: &[Atom]) -> Vec<String> {
+        // Not all at once with `XGetAtomNames`: after a number that the server doesn't know, libX11 1.8 loses the answers to later requests.
+        let name = |&atom: &Atom| {
+            // SAFETY: the name is a C string that is ours, or null for a number that the server doesn't know. The error is ignored.
+            unsafe {
+                let name = (self.x.XGetAtomName)(self.display, atom);
+                if name.is_null() {
+                    return None;
+                }
+                let text = CStr::from_ptr(name).to_string_lossy().into_owned();
+                (self.x.XFree)(name.cast());
+                Some(text)
+            }
+        };
+        atoms.iter().filter(|&&a| a != 0).filter_map(name).collect()
     }
 
     /// Sends a client message with 32 bit items.

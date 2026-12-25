@@ -175,7 +175,7 @@ props! {
     OffsetY = "offset_y": F32, Paint, animatable;
     /// Paint order among siblings; higher is in front.
     Z = "z": I32, Paint;
-    /// Grid columns covered.
+    /// Grid columns covered. Any number larger than there can be is all of them.
     ColumnSpan = "column_span": I32, Layout;
     /// Grid rows covered.
     RowSpan = "row_span": I32, Layout;
@@ -396,6 +396,8 @@ props! {
     MinHeightSize = "min_height_size": Extent, Layout;
     /// A greatest height that isn't a length. It counts where `MaxHeight` is NaN.
     MaxHeightSize = "max_height_size": Extent, Layout;
+    /// The first rows of a `Grid`, as `Tracks.list`. The others hug.
+    Rows = "rows": Tracks, Layout;
     /// Which way everything in this view runs, whatever the language is: a [`TextDirection`]. Its own `pad_start`, `offset_x` and so on go by
     /// it too, but not where the view itself stands.
     Direction = "direction": Enum, Layout, inherited;
@@ -624,6 +626,10 @@ named_enum! {
         ResizeHorizontal = "resize_horizontal",
         /// Resize up and down.
         ResizeVertical = "resize_vertical",
+        /// Resize from the bottom left or top right corner.
+        ResizeDiagonalUp = "resize_diagonal_up",
+        /// Resize from the top left or bottom right corner.
+        ResizeDiagonalDown = "resize_diagonal_down",
         /// Not possible.
         NotAllowed = "not_allowed",
         /// Busy.

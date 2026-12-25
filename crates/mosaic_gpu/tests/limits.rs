@@ -11,7 +11,7 @@ mod common;
 
 use calls::{Call, Manner, Random, play, shrink};
 use checked::checked;
-use common::compare;
+use common::{compare, left_out};
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Canvas, Gpu, Load, Lost, Stats, Target};
 use mosaic_paint::{
@@ -22,6 +22,7 @@ use mosaic_paint::{
 
 const WHITE: Color = Color::WHITE;
 const RED: Color = Color::rgb(200, 30, 40);
+const RECT: Rect = Rect::new(20.0, 10.0, 60.0, 30.0);
 
 fn software(width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap {
     let mut out = Pixmap::new(width, height);
@@ -122,6 +123,25 @@ fn more_masks_than_fit_on_a_page() {
         // The masks of a frame are 5 MB.
         assert!(most < 24 << 20, "{limit}: {most}");
     }
+}
+
+/// Only pixels along edges take memory, in rows of tiles that are narrower than the window. These would be higher together
+/// than a texture can be.
+#[test]
+fn a_fine_grid_all_over_a_window() {
+    let Some((gpu, _)) = checked(1024) else {
+        return;
+    };
+    let mut grid = Path::new();
+    for i in 0..=25 {
+        let at = 40.0 * i as f32 - 1.0;
+        grid.rect(Rect::new(at, 0.0, 2.0, 1024.0));
+        grid.rect(Rect::new(0.0, at, 1024.0, 2.0));
+    }
+    same(&gpu, 1024, 1024, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 1024.0, 1024.0), WHITE);
+        p.fill_path(&grid, FillRule::NonZero, &RED.into());
+    });
 }
 
 #[test]
@@ -845,6 +865,8 @@ fn the_context_goes_away_at_any_time() {
             if r.is_err() {
                 break r;
             }
+            // A picture in which something is missing doesn't come out as if it were right.
+            assert!(seen.borrow().calls <= start + at, "{at}");
             frames += 1;
             assert!(frames < 100);
         };
@@ -855,13 +877,47 @@ fn the_context_goes_away_at_any_time() {
     }
 }
 
-/// Memory of this process, in kilobytes.
-#[cfg(target_os = "linux")]
-fn resident() -> usize {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = text.lines().find_map(|l| l.strip_prefix("VmRSS:"));
-    let number = line.and_then(|l| l.split_whitespace().next()?.parse().ok());
-    number.unwrap_or_default()
+/// Drivers say once that there was no memory, and then go on as if nothing had happened.
+#[test]
+fn without_memory_everything_has_to_be_made_again() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    if !gpu.info().software {
+        return left_out("a real graphics processor may find that much memory");
+    }
+    let huge = TextureInfo::new(16384, 16384, Format::Rgba32f);
+    let made = gpu.with_renderer(|r| {
+        r.device().texture(&huge);
+    });
+    assert_eq!(made, Err(Lost));
+    assert_eq!(gpu.picture(10, 10, |_| ()).err(), Some(Lost));
+}
+
+/// There may be textures of 32768 pixels, but quads have smaller numbers.
+#[test]
+fn a_picture_that_is_wider_than_others_can_be() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let most = gpu.info().max_texture;
+    let width = most + 6;
+    let all = Rect::new(0.0, 0.0, width as f32, 2.0);
+    let is = gpu.picture(width, 2, |p| p.fill_rect(all, WHITE)).unwrap();
+    for (i, pixel) in is.pixels().iter().enumerate() {
+        let right = if i as u32 % width < most { u32::MAX } else { 0 };
+        assert_eq!(*pixel, right, "{most}, {i}");
+    }
+}
+
+/// Nobody can have so many pixels, so nobody looks for the memory.
+#[test]
+fn a_picture_that_is_too_large() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let is = gpu.picture(100_000, 100_000, |p| p.fill_rect(RECT, WHITE));
+    assert!(is.is_err());
 }
 
 #[test]
@@ -895,15 +951,11 @@ fn nothing_is_left_after_thousands_of_frames() {
         .unwrap();
         if i > 1000 && i % 100 == 99 {
             let seen = seen.borrow();
-            #[cfg(target_os = "linux")]
-            let memory = resident();
-            #[cfg(not(target_os = "linux"))]
-            let memory = 0;
             marks.push((
                 seen.textures.len(),
                 seen.buffers.len(),
                 seen.bytes(),
-                memory,
+                common::resident(),
             ));
         }
     }
@@ -1084,4 +1136,36 @@ fn a_refused_shader_does_not_take_the_others_with_it() {
         .unwrap();
     assert_eq!(seen.borrow().refuse, None);
     same(&gpu, 200, 100, &|p| layer(p, Blend::Normal, 5.0));
+}
+
+/// Nothing is painted where the result would be, so nobody may look there: textures begin with whatever was in the memory
+/// before.
+#[test]
+fn what_cannot_be_blurred_is_left_out() {
+    for is_layer in [true, false] {
+        let Some((gpu, seen)) = checked(16384) else {
+            return;
+        };
+        let next = seen.borrow().pipelines;
+        seen.borrow_mut().refuse = Some(next);
+        for _ in 0..2 {
+            let is = gpu
+                .picture(200, 100, |p| {
+                    p.fill_rect(Rect::new(0.0, 0.0, 200.0, 100.0), WHITE);
+                    if is_layer {
+                        p.push_layer(&Layer {
+                            blur: 5.0,
+                            ..Layer::new(Rect::new(0.0, 0.0, 200.0, 100.0))
+                        });
+                        p.fill_rect(RECT, RED);
+                        p.pop_layer();
+                    } else {
+                        p.backdrop_blur(&RECT.into(), 5.0);
+                    }
+                })
+                .unwrap();
+            assert_eq!(seen.borrow().refuse, None);
+            assert!(is.pixels().iter().all(|p| *p == u32::MAX));
+        }
+    }
 }

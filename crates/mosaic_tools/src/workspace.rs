@@ -4,7 +4,7 @@
 mod tests;
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
@@ -12,7 +12,7 @@ use std::{env, fs};
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
 use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Publish, Version};
-use mosaic_check::{Checked, Project};
+use mosaic_check::{Checked, Project, Seen};
 
 use crate::answer::Failure;
 use crate::report::{Report, View, count};
@@ -63,7 +63,8 @@ pub struct MemoryPackage {
     pub language: Option<String>,
     /// The packages that its imports find: their names there, and their folders.
     pub uses: Vec<(String, String)>,
-    /// The pictures in it, such as `images/logo.png`. Of others, `asset` says that they aren't there.
+    /// The pictures in it, such as `images/logo.png`. Of others, `asset` says that they aren't there. Only their names are known, so a text
+    /// or bytes from one are empty.
     pub assets: Vec<String>,
 }
 
@@ -73,8 +74,8 @@ struct Found {
     checked: OnceCell<Checked>,
     /// The same without what the program doesn't use, where nobody has asked for more than what is wrong.
     used: OnceCell<Arc<Checked>>,
-    /// What is wrong, where a stage has found it.
-    problems: OnceCell<Vec<Diagnostic>>,
+    /// What is wrong, and the files that this depends on besides the modules, where a stage has found it.
+    problems: OnceCell<(Vec<Diagnostic>, Vec<Seen>)>,
     /// The program for a stage.
     scripts: RefCell<Vec<Arc<Script>>>,
 }
@@ -140,7 +141,8 @@ impl Workspace {
                 loaded.project.set_language(id, language, Span::default());
             }
             for asset in &package.assets {
-                loaded.project.add_asset(id, asset);
+                // Nobody has said what is in it.
+                loaded.project.add_asset(id, asset, []);
             }
             loaded.packages.push(LoadedPackage {
                 id,
@@ -278,31 +280,69 @@ impl Workspace {
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
     /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        let Found { checked, used, .. } = &self.found;
-        let problems = if let Some(checked) = checked.get() {
-            &checked.diagnostics
-        } else if used.get().is_none()
-            && let Some(problems) = self.found_by_stage()
-        {
-            problems
-        } else {
-            let used = used.get_or_init(|| mosaic_check::diagnose(self.project()).into());
-            &used.diagnostics
-        };
         let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
-        let problems = problems.iter().filter(move |d| d.is_error() || !is_std(d));
+        let problems = (self.problems().0.iter()).filter(move |d| d.is_error() || !is_std(d));
         self.loaded.diagnostics.iter().chain(problems)
     }
 
-    /// What is wrong, if a stage has looked at everything.
-    fn found_by_stage(&self) -> Option<&Vec<Diagnostic>> {
-        let problems = &self.found.problems;
-        if problems.get().is_none() {
-            let scripts = self.found.scripts.borrow();
-            let known = scripts.iter().find_map(|script| script.of_everything());
-            let _ = problems.set(known?.to_vec());
+    /// What is wrong in the modules, and the other files that matter to them.
+    fn problems(&self) -> (&[Diagnostic], &[Seen]) {
+        let Found { checked, used, .. } = &self.found;
+        if let Some(checked) = checked.get() {
+            return (&checked.diagnostics, &checked.seen);
         }
-        problems.get()
+        if used.get().is_none()
+            && let Some((problems, seen)) = self.found_by_stage()
+        {
+            return (problems, seen);
+        }
+        let used = used.get_or_init(|| mosaic_check::diagnose(self.project()).into());
+        (&used.diagnostics, &used.seen)
+    }
+
+    /// The same, if a stage has looked at everything.
+    fn found_by_stage(&self) -> Option<&(Vec<Diagnostic>, Vec<Seen>)> {
+        let found = &self.found.problems;
+        if found.get().is_none() {
+            let scripts = self.found.scripts.borrow();
+            let known = scripts.iter().find_map(|script| {
+                let problems = script.of_everything()?;
+                Some((problems.to_vec(), script.seen().to_vec()))
+            });
+            let _ = found.set(known?);
+        }
+        found.get()
+    }
+
+    /// The files and folders besides the modules that the program depends on, such as those that `asset` names. This checks it, if
+    /// nobody has yet.
+    pub fn seen(&self) -> Vec<Seen> {
+        let known = self.known_seen();
+        known.unwrap_or_else(|| self.problems().1.to_vec())
+    }
+
+    /// The same, each once, if the program was checked for whatever reason.
+    fn known_seen(&self) -> Option<Vec<Seen>> {
+        let checked = self.found.checked.get().map(|checked| &checked.seen[..]);
+        let used = self.found.used.get().map(|used| &used.seen[..]);
+        let problems = self.found.problems.get().map(|(_, seen)| &seen[..]);
+        let scripts = self.found.scripts.borrow();
+        let all = checked.into_iter().chain(used).chain(problems);
+        let all: Vec<&[Seen]> = all
+            .chain(scripts.iter().map(|script| script.seen()))
+            .collect();
+        if all.is_empty() {
+            return None;
+        }
+        let mut known = HashSet::new();
+        let seen = all.into_iter().flatten();
+        Some(seen.filter(|one| known.insert(*one)).cloned().collect())
+    }
+
+    /// Whether what is known is out of date, because of a file that isn't a module.
+    fn is_outdated(&self) -> bool {
+        let seen = self.known_seen().unwrap_or_default();
+        seen.iter().any(Seen::has_changed)
     }
 
     /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
@@ -402,9 +442,12 @@ impl Workspace {
 
     /// Whether a file belongs to the user, and not to the library or a repository of somebody else.
     pub fn can_edit(&self, file: FileId) -> bool {
-        self.place(file)
-            .and_then(|place| self.package_around(place))
-            .is_some_and(|package| package.git.is_none())
+        let place = self.place(file);
+        match place.and_then(|place| self.package_around(place)) {
+            Some(package) => package.git.is_none(),
+            // One in another folder that `mosaic.toml` names, which only a package of the user can do.
+            None => place.is_some() && SourceMap::is_found(file),
+        }
     }
 
     /// Whether a place belongs to one of the packages.
@@ -511,17 +554,18 @@ impl Workspace {
             return Err(nothing_to_open(&self.path, &new));
         }
         let old = std::mem::replace(&mut self.loaded, new);
+        self.loaded.project.go_on_after(&old.project);
         self.unsaved.clear();
         for (place, text) in std::mem::take(&mut self.texts) {
             self.put(&place, &text);
             self.texts.insert(place, text);
         }
-        if !has_same_files(&old, &self.loaded) {
+        if old.diagnostics != self.loaded.diagnostics || !has_same_files(&old, &self.loaded) {
             self.found = Found::default();
             return Ok(true);
         }
         // Then the syntax trees of files that are as they were can stay.
-        let mut has_changed = old.diagnostics != self.loaded.diagnostics;
+        let mut has_changed = self.is_outdated();
         let mut project = old.project;
         let new = &self.loaded.project;
         for file in new.files().chain(new.translations()) {
@@ -538,13 +582,13 @@ impl Workspace {
         Ok(has_changed)
     }
 
-    /// Something without code has changed, such as a picture, which [`Self::refresh`] doesn't look at. What was found out about the program
-    /// may be wrong now.
+    /// Something without code has changed, such as a picture, and [`Self::refresh`] may not have noticed, because it only looks at the
+    /// time and the size. What was found out about the program may be wrong now.
     pub fn forget(&mut self) {
         self.found = Found::default();
     }
 
-    /// Folders and files whose changes matter to this program.
+    /// Folders and files whose changes matter to this program, besides those of [`Self::seen`].
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut places = Vec::new();
         for package in &self.loaded.packages {

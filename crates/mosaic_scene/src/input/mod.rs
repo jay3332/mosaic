@@ -214,7 +214,7 @@ impl Scene {
         let off = !self.is_reachable(ix, self.front_modal());
         match action {
             AssistAction::Press if self.can_click(ix) && !off => {
-                self.click_without_pointer(ix, Modifiers::default(), host);
+                self.click_without_pointer(ix, PointerKind::Assistive, Modifiers::default(), host);
             }
             AssistAction::Press | AssistAction::Focus => {
                 let Some(ix) = self.first_that_can_focus(ix) else {

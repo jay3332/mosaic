@@ -55,17 +55,25 @@ impl<'a> Docs<'a> {
         library: &'a Library<'a>,
         question: &str,
         named: Vec<Topic>,
-        found: Vec<Topic>,
+        mut found: Vec<Topic>,
     ) -> Self {
         let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
+        let is_for_tests = |topic: &Topic| {
+            let page = library.page(*topic);
+            page.is_some_and(|page| library.is_for_tests(page))
+        };
         let mut shown = named;
         let mut others = Vec::new();
+        // Whoever asks for a `title` means that of a page, and not what a test sees of it, if there is something else at all.
+        let is_only_in_tests = |topic: &Topic| !is_whole(topic) && is_for_tests(topic);
+        if !question.contains('.')
+            && shown.iter().all(is_only_in_tests)
+            && found.first().is_some_and(|topic| !is_for_tests(topic))
+        {
+            found.append(&mut shown);
+        }
         if let Some(first) = shown.first().copied() {
             let is_built_in = library.is_built_in(first);
-            let is_for_tests = |topic: &Topic| {
-                let page = library.page(*topic);
-                page.is_some_and(|page| library.is_for_tests(page))
-            };
             let is_shown = |topic: &Topic| {
                 *topic == first || is_whole(topic) || !is_built_in && !is_for_tests(topic)
             };

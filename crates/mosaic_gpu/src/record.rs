@@ -574,6 +574,8 @@ pub(crate) struct Recorder {
     pub programs: Option<Box<dyn Runner>>,
     pub coverage: Coverage,
     pub scratch: Vec<u8>,
+    /// How long that had to be at most since the last frame.
+    pub needed: usize,
     pub parts: Vec<IRect>,
     /// What everything that looks at its backdrop covers. If any of its pixels are painted, all must be.
     pub backdrops: Vec<IRect>,
@@ -599,6 +601,7 @@ impl Recorder {
             programs: None,
             coverage: Coverage::new(),
             scratch: Vec::new(),
+            needed: 0,
             parts: Vec::new(),
             backdrops: Vec::new(),
             background: None,

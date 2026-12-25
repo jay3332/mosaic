@@ -452,6 +452,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_text",
 ]
 
 [[package]]

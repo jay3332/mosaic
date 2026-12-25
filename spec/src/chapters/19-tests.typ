@@ -51,6 +51,16 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
 
+Writing works there: `write_text` gives `true`, and `storage.problem` is `none`. For a program that has to cope with something else, a test can give one of these, which are written in Mosaic:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Service][What it is for],
+  [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
+  [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
+  [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown],
+)
+
 The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
 Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
 
@@ -59,7 +69,7 @@ Motion takes no time in a test: transitions, `enter` and `exit` are at their end
 
 === The test clock <tests-clock>
 
-`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives `16ms`. `utc_offset` is `0s`.
+`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives the time that has passed. `utc_offset` is `0s`.
 
 Work in the background (#sec("async-background")) is done when the action ends that has started it, as everything else that waits for nothing. `TestClock(work: d)` lets it take time instead: each work arrives $d$ after its call, by this clock, and works that are due at the same time arrive in the order of their calls.
 
@@ -77,6 +87,15 @@ Work in the background (#sec("async-background")) is done when the action ends t
 ]
 
 So code that sleeps for 100ms in a loop runs ten times in `advance(1s)`, at the right times.
+
+`clock.skip(d)` is what happens to a program while a computer sleeps, or a browser holds a page in the background: a long time passes at once.
+
+#algorithm("Skip time on a test clock", takes: [a time $d >= 0$])[
+  + Let $e$ be the time of the clock $+ d$. Set the clock to $e$.
+  + Advance the clock by 0.
+]
+
+So code that sleeps for 100ms in a loop runs once in `skip(1s)`, at the end of it. Code that waits for moments, with `clock.until`, catches up: it runs ten times at the end, one turn after the other, unless it looks at the time and leaves some out. And `frame()` gives `1s`.
 A program that never becomes idle stops with #code-ref("turn.endless"): after 100 frames in a row, or after 10 000 rounds of "Advance" at the same time.
 
 If two rendered components are given the same clock, its time passes in both, and the order of timers is common to them.
@@ -97,6 +116,8 @@ If two rendered components are given the same clock, its time passes in both, an
 ]
 
 #example[With the seed 1, which is the default, the first six calls of `random.int(1, 6)` give 4, 5, 6, 3, 3 and 5.]
+
+A `TestRandom` has all functions of `random`. Outside of tests, the struct `Random(seed: s)` gives the same numbers in the same order.
 
 == Rendering <tests-render>
 
@@ -150,14 +171,49 @@ The value `v` that `render` gives has these members:
   [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],
+  [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],
+  [`v.title`], [What components say with `page(title: …)`, by the rule in #sec("components-page"), or `""` if none says a title],
   [`v.matches_picture(s)`], [Compares pixels, as in #sec("tests-expect")],
 )
 
+=== Closing and opening again <tests-restart>
+
+`v.restart()` shows what a program remembers. Whoever has `v` sees the new instance through it.
+
+#algorithm("Restart a rendered component", takes: [the value $v$ of a `render`])[
+  + Run until idle.
+  + Remove the instance and all that belongs to it, as when a window is closed.
+  + Remove the services that this `render` has made because neither its `with` nor the test gives them, the last made first. `clock`, `random` and services that another component on a screen uses stay.
+  + Render the component again, in a window of the size that the old one had at last, with the arguments, services and contexts that the `render` was given. They aren't evaluated again.
+  + Run until idle.
+]
+
+What `storage`, `files` and `clipboard` hold isn't a part of the program, so it is still there. `v.events` begins anew, the router is at its start, and a `Found` from before is gone.
+
+#example[
+```mosaic
+component Editor {
+  consume storage
+  state text = storage.get("draft") ?? ""
+  TextInput(label: "Letter", value: text, on change(new) {
+    text = new
+    storage.set("draft", new)
+  })
+}
+
+test "the draft is still there" {
+  let view = render Editor()
+  view.find(.text_field, "Letter").type("Dear Ana")
+  view.restart()
+  expect view.find(.text_field, "Letter").value == "Dear Ana"
+}
+```]
+
 == Moments of a motion <tests-moments>
 
-With `motion: true` after `with`, motion in a test takes its time (#sec("views-motion")). That time is the one of the test clock. It passes only in `clock.advance`, `v.settle()` and `f.drag` with `over`.
+With `motion: true` after `with`, motion in a test takes its time (#sec("views-motion")). That time is the one of the test clock. It passes only in `clock.advance`, `clock.skip`, `v.settle()` and `f.drag` with `over`.
 
 "Advance a test clock" makes more frames then. While something moves, there is one each 16ms from the time at which it begins, in one order with the timers, and one at its end. Views that repeat their motion get only the last of these, because what they look like follows from the time alone.
 In "Run until idle", a frame isn't needed because something moves.
@@ -238,7 +294,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
   [`f.shown`], [How it is painted at the moment, as in #sec("tests-moments")],
 )
 
-Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
+Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If the view is somewhere else when the mouse has come, because something that the mouse has left is smaller now, the mouse goes there too. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
 Clicking a disabled control is possible, and nothing happens, as in reality.
 
 *Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each grapheme cluster of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too. But a view that a test has found is looked at even if a modal layer is in front of it.

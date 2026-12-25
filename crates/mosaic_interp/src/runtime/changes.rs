@@ -103,11 +103,6 @@ impl Changes {
         mark(block, &plan.readers[cell]);
         touch(block.instance());
     }
-
-    /// Notes that the cells of a service have changed in ways that its instance doesn't know.
-    pub(crate) fn touched(&self, instance: &Rc<Scope>) {
-        touch(instance);
-    }
 }
 
 /// Flags what reads something in a block or instance.
@@ -145,8 +140,8 @@ fn descend(block: &Rc<Scope>, readers: &Readers) {
     }
 }
 
-/// Flags what uses a service in which something changed.
-fn touch(instance: &Rc<Scope>) {
+/// Flags what uses a service in which something changed. Nothing if it isn't one.
+pub(crate) fn touch(instance: &Rc<Scope>) {
     let (inst, Some(service)) = (instance.inst(), instance.plan.implements) else {
         return;
     };

@@ -19,9 +19,9 @@
 .fit > .m { --col: 1 / -1; }
 .grid:not(.fit) > .m { --col: initial; }
 
-/* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
+/* Views of two elements: a grid with `.fit` or `.fill` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
-.limit > .B:empty { display: none; }
+.limit:has(> .B:empty) { contain: layout; }
 .cl { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
@@ -44,15 +44,19 @@
 .scroll.cut { display: grid; grid-template-rows: 100%; }
 .scroll > * { flex: 1 1 auto; }
 
-/* `align_self`. */
+/* `align_self`. In a grid, `ac` is only about the height. */
 .R > .as { align-self: var(--ay); }
 .C > .as { align-self: var(--ax); }
 .B > .as { align-self: var(--ay); justify-self: var(--ax); }
-.B > .am { align-self: center; }
+.box > .am { align-self: center; }
+.grid > .ac { justify-self: stretch; }
+.grid > .ac.wr { justify-self: start; }
+.grid > img.ratio.ac:not(.w, .hx, .fx) { width: auto; }
 
 /* Widths. */
 .R > .m { flex: 0 1 auto; }
 .R > .w { flex-shrink: 0; }
+.rel > .w { flex-grow: 1; }
 .fx { --fx: 1; }
 .fy { --fy: 1; }
 .R > .fx { flex: var(--fx) 1 0%; }
@@ -121,7 +125,7 @@ img.ratio { width: fit-content; }
 canvas { display: block; }
 canvas:not(.pic) { contain: size; }
 .over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
-.B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
+.B:not(.al, .av) > canvas:not(.hy, .as) { align-self: stretch; }
 
 /* The width of a picture with a height in px follows from that, in Safari only with `auto`. A cell has room for it only with `min-width: auto`. */
 .wr { width: auto; }

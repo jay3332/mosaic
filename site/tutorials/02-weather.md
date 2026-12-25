@@ -430,21 +430,15 @@ struct PlacesAnswer { results: List<Place> = [] }
 export async func find_places(name: string) -> Result<List<Place>, HttpError> needs { clock, http } {
   if name.count < 2 { return .ok([]) }
   await clock.sleep(300ms)
-  let url = "https://geocoding-api.open-meteo.com/v1/search?name=${escaped(name)}&count=5"
-  let answer = await ask<PlacesAnswer>(url)?
+  let address = "https://geocoding-api.open-meteo.com/v1/search?name=${url.encode(name)}&count=5"
+  let answer = await ask<PlacesAnswer>(address)?
   return .ok(answer.results)
-}
-
-/// The text as a part of an address, where `ã` is `%C3%A3`.
-func escaped(text: string) -> string {
-  let digits = "0123456789ABCDEF".chars()
-  return text.to_bytes().map(byte => "%${digits[int(byte) / 16]}${digits[int(byte) % 16]}").join()
 }
 ```
 
 - When nothing is found, the service doesn't send an empty list, it sends no `results` at all. A field with a default may be missing. So the default `[]` is right here, and `""` for a place without a country.
 - `find_places` begins with a pause. An `async computed` will call it for each letter that somebody types, and ends the call before. So most calls end during their pause, and only the last one reaches the service.
-- `escaped` is for names like "São Paulo". In an address, a space or an `&` has a meaning of its own. So each byte of the name is written as `%` and two digits.
+- `url.encode` is for names like "São Paulo". In an address, a space or an `&` has a meaning of its own. So everything but simple letters and digits is written as `%` and two digits, and `São` becomes `S%C3%A3o`.
 
 The field and its results are a component of their own, in `src/main.mos`:
 
@@ -769,8 +763,8 @@ struct Daily {
 export async func find_places(name: string) -> Result<List<Place>, HttpError> needs { clock, http } {
   if name.count < 2 { return .ok([]) }
   await clock.sleep(300ms)
-  let url = "https://geocoding-api.open-meteo.com/v1/search?name=${escaped(name)}&count=5"
-  let answer = await ask<PlacesAnswer>(url)?
+  let address = "https://geocoding-api.open-meteo.com/v1/search?name=${url.encode(name)}&count=5"
+  let answer = await ask<PlacesAnswer>(address)?
   return .ok(answer.results)
 }
 
@@ -788,12 +782,6 @@ export async func load_days(place: Place) -> Result<List<Day>, HttpError> needs 
 async func ask<T: Codable>(url: string) -> Result<T, HttpError> needs { http } {
   let answer = await http.get(url)?
   return json.decode<T>(answer.body).map_error(_ => .failed("The weather service sent something unreadable"))
-}
-
-/// The text as a part of an address, where `ã` is `%C3%A3`.
-func escaped(text: string) -> string {
-  let digits = "0123456789ABCDEF".chars()
-  return text.to_bytes().map(byte => "%${digits[int(byte) / 16]}${digits[int(byte) % 16]}").join()
 }
 ```
 

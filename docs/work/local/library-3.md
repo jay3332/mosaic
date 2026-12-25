@@ -56,4 +56,4 @@ After them: what [the entries](library-2-entries.md#what-needs-the-engine) need 
 
 ## Findings
 
-- **`gcc` 15 breaks off by chance in one of the native tests**, `javascript_calls_functions_of_the_program`: "lto1: internal compiler error: resolution sub id 0xfff5ac856d2d71b3 not in object file", with another number each time. I looked at 13 runs of `Whole`: it happened in 6 of them, and in two of those the shared branch itself was tested (51750425669, 51734817071). The number is random in `gcc`, so `-frandom-seed=` with the name of the file could help. I haven't tried it.
+- **`gcc` 15 breaks off by chance in one of the native tests**, `javascript_calls_functions_of_the_program`: "lto1: internal compiler error: resolution sub id 0xfff5ac856d2d71b3 not in object file", with another number each time. I looked at 14 runs of `Whole`: it happened in 6 of them, and in two of those the shared branch itself was tested (51750425669, 51734817071). The number is random in `gcc`, so `-frandom-seed=` with the name of the file could help. I haven't tried it.

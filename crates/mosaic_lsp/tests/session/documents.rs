@@ -300,3 +300,132 @@ fn nothing_is_said_twice() {
     // Only the document that has changed hears something, once for each version.
     assert_eq!(session.client.published, before + 2);
 }
+
+#[test]
+fn files_that_a_program_reads_are_watched() {
+    let code = "export const notes = asset.text(\"notes [1].md\")\nexport const all = asset.names(\"chapters\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("chapters/a.md", "");
+    let mut client = Client::new(&[&folder]);
+    let main = folder.uri("src/main.mos");
+    client.until("what is missing", |client| {
+        shown(client, &main) == ["asset.missing"]
+    });
+    let watched = |client: &Client| -> Vec<String> {
+        let asked = client.said.iter().rev();
+        let mut asked = asked.filter(|said| text(said, "method") == "client/registerCapability");
+        let last = asked.next().expect("it asks");
+        let watchers = last.at("params.registrations.0.registerOptions.watchers");
+        let watchers = watchers.and_then(Json::as_arr).unwrap().iter();
+        watchers
+            .map(|w| text(w, "globPattern").to_owned())
+            .collect()
+    };
+    client.until("the patterns", |client| watched(client).len() == 2);
+    let patterns = watched(&client);
+    assert!(patterns[0].ends_with("/chapters/**"), "{patterns:?}");
+    assert!(patterns[1].ends_with("/notes ?1?.md"), "{patterns:?}");
+
+    folder.write("notes [1].md", "Hello");
+    let changes = vec![obj! { "uri" => folder.uri("notes%20%5B1%5D.md"), "type" => 1 }];
+    let params = obj! { "changes" => Json::Arr(changes) };
+    client.notify("workspace/didChangeWatchedFiles", params);
+    client.until("its end", |client| shown(client, &main).is_empty());
+}
+
+/// A mistake in a file with data is shown there, and is gone when the file is right.
+#[test]
+fn mistakes_in_files_with_data() {
+    let code = "struct Dish { name: string }\nexport const dishes: List<Dish> = asset.value(\"dishes.json\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("dishes.json", "[\n  { \"name\": 1 }\n]\n");
+    let mut client = Client::new(&[&folder]);
+    let (main, data) = (folder.uri("src/main.mos"), folder.uri("dishes.json"));
+    client.until("the mistake", |client| {
+        shown(client, &data) == ["asset.content"]
+    });
+    assert_eq!(shown(&client, &main), Vec::<String>::new());
+    let changed = |client: &mut Client, text: &str| {
+        folder.write("dishes.json", text);
+        let changes = vec![obj! { "uri" => folder.uri("dishes.json"), "type" => 2 }];
+        let params = obj! { "changes" => Json::Arr(changes) };
+        client.notify("workspace/didChangeWatchedFiles", params);
+    };
+    changed(&mut client, "[\n  { \"name\": \"Rice\" }\n]\n");
+    client.until("its end", |client| shown(client, &data).is_empty());
+    changed(&mut client, "[\n  { \"name\": \"Rice\", }\n]\n");
+    client.until("another one", |client| {
+        shown(client, &data) == ["asset.content"]
+    });
+}
+
+/// The same for the head of a text, and for a text that is new in its folder.
+#[test]
+fn mistakes_in_texts() {
+    let code = "import markdown\nexport struct Post { order: int }\nexport const posts = markdown.files<Post>(\"posts\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("posts/a.md", "---\norder: first\n---\n");
+    let mut client = Client::new(&[&folder]);
+    let (first, second) = (folder.uri("posts/a.md"), folder.uri("posts/b.md"));
+    client.until("the mistake", |client| {
+        shown(client, &first) == ["asset.content"]
+    });
+    let changed = |client: &mut Client, uri: &str, kind: i32| {
+        let changes = vec![obj! { "uri" => uri.to_owned(), "type" => kind }];
+        let params = obj! { "changes" => Json::Arr(changes) };
+        client.notify("workspace/didChangeWatchedFiles", params);
+    };
+    folder.write("posts/a.md", "---\norder: 1\n---\n");
+    changed(&mut client, &first, 2);
+    client.until("its end", |client| shown(client, &first).is_empty());
+    folder.write("posts/b.md", "No head\n");
+    changed(&mut client, &second, 1);
+    client.until("another one", |client| {
+        shown(client, &second) == ["asset.content"]
+    });
+}
+
+/// Files in a folder that `mosaic.toml` names can be outside of what the editor has open.
+#[test]
+fn files_outside_of_the_package_are_watched() {
+    let code = "export const notes = asset.text(\"guide/notes.md\")\nexport const all = asset.names(\"guide/more\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    let outside = Folder::new(&[("more/a.md", "")]);
+    let name = outside.path().file_name().unwrap().to_str().unwrap();
+    let manifest = "name = \"example\"\nversion = \"1.0.0\"\n\n[assets]\nguide = \"../";
+    folder.write("mosaic.toml", &format!("{manifest}{name}\"\n"));
+    let mut client = Client::new(&[&folder]);
+    let main = folder.uri("src/main.mos");
+    client.until("what is missing", |client| {
+        shown(client, &main) == ["asset.missing"]
+    });
+    let watched = |client: &Client| -> Vec<(String, String)> {
+        let asked = client.said.iter().rev();
+        let mut asked = asked.filter(|said| text(said, "method") == "client/registerCapability");
+        let last = asked.next().expect("it asks");
+        let watchers = last.at("params.registrations.0.registerOptions.watchers");
+        let watchers = watchers.and_then(Json::as_arr).unwrap().iter();
+        let patterns = watchers.filter_map(|w| w.get("globPattern"));
+        patterns
+            .filter(|pattern| pattern.get("baseUri").is_some())
+            .map(|pattern| {
+                (
+                    text(pattern, "baseUri").to_owned(),
+                    text(pattern, "pattern").to_owned(),
+                )
+            })
+            .collect()
+    };
+    client.until("the patterns", |client| watched(client).len() == 2);
+    let patterns = watched(&client);
+    let base = outside.uri("");
+    let base = base.trim_end_matches('/');
+    assert_eq!(patterns[0], (base.to_owned(), "notes.md".to_owned()));
+    assert_eq!(patterns[1], (format!("{base}/more"), "**".to_owned()));
+
+    outside.write("notes.md", "Hello");
+    let changes = vec![obj! { "uri" => outside.uri("notes.md"), "type" => 1 }];
+    let params = obj! { "changes" => Json::Arr(changes) };
+    client.notify("workspace/didChangeWatchedFiles", params);
+    client.until("its end", |client| shown(client, &main).is_empty());
+}

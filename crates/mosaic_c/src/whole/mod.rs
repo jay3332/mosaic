@@ -70,6 +70,8 @@ pub enum Error {
         /// What it said.
         message: String,
     },
+    /// The program needs the renderer for graphics cards, and [`Library::Ready`] has none.
+    NoRenderer,
     /// A compiler, a linker or a file.
     Build(driver::Error),
 }
@@ -94,6 +96,9 @@ impl fmt::Display for Error {
             } => write!(f, "`{component}` needs a value for `{property}`"),
             Self::Library { command, message } => {
                 write!(f, "`{command}` didn't work:\n{message}")
+            }
+            Self::NoRenderer => {
+                f.write_str("this program needs the renderer for graphics cards, which this Mosaic doesn't have")
             }
             Self::Build(error) => write!(f, "{error}"),
         }
@@ -394,10 +399,14 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
 }
 
 fn level(options: &Options) -> opt::OptOptions {
-    if options.develop {
-        opt::OptOptions::default()
-    } else {
-        opt::OptOptions::release(options.optimize)
+    opt::OptOptions {
+        // The program finds its pictures by their names.
+        address_of: Some(str::to_owned),
+        ..if options.develop {
+            opt::OptOptions::default()
+        } else {
+            opt::OptOptions::release(options.optimize)
+        }
     }
 }
 

@@ -216,6 +216,7 @@ impl Scene {
             }
             motion::start_exits(self);
             self.update_styles();
+            self.sort_layers();
             motion::start_enters(self);
             self.update_paragraphs();
             let laid_out = self.update_layout(host) || unknown;
@@ -517,9 +518,8 @@ impl Scene {
                 continue;
             }
             let size = self.drawing_size(ix);
-            let fonts = self.fonts.get_mut();
             let rtl = self.nodes[ix].is_rtl();
-            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, rtl);
+            let mut canvas = Canvas::new(size, &self.fonts, &mut self.pictures, rtl);
             host.draw(self.nodes.id(ix), &mut canvas, size);
             let drawing = canvas.finish();
             let node = &mut self.nodes[ix];

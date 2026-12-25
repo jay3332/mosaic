@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
 ];
 
 /**
@@ -58,5 +58,11 @@ export const parts = {
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
+  RESTART: '`view.restart()` in tests',
+  WINDOWS: '`render` in tests',
+  KIND: 'what pressed, in the `Pointer` of a click',
+  PROBLEM: '`storage.problem`',
+  TITLE: '`page` with a `title` (`titled`)',
   DEV: 'development builds',
 };

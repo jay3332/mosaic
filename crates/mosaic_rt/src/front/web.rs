@@ -17,6 +17,7 @@ use crate::abi::{self, Op};
 use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
+use crate::services::storage::Problem;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
 
@@ -28,9 +29,10 @@ unsafe extern "C" {
     /// Keeps what is stored under a key for `read`, and gives its length, or -1.
     fn stored(key: *const u8, key_length: usize) -> isize;
     fn read(to: *mut u8);
-    fn store(key: *const u8, key_length: usize, text: *const u8, length: usize);
+    /// 0 when it worked, 1 when there is no room, 2 when the browser doesn't allow it.
+    fn store(key: *const u8, key_length: usize, text: *const u8, length: usize) -> u32;
     fn wait_stored(request: u32, key: *const u8, length: usize);
-    fn forget(key: *const u8, key_length: usize);
+    fn forget(key: *const u8, key_length: usize) -> u32;
     fn random_bits() -> u32;
     fn now() -> f64;
     fn epoch() -> f64;
@@ -52,8 +54,10 @@ unsafe extern "C" {
     fn set_title(text: *const u8, length: usize);
     fn set_cursor(name: *const u8, length: usize);
     fn open_url(url: *const u8, length: usize);
-    fn copy(text: *const u8, length: usize);
+    /// With 0 nobody waits for whether it works.
+    fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
+    fn ask_to_notify(request: u32);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -73,6 +77,7 @@ unsafe extern "C" {
         body: *const u8,
         length: usize,
         timeout: f64,
+        redirects: bool,
     );
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
@@ -164,12 +169,25 @@ pub(crate) fn storage_get(key: &str) -> Option<String> {
     usize::try_from(length).ok().map(read_text)
 }
 
-pub(crate) fn storage_set(key: &str, text: &str) {
-    page!(store(key.as_ptr(), key.len(), text.as_ptr(), text.len()));
+pub(crate) fn storage_set(key: &str, text: &str) -> Problem {
+    problem(page!(store(
+        key.as_ptr(),
+        key.len(),
+        text.as_ptr(),
+        text.len()
+    )))
 }
 
-pub(crate) fn storage_remove(key: &str) {
-    page!(forget(key.as_ptr(), key.len()));
+pub(crate) fn storage_remove(key: &str) -> Problem {
+    problem(page!(forget(key.as_ptr(), key.len())))
+}
+
+fn problem(number: u32) -> Problem {
+    match number {
+        0 => Problem::None,
+        1 => Problem::Full,
+        _ => Problem::Refused,
+    }
 }
 
 pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
@@ -204,7 +222,8 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
         words.len(),
         body.as_ptr(),
         body.len(),
-        call.timeout
+        call.timeout,
+        call.redirects
     ));
 }
 
@@ -276,7 +295,7 @@ fn after() {
 
 fn answer(ask: Ask) {
     match ask {
-        Ask::Copy(text) => page!(copy(text.as_ptr(), text.len())),
+        Ask::Copy(text) => page!(copy(0, text.as_ptr(), text.len())),
         Ask::Paste => page!(paste(wait_for(Waiting::Paste))),
         Ask::Cursor(cursor) => {
             let name = cursor.name();
@@ -322,7 +341,10 @@ fn fulfill(wish: Wish) {
         Wish::Title(_, title) => page!(set_title(title.as_ptr(), title.len())),
         Wish::Close(_) => close(),
         Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
-        Wish::Copy(text) => page!(copy(text.as_ptr(), text.len())),
+        Wish::Copy { ticket, text } => {
+            let request = wait_for(Waiting::Done(ticket));
+            page!(copy(request, text.as_ptr(), text.len()));
+        }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
         Wish::Choose {
             ticket,
@@ -337,6 +359,7 @@ fn fulfill(wish: Wish) {
             page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
             finish(ticket, &Answer::Done(true));
         }
+        Wish::AskToNotify(ticket) => page!(ask_to_notify(wait_for(Waiting::Done(ticket)))),
         Wish::Notify {
             ticket,
             title,
@@ -722,27 +745,35 @@ extern "C" fn mos_page_drop(x: f32, y: f32, text: *mut u8, length: usize) {
     });
 }
 
-/// A server has answered. Headers are names and values with a 0 behind each.
+/// A server has answered. The words are its address, and names and values of headers, with a 0 behind each.
+///
+/// The status is 0 for an answer that leads elsewhere and wasn't followed, as the program asked for it.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_reply(
     request: u32,
     status: i32,
-    headers: *mut u8,
-    headers_length: usize,
+    words: *mut u8,
+    words_length: usize,
     body: *mut u8,
     length: usize,
 ) {
-    let headers = taken_text(headers, headers_length);
+    let words = taken_text(words, words_length);
+    let (url, headers) = words.split_once('\0').unwrap_or_default();
     let words: Vec<&str> = headers.split('\0').collect();
     let pairs = words.as_chunks::<2>().0.iter();
     let reply = Reply {
         status,
         headers: pairs.map(|pair| (pair[0].into(), pair[1].into())).collect(),
         body: taken(body, length),
+        url: url.into(),
     };
     event(|| {
         if let Some(Waiting::Http(ticket)) = answered(request) {
-            finish(ticket, &Answer::Http(Ok(Answered::from(reply))));
+            let answer = Answered {
+                takes_redirects: status == 0,
+                ..Answered::from(reply)
+            };
+            finish(ticket, &Answer::Http(Ok(answer)));
         }
         true
     });

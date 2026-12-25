@@ -33,6 +33,8 @@ pub(super) struct Timer {
 pub(super) enum Wakes {
     /// A task goes on, and gets this.
     Task(Rc<Task>, Value),
+    /// A task goes on that waits for the next frame, and gets the time that has passed.
+    Frame(Rc<Task>),
     /// The work in the background with the number of the timer arrives.
     Work,
     /// The run of the `async computed` at this place of an instance has been out of date for too long.
@@ -129,19 +131,28 @@ impl Runtime {
 
     /// Lets the timers go on that are due by the clock. Each is a turn. Those that these turns add wait.
     pub(super) fn fire_timers(&mut self, clock: Option<&Rc<Scope>>) {
-        for number in self.timers.due(clock, self.time_of(clock)) {
+        let now = self.time_of(clock);
+        for number in self.timers.due(clock, now) {
             if self.stopped.is_some() {
                 return;
             }
-            match self.timers.take(number).map(|timer| timer.wakes) {
-                Some(Wakes::Task(task, gives)) => {
+            let Some(timer) = self.timers.take(number) else {
+                continue;
+            };
+            match timer.wakes {
+                Wakes::Task(task, gives) => {
                     task.pending.take();
                     self.go_on("a timer", &task, gives);
                 }
-                Some(Wakes::Work) => {
+                Wakes::Frame(task) => {
+                    task.pending.take();
+                    let gives = Value::Float(now - timer.due + TEST_FRAME);
+                    self.go_on("a timer", &task, gives);
+                }
+                Wakes::Work => {
                     self.go_on_with(number, None);
                 }
-                Some(Wakes::Load(scope, at)) => {
+                Wakes::Load(scope, at) => {
                     if let Some(scope) = scope.upgrade() {
                         self.turn("a timer", |rt| {
                             rt.load_is_late(&scope, at);
@@ -149,7 +160,6 @@ impl Runtime {
                         });
                     }
                 }
-                None => {}
             }
         }
     }

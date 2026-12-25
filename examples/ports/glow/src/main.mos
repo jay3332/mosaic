@@ -68,8 +68,8 @@ export component Main {
       case search => await search(session.folder)
       case edit(document) => await edit(document)
       case copy(text) {
-        clipboard.write_text(text)
-        await say("Copied contents")
+        let was_copied = await clipboard.write_text(text)
+        await say(if was_copied { "Copied contents" } else { "The clipboard can't be used" })
       }
       case ask {
         session.answer_problem = ""

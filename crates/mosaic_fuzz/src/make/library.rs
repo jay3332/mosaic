@@ -391,19 +391,20 @@ impl Gen {
                 self.lib_either(on, ["abs", "sign"], Vec::new(), INT)
             }
             2 => {
-                let on = self.fixed_of(&INT, d);
                 match self.rng.below(3) {
                     0 => {
-                        let by = self.expr(&INT, 0);
+                        let (on, by) = (self.fixed_of(&INT, d), self.expr(&INT, 0));
                         self.lib(on, "modulo", vec![by], INT)
                     }
                     1 => {
+                        let on = self.fixed_of(&INT, d);
                         let args = vec![self.expr(&INT, d.min(1)), self.expr(&INT, d.min(1))];
                         self.lib(on, "clamp", args, INT)
                     }
                     _ => {
-                        // One that is too large is a mistake if all of it is constant. 215 to the power of 4 still fits.
-                        let on = Expr::binary(Op::Rem, on, Expr::int(216));
+                        // One that doesn't fit is a mistake if all of it is constant, and so is a number in front that stops.
+                        // 215 to the power of 4 still fits.
+                        let on = Expr::binary(Op::Rem, self.expr(&INT, 0), Expr::int(216));
                         let by = Expr::int(self.rng.range(0, 4));
                         self.lib(on, "pow", vec![by], INT)
                     }
@@ -684,14 +685,21 @@ impl Gen {
                 let a = self.fixed_of(&ty, d);
                 Expr::new(Kind::Negate(boxed(a)), ty)
             }
-            5 if dim == Dim::Px => {
+            5 if matches!(dim, Dim::Px | Dim::Deg | Dim::Time) => {
                 let a = self.fixed_of(&ty, d);
                 match self.rng.below(3) {
-                    0 => self.lib(a, "abs", Vec::new(), ty),
-                    1 => self.lib(a, "rounded", Vec::new(), ty),
-                    _ => {
+                    0 if dim == Dim::Px => self.lib(a, "abs", Vec::new(), ty),
+                    1 if dim != Dim::Deg => {
                         let args = vec![self.expr(&ty, d), self.expr(&ty, d)];
                         self.lib(a, "clamp", args, ty)
+                    }
+                    _ => {
+                        let name = *self.rng.pick(&["floor", "ceil", "rounded"]);
+                        let mut step = Vec::new();
+                        if self.chance(50) {
+                            step.push(self.expr(&ty, d));
+                        }
+                        self.lib(a, name, step, ty)
                     }
                 }
             }

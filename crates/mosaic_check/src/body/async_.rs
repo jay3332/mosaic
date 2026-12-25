@@ -74,8 +74,22 @@ impl<'a> Body<'_, 'a> {
     /// Something that starts a task has no use without waiting for it. `start` is the call, or the `spawn` in front of it.
     pub(super) fn no_pause(&self, start: Span, message: &str) -> Diagnostic {
         let diagnostic = Diagnostic::warning("async.no_pause", start, message);
+        let before = &self.c.project.sources.file(start.file).text[..start.start as usize];
         let (span, text) = match self.c.text(start) {
-            "spawn" => (start, "await"),
+            "spawn" => match before.trim_end().strip_suffix('=').map(str::trim_end) {
+                // What gets the task would get its result now, which may be nothing at all.
+                Some(before) => match before.strip_suffix("let _") {
+                    Some(before) => (
+                        Span {
+                            start: before.len() as u32,
+                            ..start
+                        },
+                        "await",
+                    ),
+                    None => return diagnostic,
+                },
+                None => (start, "await"),
+            },
             _ => (start.at_start(), "await "),
         };
         let mut edits = vec![Edit {
@@ -448,7 +462,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn key_waits(
         &self,
         word: Span,
-        operand: &ast::Expr,
+        operand: Span,
         name: &str,
         is_statement: bool,
     ) -> Diagnostic {
@@ -464,7 +478,7 @@ impl<'a> Body<'_, 'a> {
                 "write what has to wait in an `async` function, call it here, and `return true`",
             );
         }
-        let shown = self.c.text(operand.span);
+        let shown = self.c.text(operand);
         let title = if shown.contains('\n') {
             format!("remove `{name}`, the call goes on by itself")
         } else {
@@ -475,7 +489,7 @@ impl<'a> Body<'_, 'a> {
         } else {
             FixStatus::Likely
         };
-        let before = Span::new(word.file, word.start, operand.span.start);
+        let before = Span::new(word.file, word.start, operand.start);
         diagnostic.fix(status, title, before, "")
     }
 
@@ -549,7 +563,7 @@ impl<'a> Body<'_, 'a> {
         // Whoever waits has effects, which would only repeat this.
         self.needs_wrong = true;
         if self.frame().handler.is_some() {
-            let diagnostic = self.key_waits(word, operand, name, is_statement);
+            let diagnostic = self.key_waits(word, operand.span, name, is_statement);
             return Some(Refusal::Final(diagnostic));
         }
         // A `mutating func` has no effects at all.

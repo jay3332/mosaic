@@ -13,6 +13,7 @@ mod func;
 mod items;
 mod jsx;
 mod lambda;
+mod letters;
 mod naming;
 mod pattern;
 mod pools;
@@ -123,6 +124,7 @@ struct Parser<'a> {
     comments: Vec<Comment>,
     diagnostics: Vec<Diagnostic>,
     braces_in_strings: Vec<BraceInString>,
+    names_beyond_ascii: Vec<Span>,
     /// Index of the current token.
     pos: usize,
     /// The current token, never [`T::Error`].
@@ -151,6 +153,7 @@ impl<'a> Parser<'a> {
             comments,
             diagnostics,
             braces_in_strings,
+            names_beyond_ascii,
         } = lex(file, text);
         let mut parser = Self {
             file,
@@ -167,6 +170,7 @@ impl<'a> Parser<'a> {
             comments,
             diagnostics,
             braces_in_strings,
+            names_beyond_ascii,
             comment: 0,
             in_test: false,
             ctx: Ctx::BLOCK,
@@ -189,6 +193,7 @@ impl<'a> Parser<'a> {
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
+        self.report_letters(&module);
         self.doubt_fixes();
         self.sort_diagnostics();
         Parsed {

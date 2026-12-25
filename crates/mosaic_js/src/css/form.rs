@@ -129,14 +129,28 @@ pub(crate) fn has_plain_height(state: &State<'_, '_>) -> bool {
         && (matches!(height, Size::Px(_)) || height.is_own() && is_known)
 }
 
-/// Whether the height of a picture or canvas comes from its cell in a grid, but isn't just that of the cell.
-pub(crate) fn asks_cell(state: &State<'_, '_>) -> bool {
+/// Whether the height of a picture or canvas comes from its cell in a grid, but isn't just that of the cell. Only a row that is written out can be lower
+/// than what stands in it.
+pub(crate) fn asks_cell(state: &State<'_, '_>, in_written_row: bool) -> bool {
     let height = state.size(PropId::Height);
     let filled = state.is_positive(PropId::Fill);
     let is_whole = filled || matches!(height, Size::Fill(_));
-    is_whole && state.limit(PropId::MaxHeight).is_some()
+    let has_limit = |prop| state.limit(prop).is_some();
+    let has_least = || {
+        let mut frame = FRAME.iter().map(|prop| state.length(*prop));
+        has_limit(PropId::MinHeight) || frame.any(|length| !length.is_zero())
+    };
+    is_whole && (has_limit(PropId::MaxHeight) || in_written_row && has_least())
         || !filled && matches!(height, Size::Part(..))
 }
+
+/// What is above and below the content of a view.
+const FRAME: [PropId; 4] = [
+    PropId::PadTop,
+    PropId::PadBottom,
+    PropId::BorderTop,
+    PropId::BorderBottom,
+];
 
 /// Whether an image is as large as it is by nature along some axis, so that it can't be over something else.
 pub(crate) fn has_own_size(state: &State<'_, '_>) -> bool {

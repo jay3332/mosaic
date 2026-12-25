@@ -60,7 +60,7 @@ The first line that fits decides. The classes of css-mapping.md are the same wha
 | everything else | `<div>` |
 
 The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `textbox` (nothing on `<input>`), `.search_field` `searchbox` (or `type=search`), `.radio_group` `radiogroup`, `.stepper` `spinbutton`, `.progress` `progressbar`, `.list_box` `listbox`, `.tree_item` `treeitem`,
-`.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
+`.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, or `menuitemcheckbox` while `checked` isn't `.unset`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
 
 A role that needs a certain element around it (`row`, `option`, `tab`, …) keeps `role` even if that isn't there.
 
@@ -127,7 +127,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `opacity`, `blur` | `opacity`, `filter: blur()` |
 | `backdrop_blur` | `backdrop-filter: blur()`, also with `-webkit-` |
 | `clip` | `overflow: clip`. Not `hidden`, which can be scrolled by the browser |
-| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
+| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.resize_diagonal_up` `nesw-resize`, `.resize_diagonal_down` `nwse-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
 | `blend` | `mix-blend-mode`, with `plus-lighter` for `.plus` |
 | `scale`, `rotate` | `scale`, `rotate: 45deg`: the properties of these names and not `transform`, which belongs to enter, exit and moving |
 | `transform_origin` | `0 0` for `.top_start`. On a page that can be mirrored `calc(50% - 50%*var(--dir,1)) 0` |
@@ -157,7 +157,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |
 | `value_text` | `aria-valuetext`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
 | `level` | the heading's element, or `aria-level` |
-| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button` |
+| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` while an entry says that it isn't chosen, or two are. What an entry says with a constant only counts once another one changes |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |
 | `expanded` | `aria-expanded`, and `aria-haspopup` with the role of a layer that is attached to it |
 | `disabled` | `disabled` on `<button>`, `<input>`, `<textarea>`, `<fieldset>`; otherwise `aria-disabled=true` |

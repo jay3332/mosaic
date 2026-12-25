@@ -272,20 +272,12 @@ fn wrong(workspace: &Workspace, found: Vec<Diagnostic>) -> Ended {
     })
 }
 
-/// The files of a page for `mosaic run`, or what is wrong with the program. `assets` becomes the places of its files.
-pub(crate) fn page(
-    workspace: &Workspace,
-    options: &Options,
-    assets: &mut Vec<PathBuf>,
-) -> Result<PageFiles, Failure> {
+/// The files of a page for `mosaic run`, or what is wrong with the program.
+pub(crate) fn page(workspace: &Workspace, options: &Options) -> Result<PageFiles, Failure> {
     let checked = match checked(workspace) {
         Ok(checked) => checked,
         Err(found) => return Ok(Err(found)),
     };
-    let places = checked.assets.iter();
-    *assets = places
-        .filter_map(|asset| workspace.project().place_of_asset(asset))
-        .collect();
     targets(&names(&checked), Some("web"), native::has_tools)?;
     Ok(web::page(workspace, &checked, options)?.map(|page| page.files))
 }

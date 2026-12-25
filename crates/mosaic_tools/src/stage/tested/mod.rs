@@ -5,9 +5,6 @@
 //! are given another size or other colors, if somebody asks for them.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::Duration;
 
 use mosaic_base::source::is_code;
 use mosaic_base::{FileId, SourceMap};
@@ -28,9 +25,6 @@ use crate::workspace::Workspace;
 
 #[cfg(test)]
 mod tests;
-
-/// After so long, a test counts as endless here, where somebody waits for what it shows. `mosaic test` counts only steps.
-const TIME: Duration = Duration::from_secs(60);
 
 /// Opens the program that is meant, and finds a test in it.
 ///
@@ -199,16 +193,6 @@ pub(super) fn run(play: &Play, options: Options) -> Result<Session, Failure> {
         outside.assets = play.places.clone();
         Box::new(outside) as Box<dyn Platform>
     };
-    // Not everything is counted in steps.
-    let (is_done, wait) = channel::<()>();
-    let cancel = options.cancel.clone();
-    let clock = move || {
-        if wait.recv_timeout(TIME) == Err(RecvTimeoutError::Timeout) {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    };
-    // Where there are no threads, the steps have to do.
-    let _ = std::thread::Builder::new().spawn(clock);
     let session = Session::after_test(
         play.program.clone(),
         0,
@@ -216,7 +200,6 @@ pub(super) fn run(play: &Play, options: Options) -> Result<Session, Failure> {
         play.setup.clone(),
         options,
     );
-    drop(is_done);
     session.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 

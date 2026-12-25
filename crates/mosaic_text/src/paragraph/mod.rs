@@ -224,6 +224,8 @@ impl Paragraph {
             self.blocks.push(Block::default());
         }
         let mut at = 0u32;
+        // The last line break was a carriage return. A line feed right after it belongs to it, also in another span.
+        let mut returned = false;
         for span in spans {
             let color = span.style.color;
             let style = if span.style == (TextStyle { color, ..usual }) {
@@ -241,28 +243,37 @@ impl Paragraph {
             }
             // Without a short way out, because the compiler looks at many bytes at once then.
             let simple = |ok, b: u8| ok & b.is_ascii() & !matches!(b, 0x0A..=0x0D);
-            let mut chars = if text.bytes().fold(true, simple) {
+            let rest = if text.bytes().fold(true, simple) {
                 let chars = text.bytes().map(|b| Char::new(char::from(b)));
                 block.chars.extend(chars);
                 at += text.len() as u32;
                 ""
             } else {
                 text
-            }
-            .chars()
-            .peekable();
-            while let Some(c) = chars.next() {
+            };
+            for c in rest.chars() {
                 at += 1;
                 if !Char::new(c).is_newline() {
                     // Positions are 32 bits. Text of four billion characters doesn't fit in memory either.
                     block.chars.push(Char::new(c));
                     continue;
                 }
-                block.newline = 1;
-                if c == '\r' && chars.next_if_eq(&'\n').is_some() {
-                    at += 1;
-                    block.newline = 2;
+                if c == '\n' && returned && block.chars.is_empty() {
+                    returned = false;
+                    block.start = at;
+                    let last = self.blocks.len() - 1;
+                    let before = &mut self.blocks[last - 1];
+                    before.newline = 2;
+                    // The taller one decides how tall the line is.
+                    let line = |style: u16| self.looks[usize::from(style)].text.line;
+                    if line(style) > line(before.newline_style) {
+                        before.newline_style = style;
+                    }
+                    block = &mut self.blocks[last];
+                    continue;
                 }
+                returned = c == '\r';
+                (block.newline, block.newline_style) = (1, style);
                 push_part(block, style, span.style.kept);
                 self.blocks.push(Block {
                     start: at,

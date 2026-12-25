@@ -6,6 +6,7 @@ use std::rc::Rc;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime};
 use mosaic_ir::{FuncId, Program};
+use mosaic_text::{Cells, FontDb};
 
 use super::show::show;
 use super::{End, Ran};
@@ -16,6 +17,14 @@ pub fn expected(program: &Rc<Program>, funcs: &[FuncId]) -> Vec<Option<Ran>> {
     for func in funcs {
         let options = Options {
             step_limit: Some(3_000_000),
+            // As wide as the letters of `fake_scene.c` at 16px.
+            fonts: Rc::new(|| {
+                FontDb::cells(Cells {
+                    width: 8.0,
+                    height: 16.0,
+                    joins: true,
+                })
+            }),
             ..Options::default()
         };
         let mut runtime = Runtime::new(Rc::clone(program), Box::new(Memory::default()), options);

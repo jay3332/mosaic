@@ -131,7 +131,7 @@ impl Scene {
         let first = Inherited::default();
         for (prop, value) in &values {
             if !matches!(prop, PropId::TextAlign | PropId::Direction) {
-                made.set(*prop, value, &first, self.fonts.get_mut());
+                made.set(*prop, value, &first, &mut self.fonts.borrow_mut());
             }
         }
         made.focus_ring = made.ring_inside;

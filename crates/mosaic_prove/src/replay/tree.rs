@@ -1,5 +1,7 @@
 //! A tree for `mosaic_layout` whose texts have the widths that an example says.
 
+use std::sync::Arc;
+
 use mosaic_abi::{Anchor, Extent, NodeKind};
 use mosaic_layout::{
     Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Point, Rect, SLACK, Size, Tracks, Tree,
@@ -93,6 +95,10 @@ struct Item {
     shown: Shown,
     /// The height of a line, if it is a field with several of them.
     one_line: Option<f32>,
+    /// What it shows goes by its width.
+    uses_width: bool,
+    /// The same for its height.
+    uses_height: bool,
 }
 
 /// A view in an example, with everything that layout needs.
@@ -176,10 +182,18 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
         line_gap: limit(&s.line_gap, "a gap between lines")?,
         columns: match only(&s.columns, "the number of columns")? {
             boxes::Tracks::Count(count) => Tracks::Count(*count),
-            boxes::Tracks::Fit(least) => Tracks::Fit(number(least, "the width of a column")?),
+            boxes::Tracks::Fit { least, most, fills } => Tracks::Fit {
+                least: number(least, "the width of a column")?,
+                most: most.unwrap_or(Tracks::NO_LIMIT),
+                fills: *fills,
+            },
             boxes::Tracks::List(list) => {
                 Tracks::List(list.iter().map(extent).collect::<Result<_>>()?)
             }
+        },
+        rows: match &only(&s.rows, "the rows of a grid")?[..] {
+            [] => None,
+            rows => Some(Arc::new(rows.iter().map(extent).collect::<Result<_>>()?)),
         },
         column_span: *only(&s.column_span, "a span")?,
         row_span: *only(&s.row_span, "a span")?,
@@ -286,6 +300,8 @@ impl Arena {
             cache: NodeCache::default(),
             shown,
             one_line,
+            uses_width: node.uses_width,
+            uses_height: node.uses_height,
         });
         if let Some(parent) = parent {
             self.items[parent as usize].children.push(at);
@@ -469,6 +485,12 @@ impl Tree for Arena {
     }
     fn one_line(&self, id: u32) -> Option<f32> {
         self.items[id as usize].one_line
+    }
+    fn uses_width(&self, id: u32) -> bool {
+        self.items[id as usize].uses_width
+    }
+    fn uses_height(&self, id: u32) -> bool {
+        self.items[id as usize].uses_height
     }
     fn arrange(&self, _: u32, _: &mut Children<'_, Self>, limits: Size) -> Size {
         // Not reached: a view with a `layout` isn't laid out here.

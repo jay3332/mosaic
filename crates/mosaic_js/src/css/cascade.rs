@@ -15,7 +15,7 @@ use super::form::Form;
 use super::layout::{Look, looks};
 use super::look::{self, Setting};
 use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
-use super::state::Val;
+use super::state::{State, Val};
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
 use super::when::{Set, When, can_meet, is_cut, may_be_cut, sets, sets_to_see};
@@ -286,6 +286,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 state.place = places[place];
             }
         }
+        state.in_scroll = self.web.is_in_scroll(view, state.place);
         let setting = &self.settings[&self.web.node(view)];
         let mut looks = if kind == NodeKind::Span {
             vec![Look::default()]
@@ -297,7 +298,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         }
         look::add(&mut looks[0], kind, &state, setting, self.enter);
         if let (NodeKind::Image, [_, image]) = (kind, looks.as_mut_slice()) {
-            look::add_to_image(image, &state);
+            look::add_to_image(image, &state, setting);
         }
         if let (NodeKind::TextInput, [view, field]) = (kind, looks.as_mut_slice()) {
             // The field in the view has the focus, and the ring.
@@ -817,8 +818,8 @@ fn joint_props(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<Vec<PropId>>
     match kind {
         NodeKind::Layer => size.extend([P::Anchor, P::Gap]),
         NodeKind::Image => size.push(P::Source),
-        // Columns that share the width fill, and others don't.
-        NodeKind::Grid => size.push(P::Columns),
+        // Columns that share the width fill, and others don't. Rows say whether the view can be cut short.
+        NodeKind::Grid => size.extend([P::Columns, P::Rows]),
         _ => {}
     }
     if blocks
@@ -855,6 +856,11 @@ fn joint_props(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<Vec<PropId>>
         vec![P::FocusRing],
         vec![P::Columns, P::Align],
     ];
+    let columns = blocks.iter().flat_map(|b| &b.values);
+    let mut columns = columns.filter(|(prop, _)| *prop == P::Columns);
+    if columns.any(|(_, val)| val.as_ref().is_some_and(State::has_limited_columns)) {
+        groups.push(vec![P::Columns, P::Gap]);
+    }
     for prop in taken_back(blocks) {
         if !groups.iter().any(|group| group.contains(&prop)) {
             groups.push(vec![prop]);
@@ -1101,9 +1107,10 @@ fn initial(name: &str) -> &'static str {
         | "white-space" => "inherit",
         "mix-blend-mode" | "align-items" | "justify-items" | "align-content"
         | "justify-content" | "word-break" => "normal",
-        "transform-origin" => "50%",
+        "transform-origin" | "object-position" => "50%",
         "object-fit" => "cover",
         "container-type" => "normal",
+        "contain-intrinsic-inline-size" => "none",
         "box-sizing" => "content-box",
         "flex-direction" => "row",
         "flex-wrap" => "nowrap",
