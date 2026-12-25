@@ -1,11 +1,11 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 04:11 UTC
+Updated: 2026-12-25 04:31 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 `mosaic_shell` now runs in the real GNOME and KDE, with tests that start both without a display. For a merge you need to know:
 
-- **The shared branch already has this work up to `6b1c1430`.** What is left are the commits after it: two corrections (`3b3b8dc2` for windows that are raised in Phoc and Wayfire, `bd9def77` so that no message bus is left running), more tests, and the README.
+- **The shared branch already has all of the code, up to `d4a8a027`.** Only this report is newer here.
 - **The workflow doesn't install GNOME and KDE yet.** On GitHub their tests say `skipped` and pass, so they have only run in one container, by hand. The lines for the workflow are under *For others*.
 - **Outside of the paths** are two changes: the README of the crate, and the documentation of `WindowState::maximized` in `src/event.rs`.
 - **`WindowState::maximized` is only true for a window that is maximized**, and no longer for one that is tiled, such as in a half of the screen.
@@ -50,12 +50,12 @@ On Ubuntu 24.04 in a container with 4 cores and no graphics card, with the share
 | | |
 | --- | --- |
 | `cargo fmt -p mosaic_shell --check`, `cargo clippy -p mosaic_shell --all-targets --no-deps -- -D warnings` | Clean. Clippy also with six other sets of features, and for Linux on arm64, riscv64, 32-bit x86 and musl, FreeBSD, Windows, macOS and Android |
-| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell`, three times, the last with everything merged, with GNOME 46.0 and KWin 5.27.11 from Ubuntu | All pass, and none is skipped: 81 in the library, access 3, android 2, desktop 14, exchange 6, gnome 13, kde 7, rare 14, wayland 15, writing 3, x11 10, documentation 2. It takes 8 minutes here |
-| access, exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | 30 pass, 1 is skipped (KWin 6.6 as a window in sway can't turn off a display), and **1 fails**: `text_is_copied_in_kde`. It needs a clipboard manager, and the only one here is the klipper of Plasma 5. In KWin 6.6 that doesn't keep the text of `wl-copy` either, which it does in 5.27. The part of the test without klipper passes. This ran before the last merge of the shared branch, which changed nothing in `mosaic_shell` |
+| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell`, three times, the last on `d4a8a027`, with GNOME 46.0 and KWin 5.27.11 from Ubuntu | All pass, and none is skipped: 81 in the library, access 3, android 2, desktop 14, exchange 6, gnome 13, kde 7, rare 14, wayland 15, writing 3, x11 10, documentation 2. It takes 8 minutes here |
+| access, exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | 30 pass, 1 is skipped (KWin 6.6 as a window in sway can't turn off a display), and **1 fails**: `text_is_copied_in_kde`. It needs a clipboard manager, and the only one here is the klipper of Plasma 5. In KWin 6.6 that doesn't keep the text of `wl-copy` either, which it does in 5.27. The part of the test without klipper passes. This ran on `6b31e90e`, and `mosaic_shell` is the same since |
 | `cargo test -p mosaic_shell --test desktop -- --ignored`: the portal that hangs, which takes 25 s | Passes |
 | wayland, desktop and x11 with the variables of a dark KDE around them | All pass. Before, three failed |
 | `pictures_are_exact_at_every_scale` in GNOME, two at a time, 16 runs | All pass. Before, about 1 of 16 failed, so 16 runs alone prove little. The log of a failure showed the reason: the test looked for the window while it still moved |
-| `cargo test -p mosaic_rt --features test-host` | All 48 pass, before the last merge |
+| `cargo test -p mosaic_rt --features test-host` | 48 pass and **1 fails**: `todo`, on the shared branch, not because of this work: see *For others* |
 | The first three tests of gnome and kde with GNOME 47.2, 48.2, 49.4, 51.1 and KWin 6.5.6 | They passed before the last corrections, and haven't run since |
 | `cargo test -p mosaic_shell --features gpu --test gpu`, with Mesa's software | **8 pass and 2 fail**, as on the shared branch before this work: see *For others* |
 
@@ -76,7 +76,8 @@ None. The two of before (accent color and text size; selection, sleep, types on 
 1. **`.github/workflows/shell.yml`**, with the merge or before: add `gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland kwin-wayland-backend-virtual breeze gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace` to the `apt-get install` of Ubuntu, and `MOSAIC_ALL_TESTS: 1` to the environment of its `cargo test`, so that a missing package is seen. Nobody has tried it there. When it runs, the second sentence of "What was tested where" in the crate's README can go.
 2. `crates/mosaic_shell/src/options.rs`: the documentation could say that the smallest size counts when it is larger than the largest. It is so in Wayland. X11 leaves it to the window manager.
 3. `crates/mosaic_shell/tests/gpu.rs`: `windows_change_when_it_is_ready`, on X11 and in sway, fails on a machine without `/dev/dri`, because `Choice::Best` doesn't look for a driver then. It could say `skipped`.
-4. `App::title`: an example that cuts long titles would help. The bar gives the program the free width, and cuts what is longer without dots.
+4. `crates/mosaic_rt/tests/programs.rs`: `todo` fails each time since the shared branch of 04:10 UTC, in line 226 of what it prints: the field "Edit item" is `focused` now, and `tests/expected/todo.txt` doesn't say so. It passed on `6b31e90e`. Probably that comes from the newer rules for `autofocus`, and then the file has to be written again with `MOSAIC_ACCEPT=1`. Whoever made these rules should decide that.
+5. `App::title`: an example that cuts long titles would help. The bar gives the program the free width, and cuts what is longer without dots.
 
 ## For the next engineer
 
