@@ -18,6 +18,8 @@ pub(super) struct Assigned {
     pub spawns: bool,
     /// There is a `return` with a value, or a `go`, which gives one in a handler for keys.
     pub returns: bool,
+    /// Something may leave the function from here: `return`, `e?` or `go`.
+    pub leaves: bool,
     /// Names of what is called.
     pub calls: Vec<Symbol>,
 }
@@ -45,6 +47,7 @@ impl Assigned {
             }
             StmtKind::Expr(e) | StmtKind::Defer(e) | StmtKind::Expect(e) => self.expr(e, m),
             StmtKind::Return(value) => {
+                self.leaves = true;
                 if let Some(value) = value {
                     self.returns = true;
                     self.expr(value, m);
@@ -62,7 +65,7 @@ impl Assigned {
                 self.expr(value, m);
                 self.in_block(body, m);
             }
-            StmtKind::Go(_) => self.returns = true,
+            StmtKind::Go(_) => (self.returns, self.leaves) = (true, true),
             StmtKind::Break | StmtKind::Continue => {}
         }
     }
@@ -130,8 +133,11 @@ impl Assigned {
             | ExprKind::Raw(a)
             | ExprKind::Unary(_, a)
             | ExprKind::Is(a, _)
-            | ExprKind::Try(a)
             | ExprKind::Member { object: a, .. } => self.expr(a, m),
+            ExprKind::Try(a) => {
+                self.leaves = true;
+                self.expr(a, m);
+            }
             ExprKind::Await(a) => {
                 self.waits = true;
                 self.expr(a, m);

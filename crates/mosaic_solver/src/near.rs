@@ -169,6 +169,27 @@ impl Solver {
         self.prove_with(goal, needed, chosen, steps)
     }
 
+    /// Whether something was made from a variable. `links` are numbers that are something else, which was said after they were declared.
+    pub fn is_made_from(&mut self, term: &Term, of: Var, links: &[(Var, Term)]) -> bool {
+        self.near.update(&self.vars, &self.facts);
+        let mut needed = Needed::new(&self.vars);
+        each_number(term, &mut |var| needed.need(var));
+        while let Some(var) = needed.open.pop() {
+            if var == Any::Number(of) {
+                return true;
+            }
+            needed.need_definition(&self.vars, var);
+            for &fact in self.near.facts.get(&var).into_iter().flatten() {
+                each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+            }
+            let is_it = |(link, _): &&(Var, Term)| var == Any::Number(*link);
+            for (_, term) in links.iter().filter(is_it) {
+                each_number(term, &mut |var| needed.need(var));
+            }
+        }
+        false
+    }
+
     /// Looks for a proof with these facts, and with those from which the variables were made that they and the goal are about.
     fn prove_with(
         &mut self,
@@ -191,6 +212,7 @@ impl Solver {
             return None;
         }
         let count = chosen.len() as u64;
+        self.facts_read += count;
         let mut engine = Engine::default();
         for fact in chosen {
             engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
@@ -240,7 +262,10 @@ mod tests {
         }
         for end in &ends {
             let goal = end.le(width);
+            let read = solver.facts_read();
             let proof = solver.prove_near(&goal, 100_000).expect("it follows");
+            let read = solver.facts_read() - read;
+            assert!(0 < read && read < solver.facts().len() as u64, "{read}");
             let mut facts = solver.facts().to_vec();
             let count = facts.len();
             facts.push(!&goal);

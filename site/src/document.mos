@@ -14,7 +14,7 @@ import theme.{title_theme}
 import turn.{Turn}
 
 export component Document {
-  consume http, router, window
+  consume http, router
   computed path = page_of(router.path)
   async computed loaded = load<Page>("data$path")
 
@@ -28,16 +28,13 @@ export component Document {
   }
 
   computed shown: List<Page> = if let page = loaded.value { [page] } else { [] }
-
-  watch loaded.value {
-    if let page = loaded.value { window.set_title("${page.title} · Mosaic") }
-  }
 }
 
 /// A page that is there.
 component Opened {
   property page: Page
   consume catalog, sizes
+  page(title: "${page.title} · Mosaic")
   computed section = catalog.section(if page.up != "" { page.up } else { page.path })
   computed all = page.all
   computed is_large = window.width >= desk

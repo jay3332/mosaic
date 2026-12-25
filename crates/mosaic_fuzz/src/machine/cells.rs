@@ -27,6 +27,8 @@ struct Computed<'p> {
     at: PlaceId,
     reads: Vec<(CellId, u64)>,
     is_known: bool,
+    /// Where its code stops: then the cell has no value, and only those who read it stop the program.
+    stop: Option<&'static str>,
 }
 
 impl<'p> Eval<'p> {
@@ -45,6 +47,7 @@ impl<'p> Eval<'p> {
             at,
             reads: Vec::new(),
             is_known: false,
+            stop: None,
         });
         self.cells.all.push(Cell {
             value: Value::Unit,
@@ -73,32 +76,49 @@ impl<'p> Eval<'p> {
 
     /// Reads a cell. A computed one is brought up to date first.
     pub(super) fn read_cell(&mut self, id: CellId) -> Outcome {
-        if let Some(computed) = &self.cells.all[id].computed {
-            let (code, at, is_known) = (computed.code, computed.at, computed.is_known);
-            if !is_known || self.is_stale_cell(id)? {
-                self.cells.depth += 1;
-                if self.cells.depth > 200 {
-                    return Err(Exit::Fuel);
-                }
-                let (value, reads) = self.tracked(|this| {
-                    let mut f = this.frame_at(at);
-                    this.eval(&mut f, code)
-                })?;
-                self.cells.depth -= 1;
-                let is_change = self.set_cell(id, value);
-                let cell = &mut self.cells.all[id];
-                cell.version += u64::from(!is_known && !is_change);
-                let computed = cell.computed.as_mut().expect("it is computed");
-                (computed.reads, computed.is_known) = (reads, true);
-            }
-        }
+        self.refresh(id)?;
         let version = self.version(id);
         if let Some(reads) = self.cells.tracking.last_mut()
             && !reads.iter().any(|(cell, _)| *cell == id)
         {
             reads.push((id, version));
         }
-        Ok(self.cells.all[id].value.clone())
+        let cell = &self.cells.all[id];
+        match cell.computed.as_ref().and_then(|computed| computed.stop) {
+            Some(code) => stop(code),
+            None => Ok(cell.value.clone()),
+        }
+    }
+
+    /// Brings a computed cell up to date. That its code stops is a change like another value.
+    fn refresh(&mut self, id: CellId) -> Result<(), Exit> {
+        let Some(computed) = &self.cells.all[id].computed else {
+            return Ok(());
+        };
+        let (code, at, is_known) = (computed.code, computed.at, computed.is_known);
+        if is_known && !self.is_stale_cell(id)? {
+            return Ok(());
+        }
+        self.cells.depth += 1;
+        if self.cells.depth > 200 {
+            return Err(Exit::Fuel);
+        }
+        let (value, reads) = self.tracked(|this| {
+            let mut f = this.frame_at(at);
+            Ok(this.eval(&mut f, code))
+        })?;
+        self.cells.depth -= 1;
+        let (value, stop) = match value {
+            Ok(value) => (value, None),
+            Err(Exit::Stop(code)) => (Value::Unit, Some(code)),
+            Err(other) => return Err(other),
+        };
+        let is_change = self.set_cell(id, value);
+        let cell = &mut self.cells.all[id];
+        cell.version += u64::from(!is_known && !is_change);
+        let computed = cell.computed.as_mut().expect("it is computed");
+        (computed.reads, computed.is_known, computed.stop) = (reads, true, stop);
+        Ok(())
     }
 
     /// Runs pure code and notes what it reads. It isn't a part of the task that runs now.
@@ -128,7 +148,7 @@ impl<'p> Eval<'p> {
     pub(super) fn is_stale(&mut self, reads: &[(CellId, u64)]) -> Result<bool, Exit> {
         for (cell, version) in reads {
             // Looking isn't reading.
-            self.tracked(|this| this.read_cell(*cell))?;
+            self.refresh(*cell)?;
             if self.version(*cell) != *version {
                 return Ok(true);
             }

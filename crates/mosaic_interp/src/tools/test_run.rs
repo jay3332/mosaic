@@ -299,6 +299,7 @@ fn run_one(
             }),
             step_limit: options.step_limit,
             cancel,
+            stack_limit: STACK / 2,
             ..Options::default()
         };
         let mut runtime = Runtime::new(program.clone(), Box::new(platform), settings);

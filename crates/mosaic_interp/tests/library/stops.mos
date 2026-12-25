@@ -1,0 +1,124 @@
+/// Values whose code would stop the program now, and that nobody reads any more. Whether they have changed is asked all the same, by what names
+/// them in its text: each of these programs goes on.
+
+component Marks {
+  state marks = [4, 2]
+  computed average = marks.sum() / marks.count
+  Column {
+    Button(on click => marks = []) { "clear" }
+    Button(on click => marks = [5]) { "one" }
+    if !marks.is_empty { Text("$average on average") }
+    Text(if marks.is_empty { "no marks" } else { "about $average" })
+  }
+}
+
+test "an average behind the question whether there is anything" {
+  let view = render Marks()
+  expect view.text.ends_with("3 on average\nabout 3")
+  view.find(.button, "clear").click()
+  expect view.text.ends_with("one\nno marks")
+  view.find(.button, "clear").click()
+  view.find(.button, "one").click()
+  expect view.text.ends_with("5 on average\nabout 5")
+}
+
+component People {
+  state people = ["Ana", "Ben", "Cem"]
+  Column {
+    Button(on click => people.pop()) { "less" }
+    for i in 0..<people.count {
+      let person = people[i]
+      Row {
+        Text("${i + 1}. $person")
+        Line(text: person)
+      }
+    }
+  }
+}
+
+component Line {
+  property text: string
+  property last: string = text.slice(text.count - 1)
+  Text("ends with $last")
+}
+
+test "a name in a list that gets shorter" {
+  let view = render People()
+  view.find(.button, "less").click()
+  expect view.text == "less\n1. Ana\nends with a\n2. Ben\nends with n"
+  view.find(.button, "less").click()
+  view.find(.button, "less").click()
+  expect view.text == "less"
+}
+
+component Chosen {
+  state items = ["a", "b"]
+  state sel = 1
+  Column {
+    let current = items[sel]
+    if sel < items.count { Text(current) } else { Text("nothing") }
+    Button(on click => sel += 1) { "next" }
+    Button(on click => sel = 0) { "first" }
+  }
+}
+
+test "a chosen item above the question whether there is one" {
+  let view = render Chosen()
+  view.find(.button, "next").click()
+  expect view.text.starts_with("nothing")
+  view.find(.button, "next").click()
+  view.find(.button, "first").click()
+  expect view.text.starts_with("a\n")
+}
+
+/// The computed values stand in front of what they read, and a handler reads one of them between two changes.
+component Before {
+  computed head = xs[0]
+  computed label = if xs.is_empty { "none" } else { "first $head" }
+  computed sure = name ?? panic("no name")
+  state xs = [1]
+  state name: string? = "Ana"
+  Column {
+    if name != none { Text("$sure $label") } else { Text(label) }
+    Button(
+      on click {
+        print(label)
+        xs = []
+        print(label)
+        name = none
+      },
+    ) { "clear" }
+  }
+}
+
+test "what stands in front of the state that it reads" {
+  let view = render Before()
+  expect view.text.starts_with("Ana first 1")
+  view.find(.button, "clear").click()
+  expect view.text.starts_with("none")
+}
+
+export service basket {
+  state things: List<string> = ["bread"]
+  computed newest = things[things.count - 1]
+  computed title = "$newest and ${things.count - 1} more"
+  func clear() { things = [] }
+  func put(thing: string) { things.push(thing) }
+}
+
+component Basket {
+  consume basket
+  Column {
+    if !basket.things.is_empty { Text(basket.title) }
+    Button(on click => basket.clear()) { "clear" }
+    Button(on click => basket.put("milk")) { "milk" }
+  }
+}
+
+test "a value of a service" {
+  let view = render Basket()
+  view.find(.button, "clear").click()
+  expect view.text == "clear\nmilk"
+  view.find(.button, "milk").click()
+  expect view.text.starts_with("milk and 0 more")
+}

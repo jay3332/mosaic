@@ -179,6 +179,10 @@ fn pixels_have_the_same_mathematics() {
         "a.cbrt()",
         "a.pow(b)",
         "a.hypot(b)",
+        // A program's own functions, which are no others because of their names.
+        "a.pow(more: b)",
+        "a.sin(times: b)",
+        "float.exp(from: a)",
     ];
     // The last digits decide about the color.
     let rows: Vec<_> = functions
@@ -187,6 +191,11 @@ fn pixels_have_the_same_mathematics() {
         .collect();
     let source = format!(
         "
+extend float {{
+  func pow(more: float) -> float = self + more
+  func sin(times: float) -> float = self * times
+  static func exp(from: float) -> float = from + 0.3
+}}
 func shade(at: Point) -> Color {{
   let a = at.x / 7px - 1.3
   let b = at.y / 13px
@@ -198,7 +207,7 @@ draw Pixels() {{ func pixel(at: Point, size: Size) -> Color = shade(at) }}
 draw Paints() {{
   func paint(canvas: Canvas, size: Size) {{
     for x in 0..<40 {{
-      for y in 0..<120 {{
+      for y in 0..<150 {{
         let at = Point(1px * (float(x) + 0.5), 1px * (float(y) + 0.5))
         canvas.fill_rect(Rect(1px * x, 1px * y, 1px, 1px), shade(at))
       }}
@@ -207,8 +216,8 @@ draw Paints() {{
 }}
 component App {{
   Row(align: .start) {{
-    Pixels(width: 40px, height: 120px)
-    Paints(width: 40px, height: 120px)
+    Pixels(width: 40px, height: 150px)
+    Paints(width: 40px, height: 150px)
   }}
 }}",
         rows.join(", ")
@@ -216,7 +225,7 @@ component App {{
     let mut session = start(&source, Some("App"));
     let picture = session.picture();
     let mut colors = std::collections::HashSet::new();
-    for y in 0..120 {
+    for y in 0..150 {
         for x in 0..40 {
             let color = picture.get(x, y);
             assert_eq!(

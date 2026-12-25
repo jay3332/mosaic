@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use super::declare::and;
-use super::{Case, Gen, Trace, prediction};
+use super::{Case, Gen, Trace, Watch, prediction};
 use crate::ast::*;
 use crate::eval::{Eval, Exit, Frame};
 use crate::program::{LIBRARY, SELF};
@@ -578,6 +578,7 @@ impl Gen {
             main: Some(main),
             script: Vec::new(),
             expected,
+            watch: Watch::Nothing,
         }
     }
 

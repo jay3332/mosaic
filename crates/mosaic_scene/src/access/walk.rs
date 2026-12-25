@@ -256,6 +256,7 @@ pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> Acce
     };
     around::number(&mut made, &tree.places);
     around::name(scene, known, &mut made.items, &tree.places);
+    around::choices(&mut made.items, &tree.places);
     tree.items = made.items;
     around::focus(scene, &mut tree);
     tree
@@ -301,6 +302,7 @@ fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> A
         level: m.level,
         checked: m.checked,
         expanded: m.expanded,
+        several: false,
         selected: m.selected,
         disabled,
         modal: m.modal,

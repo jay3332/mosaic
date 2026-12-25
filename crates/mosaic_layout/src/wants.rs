@@ -289,12 +289,21 @@ pub(crate) fn up_and_down(align: Align) -> Place {
     }
 }
 
-/// The same in a cell, where `Start` and `End` are the middle of those sides and the corners have names of their own.
+/// The same in a `Box`, where `Start` and `End` are the middle of those sides and the corners have names of their own.
 #[inline]
-pub(crate) fn up_and_down_in_cell(align: Align) -> Place {
+pub(crate) fn up_and_down_in_box(align: Align) -> Place {
     match align {
         Align::Start | Align::End => Place::Center,
         _ => up_and_down(align),
+    }
+}
+
+/// The part that places things sideways in a `Grid`, where only the names of corners and edges say something about that.
+#[inline]
+pub(crate) fn sideways_in_grid(align: Align) -> Place {
+    match align {
+        Align::Start | Align::Center | Align::End | Align::Baseline => Place::Stretch,
+        _ => sideways(align),
     }
 }
 

@@ -1,0 +1,50 @@
+// Right programs about views: the block of an `if` gets what its condition says, and names keep their values while a view leaves.
+
+type Digit = int where self < 10
+
+func leaving(it: Digit) -> Transition = Transition(offset_x: it * 1px)
+
+func positive(n: int) -> int? = if n > 0 { n } else { none }
+
+component Key {
+  property number: Digit
+  event more?()
+  Button(on click { more() }) { "key $number" }
+}
+
+component Keys {
+  state left = 8
+  state rows = [1, 20, 3]
+  computed rest = 12 - left
+  Column {
+    if left < 10 {
+      Key(number: left, on more { left += 1 })
+    }
+    if left >= 10 { Text("many") } else { Text("few", enter: leaving(left)) }
+    if let digit = Digit.from(left) { Text("digit $digit", exit: leaving(digit)) }
+    if let some = positive(left), some < 10 { Text("some $some", exit: leaving(some)) }
+    if rest < 10 && rest > 0 { Key(number: rest) }
+    for row in rows key row {
+      if row < 10 { Text("row $row", exit: leaving(row)) }
+    }
+    for (i, row) in rows.enumerated() {
+      if row < 10 {
+        Key(number: row, on more { rows[i] = row + 7 })
+      }
+    }
+    Button(on click { rows = [] }) { "Clear" }
+  }
+}
+
+test "views get what their condition says" {
+  let keys = render Keys()
+  expect keys.text.contains("digit 8")
+  keys.find(.button, "key 8").click()
+  expect keys.text.contains("digit 9") && keys.text.contains("few")
+  keys.find(.button, "key 9").click()
+  expect !keys.text.contains("digit") && !keys.text.contains("some") && keys.text.contains("many")
+  keys.find(.button, "key 3").click()
+  expect !keys.text.contains("key 3") && !keys.text.contains("row 10")
+  keys.find(.button, "Clear").click()
+  expect !keys.text.contains("row")
+}

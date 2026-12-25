@@ -161,8 +161,10 @@ impl Runtime {
                 cancel: self.cancel.clone(),
                 most_calls: self.most_calls,
                 stack_limit: self.stack_limit,
+                is_live: self.is_live,
                 look: Look::default(),
                 shaders: None,
+                checks_proofs: self.facts.checks_proofs,
                 spirv: None,
                 places: None,
             };

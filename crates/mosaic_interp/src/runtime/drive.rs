@@ -23,6 +23,9 @@ const PICTURE: f64 = 1000.0 / 60.0;
 /// How often things may go on at one time.
 const MOMENTS: u32 = 10_000;
 
+/// The same for a program that somebody uses, which then goes on between the pictures.
+const LIVE_MOMENTS: u32 = 10;
+
 /// What there is where neither the program nor a window says anything else.
 #[derive(Default)]
 pub(crate) struct Usual {
@@ -47,14 +50,15 @@ impl Runtime {
         self.stand_ins.push((service, comp));
     }
 
-    /// Lets the program go on until there is nothing more to do at this time.
+    /// Lets the program go on until there is nothing more to do at this time. If somebody uses it, some of that may be left.
     pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
         self.enter();
         if self.has_test() {
             // Its windows go by the clock of the test.
             return self.run_until_idle();
         }
-        for _ in 0..MOMENTS {
+        let most = if self.is_live { LIVE_MOMENTS } else { MOMENTS };
+        for _ in 0..most {
             let mut went_on = self.go_on_with_known();
             went_on |= self.go_on_with_work(None);
             while let Some((id, answer)) = self.platform.finished() {
@@ -82,6 +86,9 @@ impl Runtime {
             if !went_on {
                 return Ok(());
             }
+        }
+        if self.is_live {
+            return Ok(());
         }
         let trap = self.endless("the program goes on and on without any time passing");
         self.stop(trap.clone());
@@ -114,7 +121,12 @@ impl Runtime {
     pub(crate) fn pass(&mut self, by: f64) -> Result<(), Trap> {
         let target = self.time + if by.is_nan() { 0.0 } else { by.max(0.0) };
         self.settle_now()?;
-        while let Some(next) = self.next_moment_at().filter(|next| *next <= target) {
+        // What is left of this time comes after it.
+        let is_due = |now: f64, next: f64| now < next && next <= target;
+        while let Some(next) = self
+            .next_moment_at()
+            .filter(|next| is_due(self.time, *next))
+        {
             self.go_to(next)?;
         }
         if self.time < target {

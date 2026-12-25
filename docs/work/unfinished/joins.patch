@@ -1,0 +1,594 @@
+diff --git a/crates/mosaic_check/tests/cases/drawing.txt b/crates/mosaic_check/tests/cases/drawing.txt
+index ce9b7068b..80795401b 100644
+--- a/crates/mosaic_check/tests/cases/drawing.txt
++++ b/crates/mosaic_check/tests/cases/drawing.txt
+@@ -447,6 +447,25 @@ component Missing { Text("${more(1.0)}") }
+ >>   2:40 `of.value(0.5, 0.5)`: a picture is read here
+ >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+ 
++## a component's default that reads a picture
++trait Bright { func bright() -> float }
++extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
++extend int: Bright { func bright() -> float = float(self) }
++const sample: image = image.pixels([0, 0, 0, 255], width: 1)
++func light(of: image) -> float = float(of.value(0.5, 0.5))
++component Lamp { property level: float = light(sample); Text("$level") }
++component Any<T: Bright> { property of: T; property level: float = of.bright(); Text("$level") }
++component Page { Column { Lamp(level: 1.0); Lamp(); Any(3); Any(sample); Any(sample, level: 2.0) } }
++>> gpu.unsupported 6:42 `light(sample)`: pictures can only be read in `pixel`
++>>   5:40 `of.value(0.5, 0.5)`: a picture is read here
++>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
++>> gpu.unsupported 8:61 `Any(sample)`: pictures can only be read in `pixel`
++>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
++>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
++>> gpu.unsupported 8:74 `Any(sample, level: 2.0)`: pictures can only be read in `pixel`
++>>   2:55 `self.value(0.1, 0.2)`: a picture is read here
++>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
++
+ ## pictures read where nothing is called
+ import json
+ const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+diff --git a/crates/mosaic_compute/src/lib.rs b/crates/mosaic_compute/src/lib.rs
+index b8edbc500..dc784e245 100644
+--- a/crates/mosaic_compute/src/lib.rs
++++ b/crates/mosaic_compute/src/lib.rs
+@@ -545,6 +545,8 @@ impl Compute {
+                         self.costs = Costs::default();
+                     }
+                     self.card = Some(card);
++                    // Nobody has to open it again.
++                    self.preparing = self.preparing.min(PREPARING);
+                 }
+                 Err(reason) => {
+                     self.tries = 0;
+diff --git a/crates/mosaic_compute/src/tests.rs b/crates/mosaic_compute/src/tests.rs
+index 43652e0f2..7494dd329 100644
+--- a/crates/mosaic_compute/src/tests.rs
++++ b/crates/mosaic_compute/src/tests.rs
+@@ -78,8 +78,9 @@ struct Fate {
+     busy: Cell<f64>,
+     /// How many items each piece had, and how long it took.
+     pieces: RefCell<Vec<(usize, f64)>>,
+-    /// How long it takes to find the card, and to prepare a kernel, in nanoseconds.
++    /// How long it takes to find the card, and to prepare a kernel, in nanoseconds. `opening` is how long another thread needs until it is ready.
+     connecting: Cell<f64>,
++    opening: Cell<f64>,
+     preparing: Cell<f64>,
+     /// What the card calls itself, if that matters.
+     name: Cell<&'static str>,
+@@ -263,8 +264,13 @@ fn step(x: u32, stop: u32) -> Option<u32> {
+ }
+ 
+ fn kernel() -> Rc<Kernel> {
++    kernel_of("metal")
++}
++
++/// The same for the crate as another one only with the same text.
++fn kernel_of(text: &'static str) -> Rc<Kernel> {
+     let shader = Shader {
+-        metal: "metal".into(),
++        metal: text.into(),
+         compute: "compute".into(),
+         spirv: vec![1].into(),
+         wgsl: "wgsl".into(),
+@@ -286,11 +292,18 @@ fn kernel() -> Rc<Kernel> {
+ 
+ fn compute(fate: &Rc<Fate>) -> Compute {
+     let fate = fate.clone();
++    let mut ready = None;
+     Compute::with(
+         System::HERE,
+         Box::new(move || {
+             fate.connected.set(fate.connected.get() + 1);
+             pass(fate.connecting.get());
++            if fate.opening.get() > 0.0 {
++                let ready = *ready.get_or_insert(crate::clock() + fate.opening.get());
++                if crate::clock() < ready {
++                    return Ok(None);
++                }
++            }
+             Ok(Some(Box::new(Fake {
+                 fate: fate.clone(),
+                 lost: false,
+@@ -563,6 +576,43 @@ fn a_card_has_its_price() {
+     assert_eq!(connected_after(5e7, 10), 1);
+ }
+ 
++/// Another thread opens the card. Lists are computed here meanwhile, without a pause, and the card gets the next one. Then nobody has to pay for opening it
++/// again, also if it couldn't do what it was opened for.
++#[test]
++fn nobody_waits_for_a_card_that_is_opened() {
++    // Each list takes 10 ms on the processor, and a tenth of a millisecond on the card.
++    SPEED.set((10_000.0, 1.0));
++    for is_refused in [false, true] {
++        NOW.set(Some(1e9));
++        let fate = Rc::new(Fate::default());
++        fate.each.set(100.0);
++        fate.opening.set(170e6);
++        // The first call makes room for the result, and the second one prepares the kernel.
++        fate.refused_at.set(is_refused.then_some(2));
++        let mut compute = Compute {
++            preparing: 200e6,
++            ..compute(&fate)
++        };
++        compute.threads(1);
++        let all = lists(&fate, &mut compute, &kernel(), 50);
++        let began = all.iter().position(|(_, there)| *there);
++        if is_refused {
++            assert_eq!(began, None);
++            assert_eq!(compute.reports().len(), 1);
++        } else {
++            // It was worth it after 20 lists, and open after 17 more.
++            assert!((36..41).contains(&began.unwrap()), "{began:?}");
++        }
++        let here = began.unwrap_or(all.len());
++        let time = all[here - 1].0 / here as f64;
++        assert!(time < 10.1e6, "{time} ns for each list");
++        let all = lists(&fate, &mut compute, &kernel_of("another"), 10);
++        assert!(all[6..].iter().all(|(_, there)| *there), "{all:?}");
++    }
++    NOW.set(None);
++    SPEED.set((0.0, 1.0));
++}
++
+ /// Kernels with floating-point numbers need permission.
+ #[test]
+ fn only_exact_kernels_go_to_the_card_by_themselves() {
+diff --git a/crates/mosaic_compute/tests/common/orders.rs b/crates/mosaic_compute/tests/common/orders.rs
+index 8a032d50d..8f97ffcbe 100644
+--- a/crates/mosaic_compute/tests/common/orders.rs
++++ b/crates/mosaic_compute/tests/common/orders.rs
+@@ -223,8 +223,12 @@ pub struct Way {
+     pub near: bool,
+     /// Whether it ends the loops of several items after 65,535 rounds together, and says nothing. Mesa's software did that before version 25.
+     pub ends_loops: bool,
++    /// Whether `x + 0.0` is `x` for it, also if that is -0.0. Mesa's software up to version 25 does that, although it promises to keep signs of zero.
++    pub loses_signs: bool,
+     /// Whether it promises how sums and products are rounded. If not, exact kernels with them stay on the processor.
+     pub rounds: bool,
++    /// Whether a shader for Vulkan can ask it to keep numbers below 2^-126. Otherwise it may take them for 0, as NVIDIA's cards and Mesa 26 do.
++    pub keeps_the_smallest: bool,
+     pub compute: Compute,
+ }
+ 
+@@ -236,7 +240,9 @@ impl Way {
+             strict,
+             near,
+             ends_loops: false,
++            loses_signs: false,
+             rounds: true,
++            keeps_the_smallest: false,
+             compute,
+         }
+     }
+@@ -249,6 +255,7 @@ impl Way {
+     pub fn judge(&self) -> Judge {
+         Judge {
+             near: self.near,
++            signs: !self.loses_signs,
+             ..Judge::new(self.name, self.strict)
+         }
+     }
+@@ -269,10 +276,19 @@ impl Way {
+         self.is_card = !is_virtual && !software.iter().any(|one| card.contains(one));
+         let mesa = card
+             .split_once("Mesa ")
+-            .and_then(|(_, it)| it.split_once('.'));
+-        let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
+-        self.ends_loops = is_old && card.contains("llvmpipe");
+-        self.rounds = !card.contains("SwiftShader");
++            .and_then(|(_, it)| it.split_once('.')?.0.parse().ok());
++        let is_before = |version: u32| {
++            card.contains("llvmpipe") && mesa.is_some_and(|mesa: u32| mesa < version)
++        };
++        self.ends_loops = is_before(25);
++        self.loses_signs = is_before(26);
++        if self.name.starts_with("Vulkan") {
++            let all = mosaic_compute::mosaic_vulkan::Card::all().expect("it has one");
++            let found = all.iter().find(|one| card.starts_with(&one.name));
++            let floats = found.expect("the same").floats;
++            self.rounds = floats.shader_rounding_mode_rte_float32 != 0;
++            self.keeps_the_smallest = floats.shader_denorm_preserve_float32 != 0;
++        }
+         true
+     }
+ }
+diff --git a/crates/mosaic_compute/tests/hlsl.rs b/crates/mosaic_compute/tests/hlsl.rs
+index 0d54e891c..4493b83e0 100644
+--- a/crates/mosaic_compute/tests/hlsl.rs
++++ b/crates/mosaic_compute/tests/hlsl.rs
+@@ -25,8 +25,8 @@ use mosaic_shader::{Language, translate};
+ /// For numbers with a point that follow their standard. Without `-Gis`, products and sums are joined, and comparisons with NaN turned around. The
+ /// compiler warns where a type isn't clear, and then often takes another one than C does.
+ const ALWAYS: [&str; 6] = ["-Gis", "-WX", "-T", "cs_6_2", "-E", "mo_main"];
+-/// Otherwise numbers near zero count as 0.
+-const FOR_DIRECT3D: [&str; 2] = ["-denorm", "preserve"];
++/// Otherwise numbers near zero count as 0. Direct3D promises it, and a driver of Vulkan says whether it can.
++const KEEP_THE_SMALLEST: [&str; 2] = ["-denorm", "preserve"];
+ /// The bindings of `mosaic_compute`: `b0`, then `u0` and `u1`, and then `t0` and so on. Vulkan 1.1 can't be asked for NaN without an extension, which
+ /// this compiler forgets.
+ const FOR_VULKAN: [&str; 8] = [
+@@ -44,8 +44,8 @@ const FOR_VULKAN: [&str; 8] = [
+ struct Compiler {
+     name: OsString,
+     folder: PathBuf,
+-    /// What it has made of each text.
+-    made: RefCell<HashMap<String, Rc<[u32]>>>,
++    /// What it has made of each text, also with [`KEEP_THE_SMALLEST`] for Vulkan.
++    made: RefCell<HashMap<(bool, String), Rc<[u32]>>>,
+ }
+ 
+ impl Compiler {
+@@ -66,8 +66,9 @@ impl Compiler {
+     }
+ 
+     /// Makes DXIL, which is only looked at by the compiler itself, and SPIR-V.
+-    fn compile(&self, name: &str, text: &str) -> Rc<[u32]> {
+-        if let Some(words) = self.made.borrow().get(text) {
++    fn compile(&self, name: &str, text: &str, keeps_the_smallest: bool) -> Rc<[u32]> {
++        let key = (keeps_the_smallest, text.to_owned());
++        if let Some(words) = self.made.borrow().get(&key) {
+             return words.clone();
+         }
+         let from = self.folder.join("kernel.hlsl");
+@@ -85,18 +86,22 @@ impl Compiler {
+             assert!(done.status.success(), "{name}: {problems}\n{text}");
+             std::fs::read(&to).expect("it was written")
+         };
+-        make("kernel.dxil", &FOR_DIRECT3D);
+-        let spirv = make("kernel.spv", &FOR_VULKAN);
++        make("kernel.dxil", &KEEP_THE_SMALLEST);
++        let mut options = FOR_VULKAN.to_vec();
++        if keeps_the_smallest {
++            options.extend(KEEP_THE_SMALLEST);
++        }
++        let spirv = make("kernel.spv", &options);
+         let words = spirv.as_chunks().0.iter();
+         let words: Rc<[u32]> = words.map(|word| u32::from_le_bytes(*word)).collect();
+-        self.made.borrow_mut().insert(text.into(), words.clone());
++        self.made.borrow_mut().insert(key, words.clone());
+         words
+     }
+ 
+     /// The same kernel, but as the compiler makes it.
+-    fn shader(&self, name: &str, kernel: &mosaic_shader::Kernel) -> Shader {
++    fn shader(&self, name: &str, kernel: &mosaic_shader::Kernel, keeps: bool) -> Shader {
+         Shader {
+-            spirv: self.compile(name, &kernel.hlsl).to_vec().into(),
++            spirv: self.compile(name, &kernel.hlsl, keeps).to_vec().into(),
+             ..shader_of(kernel)
+         }
+     }
+@@ -114,31 +119,31 @@ fn compare(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Ca
+         let module = translate(program, &[case.func], Language::Hlsl).expect("it could be");
+         // An item without any words is none.
+         let columns = case.kinds.len().max(1);
+-        let results = results(&module, 0);
+-        let mut words = case.inputs.concat();
+-        words.resize(columns * case.inputs.len(), 0);
+-        let spirv = compiler.compile(&case.name, &hlsl(&module, columns));
+-        let shader = Shader {
+-            spirv: spirv.to_vec().into(),
+-            lists: vec![columns].into(),
+-            ..Shader::none(results)
+-        };
+-        let order = Order {
+-            shader,
+-            args: vec![(Some(columns), words)],
+-            stops: None,
+-        };
+-        (case, module, order)
++        let text = hlsl(&module, columns);
++        (case, module, columns, text)
+     });
+     let made: Vec<_> = made.collect();
+     for way in ways {
+         let mut judge = judge(way);
+-        for (case, module, order) in &made {
++        for (case, module, columns, text) in &made {
+             if !way.can_run(case) {
+                 continue;
+             }
++            let mut words = case.inputs.concat();
++            words.resize(columns * case.inputs.len(), 0);
++            let spirv = compiler.compile(&case.name, text, way.keeps_the_smallest);
++            let shader = Shader {
++                spirv: spirv.to_vec().into(),
++                lists: vec![*columns].into(),
++                ..Shader::none(results(module, 0))
++            };
++            let order = Order {
++                shader,
++                args: vec![(Some(*columns), words)],
++                stops: None,
++            };
+             block_on(async {
+-                match run(&mut way.compute, order).await {
++                match run(&mut way.compute, &order).await {
+                     Outcome::Words(words) => judge.compare(case, module, 0, &words),
+                     other => judge.problems.push(format!("{}: {other:?}", case.name)),
+                 }
+@@ -153,7 +158,7 @@ fn compare_kernels(compiler: &Compiler, ways: &mut [Way], program: &Program, cas
+     for way in ways {
+         let mut judge = judge(way);
+         let mut tasks = Tasks::new(program, cases.iter().filter(|case| way.can_run(case)));
+-        tasks.change(|name, kernel| compiler.shader(name, kernel));
++        tasks.change(|name, kernel| compiler.shader(name, kernel, way.keeps_the_smallest));
+         tasks.run(&mut way.compute, &mut judge);
+         judge.finish();
+     }
+@@ -163,8 +168,7 @@ fn judge(way: &mut Way) -> Judge {
+     println!("with {:?}", way.compute.card_name());
+     Judge {
+         language: "HLSL",
+-        // The driver of NVIDIA does that, and says that nobody can ask for something else. Software keeps them.
+-        flushes: way.is_card,
++        flushes: !way.keeps_the_smallest,
+         ..way.judge()
+     }
+ }
+@@ -238,7 +242,7 @@ fn short_branches_do_the_same() {
+ fn whole_lists_do_the_same() {
+     if let Some(compiler) = Compiler::new("whole") {
+         whole::every_item_reads_what_it_likes(with_vulkan(), &|name, kernel| {
+-            compiler.shader(name, kernel)
++            compiler.shader(name, kernel, false)
+         });
+     }
+ }
+@@ -249,7 +253,7 @@ fn long_lists_do_the_same() {
+         let names = lists::KERNELS.iter().map(|(name, _)| name);
+         let shaders = names
+             .zip(kernels())
+-            .map(|(name, k)| compiler.shader(name, &k));
++            .map(|(name, k)| compiler.shader(name, &k, false));
+         let shaders: Vec<_> = shaders.collect();
+         for mut way in with_vulkan() {
+             let (name, is_card, compute) = (way.name, way.is_card, &mut way.compute);
+diff --git a/crates/mosaic_shader/README.md b/crates/mosaic_shader/README.md
+index 4718cef48..1d36d9541 100644
+--- a/crates/mosaic_shader/README.md
++++ b/crates/mosaic_shader/README.md
+@@ -51,7 +51,7 @@ Shaders that are written by hand meet these as well. Each has functions in `test
+ | `naga`, `tint` and `dxc` 1.10 for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
+ | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
+ | The same, also behind WebGPU | Mixes up old and new values in short branches where one comes from another that changes too: `if (d) { s = s + z; y = s + 5; }` | `y` is `s + z + z + 5` for one such function in 50, without a message | `mo_keep()` in WGSL, a store that never happens, so that the branch stays one: `branches.rs` |
+-| The same, also behind WebGPU | Takes products of whole numbers for 0 if both factors are sums with a constant, mostly an even one: `x * x + x` with `x = b * 5 + 65536`. It makes such products itself: `y * c + y * 8` is `y * (c + 8)` for it | The product is missing, without a message. Of 1,200 random functions that multiply variables, 22 are wrong | `^ mo_zero()` in WGSL on every factor that isn't data as it was read. That is always 0, and compilers can't know it: `factors` in `lower/ops.rs` |
++| The same, also behind WebGPU | Takes products of whole numbers for 0 if both factors are sums with a constant, mostly an even one: `x * x + x` with `x = b * 5 + 65536`. It makes such products itself: `y * c + y * 8` is `y * (c + 8)` for it | The product is missing, without a message. Of 1,200 random functions that multiply variables, 22 are wrong | `^ mo_zero()` on every factor that isn't data as it was read, in WGSL and in GLSL for pictures, which can become SPIR-V. That is always 0, and compilers can't know it: `factors` in `lower/ops.rs` |
+ | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
+ | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
+ | Microsoft's `d3dcompiler_47.dll`, also called `fxc` | Can't change an item of an array in a structure if the position is computed, and unrolls every loop that does so | `error X3500: array reference cannot be used as an l-value`, or `X3511` for the loop | Such a variable is an array of one structure: `L0 x[1]; x[0].at[i] = v`. See `changed_at_positions` in `dialect.rs` |
+@@ -82,8 +82,9 @@ the flag `fast`, SPIR-V gets `NoContraction` and `SignedZeroInfNanPreserve`, and
+ it is right.
+ 
+ **Numbers below 1.2e-38** count as 0 in Direct3D, before and after each operation and in comparisons: `1e-45 > 0.0` is false. From shader model 6.2 on,
+-`-denorm preserve` asks a card to keep them. With Vulkan, a card of NVIDIA takes them for 0, and Mesa's software keeps them. The option isn't for them: a
+-driver has to offer `shaderDenormPreserveFloat32`, and NVIDIA's 580.159.04 and Mesa 23.2 don't.
++`-denorm preserve` asks a card to keep them. With Vulkan, that option is only for drivers that offer `shaderDenormPreserveFloat32`. Those of NVIDIA and
++Mesa's software don't. The first takes these numbers for 0, and so does Mesa 26.2, while older versions keep them: see
++[what drivers do](../mosaic_vulkan/README.md#what-drivers-do).
+ 
+ **Cards of NVIDIA with Vulkan** also compute wrong numbers around a short `if`, see above, and this text does nothing against it. Through `dxc`, 13 of 555 random
+ functions with such branches and `float` were wrong, and 2 of 555 with whole numbers. A `DeviceMemoryBarrier()` in each branch makes all of them right. Products of
+diff --git a/crates/mosaic_shader/src/dialect.rs b/crates/mosaic_shader/src/dialect.rs
+index c85d628c3..70dba728a 100644
+--- a/crates/mosaic_shader/src/dialect.rs
++++ b/crates/mosaic_shader/src/dialect.rs
+@@ -149,7 +149,7 @@ impl Language {
+     }
+ 
+     /// Whether a compiler reads it that mixes up values in short branches: see `branches.rs`. NVIDIA's compiler for Vulkan gets WGSL from
+-    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right.
++    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right, and where it becomes SPIR-V, `mosaic_spirv` helps.
+     pub(crate) const fn can_mix_up(self) -> bool {
+         matches!(self, Self::Wgsl)
+     }
+diff --git a/crates/mosaic_shader/src/lib.rs b/crates/mosaic_shader/src/lib.rs
+index ddda01726..cdc277e7c 100644
+--- a/crates/mosaic_shader/src/lib.rs
++++ b/crates/mosaic_shader/src/lib.rs
+@@ -143,6 +143,8 @@ pub struct Module {
+     /// second one writes something to a buffer if it isn't: `fn mo_zero() -> u32 { return uniforms.zero; }` and
+     /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`. Whole numbers among the arguments have to be as they were read from a
+     /// buffer, or the number of the item, and not something that the shader adds constants to.
++    ///
++    /// GLSL for pictures may call `mo_zero()` too, for Vulkan. It is the constant 0 there if nothing in front of the text defines it.
+     pub text: String,
+     /// The functions that were asked for, in that order.
+     pub functions: Vec<Function>,
+@@ -322,7 +324,9 @@ fn translate_for(
+         lower.has_buffers = has_buffers;
+         // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
+         lower.has_own = language == Language::Cuda && sight.is_none();
+-        lower.hides_factors = language.can_mix_up();
++        // GLSL for pictures becomes SPIR-V, too.
++        lower.hides_factors =
++            language.can_mix_up() || language == Language::Glsl && sight.is_some();
+         lower.counts = counts;
+         let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
+         (lower, functions)
+diff --git a/crates/mosaic_shader/src/lower/mod.rs b/crates/mosaic_shader/src/lower/mod.rs
+index 5dffc3bb4..0fc9e2d31 100644
+--- a/crates/mosaic_shader/src/lower/mod.rs
++++ b/crates/mosaic_shader/src/lower/mod.rs
+@@ -487,6 +487,10 @@ impl<'a> Lower<'a> {
+         }
+         let types = types + "};\n";
+         let mut rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
++        if language == Language::Glsl && functions.contains("mo_zero()") {
++            // Who gives the text to Vulkan defines it before.
++            rest.insert_str(0, "#ifndef mo_zero\n#define mo_zero() 0u\n#endif\n");
++        }
+         if language.can_mix_up() {
+             rest = branches::keep(&rest, &types);
+         }
+diff --git a/crates/mosaic_shader/tests/cases.mos b/crates/mosaic_shader/tests/cases.mos
+index d8b57c1b5..7c1feb1e2 100644
+--- a/crates/mosaic_shader/tests/cases.mos
++++ b/crates/mosaic_shader/tests/cases.mos
+@@ -707,6 +707,31 @@ export func rounds_of_calls(a: uint8, b: uint8) -> (int, int) {
+   for i in 0..<rest(a, b, t.rounds) { t.rounds += 1 }
+   return (t.rounds, t.sum)
+ }
++// Loops that are counted, a copy of a list that changes, a product of sums, a short branch and a loop to the last bits of a number.
++export func rounds_with_everything(a: uint8, b: uint8) -> (int, int) {
++  var rounds = 0
++  var xs = [int(a), 2, 5, int(b)]
++  for i in 0..<rows(a) {
++    rounds += 1
++    let old = xs
++    for j in 0..<200 {
++      rounds += 1
++      let x = old[j & 3] + 8
++      var (sum, next) = (xs[i & 3], x)
++      if j & 1 == 1 {
++        sum = (sum + (x.wrapping_mul(x) & 1023)) & 65535
++        next = sum + 5
++      }
++      xs[(i + j) & 3] = sum ^ next
++    }
++    for j in 0..<(i & 3) {
++      rounds += 1
++      xs[j] = xs[j] ^ rounds
++    }
++  }
++  for i in 0..<rest(a, b, rounds) { rounds += 1 }
++  return (rounds, xs[0] ^ xs[1] * 3 ^ xs[2] * 5 ^ xs[3] * 7)
++}
+ 
+ // Lists that change while a copy of them is read
+ 
+diff --git a/crates/mosaic_shader/tests/check.rs b/crates/mosaic_shader/tests/check.rs
+index fb085d47b..375869eab 100644
+--- a/crates/mosaic_shader/tests/check.rs
++++ b/crates/mosaic_shader/tests/check.rs
+@@ -55,6 +55,21 @@ fn products_of_data_stay_as_they_are() {
+     }
+ }
+ 
++/// `mosaic_spirv` makes SPIR-V of the GLSL for pictures.
++#[test]
++fn pictures_hide_factors_too() {
++    let source = "export func it(at: Point, size: Size) -> Color {
++        let x = (at.x / 1px).floor() + 8
++        return #ffffff.faded(1% * (x.wrapping_mul(x) & 15))
++    }";
++    let program = compile(source);
++    let pixel =
++        Pixel::new(&program, find(&program, "it"), OnStop::Magenta).expect("a card can do it");
++    assert_eq!(pixel.glsl[1].matches("^ int(mo_zero())").count(), 2);
++    assert!(pixel.glsl[1].contains("#define mo_zero() 0u\n"));
++    assert!(!pixel.metal.contains("mo_zero()"));
++}
++
+ /// A program in which the function `it` has something that no graphics card can do, what the message has to say, and the source it has to
+ /// be at.
+ const REFUSED: &[(&str, &str, &str)] = &[
+diff --git a/crates/mosaic_spirv/src/lib.rs b/crates/mosaic_spirv/src/lib.rs
+index 0e7a73673..bc0f93483 100644
+--- a/crates/mosaic_spirv/src/lib.rs
++++ b/crates/mosaic_spirv/src/lib.rs
+@@ -72,8 +72,10 @@ const ROUNDS_TO_NEAREST: u32 = 4467;
+ const FROM_ABILITY_TO_MODE: u32 = 5;
+ 
+ /// What stands before the shaders of pictures. The numbers of the device are at binding 0, and the textures from 1 on. They are only read texel by
+-/// texel, so there are no samplers. Positions are those of Metal: y goes up.
++/// texel, so there are no samplers. Positions are those of Metal: y goes up. That is what the third number of the target says, which is always -1 here.
++/// Drivers don't know it, so it also gives the 0 that `mosaic_shader` hides factors with.
+ const GIVEN: &str = "#version 450
++#define mo_zero() (floatBitsToUint(target.z) ^ 0xbf800000u)
+ #define gl_VertexID gl_VertexIndex
+ layout(set = 0, binding = 0) uniform Numbers { vec4 target; vec4 u[16]; };
+ layout(set = 0, binding = 1) uniform texture2D t0;
+diff --git a/crates/mosaic_spirv/tests/modules.rs b/crates/mosaic_spirv/tests/modules.rs
+index d43e1f04a..b6f59b932 100644
+--- a/crates/mosaic_spirv/tests/modules.rs
++++ b/crates/mosaic_spirv/tests/modules.rs
+@@ -6,6 +6,7 @@
+ #[path = "../../mosaic_shader/tests/common/mod.rs"]
+ mod common;
+ 
++use std::collections::HashSet;
+ use std::io::Write;
+ use std::process::{Command, Stdio};
+ 
+@@ -260,6 +261,40 @@ fn where_barriers_are() {
+     validate("floats", &mosaic_spirv::kernel(text).unwrap());
+ }
+ 
++/// The compiler of NVIDIA loses products of sums: see the README of `mosaic_shader`. Factors are hidden with a 0 that it can't know.
++#[test]
++fn factors_are_hidden() {
++    const LOAD: u16 = 61;
++    const PART: u16 = 81;
++    /// The same bits with another type.
++    const CAST: u16 = 124;
++    const XOR: u16 = 198;
++    let program = common::compile(
++        "export func pixel(at: Point, size: Size) -> Color {
++            let x = (at.x / 1px).floor() + 8
++            return if x.wrapping_mul(x) & 64 == 0 { #ffffff } else { #000000 }
++        }",
++    );
++    let func = common::find(&program, "pixel");
++    let pixel = Pixel::new(&program, func, OnStop::Magenta).unwrap();
++    let texts = [0, 1].map(|i| pixel.glsl[i].as_str());
++    let [_, words] = mosaic_spirv::pixel(texts).unwrap();
++    validate("factors", &words);
++    // What comes from memory, and what it is mixed with.
++    let (mut read, mut zeros, mut factors) = (HashSet::new(), HashSet::new(), 0);
++    for (op, i) in instructions(&words) {
++        match op {
++            LOAD => _ = read.insert(i[2]),
++            PART | CAST if read.contains(&i[3]) => _ = read.insert(i[2]),
++            CAST if zeros.contains(&i[3]) => _ = zeros.insert(i[2]),
++            XOR if zeros.contains(&i[4]) => factors += 1,
++            XOR if read.contains(&i[3]) => _ = zeros.insert(i[2]),
++            _ => {}
++        }
++    }
++    assert_eq!(factors, 2);
++}
++
+ #[test]
+ fn mistakes_have_a_place() {
+     let error = mosaic_spirv::kernel("fn f() -> i32 { return true; }").unwrap_err();
+diff --git a/crates/mosaic_vulkan/README.md b/crates/mosaic_vulkan/README.md
+index 57a9e4549..6ce7c2f2b 100644
+--- a/crates/mosaic_vulkan/README.md
++++ b/crates/mosaic_vulkan/README.md
+@@ -26,6 +26,21 @@ Vulkan. To use more, add names there, and run it with the `vk.xml` of an SDK:
+ python3 -I tools/vk.py <SDK>/share/vulkan/registry/vk.xml
+ ```
+ 
++## What drivers do
++
++Numbers with a point are where drivers differ. `Card::floats` has what a driver says about itself, and this is what each of them does:
++
++| | NVIDIA 580.159.04 | Mesa's software, 24.0 | Mesa's software, 25.2 | Mesa's software, 26.2 | SwiftShader of Chrome 159 |
++| --- | --- | --- | --- | --- | --- |
++| Rounding to even, if a shader asks for it (`shaderRoundingModeRTEFloat32`) | Yes, but a division or a tangent in the same shader ends the process with SIGILL | Yes | Yes | Yes | Doesn't offer it |
++| Keeping NaN, infinities and the sign of zero (`shaderSignedZeroInfNanPreserveFloat32`) | Yes | Offers it, but `-0.0 + 0.0` is -0.0 | The same | Yes | Yes |
++| Numbers below 2^-126. Nobody here offers to keep them (`shaderDenormPreserveFloat32`) | They count as 0 | Keeps them | Keeps them | They count as 0, whatever the shader asks for | They count as 0 |
++| Loops | Go to their end. `for j in 0..<(i & 3)` in a loop over `i` ends the process with SIGILL | End after 65,535 rounds of eight items together, without a word | Go to their end | Go to their end | Go to their end |
++| Short branches and products of sums | [Wrong without help](../mosaic_shader/README.md#mistakes-of-compilers-that-it-works-around) | Right | Right | Right | Right |
++
++So a kernel with exact sums or products only runs with a driver that offers to round to even, and the processor computes it otherwise. Numbers below 2^-126
++can always become 0 on a card. Mesa's software and SwiftShader compute with the processor, and only tests take them.
++
+ ## Tests
+ 
+ `cargo test -p mosaic_vulkan` runs with every card that the system has, also with those that the processor imitates. `VK_DRIVER_FILES=<a file>` chooses one
+diff --git a/docs/design/gpu.md b/docs/design/gpu.md
+index 14415b3a0..7076378f2 100644
+--- a/docs/design/gpu.md
++++ b/docs/design/gpu.md
+@@ -150,7 +150,7 @@ A program does the same as in the interpreter: that goes before everything else.
+ ### Kernels
+ 
+ **Which ones.** A kernel gets to a card if it says `impl gpu` and a work uses it: `await in_background(() => …)`. In a turn, `over` runs on the processor and gives its list at once. So a program shows what is in it, and where `impl gpu` can't work, the checker says why.
+-Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because most cards round in another way. The parser knows neither `impl gpu` without a body nor `within` yet (step 3).
++Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because most cards round in another way. Many also take numbers below 2^-126 for 0, and `within` allows that. The parser knows neither `impl gpu` without a body nor `within` yet (step 3).
+ 
+ **A work with kernels becomes an async function.** Both generators can write those, with `await` in loops, branches and arguments. A pass at the end of `mosaic_ir`, `works`, makes one of each work that gets to an `over` by plain calls. All others stay what `in_background` makes of them.
+ 

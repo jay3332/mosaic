@@ -79,7 +79,7 @@ classes! {
     OX = "ox", OY = "oy", TX = "tx", CL = "cl", CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
     AS = "as", AM = "am", AB = "ab", W = "w", FX = "fx", HX = "hx", FL = "fl", H = "h", FY = "fy", HY = "hy", P = "p", ST = "st", S = "s",
     PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", BY = "by", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
-    KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", STR = "str", BL = "bl",
+    KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", AV = "av", AC = "ac", STR = "str", BL = "bl",
     // Elements.
     IMG = "img", CANVAS = "canvas", INPUT = "input", TEXTAREA = "textarea",
 }
@@ -280,12 +280,12 @@ struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
     /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element,
-    /// or about `:empty`, because classes don't say what is inside of an element.
+    /// or with `:has()`, because classes don't say what is inside of an element.
     decls: Vec<Weighted>,
 }
 
 /// What a selector can end with that says nothing about most of the elements it is for.
-const APART: [&str; 2] = ["::before", ":empty"];
+const APART: [&str; 2] = ["::before", ":has("];
 
 static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     let rules = parse(LAYOUT).into_iter();
@@ -294,13 +294,11 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     rules
         .map(|rule| {
             let texts: Vec<&str> = split_list(&rule.selector).collect();
-            let is_apart = |text: &&str| APART.iter().any(|end| text.ends_with(end));
-            let is_apart = texts.iter().any(is_apart);
+            let before = |text: &str| APART.iter().find_map(|end| text.find(end));
+            let is_apart = texts.iter().any(|text| before(text).is_some());
             let each = texts.iter().flat_map(|text| alternatives(text));
             let selectors = each.map(|text| {
-                let text = APART
-                    .iter()
-                    .fold(text.as_str(), |text, end| text.trim_end_matches(end));
+                let text = before(&text).map_or(text.as_str(), |end| &text[..end]);
                 let mut parts = text.rsplit('>').map(Compound::new);
                 Selector {
                     this: parts.next().unwrap_or_default(),

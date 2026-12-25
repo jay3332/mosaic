@@ -4,6 +4,7 @@ use mosaic_abi::{EventId, NodeKind, ValueKind};
 use mosaic_ir::style::{Slot, Source as From, Widths};
 use mosaic_ir::{Code, CompKind, Expr, ExprKind, FuncId, Handler, HandlerEvent, Ty, TyId};
 
+use super::build::{FACTS, THEME};
 use super::frame::Writer;
 use super::plan::{LayerPiece, NodePiece, Piece, Yield};
 use super::reads;
@@ -523,13 +524,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!("mos_around_enter(&{around}, f, {}, {theme})", of.pos)
         });
         // The code in it hears of another theme, which can also come from around it.
-        let mut map = [(0, 0); super::build::AROUND];
+        let mut map = [(0, 0); FACTS];
         for (cell, of) in self.plan.cells.iter_enumerated() {
             if let super::plan::How::Around(_, n) = of.how {
                 map[n as usize] = (self.plan.dirty_of(super::plan::Source::Cell(cell)), 0);
             }
         }
-        map[5] = (self.plan.dirty_of(super::plan::Source::Theme), 0);
+        map[THEME] = (self.plan.dirty_of(super::plan::Source::Theme), 0);
         if map.iter().any(|(dirty, _)| *dirty != 0) {
             let table = self.named(&format!("{field}_cells"));
             if !self.before.contains(&format!("mos_follow {table}[]")) {

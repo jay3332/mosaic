@@ -96,13 +96,26 @@ pub(crate) fn named_text(name: &str, text: &str) -> String {
             quoted(text)
         );
     }
-    let mut numbers = String::from("{");
-    for (i, byte) in text.bytes().enumerate() {
+    let numbers = numbers(text.as_bytes());
+    format!(
+        "static const struct {{\n  uint32_t owners, bytes, chars;\n  uint8_t text[{bytes} + 1];\n}} {name} = {{MOS_STATIC, {bytes}, {chars}, {{{numbers}0}}}};\n"
+    )
+}
+
+/// Each byte with a comma after it.
+fn numbers(bytes: &[u8]) -> String {
+    let mut numbers = String::with_capacity(bytes.len() * 4);
+    for (i, byte) in bytes.iter().enumerate() {
         _ = write!(numbers, "{}{byte},", if i % 32 == 0 { "\n  " } else { "" });
     }
-    numbers.push_str("0}");
+    numbers
+}
+
+/// Declares a list of bytes with this name, of at least one. `MOS_ITEMS` would get an argument for each of them.
+fn static_bytes(name: &str, bytes: &[u8]) -> String {
+    let (count, numbers) = (bytes.len(), numbers(bytes));
     format!(
-        "static const struct {{\n  uint32_t owners, bytes, chars;\n  uint8_t text[{bytes} + 1];\n}} {name} = {{MOS_STATIC, {bytes}, {chars}, {numbers}}};\n"
+        "static MOS_LIST_LITERAL({name}, uint8_t, {count}) = {{{{MOS_STATIC, {count}, {count}, 0}}, {{{numbers}}}}};\n"
     )
 }
 
@@ -124,7 +137,8 @@ impl Cx<'_> {
             (Const::Float(v), _) => float(*v),
             (Const::Char(v), _) => char(*v),
             (Const::Color(v), _) => format!("0x{v:08X}u"),
-            (Const::Void, _) => "0".into(),
+            // A long one is declared by itself, see `static_bytes`.
+            (Const::Void | Const::Bytes(_), _) => "0".into(),
             (Const::Str(text), _) => {
                 let text = if text.as_str().is_empty() {
                     "MOS_EMPTY".into()
@@ -185,6 +199,12 @@ impl Cx<'_> {
     ) -> String {
         let layout = self.layouts.get(e.ty);
         match &e.kind {
+            ExprKind::Const(Const::Bytes(bytes)) if bytes.is_empty() => self.empty(needs, e.ty),
+            ExprKind::Const(Const::Bytes(bytes)) => {
+                let list = format!("{name}_{}", before.len() + 1);
+                before.push(static_bytes(&list, bytes));
+                format!("MOS_LIST_OF({}, {list})", self.ty(needs, e.ty))
+            }
             ExprKind::Const(value) => self.literal(needs, e.ty, value).0,
             ExprKind::None => match layout.repr {
                 Repr::Opt(_) => "{.has = false}".into(),
@@ -333,6 +353,12 @@ impl Cx<'_> {
             out.push(&text);
             return;
         }
+        if let ExprKind::Const(Const::Bytes(bytes)) = &value.kind
+            && !bytes.is_empty()
+        {
+            out.push(&static_bytes(name, bytes));
+            return;
+        }
         // It is made when it is used first.
         let made = super::function::lazy(self, out.host, id);
         out.need_all(self, &made.needs);
@@ -358,6 +384,14 @@ impl<'p> Fun<'_, 'p> {
         };
         let name = &self.cx.globals[id];
         match &value.kind {
+            ExprKind::Const(Const::Bytes(bytes)) if bytes.is_empty() => {
+                Val::constant(self.cx.empty(&mut self.needs, global.ty), Own::Static)
+            }
+            ExprKind::Const(Const::Bytes(_)) => {
+                self.needs.add(Item::Global(id));
+                let ty = self.cx.ty(&mut self.needs, global.ty);
+                Val::constant(format!("MOS_LIST_OF({ty}, {name})"), Own::Static)
+            }
             ExprKind::Const(value) => self.constant(global.ty, value),
             ExprKind::List(items)
                 if self.cx.is_static(value) && matches!(layout.repr, Repr::List(_)) =>
@@ -401,6 +435,7 @@ impl<'p> Fun<'_, 'p> {
         let layout = self.cx.layouts.get(e.ty);
         let is_big = match &e.kind {
             ExprKind::List(items) => !items.is_empty(),
+            ExprKind::Const(Const::Bytes(bytes)) => !bytes.is_empty(),
             _ => layout.is_aggregate() && layout.size > 16,
         };
         if !is_big || !self.cx.is_static(e) {
@@ -421,6 +456,13 @@ impl<'p> Fun<'_, 'p> {
                 let ty = self.cx.ty(&mut self.needs, e.ty);
                 (
                     text,
+                    Val::constant(format!("MOS_LIST_OF({ty}, {name})"), Own::Static),
+                )
+            }
+            (ExprKind::Const(Const::Bytes(bytes)), _) => {
+                let ty = self.cx.ty(&mut self.needs, e.ty);
+                (
+                    static_bytes(&name, bytes),
                     Val::constant(format!("MOS_LIST_OF({ty}, {name})"), Own::Static),
                 )
             }

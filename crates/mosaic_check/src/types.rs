@@ -463,7 +463,7 @@ impl<'a> Checker<'a> {
         self.items_here(inside, name.span, from);
         let found = self.modules[inside].names.get(&name.name).copied();
         let Some(entry) = found.filter(|e| e.import.is_none()) else {
-            let path = self.modules[inside].path.clone();
+            let path = self.modules[inside].written_path();
             let mut diagnostic = Diagnostic::error(
                 "import.unknown_item",
                 name.span,

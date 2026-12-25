@@ -618,4 +618,26 @@ fn a_picture_that_was_missing_corrects_the_program() {
     assert!(screen.has("There is a mistake"));
 }
 
+/// They aren't modules, but what is in them is part of the program.
+#[test]
+fn files_that_are_read_while_compiling_are_watched() {
+    let main = "struct Dish { name: string }\n\nconst dishes: List<Dish> = asset.value(\"dishes.json\")\nconst notes = asset.names(\"notes\")\n\nexport component App {\n  Column {\n    for dish in dishes key dish.name { Text(dish.name) }\n    Text(\"${notes.count} of them\")\n  }\n}\n";
+    let folder = Folder::new("dishes", main);
+    folder.file("dishes.json", "[{ \"name\": \"Rice\" }]");
+    fs::create_dir_all(folder.0.join("notes")).unwrap();
+    folder.file("notes/one.md", "One");
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    assert!(screen.has("Rice") && screen.has("1 of them"));
+    folder.file("dishes.json", "[{ \"nome\": \"Bread\" }]");
+    screen.read();
+    assert!(screen.has("There is a mistake"));
+    folder.file("dishes.json", "[{ \"name\": \"Bread\" }]");
+    screen.read();
+    assert!(!screen.is_covered());
+    assert!(screen.has("Bread") && !screen.has("Rice"));
+    folder.file("notes/two.md", "Two");
+    screen.read();
+    assert!(screen.has("2 of them"));
+}
+
 mod windows;

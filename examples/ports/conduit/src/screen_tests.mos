@@ -48,12 +48,6 @@ service Way for router {
   }
 }
 
-/// Remembers what the window is called.
-service Named for window {
-  state name: string = ""
-  func set_title(title: string) { name = title }
-}
-
 test "every address leads to its screen" {
   let storage = Memory(store: ana)
   for (path, title) in [
@@ -70,10 +64,9 @@ test "every address leads to its screen" {
     // The last one, because it signs out.
     ("/logout", "Home"),
   ] {
-    let window = Named()
     let router = Way(start: path)
-    let _ = render Router() with { clock: TestClock(), http: Server(), storage, router, window }
-    expect window.name == "$title - Commonplace"
+    let view = render Router() with { clock: TestClock(), http: Server(), storage, router }
+    expect view.title == "$title - Commonplace"
   }
   expect storage.texts["store"] == none
 }

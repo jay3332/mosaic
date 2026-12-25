@@ -139,7 +139,7 @@ impl Scene {
         let mut walk = Walk {
             painter,
             geometry,
-            fonts: self.fonts.get_mut(),
+            fonts: &mut self.fonts.borrow_mut(),
             glyphs: &mut self.glyphs,
             filler: Filler {
                 pictures: &self.pictures,
@@ -467,8 +467,9 @@ impl Walk<'_> {
         };
         if !inner.rect.is_empty() {
             let area = inner.rect;
+            let at = node.picture_at();
             self.filler
-                .picture(self.painter, picture, &inner, &area, image.fit);
+                .picture(self.painter, picture, &inner, &area, image.fit, at);
         }
     }
 

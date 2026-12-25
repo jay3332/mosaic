@@ -435,8 +435,20 @@ impl Scene {
             .fold(Bounds::EMPTY, |b, item| b.union(item.bounds))
     }
 
-    /// The first thing that a ray meets. Sides that can't be seen, and what has no opacity at all, are left out.
+    /// The first thing that a ray meets. Sides that can't be seen, and what has no opacity at all, are left out. What always
+    /// shows its front to the viewer shows it to where the ray comes from.
     pub fn hit(&mut self, ray: &Ray) -> Option<Hit> {
+        self.find(ray, Turn::looking(ray.to, Vec3::Y))
+    }
+
+    /// What is at a point of a picture, counted in pixels from its upper left corner.
+    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
+        // Things that show their front to the viewer lie as they are painted, and not across each ray.
+        self.find(&view.ray(x, y), view.camera.place.turn.normalized())
+    }
+
+    /// The first thing that a ray meets for a viewer who is turned like this.
+    fn find(&mut self, ray: &Ray, viewer: Turn) -> Option<Hit> {
         self.update();
         let to = ray.to.normalized();
         if to == Vec3::ZERO || !ray.from.is_finite() {
@@ -451,14 +463,9 @@ impl Scene {
             if passable || !world.meets(&item.bounds, farthest) {
                 continue;
             }
-            best = item.hit(&ray, farthest).or(best);
+            best = item.hit(&ray, viewer, farthest).or(best);
         }
         best
-    }
-
-    /// What is at a point of a picture, counted in pixels from its upper left corner.
-    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
-        self.hit(&view.ray(x, y))
     }
 }
 
@@ -485,19 +492,19 @@ impl Item {
         self.pose.as_ref().map_or(self.mesh.bounds(), |p| p.bounds)
     }
 
-    /// The first of its copies that a ray meets. Those that face the viewer face the ray.
-    fn hit(&self, ray: &Ray, farthest: f32) -> Option<Hit> {
+    /// The first of its copies that a ray meets, for a viewer who is turned like this.
+    fn hit(&self, ray: &Ray, viewer: Turn, farthest: f32) -> Option<Hit> {
         let Some(stamps) = &self.stamps else {
             return self.hit_at(&self.world, ray, farthest);
         };
         let mut best: Option<Hit> = None;
         let own = self.own_bounds();
         let prepared = Prepared::new(ray, false);
+        let (right, up) = (viewer.apply(Vec3::X), viewer.apply(Vec3::Y));
         for (index, (matrix, color)) in stamps.iter().enumerate() {
             let mut world = self.world * *matrix;
             if self.facing {
-                let toward = Turn::looking(ray.to, Vec3::Y);
-                world = facing(&world, matrix, toward.apply(Vec3::X), toward.apply(Vec3::Y));
+                world = facing(&world, matrix, right, up);
             }
             let farthest = best.map_or(farthest, |h| h.distance);
             if color[3] > 0.0 && prepared.meets(&own.transformed(&world), farthest) {
@@ -572,7 +579,11 @@ impl Item {
 pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Matrix {
     let turned = own.x.normalized();
     let (cos, sin) = (turned.x, turned.y);
-    let (width, height) = (world.x.length(), world.y.length());
+    let (width, mut height) = (world.x.length(), world.y.length());
+    if own.x.x * own.y.y < own.x.y * own.y.x && own.determinant() <= 0.0 {
+        // Mirrored, and not just seen from behind. The turn has the sign of X in it, so this is the other one.
+        height = -height;
+    }
     Matrix {
         x: (right * cos + up * sin) * width,
         y: (up * cos - right * sin) * height,

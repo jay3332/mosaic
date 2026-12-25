@@ -5,6 +5,8 @@
 //! try now and then. That may be for nothing, just as preparing a kernel for a card may be. So it waits until the other place could have saved as much.
 //! Then a program never loses more with a card than the card could have saved.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use crate::pace::{GLANCE, PIECE};
 use crate::processor::WORTH_THREADS;
 
@@ -132,6 +134,15 @@ impl Cost {
             return one;
         }
         START + items * self.on_all(threads)
+    }
+
+    /// How long a piece should take on so many threads. Nothing is done before one item is.
+    pub fn piece(&self, items: usize, threads: usize) -> f64 {
+        if threads > 1 {
+            self.one.known.max(items as f64 * self.on_all(threads))
+        } else {
+            items as f64 * self.one.known
+        }
     }
 
     /// Whether it was measured how long the processor takes for so many items, where it computes them: on one thread or on all.
@@ -284,9 +295,10 @@ impl Costs {
         all
     }
 
+    /// Without those of kernels that only have a number for now.
     pub fn write(&self) -> String {
         let mut out = String::new();
-        for (key, cost) in &self.0 {
+        for (key, cost) in self.0.iter().filter(|(key, _)| *key < FOR_NOW) {
             out.push_str(&hex(*key));
             for part in [cost.one, cost.many, cost.card].map(|time| time.known) {
                 out.push(' ');
@@ -307,6 +319,15 @@ fn hex(mut value: u64) -> String {
         out.push(char::from_digit((value & 15) as u32, 16).unwrap_or('0'));
     }
     out
+}
+
+/// From here on, numbers stand for kernels only until the program ends.
+const FOR_NOW: u64 = u64::MAX - u32::MAX as u64;
+
+/// A number for a kernel without any text: nothing tells it from others, and nobody will know it again when the program runs the next time.
+pub(crate) fn key_for_now() -> u64 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    FOR_NOW + u64::from(NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// A number that stands for some texts and words. It is the same in every run.

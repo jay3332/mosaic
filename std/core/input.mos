@@ -8,6 +8,10 @@ export enum PointerKind {
   case touch
   /// A pen on a screen or a tablet.
   case pen
+  /// Enter or Space on what has the focus, or the menu key. Then the `position` is the middle of the view, and says nothing.
+  case keyboard
+  /// Assistive technology, such as a screen reader, as far as the system tells. The `position` is the middle here too.
+  case assistive
 }
 /// Which button is pressed. Fingers and the tip of a pen are always `.primary`. (abi)
 export enum PointerButton {

@@ -14,6 +14,9 @@ use super::dead::Before;
 use super::sheet::{Own, Sheet, Styling, moved, part};
 use crate::comps::{InstanceKind, ViewTarget};
 
+/// What the runtime takes for `column_span: .all`. No grid has as many columns.
+pub(crate) const ALL_COLUMNS: i128 = i32::MAX as i128;
+
 /// How specific a name is. In one list of arguments, the more specific one wins, wherever it stands.
 pub(super) const RANKS: usize = 3;
 
@@ -162,11 +165,75 @@ impl<'a> Body<'_, 'a> {
                     out.0[0].push(Attr { prop, value });
                 }
             }
+            "column_span" => {
+                let value = self.column_span(value);
+                out.0[1].push(Attr {
+                    prop: P::ColumnSpan,
+                    value,
+                });
+            }
+            "rows" => {
+                // A list of columns is written the same way, and what takes that takes this too.
+                let Some(tracks) = self.lang_enum("Tracks") else {
+                    return;
+                };
+                let Some(list) = self.c.case_number(tracks, "list") else {
+                    return;
+                };
+                let kind = ExprKind::Variant(list, vec![whole.clone()]);
+                set(1, P::Rows, Expr::new(kind, tracks, whole.span));
+            }
             other => {
                 if let Some(prop) = PropId::from_name(other) {
                     set(1, prop, whole.clone());
                 }
             }
+        }
+    }
+
+    /// A `ColumnSpan` as a number.
+    fn column_span(&mut self, value: Code) -> Code {
+        let Code {
+            mut locals, expr, ..
+        } = value;
+        let span = expr.span;
+        let int = |kind: ExprKind| Expr::new(kind, TypeTable::INT, span);
+        let all = int(ExprKind::Const(Const::Int(ALL_COLUMNS)));
+        let expr = match expr.kind {
+            // Messages about the number are about all of `.count(2)`.
+            ExprKind::Variant(0, mut parts) if parts.len() == 1 => Expr {
+                span,
+                ..parts.remove(0)
+            },
+            ExprKind::Variant(..) => all,
+            _ => {
+                let count = locals.push(Local {
+                    name: Symbol::EMPTY,
+                    ty: TypeTable::INT,
+                    mutable: false,
+                    span,
+                });
+                let bound = Pattern::Bind(PatternVar::Local(count));
+                let arm = |pattern: Pattern, body: Expr| Arm {
+                    pattern,
+                    guard: None,
+                    body,
+                };
+                let arms = vec![
+                    arm(
+                        Pattern::Variant(0, vec![bound]),
+                        int(ExprKind::Local(count)),
+                    ),
+                    arm(Pattern::Any, all),
+                ];
+                int(ExprKind::Match(Box::new(expr), arms))
+            }
+        };
+        Code {
+            locals,
+            expr,
+            deps: Default::default(),
+            needs_size: false,
         }
     }
 

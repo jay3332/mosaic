@@ -3,7 +3,7 @@
 use crate::checker::Checker;
 use crate::collect::ModuleTree;
 use crate::decl::{Def, Entry, Imported, ModuleId};
-use crate::library::{Reach, reach};
+use crate::library::{Reach, imported, reach};
 use crate::project::PackageId;
 use crate::syms::sym;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -95,17 +95,15 @@ impl<'a> Checker<'a> {
         {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
-        if path.len() > 1 {
-            return itself;
-        }
-        if first == sym().json {
+        if path.len() == 1 && [sym().json, sym().url].contains(&first) {
             return match self.prelude.get(&first)?.def {
                 Def::Module(id) => Some(id),
                 _ => itself,
             };
         }
-        // A part of the library with common names, such as `markdown`.
-        let wanted = Reach::Import(first.as_str());
+        // A part of the library with common names, such as `markdown`, and `std.icons.all`.
+        let text: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
+        let wanted = Reach::Import(&text.join("."));
         let mut modules = self.modules.iter_enumerated();
         let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
         found.map(|(id, _)| id).or(itself)
@@ -173,6 +171,14 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
+        let first = import.path[0].name;
+        if first.as_str() == "std" && !tree.tops.contains(&(package, first)) {
+            self.report(diagnostic.note(format!(
+                "of the standard library only {} are imported; everything else is known without an import",
+                crate::text::list_of_names(imported())
+            )));
+            return;
+        }
         let paths = self
             .modules
             .iter()
@@ -218,7 +224,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         count: usize,
     ) -> Def {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         if let Some(entry) = self.modules[target].names.get(&name.name).copied()
             && entry.import.is_none()
         {
@@ -272,7 +278,7 @@ impl<'a> Checker<'a> {
 
     /// Reports the use of an item that its module keeps to itself.
     pub fn not_exported(&mut self, name: Ident, target: ModuleId, entry: Entry) {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         let mut diagnostic = Diagnostic::error(
             "import.not_exported",
             name.span,

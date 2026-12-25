@@ -262,8 +262,16 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
     let definition = analysis.definition(id);
     let span = definition.span;
     let value = value_of(analysis, span)?;
-    match analysis.checked.program.types.get(analysis.type_of(id)?) {
-        Ty::Color => {
+    let types = &analysis.checked.program.types;
+    // The type of a constant is only known when its value was checked, and what a color or an icon is can be seen without that.
+    match analysis.type_of(id).map(|ty| types.get(ty)) {
+        None | Some(Ty::Struct(..))
+            if analysis.source(span.file).path.starts_with("std/icons/") =>
+        {
+            let path = pictures::icon_path(value)?;
+            Some(pictures::icon(path, 48))
+        }
+        None | Some(Ty::Color) => {
             let color = pictures::color_of(value)?;
             Some(format!(
                 "{} `{}`",
@@ -271,11 +279,7 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
                 pictures::hex(color)
             ))
         }
-        Ty::Struct(..) if analysis.source(span.file).path.starts_with("std/icons/") => {
-            let path = pictures::icon_path(value)?;
-            Some(pictures::icon(path, 48))
-        }
-        _ => None,
+        Some(_) => None,
     }
 }
 

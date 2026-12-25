@@ -890,6 +890,10 @@ fn without_memory_everything_has_to_be_made_again() {
     let made = gpu.with_renderer(|r| {
         r.device().texture(&huge);
     });
+    // Drivers for Vulkan take memory from the system, which often says yes until somebody writes into it.
+    if common::is_vulkan() && made.is_ok() {
+        return left_out("the driver says that it has that much memory");
+    }
     assert_eq!(made, Err(Lost));
     assert_eq!(gpu.picture(10, 10, |_| ()).err(), Some(Lost));
 }

@@ -159,8 +159,13 @@ pub struct Around {
 }
 
 impl Probe {
-    /// `None` in comments, texts and numbers, where nothing can be offered.
-    pub fn new(question: &Question, offset: u32) -> Option<Self> {
+    /// `None` in comments, texts and numbers, where nothing can be offered. `known` are the files of the last one, with its name: they
+    /// are taken when they are the same, and what was found out about them is right for this one, too.
+    pub fn new(
+        question: &Question,
+        offset: u32,
+        known: Option<(&Arc<Project>, Span)>,
+    ) -> Option<Self> {
         let parsed = question.parsed();
         let is_inside = |span: Span| span.start < offset && offset < span.end;
         let is_comment = parsed.comments.iter().any(|comment| {
@@ -190,12 +195,22 @@ impl Probe {
         text.push_str(&old[..word.start as usize]);
         text.push_str(marker);
         text.push_str(&old[word.end as usize..]);
-        let mut project = (*question.project).clone();
-        project.set_file(question.file(), text);
         let name = Span::new(word.file, word.start, word.start + marker.len() as u32);
+        let file = question.file();
+        let known = known.filter(|(project, of)| {
+            *of == name
+                && *project.sources().file(file).text == *text
+                && project.is_same_but_for(file, &question.project)
+        });
+        let project = known.map(|(project, _)| project.clone());
+        let project = project.unwrap_or_else(|| {
+            let mut project = (*question.project).clone();
+            project.set_file(file, text);
+            Arc::new(project)
+        });
         let around = around(project.parsed(question.file()), name);
         Some(Self {
-            project: Arc::new(project),
+            project,
             name,
             word,
             typed,
@@ -263,6 +278,21 @@ impl Probe {
                 TokenKind::Dot,
             ] => Fixed::Speedup,
             _ => return None,
+        })
+    }
+
+    /// What gets the value that the name is a part of. `state a = a` can't mean itself.
+    pub fn owner(&self) -> Option<Symbol> {
+        let path = path_to(&self.parsed().module, self.name)?;
+        path.iter().rev().find_map(|node| {
+            let (name, value) = match node {
+                Node::Const(it) => (it.name, &it.value),
+                Node::Param(it) => (it.name, it.default.as_ref()?),
+                _ => return None,
+            };
+            let is_in_value =
+                value.span.start <= self.name.start && self.name.end <= value.span.end;
+            is_in_value.then_some(name.name)
         })
     }
 
@@ -771,8 +801,10 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
     let mut found = empty;
     // Where a number ends to which a dot was just added: a decimal is more likely than a member.
     let mut number = None;
+    let mut last: Option<Token> = None;
     for token in &question.parsed().tokens {
         let span = token.span;
+        let before = last.replace(*token);
         if span.start > offset {
             break;
         }
@@ -789,6 +821,14 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             TokenKind::StrName if span.start < offset => {
                 found = Span::new(span.file, span.start + 1, span.end);
             }
+            // The text goes on after `$name`, and one without a quote ends after `${name`.
+            TokenKind::StrText | TokenKind::StrEnd
+                if span.start == offset
+                    && before.is_some_and(|before| match before.kind {
+                        TokenKind::StrName => true,
+                        TokenKind::StrClose => before.span.is_empty(),
+                        _ => false,
+                    }) => {}
             TokenKind::Str | TokenKind::StrStart | TokenKind::StrText | TokenKind::StrEnd
                 if is_inside
                     || (token.broken && span.end == offset)

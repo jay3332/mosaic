@@ -27,7 +27,7 @@ fn at(text: &str) -> Looked {
         &Look {
             files: Some(&[file]),
             at: Some(Span::new(file, start as u32, end as u32)),
-            stop: None,
+            ..Look::default()
         },
     );
     looked.expect("nobody stops it")
@@ -214,14 +214,20 @@ fn types_and_items() {
         &Look {
             files: Some(&[file]),
             at,
-            stop: None,
+            ..Look::default()
         },
     );
     assert_eq!(own(&looked.expect("nobody stops it")), ["one func void"]);
 }
 
-/// The definitions, references and types of one file, without numbers that depend on what else was checked.
-fn known(project: &Project, looked: &mosaic_check::Checked, file: FileId) -> Vec<String> {
+fn whole(file: FileId) -> Span {
+    Span::new(file, 0, u32::MAX)
+}
+
+/// The definitions, references and types of one file or a part of it, without numbers that depend on what else was checked.
+fn known(project: &Project, looked: &mosaic_check::Checked, part: Span) -> Vec<String> {
+    let is_in =
+        |span: Span| span.file == part.file && part.start <= span.start && span.end <= part.end;
     let index = &looked.index;
     let place = |span: Span| {
         format!(
@@ -232,11 +238,7 @@ fn known(project: &Project, looked: &mosaic_check::Checked, file: FileId) -> Vec
         )
     };
     let mut out = Vec::new();
-    for (span, id) in index
-        .references
-        .iter()
-        .filter(|(span, _)| span.file == file)
-    {
+    for (span, id) in index.references.iter().filter(|(span, _)| is_in(*span)) {
         let to = &index.definitions[*id];
         out.push(format!(
             "{} is {:?} {} at {}",
@@ -246,30 +248,29 @@ fn known(project: &Project, looked: &mosaic_check::Checked, file: FileId) -> Vec
             place(to.span)
         ));
     }
-    for (span, ty) in index.types.iter().filter(|(span, _)| span.file == file) {
+    for (span, ty) in index.types.iter().filter(|(span, _)| is_in(*span)) {
         out.push(format!(
             "{} has {}",
             place(*span),
             print::ty(&looked.program, *ty)
         ));
     }
-    for (span, id) in index.arguments.iter().filter(|(span, _)| span.file == file) {
+    for (span, id) in index.arguments.iter().filter(|(span, _)| is_in(*span)) {
         out.push(format!(
             "{} for {}",
             place(*span),
             index.definitions[*id].name
         ));
     }
-    let problems = looked.diagnostics.iter().filter(|d| d.span.file == file);
+    let problems = looked.diagnostics.iter().filter(|d| is_in(d.span));
     // Whether something is used can only be said by those who have seen everything.
     let problems = problems.filter(|d| !d.code.ends_with(".unused"));
     out.extend(problems.map(|d| format!("{} {} {}", place(d.span), d.code, d.message)));
     out
 }
 
-/// Looking at one file says the same about it as checking everything.
-#[test]
-fn one_file_is_like_all_files() {
+/// All examples as one package.
+fn examples() -> Project {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
     let mut files: Vec<_> = std::fs::read_dir(folder)
         .expect("the examples")
@@ -292,8 +293,14 @@ fn one_file_is_like_all_files() {
         .iter()
         .map(|(a, b)| (a.as_str(), b.as_str()))
         .collect();
-    let project = package(&texts);
-    let whole = check(&project);
+    package(&texts)
+}
+
+/// Looking at one file says the same about it as checking everything.
+#[test]
+fn one_file_is_like_all_files() {
+    let project = examples();
+    let all_files = check(&project);
     // The tests of other packages are only checked for somebody who reads them.
     let files: Vec<_> = project.files().collect();
     let read = Look {
@@ -307,16 +314,19 @@ fn one_file_is_like_all_files() {
             &project,
             &Look {
                 files: Some(&[file]),
-                at: None,
-                stop: None,
+                ..Look::default()
             },
         );
-        let one = known(&project, &one.expect("nobody stops it").checked, file);
-        let whole = match project.is_std(file) {
+        let one = known(
+            &project,
+            &one.expect("nobody stops it").checked,
+            whole(file),
+        );
+        let all = match project.is_std(file) {
             true => &read,
-            false => &whole,
+            false => &all_files,
         };
-        let expected = known(&project, whole, file);
+        let expected = known(&project, all, whole(file));
         let path = &project.sources().file(file).path;
         for (one, expected) in one.iter().zip(&expected) {
             assert_eq!(one, expected, "{path}");
@@ -325,6 +335,103 @@ fn one_file_is_like_all_files() {
         count += one.len();
     }
     assert!(count > 20_000, "only {count}");
+}
+
+/// Looking at one declaration says the same about it as looking at its whole file.
+#[test]
+fn one_declaration_is_like_all_of_a_file() {
+    let project = examples();
+    let mut count = 0;
+    for file in project.files().filter(|file| !project.is_std(*file)) {
+        let files = [file];
+        let all = Look {
+            files: Some(&files),
+            ..Look::default()
+        };
+        let all_code = look(&project, &all).expect("nobody stops it").checked;
+        for item in &project.parsed(file).module.items {
+            // In it, and at its end.
+            for place in [item.span.start + item.span.len() / 2, item.span.end] {
+                let one = Look {
+                    code: Some(Span::new(file, place, place)),
+                    ..all
+                };
+                let one = look(&project, &one).expect("nobody stops it").checked;
+                let one = known(&project, &one, item.span);
+                let path = &project.sources().file(file).path;
+                assert_eq!(
+                    one,
+                    known(&project, &all_code, item.span),
+                    "{path}: {place}"
+                );
+                count += one.len();
+            }
+        }
+    }
+    assert!(count > 10_000, "only {count}");
+}
+
+/// What can be written in a place is the same, whatever else of the file is checked.
+#[test]
+fn what_is_offered_needs_one_declaration() {
+    let text = "struct Bed { size: int }\nconst most = Bed(size: 3)\n\
+                component App {\n  state wet = most.size\n  Text(\"${here}\")\n}\n\
+                func other() -> Bed = most\n";
+    let project = Project::single("a.mos", text);
+    let file = project.find("a.mos").expect("it was added");
+    let start = text.find("here").expect("a place") as u32;
+    let at = Span::new(file, start, start + 4);
+    let look = |code| {
+        let files = [file];
+        let look = Look {
+            files: Some(&files),
+            at: Some(at),
+            code,
+            ..Look::default()
+        };
+        mosaic_check::look(&project, &look).expect("nobody stops it")
+    };
+    let (all, one) = (look(None), look(Some(at)));
+    let shown = |looked: &Looked| -> Vec<String> {
+        let choices = looked.here.choices.iter();
+        choices.map(|choice| show(looked, choice)).collect()
+    };
+    assert_eq!(shown(&one), shown(&all));
+    assert_eq!(wanted(&one), wanted(&all));
+    assert!(
+        own(&one).contains(&"wet state int".to_owned()),
+        "{:?}",
+        own(&one)
+    );
+    assert!(
+        own(&one).contains(&"most const Bed".to_owned()),
+        "{:?}",
+        own(&one)
+    );
+}
+
+/// Names are known in code that belongs to something unknown, and only what is unknown is said to be wrong.
+#[test]
+fn code_of_something_unknown() {
+    for code in [
+        "Unknown(on click => «x»)",
+        "Unknown(on click(event) => { let y = event  wet = «x» })",
+        "Unknown { Text(\"${«x»}\") }",
+        "Unknown { Unknown { for i in 0..<wet { Text(\"${«x»}\") } } }",
+        "Text(\"a\", on unknown => «x»)",
+        "wet = «x»",
+    ] {
+        let text = format!("component App {{\n  state wet = 3\n  {code}\n}}\n");
+        let looked = at(&text);
+        let found = own(&looked);
+        assert!(
+            found.contains(&"wet state int".to_owned()),
+            "{code}: {found:?}"
+        );
+        // Two mistakes: the unknown thing, and nothing about the name in it, which isn't there yet.
+        let codes: Vec<_> = looked.checked.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes.len(), 1, "{code}: {codes:?}");
+    }
 }
 
 #[test]
@@ -358,15 +465,13 @@ fn how_files_are_imported() {
     assert_eq!(path(axis, own).as_deref(), Some("graphs.axis"));
     assert_eq!(path(itself, own).as_deref(), Some("graphs"));
     assert_eq!(path(own, axis), None);
-    let mut files = project.files();
-    let library = files.find(|file| project.is_std(*file)).expect("a library");
-    assert_eq!(path(library, own), None);
-    let markdown = project.find("std/ui/markdown.mos").expect("Markdown");
-    assert_eq!(path(markdown, own).as_deref(), Some("markdown"));
-    let blocks = project
-        .find("std/ui/markdown_blocks.mos")
-        .expect("a part of it");
-    assert_eq!(path(blocks, own), None);
+    let of_library = |path| project.find(path).expect("a file of the library");
+    assert_eq!(path(of_library("std/core/style.mos"), own), None);
+    let markdown = path(of_library("std/ui/markdown.mos"), own);
+    assert_eq!(markdown.as_deref(), Some("markdown"));
+    assert_eq!(path(of_library("std/ui/markdown_blocks.mos"), own), None);
+    let icons = path(of_library("std/icons/all.mos"), own);
+    assert_eq!(icons.as_deref(), Some("std.icons.all"));
 }
 
 #[test]

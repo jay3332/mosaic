@@ -261,7 +261,11 @@ impl Machine<'_> {
                 break;
             }
             self.bind_round(rounds, &round.into(), frame);
+            let ways_out = frame.returned.len();
             let around = self.round(body, frame);
+            // `while true` ends in its body.
+            let may_end = !around.broken.is_empty() || frame.returned.len() > ways_out;
+            unsure += u32::from(is_true(&more) && may_end);
             exits.extend(around.broken);
             if is_false(&self.path) {
                 break;

@@ -132,7 +132,9 @@ export component App {
 
 `aspect: 0.7` makes the height follow from the width: the width is 0.7 times the height, as with a book.
 
-A list of columns, `columns: [120px, 1fr, 2fr]`, gives each its own width. `fr` is a share of what is left, so the third is twice as wide as the second. For things of different widths that should simply flow onto the next line, such as labels, there is `Flow`.
+On a wide window two books would leave most of the line empty. That is right for books, which should all be of one size. Where a few things should share the whole line, write `.fill(min: 160px)`. Both take a limit, such as `.fit(min: 160px, most: 4)`. A child with `column_span: .all` covers the line, as a heading between the covers would.
+
+A list of columns, `columns: [120px, 1fr, 2fr]`, gives each its own width. `fr` is a share of what is left, so the third is twice as wide as the second. `rows:` does the same for heights: with `rows: [.hug, 1fr, .hug]`, the middle row takes what the first and the last leave, and a `Scroll` in it scrolls. For things of different widths that should simply flow onto the next line, such as labels, there is `Flow`.
 
 ## Another screen, another layout
 

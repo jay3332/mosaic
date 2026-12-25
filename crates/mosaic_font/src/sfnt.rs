@@ -62,7 +62,8 @@ impl<'a> Tables<'a> {
         let tables: Vec<(Tag, &[u8])> = self.list.iter().map(|(t, d)| (*t, &**d)).collect();
         let mut out = write(&[(self.flavor, (0..tables.len()).collect())], &tables);
         // The sum of everything is a number that every font has.
-        let mut records = out[12..].chunks_exact(16).take(tables.len());
+        let (records, _) = out[12..].as_chunks::<16>();
+        let mut records = records.iter().take(tables.len());
         let head = records.find(|record| &record[..4] == b"head");
         let head = head
             .and_then(|record| u32_at(record, 8))

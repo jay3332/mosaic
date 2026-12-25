@@ -209,6 +209,7 @@ impl<'p> Gen<'p> {
             self.out.push(Stmt::expr(start));
         }
         self.declare_mounts(comp);
+        self.declare_title(comp);
         let set = (!setters.is_empty()).then(|| self.setter(o, set_params, setters));
         (next_bit, set)
     }

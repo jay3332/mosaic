@@ -14,8 +14,8 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "shader" "effect" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
+    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "style" "router"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
 }
 
 macro_rules! parts {
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME LOOKED DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE DEV
 }
 
 /// Parts that follow from others.
@@ -47,10 +47,12 @@ const FOLLOW: &[(Part, &[Part])] = {
         (EXIT, &[ENTER, AFTER, STAGE]),
         (DEEP, &[EXIT]),
         (THEME, &[SCOPE]),
+        (PROBLEM, &[SCOPE]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, GONE, AFTER, SHOW]),
         (SHARED, &[GONE, AFTER, SHOW]),
         (SIZE, &[FIRST]),
+        (STATE, &[GONE]),
         (ENTER, &[SHOW]),
         (DRAG, &[PRESS]),
         (CLAIM, &[PRESS]),
@@ -82,7 +84,12 @@ const NEEDS: &[(&str, Part)] = {
         ("serve", SCOPE),
         ("newHome", HOME),
         ("renderTest", LOOKED),
+        ("restart", RESTART),
+        ("renderTest", WINDOWS),
         ("localeHere", SCOPE),
+        ("fontsHere", SCOPE),
+        ("storageHere", PROBLEM),
+        ("pointer", KIND),
         ("startThemes", THEME),
         ("turnTime", TIME),
         ("memo", MEMO),
@@ -96,6 +103,7 @@ const NEEDS: &[(&str, Part)] = {
         ("arranging", FIRST),
         ("eachLazy", FIRST),
         ("runAdopted", ADOPT),
+        ("statesOf", STATE),
         ("readInt", LONG),
         ("readInt64", LONG),
     ]

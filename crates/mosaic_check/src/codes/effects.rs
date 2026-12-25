@@ -24,6 +24,33 @@ async func twice() needs { clock } {
 }
 "#,
     ),
+    warning(
+        "async.no_pause",
+        "Nothing waits here",
+        "`clock.sleep(2s)` makes only that code wait that has `await` in front of it. Without it, the next line runs at once. The same goes for a `while true` that starts tasks: if nothing in it waits, no time passes, and it starts more and more of them until the memory is full.",
+        r#"
+component Copy {
+  consume clock
+  state copied = false
+  Button(on click {
+    copied = true
+    clock.sleep(2s)
+    copied = false
+  }) { if copied { "Copied" } else { "Copy" } }
+}
+"#,
+        r#"
+component Copy {
+  consume clock
+  state copied = false
+  Button(on click {
+    copied = true
+    await clock.sleep(2s)
+    copied = false
+  }) { if copied { "Copied" } else { "Copy" } }
+}
+"#,
+    ),
     error(
         "async.no_wait",
         "This code can't wait",

@@ -151,6 +151,8 @@ impl Random {
             3 => Mesh::cylinder(a * 0.5, b),
             4 => Mesh::cone(0.0, a * 0.5, b),
             5 => Mesh::capsule(a * 0.4, 1.2),
+            // A ring is behind itself.
+            6 if material.cover == Cover::Glass => Mesh::sphere(a),
             6 => Mesh::torus(a * 0.7, 0.2),
             7 => Mesh::disc(a),
             8 => Mesh::plane(a * 2.0, b * 2.0),

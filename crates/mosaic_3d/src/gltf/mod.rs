@@ -79,6 +79,15 @@ impl Model {
         }
         let json = Json::parse(text).map_err(|_| Error::Damaged("the file isn't glTF"))?;
         check(&json, &KNOWN)?;
+        // Every file says its version. In one of version 1, or one that is something else, nothing would be found.
+        let asset = object(&json, "asset");
+        let versions = ["minVersion", "version"].map(|name| data::text(asset, name));
+        let Some(version) = versions.into_iter().find(|v| !v.is_empty()) else {
+            return Err(Error::Damaged("the file isn't glTF"));
+        };
+        if version.split('.').next() != Some("2") {
+            return Err(Error::Unsupported("versions of glTF other than 2".into()));
+        }
         for name in list(&json, "extensionsRequired") {
             let name = name.as_str().unwrap_or_default();
             if !KNOWN.contains(&name) {
@@ -284,7 +293,8 @@ impl Loader<'_> {
             let count = list(from, "primitives")
                 .first()
                 .map_or(0, |p| list(p, "targets").len());
-            self.data.spend(count, size_of::<f32>())?;
+            // Once for the node, and once for how it is at some time.
+            self.data.spend(count, 2 * size_of::<f32>())?;
             let shares = [j, from].map(|j| list(j, "weights"));
             let shares = if shares[0].is_empty() {
                 shares[1]
@@ -382,12 +392,20 @@ impl Loader<'_> {
                 .surfaces
                 .material(whole(j, "material")?, &mut self.data)?;
             let left = self.data.left;
-            let parts = self.parts(j, mode, &made)?;
+            let mut parts = self.parts(j, mode, &made)?;
+            if parts.indices.is_empty() {
+                // One or two corners are no triangle, but a mesh without a list of them takes all vertices in their order.
+                parts = Parts::default();
+            }
+            let lists = self.data.left;
+            self.data.spend(parts.positions.len(), 32)?;
+            parts.only_used()?;
+            self.data.give_back(lists)?;
             let (count, each) = parts.needs();
             self.data.spend(count, each)?;
             let mesh = Mesh::new(parts)?;
             // The lists that it was made from are gone.
-            self.data.left = left;
+            self.data.give_back(left)?;
             let (count, each) = mesh.keeps();
             self.data.spend(count, each)?;
             self.data.spend(mesh.indices().len(), 16)?;
@@ -427,6 +445,7 @@ impl Loader<'_> {
         let colors = match whole(lists, "COLOR_0")? {
             Some(i) if self.data.width(i) == 3 => {
                 let colors = self.data.numbers::<3>(i)?;
+                self.data.spend(colors.len(), 16)?;
                 colors.into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect()
             }
             Some(i) => self.data.numbers::<4>(i)?,
@@ -466,6 +485,8 @@ impl Loader<'_> {
             if joints.len() != shares.len() || set > 0 && joints.len() != out.len() {
                 return Err(Error::Damaged("lists of bones differ in length"));
             }
+            self.data
+                .spend(joints.len() - out.len(), size_of::<Bones>())?;
             out.resize(joints.len(), Bones::default());
             for ((out, joints), shares) in out.iter_mut().zip(joints).zip(shares) {
                 for (bone, share) in joints.into_iter().zip(shares) {
@@ -491,12 +512,13 @@ impl Loader<'_> {
             }
         }
         let back = self.optional::<16>(j, "inverseBindMatrices")?;
-        let mut back: Vec<Matrix> = back.iter().map(matrix).collect();
+        // There can be more of them than bones.
+        let back = back.iter().take(bones.len()).map(matrix);
+        let mut back: Vec<Matrix> = back.collect();
         if back.is_empty() {
             self.data.spend(bones.len(), size_of::<Matrix>())?;
             back.resize(bones.len(), Matrix::IDENTITY);
         }
-        back.truncate(bones.len());
         let root = match whole(j, "skeleton")? {
             Some(root) => places.get(root).copied(),
             None => self.around(&bones, nodes)?,
@@ -571,5 +593,93 @@ impl Loader<'_> {
             name: text(j, "name").into(),
             channels,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Numbers that are read again and again count each time, also if hardly anything is made of them.
+    #[test]
+    fn the_same_numbers_again() {
+        let primitives = [r#"{"attributes":{"POSITION":0},"indices":1}"#; 10].join(",");
+        let json = format!(
+            r#"{{"accessors":[{{"componentType":5126,"type":"VEC3","count":1000}},{{"componentType":5125,"type":"SCALAR","count":3}}],
+            "meshes":[{{"primitives":[{primitives}]}}]}}"#
+        );
+        let json = Json::parse(&json).unwrap();
+        let read = |passing| {
+            let mut data = Data::new(&json, None, &mut |_| None, 0)?;
+            data.passing = passing;
+            let mut loader = Loader {
+                data,
+                surfaces: Surfaces::new(&json),
+                meshes: vec![None],
+            };
+            loader.mesh(0)
+        };
+        // Each time 12 kB for the positions, 32 to find those that are used, and a bit for the triangle.
+        assert_eq!(read(200_000), Err(Error::TooLarge("a model")));
+        assert_eq!(read(600_000), Ok(()));
+    }
+
+    /// Each node has its shares of the other forms of a mesh, and another list of them for every moment.
+    #[test]
+    fn many_forms_in_many_nodes() {
+        let forms = ["{}"; 1000].join(",");
+        let nodes = [r#"{"mesh":0}"#; 10].join(",");
+        let json = format!(
+            r#"{{"meshes":[{{"primitives":[{{"attributes":{{}},"targets":[{forms}]}}]}}],"nodes":[{nodes}]}}"#
+        );
+        let json = Json::parse(&json).unwrap();
+        let mut loader = Loader {
+            data: Data::new(&json, None, &mut |_| None, 0).unwrap(),
+            surfaces: Surfaces::new(&json),
+            meshes: vec![None],
+        };
+        let model = loader.model().unwrap();
+        let of_stance = model.stance(&[]).forms;
+        assert!(of_stance.iter().all(|forms| forms.len() == 1000));
+        let took = MOST - loader.data.left;
+        assert!(took >= 10 * 1000 * 4 * 2, "{took}");
+    }
+
+    /// Files can have one list of vertices for many meshes. Each keeps only its own.
+    #[test]
+    fn a_list_for_many_meshes() {
+        let at = |i: u8| vec3(f32::from(i), f32::from(i * i), 1.0);
+        let mut bytes: Vec<u8> = (1..=6)
+            .flat_map(|i| at(i).array())
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        bytes.extend([0, 1, 2, 5, 3, 4]);
+        let primitive = |indices| {
+            format!(r#"{{"attributes":{{"POSITION":0,"NORMAL":0}},"indices":{indices}}}"#)
+        };
+        let json = format!(
+            r#"{{"buffers":[{{"byteLength":78}}],"bufferViews":[{{"buffer":0,"byteLength":72}},
+            {{"buffer":0,"byteOffset":72,"byteLength":3}},{{"buffer":0,"byteOffset":75,"byteLength":3}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"type":"VEC3","count":6}},
+            {{"bufferView":1,"componentType":5121,"type":"SCALAR","count":3}},
+            {{"bufferView":2,"componentType":5121,"type":"SCALAR","count":3}}],
+            "meshes":[{{"primitives":[{},{}]}}]}}"#,
+            primitive(1),
+            primitive(2)
+        );
+        let json = Json::parse(&json).unwrap();
+        let mut loader = Loader {
+            data: Data::new(&json, Some(&bytes), &mut |_| None, 0).unwrap(),
+            surfaces: Surfaces::new(&json),
+            meshes: vec![None],
+        };
+        loader.mesh(0).unwrap();
+        let made = loader.meshes[0].as_ref().unwrap();
+        for ((mesh, _), (first, indices)) in made.iter().zip([(1, [0, 1, 2]), (4, [2, 0, 1])]) {
+            let places: Vec<Vec3> = mesh.vertices().iter().map(|v| v.at).collect();
+            assert_eq!(places, [at(first), at(first + 1), at(first + 2)]);
+            assert_eq!(mesh.indices(), indices);
+        }
+        assert_eq!(made.len(), 2);
     }
 }

@@ -74,10 +74,11 @@ impl Scene {
     pub(super) fn click_without_pointer(
         &mut self,
         ix: u32,
+        kind: PointerKind,
         modifiers: Modifiers,
         host: &mut dyn Host,
     ) {
-        let data = self.pointer_at_middle(ix, Button::Primary, modifiers);
+        let data = self.pointer_at_middle(ix, kind, Button::Primary, modifiers);
         self.click(ix, &data, host);
     }
 
@@ -85,6 +86,7 @@ impl Scene {
     pub(super) fn pointer_at_middle(
         &self,
         ix: u32,
+        kind: PointerKind,
         button: Button,
         modifiers: Modifiers,
     ) -> EventData {
@@ -93,7 +95,7 @@ impl Scene {
             modifiers,
             ..Moment::default()
         };
-        let mut data = self.pointer_for(ix, (PointerKind::Mouse, 0), button, &now, 1);
+        let mut data = self.pointer_for(ix, (kind, 0), button, &now, 1);
         // Also if it is turned.
         let size = data.view_size;
         data.position = crate::Point::new(size.width / 2.0, size.height / 2.0);

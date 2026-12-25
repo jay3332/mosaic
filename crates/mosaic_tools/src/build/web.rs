@@ -5,6 +5,7 @@ use std::path::Path;
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
+use mosaic_check::package::Loader;
 use mosaic_ir::Fidelity;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -71,10 +72,13 @@ pub fn page(
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found])),
     };
-    let how = if options.develop {
-        OptOptions::default()
-    } else {
-        OptOptions::release(optimize)
+    let how = OptOptions {
+        address_of: Some(mosaic_js::asset_address),
+        ..if options.develop {
+            OptOptions::default()
+        } else {
+            OptOptions::release(optimize)
+        }
     };
     let program = opt(program, &how);
     let wanted = mosaic_js::Options {
@@ -131,7 +135,11 @@ pub fn page(
         files.push((file.path.clone(), text.into_bytes()));
     }
     files.extend(shipped.files.iter().cloned());
-    let fonts = fonts::for_page(workspace, checked)?;
+    let fonts = if options.develop {
+        fonts::as_they_are(workspace)?
+    } else {
+        fonts::for_page(workspace, &program, &Loader::default().cache.join("build"))?
+    };
     if !fonts.css.is_empty() {
         for (path, bytes) in &mut files {
             if path.ends_with(".html") {

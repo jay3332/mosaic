@@ -101,7 +101,7 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | Linux x86-64, only the processor | 465,648 | 550,024 | 84,376 |
 | Linux x86-64, with the feature `vulkan` | 465,648 | 618,872 | 153,224 |
 
-Pages also need `web/compute.js`: 24,582 bytes, compressed 7,900. A program that doesn't use the crate doesn't have it.
+Pages also need `web/compute.js`: 26,140 bytes, compressed 8,438. A program that doesn't use the crate doesn't have it.
 
 ## Tests
 
@@ -122,5 +122,5 @@ rustup target add wasm32-unknown-unknown
 cargo test --release -p mosaic_compute --test browser -- --ignored --nocapture --test-threads 1
 ```
 
-`MOSAIC_CHROME` is the browser if it isn't where it usually is, and `MOSAIC_SOFTWARE=1` says that it has no graphics card. What WebGL 2 does without memory
-needs only Node, so `cargo test` runs it too: `tests/memory.mjs` pretends to be such a card.
+`MOSAIC_CHROME` is the browser if it isn't where it usually is, and `MOSAIC_SOFTWARE=1` says that it has no graphics card. What a page says when a card is missing,
+lost or refuses something, and what WebGL 2 does without memory, needs only Node, so `cargo test` runs it too: `tests/page.mjs` and `tests/memory.mjs` pretend to be such cards.

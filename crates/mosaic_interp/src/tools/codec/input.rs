@@ -9,7 +9,13 @@ const POINTER_ACTIONS: [PointerAction; 5] = [
     PointerAction::Cancel,
     PointerAction::Leave,
 ];
-const POINTER_KINDS: [PointerKind; 3] = [PointerKind::Mouse, PointerKind::Touch, PointerKind::Pen];
+const POINTER_KINDS: [PointerKind; 5] = [
+    PointerKind::Mouse,
+    PointerKind::Touch,
+    PointerKind::Pen,
+    PointerKind::Keyboard,
+    PointerKind::Assistive,
+];
 const BUTTONS: [Button; 3] = [Button::Primary, Button::Secondary, Button::Middle];
 
 pub(super) fn input(input: &Input) -> Json {

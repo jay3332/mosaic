@@ -220,7 +220,7 @@ fn keeps_nothing(program: &Program, comp: &Component) -> bool {
 }
 
 /// Library functions that work on the component that calls them.
-const OF_INSTANCES: &[&str] = &["claim", "focus.to", "window.close", "window.set_title"];
+const OF_INSTANCES: &[&str] = &["claim", "focus.to", "window.close"];
 
 fn works_on_instance(name: &str) -> bool {
     OF_INSTANCES.contains(&&*mosaic_ir::intrinsics::normalized(name)) || is_test_service(name)

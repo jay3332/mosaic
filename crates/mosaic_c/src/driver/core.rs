@@ -1,6 +1,6 @@
 //! The core of the runtime, which is a part of this program and is written into the cache.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::cache::Cache;
 use super::error::Error;
@@ -77,35 +77,81 @@ pub(super) fn sources() -> impl Iterator<Item = &'static str> {
         .filter(|name| name.ends_with(".c"))
 }
 
-/// Writes the core, if this version of it isn't there, and gives its folder.
-pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
-    let key = Hash::new()
-        .all((FILES.iter().chain(WEB)).flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]));
-    let folder = cache.path(key, "core");
-    if folder.exists() {
-        return Ok(folder);
-    }
-    let made = cache.temporary("core");
-    for (name, text) in FILES.iter().chain(WEB) {
-        let path = made.join(name);
+/// Whether a file of the core is there as it should be.
+fn is_there(folder: &Path, (name, text): (&str, &str)) -> bool {
+    std::fs::metadata(folder.join(name)).is_ok_and(|file| file.len() == text.len() as u64)
+}
+
+/// Writes files of the core into a folder.
+fn write<'f>(
+    folder: &Path,
+    files: impl IntoIterator<Item = &'f (&'f str, &'f str)>,
+) -> Result<(), Error> {
+    for (name, text) in files {
+        let path = folder.join(name);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| Error::file(parent, &e))?;
         }
         std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
     }
-    if let Err(error) = std::fs::rename(&made, &folder) {
-        _ = std::fs::remove_dir_all(&made);
-        // Another program may have done the same just now.
-        if !folder.exists() {
-            return Err(Error::file(&folder, &error));
-        }
+    Ok(())
+}
+
+/// Writes the core, if this version of it isn't there, and gives its folder.
+pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
+    let all = || FILES.iter().chain(WEB);
+    let key = Hash::new().all(all().flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]));
+    let folder = cache.path(key, "core");
+    // What cleans up old files may leave the folder, or some of its files.
+    let gone: Vec<_> = all().filter(|file| !is_there(&folder, **file)).collect();
+    if gone.is_empty() {
+        return Ok(folder);
     }
+    let made = cache.temporary("core");
+    write(&made, all())?;
+    let mut result = std::fs::rename(&made, &folder);
+    if result.is_err() && folder.exists() {
+        // Another program may have made it just now, and may be reading files that are there already.
+        result = (gone.into_iter())
+            .filter(|file| !is_there(&folder, **file))
+            .try_for_each(|(name, _)| {
+                let path = folder.join(name);
+                path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+                std::fs::rename(made.join(name), path)
+            });
+    }
+    _ = std::fs::remove_dir_all(&made);
+    result.map_err(|e| Error::file(&folder, &e))?;
     Ok(folder)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_cleaned_away_is_written_again() {
+        let place = std::env::temp_dir().join(format!("mosaic_core_{}", std::process::id()));
+        let cache = Cache::open(&place).unwrap();
+        let folder = unpack(&cache).unwrap();
+        let is_whole = || FILES.iter().chain(WEB).all(|file| is_there(&folder, *file));
+        assert!(is_whole());
+        // One file, one that is cut short, all files of a folder, and everything but the folder itself.
+        std::fs::remove_file(folder.join("include/mosaic/program.h")).unwrap();
+        std::fs::write(folder.join("src/str.c"), "").unwrap();
+        assert_eq!(unpack(&cache).unwrap(), folder);
+        assert!(is_whole());
+        std::fs::remove_dir_all(folder.join("include")).unwrap();
+        assert_eq!(unpack(&cache).unwrap(), folder);
+        assert!(is_whole());
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(unpack(&cache).unwrap(), folder);
+        assert!(is_whole());
+        // Nothing else stays behind.
+        assert_eq!(std::fs::read_dir(&place).unwrap().count(), 1);
+        std::fs::remove_dir_all(&place).unwrap();
+    }
 
     #[test]
     fn every_file_of_the_core_is_listed() {

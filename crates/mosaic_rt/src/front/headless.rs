@@ -274,9 +274,10 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
-                Wish::Copy(text) => {
+                Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;
+                    answer(ticket, Answer::Done(true));
                 }
                 Wish::Paste(ticket) => {
                     let text = Some(self.clipboard.clone()).filter(|text| !text.is_empty());
@@ -294,6 +295,10 @@ impl Headless {
                 }
                 Wish::SaveAs { ticket, name, data } => {
                     done(format!("saves {name}: {} bytes", data.len()));
+                    answer(ticket, Answer::Done(true));
+                }
+                Wish::AskToNotify(ticket) => {
+                    done("asks whether it may show notifications".to_owned());
                     answer(ticket, Answer::Done(true));
                 }
                 Wish::Notify {

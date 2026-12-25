@@ -667,6 +667,7 @@ impl<'v, 'a> Body<'v, 'a> {
             | (Const::Str(_), Ty::Str)
             | (Const::Color(_), Ty::Color)
             | (Const::Void, Ty::Void) => true,
+            (Const::Bytes(_), Ty::List(item)) => *item == TypeTable::UINT8,
             (Const::Int(i), Ty::Int(ty)) => (ty.range().0..=ty.range().1).contains(i),
             (Const::Int(i), Ty::Dim(Dim::Bytes)) => i64::try_from(*i).is_ok(),
             (Const::Int(i), Ty::Opaque(id)) => {

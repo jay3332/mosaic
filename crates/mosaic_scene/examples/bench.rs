@@ -12,8 +12,9 @@ use std::time::Instant;
 use mosaic_abi::{Anchor, EventId, Extent, Interaction, NodeKind, PropId};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, Checks, Cond, EventData, Host, Input, Key, Modifiers, Motion, NamedKey,
-    NodeId, Point, PointerAction, Scene, Size, StyleDef, StyleId, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Checks, Cond, EventData, Font, Host, Input, Key, Modifiers, Motion,
+    NamedKey, NodeId, Point, PointerAction, Room, Scene, Size, StyleDef, StyleId, StyleRule,
+    StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -471,6 +472,32 @@ fn main() {
     pointing();
     moving();
     typing();
+    ruling();
+}
+
+/// Sizes of texts that nobody sees, as an editor or a list asks for them.
+fn ruling() {
+    let scene = Scene::new(FontDb::bundled());
+    let font = Font::default();
+    let anywhere = Room::default();
+    let narrow = Room {
+        width: Some(60.0),
+        max_lines: 0,
+    };
+    let words = |run: usize| (0..10_000).map(move |n| format!("Word{run}{n}"));
+    for (what, room) in [("", anywhere), (", with a width", narrow)] {
+        let mut ruler = scene.ruler();
+        measure(&format!("measure 10,000 words{what}"), 20, |run| {
+            words(run).for_each(|word| {
+                ruler.measure(&word, &font, room);
+            });
+        });
+        measure(&format!("measure a word 10,000 times{what}"), 20, |_| {
+            for _ in 0..10_000 {
+                ruler.measure("Rounded words", &font, room);
+            }
+        });
+    }
 }
 
 /// A list of 2,000 rows that can be clicked, 10,000 nodes in all.
