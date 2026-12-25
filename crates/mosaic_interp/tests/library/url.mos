@@ -2,7 +2,7 @@
 
 test "the parts of an address" {
   let address = Url.parse("HTTPS://Ada:pass@Files.DEV:8080/a/./b/../my notes?page=2&sort=by name#The top")
-  expect address == Url(
+  let right = Url(
     "https",
     host: "files.dev",
     port: 8080,
@@ -12,6 +12,7 @@ test "the parts of an address" {
     user: "Ada",
     password: "pass",
   )
+  expect address == right
   expect address?.text() == "https://Ada:pass@files.dev:8080/a/my%20notes?page=2&sort=by%20name#The%20top"
   expect address?.query.get("sort") == "by name"
   expect address.map(a => "$a") == address.map(a => a.text())
