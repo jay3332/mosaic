@@ -384,7 +384,9 @@ export component Checkbox {
       on click => change(!value),
     ) {
       mark()
-      if !hide_label { FieldWords(label, hint: hint, error: error, face: font.small) }
+      if !hide_label {
+        FieldWords(label, hint: hint, error: error, face: font.small)
+      }
     }
   }
 

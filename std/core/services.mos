@@ -140,7 +140,11 @@ export service files {
   /// Writes a whole file, and makes the folders that it needs. With `overwrite: false` it only makes a new one, and gives
   /// `.error(.already_exists)` when something is there, also when another program was a moment faster.
   async intrinsic func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError>
-  async intrinsic func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError>
+  async intrinsic func write_bytes(
+    path: string,
+    data: Bytes,
+    overwrite: bool = true,
+  ) -> Result<void, FileError>
   async intrinsic func remove(path: string) -> Result<void, FileError>
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
