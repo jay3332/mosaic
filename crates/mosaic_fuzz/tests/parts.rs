@@ -18,9 +18,7 @@ use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in ["unsigned_minus", "nested_none"] {
-        assert!(set.allowed.set(name, false));
-    }
+    assert!(set.allowed.set("nested_none", false));
     set
 }
 

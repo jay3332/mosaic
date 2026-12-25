@@ -150,8 +150,6 @@ features! {
     bindings,
     /// `watch`.
     watches,
-    /// `-` before unsigned numbers.
-    unsigned_minus,
     /// `a ?? none` where `a` is an optional in an optional.
     nested_none,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
