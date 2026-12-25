@@ -1620,3 +1620,37 @@ enum Side { val inward
   case indirect
 }
 5:13 error syntax.expected at `val`: expected `case`, a function or `}`, but found `val`
+
+=== `?:` beside operators that are weaker in Kotlin
+func f(a: int?, b: bool) -> bool {
+  let c = a ?: 1 == 2
+  let d = b && a ?: 1 > 0 || b
+  let e = 3 in a ?: 1 + 2
+  let g = (a ?: 1) == 2
+  return a + 1 ?: 1 + 2
+}
+---
+2:13 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+3:18 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+4:18 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+5:14 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+6:16 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+---
+func f(a: int?, b: bool) -> bool {
+  let c = a ?: 1 == 2
+  let d = b && a ?: 1 > 0 || b
+  let e = 3 in a ?: 1 + 2
+  let g = (a ?? 1) == 2
+  return a + 1 ?? 1 + 2
+}
+2:13 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+3:18 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+4:18 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`

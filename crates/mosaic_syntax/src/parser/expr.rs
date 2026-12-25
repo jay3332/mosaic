@@ -125,11 +125,8 @@ impl Parser<'_> {
         let binary = |op: BinaryOp| Some((Op::Binary(op), op.precedence(), 1));
         match self.tok.kind {
             T::QuestionQuestion => binary(BinaryOp::Coalesce),
-            T::Question if self.at_elvis() => Some((
-                Op::Binary(BinaryOp::Coalesce),
-                BinaryOp::Coalesce.precedence(),
-                2,
-            )),
+            // In Kotlin it binds tighter than comparisons, which `??` doesn't.
+            T::Question if self.at_elvis() => Some((Op::Binary(BinaryOp::Coalesce), RANGE, 2)),
             T::PipePipe => binary(BinaryOp::Or),
             T::AmpAmp => binary(BinaryOp::And),
             T::EqEq => binary(BinaryOp::Eq),
@@ -220,17 +217,19 @@ impl Parser<'_> {
             if self.at(T::Ident) {
                 self.word_operator(op);
             }
-            if self.at(T::Question) {
-                self.elvis();
-            }
-            if last == strength && matches!(strength, COMPARISON | RANGE) {
+            let elvis = self.at(T::Question).then(|| self.elvis());
+            if elvis.is_some() {
+                last = 0;
+            } else if last == strength && matches!(strength, COMPARISON | RANGE) {
                 self.chained(first, &left, op);
-            }
-            // `x is .a + 1`: the operator binds tighter, but a pattern takes no operators.
-            if last == COMPARISON && strength > last && matches!(left.kind, ExprKind::Is(..)) {
+            } else if last == COMPARISON && strength > last && matches!(left.kind, ExprKind::Is(..))
+            {
+                // `x is .a + 1`: the operator binds tighter, but a pattern takes no operators.
                 self.computed_pattern();
             }
-            last = strength;
+            if elvis.is_none() {
+                last = strength;
+            }
             for _ in 0..len {
                 self.bump();
             }
@@ -260,6 +259,9 @@ impl Parser<'_> {
                 }
                 Op::Binary(op) => {
                     let right = self.right_operand(strength, op.text());
+                    if let Some(at) = elvis {
+                        self.around_elvis(at, least, left.span.to(right.span));
+                    }
                     if !self.wrap() {
                         continue;
                     }
@@ -424,9 +426,9 @@ impl Parser<'_> {
         self.second_touches(T::Colon) && !self.ctx.key
     }
 
-    /// `a ?: b`, from Kotlin and PHP.
+    /// `a ?: b`, from Kotlin and PHP. Gives the place of its message.
     #[cold]
-    fn elvis(&mut self) {
+    fn elvis(&mut self) -> usize {
         let sign = self.tok.span.to(self.nth_token(1).span);
         self.report(
             Diagnostic::error(
@@ -436,6 +438,29 @@ impl Parser<'_> {
             )
             .fix(FixStatus::Certain, "write `??`", sign, "??"),
         );
+        self.diagnostics.len() - 1
+    }
+
+    /// Puts what `?:` joins into parentheses if an operator stands beside it that is stronger than `??`. In PHP that
+    /// one would be the stronger one there, too, so this isn't certain. `least` is what the expression around it asks for.
+    #[cold]
+    fn around_elvis(&mut self, at: usize, least: u8, all: Span) {
+        let is_weaker = |strength: u8| (BinaryOp::Or.precedence()..=COMPARISON).contains(&strength);
+        let before = least > 1 && is_weaker(least - 1);
+        let after = self.operator();
+        if !(before || after.is_some_and(|(_, strength, _)| is_weaker(strength))) {
+            return;
+        }
+        let edits = [
+            self.edit(all.start, all.start, "("),
+            self.edit(all.end, all.end, ")"),
+        ];
+        let fixes = self.diagnostics.get_mut(at).map(|d| &mut d.fixes);
+        if let Some(fix) = fixes.and_then(|fixes| fixes.first_mut()) {
+            fix.status = FixStatus::Likely;
+            fix.title = "write `(… ?? …)`".into();
+            fix.edits.extend(edits);
+        }
     }
 
     /// True at `??=`, `**`, `++` and the like, which statements report.
