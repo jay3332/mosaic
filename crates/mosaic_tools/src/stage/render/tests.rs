@@ -5,6 +5,9 @@ component Save {
   property label: string = \"Save\"
   Button(label, on click {})
 }
+component Whole {
+  Column(width: .fill, height: .fill) { \"top\" }
+}
 component Broken {
   property count: int = 0
   Text(\"${10 / count}\")
@@ -132,7 +135,7 @@ fn there_is_room_for_everything() {
 #[test]
 fn phones_stand_next_to_each_other_and_rows_below() {
     let columns = |size: &str| {
-        let mut shots = shots("Save", &[("size", size), ("dark", "both")]);
+        let mut shots = shots("Whole", &[("size", size), ("dark", "both")]);
         let sheet = shots.sheet(None);
         let first = sheet.places[0].top;
         sheet

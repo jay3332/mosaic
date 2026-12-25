@@ -71,7 +71,8 @@ fn a_place_that_nobody_has_to_name() {
     let json = other.run(&["render", "a.mos", "--json"]).json(0);
     let picture = &json.at("pictures").and_then(Json::as_arr).unwrap()[0];
     let path = picture.at("path").and_then(Json::as_str).unwrap();
-    assert!(Path::new(path).is_absolute(), "{path}");
+    assert!(path.ends_with("mosaic/PersonRow.png"), "{path}");
+    assert!(other.path().join(Path::new(path)).exists(), "{path}");
     assert!(!other.path().join(".mosaic").exists());
 }
 
@@ -232,7 +233,7 @@ fn states_next_to_each_other() {
 #[test]
 fn problems_are_said_once() {
     let folder = Folder::package(
-        "component Wide { Row(width: 600px, height: 40px, background: .red) { \"wide\" } }\n",
+        "component Wide { Row(width: 600px, height: 40px, background: #ff0000) { \"wide\" } }\n",
     );
     let options = ["--size", "300x300,400x300,900x300", "-o", "a.png"];
     let text = folder
@@ -281,4 +282,76 @@ fn what_is_wrong() {
     let text = folder.run(&["render", "Other", "-o", "c.png"]).ended(1);
     assert_eq!(text, folder.run(&["tree", "Other"]).ended(1));
     assert!(!folder.path().join("c.png").exists());
+}
+
+/// What the program writes in a terminal that calls itself `name`, and has letters of 10 by 20 pixels in 100 columns and 40 rows.
+#[cfg(unix)]
+fn in_terminal(folder: &Folder, words: &[&str], name: &str, attributes: &str) -> String {
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::process::Stdio;
+
+    let size = libc::winsize {
+        ws_row: 40,
+        ws_col: 100,
+        ws_xpixel: 1000,
+        ws_ypixel: 800,
+    };
+    let (mut ours, mut theirs) = (0, 0);
+    // SAFETY: the pointers are to numbers and to a size, and both ends are new and belong to nobody else.
+    let (mut ours, theirs) = unsafe {
+        let none = std::ptr::null_mut();
+        let size = (&raw const size).cast_mut();
+        let failed = libc::openpty(&mut ours, &mut theirs, none, none.cast(), size);
+        assert_eq!(failed, 0);
+        (File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
+    };
+    let end = || Stdio::from(theirs.try_clone().unwrap());
+    let mut command = folder.command(words);
+    command.env("TERM", "xterm-256color").env_remove("TMUX");
+    let mut program = command.stdin(end()).stdout(end()).stderr(end()).spawn().unwrap();
+    drop(command);
+    drop(theirs);
+    let (mut out, mut part, mut has_answered) = (Vec::new(), [0; 4096], false);
+    // Linux says that the other end is gone with an error.
+    while let Ok(count) = ours.read(&mut part) {
+        if count == 0 {
+            break;
+        }
+        out.extend_from_slice(&part[..count]);
+        if !has_answered && out.windows(3).any(|bytes| bytes == b"\x1b[c") {
+            let answer = format!("\x1bP>|{name}\x1b\\\x1b[6;20;10t\x1b[?{attributes}c");
+            ours.write_all(answer.as_bytes()).unwrap();
+            has_answered = true;
+        }
+    }
+    assert!(program.wait().unwrap().success());
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(unix)]
+#[test]
+fn right_in_the_terminal() {
+    let folder = Folder::package(ROW);
+    let words = ["render", "PersonRow", "--size", "300x100"];
+    let line = ".mosaic/PersonRow.png\x1b[0m  600x200, 2 pixels for each px\r\n";
+    let shown = |name: &str, attributes: &str, start: &str| {
+        let text = in_terminal(&folder, &words, name, attributes);
+        let text = text.replace("\x1b[22m", "\x1b[0m");
+        let (_, rest) = text.split_once(start).unwrap_or_else(|| panic!("{text:?}"));
+        // The picture first, and then where it is.
+        assert!(rest.contains(line), "{name}: {text:?}");
+    };
+    shown("kitty(0.35.2)", "62", "\x1b_Ga=T,f=100,q=2,m=");
+    shown("iTerm2 3.5.0", "62;4", "\x1b]1337;File=inline=1;size=");
+    shown("foot(1.16.2)", "62;4;22", "\x1bP0;1q\"1;1;300;100");
+    // No pictures there, or somebody has said where it goes.
+    let has_none = |words: &[&str], name: &str| {
+        let text = in_terminal(&folder, words, name, "62;22");
+        assert!(!text.contains("\x1b_G") && !text.contains("\x1bP"), "{text:?}");
+        assert!(text.contains("600x200"), "{text:?}");
+    };
+    has_none(&words, "VTE(7600)");
+    has_none(&[&words[..], &["-o", "a.png"]].concat(), "kitty(0.35.2)");
 }
