@@ -139,6 +139,7 @@ gesture Hands(works: bool, in_scroll: bool) {
   event turn(by: Point)
   event move(by: Point)
   event pinch(times: float)
+  /// In the window, because there `x` grows to the right in every language.
   state places: Map<int, Point> = [:]
   state start: Point = .zero
   state moves = false
@@ -152,29 +153,29 @@ gesture Hands(works: bool, in_scroll: bool) {
 
   when idle {
     on pointer_down(p) {
-      places = [p.id: p.position]
-      start = p.position
+      places = [p.id: p.window_position]
+      start = p.window_position
       moves = p.modifiers.shift
       if works { go pressed }
     }
   }
   when pressed {
     on pointer_down(p) {
-      places[p.id] = p.position
+      places[p.id] = p.window_position
       claim()
       go pulling
     }
     on pointer_move(p) {
-      let way = p.position.minus(start)
+      let way = p.window_position.minus(start)
       let far = way.x.abs() > way.y.abs() || !(p.kind is .touch && in_scroll)
-      if far && p.position.distance(start) > if p.kind is .mouse { 3px } else { 10px } { go near }
+      if far && p.window_position.distance(start) > if p.kind is .mouse { 3px } else { 10px } { go near }
     }
     on pointer_up => go idle
   }
   // What is under the pointer comes first: a thing that hears `drag` takes the press before the next movement.
   when near {
     on pointer_down(p) {
-      places[p.id] = p.position
+      places[p.id] = p.window_position
       claim()
       go pulling
     }
@@ -187,7 +188,7 @@ gesture Hands(works: bool, in_scroll: bool) {
   }
   when pulling {
     on pointer_down(p) {
-      places[p.id] = p.position
+      places[p.id] = p.window_position
       claim()
     }
     on pointer_move(p) => pull(p)
@@ -200,7 +201,7 @@ gesture Hands(works: bool, in_scroll: bool) {
   func pull(p: Pointer) {
     if places[p.id] == none { return }
     let (from, before) = measured()
-    places[p.id] = p.position
+    places[p.id] = p.window_position
     let (to, after) = measured()
     if before > 0px { pinch(after / before) }
     if moves || before > 0px { move(to.minus(from)) } else { turn(to.minus(from)) }
