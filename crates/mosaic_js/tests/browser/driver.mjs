@@ -9,10 +9,13 @@ import { createServer } from 'node:net';
 
 const MINI = ['/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/usr/lib64', '/usr/libexec', '/usr/lib'].flatMap(folder =>
   ['webkitgtk-6.0', 'webkit2gtk-4.1', 'webkit2gtk-4.0'].map(name => `${folder}/${name}/MiniBrowser`));
+/** The fonts of `fonts.conf`. The processes of Firefox that show pages may only read files in some folders, and take another font without a word. */
+const FONTS = new URL('../../../../assets/fonts/', import.meta.url).pathname;
 /** What to start for an engine, and what to ask for. */
 const ENGINES = {
-  firefox: port => [['geckodriver', '--port', port], {
-    browserName: 'firefox', webSocketUrl: true, 'moz:firefoxOptions': { args: ['-headless'], prefs: { 'dom.disable_open_during_load': false, 'ui.prefersReducedMotion': 0 } },
+  // Several can run at the same time, so each takes a free port for BiDi itself. Otherwise it is 9222 for all of them.
+  firefox: port => [['geckodriver', '--port', port, '--websocket-port', '0'], {
+    browserName: 'firefox', webSocketUrl: true, 'moz:firefoxOptions': { args: ['-headless'], prefs: { 'security.sandbox.content.read_path_whitelist': FONTS, 'dom.disable_open_during_load': false, 'ui.prefersReducedMotion': 0 } },
   }],
   webkit: port => [['WebKitWebDriver', `--port=${port}`], {
     browserName: 'MiniBrowser', 'webkitgtk:browserOptions': { binary: MINI.find(existsSync), args: ['--automation'] },
@@ -137,7 +140,14 @@ const pageOf = async ({ get, post, resize }, { viewport: { width, height } }) =>
     },
     close: () => page.goto('about:blank'),
     /** What the engine itself says about elements that a script gave: `[role, label]` for each. */
-    said: elements => Promise.all(elements.map(element => Promise.all(['role', 'label'].map(what => get(`/element/${element[ELEMENT]}/computed${what}`))))),
+    async said(elements) {
+      const all = [];
+      // Not all at once: WebKitGTK's driver breaks connections off if there are too many.
+      for (let i = 0; i < elements.length; i += 50) {
+        all.push(...await Promise.all(elements.slice(i, i + 50).map(element => Promise.all(['role', 'label'].map(what => get(`/element/${element[ELEMENT]}/computed${what}`))))));
+      }
+      return all;
+    },
   };
   await page.goto('about:blank');
   await page.setViewportSize({ width, height });

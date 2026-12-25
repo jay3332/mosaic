@@ -345,8 +345,11 @@ impl Item {
     fn is_at(&self, other: &Self) -> bool {
         // Glyphs are a little wider in one of them.
         let is_text = matches!(self.role.as_str(), "text" | "heading");
+        // WebKitGTK makes each letter a whole number of pixels wide, which moves what is beside it too.
+        let is_rounded = common::engine() == "webkit";
         let near = |i: usize| {
-            (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
+            let is_wide = i == 2 && is_text || i.is_multiple_of(2) && is_rounded;
+            (self.at[i] - other.at[i]).abs() <= if is_wide { 12.0 } else { 6.0 }
         };
         // The interpreter gives the whole view for a text, and the browser only its letters: inside of it, and at its start or at its end if they stick out.
         let start = self.at[0] - other.at[0];
