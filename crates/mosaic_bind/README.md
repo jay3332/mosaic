@@ -231,6 +231,8 @@ right and that somebody can decide in a minute.
 - **`pure` is a promise, and this tool makes none of its own.** With it, calls are moved, repeated and dropped. The one exception is
   `__attribute__((const))`, which is the same promise by the library itself. `--pure crc32` is the person's. Without it, everything works, only
   slower and not in `derived`.
+- **A callback with a result has to be pure** (`effect.hidden`), so `sumBy(values, it => float.parse(js_json(it) ?? "") ?? 0.0)` is refused as it is.
+  `js_json` and what reads a handle aren't pure, because JavaScript can change every object. If nobody changes these, `--pure js_json` says so.
 
 ### Doubts
 

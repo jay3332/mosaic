@@ -3168,7 +3168,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 }
             }
         }
-        let helpers = self.helpers(&used, &called, &mut names);
+        let helpers = self.helpers(&used, &called, wanted, &mut names);
+        let known: Vec<String> = (self.all.iter().cloned())
+            .chain(helpers.iter().map(|it| it.kind.name().to_owned()))
+            .collect();
         let consts: Vec<Item> = consts
             .into_iter()
             .map(|(name, ty, docs)| {
@@ -3245,7 +3248,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .into_iter()
             .filter(|it| it.reason != UNMADE || !it.name.is_empty())
             .collect();
-        let mut problems = wanted.unknown(self.all.iter().map(String::as_str));
+        let mut problems = wanted.unknown(known.iter().map(String::as_str));
         if self.types.world.is_full.get() {
             problems.push(Problem::new(format!(
                 "`{}` has more files than this tool reads",
@@ -3271,6 +3274,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         &self,
         used: &[usize],
         called: &HashMap<usize, String>,
+        wanted: &crate::Wanted,
         names: &mut Names,
     ) -> Vec<Item> {
         let mut ways: BTreeMap<&'static str, (bool, bool)> = BTreeMap::new();
@@ -3314,9 +3318,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     foreign: Some(code.into()),
                     params: params.collect(),
                     result,
-                    effect: Effect::Acts {
-                        needs: Vec::new(),
-                        is_async,
+                    effect: if wanted.is_pure(name) && !is_async {
+                        Effect::Pure
+                    } else {
+                        Effect::Acts {
+                            needs: Vec::new(),
+                            is_async,
+                        }
                     },
                 };
                 out.push(ItemKind::Func(func).item());
