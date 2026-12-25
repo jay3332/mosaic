@@ -1,6 +1,6 @@
 # Mosaic for coding agents in one step
 Status: working
-Updated: 2026-12-25 09:45 UTC
+Updated: 2026-12-25 09:29 UTC
 Paths: editors/agents, .claude-plugin, gemini-extension.json, editors/vscode where it starts the server, crates/mosaic_mcp, crates/mosaic_cli, .github/workflows/tool.yml, tools/install.*, site/pages/agents.md
 
 ## Done
