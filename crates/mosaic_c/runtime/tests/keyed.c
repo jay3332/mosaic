@@ -52,7 +52,7 @@ typedef struct Rows_item {
 } Rows_item;
 enum { ITEM_ROW = 4 };
 static bool is_lazy;
-static uint32_t last_id, removed[2000], removed_count;
+static uint32_t last_id, removed[2000], removed_count, left[2000], left_count;
 
 static void item_show(Rows_item *b, uint32_t dirty) {
   Rows *self = b->block.self;
@@ -94,7 +94,11 @@ static void item_nodes(mos_frame *f, void (*visit)(mos_node)) {
   if (b->n_wide) visit(b->n_wide);
 }
 static void item_remove(mos_frame *f) { removed[removed_count++] = ((Rows_item *)f)->id; }
-static const mos_kind item_kind = {.name = "Rows.for", .size = sizeof(Rows_item), .at = item_at, .nodes = item_nodes, .remove = item_remove};
+static void item_leave(mos_frame *f) {
+  CHECK(!removed_count, "an item was removed before all had been asked how they leave");
+  left[left_count++] = ((Rows_item *)f)->id;
+}
+static const mos_kind item_kind = {.name = "Rows.for", .size = sizeof(Rows_item), .at = item_at, .nodes = item_nodes, .leave = item_leave, .remove = item_remove};
 
 typedef struct {
   Rows *self;
@@ -226,7 +230,7 @@ static void round_with(Rows *self, const Row *rows, uint32_t count, bool wide, b
   bool wide_before = self->wide;
   if (self->wide != wide) self->wide = wide, changes |= ROWS_WIDE;
   uint64_t moved = fake_moved;
-  removed_count = 0;
+  removed_count = left_count = 0;
   mos_changed(&self->inst, changes, 0);
   mos_settle();
 
@@ -251,6 +255,9 @@ static void round_with(Rows *self, const Row *rows, uint32_t count, bool wide, b
   for (uint32_t j = now_count; j-- > 0;)
     if (!taken[j]) CHECK(r < removed_count && removed[r++] == now[j].id, "removed in another order");
   CHECK(r == removed_count, "removed too many");
+  // Before that they are asked how they leave, first to last.
+  CHECK(left_count == removed_count, "%u of %u have been asked", left_count, removed_count);
+  for (uint32_t i = 0; i < left_count; i++) CHECK(left[i] == removed[removed_count - 1 - i], "asked in another order");
   if (keys) {
     // As few moves as possible, when each item is one node.
     bool single = true;
@@ -374,8 +381,12 @@ static void run_lazy(const char *name, bool keys, int rounds) {
       }
       fake_ranges(column, ranges, range_count);
       uint32_t before_id = last_id;
+      removed_count = left_count = 0;
       mos_changed(&self->inst, ROWS_ROWS, 0);
       mos_settle();
+      // Those that are only out of sight later haven't changed since they were last up to date, so nobody asks them.
+      CHECK(left_count == removed_count, "%u of %u have been asked", left_count, removed_count);
+      for (uint32_t i = 0; i < left_count; i++) CHECK(left[i] == removed[removed_count - 1 - i], "asked in another order");
       fake_layout();
 
       uint32_t node = 0, there = 0;
@@ -401,7 +412,6 @@ static void run_lazy(const char *name, bool keys, int rounds) {
       }
       CHECK(each->count == there && !fake_child(column, node), "there are more items, or more nodes");
       memcpy(now, next, there * sizeof *next), now_count = there;
-      removed_count = 0;
     }
     mos_window_closed(&self->inst.frame);
     mos_end();

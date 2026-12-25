@@ -47,6 +47,8 @@ mod nodes;
 #[cfg(feature = "runtime")]
 mod ops;
 #[cfg(feature = "runtime")]
+mod pixels;
+#[cfg(feature = "runtime")]
 mod runtime;
 #[cfg(feature = "runtime")]
 mod scene_api;

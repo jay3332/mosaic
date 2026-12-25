@@ -395,6 +395,11 @@ impl Terminal {
     }
 
     /// There is no such thing here.
+    pub fn can_stop(&self) -> bool {
+        false
+    }
+
+    /// Does nothing.
     pub fn stop(&mut self) -> Option<i32> {
         None
     }

@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Largest constant that is written down as data.
-const LARGEST: usize = 50_000;
+pub(super) const LARGEST: usize = 50_000;
 
 /// Values that are the same wherever they are used.
 pub(super) struct Constants {
