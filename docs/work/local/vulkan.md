@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 14:38 UTC
+Updated: 2026-12-25 14:48 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -28,6 +28,9 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
   - The programs are in `scratch/vulkan-kernels/arms`: `sets2.sh` compares a set of functions on the card with lavapipe, `barrier.py` changes modules, `cost-run` measures two in turns.
 - **It also computes wrong products, without any branch, and there is no cure in the repository yet.** `local/nvidia-arms` found it with two random functions that stay wrong with barriers, here is when it happens: `x * z + x`, where both `x` and `z` are a product or a sum of others plus an even number, as in `let x = b * 5 + 65536; x * x + x`. The card takes the product for 0. With a mask, `((x * z) & 255) + x` is wrong with small even numbers too, for example with `x = b * w + 8`, also with checked arithmetic. Right are: odd numbers, `+ b` instead of `+ x`, `^ x`, a constant for `z`, and `z = b + 8` with nothing else in it. 65 of 324 and 69 of 294 forms that were made for this are wrong, and none of 21,600 random functions, which hardly multiply variables. WebGPU has the same.
   - What helps: `z ^ zero` before the product, or after it, where `zero` comes from outside and the compiler can't know it. No help: barriers, `OpUMulExtended`, `z * x`, `x * (z + 1) - x`, and going through a number with a point. `mksquares2.py`, `mkproducts.py` and `mul.py` in `scratch/vulkan-kernels/arms` show all of this.
+- **Two threads that both used kernels could lose the card**, which came up at 14:13 UTC, when a second test began to run beside the first one. With the driver 580.159.04 the card can wait forever if one thread makes a pipeline while another one submits something to the same device, and after 5 seconds the driver says that the device is lost. A program of 90 lines in C, without anything of ours, does it too (`race.c` in `scratch/vulkan-kernels/race`). So `Shared::queue` is held around `vkCreateComputePipelines` now.
+  - Runs of two threads with 120 pipelines each, on two processors: without a lock, 1 of 10 lost the card, and with a lock for pipelines alone 1 of 14. With the lock of the queue, none of 240 did, also if memory is made and given back meanwhile and pipelines are destroyed. None of 60 did if each thread has its own device, without any lock, so painting and kernels don't disturb each other.
+  - After one of the four losses in tests, opening the card again never came back from the driver, and the program waited for that thread when it wanted to end. It waits 5 seconds at most now.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
@@ -90,9 +93,6 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
 
-## Known to fail, 14:38 UTC
-- **Two threads of a program that both use kernels can lose the card.** With the driver 580.159.04 the card waits forever if one thread makes a pipeline while another one submits something to the same device, and after 5 seconds the driver says that the device is lost. A program of 90 lines in C, without anything of ours, does it too: one of 10 to 14 runs with 240 pipelines, on two processors. With the lock of the queue around `vkCreateComputePipelines`, 120 of 120 such runs are well, also if memory is made and given back meanwhile. A lock of its own for pipelines doesn't help, so it is the submission that must not happen at the same time. The library doesn't have this lock yet: that is being done.
-
 ## How to go on
 **Step 1, kernels**, is there. What is open:
 - Nobody has lost a real card. The tests imitate it: `lose`, a submission that is never done, and work that somebody forgets.
@@ -100,7 +100,7 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 - With Vulkan, another thread could prepare kernels, so that nobody waits for the compiler of the driver (`Card::program` would need an answer for "not yet"). Where the processor reads the memory of a card fast, as with those that are part of it, results could do without a copy. Neither is done.
 
 What the next steps can use:
-- `Device::open(&card, vk::QUEUE_GRAPHICS_BIT)` is a device for painting, which all windows share. `Shared::queue` gives its queue, also for showing pictures, while nobody else has it.
+- `Device::open(&card, vk::QUEUE_GRAPHICS_BIT)` is a device for painting, which all windows share. `Shared::queue` gives its queue, also for showing pictures, while nobody else has it. **Hold it while you make a pipeline**, or the card can be lost, see above. So a thread that prepares pipelines for painting stops the pictures as long as the compiler works, unless it has a device of its own.
 - Painting has to turn on more than kernels do. `Shared::new` in `shared.rs` makes the device: `dynamicRendering` and `synchronization2` of 1.3 go into its features, and `VK_KHR_swapchain` into its extensions, if `work` is painting. `Instance::get` in `card.rs` makes the instance, once for the whole program: the extensions for surfaces (`VK_KHR_surface`, and one for Wayland, X11 or Windows) have to be asked for there, if the loader lists them. That needs `vkEnumerateInstanceExtensionProperties` in `vk.py`.
 - `mosaic_vulkan::Device` has one queue, and makes buffers. Textures need the same blocks of memory, but not in one block with buffers. To use more of Vulkan, add its names to the lists in `crates/mosaic_vulkan/tools/vk.py`, and run that.
 - A device that goes away ends the test if the validation layer has said something. Turn on the feature `check` of `mosaic_vulkan` for tests, as `mosaic_compute` does, and set the variables above.
@@ -119,7 +119,7 @@ What the next steps can use:
 None.
 
 ## For others
-- `crates/mosaic_compute/src/job.rs` and `costs.rs`: **a kernel that was slow in one place once never goes there again.** With OpenGL, the time of a piece is that of the clock, with the compiler of the driver and every interruption of the thread in it. While the processor had other things to do, `where_kernels_run` failed 2 of 4 times for that: in one of them the card seemed to cost 23.9 µs for each item, 20 times what one thread needs, in the other 1.8 µs instead of about 0.0001. From then on 400,000 items took 0.4 to 1.5 s instead of 1 to 11 ms. It also happens to the processor: `speed` once gave `blur` to the card for 100 items, which took 69 times as long, because the first glance at one thread had been interrupted. Perhaps the least of the first two pieces should count, and a place that loses by much should get another try now and then.
+- `crates/mosaic_compute/src/job.rs` and `costs.rs`: **a kernel that was slow in one place once never goes there again.** With OpenGL, the time of a piece is that of the clock, with the compiler of the driver and every interruption of the thread in it. `where_kernels_run` failed 2 of 4 times for that: in one of them the card seemed to cost 23.9 µs for each item, 20 times what one thread needs, in the other 1.8 µs instead of about 0.0001. From then on 400,000 items took 0.4 to 1.5 s instead of 1 to 11 ms. It also happens to the processor: `speed` once gave `blur` to the card for 100 items, which took 69 times as long, because the first glance at one thread had been interrupted. Perhaps the least of the first two pieces should count, and a place that loses by much should get another try now and then.
 - [`architecture.md`](../../design/architecture.md), table of crates: `mosaic_vulkan`, "Vulkan: the loader, cards, memory and submissions", nothing; `mosaic_spirv`, "Shaders and kernels as SPIR-V, for the tools", nothing but `naga`. The first one belongs to the runtime crates below the table. `mosaic_compute` isn't in it yet either.
 - `.github/workflows/ci.yml`: `PARTS` doesn't have the two new crates. With the packages `mesa-vulkan-drivers`, `vulkan-validationlayers` and `spirv-tools` of Ubuntu there and in `try.yml` and `whole.yml`, kernels would run on lavapipe, with the layer. The login of this computer may not change workflows, so somebody else has to do it.
 - `crates/mosaic_shader/src/lower/expr.rs`: the correction for HLSL above, one line in `shift`, which writes `int(…)` around numbers in all languages. The new case `shifts_of_constants` is in `cases.mos`.

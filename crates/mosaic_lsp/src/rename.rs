@@ -1,6 +1,6 @@
 //! Giving something another name, everywhere.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
@@ -181,8 +181,13 @@ fn check(
     if was == is && errors(&changed) <= errors(&old) {
         return Ok(());
     }
-    let different = was.iter().find(|one| !is.contains(one));
-    let different = different.or_else(|| is.iter().find(|one| !was.contains(one)));
+    let (old, new_ones): (HashSet<_>, HashSet<_>) = (was.iter().collect(), is.iter().collect());
+    let lost = was.iter().filter(|one| !new_ones.contains(one));
+    let added = is.iter().filter(|one| !old.contains(one));
+    // The file that somebody looks at says it best.
+    let different = lost
+        .chain(added)
+        .min_by_key(|(span, _)| span.file != question.file());
     let place = different.map(|(span, _)| {
         let file = changed.project.sources().file(span.file);
         let line = file.line_index(span.start) + 1;

@@ -161,7 +161,12 @@ export component MonitorRow {
           when hovered { set background = color.hover  set color = color.text },
           on click => turn(!is_open),
         ) {
-          Icon(.chevron_right, size: 16px, rotate: if is_open { 90deg } else { 0deg }, animate: motion.settle)
+          Icon(
+            .chevron_forward,
+            size: 16px,
+            rotate: if is_open { 90deg } else { 0deg },
+            animate: motion.settle,
+          )
         }
       }
       Column(fill: true, min_width: 0px, gap: space.xxs) {

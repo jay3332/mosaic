@@ -440,8 +440,10 @@ dependencies = [
  "mosaic_lsp",
  "mosaic_mcp",
  "mosaic_paint",
+ "mosaic_preview",
  "mosaic_text",
  "mosaic_tools",
+ "mosaic_tui",
 ]
 
 [[package]]
@@ -525,6 +527,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_locale",
 ]
 
 [[package]]
@@ -640,8 +643,10 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",
+ "mosaic_syntax",
  "mosaic_text",
  "mosaic_tools",
+ "mosaic_tui",
  "windows-sys",
 ]
 
@@ -786,6 +791,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_package",
  "mosaic_paint",
+ "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
  "mosaic_syntax",

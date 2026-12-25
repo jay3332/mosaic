@@ -287,7 +287,7 @@ component Page { Mark(tint: color.accent) }
 
 ## tokens with other names
 theme Mine {
-  color { surfce = #aa0000; accennt = #aa0000; brand = #112233; primary = #112233 }
+  color { surfce = #fafafa; accennt = #aa0000; brand = #112233; primary = #112233 }
   space { mdd = 3px; medium = 12px }
 }
 app A { theme = Mine; window Main { Text("a", color: color.brand) } }
@@ -387,7 +387,7 @@ component Page { Column { Sky(time: 1.0); Sea(time: 2.0) } }
 >> call.not_callable 2:82 `Color`: `Color` can't be called
 >>   note: a color is written out, `#cc2827`, or made from numbers: `rgb(204, 40, 39)` from 0 to 255, and `oklch(0.6, 0.15, 30.0)`
 >> name.unknown 5:82 `vec4`: there is no name `vec4` here
->>   note: A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
 
 ## groups that don't exist
 theme Sea { colour { deep = #001122 } spacing { gap = 3px } typography { body = Font() } mine { size = 3px } }
@@ -812,6 +812,7 @@ func a(x: float, n: int, xs: List<int>, items: List<Item>, s: string) -> float {
 >>   fix (likely): call it on the `List<int>`: 5:12 `reversed(xs)` -> `xs.reversed()`
 >> name.unknown 5:26 `sorted`: there is no name `sorted` here
 >>   note: it is `items.sorted()` in Mosaic
+>>   fix (likely): call it on the `List<int>`: 5:26 `sorted(xs)` -> `xs.sorted()`
 >> name.unknown 6:12 `trim`: there is no name `trim` here
 >>   fix (likely): call it on the `string`: 6:12 `trim(s)` -> `s.trim()`
 >> name.unknown 6:21 `uppercased`: there is no name `uppercased` here
@@ -836,6 +837,7 @@ component Page {
 >> type.unknown_implied 6:28 `web`: `() -> string` has nothing named `.web`
 >>   note: a function without `()` after it isn't called
 >> type.operator 7:8 `system.platform == "web"`: `==` can't compare a `() -> string` with a `string`
+>>   fix (likely): call it: 7:23 `` -> `()`
 >> type.unknown_implied 8:30 `web`: `string` has nothing named `.web`
 >>   fix (likely): texts stand in quotes: 8:29 `.web` -> `"web"`
 >> name.unknown 9:8 `isWeb`: there is no name `isWeb` here
@@ -846,3 +848,87 @@ draw Waves() { func pixel(at: Point, size: Size) -> Color { return #ffffff } }
 component Card { Box(background: Waves(), width: 100px, height: 100px) }
 >> type.mismatch 2:34 `Waves()`: this is a `View`, and a `Paint` is expected
 >>   note: a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`
+
+## a `let` between the members of a component
+component Page {
+  let items = [1, 2]
+  computed sum = items.sum()
+  state chosen = items.first
+  func add() { print("${items.count}") }
+  Text("$sum ${chosen ?? 0}", on click => add())
+}
+component Later {
+  computed sum = items.sum()
+  let items = [1, 2]
+  Text("$sum")
+}
+component Pair {
+  let (a, b) = (1, 2)
+  computed sum = a + b
+  Text("$sum")
+}
+>> name.unknown 3:18 `items`: there is no name `items` here
+>>   2:7 `items`: this is only known in the views after it
+>>   4:18 `items`: the same here
+>>   5:25 `items`: the same here
+>>   note: a `computed` is known in the whole component, and always up to date
+>>   fix (likely): make it a `computed`: 2:3 `let ` -> `computed `
+>> name.unknown 9:18 `items`: there is no name `items` here
+>>   10:7 `items`: this is only known in the views after it
+>>   note: a `computed` is known in the whole component, and always up to date
+>>   fix (likely): make it a `computed`: 10:3 `let ` -> `computed `
+>> warning name.unused 14:8 `a`: nothing uses the name `a`
+>>   fix (certain): use `_` where a value isn't needed: 14:8 `a` -> `_`
+>> warning name.unused 14:11 `b`: nothing uses the name `b`
+>>   fix (certain): use `_` where a value isn't needed: 14:11 `b` -> `_`
+>> name.unknown 15:18 `a`: there is no name `a` here
+>> name.unknown 15:22 `b`: there is no name `b` here
+
+## members that are values, called as functions
+struct User { name: string, on_done: () -> void }
+component Row2 { property user: User; Button(user.nam(), on click => user.on_don()) }
+func names(xs: List<int>) -> List<int> {
+  print("${xs.length()}")
+  return xs.revrsed()
+}
+>> type.unknown_member 3:14 `nam`: `User` has no member `nam`
+>>   fix (likely): use `name`: 3:14 `nam()` -> `name`
+>> type.unknown_member 4:8 `on_don`: `User` has no member `on_don`
+>>   fix (likely): use `on_done`: 4:8 `on_don` -> `on_done`
+>> type.unknown_member 5:15 `length`: `List<int>` has no member `length`
+>>   fix (certain): use `count`: 5:15 `length()` -> `count`
+>> type.unknown_member 6:13 `revrsed`: `List<int>` has no member `revrsed`
+>>   fix (likely): use `reversed`: 6:13 `revrsed` -> `reversed`
+
+## colors made as members of the type
+func colors() -> List<Color> = [Color.rgb(1, 2, 3), Color.oklch(0.5, 0.1, 20.0)]
+>> type.unknown_member 1:39 `rgb`: `Color` has no member `rgb`
+>>   fix (certain): use `rgb` alone: 1:33 `Color.` -> ``
+>> type.unknown_member 1:59 `oklch`: `Color` has no member `oklch`
+>>   fix (certain): use `oklch` alone: 1:53 `Color.` -> ``
+
+## patterns that look into a struct
+struct User { name: string, age: int }
+func first(user: User) -> int {
+  if user is User(3) { return 1 }
+  return match user { case User(name, age) => age; case _ => 0 }
+}
+func right(user: User) -> int = match user { case user if user.age > 3 => 1; case _ => 0 }
+>> match.pattern_type 3:14 `User(3)`: patterns don't look into a struct such as `User`
+>>   note: a name takes the whole value, and conditions look at its fields: `case x if x.done => …`
+>> match.pattern_type 4:28 `User(name, age)`: patterns don't look into a struct such as `User`
+>>   note: a name takes the whole value, and conditions look at its fields: `case x if x.done => …`
+
+## mistakes next to a name that is wrong
+component Bar { property format: (float) -> string; Text(format(1.0)) }
+component Wrong { Bar(fomat: v => "$v") }
+component Without { Text("a", width: .fill, align .center) }
+func shown(xs: List<int>, format: (int) -> string) -> string = xs.map(format).join(", ")
+func call() -> string = shown([1], fromat: x => "$x")
+func each(count: int) { for i in "1.."<count { print("$i") } }
+>> component.unknown_argument 2:23 `fomat`: `Bar` has no property `fomat`
+>>   fix (likely): use `format`: 2:23 `fomat` -> `format`
+>> name.unknown 3:45 `align`: there is no name `align` here
+>> call.unknown_name 5:36 `fromat`: `shown` has no parameter `fromat`
+>>   fix (likely): use `format`: 5:36 `fromat` -> `format`
+>> type.operator 6:34 `"1.."<count`: `<` can't compare a `string` with an `int`

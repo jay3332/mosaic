@@ -1,6 +1,6 @@
 //! What is known about the program while it is checked, and the order in which everything happens.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
@@ -34,7 +34,7 @@ use crate::themes::Themes;
 use crate::tokens::Tokens;
 
 /// What checking a [`Project`] gives.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Checked {
     /// The program, still with type parameters. Without errors among the diagnostics it is valid, and ready for
     /// [`mosaic_ir::mono`].
@@ -92,7 +92,7 @@ pub(crate) struct ServiceInfo<'a> {
     /// Functions and cells by name.
     pub members: Map<Symbol, ServiceMember>,
     /// How its own implementation is made, if it has code for everything.
-    pub made: Option<Rc<ViewSig>>,
+    pub made: Option<Arc<ViewSig>>,
     /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
     pub is_checked: bool,
     /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
@@ -127,7 +127,7 @@ pub(crate) struct Checker<'a> {
     pub services: IndexVec<ServiceId, ServiceInfo<'a>>,
     pub others: IndexVec<OtherId, Other<'a>>,
     /// What everything that views can call looks like from outside.
-    pub views: Map<OtherId, Rc<ViewSig>>,
+    pub views: Map<OtherId, Arc<ViewSig>>,
     /// Everything with instances, as in [`Program::comps`].
     pub comps: IndexVec<CompId, CompInfo<'a>>,
     pub tokens: Tokens<'a>,
@@ -186,8 +186,8 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
-    pub struct_sigs: Map<StructId, Rc<Sig>>,
-    pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
+    pub struct_sigs: Map<StructId, Arc<Sig>>,
+    pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
     pub codable: Set<StructId>,
@@ -222,10 +222,10 @@ pub(crate) struct Checker<'a> {
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
     pub unclear_with: Set<Span>,
-    /// Unknown names that were reported, so that one missing import is one error.
-    pub reported: Set<(ModuleId, Symbol)>,
-    /// Type parameters that nothing declares, each with the item in which it was reported.
-    pub undeclared: Set<(Span, Symbol)>,
+    /// Unknown names that an import makes known, and where each was reported, so that one missing import is one error.
+    pub reported: Map<(ModuleId, Symbol), Span>,
+    /// Type parameters that nothing declares, each with the item that should, and where it was reported.
+    pub undeclared: Map<(Span, Symbol), Span>,
     /// Facts at each place are only followed when there is a refinement type to prove something for.
     pub follow_facts: bool,
     /// Values as proofs see them.
@@ -244,8 +244,10 @@ pub(crate) struct Checker<'a> {
     pub homeless: Set<Symbol>,
     /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
     pub without_trait: Vec<(TyId, usize)>,
-    /// Names of type parameters with a bound that doesn't exist.
-    pub unbound: Set<Symbol>,
+    /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
+    pub unbound: Set<(ModuleId, Symbol)>,
+    /// Names of a `let` or `var` with a written type, the types and the values.
+    pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
     flags: Vec<Flags>,
 }
 
@@ -340,8 +342,8 @@ impl<'a> Checker<'a> {
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
-            reported: Set::default(),
-            undeclared: Set::default(),
+            reported: Map::default(),
+            undeclared: Map::default(),
             follow_facts: false,
             terms: crate::refine::Terms::new(),
             refinements: Map::default(),
@@ -352,6 +354,7 @@ impl<'a> Checker<'a> {
             homeless: Set::default(),
             without_trait: Vec::new(),
             unbound: Set::default(),
+            typed_lets: Vec::new(),
             flags: Vec::new(),
         }
     }
@@ -405,6 +408,8 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
+        self.leave_out_uses_of_misfits();
+        self.consume_for_all();
         if self.look.files.is_none() {
             self.unused_declarations();
         }
@@ -439,20 +444,6 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
-    }
-
-    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
-    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        for diagnostic in &mut self.diagnostics[reported..] {
-            let is_it = [value.span, inner.span].contains(&diagnostic.span);
-            if is_it && diagnostic.code == "type.mismatch" {
-                diagnostic.code = code;
-            }
-        }
     }
 
     /// The text of a place in the program.
@@ -784,7 +775,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The signature of a function, as callers see it.
-    pub fn sig(&self, func: FuncId) -> Rc<Sig> {
+    pub fn sig(&self, func: FuncId) -> Arc<Sig> {
         self.funcs[func]
             .sig
             .clone()

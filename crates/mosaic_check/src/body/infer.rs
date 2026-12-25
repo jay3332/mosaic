@@ -3,7 +3,7 @@
 //! Type arguments are found from the call alone. The parameters of the function that is called become unknowns
 //! ([`Ty::Infer`]) while that goes on, so that they can't be mixed up with those of the code around the call.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
@@ -19,7 +19,7 @@ use crate::effects::{EffectKind, Passed};
 /// Something that takes arguments.
 #[derive(Clone)]
 pub(super) struct Callee {
-    pub sig: Rc<Sig>,
+    pub sig: Arc<Sig>,
     /// Type arguments that are known from what the function is a member of.
     pub known: Vec<Option<TyId>>,
     /// What `Self` is, for functions of traits.
@@ -222,6 +222,13 @@ impl<'a> Body<'_, 'a> {
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        let mut declared = sig.params.iter().map(|p| p.ty).chain(want);
+        if self.quiet_implied || declared.any(|ty| self.c.has_error(ty)) {
+            // What doesn't exist there could have said what is unknown.
+            for slot in &mut known {
+                slot.get_or_insert(TypeTable::ERROR);
+            }
+        }
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);

@@ -6,7 +6,8 @@ What painting and kernels need of Vulkan in common: the library, the cards, a de
 - **Nothing is loaded before it is needed.** `Card::all` opens the library of the system and its drivers, which takes a tenth of a second. Programs start
   where there is none, too. What was loaded stays until the program ends.
 - **A device has one queue**, in which everything starts in order. `commands` gives what is being collected, `submit` starts it and returns a number, and
-  `is_done` and `wait` ask for that.
+  `is_done` and `wait` ask for that. Whoever makes a pipeline takes `queue` as long as that lasts: if another thread submits something to the same device
+  meanwhile, the card can be lost with the driver of NVIDIA.
 - **Everybody who does the same with a card shares what is open**: all kernels of a program, and everything that it paints. Opening a card takes a tenth of
   a second, and going from one that is open to another takes the card 85 µs each time (measured with NVIDIA). Painting and kernels don't share, so a
   kernel that hangs leaves the windows alone, and pictures don't wait for kernels where a card has only one queue.

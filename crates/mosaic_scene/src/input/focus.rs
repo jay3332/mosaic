@@ -272,6 +272,24 @@ impl Scene {
 
     // What changes it without anyone asking.
 
+    /// Whether the next frame may move the focus: a view with `autofocus` or a layer has come, or a layer has gone.
+    pub(super) fn moves_focus(&self) -> bool {
+        let focus = &self.input.focus;
+        let is_new = |ix: &u32| {
+            let node = &self.nodes[*ix];
+            node.has(Flags::ATTACHED)
+                && !node.has(Flags::MET)
+                && (node.is_layer() || yes(&self.value(*ix, PropId::Autofocus)))
+        };
+        let is_gone = |id: &NodeId| match self.there(*id) {
+            Some(ix) => self.nodes[ix].has(Flags::LEAVING),
+            None => true,
+        };
+        !focus.wanted.is_empty()
+            || self.restyle.iter().any(is_new)
+            || focus.known.iter().any(is_gone)
+    }
+
     /// If what has the focus was removed or can't have it any longer, nothing has it.
     pub(super) fn check_focus(&mut self) {
         let Some(id) = self.input.focus.first() else {
