@@ -1,6 +1,6 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 00:47 UTC
+Updated: 2026-12-25 01:14 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 ## Done
@@ -35,11 +35,14 @@ On Ubuntu 24.04 in a container with 4 cores, without a graphics card, while othe
 
 | | |
 | --- | --- |
-| `cargo test -p mosaic_shell`, with the shared branch of 2026-12-25 | 76 in the library, access 1, android 2, desktop 7, exchange 6, gnome 13, kde 7, wayland 11, writing 3, x11 8, documentation 2: all pass, with GNOME 46.0 and KWin 5.27.11 from Ubuntu. gpu, macos and windows have none here |
-| The same exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | All pass but one: `text_is_copied_in_kde` needs a clipboard manager that fits to the desktop, and the klipper of Plasma 5 keeps nothing in KWin 6.6. Without that part it passes. In KWin 6.6 turning off a display is skipped |
+| `cargo test -p mosaic_shell`, with the shared branch of 2026-12-25 | 76 in the library, access 3, android 2, desktop 8, exchange 6, gnome 13, kde 7, wayland 13, writing 3, x11 9, documentation 2: all pass, with GNOME 46.0 and KWin 5.27.11 from Ubuntu. macos and windows have none here, gpu only with its feature |
+| `cargo test -p mosaic_shell --features gpu --test gpu`, with Mesa's software | 8 pass, 2 fail, on the shared branch, too: see *For others* |
+| The same access, exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | All pass but one: `text_is_copied_in_kde` needs a clipboard manager that fits to the desktop, and the klipper of Plasma 5 keeps nothing in KWin 6.6. Without that part it passes. In KWin 6.6 turning off a display is skipped |
 | The first three tests of gnome and kde with GNOME 47.2, 48.2, 49.4, 51.1 and KWin 6.5.6 | All pass. The newer tests have not run there |
 | KWin 6.2, 6.3, 6.8 | Skipped, see below |
 | A fresh Ubuntu folder with only the packages for GNOME and KDE from the README's list | All 6 pass |
+
+Two tests failed once each in the last runs, and both were wrong, not the program: `preferences_come_without_a_portal` changed settings before the service that keeps them was there, and `programs_of_x11_work_too` waited for a line that the probe only writes for its first frames. Both are corrected.
 
 One start of GNOME 48 never said that it was ready within 20 seconds. It didn't happen again in 45 starts, and nobody has seen why. A start now has a minute, and a test shows the last lines of the log when that isn't enough.
 

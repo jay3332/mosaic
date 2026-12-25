@@ -952,8 +952,9 @@ pub fn x11_works(desk: &mut Desk, scale: f64) {
         drop(input);
         assert!(xrdb.wait().unwrap().success());
     }
-    let mut probe = Probe::start(desk.x11_command(probe_path("")), &[]);
-    // KWin 6 writes them, too, and the last one wins. The program hears it.
+    // KWin 6 writes them, too, and the last one wins. The program hears it, maybe after some frames.
+    let frames = [("PROBE_LOG_FRAMES", "1")];
+    let mut probe = Probe::start(desk.x11_command(probe_path("")), &frames);
     probe.wait_for(&["frame 1 ", &format!("scale={scale} ")]);
     // The X server doesn't tell programs that the pointer leaves for a window of Wayland or the desktop, `xev` neither.
     // So it stays in the window from here on. Before, the server thinks that it is in the middle of the display.
