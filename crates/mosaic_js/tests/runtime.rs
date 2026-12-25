@@ -56,6 +56,11 @@ fn survives_reading_and_writing() {
                 &std::fs::read_to_string(from).unwrap(),
             );
         }
+        // The tests find it there from their own place.
+        put(
+            "../../mosaic_abi/addresses.txt",
+            include_str!("../../mosaic_abi/addresses.txt"),
+        );
         put(
             "run.mjs",
             "import { runTests } from './tests/check.js';\n\
