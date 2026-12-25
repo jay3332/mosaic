@@ -29,6 +29,8 @@ const RESET: &str = include_str!("../../runtime/reset.css");
 
 /// Rules that belong to the elements but not to the browser's own look.
 const ICON: &str = ".icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
+/// A `Span` is no paragraph of its own.
+const SPANS: &str = "p *,span *{unicode-bidi:normal}";
 /// An icon that points sideways points the other way where the page runs from right to left. Not the view, whose `scale` is that of the program.
 const FLIPPED: &str = "path{scale:var(--flip,1) 1;transform-origin:50%}";
 /// The picture fills its place, and what is too much of it is cut.
@@ -475,7 +477,7 @@ impl Page<'_, '_, '_> {
                         .decls
                         .iter_mut()
                         .filter(|(name, _)| name == "text-align");
-                    aligns.for_each(|(_, value)| *value = "match-parent".into());
+                    aligns.for_each(|(_, value)| *value = "var(--start,left)".into());
                 }
                 out.push(rule);
             }
@@ -485,6 +487,7 @@ impl Page<'_, '_, '_> {
                 out.extend(rules::parse(css));
             }
         };
+        more(SPANS, has_kind(NodeKind::Span));
         more(ICON, has_kind(NodeKind::Icon));
         more(FLIPPED, flips);
         more(IMAGE, has_kind(NodeKind::Image));
@@ -656,7 +659,9 @@ impl Page<'_, '_, '_> {
         out.rule("body", &named(&defaults.body));
         if self.css.options.can_mirror {
             let used = SIDED.iter().filter(|(name, ..)| {
-                has(&format!("var({name},")) || *name == "--dir" && has("--flip")
+                let is_known = has(&format!("var({name},")) || *name == "--dir" && has("--flip");
+                // The body has the side that lines begin on.
+                is_known || *name == "--start"
             });
             let used: Vec<_> = used.collect();
             let decls = |of: &dyn Fn(&(&str, &str, &str)) -> String| -> Vec<Decl> {

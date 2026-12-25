@@ -137,7 +137,7 @@ impl<'p> Css<'p> {
         let themes = Themes::new(program, &options.themes, options.sets_dark);
         Self {
             program,
-            read: Reader::new(themes, options.address.clone()),
+            read: Reader::new(themes, options.address.clone(), options.can_mirror),
             options,
             views: IndexVec::new(),
             children: HashMap::new(),

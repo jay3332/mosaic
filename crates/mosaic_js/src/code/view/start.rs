@@ -3,11 +3,12 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CellKind, CompId, Component, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
 
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
+use crate::code::locale::own_language;
 use crate::code::{Gen, Want};
 use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
@@ -33,6 +34,12 @@ impl<'p> Gen<'p> {
             sets_dark: false,
         };
         walk::walk_program(&mut asks, self.program);
+        // The page runs in the direction of its language.
+        let mut languages = self.program.languages.iter();
+        asks.mirrors |= languages.any(|language| is_right_to_left(language.as_str()));
+        if asks.mirrors && self.program.languages.len() > 1 {
+            self.uses(Of::DIRECTION);
+        }
         let mut elements = Vec::new();
         if asks.has_text {
             elements.push("p");
@@ -177,8 +184,13 @@ impl<'p> Gen<'p> {
             title => title,
         });
         let base = &*self.options.base_path;
-        let mut html = String::from(
-            "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
+        let language = own_language(self.program);
+        let direction = match is_right_to_left(language) {
+            true => " dir=rtl",
+            false => "",
+        };
+        let mut html = format!(
+            "<!doctype html><html lang={language}{direction}><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
         );
         // Pages for places are deeper than the files.
         if self.has_places() {
@@ -210,6 +222,11 @@ impl<'p> Gen<'p> {
     }
 }
 
+/// Whether the lines of a language begin on the right.
+fn is_right_to_left(language: &str) -> bool {
+    mosaic_locale::Locale::new("", language).is_right_to_left()
+}
+
 /// Looks for what changes the style sheet of the whole program.
 struct Asks<'p> {
     program: &'p Program,
@@ -232,6 +249,13 @@ impl Visitor for Asks<'_> {
             self.claims |= mosaic_ir::intrinsics::normalized(name.as_str()) == "claim";
         }
     }
+    fn component(&mut self, comp: &Component) {
+        let mut cells = comp.cells.iter();
+        self.mirrors |= cells
+            .any(|cell| matches!(&cell.kind, CellKind::Environment(name) if name == "direction"));
+        walk::walk_component(self, comp);
+    }
+    /// What a test sets.
     fn context_id(&mut self, id: &mosaic_ir::ContextId) {
         let name = self.program.contexts[*id].name;
         self.mirrors |= name == Symbol::new("direction");

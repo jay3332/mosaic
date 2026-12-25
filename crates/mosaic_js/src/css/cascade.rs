@@ -788,6 +788,7 @@ fn initial(name: &str) -> &'static str {
         "text-wrap" => "wrap",
         "text-align-last" => "auto",
         "unicode-bidi" => "plaintext",
+        "text-overflow" => "clip",
         "display" => "block",
         "position" => "static",
         "overflow-x" | "overflow-y" => "visible",

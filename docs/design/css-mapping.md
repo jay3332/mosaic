@@ -53,8 +53,8 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
-.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
-.clip { white-space: pre; overflow: clip; }
+.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; unicode-bidi: plaintext; }
+.clip { white-space: pre; overflow: clip; unicode-bidi: plaintext; }
 .cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%; margin: 0; padding: inherit; border: 0; }
 .cut > textarea { field-sizing: content; }
 .area { grid-auto-rows: minmax(0, 1fr); }

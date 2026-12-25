@@ -52,15 +52,22 @@ pub(crate) const CLOSE: char = '\u{e001}';
 pub(crate) struct Reader<'p> {
     pub themes: Themes<'p>,
     pub address: Rc<dyn Fn(&str) -> String + 'p>,
+    /// The page can be shown from right to left.
+    pub can_mirror: bool,
     holes: RefCell<Vec<Hole>>,
     numbers: RefCell<HashMap<Hole, usize>>,
 }
 
 impl<'p> Reader<'p> {
-    pub fn new(themes: Themes<'p>, address: Rc<dyn Fn(&str) -> String + 'p>) -> Self {
+    pub fn new(
+        themes: Themes<'p>,
+        address: Rc<dyn Fn(&str) -> String + 'p>,
+        can_mirror: bool,
+    ) -> Self {
         Self {
             themes,
             address,
+            can_mirror,
             holes: RefCell::default(),
             numbers: RefCell::default(),
         }

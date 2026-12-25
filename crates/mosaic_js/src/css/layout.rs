@@ -263,6 +263,25 @@ fn negative(length: &Length) -> String {
     negated(length).text()
 }
 
+/// The margins of a field, which lies over the padding of its view.
+fn around_field(state: &State<'_, '_>) -> Edges {
+    let mut margins = edges(state, PADS).map(|pad| negated(&pad));
+    let [_, end, _, start] = &margins;
+    let own = state.case(PropId::TextDirection);
+    if let Some(own) = own.filter(|_| state.read.can_mirror && start != end) {
+        // With a direction of its own, the start of the field can be the end of the view.
+        let half = |a: &Length, b: Length| Length::sum([a.clone(), b]).times(Length::Px(0.5));
+        let middle = half(start, end.clone());
+        let page = || Length::Text("var(--dir,1)".into());
+        let more = half(start, negated(end)).times(page());
+        let less = half(end, negated(start)).times(page());
+        let (more, less) = if own == 1 { (less, more) } else { (more, less) };
+        margins[1] = Length::sum([middle.clone(), less]);
+        margins[3] = Length::sum([middle, more]);
+    }
+    margins
+}
+
 /// Padding and border together, across and down. The padding of a scroll is inside of what scrolls.
 pub(crate) fn frame(kind: NodeKind, state: &State<'_, '_>) -> [Length; 2] {
     let mut parts = edges(state, BORDERS).map(|b| vec![b]);
@@ -318,9 +337,9 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
         (NodeKind::TextInput, _) => {
             view.add(C::CUT.with(C::AREA));
             let mut field = Look::default();
-            for (name, pad) in MARGIN.into_iter().zip(edges(state, PADS)) {
-                if !pad.is_zero() {
-                    field.set(name, negative(&pad));
+            for (name, margin) in MARGIN.into_iter().zip(around_field(state)) {
+                if !margin.is_zero() {
+                    field.set_length(name, &margin);
                 }
             }
             directed(&mut field, state);
@@ -882,11 +901,15 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
         return vec![view];
     }
     let mut inner = Look::default();
-    directed(&mut inner, state);
     if overflow != Overflow::Ellipsis {
         // It is a `<span>`. Any word for a block does, but `block` is what the elements of all other views are anyway.
         inner.set("display", "flow-root");
     }
+    if overflow == Overflow::Wrap {
+        // Unlike a `Span` it is a paragraph.
+        inner.set("unicode-bidi", "plaintext");
+    }
+    directed(&mut inner, state);
     match overflow {
         Overflow::Wrap => {
             view.add(C::CUT.when(clips(NodeKind::Text, state)));
@@ -900,9 +923,15 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
             view.add(C::CUT);
             inner.add(C::ELL);
             let is_any = state.test(PropId::MaxLines) == Some(Test::Zero);
+            let is_off = state.case(PropId::Wrap) == Some(Wrap::Off as u8);
+            if is_off {
+                inner.set("text-overflow", "ellipsis");
+            }
             let lines = lines.filter(|lines| lines.known() != Some(1.0));
             let most = lines.map(|lines| plain(&lines));
-            if let Some(most) = most.or(is_any.then(|| "none".into())) {
+            // Without a number it is no block, and lines that are too long don't end with an ellipsis then.
+            let any = if is_off { "99999" } else { "none" };
+            if let Some(most) = most.or(is_any.then(|| any.into())) {
                 inner.set("-webkit-line-clamp", most);
                 inner.set("word-break", "normal");
             }

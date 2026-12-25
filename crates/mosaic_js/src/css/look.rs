@@ -315,8 +315,6 @@ pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
 
 /// A part of a text.
 fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
-    // It is no paragraph of its own.
-    look.set("unicode-bidi", "normal");
     if state.case(PropId::Wrap) == Some(Wrap::Off as u8) {
         look.set("white-space", "pre");
     }
