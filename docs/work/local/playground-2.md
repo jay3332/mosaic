@@ -1,6 +1,6 @@
 # What the playground found in styles and proofs
 Status: working
-Updated: 2026-12-25 14:15 UTC
+Updated: 2026-12-25 14:40 UTC
 Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in `mosaic_interp`, `mosaic_scene` and `mosaic_c`, `crates/mosaic_js/src/css`, `spec/model/scenarios`
 
 ## Done
@@ -38,11 +38,20 @@ Container with 4 cores, with ten other builds at the same time, so times are the
 - The scenario `spec/model/scenarios/a_rule_in_a_view_that_is_given.mos` has a rule, code and a call beside each other in a view that is given. Before, the interpreter printed 260, 280 and 260 for them, and now 280 for all three. The model says the same.
 - `cargo test -p mosaic_ir`: all pass. New are `tests/passed.rs`, with 4,000 random programs in which every condition is compared with the node that a scene would take, and `values_inside_of_themselves` in `tests/proofs.rs`. In the random programs 3,889 conditions get a slot, 47 of them without need, and 6,185 stay with the scene.
 - `crates/mosaic_interp/tests/library/views.mos` has two tests with the real checker: a box in `SidebarLayout { Page { … } }` with a rule and an `if` beside each other in five widths of the window, and a component that gives a view to another one of its kind. Both failed with a build from before.
-- The scenario passes in the interpreter, in C and in the browser, in builds for development and for release. In the scenario the code comes last, because on the web it hears of a new width after the style sheet did: with the code between the two rules, the browser printed the same lines in another order.
+- The scenario passes in the interpreter, in C and in the browser, in builds for development and for release. In the scenario the code comes last, because on the web it hears of a new width after the style sheet did: with the code between the two rules, the browser printed the same lines in another order. `scenarios_in_node` leaves it out, because no query about a container is ever true there.
+- After taking in the shared branch: `cargo test -p mosaic_ir`, and `library` and `model` of `mosaic_interp` with `--features check`, pass. `blocks_of_the_library` of `mosaic_c` passes for `views` and `focus`; the other programs in it weren't tried again. `cargo clippy -p mosaic_ir -p mosaic_interp -p mosaic_c -p mosaic_js --all-targets` says nothing.
 - `tests/programs/sizes.mos` runs in Chromium in both kinds of builds, and its prints are compared with the interpreter. It has eleven empty texts and two empty fields one below the other, and more in a `Row` that is aligned to the first line; a rule about two components in eight pairs of widths; a view with 15 conditions about one width in 16 widths; one with 15 conditions about a value; and 60 states of a view with 15 independent conditions. With the generator from before, empty texts are 0 px high, and rules about two components and the 13th and later conditions give 0 px where 100 px and more are right.
 - All programs in `examples`, `playground/programs` and `std/ui` were built with the generator from before and with this one, both from the same state of the shared branch: without the rules for `e` and `es` the sheets are the same letter by letter. That was before the last step, which only changes something where there are too many sets of conditions. After it the shared branch had changed the sheets of all examples, so the comparison wasn't done again.
 
 ## For others
 
 - **On the web, a rule in a view that a component gives to another one of its kind is still wrong.** Tried in the browser: `Card` is 600 px wide and shows a second `Card` of 300 px with a view of its own in it. There `when self.width < 500px` applies, and the `if` beside it doesn't. A container query takes the nearest container with the name, which is the inner `Card`. A class that the runtime sets would be right (`What::SelfWidth`). `queries` in `mosaic_js/src/css/setting.rs` would have to leave out components that use themselves, also through others: only there can another one of the same kind be between a view and the component in which it is written. Those files belong to the other half of this task, so it isn't done.
+- **`blocks_of_the_model` of `mosaic_c` fails for `sizes_that_never_settle` and `watch_never_settles`.** The interpreter got new words for `turn.endless` on the shared branch, and the runtime of C has the old ones. All other scenarios pass.
 - `docs/design/runtime.md` could say at `Cond::SelfWidth` that it is only for places where the nearest watched node is the root of the component that has the condition, and that a slot is used elsewhere. It is a contract, so it wasn't changed.
+
+## To go on
+
+- **Finished**: both parts of the engine, as above.
+- **Half done**: nothing in the engine.
+- **Next**: the web for components inside of their own kind (see "For others").
+- **Nobody tried**: the ports in C (`blocks_of_the_ports`), and the tests of the examples in C (`blocks_of_the_examples`). For these there is only the comparison of the generated C, which was made before the shared branch was taken in. The memory that the walk of `Styles::new` needs, and its time by itself, weren't measured.

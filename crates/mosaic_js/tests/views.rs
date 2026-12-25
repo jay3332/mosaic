@@ -22,22 +22,24 @@ fn is_all() -> bool {
 
 /// Its root views have different widths, and the width decides which one is shown. The checker doesn't take that (`layout.cyclic`).
 const REFUSED: &str = "a_root_that_is_replaced.mos";
+/// Its rules ask for the width of a container, and in Node no such query is ever true.
+const ASKS_CONTAINER: &str = "a_rule_in_a_view_that_is_given.mos";
 
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
     if common::has_browser() {
-        check_scenarios(run_tests);
+        check_scenarios(run_tests, &[REFUSED]);
     }
 }
 
 /// The same without a browser.
 #[test]
 fn scenarios_in_node() {
-    check_scenarios(run_tests_in_node);
+    check_scenarios(run_tests_in_node, &[REFUSED, ASKS_CONTAINER]);
 }
 
-fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
+fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
     let folder = "spec/model/scenarios";
     let mut names: Vec<String> = std::fs::read_dir(repository().join(folder))
         .expect("the scenarios")
@@ -47,7 +49,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos") && name != REFUSED)
+        .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
     names.sort();
     assert!(!names.is_empty());
