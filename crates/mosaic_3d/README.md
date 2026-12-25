@@ -66,6 +66,8 @@ chose, so check them.
 
 - The 1 GB is counted before memory is taken. It includes the text itself, every place in which a mesh is, and the copy that each place with bones or forms
   bends for itself, so a model that is read can also be painted.
+- What is only needed for a while counts too: all of it together may be 8 GB, or a small file could have the same numbers read for hours. A file whose
+  numbers are read once takes at most 5 GB of that.
 - An object of the text may have 256 names. `extras` and unknown extensions may have more.
 - How long a picture takes isn't limited. A file of less than 1 kB can ask for 30,000 see-through triangles over each other. On a processor they took 25
   seconds for a picture of 160 by 120 pixels, so paint models of strangers where this can be stopped.
@@ -83,7 +85,8 @@ so numbers stay exact far away from the origin. The formulas are in `shade.rs`, 
 - On cards, the same mesh with the same material in many places is one draw call, also if they are things of their own. `mosaic_gpu` needs nothing beyond
   OpenGL ES 3.0 or WebGL 2 for it.
 - On the processor, a picture is divided into squares of 64 pixels for as many threads as there are, up to eight. Edges have four samples, and each pixel of a
-  triangle is shaded once. The result is the same for every number of threads and on every system.
+  triangle is shaded once. The result is the same for every number of threads and on every system. At most two million triangles are painted at a time, or as
+  many as the picture has pixels if these are more, so larger scenes don't take more memory for it.
 
 `Quality::LOW`, `MEDIUM` and `HIGH` differ in the size of the shadows' texture (1024, 2048 and 4096) and how often it is looked at. `LOW` gives all shadows
 the same narrow edge. Without shadows (`shadows: 0`) the texture isn't made.
