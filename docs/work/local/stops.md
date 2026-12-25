@@ -1,6 +1,6 @@
 # What stops a program, explained
 
-Status: ready
+Status: working
 Updated: 2026-12-25 12:20 UTC
 Paths: this report, `crates/mosaic_check/src/codes` (the new `stops.rs`), `crates/mosaic_tools/src/explain.rs`, and what `turn.endless` says in `mosaic_interp` and `mosaic_rt`
 
