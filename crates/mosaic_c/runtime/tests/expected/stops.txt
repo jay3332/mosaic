@@ -75,7 +75,7 @@ stopped: program.out_of_memory: out of memory in turn 1
 # 37
 stopped: list.too_long: a list has too many items in turn 1
 # 38
-stopped: turn.endless: what the program does in this turn leads to more of the same, without an end, at stops.mos:77 in turn 1
+stopped: turn.endless: this `watch` starts again and again, because what it changes leads back to what it watches, at stops.mos:77 in turn 1
 # 39
 stopped: turn.endless: what the program does in this turn leads to more of the same, without an end in turn 1
 # 40
@@ -84,3 +84,5 @@ stopped: turn.endless: what the program does in this turn leads to more of the s
 2000 brackets
 # 42
 stopped: program.too_deep: a value that is nested more than 1000 deep can't be written as JSON in turn 1
+# 43
+stopped: turn.endless: this `async computed` starts again and again, because what it leads to changes what it uses, at stops.mos:78 in turn 1

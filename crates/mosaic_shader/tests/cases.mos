@@ -17,6 +17,9 @@ const big: int = 2147483647
 const bits_of_3: uint32 = 3
 const most_bits: uint32 = 4294967295
 const huge: float = 1.0 / 0.0
+const gamma: float = 2.4
+const twos: List<float> = [0.0000152587890625, 0.25, 1.0, 2.0, 1024.0, 16777216.0, 1099511627776.0]
+const tens: List<float> = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0, 10000000000.0]
 
 // Integers
 
@@ -128,6 +131,17 @@ export func chosen_share(a: float) -> float = a.clamp(0.0, 1.0)
 export func chosen_size(a: float32) -> float32 = a.abs()
 export func constants(a: float32) -> float32 = if a < 0.0 { huge.to_float32() } else if a < 1.0 { -0.0 } else if a < 2.0 { 0.1 } else if a < 3.0 { 1e-20 } else { 3.4e38 }
 export func infinite(a: float) -> bool = a < huge && a > -float.infinity
+export func clamp_f32(a: float32, b: float32, c: float32) -> (float32, float32, float32) = (a.clamp(b, c), min(a, b), max(a, b))
+export func near_parts_f32(a: float32) -> (float32, float32, float32) = (a.abs(), a.floored(), a.sqrt())
+export func small_near_lerp_f32(a: float32, b: float32, t: float32) -> float32 = a.lerp(b, t)
+export func round_f32(a: float32) -> (bool, int) = (a.is_nan(), float(a).round())
+export func matched_f32(a: float32) -> int = match a {
+  case 0.0 => 0
+  case 0.1 | 10.0 => 1
+  case 0.5..2.5 => 2
+  case 2.5..<88.72284 => 3
+  case _ => 4
+}
 
 // Drivers turn comparisons around when they are negated, which is wrong for NaN, or compute them with 16 bits then.
 
@@ -222,11 +236,24 @@ export func near_asin(a: float) -> float = a.asin().radians()
 export func near_acos(a: float) -> float = a.acos().radians()
 export func near_atan(a: float) -> float = a.atan().radians()
 export func near_atan2(a: float, b: float) -> float = a.atan2(b).radians()
+// The library says that all of these are exact.
+export func exact_angles(a: int, b: int) -> (deg, deg, deg, deg) {
+  let half = 0.5 * float(a.clamp(-2, 2))
+  let x = float(a.clamp(-1, 1))
+  let y = float(b.clamp(-1, 1))
+  return (half.asin(), half.acos(), x.atan(), y.atan2(x))
+}
+export func near_exact_logarithms(a: int) -> (float, float) = (twos[a.clamp(0, 6)].log2(), tens[a.clamp(0, 10)].log10())
 export func near_exp(a: float) -> float = a.exp()
 export func near_ln(a: float) -> float = a.ln()
 export func near_log2(a: float) -> float = a.log2()
 export func near_log10(a: float) -> float = a.log10()
 export func near_pow(a: float, b: float) -> float = a.pow(b)
+// `float32` has functions of its own, which are exact with CUDA.
+export func small_near_sin_f32(a: float32) -> float32 = a.sin()
+export func near_exp_f32(a: float32) -> float32 = a.exp()
+export func near_pow_f32(a: float32, b: float32) -> float32 = a.pow(float(b))
+export func near_gamma_f32(a: float32) -> (float32, float32, float32) = (a.pow(gamma), a.pow(1.0 / 2.4), a.pow(-3.1))
 export func near_cbrt(a: float) -> float = a.cbrt()
 export func small_near_hypot(a: float, b: float) -> float = a.hypot(b)
 export func near_degrees(a: float) -> float = (a * 1deg).sin()
