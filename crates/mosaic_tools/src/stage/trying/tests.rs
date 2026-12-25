@@ -241,10 +241,9 @@ component App {
   }
 }
 ";
-    let mut program = Runs {
-        stage: stage(text),
-        looks: 0,
-    };
+    let mut stage = stage(text);
+    stage.begin_try();
+    let mut program = Runs { stage, looks: 0 };
     let mut attempt = Attempt::running(&mut program, None).unwrap();
     let steps = Steps::read("click \"Add\"; click \"Late\"; click \"Later\"").unwrap();
     attempt.act_all(&steps, true);
