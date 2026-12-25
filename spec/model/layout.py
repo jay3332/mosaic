@@ -104,7 +104,7 @@ def asks(v, main):
     if ratio(v):
         if X[0] in ("auto", "hug") and own[0] == "px" and (v.kind != "Image" or Y == own) and not v.uses_width:
             X = ["px", wide(v, v.limit_y(own[1]))]
-        if Y[0] == "auto" and v.kind == "Image" and ratio(v)[1] and v.uses_height: Y = ["fr", 1]
+        if Y[0] in ("auto", "hug") and v.kind == "Image" and ratio(v)[1] and v.uses_height: Y = ["fr", 1]
         if Y[0] in ("auto", "hug"): Y = ["width"]
     if v.kind == "Icon" and X[0] in ("auto", "hug"): X = ["px", N(v, X, Y, covers, main)]
     if v.kind == "Image" and Y[0] in ("fr", "%"):
@@ -120,7 +120,7 @@ def content_widths(v):
     if "content" in v.__dict__: return v.content
     k, cs = v.kind, v.children
     if v.uses_width:
-        v.content = (v.inset_x, v.frame_x if clips(v) or (k == "Scroll" and v.axis != "v") else v.inset_x)
+        v.content = (v.frame_x, v.frame_x)
         return v.content
     m = main_axis(v)
     gaps = v.gap * max(0, len(cs) - 1)
@@ -283,7 +283,7 @@ def H(v):
     p = v.parent
     Y, covers = asks(v, main_axis(p) if p else "v")[1:]
     if Y[0] == "width": h = high(v, v.w)
-    elif covers or v.uses_height: h = v.inset_y
+    elif covers or v.uses_height: h = v.frame_y
     else: h = natural_height(v) + v.inset_y
     v.height = h
     return h

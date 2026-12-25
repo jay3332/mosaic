@@ -32,7 +32,7 @@ impl Geometry {
             return self.height_for(id, width);
         }
         let mut height = if self.node(id).uses_height {
-            inset.clone()
+            self.frame_y(id)
         } else {
             self.natural_height(id)
         };

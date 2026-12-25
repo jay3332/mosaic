@@ -297,11 +297,10 @@ fn finish_content<T: Tree>(tree: &T, id: T::Id, mut content: Widths, mut facts: 
     let style = tree.style(id);
     let cache = tree.cache(id);
     // What goes by a size has no say in it. So these facts are the same whatever is inside.
-    if tree.uses_width(id) {
-        content = Widths::default();
+    let (uses_width, uses_height) = (tree.uses_width(id), tree.uses_height(id));
+    if uses_width {
         facts = facts.and(Flags::FILLS_X);
     }
-    let uses_height = tree.uses_height(id);
     if uses_height {
         let like_a_scroll = Flags::SHRINKS_Y.and(Flags::HOLDS_SCROLL);
         facts = facts.and(Flags::FILLS_Y).and(like_a_scroll);
@@ -322,13 +321,16 @@ fn finish_content<T: Tree>(tree: &T, id: T::Id, mut content: Widths, mut facts: 
     let scrolls = facts.has(Flags::SCROLLS);
     let clips = style.clip && !facts.any(Flags::IMAGE.and(Flags::ICON));
     facts = facts.and(if_so(clips, Flags::SHRINKS_Y));
-    if clips || (scrolls && style.axis != Axis::Vertical) {
+    if uses_width || clips || (scrolls && style.axis != Axis::Vertical) {
         // The padding of a scroll is part of what scrolls.
         content.least = if scrolls {
             style.border_x()
         } else {
             style.inset_x()
         };
+        if uses_width {
+            content.natural = content.least;
+        }
     }
     cache.widths.set(Widths {
         natural: at_most(content.natural, UNLIMITED),

@@ -250,7 +250,7 @@ impl Geometry {
             // The picture doesn't decide the height that it goes by.
             let by_picture = self.has_picture_ratio(id);
             asked_y = asked_y.then(|e| match e {
-                Ext::Auto => Cases::either(&by_picture, Ext::Fill(1.into()), Ext::Auto),
+                Ext::Auto | Ext::Hug => Cases::either(&by_picture, Ext::Fill(1.into()), e.clone()),
                 other => Cases::one(other.clone()),
             });
         }

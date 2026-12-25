@@ -9902,7 +9902,7 @@ component C1 {
     told(0)
     print("L14 $b ${(self.height / 1px).round()}")
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * a) {
+  Column(width: 100%, height: 6000px + 10px * a, pad: 1px * a) {
     Text("L15 $c ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
       f1()
       b = (a + b + 2) % 4
@@ -10099,68 +10099,75 @@ test "random" {
 }
 /* log
 L28 1 0
-L14 0 40
+L14 0 6010
 L29 1 0 0
-L15 1 40 1
-L24 1280 1 loading
+L15 3 6010 1
+L24 1280 3 loading
 L5 2 1 1
 L5 1 1 1
 L3 one
 L3 one
-L13 1 1
+L13 3 3
+L18 3 1280
 L3 two
 L3 one
 --
 L29 1 0 0
-L15 1 40 1
-L24 1280 1 ready 2
-L5 3 1 1
+L15 3 6010 1
+L16 3 2 1
+L19 1 ready 2 3
+L5 1 1 1
 L5 1 1 1
 L7 loading 1 1
-L8 1 1
+L1 loading 1
+L2 1 1278
 --
 L29 1 0 0
-L15 1 40 2
-L24 1280 1 ready 2
-L5 3 2 1
-L5 1 2 1
-L7 loading 2 1
-L8 1 1
+L15 3 6010 1
+L16 3 2 1
+L19 1 ready 2 3
+L5 1 1 0
+L5 1 1 1
+L7 loading 1 1
+L1 loading 1
+L2 1 1278
 --
 L29 1 0 0
-L15 1 40 2
-L24 1280 1 ready 2
-L5 3 2 1
-L5 1 2 1
-L7 loading 2 1
-L3 two
+L15 3 6010 1
+L16 3 2 1
+L19 1 ready 2 3
+L5 1 1 0
+L5 1 1 1
+L7 loading 1 1
+L3 one
 L3 one
 --
 L29 1 0 0
-L15 1 40 2
-L24 1280 1 ready 2
-L5 3 2 1
-L7 loading 2 3
+L15 3 6010 2
+L16 3 2 1
+L19 1 ready 2 3
+L5 1 2 0
 L5 1 2 1
 L7 loading 2 1
 L28 1 0
 --
 L29 1 0 0
-L15 1 40 2
-L24 1280 1 ready 2
-L5 3 2 1
-L7 loading 2 3
+L15 3 6010 2
+L16 3 2 1
+L19 1 ready 2 3
+L5 1 2 0
 L5 1 2 1
 L7 loading 2 1
-L3 one
+L3 two
 --
 L29 1 0 0
-L15 1 40 2
-L24 1280 1 ready 2
-L5 3 2 1
-L7 loading 2 3
+L15 3 6010 2
+L16 3 2 1
+L19 1 ready 2 3
+L5 1 2 0
 L5 1 2 1
 L7 loading 2 1
+L22 2 3
 */
 === 3 --heights
 service shared {
@@ -10215,7 +10222,7 @@ component C2 {
       b = 3
     }
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * b) {
     Text("L30 $b ${show(load)} $a", height: 10px, on click {
       print("L31 $b $p")
       a = (a + b + 0) % 4
@@ -10356,7 +10363,7 @@ component C0 {
     b = 1
     b = 2
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * 1) {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * 1) {
     Text("L8 $p $b $a", height: 10px, on click {
       print("L9 $p $b")
       told(3)
@@ -10581,7 +10588,7 @@ component C2 {
     b = 2
     b = (b + c + 0) % 4
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * b) {
     Text("L31 $b ${(self.height / 1px).round()} $a", height: 10px, on click {
       load.reload()
       load.reload()
@@ -10650,7 +10657,7 @@ component C1 {
     f4()
     defer print("L12 deferred")
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * a) {
+  Column(width: 100%, height: 6000px + 10px * a, pad: 1px * a) {
     Text("L13 $a ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
       a = 1
       await (rest("L14 one", 0ms), rest("L14 two", 20ms))
@@ -10770,7 +10777,7 @@ component C0 {
     a = 2
     await f1()
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b, on disappear {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * b, on disappear {
     print("L10 ${show(load)} ${(self.height / 1px).round()}")
     shared.put((a + a + 1) % 4)
     shared.put(b)
@@ -10856,36 +10863,36 @@ test "random" {
   print(view.text)
 }
 /* log
-L31 1 50 2
+L31 1 60020 2
 L32 0 0
 L26 deferred
 --
-L31 0 50 2
+L31 0 60020 2
 L32 0 0
 L26 deferred
 --
-L31 0 50 2
+L31 0 60020 2
 L27 3 0
 L26 deferred
 L27 3 0
 L26 deferred
 --
-L31 0 50 2
+L31 0 60020 2
 L33 0 ready 3 0
 leaf 0
 --
-L31 0 50 2
+L31 0 60020 2
 L33 0 ready 3 0
 leaf 0
 L32 0 0
 --
-L31 0 50 2
+L31 0 60020 2
 L33 0 loading 0
 leaf 0
 L32 0 0
 L26 deferred
 --
-L31 0 50 2
+L31 0 60020 2
 L33 0 loading 0
 leaf 0
 L26 deferred
@@ -10928,7 +10935,7 @@ component C2 {
     f4()
     f0()
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * b) {
     Text("L24 $c $a ${show(load)}", height: 10px, on click {
       told((b + a + 0) % 4)
       b = 2
@@ -10984,7 +10991,7 @@ component C1 {
   state b = 1
   computed c = ((self.height / 1px).round() + a + 0) % 4
   async computed load = fetch(b)
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 6000px + 10px * a, pad: 1px * b) {
     Text("L15 $c ${(self.width / 1px).round()} $a", height: 10px, on click {
       a = (a + p + 2) % 4
     })
@@ -11091,7 +11098,7 @@ component C0 {
     f1()
     print("L4 $c $a")
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b, on disappear {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * b, on disappear {
     f3()
     shared.put(1)
   }) {
@@ -11330,7 +11337,7 @@ component C2 {
     print("L25 $c $b")
     shared.put(p)
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * a) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * a) {
     Text("L26 $a $b ${shared.v}", height: 10px, on click {
       await (rest("L27 one", 20ms), rest("L27 two", 0ms))
       if a > 1 {
@@ -11399,7 +11406,7 @@ component C1 {
     defer print("L12 deferred")
     print("L13 $p ${(self.height / 1px).round()}")
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * 1, on disappear {
+  Column(width: 100%, height: 6000px + 10px * a, pad: 1px * 1, on disappear {
     a = 0
     a = a
     print("L19 ${(self.height / 1px).round()} ${shared.v}")
@@ -11478,7 +11485,7 @@ component C0 {
     told(2)
     defer print("L6 deferred")
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * b) {
     Text("L7 ${show(load)} ${(self.height / 1px).round()} $c", height: 10px, on click {
       print("L8 $b ${(self.height / 1px).round()}")
       a = 2
@@ -11545,110 +11552,110 @@ test "random" {
 /* log
 L20 deferred
 L20 deferred
-L22 loading 2
-L25 2 0
-L13 2 40
-L13 0 40
+L22 loading 0
+L25 0 0
+L13 2 6010
+L13 0 6010
 L20 deferred
 L20 deferred
-L22 loading 2
+L22 loading 0
 L26 0 0 0
 L15 1280 0 1
-L7 loading 30 0
+L7 loading 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 loading 30 0
+L7 loading 600 0
 L9 1 0 0
 L15 1280 2 1
-L7 loading 30 0
+L7 loading 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 loading 30 0
+L7 loading 600 0
 L9 1 0 0
 L23 one
 L23 two
-L22 loading 2
+L22 loading 0
 L23 one
 --
 L26 0 0 0
 L15 1280 0 1
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L15 1280 2 1
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 --
 L26 0 0 0
 L15 1280 0 1
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L15 1280 2 1
-L7 loading 50 0
+L7 loading 620 0
 L9 3 0 2
 L9 3 0 2
 L9 3 0 2
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L20 deferred
 L17 ready 2 1
 L16 deferred
-L22 loading 2
+L22 loading 0
 --
 L26 0 0 0
 L15 1280 0 1
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L15 1280 2 1
-L7 loading 50 0
+L7 loading 620 0
 L9 3 0 2
 L9 3 0 2
 L9 3 0 2
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L23 one
 --
 L26 0 0 0
 L15 1280 0 1
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L15 1280 2 1
-L7 ready 3 50 0
+L7 ready 3 620 0
 L9 3 0 2
 L9 3 0 2
 L9 3 0 2
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L5 one
 L5 two
@@ -11663,54 +11670,54 @@ L5 two
 L14 2 ready 2
 L6 deferred
 L23 two
-L22 loading 2
+L22 loading 0
 L23 one
 L5 one
 L5 two
 L14 2 ready 2
 L6 deferred
 L23 two
-L22 loading 2
+L22 loading 0
 L23 one
 --
 L26 0 0 0
 L15 1280 0 2
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L15 1280 2 2
-L7 ready 3 50 0
+L7 ready 3 620 0
 L9 3 0 2
 L9 3 0 2
 L9 3 0 2
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 --
 L26 0 0 0
 L15 1280 0 2
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 3 0 0
 L9 3 0 0
 L9 3 0 0
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
 L15 1280 2 2
-L7 ready 3 50 0
+L7 ready 3 620 0
 L9 3 0 2
 L9 3 0 2
 L9 3 0 2
 leaf 0
-L7 ready 1 30 0
+L7 ready 1 600 0
 L9 1 0 0
-L19 40 1
+L19 6010 1
 L12 deferred
-L19 40 1
+L19 6010 1
 L12 deferred
 */
 === 9 --heights
@@ -11751,7 +11758,7 @@ component C2 {
     print("L16 ${show(load)} ${shared.v}")
     print("L17 ${shared.v} $b")
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * 1) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * 1) {
     Text("L19 $c $a $p", height: 10px, on click {
       await clock.sleep(30ms)
       shared.put(1)
@@ -12236,7 +12243,7 @@ component C1 {
       }
     }
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 6000px + 10px * a, pad: 1px * b) {
     Text("L13 ${show(load)} ${shared.v} $a", height: 10px, on click {
       told(2)
       f3()
@@ -12286,7 +12293,7 @@ component C0 {
     b = 1
     f2()
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * a, on disappear {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * a, on disappear {
     if p > 1 {
       told((p + b + 2) % 4)
     }
@@ -12433,7 +12440,7 @@ component C2 {
   mount {
     f2()
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * b) {
     Text("L24 ${shared.v} ${(self.width / 1px).round()} $a", height: 10px, on click {
       a = p
     }, on appear {
@@ -12620,7 +12627,7 @@ component C0 {
     await clock.sleep(10ms)
     await (rest("L4 one", 20ms), rest("L4 two", 0ms))
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * a) {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * a) {
     Text("L5 $b $c ${(self.width / 1px).round()}", height: 10px, on click {
       f3()
     })
@@ -12714,33 +12721,33 @@ L24 0 1280 0
 L12 2 2 2
 L5 1 1 1276
 leaf 0
-L6 40 0 2
+L6 610 0 2
 --
 L24 0 1280 0
 L12 2 2 2
 L5 1 1 1276
 leaf 0
-L6 40 0 2
+L6 610 0 2
 L13 3 2
 --
 L24 0 1280 0
 L12 2 2 2
 L5 1 1 1276
 leaf 0
-L6 40 0 2
+L6 610 0 2
 L7 3 2
 --
 L24 0 1280 0
 L12 2 2 2
 L5 1 2 1276
 leaf 0
-L6 50 0 2
+L6 620 0 2
 --
 L24 0 1280 0
 L12 2 2 2
 L5 1 2 1276
 leaf 0
-L6 50 0 2
+L6 620 0 2
 L23 deferred
 */
 === 14 --heights
@@ -12791,7 +12798,7 @@ component C2 {
   mount {
     load.reload()
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * b) {
+  Column(width: 100%, height: 60000px + 10px * a, pad: 1px * b) {
     Text("L20 ${shared.v} $p ${show(load)}", height: 10px, on click {
       b = (a + b + 1) % 4
       await (rest("L21 one", 20ms), rest("L21 two", 10ms))
@@ -12962,7 +12969,7 @@ component C0 {
   watch (self.height / 1px).round() {
     b = 2
   }
-  Column(width: 100%, height: 10px * (a + 3), pad: 1px * 1, on disappear {
+  Column(width: 100%, height: 600px + 10px * a, pad: 1px * 1, on disappear {
     print("L12 ${(self.width / 1px).round()} $p")
   }) {
     Text("L7 $c ${show(load)} $p", height: 10px, on click {
@@ -13045,19 +13052,19 @@ test "random" {
   print(view.text)
 }
 /* log
-L19 50 ready 3
+L19 60020 ready 3
 L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 loading 2
+L7 0 loading 2
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 loading 2
+L7 0 loading 2
 L9 1 1274 2
 L11 1 0 2
 leaf 0
@@ -13066,14 +13073,14 @@ L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 loading 2
+L7 0 loading 2
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 loading 2
+L7 0 loading 2
 L9 1 1274 2
 L11 1 0 2
 leaf 0
@@ -13086,17 +13093,17 @@ L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
@@ -13106,17 +13113,17 @@ L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
@@ -13126,38 +13133,38 @@ L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
 leaf 0
-L10 2 ready 3
+L10 0 ready 3
 --
 L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
@@ -13167,17 +13174,17 @@ L20 1 0 ready 2
 leaf 1
 L22 3 1 1280
 leaf 0
-L23 60 3 1
+L23 60030 3 1
 L14 1276 0 1
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2
 leaf 0
 L14 1276 3 0
-L7 2 ready 3 2
-L8 1274 2 2
+L7 0 ready 3 2
+L8 1274 0 2
 leaf 1
 L9 1 1274 2
 L11 1 0 2

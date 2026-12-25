@@ -188,7 +188,7 @@ impl<'a, T: Tree> Child<'a, T> {
             && matches!(style.width, Extent::Auto | Extent::Hug)
             && !self.tree.uses_width(self.id);
         // Nor does a picture decide the height that it goes by.
-        if y == Extent::Auto
+        if matches!(y, Extent::Auto | Extent::Hug)
             && self.has(Flags::IMAGE)
             && self.has(Flags::PICTURE)
             && self.tree.uses_height(self.id)
@@ -436,7 +436,7 @@ impl<'a, T: Tree> Child<'a, T> {
         }
     }
 
-    /// Height of the node's content at its current width, border and padding included, before `min_height` and `max_height`. That of nothing if
+    /// Height of the node's content at its current width, border and padding included, before `min_height` and `max_height`. The least there is if
     /// the content goes by the height.
     #[inline]
     pub fn content_height(&self) -> f32 {
@@ -446,7 +446,7 @@ impl<'a, T: Tree> Child<'a, T> {
         } else if self.wants.y() == Tall::ByWidth {
             self.height_for(self.cache.width.get())
         } else if self.wants.covers() || uses_height {
-            self.style().inset_y()
+            self.frame_y()
         } else {
             self.cache.natural_height.get()
         }

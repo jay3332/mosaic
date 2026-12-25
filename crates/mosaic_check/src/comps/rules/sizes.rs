@@ -79,6 +79,8 @@ pub(super) fn case_of(program: &Program, e: &Expr) -> Option<&'static str> {
             Some(program.enums[*id].cases[*case as usize].name.as_str())
         }
         (ExprKind::Some(e), _) => case_of(program, e),
+        // `.fill` is one.
+        (ExprKind::Global(id), _) => case_of(program, &program.globals[*id].value.expr),
         _ => None,
     }
 }

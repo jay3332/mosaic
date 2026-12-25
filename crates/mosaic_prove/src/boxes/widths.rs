@@ -103,7 +103,7 @@ impl Geometry {
         let model = self.model(id);
         let inside = match &content {
             _ if model.hides_x() && !natural => return style.border_x(),
-            _ if uses_width => Term::zero(),
+            _ if uses_width => return self.frame_x(id),
             Content::Text(text) if natural => text.natural.clone(),
             Content::Text(text) => text.least.clone(),
             Content::Field(..) if natural => FIELD_WIDTH.into(),

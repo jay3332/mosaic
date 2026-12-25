@@ -97,7 +97,7 @@ Here $c$ goes through the children that aren't a `Layer`, in all of this chapter
 
 If `clip` is true, $L(v) = "frame"_x (v)$ for every view but an `Image` or `Icon`: what doesn't fit is cut, so nothing sticks out.
 
-The content of a view that is contained sideways (#sec("layout-container")) counts as 0 wide in both columns.
+If $v$ is contained sideways (#sec("layout-container")), $N(v) = L(v) = "frame"_x (v)$, whatever it is and whatever is in it.
 
 If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise $n(c) = "limit"_x (c, N(c))$ and $l(c) = "limit"_x (c, L(c))$. There are three exceptions:
 
@@ -107,7 +107,7 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
 
 *Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
-The content of a view that is contained upright counts as 0 high: $H(v) = "inset"_y$, unless $Y$ is "by width".
+If $v$ is contained upright, $H(v) = "frame"_y (v)$, unless $Y$ is "by width".
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
 *Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, if it is contained upright (#sec("layout-container")), or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
@@ -445,7 +445,7 @@ Let $"wide"(h)$ be the width that goes with a height: $rho h$, or for the conten
 *Asking.* This is step 3 of "What a view asks for", for a view with a ratio:
 
 + If $X$ is `.auto` or `.hug` and `height` is a length $y$ (for an `Image`: and $Y$ is still this length), $X$ becomes the length $"wide"("limit"_y (y))$.
-+ If $Y$ is `.auto` or `.hug`, it becomes "by width". But the ratio of a picture is part of what an `Image` shows. So if it has no `aspect`, is contained upright (#sec("layout-container")) and $Y$ is `.auto`, $Y$ becomes `1fr`.
++ If $Y$ is `.auto` or `.hug`, it becomes "by width". But the ratio of a picture is part of what an `Image` shows. So if it has no `aspect` and is contained upright (#sec("layout-container")), $Y$ becomes `1fr` instead.
 
 Then for an `Icon`: if $X$ is still `.auto` or `.hug`, it becomes the length of its own size and $"inset"_x$. And for an `Image`, with or without a ratio: if $Y$ is a weight or a percentage, the picture _covers_. If $X$ is `.auto` or `.hug` then, it becomes `1fr`.
 
@@ -454,7 +454,7 @@ If the view is contained sideways, none of this changes $X$: it may need the wid
 A picture that covers takes the space that it is given and doesn't ask for any: $N = L = "inset"_x$ and $H = "inset"_y$. It doesn't make its parent fill (#sec("layout-extents")) across the parent's main axis, nor in a cell.
 
 *Sizes.* "By width" means $H = "high"(w)$ for the width $w$ that the view has. For an `Icon` whose $Y$ is something else, $H$ is its own size and $"inset"_y$.
-$N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. For a view that is contained sideways, that is all. For the others:
+$N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. If the view isn't contained sideways, the following then changes them:
 
 + For an `Image` with a ratio, if $Y$ is a length, $N = "wide"(h(v))$.
 + An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` is unset. If it doesn't, $L = N$.
@@ -487,7 +487,7 @@ A component may show something else for each size. So a size that it uses never 
 
 *Contained views.* If a component uses `self.width` (#sec("execution-size")), its root view is #term[contained] sideways. If it uses `self.height`, its root view is contained upright. If the root view is a call, so is the root view of the component that is called.
 
-- A view that is contained sideways takes the width that there is, and asks for none: it fills sideways (#sec("layout-extents")), and its content counts as 0 wide (#sec("layout-intrinsic")). Only its padding, its border and its limits count for the widths of what is around it.
+- A view that is contained sideways takes the width that there is, and asks for none: it fills sideways (#sec("layout-extents")), and for the widths of what is around it only its padding, its border and its limits count (#sec("layout-intrinsic")). The padding of a `Scroll` doesn't, because it is part of what scrolls.
 - A view that is contained upright does the same with its height. It also holds a scroll, so a column can make it less high than what it shows.
 
 #note[In CSS this is `contain: inline-size`, which `container-type: inline-size` brings along.]
@@ -496,7 +496,8 @@ A component may show something else for each size. So a size that it uses never 
 ```mosaic
 component Total {
   property amount: string
-  Text(if self.width > 240px { "All together: {amount}" } else { amount }, fill: true, overflow: .ellipsis)
+  computed words = if self.width > 240px { "All together: $amount" } else { amount }
+  Text(words, fill: true, overflow: .ellipsis)
 }
 ```]
 
