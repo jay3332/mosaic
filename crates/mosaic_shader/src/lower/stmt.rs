@@ -38,6 +38,7 @@ impl<'a> Body<'a, '_> {
             }
             StmtKind::Break => {
                 self.emit("break;");
+                self.loops.left = true;
                 self.dead = true;
             }
             StmtKind::Continue => {
@@ -106,19 +107,37 @@ impl<'a> Body<'a, '_> {
         self.bind(pattern, &value);
     }
 
-    /// Writes a loop. `count` is its number of rounds, if known, and `header` what is in the parentheses after `for`.
-    fn repeat(&mut self, header: &str, count: Option<u32>, body: impl FnOnce(&mut Self)) {
-        let before = std::mem::take(&mut self.rounds);
+    /// Writes a loop. `count` is its number of rounds, if known, `header` what is in the parentheses after `for`, and `last` gives the variables
+    /// in it the values of the last round.
+    fn repeat(
+        &mut self,
+        header: &str,
+        count: Option<u32>,
+        last: &str,
+        body: impl FnOnce(&mut Self),
+    ) {
+        let before = std::mem::take(&mut self.loops);
         let (steps, ..) = self.apart(body);
-        let inside = std::mem::replace(&mut self.rounds, before);
-        let all = count.and_then(|count| count.checked_mul(inside.saturating_add(1)));
+        let inside = std::mem::replace(&mut self.loops, before);
+        let all = count.and_then(|count| count.checked_mul(inside.rounds.saturating_add(1)));
+        self.loops.vary |= inside.vary || inside.left || count.is_none();
         self.emit(&format!("for ({header}) {{"));
         match all {
-            Some(all) if all <= FEW_ROUNDS => self.rounds = self.rounds.saturating_add(all),
+            Some(all) if all <= FEW_ROUNDS && !inside.vary => {
+                self.loops.rounds = self.loops.rounds.saturating_add(all);
+            }
             _ => {
-                self.rounds = self.rounds.saturating_add(inside);
+                self.loops.rounds = self.loops.rounds.saturating_add(inside.rounds);
                 let site = self.site(None);
-                self.emit(&format!("if (!mo_round(RUN, {site})) {{ break; }}"));
+                // The compiler for Vulkan in NVIDIA's driver 580.159.04 ends its process with SIGILL if a loop can end at the last 2 to 4 bits
+                // of something that the loop around it counts, as in `for j in 0..<(i & 3)`. So that loop has a way through a round that goes to
+                // the last number and skips the rest: then nothing in it grows by the same number in every round.
+                let end = if inside.vary {
+                    format!("{last} continue;")
+                } else {
+                    "break;".into()
+                };
+                self.emit(&format!("if (!mo_round(RUN, {site})) {{ {end} }}"));
             }
         }
         if !self.dead {
@@ -138,7 +157,8 @@ impl<'a> Body<'a, '_> {
         if let Shape::Buffer(number) = list.shape {
             let k = self.temp();
             let header = format!("int {k} = 0; {k} < int(run.mo_n{number}); {k}++");
-            self.repeat(&header, None, |s| {
+            let last = format!("{k} = int(run.mo_n{number}) - 1;");
+            self.repeat(&header, None, &last, |s| {
                 let item = s.item(list, &Val::new(k, Shape::Int(IntTy::I32)));
                 s.bind(pattern, &item);
                 s.expr(body);
@@ -154,7 +174,8 @@ impl<'a> Body<'a, '_> {
         };
         let k = self.temp();
         let header = format!("int {k} = 0; {k} < {count}; {k}++");
-        self.repeat(&header, Some(count), |s| {
+        let last = format!("{k} = {};", count.saturating_sub(1));
+        self.repeat(&header, Some(count), &last, |s| {
             s.bind(pattern, &Val::new(format!("{}.at[{k}]", list.text), item));
             s.expr(body);
         });
@@ -193,7 +214,8 @@ impl<'a> Body<'a, '_> {
                     int(past, ty).text
                 );
                 let count = u32::try_from((past - first).max(0)).ok();
-                self.repeat(&header, count, |s| {
+                let last = format!("{k} = {};", int((past - 1).max(first), ty).text);
+                self.repeat(&header, count, &last, |s| {
                     s.bind(pattern, &item);
                     s.expr(body);
                 });
@@ -201,14 +223,11 @@ impl<'a> Body<'a, '_> {
             }
         }
         // They are computed once, before the first round.
-        let end = if end.known.is_some() {
-            end
-        } else {
-            self.pin(end)
-        };
+        let end = self.pin(end);
         if exclusive {
             let header = format!("{kind} {k} = {}; {k} < {}; {k}++", start.text, end.text);
-            self.repeat(&header, None, |s| {
+            let last = format!("{k} = {} - {};", end.text, int(1, ty).text);
+            self.repeat(&header, None, &last, |s| {
                 s.bind(pattern, &item);
                 s.expr(body);
             });
@@ -227,7 +246,8 @@ impl<'a> Body<'a, '_> {
             "{kind} {k} = {}; {more}; {k} = {kind}(uint({k}) + {one})",
             start.text
         );
-        self.repeat(&header, None, |s| {
+        let last = format!("{k} = {}; {more} = false;", end.text);
+        self.repeat(&header, None, &last, |s| {
             s.emit(&format!("{more} = ({k} < {});", end.text));
             s.bind(pattern, &item);
             s.expr(body);

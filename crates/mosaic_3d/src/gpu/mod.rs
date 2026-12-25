@@ -100,9 +100,9 @@ enum Kind {
     Solid { holes: bool },
     /// Surfaces that things can be seen through.
     Clear,
-    /// Those with [`Cover::Glass`]: first a `Tint`, and then what is `Clear`.
+    /// Colored glass: first a `Tint`, and then what is `Clear`. Without a color, glass is `Clear` too.
     Glass,
-    /// How much is left of what is behind glass.
+    /// The color that glass gives to what is behind it.
     Tint,
     /// Those with [`Cover::Shadow`].
     Shadow,
@@ -309,15 +309,15 @@ impl Draw<'_> {
     fn how(&self) -> (Kind, Sides) {
         let holes = matches!(self.material.cover, Cover::Cut(_));
         let kind = match self.material.cover {
-            Cover::Glass => Kind::Glass,
+            Cover::Glass if !self.is_gray() => Kind::Glass,
             Cover::Shadow => Kind::Shadow,
-            Cover::Partly | Cover::Add => Kind::Clear,
+            Cover::Partly | Cover::Add | Cover::Glass => Kind::Clear,
             _ if self.layer != 0 => Kind::Fading { holes },
             _ if self.fade < 1.0 => Kind::Clear,
             _ => Kind::Solid { holes },
         };
-        let clear = self.material.is_transparent();
-        let sides = match (self.material.both_sides, clear, self.is_mirrored()) {
+        let through = self.is_seen_through_itself();
+        let sides = match (self.material.both_sides, through, self.is_mirrored()) {
             (false, _, false) => Sides::Front,
             (false, _, true) => Sides::Back,
             (true, false, _) => Sides::Both,
@@ -336,6 +336,13 @@ impl Draw<'_> {
             _ => Sides::Back,
         };
         (Kind::Caster { holes }, sides)
+    }
+
+    /// Whether light that goes through it keeps its color.
+    fn is_gray(&self) -> bool {
+        let m = self.material;
+        let [r, g, b] = [0, 1, 2].map(|i| m.color[i] * self.color[i]);
+        r == g && g == b && m.textures.color.is_none() && !self.mesh.is_colored()
     }
 }
 
@@ -369,9 +376,9 @@ impl<'a> Group<'a> {
 
     /// Whether something can be painted together with it.
     fn takes(&self, draw: &Draw, how: (Kind, Sides), with_textures: bool) -> bool {
-        // Glass is painted twice, and both have to be done before something is in front of it.
+        // All passes for one thing have to be done before something is in front of it.
         self.how == how
-            && how.0 != Kind::Glass
+            && self.passes(1).count() == 1
             && self.first.mesh.id() == draw.mesh.id()
             && self.first.pose.map(|p| p.id) == draw.pose.map(|p| p.id)
             && (!with_textures || same_textures(self.first.material, draw.material))

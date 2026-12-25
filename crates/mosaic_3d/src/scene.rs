@@ -1166,4 +1166,29 @@ mod tests {
         scene.set_thing(id, Thing::Mesh(Arc::new(Mesh::sphere(1.0)), Arc::new(both)));
         assert!(scene.hit(&inside).unwrap().normal.y < 0.0);
     }
+
+    /// Also those without any thickness, one of them mirrored.
+    #[test]
+    fn flat_things_are_met() {
+        for x in [1.0, -1.0] {
+            let mut scene = Scene::new();
+            let place = Place {
+                scale: vec3(x, 1.0, 0.0),
+                turn: Turn::y(40.0) * Turn::x(20.0),
+                ..Place::ORIGIN
+            };
+            let id = scene.add(ball(), place);
+            let at = |p| place.turn.apply(p);
+            for z in [5.0, -5.0] {
+                let ray = Ray {
+                    from: at(vec3(0.3, 0.2, z)),
+                    to: at(vec3(0.0, 0.0, -z)),
+                };
+                let hit = scene.hit(&ray).unwrap();
+                assert_eq!(hit.object, id);
+                assert!((hit.distance - 5.0).abs() < 1e-3, "{hit:?}");
+                assert!(hit.normal.dot(ray.from) > 4.9, "{hit:?}");
+            }
+        }
+    }
 }

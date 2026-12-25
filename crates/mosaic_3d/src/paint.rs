@@ -352,7 +352,7 @@ fn picture(frame: &Frame, shadows: &Shadows, work: &Work) -> Option<Pixmap> {
             let front = if draw.is_mirrored() { -1 } else { 1 };
             let both = draw.material.both_sides;
             // What is seen through itself needs its back first.
-            let sides: &[i32] = match (both, draw.material.is_transparent()) {
+            let sides: &[i32] = match (both, draw.is_seen_through_itself()) {
                 (false, _) => &[front],
                 (true, false) => &[0],
                 (true, true) => &[-front, front],
