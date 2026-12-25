@@ -284,6 +284,28 @@ printf '/one file\\n/two\\n'
     path
 }
 
+/// GNOME's library starts a bus when there is none, which stays in the background.
+#[test]
+fn no_message_bus_is_started() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let _alone = alone();
+    let Some(x) = x11::Desktop::start("no-bus", false) else {
+        return;
+    };
+    let program = x.folder.join("gsettings");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\necho $DBUS_SESSION_BUS_ADDRESS > \"$HOME/bus\"",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", x.folder.0.display());
+    let _probe = x.probe(&[("PATH", &path), ("XDG_CURRENT_DESKTOP", "GNOME")]);
+    let told = || std::fs::read_to_string(x.folder.join("bus")).unwrap_or_default();
+    until("it asks for settings", || !told().is_empty());
+    assert_eq!(told(), "disabled:\n");
+}
+
 #[test]
 fn dialogs_come_from_another_program_without_a_portal() {
     let _alone = alone();

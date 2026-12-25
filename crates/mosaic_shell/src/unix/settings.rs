@@ -354,12 +354,16 @@ pub(super) fn desktop_is(name: &str) -> bool {
 }
 
 /// Asks GNOME's program for everything that we use. This takes some time.
-pub(super) fn gnome() -> String {
+pub(super) fn gnome(has_bus: bool) -> String {
     let mut found = String::new();
     for group in [INTERFACE, ACCESSIBILITY, WINDOWS, MOUSE] {
         let mut command = Command::new("gsettings");
         command.args(["list-recursively", group]);
         command.stdin(Stdio::null()).stderr(Stdio::null());
+        if !has_bus {
+            // Else it starts one, which would stay in the background. It can read without.
+            command.env("DBUS_SESSION_BUS_ADDRESS", "disabled:");
+        }
         // Older versions of GNOME don't have all of these groups.
         if let Ok(output) = command.output() {
             found.push_str(&String::from_utf8_lossy(&output.stdout));
