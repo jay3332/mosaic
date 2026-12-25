@@ -1,9 +1,9 @@
 # Agents see and use a program that is running, second part
 Status: working
-Updated: 2026-12-25 15:21 UTC
+Updated: 2026-12-25 15:47 UTC
 Paths: as [`live`](live.md)
 
-This goes on from `local/live`, which is handed in by itself. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
+This goes on from `local/live`, which was handed in by itself at `11596ea8`. Nothing goes there any more until it is answered. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
 
 ## Done
 Only speed until now. Nothing that a command prints is different.
@@ -39,4 +39,7 @@ Commands that GitHub built in the same way from `e0d794b9`, the first part, and 
 - What could come next, not tried: keep the memory of the pictures from one question to the next, make the tree of assistive technology only once, and paint only where letters are.
 
 ## How it was tested
+- With `gh workflow run try.yml --ref local/live-2 -f crates='…'` on Linux at `bf993e52`, also `cargo fmt --check` and clippy. Passed: `mosaic_base` 15, `mosaic_live` 27, `mosaic_scene` 520, `mosaic_interp` 332, `mosaic_preview` 27, `mosaic_mcp` 64, `mosaic_lsp` 107, `mosaic_cli` 149 and **1 failed**, `mosaic_tools` 230 and **2 failed**. The three are those that [the first part](live.md#how-it-was-tested) names: `gallery::rows`, `what_is_offered_is_proved` and `problems_are_told_where_they_are_written`.
 - **What commands print is the same** as with the first part, byte for byte: `tree`, `render` and `try` for 41 programs of `examples`, in text and JSON, light and dark, two sizes, from right to left, with `--source`, and with four lists of actions each. That is 486 answers and 40 pictures, with the commands that GitHub built from `e0d794b9` and `703fcec5`.
+- By hand: `examples/todo.mos` in a window on a private Xvfb and in a pseudo terminal, with `apps`, `tree`, `try`, `state`, `resize` and `render`.
+- Not tried on this branch: Windows and macOS. The first part passed there, and nothing here depends on the system.
