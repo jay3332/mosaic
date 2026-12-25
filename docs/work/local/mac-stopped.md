@@ -1,6 +1,6 @@
 # Where the Mac has stopped
 Status: ready
-Updated: 2026-12-25 21:45 UTC
+Updated: 2026-12-25 22:05 UTC
 Paths: this file
 
 [`stopped.md`](../stopped.md) says that all machines stop, so the Mac has begun nothing new since 21:05 UTC, brought its open branches to an end and pushed them. **No work lies on the Mac alone.** This page replaces the lines about its branches there.
@@ -20,7 +20,7 @@ Paths: this file
 | 7 | `attack-12-13-fixes-2` | ready | |
 | 8 | `constants-4` | handed over; whole, but not all tests were run again | |
 | 9 | `space`: step 1 of `Scene3D` | ready | `body/mod.rs`, `consts.rs`, `services/mod.rs`, `tests/large.rs`, `mosaic_lsp/tests/session/actions.rs` |
-| 10 | `attack-fix-2` (its report is `attack-fix.md`) | see there | `body/text.rs`, `body/type_call.rs`, `body/view/block.rs`, `mosaic_interp/tests/library.rs`, `collections.mos` |
+| 10 | `attack-fix-2` (its report is `attack-fix.md`), which has all of `attack-fix` | ready | `mosaic_check/src/body/text.rs`, `mosaic_check/src/body/type_call.rs`, `mosaic_check/src/body/view/block.rs`, `mosaic_interp/tests/library.rs`, `std/core/collections.mos` |
 | 11 | `background-3` | ready | 11 files of the runtimes: numbers of `MOS_INTERFACE`, and names |
 | 12 | `moments-2` (its report is `moments.md`) | ready since 15:05 | 19 files, half of them generated |
 | 13 | `multiply-add` | handed over: `fma` in C isn't tested | `mosaic.h`, `numbers.mos`, `intrinsics.rs` |
