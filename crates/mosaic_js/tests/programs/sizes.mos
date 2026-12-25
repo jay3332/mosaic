@@ -11,7 +11,7 @@ component Lines {
     Text(name, id: "short", overflow: .ellipsis)
     Text(name, id: "some", overflow: .ellipsis, max_lines: 3)
     Text(name, id: "cut", overflow: .clip)
-    Text(name, id: "padded", pad: 5px, border: 1px)
+    Text(name, id: "padded", pad: 5px, border: color.line)
     Text(name, id: "centered", text_align: .center, width: .fill)
     Text(name, id: "low", height: 7px)
     Text(id: "parts") {
@@ -30,8 +30,8 @@ component Lines {
         Text("second", id: "second")
       }
     }
-    TextInput(value: name, id: "field")
-    TextInput(value: name, id: "area", multiline: true)
+    TextInput(value: name, id: "field", label: "Field", on change(more) => print(more))
+    TextInput(value: name, id: "area", label: "Area", multiline: true, on change(more) => print(more))
     Text("below", id: "below")
   }
 }
@@ -41,7 +41,7 @@ component Asking {
   state words: List<string> = []
 
   Column {
-    Lines(name, words)
+    Lines(name, words: words)
     Button("Word", on click => name = "word")
     Button("None", on click => name = "")
     Button("Empty", on click => words = ["", ""])
@@ -49,18 +49,14 @@ component Asking {
   }
 }
 
-const LINES = [
+const lines = [
   "plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "row", "before", "beside", "beside_short", "two", "first",
   "second", "field", "area", "below",
 ]
 
 /// Where the lines are. Letters aren't equally wide everywhere, so this says nothing of widths.
-func places(view: TestView<never>) -> List<string> {
-  LINES.map(id => {
-    let bounds = view.by_id(id).bounds
-    "$id ${bounds.y} ${bounds.height}"
-  })
-}
+func places(view: TestView<Asking.Event>) -> List<string> =
+  lines.map(id => "$id ${view.by_id(id).bounds.y} ${view.by_id(id).bounds.height}")
 
 test "a text without letters is as high as one line" {
   let view = render Asking()
