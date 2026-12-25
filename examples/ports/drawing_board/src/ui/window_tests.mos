@@ -1,0 +1,74 @@
+//! The window with a mouse and keys, as a person would use it.
+
+import main.{Main}
+
+/// What the device keeps, as long as the test runs.
+service Kept for storage {
+  state texts: Map<string, string> = [:]
+  func get(key: string) -> string? = texts[key]
+  func set(key: string, value: string) { texts[key] = value }
+  func remove(key: string) { let _ = texts.remove(key) }
+}
+
+const pull: Point = Point(120px, 80px)
+
+func board(shapes: int) -> string = "Drawing with $shapes ${if shapes == 1 { "element" } else { "elements" }}"
+
+test "a letter chooses a tool, and a pull draws with it" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (1280px, 800px)
+  view.type("r")
+  expect view.find(.radio, "Rectangle").checked
+  view.find(.image, board(0)).drag(by: pull)
+  expect view.has(.image, board(1))
+  // One shape, and then the arrow again.
+  expect view.find(.radio, "Selection").checked
+}
+
+test "a shape goes and comes back with the buttons" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (1280px, 800px)
+  expect view.find(.button, "Undo").disabled
+  view.type("o")
+  view.find(.image, board(0)).drag(by: pull)
+  view.find(.button, "Undo").click()
+  expect view.has(.image, board(0))
+  view.find(.button, "Redo").focus()
+  view.press(.enter)
+  expect view.has(.image, board(1))
+}
+
+test "clearing asks first" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (1280px, 800px)
+  view.type("r")
+  view.find(.image, board(0)).drag(by: pull)
+  view.find(.button, "Menu").click()
+  view.find(.menu_item, "Reset the canvas").click()
+  view.press(.escape)
+  expect view.has(.image, board(1))
+  view.find(.button, "Menu").click()
+  view.find(.menu_item, "Reset the canvas").click()
+  view.find(.button, "Confirm").click()
+  expect view.has(.image, board(0))
+}
+
+test "a narrow window has all tools at the bottom" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (390px, 800px)
+  let top = view.find(.toolbar, "Tools").bounds.y
+  expect top > 600px
+  view.resize(1280px, 800px)
+  expect view.find(.toolbar, "Tools").bounds.y < 100px
+}
+
+test "a drawing is still there the next time" {
+  let clock = TestClock()
+  let storage = Kept()
+  let view = render Main() with { clock, storage } at (1280px, 800px)
+  view.type("r")
+  view.find(.image, board(0)).drag(by: pull)
+  clock.advance(1s)
+  let again = render Main() with { clock, storage } at (1280px, 800px)
+  expect again.has(.image, board(1))
+}

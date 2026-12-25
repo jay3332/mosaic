@@ -20,8 +20,13 @@ use crate::syms::sym;
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
     pub(super) fn call(&mut self, e: &'a ast::Expr, call: &'a ast::Call, want: Want) -> Expr {
+        let marks = self.c.diagnostics.len();
         let (target, given) = self.call_head(call, e.span, want);
-        self.call_target(target, given, want)
+        let value = self.call_target(target, given, want);
+        if self.c.diagnostics.len() > marks {
+            self.call_of_hidden(call, e.span, marks);
+        }
+        value
     }
 
     /// What a call calls, and with what.
@@ -65,7 +70,13 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_target(&mut self, target: Target<'a>, given: Given<'a>, want: Want) -> Expr {
         match target {
             Target::Error => {
+                let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                let goes_on = self.frames.last().and_then(|f| f.goes_on);
+                if goes_on.is_some_and(|name| is_inside(name, given.span)) {
+                    // Names of the line above aren't known in itself.
+                    self.c.diagnostics.truncate(marks);
+                }
                 self.error(given.span)
             }
             Target::Value(value) => self.call_value(value, given, want),
@@ -163,6 +174,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 let called = self.call_with(&callee, given, want);
                 self.called(func, given);
+                self.address_given(id, func, given);
                 let expr = Expr::new(
                     ExprKind::CallService(id, method, called.values),
                     called.ret,
@@ -335,8 +347,8 @@ impl<'a> Body<'_, 'a> {
                 span: given.name,
             });
         }
-        if self.c.lang.claim == Some(func) {
-            self.claims(given.name);
+        if self.c.lang.claim == Some(func) && !self.claims(given.name) {
+            return self.error(span);
         }
         let lang = &self.c.lang;
         let json = match () {

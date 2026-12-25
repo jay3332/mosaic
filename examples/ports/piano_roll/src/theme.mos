@@ -1,0 +1,26 @@
+//! The colors of the roll. Everything else has the colors of the library.
+
+export theme Studio {
+  look {
+    hue = 266.0
+    accent_hue = 271.0
+  }
+
+  color {
+    /// Behind the white keys, behind the black ones, and behind those of a chosen scale.
+    lane: Color = if look.dark { color.surface } else { color.surface_raised }
+    lane_dark: Color = color.surface_sunken
+    lane_scale: Color = color.surface.mix(color.accent, if look.dark { 16% } else { 9% })
+    grid: Color = if look.dark { color.surface.lighter(0.055) } else { color.surface.darker(0.055) }
+    grid_strong: Color = if look.dark { color.surface.lighter(0.15) } else { color.surface.darker(0.17) }
+    /// Notes of other tracks.
+    ghost: Color = if look.dark { color.surface.lighter(0.14) } else { color.surface.darker(0.12) }
+    /// A quiet note is nearly like this, and a loud one like its track.
+    note_quiet: Color = if look.dark { color.surface_sunken } else { color.surface_raised }
+    key_white: Color = if look.dark { #eceef4 } else { #fdfdff }
+    key_black: Color = if look.dark { #23252e } else { #32343f }
+    key_line: Color = if look.dark { #b9bdca } else { #d5d8e2 }
+    key_label: Color = #636879
+    playhead: Color = #f0433a
+  }
+}

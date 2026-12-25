@@ -36,6 +36,14 @@ pub(crate) enum Step {
     Key(V),
 }
 
+/// Steps that follow each other.
+#[derive(Default)]
+pub(crate) struct Path {
+    pub steps: Vec<Step>,
+    /// Where each step is in the source, if that isn't the same for all.
+    pub spans: Vec<Span>,
+}
+
 /// Compiled code.
 #[derive(Default)]
 pub(crate) struct Chunk {
@@ -46,7 +54,7 @@ pub(crate) struct Chunk {
     pub spans: Vec<Span>,
     pub numbers: Vec<u64>,
     pub values: Vec<Value>,
-    pub paths: Vec<Vec<Step>>,
+    pub paths: Vec<Path>,
     pub library: Vec<Library>,
     pub expects: Vec<Expect>,
     /// Service instances that it makes: of which component, and which cells get the values.

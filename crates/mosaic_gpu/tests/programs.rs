@@ -2,44 +2,22 @@
 //! Rust.
 
 mod common;
+#[path = "common/made.rs"]
+mod made;
 #[path = "common/programs.rs"]
 mod programs;
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
 mod shader;
 
 use common::{Difference, compare};
+use made::functions;
 use mosaic_gpu::Gpu;
 use mosaic_paint::{
-    Affine, Backdrop, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Renderer,
-    png,
+    Affine, Backdrop, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Reference,
+    Renderer, png,
 };
-use mosaic_shader::{Number, OnStop, Pixel, Stop};
-use programs::{BLUE, FUNCTIONS, Function, HEIGHT, WIDTH, background};
-
-/// The functions of `FUNCTIONS`, and their shaders.
-fn functions() -> (Vec<Function>, Vec<Pixel>) {
-    let program = shader::effect::with_layer(include_str!("programs.mos"));
-    let mut pixels = Vec::new();
-    let all = FUNCTIONS.iter().enumerate().map(|(i, (name, reference))| {
-        let func = shader::find(&program, name);
-        let pixel = Pixel::new(&program, func, OnStop::Magenta).expect("it is one");
-        let values = [Number::Int(BLUE.into()), Number::Int(200)];
-        let values = pixel
-            .values(&values[..pixel.inputs.len()])
-            .expect("they fit");
-        let function = Function {
-            key: i as u64 + 1,
-            glsl: pixel.glsl.clone(),
-            metal: pixel.metal.clone(),
-            is_effect: pixel.is_effect,
-            values,
-            reference: *reference,
-        };
-        pixels.push(pixel);
-        function
-    });
-    (all.collect(), pixels)
-}
+use mosaic_shader::Stop;
+use programs::{HEIGHT, WIDTH, background};
 
 /// With `MOSAIC_BLESS`, the file is written.
 #[test]
@@ -169,7 +147,7 @@ fn without_a_shader_the_picture_is_the_same() {
             p.transform(&Affine::rotate(30.0).around(Point::new(160.0, 120.0)));
             let rect = Rect::new(50.0, 60.0, 180.0, 130.0);
             let reference = |at: Point, behind: &Backdrop| (places.reference)(at, rect, behind);
-            let mut computed = Computed::new(rect, &reference);
+            let mut computed = Computed::new(rect, Reference::Shared(&reference));
             computed.shader = shader;
             computed.values = &places.values;
             p.computed(&computed);

@@ -1,0 +1,110 @@
+//! Compares whole frames with numbers from a model of the original's shaders. It was written in another language by reading them.
+
+import bloom.{bloom}
+import display.{display}
+import field.{Raster}
+import fluid.{Fluid, Splat}
+import light.{Light}
+import settings.{Settings}
+import sunrays.{sunrays}
+
+const small: Settings =
+  Settings(sim_resolution: 10, dye_resolution: 20, bloom_resolution: 12, sunrays_resolution: 12)
+
+/// Two splats that meet, and three steps of 16 ms.
+const stirred: Fluid = run(() => {
+  var fluid = Fluid.still(small, 1.6)
+  fluid.splat(Splat(0.4, y: 0.5, dx: 400.0, dy: 300.0, color: Light(1.0, 0.5, 0.0)), 0.25)
+  fluid.splat(Splat(0.7, y: 0.2, dx: -250.0, dy: 500.0, color: Light(0.0, 0.3, 1.2)), 0.25)
+  for _ in 0..<3 { fluid.step(0.016, small) }
+  return fluid
+})
+
+func near(a: float, b: float, within: float = 0.000000001) -> bool =
+  (a - b).abs() <= within * max(1.0, b.abs())
+
+func alike(a: Light, b: Light, within: float = 0.000000001) -> bool =
+  near(a.red, b.red, within) && near(a.green, b.green, within) && near(a.blue, b.blue, within)
+
+test "the movement and the pressure after three steps" {
+  let velocity = stirred.velocity
+  expect velocity.grid.width == 16 && velocity.grid.height == 10
+  for (x, y, across, up, pressure) in [
+    (0, 0, -1.155043246315994, -0.6461236831876543, 4.0959562789873),
+    (6, 5, 26.267650523855057, 22.148957587224352, 8.003567738098697),
+    (11, 2, -18.661824061445753, 12.637775261800863, 3.893947894908841),
+    (15, 9, 0.2701102182903628, -2.28255072968644, 11.91889395674474),
+  ] {
+    expect near(velocity.cells[y * 16 + x].x, across)
+    expect near(velocity.cells[y * 16 + x].y, up)
+    expect near(stirred.pressure.cells[y * 16 + x], pressure)
+  }
+}
+
+test "the smoke, what glows, the rays and the light of the picture" {
+  let dye = stirred.dye
+  expect dye.grid.width == 32 && dye.grid.height == 20
+  expect alike(dye.cells[10 * 32 + 12], Light(0.07940861631398893, 0.03970430815699447, 0.0))
+  expect alike(dye.cells[4 * 32 + 22], Light(0.0, 0.027532862090024913, 0.11013144836009965))
+  let glow = bloom(dye, small, 1.6)
+  expect glow.grid.width == 19 && glow.grid.height == 12
+  expect alike(
+    glow.cells[6 * 19 + 8],
+    Light(0.005221226842883717, 0.0027004387769638196, 0.0003593014220878463),
+  )
+  expect alike(
+    glow.cells[2 * 19 + 13],
+    Light(0.00040918471023521747, 0.0008976635574673169, 0.0027722848093988325),
+  )
+  let rays = sunrays(dye, small, 1.6)
+  expect near(rays.cells[0], 8.53822629700336)
+  expect near(rays.cells[6 * 19 + 8], 2.7201988000835904)
+  expect near(rays.cells[2 * 19 + 13], 3.1515485817999953)
+}
+
+/// The way to the brightness for a screen is shortened by a table, and is right to half of 1/255.
+const rounded: float = 0.002
+
+test "the light of the picture, with everything switched on" {
+  let shown = display(stirred.dye, small, 1.6, stirred.dye.grid)
+  expect alike(
+    shown.cells[10 * 32 + 12],
+    Light(0.38000761516820053, 0.21190988635779695, 0.0028722245952713804),
+    rounded,
+  )
+  expect alike(
+    shown.cells[4 * 32 + 22],
+    Light(0.013883847910894927, 0.11593923541543324, 0.4037728729800011),
+    rounded,
+  )
+}
+
+test "a saved picture that is finer than the smoke" {
+  let shown = display(stirred.dye, small, 1.6, Raster(64, 40))
+  expect alike(
+    shown.cells[20 * 64 + 25],
+    Light(0.4944189005530981, 0.2692467880890808, 0.004946619317786095),
+    rounded,
+  )
+  expect alike(
+    shown.cells[9 * 64 + 44],
+    Light(0.016398253916121742, 0.16932678517310254, 0.6127536596439378),
+    rounded,
+  )
+}
+
+test "a window that is higher than it is wide" {
+  let settings = Settings(sim_resolution: 8, dye_resolution: 16)
+  var fluid = Fluid.still(settings, 0.5)
+  fluid.splat(Splat(0.3, y: 0.6, dx: -300.0, dy: 200.0, color: Light(0.6, 0.0, 0.9)), 0.25)
+  fluid.step(0.016666, settings)
+  fluid.step(0.01, settings)
+  expect fluid.velocity.grid.width == 8 && fluid.velocity.grid.height == 16
+  expect near(fluid.velocity.cells[9 * 8 + 2].x, -36.06523728128759)
+  expect near(fluid.velocity.cells[9 * 8 + 2].y, 34.37058489090592)
+  expect near(fluid.pressure.cells[9 * 8 + 2], -26.40819127388757)
+  expect near(fluid.velocity.cells[7].y, 1.1169268016483942)
+  expect near(fluid.pressure.cells[7], -5.473951551211914)
+  expect alike(fluid.dye.cells[19 * 16 + 4], Light(0.19018621944412126, 0.0, 0.28527932916618187))
+  expect alike(fluid.dye.cells[20 * 16 + 5], Light(0.09036608703578496, 0.0, 0.13554913055367745))
+}

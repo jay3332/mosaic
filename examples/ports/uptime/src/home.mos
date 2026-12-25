@@ -1,0 +1,90 @@
+//! What is seen first: how many monitors are up, and what happened lately.
+
+import config.{config}
+import events.{Event, EventTable}
+import monitoring.{monitoring}
+import pieces.{Confirm, status_color}
+import status.{Status}
+import texts
+
+export component Home {
+  consume config, monitoring, toasts
+  state is_clearing = false
+
+  computed events: List<Event> = config.monitors
+    .flat_map(m => {
+      let group = m.parent.map(p => config.tree.path_name(p)) ?? ""
+      return monitoring.record(m.id).events.map(b => Event(m.id, name: m.name, group: group, beat: b))
+    })
+    .sorted(e => -e.beat.at.ms)
+
+  Column(pad: space.xl, gap: space.xl, width: .fill, when self.width < 600px { set pad = space.lg }) {
+    Column(gap: space.md) {
+      Heading(texts.quick_stats)
+      QuickStats()
+    }
+    Column(gap: space.md) {
+      Row(min_height: control.height) {
+        Heading(texts.recent_events, fill: true)
+        if !events.is_empty {
+          Button(use Quiet, use Small, icon: .eraser, on click => is_clearing = true) { texts.clear_events }
+        }
+      }
+      EventTable(events)
+    }
+    if is_clearing {
+      Confirm(
+        title: texts.clear_events,
+        text: texts.ask_clear_events,
+        on answer {
+          monitoring.clear_events(config.monitors.map(m => m.id))
+          toasts.show(texts.events_cleared, tone: .success)
+        },
+        on close => is_clearing = false,
+      )
+    }
+  }
+}
+
+component QuickStats {
+  consume monitoring
+  computed tally = monitoring.tally
+  Grid(columns: .fit(min: 112px), gap: space.md) {
+    Number(texts.status_name(.up), count: tally.up, status: .up)
+    Number(texts.status_name(.down), count: tally.down, status: .down)
+    Number(texts.status_name(.pending), count: tally.pending, status: .pending)
+    Number(texts.status_name(.maintenance), count: tally.maintenance, status: .maintenance)
+    Number(texts.unknown, count: tally.unknown, status: none)
+    Number(texts.pause, count: tally.paused, status: none)
+  }
+}
+
+/// A number on a strip of its color. None of something has no color, so that whatever needs a look stands out.
+component Number {
+  property name: string
+  property count: int
+  property status: Status?
+  Row(
+    role: .group,
+    label: "$name: $count",
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.lg,
+    shadow: shadow.sm,
+    pad_x: space.sm,
+    pad_y: space.md,
+    gap: space.sm,
+    align: .stretch,
+  ) {
+    Box(
+      width: 5px,
+      radius: radius.full,
+      background: if count == 0 { color.nothing } else { status_color(status) },
+      animate: motion.quick,
+    )
+    Column(hidden: true) {
+      Text("$count", font: font.number.numeric, color: if count == 0 { color.text_muted } else { color.text })
+      Text(name, font: font.small, color: color.text_muted, overflow: .ellipsis)
+    }
+  }
+}

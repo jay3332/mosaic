@@ -1,0 +1,24 @@
+import lodash_es.{ camelCase, chunk, js_json, js_value, kebabCase, partition, round, sumBy, JsValue }
+
+func numbers(count: int) -> List<JsValue> = (1..count).map(n => js_value("$n"))
+
+func value_of(it: JsValue) -> float = float.parse(js_json(it) ?? "") ?? 0.0
+
+func run_names() -> string = "${camelCase("a long name")} ${kebabCase("aLongName")}"
+
+func run_chunks() -> string = chunk(numbers(5), 2.0).map(part => "${part.count}").join(" ")
+
+func run_sum() -> float = sumBy(numbers(4), value_of)
+
+func run_partition() -> string {
+  let (large, small) = partition(numbers(5), it => value_of(it) > 3.0)
+  return "${large.count} ${small.count}"
+}
+
+func run_round() -> float = round(4.006, 2.0)
+
+// run_chunks: 2 2 1
+// run_names: aLongName a-long-name
+// run_partition: 2 3
+// run_round: 4.01
+// run_sum: 10

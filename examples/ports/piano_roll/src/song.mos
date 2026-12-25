@@ -1,0 +1,119 @@
+//! A song: one track that conducts, and those that play.
+
+import measures.{Measure, numbered}
+import midi.{
+  Message, TimeSignature, data_lsb, data_msb, expression, modulation, pan, reset_controllers, rpn_lsb,
+  rpn_msb, volume,
+}
+import track.{Track}
+
+/// What is empty after the last note, in ticks: 30 quarters of the usual length.
+export const end_margin: int = 480 * 30
+
+export struct Song {
+  tracks: List<Track> = []
+  name: string = ""
+  /// How many ticks a quarter has.
+  timebase: int = 480
+  next_track: int = 0
+
+  computed conductor: Track? = tracks.find(t => t.is_conductor)
+  computed end: int = tracks.map(t => t.end).fold(0, max) + end_margin
+
+  computed measures: List<Measure> = numbered(
+    (conductor?.time_signatures ?? []).compact_map(e => {
+      let time = e.time_signature else { return none }
+      // A file can say that a measure has no beats.
+      return Measure(tick: e.tick, numerator: max(time.numerator, 1), denominator: time.denominator)
+    }),
+    timebase,
+  )
+
+  func track(id: int) -> Track? = tracks.find(t => t.id == id)
+  func index_of(id: int) -> int? = tracks.find_index(t => t.id == id)
+
+  /// The tempo at a tick, and 120 where none is written.
+  func bpm_at(tick: int) -> float = conductor?.bpm_at(tick) ?? 120.0
+
+  mutating func insert(track: Track, at: int) -> int {
+    let id = next_track
+    next_track += 1
+    // Only the first track conducts.
+    let channel = if track.channel == none && !tracks.is_empty { next_channel } else { track.channel }
+    tracks.insert(track.with(id: id, channel: channel), at: at)
+    return id
+  }
+
+  mutating func add(track: Track) -> int = insert(track, tracks.count)
+
+  mutating func update(track: Track) {
+    if let index = index_of(track.id) { tracks[index] = track }
+  }
+
+  /// A song needs at least one track that plays.
+  func can_remove(id: int) -> bool = index_of(id) != none && tracks.count_where(t => !t.is_conductor) > 1
+
+  mutating func remove(id: int) -> bool {
+    if !can_remove(id) { return false }
+    tracks.remove_where(t => t.id == id)
+    return true
+  }
+
+  /// Puts a track where another one is.
+  mutating func move(id: int, over: int) {
+    if let from = index_of(id), let to = index_of(over) {
+      let track = tracks[from]
+      tracks.remove(at: from)
+      tracks.insert(track, at: to)
+    }
+  }
+
+  /// Each new track gets a channel of its own, as long as there are some.
+  computed next_channel: int = min(tracks.count - 1, 15)
+
+  mutating func add_new(at: int? = none) -> int = insert(empty_track(next_channel), at ?? tracks.count)
+
+  /// Puts a copy right after the track.
+  mutating func duplicate(id: int) -> int? {
+    if let index = index_of(id) { return insert(tracks[index].with(channel: none), index + 1) }
+    return none
+  }
+}
+
+func controller(number: int, value: int) -> Message = .channel(0, .controller(number: number, value: value))
+
+/// Sets a parameter that has no controller of its own: first which one, then its value.
+func parameter(number: int, msb: int, lsb: int? = none) -> List<Message> {
+  let coarse = [controller(rpn_msb, 0), controller(rpn_lsb, number), controller(data_msb, msb)]
+  if let fine = lsb { return coarse.concat([controller(data_lsb, fine)]) }
+  return coarse
+}
+
+/// What a new track says at its start, so that nothing of the song before stays in the instrument.
+const beginning: List<Message> = [controller(reset_controllers, 0), .meta(.words(.track_name, ""))]
+  .concat([controller(pan, 64), controller(volume, 100), controller(expression, 127)])
+  // The tuning in half tones and in parts of one, and the range of the pitch bend: an octave.
+  .concat(parameter(2, 64))
+  .concat(parameter(1, 64, 0))
+  .concat(parameter(0, 12))
+  .concat([.channel(0, .pitch_bend(8192)), controller(modulation, 0), .channel(0, .program_change(0))])
+
+func track_with(channel: int?, messages: List<Message>) -> Track {
+  var track = Track(channel: channel)
+  for message in messages { let _ = track.add_event(0, message) }
+  return track
+}
+
+export func empty_track(channel: int) -> Track = track_with(channel, beginning)
+
+export func conductor_track(name: string = "") -> Track = track_with(
+  none,
+  [.meta(.words(.track_name, name)), .meta(.time_signature(TimeSignature())), .meta(.set_tempo(500000))],
+)
+
+export func empty_song() -> Song {
+  var song = Song()
+  let _ = song.add(conductor_track())
+  let _ = song.add(empty_track(0))
+  return song
+}

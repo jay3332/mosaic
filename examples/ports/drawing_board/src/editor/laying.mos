@@ -1,0 +1,270 @@
+//! Drawing lines and arrows: with one pull, or click by click until Enter, Escape or a click on the last point.
+
+import editor.editor.{Editor, Hover, Laying, Touch}
+import editor.locks.{locked}
+import elements.binding.{with_points}
+import elements.board.{Board}
+import elements.element.{Element, Kind}
+import elements.pulling.{Pull, Pulled}
+import elements.selection.{Selection}
+import vec.{Vec}
+
+/// A pull that is shorter is a click, on the screen.
+const least_pull = 20.0
+/// A click so close to the last point ends the line.
+const confirm = 8.0
+
+export extend Editor {
+  mutating func press_to_lay(touch: Touch, kind: Kind) {
+    if laying != none {
+      lay(touch)
+      if ends_here(touch) { finish_line(keeps_last: true) } else { act = .lining }
+      return
+    }
+    select_none()
+    let place = camera.on_board(touch.place)
+    let element = style
+      .element(kind, at: near(place, touch.held), id: dice.id(), seed: dice.seed())
+      .with(points: [.zero, .zero])
+    board.put(element)
+    if kind == .arrow {
+      let start = board.pulled(
+        element.id,
+        [0: Vec.zero],
+        Pull(
+          pointer: place,
+          zoom: camera.zoom,
+          is_on_grid: has_grid,
+          is_new: true,
+          goes_inside: touch.held.alt,
+          binds: binds != touch.held.control,
+          snaps: snaps_to_middles && !has_grid,
+        ),
+      )
+      board = start.board
+      board.change(
+        element.id,
+        e => e.with(x: element.x, y: element.y, points: [.zero, .zero], width: 0.0, height: 0.0),
+      )
+      if let target = start.target { board.raise_above(element.id, target) }
+    }
+    laying = Laying(element.id, base: board, origin: place, is_inside: touch.held.alt)
+    act = .lining
+  }
+
+  /// Lets the last point follow the pointer. Close to the point before, there is none yet.
+  mutating func lay(touch: Touch) {
+    let line = laying else { return }
+    let element = line.base.get(line.id) else { return }
+    let place = camera.on_board(touch.place)
+    let known = element.points.take(line.count)
+    let before = known.last ?? .zero
+    if line.count > 1 && line.base.in_element(element, place).distance(before) < confirm {
+      board = line.base
+      hover = Hover()
+      return
+    }
+    let origin = line.base.on_board(element, before)
+    let goal =
+      if touch.held.shift { locked(origin, near(place, touch.held)) } else { near(place, touch.held) }
+    let local = goal.minus(element.at)
+    var base = line.base
+    base.put(element.with(points: known.concat([local])))
+    let snaps = snaps_to_middles && !touch.held.shift && !has_grid
+    let pulled = base.pulled(
+      line.id,
+      [line.count: local],
+      Pull(
+        pointer: place,
+        zoom: camera.zoom,
+        is_on_grid: has_grid,
+        is_new: true,
+        is_locked: touch.held.shift,
+        goes_inside: touch.held.alt,
+        binds: binds != touch.held.control,
+        snaps: snaps,
+        origin: near(line.origin, touch.held),
+        other_was_inside: line.is_inside,
+        other_focus: grab.focus,
+      ),
+    )
+    board = pulled.board
+    hover = Hover(target: pulled.target, middle: if snaps { pulled.middle } else { none }, at: touch.place)
+    if let target = pulled.target { board.raise_above(line.id, target) }
+    look_back(element, pulled, snaps)
+  }
+
+  /// Once the end has left the shape where the arrow began, the start looks at the place it was drawn from.
+  mutating func look_back(element: Element, pulled: Pulled, snaps: bool) {
+    let shape = board.get(element.start?.to) else { return }
+    if grab.focus != none || pulled.target == shape.id { return }
+    grab.focus = board.aim(element, element.at, shape, at_start: true, zoom: camera.zoom, snaps: snaps)
+  }
+
+  /// Whether a click here is the last one.
+  func ends_here(touch: Touch) -> bool {
+    let line = laying else { return false }
+    let element = board.get(line.id) else { return true }
+    if element.kind == .line && element.is_loop(camera.zoom) { return true }
+    if let end = element.end {
+      if end.meeting == .orbit && end.to != element.start?.to { return true }
+      if let shape = board.get(end.to) {
+        if element.start?.to == end.to && !board.is_inside(shape, camera.on_board(touch.place)) {
+          return true
+        }
+      }
+    }
+    return line.count > 1 && element.points.count == line.count
+  }
+
+  /// The pointer goes up: the line is ready after a pull, and goes on after a click.
+  mutating func release_line(touch: Touch) {
+    let line = laying else { return }
+    if line.is_stepwise {
+      go_on()
+    } else if grab.has_moved && touch.place.distance(grab.touch.place) >= least_pull {
+      finish_line(keeps_last: true)
+    } else if touch.hold == .touch {
+      lay_fixed()
+    } else {
+      laying = line.with(is_stepwise: true)
+    }
+  }
+
+  /// Makes sure of the last point. Each can be undone.
+  mutating func go_on() {
+    let line = laying else { return }
+    let count = board.get(line.id)?.points.count ?? 0
+    if count <= line.count { return }
+    laying = line.with(base: board, count: count)
+    select(Selection.of([line.id]))
+    commit()
+  }
+
+  /// A finger can't show where the next point goes, so a tap makes a whole line.
+  mutating func lay_fixed() {
+    let line = laying else { return }
+    let width = min(camera.size.x * 0.7 / camera.zoom, 100.0)
+    board = line.base
+    board.change(line.id, e => with_points(e.with(x: e.x - width / 2.0), [.zero, Vec(width, 0.0)]))
+    finish_line(keeps_last: true)
+  }
+
+  /// Ends the line. Enter and Escape drop the point that still follows the pointer.
+  mutating func finish_line(keeps_last: bool) {
+    let line = laying else { return }
+    laying = none
+    act = .nothing
+    hover = Hover()
+    if !keeps_last {
+      board = if line.count > 1 { line.base } else { without(line.id) }
+    }
+    board.change(line.id, e => e.tidied(camera.zoom))
+    if board.get(line.id)?.is_nothing != false {
+      board = without(line.id)
+      select_none()
+      rest()
+      pass_over()
+      return
+    }
+    rest()
+    if keeps_tool { select_none() } else { select_one(line.id) }
+    commit()
+  }
+
+  func without(id: string) -> Board {
+    var rest = board
+    rest.remove([id])
+    return rest
+  }
+}
+
+func drawing(tool: Kind) -> Editor {
+  var editor = Editor()
+  editor.open(Board())
+  editor.take(if tool == .arrow { .arrow } else { .line })
+  return editor
+}
+
+func click(editor: Editor, x: float, y: float) -> Editor {
+  var next = editor
+  next.hover_at(Touch(Vec(x, y)))
+  next.press(Touch(Vec(x, y)))
+  next.release(Touch(Vec(x, y)))
+  return next
+}
+
+test "Selection doesn't get created on click, and a pull makes a line of two points" {
+  var editor = drawing(.arrow)
+  editor.press(Touch(Vec(50.0, 25.0)))
+  editor.move(Touch(Vec(60.0, 50.0)))
+  editor.release(Touch(Vec(60.0, 50.0)))
+  expect editor.board.all.count == 1 && editor.laying == none
+  let arrow = editor.board.all[0]
+  expect arrow.at == Vec(50.0, 25.0) && arrow.points == [.zero, Vec(10.0, 25.0)]
+  expect editor.tool == .selection && editor.chosen == [arrow.id]
+  expect editor.history.past.count == 1
+}
+
+test "arrow: should create a line with three points, ended with Enter" {
+  var editor = drawing(.arrow)
+  for (x, y) in [(30.0, 30.0), (60.0, 60.0), (100.0, 140.0)] { editor = click(editor, x, y) }
+  editor.hover_at(Touch(Vec(120.0, 120.0)))
+  expect editor.board.all[0].points.count == 4
+  editor.finish_line(keeps_last: false)
+  expect editor.board.all[0].points == [.zero, Vec(30.0, 30.0), Vec(70.0, 110.0)]
+  // As in the original: the first pull, and each point after it.
+  expect editor.history.past.count == 2
+  editor.undo()
+  expect editor.board.all[0].points.count == 2
+  editor.undo()
+  expect editor.board.all.is_empty
+}
+
+test "a click on the last point ends the line" {
+  var editor = drawing(.line)
+  for (x, y) in [(30.0, 30.0), (60.0, 60.0), (62.0, 61.0)] { editor = click(editor, x, y) }
+  expect editor.laying == none && editor.board.all[0].points.count == 2
+}
+
+test "a click on the first point closes the line" {
+  var editor = drawing(.line)
+  for (x, y) in [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (3.0, 2.0)] { editor = click(editor, x, y) }
+  expect editor.laying == none && editor.board.all[0].is_polygon
+  expect editor.board.all[0].points.last == Vec.zero
+}
+
+test "a click that isn't followed by another leaves nothing" {
+  var editor = drawing(.arrow)
+  editor = click(editor, 30.0, 30.0)
+  editor.finish_line(keeps_last: false)
+  expect editor.board.all.is_empty && editor.history.past.is_empty
+}
+
+test "a tap makes a whole line" {
+  var editor = drawing(.line)
+  editor.press(Touch(Vec(200.0, 100.0), hold: .touch))
+  editor.release(Touch(Vec(200.0, 100.0), hold: .touch))
+  let line = editor.board.all[0]
+  expect line.at == Vec(150.0, 100.0) && line.points == [.zero, Vec(100.0, 0.0)]
+}
+
+test "an arrow ends at the shape that is clicked" {
+  var editor = Editor()
+  editor.open(Board.of([Element(id: "a", kind: .rectangle, x: 200.0, y: 0.0, width: 100.0, height: 100.0)]))
+  editor.take(.arrow)
+  editor = click(editor, 0.0, 30.0)
+  editor = click(editor, 192.0, 35.0)
+  expect editor.laying == none
+  let arrow = editor.board.all.find(e => e.kind == .arrow)
+  expect arrow?.end?.to == "a" && editor.board.get("a")?.arrows == [arrow?.id ?? ""]
+}
+
+test "a line keeps its tool when that is wanted" {
+  var editor = drawing(.line)
+  editor.keeps_tool = true
+  editor.press(Touch(Vec(0.0, 0.0)))
+  editor.move(Touch(Vec(60.0, 50.0)))
+  editor.release(Touch(Vec(60.0, 50.0)))
+  expect editor.tool == .line && editor.chosen == [] && editor.board.all.count == 1
+}

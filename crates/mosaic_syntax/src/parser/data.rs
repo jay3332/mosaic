@@ -34,7 +34,7 @@ impl Parser<'_> {
         self.conformance(name);
         self.members("a field, a function or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            p.member_words(false);
             let labeled = match p.nth(1) {
                 T::Colon => true,
                 T::Question => p.nth(2) == T::Colon,
@@ -52,6 +52,10 @@ impl Parser<'_> {
             } else if p.at_type_then_name() {
                 fields.push(p.misordered_field());
                 p.eat(T::Comma);
+            } else if p.tok.kind.is_name()
+                && (p.nth_token(1).newline_before || p.nth(1) == T::RBrace)
+            {
+                fields.push(p.untyped_field());
             }
         });
         Struct {
@@ -97,11 +101,36 @@ impl Parser<'_> {
         })
     }
 
+    /// `name` alone, while typing.
+    #[cold]
+    fn untyped_field(&mut self) -> Field {
+        let name = self.ident();
+        self.declare(name, Case::Snake, "field");
+        let text = name.name;
+        self.structural(|_| {
+            Diagnostic::error(
+                "syntax.missing_type",
+                name.span,
+                format!("the field `{text}` needs its type: `{text}: T`"),
+            )
+        });
+        Field {
+            docs: None,
+            name,
+            ty: self.missing_type(),
+            default: None,
+        }
+    }
+
     /// A constant, computed value or function in a type or `extend`.
     pub(super) fn type_member(&mut self, docs: Option<String>) -> Option<TypeMember> {
         let modifiers = self.modifiers(Modifiers::default());
         if self.at(T::Ident) {
             self.foreign_func_word();
+        }
+        if modifiers.is_static && matches!(self.tok.kind, T::Let | T::Var) && self.nth(1).is_word()
+        {
+            self.read_as_const();
         }
         match self.tok.kind {
             T::Func => {
@@ -131,7 +160,7 @@ impl Parser<'_> {
                     None
                 } else if self.at(T::LBrace) && !name.name.is_empty() {
                     Some(self.block_after(name, "`computed`"))
-                } else if self.expect(T::Eq) {
+                } else if self.arrow_for_equals("`computed`") || self.expect(T::Eq) {
                     Some(self.beside(|p| p.expr_after("`=`")))
                 } else {
                     None
@@ -203,7 +232,7 @@ impl Parser<'_> {
                 }
                 return;
             }
-            p.member_words();
+            p.member_words(false);
             if let Some(member) = p.type_member(docs.clone()) {
                 members.push(member);
             } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
@@ -269,7 +298,7 @@ impl Parser<'_> {
         let mut funcs = Vec::new();
         self.members("`func` or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            p.member_words(false);
             let modifiers = p.modifiers(Modifiers::default());
             if p.at(T::Ident) {
                 p.foreign_func_word();
@@ -308,7 +337,7 @@ impl Parser<'_> {
         let mut members = Vec::new();
         self.members("`func`, `const`, `computed` or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            p.member_words(false);
             members.extend(p.type_member(docs));
         });
         Extend {

@@ -293,6 +293,7 @@ impl<'a> Checker<'a> {
             name: name.name,
             path: Symbol::new(&path),
             kind,
+            pixel: None,
             exported: false,
             generics: env.generics.to_vec(),
             cells: IndexVec::new(),
@@ -305,6 +306,7 @@ impl<'a> Checker<'a> {
             blocks: IndexVec::new(),
             implements: None,
             specs: Vec::new(),
+            uses_size: None,
             span: name.span,
         });
         let same = self.comps.push(CompInfo {

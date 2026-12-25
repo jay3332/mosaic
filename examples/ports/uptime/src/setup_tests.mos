@@ -1,0 +1,127 @@
+//! What people decide, and what follows from it elsewhere.
+
+import json
+import maintenance.{Maintenance}
+import monitor.{Monitor}
+import public_page.{Incident}
+import setup.{Setup}
+import tags.{Label}
+
+const noon: Instant = Instant(1760011200000.0)
+
+/// A group with two monitors, all on a page and in a maintenance.
+func small() -> Setup {
+  var setup = Setup()
+  let group = setup.save_monitor(Monitor(name: "Group", kind: .group), labels: [])
+  let team = Label(name: "Team", color: #dc2626)
+  let _ = setup.save_monitor(Monitor(name: "A", parent: group), labels: [team.with(value: "x")])
+  let _ =
+    setup.save_monitor(Monitor(name: "B", parent: group), labels: [team, Label(name: "New", color: #2563eb)])
+  setup.save_maintenance(Maintenance(title: "Work", monitors: setup.monitors.map(m => m.id)))
+  let _ = setup.add_page("Shop", slug: "shop")
+  for (i, m) in setup.monitors.enumerated() { setup.pages[0].add(m.id, id: 100 + i) }
+  return setup
+}
+
+func id_of(setup: Setup, name: string) -> int = setup.monitors.find(m => m.name == name)?.id ?? 0
+
+test "tags are made with the first monitor that has them" {
+  let setup = small()
+  expect setup.tags.map(t => t.name) == ["Team", "New"]
+  let team = setup.tags[0].id
+  expect setup.monitors.map(m => m.tags.count_where(u => u.tag == team)) == [0, 1, 1]
+  expect setup.monitors[1].tags[0].value == "x"
+}
+
+test "numbers are never used again" {
+  var setup = small()
+  let last = setup.last_id
+  let _ = setup.delete_monitor(id_of(setup, "B"), with_children: false)
+  expect setup.save_monitor(Monitor(name: "C"), labels: []) == last + 1
+}
+
+test "deleting a group releases what is in it, or takes it along" {
+  var kept = small()
+  let _ = kept.delete_monitor(id_of(kept, "Group"), with_children: false)
+  expect kept.monitors.map(m => m.name) == ["A", "B"]
+  expect kept.monitors.all(m => m.parent == none)
+  var gone = small()
+  expect gone.delete_monitor(id_of(gone, "Group"), with_children: true).count == 3
+  expect gone.monitors.is_empty
+  expect gone.maintenances[0].monitors == []
+  expect gone.pages[0].monitors == []
+  expect gone.delete_monitor(99, with_children: true) == []
+}
+
+test "what stops being a group releases what is in it" {
+  var setup = small()
+  let _ = setup.save_monitor(setup.monitors[0].with(kind: .push), labels: [])
+  expect setup.monitors.all(m => m.parent == none)
+}
+
+test "a group can't move into itself" {
+  var setup = small()
+  let (group, a) = (id_of(setup, "Group"), id_of(setup, "A"))
+  expect !setup.move_monitor(group, into: group)
+  expect !setup.move_monitor(group, into: a)
+  expect setup.move_monitor(a, into: none)
+  expect setup.monitor(a)?.parent == none
+}
+
+test "a tag changes on all monitors at once" {
+  var setup = small()
+  let team = setup.tags[0]
+  let (group, a) = (id_of(setup, "Group"), id_of(setup, "A"))
+  setup.save_tag(team.with(name: "Crew"), on: [group, a])
+  expect setup.tags[0].name == "Crew"
+  expect setup.monitors.map(m => m.tags.any(u => u.tag == team.id)) == [true, true, false]
+  // The one that had it keeps its value
+  expect setup.monitors[1].tags[0].value == "x"
+  setup.delete_tag(team.id)
+  expect setup.monitors.map(m => m.tags.count) == [0, 0, 1]
+}
+
+test "pages have different names" {
+  var setup = small()
+  expect setup.add_page("Shop", slug: "Shop")
+    == .error("The slug is already taken. Please choose another slug.")
+  expect setup.add_page("", slug: "a") == .error("Please input all fields")
+  expect setup.add_page("Other", slug: "Other") == .ok("other")
+  expect setup.save_page(setup.pages[1].with(slug: "shop")) is .error(_)
+  expect setup.save_page(setup.pages[1].with(title: "Same")) == .ok("other")
+  expect setup.page("other")?.title == "Same"
+}
+
+test "a page that is gone isn't the first one any more" {
+  var setup = small()
+  let page = setup.pages[0].id
+  setup.settings.entry_page = page
+  setup.maintenances[0].pages = [page]
+  setup.delete_page(page)
+  expect setup.settings.entry_page == none
+  expect setup.maintenances[0].pages == []
+}
+
+test "incidents are written, changed and resolved" {
+  var setup = small()
+  let page = setup.pages[0].id
+  expect setup.save_incident(page, Incident(title: "Down"), noon) == .error("Please input title and content")
+  let _ = setup.save_incident(page, Incident(title: "Down", content: "We look into it"), noon)
+  let first = setup.pages[0].incidents[0]
+  expect first.created == noon
+  expect first.updated == none
+  let _ = setup.save_incident(page, first.with(content: "Found it"), noon.plus(1h))
+  expect setup.pages[0].incidents == [first.with(content: "Found it", updated: noon.plus(1h))]
+  // Saving the page doesn't bring back what the incident was when the editing began
+  let _ = setup.save_page(setup.pages[0].with(incidents: [first], title: "New"))
+  expect setup.pages[0].incidents[0].content == "Found it"
+  setup.resolve_incident(page, first.id, noon.plus(2h))
+  expect setup.pages[0].going_on == []
+  expect setup.pages[0].past.map(i => i.id) == [first.id]
+  expect setup.pages[0].incidents[0].updated == noon.plus(2h)
+}
+
+test "everything can be kept as a text" {
+  let setup = small()
+  expect json.decode<Setup>(json.encode(setup)) == .ok(setup)
+}

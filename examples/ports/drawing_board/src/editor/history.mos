@@ -1,0 +1,81 @@
+//! What can be undone. A step knows how everything was before and after it, as a board is only a value.
+
+import elements.board.{Board}
+import elements.selection.{Selection}
+
+/// What a step can change.
+export struct Moment {
+  board: Board = Board()
+  selection: Selection = Selection()
+  background: string = "#ffffff"
+  /// The line whose points are edited.
+  line: string? = none
+
+  /// Two maps are the same in every order, but the order of the elements counts. That letters were measured doesn't.
+  func looks_like(other: Moment) -> bool =
+    board.all == other.board.all
+    && selection == other.selection
+    && background == other.background
+    && line == other.line
+}
+
+export struct Step {
+  before: Moment
+  after: Moment
+
+  computed is_drawn: bool = before.board.all != after.board.all || before.background != after.background
+
+  computed back: Step = Step(after, before)
+
+  /// Makes the change of this step to what there is now. What was selected in between stays.
+  func applied(now: Moment) -> Moment {
+    let (from, to) = (before.selection, after.selection)
+    let ids = minus(now.selection.ids, minus(from.ids, to.ids)).union(minus(to.ids, from.ids))
+    let groups =
+      minus(now.selection.groups, minus(from.groups, to.groups)).union(minus(to.groups, from.groups))
+    let board = if before.board.all == after.board.all { now.board } else { after.board }
+    let is_there = (group: string) => board.in_group(group).count > 1
+    let open = if from.open == to.open { now.selection.open } else { to.open }
+    let line = if before.line == after.line { now.line } else { after.line }
+    return Moment(
+      board: board.with(letters: now.board.letters),
+      selection: Selection(
+        ids: Set.from(ids.to_list().filter(i => board.get(i) != none)),
+        groups: Set.from(groups.to_list().filter(is_there)),
+        open: if is_there(open ?? "") { open } else { none },
+      ),
+      background: if before.background == after.background { now.background } else { after.background },
+      line: if board.get(line) != none { line } else { none },
+    )
+  }
+}
+
+func minus(all: Set<string>, some: Set<string>) -> Set<string> =
+  Set.from(all.to_list().filter(i => !some.contains(i)))
+
+export struct History {
+  past: List<Step> = []
+  future: List<Step> = []
+
+  /// Remembers a step, if it is one. Only a drawn change makes redo impossible.
+  mutating func record(before: Moment, after: Moment) {
+    if before.looks_like(after) { return }
+    let step = Step(before, after)
+    past.push(step)
+    if step.is_drawn { future = [] }
+  }
+
+  /// Goes back until something looks different.
+  mutating func undo(now: Moment) -> Moment? = walk(now, is_back: true)
+  mutating func redo(now: Moment) -> Moment? = walk(now, is_back: false)
+
+  mutating func walk(now: Moment, is_back: bool) -> Moment? {
+    var moment = now
+    while let step = if is_back { past.pop() } else { future.pop() } {
+      if is_back { future.push(step) } else { past.push(step) }
+      moment = (if is_back { step.back } else { step }).applied(moment)
+      if !moment.looks_like(now) { return moment }
+    }
+    return none
+  }
+}

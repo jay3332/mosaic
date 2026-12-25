@@ -1,0 +1,13 @@
+//! The words for a track that has no name.
+
+import track.{Track}
+
+export func track_name(track: Track) -> string {
+  if let name = track.name, name != "" { return name }
+  return if let channel = track.channel { "Track ${channel + 1}" } else { "Conductor Track" }
+}
+
+test "a track without a name has its number" {
+  expect track_name(Track(channel: 3)) == "Track 4"
+  expect track_name(Track()) == "Conductor Track"
+}

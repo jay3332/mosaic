@@ -85,14 +85,14 @@ draw Kept(time: float) {
   }
 }
 component Page { Kept(time: 1.0, width: 100px, height: 100px) }
->> gpu.unsupported 3:17 `behind`: the picture behind an effect can't be kept or passed on
->>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`
->> gpu.unsupported 4:17 `behind`: the picture behind an effect can't be kept or passed on
->>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`
->> gpu.unsupported 4:25 `behind`: the picture behind an effect can't be kept or passed on
->>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`
->> gpu.unsupported 6:22 `behind`: the picture behind an effect can't be kept or passed on
->>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`
+>> gpu.unsupported 3:17 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 4:17 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 4:25 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 6:22 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
 
 ## what is behind an effect is given away
 func same<T>(value: T) -> T = value
@@ -103,17 +103,47 @@ draw Returned(time: float) {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = behind
 }
 component Page { Column { Given(time: 1.0); Returned(time: 1.0) } }
->> gpu.unsupported 3:68 `behind`: the picture behind an effect can't be kept or passed on
->>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`
+>> gpu.unsupported 3:68 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
 >> type.mismatch 6:63 `behind`: this is the picture behind the effect, and a `Color` is expected
 >>   fix (likely): take the color at the same position: 6:63 `behind` -> `behind.at(at)`
 
+## functions that help an effect
+func blurred(behind: Layer, at: Point, by: px) -> Color {
+  var sum = (0.0, 0.0, 0.0)
+  for i in -2..2 { sum = plus(sum, behind.at(Point(at.x + by * i, at.y))) }
+  return Color.from_channels((sum.0 / 5).round(), (sum.1 / 5).round(), (sum.2 / 5).round(), 255)
+}
+func plus(sum: (float, float, float), color: Color) -> (float, float, float) = (sum.0 + float(color.red), sum.1 + float(color.green), sum.2 + float(color.blue))
+extend Point {
+  func seen(behind: Layer) -> Color = behind.at(self)
+}
+draw Glass(tint: Color) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = tinted(behind, at).mix(at.seen(behind), 50%)
+  func tinted(behind: Layer, at: Point) -> Color = blurred(behind, at, by: 2px).mix(tint, 10%)
+}
+component Page { Glass(tint: #ffffff, height: 40px, label: "Glass") }
+
+## a function that helps an effect keeps what is behind
+func keeps(behind: Layer, at: Point) -> Color {
+  let again = behind
+  return again.at(at)
+}
+func same<T>(value: T) -> T = value
+func passes(behind: Layer, at: Point) -> Color = same(behind).at(at)
+>> gpu.unsupported 2:15 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 6:55 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+
 ## nothing else can have what is behind
-func blurred(behind: Layer, at: Point) -> Color = behind.at(at)
+func several(all: List<Layer>, one: Layer?) {}
+func none_yet() -> Layer = none_yet()
+async func later(behind: Layer) {}
 struct Holder { layer: Layer }
+service Layers { func show(behind: Layer) }
 draw Far(behind: Layer) {
-  func pixel(at: Point, size: Size) -> Color = helped(behind, at)
-  func helped(behind: Layer, at: Point) -> Color = behind.at(at)
+  func pixel(at: Point, size: Size) -> Color = #ff0000
 }
 draw Swapped(time: float) {
   func pixel(behind: Layer, at: Point, size: Size) -> Color = behind.at(at)
@@ -121,23 +151,32 @@ draw Swapped(time: float) {
 draw Painted(time: float) {
   func paint(canvas: Canvas, size: Size, behind: Layer) { canvas.fill_circle(size.center, 4px, behind.at(size.center)) }
 }
->> type.not_a_type 1:22 `Layer`: `Layer` is only a type for the picture behind an effect
->>   note: nothing but the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` can have it
+>> type.not_a_type 1:24 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
 >>   note: for a view, use the type `View`
->> type.not_a_type 2:24 `Layer`: `Layer` is only a type for the picture behind an effect
->>   note: nothing but the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` can have it
+>> type.not_a_type 1:37 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
 >>   note: for a view, use the type `View`
->> type.not_a_type 3:18 `Layer`: `Layer` is only a type for the picture behind an effect
->>   note: nothing but the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` can have it
+>> type.not_a_type 2:20 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
 >>   note: for a view, use the type `View`
->> type.not_a_type 5:23 `Layer`: `Layer` is only a type for the picture behind an effect
->>   note: nothing but the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` can have it
+>> type.not_a_type 3:26 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
 >>   note: for a view, use the type `View`
->> layout.function 8:8 `pixel`: `Swapped` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
->>   fix (certain): put them in this order: 8:14 `behind: Layer` -> `at: Point`, 8:29 `at: Point` -> `size: Size`, 8:40 `size: Size` -> `behind: Layer`
->> layout.function 11:8 `paint`: `Painted` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
->> type.not_a_type 11:50 `Layer`: `Layer` is only a type for the picture behind an effect
->>   note: nothing but the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` can have it
+>> type.not_a_type 4:24 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 5:36 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 6:18 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> layout.function 10:8 `pixel`: `Swapped` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
+>>   fix (certain): put them in this order: 10:14 `behind: Layer` -> `at: Point`, 10:29 `at: Point` -> `size: Size`, 10:40 `size: Size` -> `behind: Layer`
+>> layout.function 13:8 `paint`: `Painted` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>> type.not_a_type 13:50 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
 >>   note: for a view, use the type `View`
 
 ## shaders with other types
@@ -272,7 +311,8 @@ component Page {
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
 >> needs.missing 8:17 `save`: `save` needs `random`, and `note` doesn't have it
 >>   note: layouts and drawings only know their parameters: pass the value as one
->> async.no_wait 11:44 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>> async.no_wait 11:44 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: layouts and drawings run as often as the screen needs, so they start nothing
 >> effect.not_pure 15:76 `on_placed`: this calls a function value that can have effects, which pure code can't do
 >>   note: a `layout` only places its children, and does it as often as their sizes are asked for
 >> component.assign_property 20:44 `level`: `level` is a property, which only the parent changes

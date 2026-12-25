@@ -81,6 +81,9 @@ fn line_ends_and_tabs() {
     let source = "func f() {\r\n\t\ta()\t// a\r\n\r\n\r\n\tb(\"\"\"\r\n  c\r\n  \"\"\")\r\n}\r\n";
     let expected = "func f() {\n  a() // a\n\n  b(\"\"\"\n    c\n    \"\"\")\n}\n";
     assert_eq!(must_hold("tabs", source), expected);
+    // One without a line feed is a line break of its own.
+    let source = "const a = \"\"\"\n  one\r${x}\r\n  two\r\r\n  \"\"\"\n";
+    must_hold("carriage returns in a string", source);
     let source = "\u{feff}const  a = 1";
     assert_eq!(must_hold("a byte order mark", source), "const a = 1\n");
 }

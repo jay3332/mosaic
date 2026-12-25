@@ -1,0 +1,203 @@
+//! Everything that people decide: monitors, tags, maintenance, pages and settings. What was measured is in `record.mos`.
+//! It is plain data that changes by its own functions, so tests can ask it without a service.
+
+import chart_points.{Period}
+import maintenance.{Maintenance}
+import monitor.{Monitor, TagUse}
+import public_page.{Incident, PublicPage, check_slug}
+import tags.{Label, Tag}
+import tree.{Tree}
+import words
+
+export enum ThemeChoice { case light  case dark  case auto }
+
+/// Where the small bar of a monitor stands in the list.
+export enum BarPlace { case normal  case bottom  case none_at_all }
+
+/// What stands under a bar.
+export enum BarTimes { case plain  case with_line  case hidden }
+
+export struct Settings {
+  theme: ThemeChoice = .auto
+  bar_place: BarPlace = .normal
+  bar_times: BarTimes = .plain
+  /// The page that is shown at `/`, or none for the dashboard.
+  entry_page: int? = none
+  /// What addresses of push monitors begin with.
+  base_url: string = "https://uptime.example.com"
+  /// How many days are kept. 0 is all.
+  keep_days: int = 365
+  // What the program remembers by itself
+  period: Period = .recent
+  open_groups: List<int> = []
+}
+
+export struct Setup {
+  /// Numbers are never used again, not even those of things that were deleted.
+  last_id: int = 0
+  monitors: List<Monitor> = []
+  tags: List<Tag> = []
+  maintenances: List<Maintenance> = []
+  pages: List<PublicPage> = []
+  settings: Settings = Settings()
+
+  computed tree: Tree = Tree(monitors)
+
+  func monitor(id: int) -> Monitor? = monitors.find(m => m.id == id)
+  func page(slug: string) -> PublicPage? = pages.find(p => p.slug == slug)
+
+  mutating func new_id() -> int {
+    last_id += 1
+    return last_id
+  }
+
+  // Monitors
+
+  /// Keeps a new monitor, or a changed one, with these tags. Gives its number.
+  mutating func save_monitor(monitor: Monitor, labels: List<Label>) -> int {
+    var uses: List<TagUse> = []
+    for label in labels { uses.push(TagUse(tag_for(label), value: label.value)) }
+    if let place = monitors.find_index(m => m.id == monitor.id) {
+      monitors[place] = monitor.with(tags: uses)
+      // What isn't a group any more can't hold anything
+      if !monitor.kind.can_nest { release(monitor.id) }
+      return monitor.id
+    }
+    let id = new_id()
+    monitors.push(monitor.with(id: id, tags: uses))
+    return id
+  }
+
+  /// The tag of a label, made if it is new. Two labels with the same new name become one tag.
+  mutating func tag_for(label: Label) -> int {
+    if let known = label.id ?? tags.find(t => t.name == label.name && t.color == label.color)?.id {
+      return known
+    }
+    return add_tag(label.name, label.color)
+  }
+
+  mutating func set_active(ids: List<int>, is_active: bool) {
+    for i in monitors.indices {
+      if ids.contains(monitors[i].id) { monitors[i].is_active = is_active }
+    }
+  }
+
+  /// Puts a monitor into a group, or out of all groups. False when that isn't possible.
+  mutating func move_monitor(id: int, into: int?) -> bool {
+    let place = monitors.find_index(m => m.id == id) else { return false }
+    if !tree.can_move(id, into) { return false }
+    monitors[place].parent = into
+    return true
+  }
+
+  /// Takes out a monitor, and everything in it or only itself. Gives the numbers of all that went.
+  mutating func delete_monitor(id: int, with_children: bool) -> List<int> {
+    if monitor(id) == none { return [] }
+    let gone = [id].concat(if with_children { tree.below(id) } else { [] })
+    if !with_children { release(id) }
+    monitors.remove_where(m => gone.contains(m.id))
+    for i in maintenances.indices {
+      maintenances[i].monitors.remove_where(m => gone.contains(m))
+    }
+    for i in pages.indices {
+      for one in gone { pages[i].forget(one) }
+    }
+    return gone
+  }
+
+  mutating func release(group: int) {
+    for i in monitors.indices {
+      if monitors[i].parent == group { monitors[i].parent = none }
+    }
+  }
+
+  // Tags
+
+  mutating func add_tag(name: string, color: Color) -> int {
+    let id = new_id()
+    tags.push(Tag(id, name: name, color: color))
+    return id
+  }
+
+  /// Changes a tag and says on which monitors it is. Those that have it already keep their value.
+  mutating func save_tag(tag: Tag, on: List<int>) {
+    let place = tags.find_index(t => t.id == tag.id) else { return }
+    tags[place] = tag
+    for i in monitors.indices {
+      let has_it = monitors[i].tags.any(u => u.tag == tag.id)
+      let gets_it = on.contains(monitors[i].id)
+      if gets_it && !has_it { monitors[i].tags.push(TagUse(tag.id)) }
+      if !gets_it && has_it { monitors[i].tags.remove_where(u => u.tag == tag.id) }
+    }
+  }
+
+  mutating func delete_tag(id: int) {
+    tags.remove_where(t => t.id == id)
+    for i in monitors.indices { monitors[i].tags.remove_where(u => u.tag == id) }
+  }
+
+  // Maintenance
+
+  mutating func save_maintenance(maintenance: Maintenance) {
+    if let place = maintenances.find_index(m => m.id == maintenance.id) {
+      maintenances[place] = maintenance
+    } else {
+      maintenances.push(maintenance.with(id: new_id()))
+    }
+  }
+
+  mutating func set_maintenance_active(id: int, is_active: bool) {
+    if let place = maintenances.find_index(m => m.id == id) { maintenances[place].is_active = is_active }
+  }
+
+  mutating func delete_maintenance(id: int) { maintenances.remove_where(m => m.id == id) }
+
+  // Pages
+
+  /// Makes a page, and gives its name in the address.
+  mutating func add_page(title: string, slug: string) -> Result<string, string> {
+    if title.trim() == "" || slug.trim() == "" { return .error(words.all_fields) }
+    let name = check_slug(slug, others: pages.map(p => p.slug))?
+    pages.push(PublicPage(new_id(), slug: name, title: title.trim()))
+    return .ok(name)
+  }
+
+  mutating func save_page(page: PublicPage) -> Result<string, string> {
+    let place = pages.find_index(p => p.id == page.id) else { return .error(words.page_is_gone) }
+    let name = check_slug(page.slug, others: pages.filter(p => p.id != page.id).map(p => p.slug))?
+    // Incidents are kept on their own, because they are saved while the rest of the page is still being edited
+    pages[place] = page.with(slug: name, incidents: pages[place].incidents)
+    return .ok(name)
+  }
+
+  mutating func delete_page(id: int) {
+    pages.remove_where(p => p.id == id)
+    if settings.entry_page == id { settings.entry_page = none }
+    for i in maintenances.indices { maintenances[i].pages.remove_where(p => p == id) }
+  }
+
+  // Incidents
+
+  /// Writes down an incident, or a change of one.
+  mutating func save_incident(page: int, incident: Incident, now: Instant) -> Result<void, string> {
+    if incident.title.trim() == "" || incident.content.trim() == "" { return .error(words.incident_empty) }
+    let i = pages.find_index(p => p.id == page) else { return .error(words.page_is_gone) }
+    if let place = pages[i].incidents.find_index(old => old.id == incident.id) {
+      pages[i].incidents[place] = incident.with(updated: now)
+    } else {
+      let new = incident.with(id: new_id(), created: now, updated: none, is_active: true)
+      pages[i].incidents.insert(new, at: 0)
+    }
+    return .ok()
+  }
+
+  mutating func resolve_incident(page: int, id: int, now: Instant) {
+    let i = pages.find_index(p => p.id == page) else { return }
+    let place = pages[i].incidents.find_index(old => old.id == id) else { return }
+    pages[i].incidents[place] = pages[i].incidents[place].with(is_active: false, updated: now)
+  }
+
+  mutating func delete_incident(page: int, id: int) {
+    if let i = pages.find_index(p => p.id == page) { pages[i].incidents.remove_where(old => old.id == id) }
+  }
+}

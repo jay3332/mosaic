@@ -1,0 +1,11 @@
+//! Smoke in a window that follows the pointer.
+
+import smoke.{Smoke}
+
+app FluidSimulation {
+  id = "com.example.fluid"
+  title = "Fluid Simulation"
+  window Main(width: 1280px, height: 800px, min_width: 320px, min_height: 320px) {
+    Smoke(width: .fill, height: .fill)
+  }
+}

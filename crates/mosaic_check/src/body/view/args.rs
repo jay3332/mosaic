@@ -8,6 +8,7 @@ use mosaic_ir::{Code, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
+use super::super::address::Leads;
 use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
@@ -218,7 +219,17 @@ impl<'a> Body<'_, 'a> {
             self.given_twice(Symbol::new("children"), brace, *first);
         }
         self.view_here(&call.sig, &call.every, given, &names, &events);
+        self.addresses(&call);
         call
+    }
+
+    /// Looks at what is written for an `href`.
+    fn addresses(&mut self, call: &Use<'a>) {
+        for arg in call.own.iter().chain(&call.universal) {
+            if arg.name == "href" {
+                self.address(arg.value, Leads::Anywhere);
+            }
+        }
     }
 
     /// The name of an argument. The first one can do without, and then it is for the first property.
@@ -362,9 +373,16 @@ impl<'a> Body<'_, 'a> {
         if close.is_none()
             && let Some(found) = foreign(text, Place::Argument)
         {
-            if found.same && has(found.write) {
+            if let Some(status) = found.fix
+                && has(found.write)
+            {
+                // Of two that are the same here, one is meant.
+                let status = match mean(args, found.write) {
+                    0 | 1 => status,
+                    _ => FixStatus::Likely,
+                };
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", found.write),
                     name.span,
                     found.write,
@@ -523,9 +541,16 @@ impl<'a> Body<'_, 'a> {
         if close.is_none()
             && let Some(found) = foreign(text, Place::Event)
         {
-            if found.same && has(found.write) {
+            if let Some(status) = found.fix
+                && has(found.write)
+            {
+                // Of two that are the same here, one is meant.
+                let status = match mean(args, found.write) {
+                    0 | 1 => status,
+                    _ => FixStatus::Likely,
+                };
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", found.write),
                     name.span,
                     found.write,
@@ -578,6 +603,16 @@ impl<'a> Body<'_, 'a> {
             ),
         );
     }
+}
+
+/// How many arguments and handlers have names from elsewhere that are written as `name` here.
+fn mean(args: &[ast::Arg], name: &str) -> usize {
+    let foreign = args.iter().filter_map(|arg| match &arg.kind {
+        ArgKind::Value { name, .. } => foreign(name.as_ref()?.name.as_str(), Place::Argument),
+        ArgKind::On(handler) => foreign(handler.event.name.as_str(), Place::Event),
+        _ => None,
+    });
+    foreign.filter(|found| found.write == name).count()
 }
 
 /// Whether an argument or handler with this name is among the arguments.

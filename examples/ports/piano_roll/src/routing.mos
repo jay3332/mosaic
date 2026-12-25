@@ -1,0 +1,139 @@
+//! What of the player's messages reaches the instrument: not the notes of muted tracks, and the metronome only when
+//! it is on. Notes that sound while their track is muted are ended here, because their own end isn't sent any more.
+
+import midi.{ChannelMessage, Message, sustain}
+import mute.{Mute}
+import player.{Sent}
+
+/// The track of the metronome's cues.
+export const metronome: int = -1
+
+/// A key of a track that sounds.
+export struct Voice {
+  track: int
+  channel: int
+  number: int
+}
+
+/// How many times a note was started, and when the last one is heard. That can be later than now.
+export struct Sounding {
+  count: int
+  start: float
+}
+
+export struct Routing {
+  mute: Mute = Mute()
+  has_metronome: bool = false
+  sounding: Map<Voice, Sounding> = [:]
+
+  /// Gives the messages that go on to the instrument. The time is in milliseconds.
+  mutating func pass(messages: List<Sent>, now: float) -> List<Sent> {
+    var passed: List<Sent> = []
+    for sent in messages {
+      let track = sent.track
+      let is_heard =
+        track == none || (if track == metronome { has_metronome } else { mute.plays(track ?? 0) })
+      if is_heard {
+        if let track = track, track != metronome { follow(sent.message, track, now + sent.delay) }
+        passed.push(sent)
+      }
+    }
+    return passed
+  }
+
+  /// Gives the ends of the notes that aren't heard from now on.
+  mutating func set_mute(to: Mute, now: float) -> List<Sent> {
+    mute = to
+    var ends: List<Sent> = []
+    for (voice, note) in sounding {
+      if !mute.plays(voice.track) {
+        sounding.remove(voice)
+        // Notes are sent ahead of time. One that hasn't begun yet can only be ended when it does, and a pedal
+        // that is held would keep it.
+        let delay = max(0.0, note.start - now)
+        let end = ChannelMessage.note_off(number: voice.number, velocity: 0)
+        let pedal = ChannelMessage.controller(number: sustain, value: 0)
+        let all = List.filled(note.count, end).concat(if note.start > now { [pedal] } else { [] })
+        ends.append(all.map(m => Sent(message: .channel(voice.channel, m), delay: delay, track: voice.track)))
+      }
+    }
+    return ends
+  }
+
+  mutating func follow(message: Message, track: int, time: float) {
+    match message {
+      case channel(channel, .note_on(number, velocity)) if velocity > 0 {
+        let voice = Voice(track: track, channel: channel, number: number)
+        sounding[voice] = Sounding(count: (sounding[voice]?.count ?? 0) + 1, start: time)
+      }
+      case channel(channel, .note_on(number, _)) | channel(channel, .note_off(number, _)) {
+        let voice = Voice(track: track, channel: channel, number: number)
+        if let note = sounding[voice], note.count > 1 {
+          sounding[voice] = note.with(count: note.count - 1)
+        } else {
+          sounding.remove(voice)
+        }
+      }
+      case _ {}
+    }
+  }
+}
+
+func on(number: int, track: int, delay: float = 0.0) -> Sent =
+  Sent(message: .channel(track, .note_on(number: number, velocity: 100)), delay: delay, track: track)
+
+func off(number: int, track: int, delay: float = 0.0) -> Sent =
+  Sent(message: .channel(track, .note_off(number: number, velocity: 0)), delay: delay, track: track)
+
+test "does not send notes of a silenced track" {
+  var routing = Routing(mute: Mute(solo: [1]))
+  expect routing.pass([on(40, 2), off(40, 2), on(60, 1)], 0.0) == [on(60, 1)]
+}
+
+test "ends notes that sound when the track is silenced" {
+  for mute in [Mute(solo: [1]), Mute(muted: [2])] {
+    var routing = Routing()
+    routing.pass([on(60, 1), on(40, 2)], 0.0)
+    expect routing.set_mute(mute, 0.0) == [off(40, 2)]
+    // The note has ended already.
+    expect routing.pass([off(40, 2)], 0.0).is_empty
+    expect routing.set_mute(mute, 0.0).is_empty
+  }
+}
+
+test "ends a note that was sent ahead of time once it has started" {
+  var routing = Routing()
+  routing.pass([on(40, 2, delay: 80.0)], 1000.0)
+  let pedal = Message.channel(2, .controller(number: sustain, value: 0))
+  expect routing.set_mute(Mute(solo: [1]), 1000.0)
+    == [off(40, 2, delay: 80.0), Sent(message: pedal, delay: 80.0, track: 2)]
+}
+
+test "a note that was started twice is ended twice" {
+  var routing = Routing()
+  routing.pass([on(40, 2), on(40, 2)], 0.0)
+  expect routing.set_mute(Mute(muted: [2]), 10.0) == [off(40, 2), off(40, 2)]
+}
+
+test "a start without velocity is an end" {
+  let silent = Sent(message: .channel(2, .note_on(number: 40, velocity: 0)), delay: 0.0, track: 2)
+  var routing = Routing()
+  routing.pass([on(40, 2), silent], 0.0)
+  expect routing.sounding.is_empty
+}
+
+test "the metronome is only heard when it is on" {
+  let beat = Sent(message: .channel(9, .note_on(number: 76, velocity: 100)), delay: 0.0, track: metronome)
+  var routing = Routing()
+  expect routing.pass([beat], 0.0).is_empty
+  routing.has_metronome = true
+  routing.mute.toggle_solo(1)
+  expect routing.pass([beat], 0.0) == [beat]
+  expect routing.sounding.is_empty
+}
+
+test "messages without a track are always heard" {
+  let stop = Sent(message: .channel(0, .controller(number: 120, value: 0)), delay: 0.0)
+  var routing = Routing(mute: Mute(solo: [1]))
+  expect routing.pass([stop], 0.0) == [stop]
+}

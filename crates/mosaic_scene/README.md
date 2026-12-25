@@ -45,7 +45,7 @@ A flag of the node says whether it is in a list, so a list never has a node twic
 1. `sweep`. Deliver events that are waiting. `motion::advance`. `Host::settle` if a timer is due.
 2. Repeat, at most 100 times:
    1. `arrange`: styles, paragraphs, layout, heights of lazy items, scrolls, `Host::items`, sticky views, layers, until nothing is noted anymore. Layout calls `Host::arrange`.
-   2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame.
+   2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame: `again` says that it was, and a host that knows more about who uses which side of the size decides itself what waits for the next frame.
    3. `Host::mounted`. If it changed something, start again.
    4. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again. Looking under the pointer stops after 3 times: a view that moves away when it is hovered would never come to an end. `input::keep_states` makes the states agree with what was told last.
 3. `motion::after_layout`, and `arrange` once more for what it changed.

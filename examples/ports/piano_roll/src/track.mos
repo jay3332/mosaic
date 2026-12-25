@@ -1,0 +1,302 @@
+//! One track of a song: its notes, and all other messages at their ticks.
+
+import midi.{Message, TimeSignature}
+
+export struct Note {
+  id: int = -1
+  tick: int
+  duration: int
+  /// 0 to 127, and 60 is the C in the middle of a piano.
+  number: int
+  velocity: int = 100
+
+  computed end: int = tick + duration
+}
+
+export struct TrackEvent {
+  id: int = -1
+  tick: int
+  /// The channel in it says nothing: that of the track counts.
+  message: Message
+
+  /// Its value, when it sets the controller with this number.
+  func controls(controller: int) -> int? = match message {
+    case channel(_, .controller(number, value)) if number == controller => value
+    case _ => none
+  }
+
+  computed program: int? = match message {
+    case channel(_, .program_change(value)) => value
+    case _ => none
+  }
+
+  /// Millionths of a second for a quarter.
+  computed tempo: int? = match message {
+    case meta(.set_tempo(value)) => value
+    case _ => none
+  }
+
+  computed time_signature: TimeSignature? = match message {
+    case meta(.time_signature(value)) => value
+    case _ => none
+  }
+
+  computed name: string? = match message {
+    case meta(.words(.track_name, text)) => text
+    case _ => none
+  }
+
+  computed color: TrackColor? = match message {
+    case meta(.sequencer_specific(data)) => TrackColor.read(data)
+    case _ => none
+  }
+}
+
+/// A color of a track, with parts from 0 to 255. Files keep it in a message of their own, that begins with "Sign".
+export struct TrackColor {
+  red: int
+  green: int
+  blue: int
+  alpha: int = 255
+
+  static func read(data: Bytes) -> TrackColor? {
+    if data.count != 9 || data.take(5) != color_mark { return none }
+    let part = data.map(b => int(b))
+    return TrackColor(red: part[8], green: part[7], blue: part[6], alpha: part[5])
+  }
+
+  computed data: Bytes = color_mark.concat([alpha, blue, green, red].map(v => uint8.clamped(v)))
+}
+
+/// The last tick that something can be at: the longest time that a MIDI file can write down between two events.
+export const last_tick: int = 0x0fffffff
+
+/// "Sign" and a 1.
+const color_mark: Bytes = [0x53, 0x69, 0x67, 0x6e, 1]
+
+export struct Track {
+  id: int = -1
+  /// None for the track that conducts: it has the tempo and the time signatures.
+  channel: int? = none
+  /// By tick, and at the same tick by number.
+  notes: List<Note> = []
+  /// Everything that isn't a note, in the same order.
+  events: List<TrackEvent> = []
+  /// Where the last note ends, or has ended: it only gets later, so the song doesn't get shorter under the pointer.
+  end: int = 0
+  /// No note is longer than this. It says how far back to look for notes that still sound at a tick.
+  longest: int = 0
+  next_id: int = 0
+
+  computed is_conductor: bool = channel == none
+  computed is_rhythm: bool = channel == 9
+  computed name: string? = events.filter(e => e.name != none).max_by(e => e.tick)?.name
+  computed color: TrackColor? = events.compact_map(e => e.color).first
+  computed time_signatures: List<TrackEvent> = events.filter(e => e.time_signature != none)
+
+  func note(id: int) -> Note? = notes.find(n => n.id == id)
+  func event(id: int) -> TrackEvent? = events.find(e => e.id == id)
+
+  /// The last event up to a tick that the test says yes to.
+  func event_at(tick: int, test: (TrackEvent) -> bool) -> TrackEvent? =
+    events.filter(e => e.tick <= tick && test(e)).max_by(e => e.tick)
+
+  /// The value of a controller at a tick.
+  func value_at(controller: int, tick: int) -> int? =
+    event_at(tick, e => e.controls(controller) != none)?.controls(controller)
+
+  func bpm_at(tick: int) -> float? {
+    let tempo = event_at(tick, e => e.tempo != none)?.tempo else { return none }
+    return bpm_of(tempo)
+  }
+
+  /// Adds a note with a number of its own, and returns that.
+  mutating func add_note(note: Note) -> int {
+    let id = next_id
+    next_id += 1
+    notes.insert(note.with(id: id), at: place(notes.count, i => notes[i].tick, note.tick))
+    reach(note)
+    return id
+  }
+
+  mutating func add_notes(all: List<Note>) -> List<int> {
+    var ids: List<int> = []
+    // Many at once are sorted at the end: an insert into a long list costs its length.
+    if all.count < 32 {
+      for note in all { ids.push(add_note(note)) }
+      return ids
+    }
+    for note in all {
+      ids.push(next_id)
+      notes.push(note.with(id: next_id))
+      next_id += 1
+      reach(note)
+    }
+    notes = in_order(notes)
+    return ids
+  }
+
+  mutating func reach(note: Note) {
+    end = max(end, note.end)
+    longest = max(longest, note.duration)
+  }
+
+  /// The notes that are between two ticks, or that reach into them. The others aren't looked at, because the notes
+  /// are in order.
+  func notes_between(from: float, to: float) -> List<Note> {
+    let first = from.floor()
+    let tick_of = (i: int) => notes[i].tick
+    let start = place(notes.count, tick_of, first - longest)
+    let stop = place(notes.count, tick_of, to.ceil() - 1)
+    return notes.slice(start, stop).filter(n => n.end > first)
+  }
+
+  mutating func add_event(tick: int, message: Message) -> int {
+    let id = next_id
+    next_id += 1
+    let at = place(events.count, i => events[i].tick, tick)
+    events.insert(TrackEvent(id: id, tick: tick, message: message), at: at)
+    return id
+  }
+
+  /// Puts the changed notes where those with their numbers are. A note is moved many times while it is dragged, and
+  /// sorting a long list takes much longer than putting a few notes into it.
+  mutating func update_notes(changed: List<Note>) {
+    var by_id: Map<int, Note> = [:]
+    for note in changed { by_id[note.id] = note }
+    var moved: List<Note> = []
+    if changed.count == 1 {
+      let index = notes.find_index(n => n.id == changed[0].id) else { return }
+      if notes[index].tick == changed[0].tick {
+        notes[index] = changed[0]
+      } else {
+        notes.remove(at: index)
+        moved.push(changed[0])
+      }
+    } else {
+      for (index, note) in notes.enumerated() {
+        let new = by_id[note.id] else { continue }
+        if new.tick != note.tick { moved.push(new) }
+        if new != note { notes[index] = new }
+      }
+      if !moved.is_empty {
+        let away = Set.from(moved.map(n => n.id))
+        notes = notes.filter(n => !away.contains(n.id))
+      }
+    }
+    if !moved.is_empty { notes = merged(notes, in_order(moved)) }
+    for note in changed { reach(note) }
+  }
+
+  mutating func update_event(event: TrackEvent) {
+    let index = events.find_index(e => e.id == event.id) else { return }
+    events[index] = event
+    events = events.sorted(by: e => (e.tick, e.id))
+  }
+
+  mutating func remove(ids: Set<int>) {
+    if notes.any(n => ids.contains(n.id)) { notes.remove_where(n => ids.contains(n.id)) }
+    if events.any(e => ids.contains(e.id)) { events.remove_where(e => ids.contains(e.id)) }
+  }
+
+  /// Changes all messages of the same kind at this tick, or adds one when there is none.
+  mutating func create_or_update(tick: int, message: Message) -> int {
+    let same = events.filter(e => e.tick == tick && is_same_kind(e.message, message))
+    for event in same { update_event(event.with(message: message)) }
+    return same.first?.id ?? add_event(tick, message)
+  }
+
+  /// Changes what counts at a tick, or adds it at the start when nothing does.
+  mutating func update_or_add(tick: int, message: Message) {
+    if let event = event_at(tick, e => is_same_kind(e.message, message)) {
+      update_event(event.with(message: message))
+    } else {
+      let _ = add_event(0, message)
+    }
+  }
+
+  mutating func set_controller(controller: int, value: int, tick: int) {
+    update_or_add(tick, .channel(0, .controller(number: controller, value: value)))
+  }
+
+  mutating func set_bpm(bpm: float, tick: int) { update_or_add(tick, .meta(.set_tempo(tempo_from_bpm(bpm)))) }
+
+  mutating func set_name(name: string) {
+    let last = events.last?.tick ?? 0
+    update_or_add(last, .meta(.words(.track_name, name)))
+  }
+
+  mutating func set_color(color: TrackColor?) {
+    let old = events.find(e => e.color != none)
+    let color = color else {
+      if let event = old { remove([event.id]) }
+      return
+    }
+    let message = Message.meta(.sequencer_specific(color.data))
+    if let event = old {
+      update_event(event.with(message: message))
+    } else {
+      let _ = add_event(0, message)
+    }
+  }
+}
+
+/// Where something new at a tick goes among so many in order: after all that are at the same tick.
+export func place(count: int, tick_of: (int) -> int, tick: int) -> int {
+  var low = 0
+  var high = count
+  while low < high {
+    let middle = (low + high) / 2
+    if tick_of(middle) <= tick { low = middle + 1 } else { high = middle }
+  }
+  return low
+}
+
+/// Two lists that are in order, as one.
+export func merged(notes: List<Note>, others: List<Note>) -> List<Note> {
+  if notes.is_empty { return others }
+  var all: List<Note> = []
+  var from = 0
+  for note in others {
+    // Before the notes at the same tick with a higher number.
+    var to = from + place(notes.count - from, i => notes[from + i].tick, note.tick)
+    while to > from && notes[to - 1].tick == note.tick && notes[to - 1].id > note.id { to -= 1 }
+    all.append(notes.slice(from, to))
+    all.push(note)
+    from = to
+  }
+  all.append(notes.slice(from))
+  return all
+}
+
+/// By tick, and at the same tick by number. Notes that are moved together mostly stay in order, and to see that
+/// takes a tenth of the time that sorting them does.
+export func in_order(notes: List<Note>) -> List<Note> {
+  var last = Note(tick: -1, duration: 0, number: 0)
+  for note in notes {
+    if note.tick < last.tick || (note.tick == last.tick && note.id < last.id) {
+      return notes.sorted(by: n => (n.tick, n.id))
+    }
+    last = note
+  }
+  return notes
+}
+
+/// Whether a tick can have only one of the two: both say the same thing with another value.
+export func is_same_kind(a: Message, b: Message) -> bool = match (a, b) {
+  case (.channel(_, .controller(one, _)), .channel(_, .controller(other, _))) => one == other
+  case (.channel(_, .program_change(_)), .channel(_, .program_change(_))) => true
+  case (.channel(_, .channel_aftertouch(_)), .channel(_, .channel_aftertouch(_))) => true
+  case (.channel(_, .pitch_bend(_)), .channel(_, .pitch_bend(_))) => true
+  case (.meta(.words(one, _)), .meta(.words(other, _))) => one == other
+  case (.meta(.set_tempo(_)), .meta(.set_tempo(_))) => true
+  case (.meta(.time_signature(_)), .meta(.time_signature(_))) => true
+  case (.meta(.key_signature(_, _)), .meta(.key_signature(_, _))) => true
+  case _ => false
+}
+
+/// Quarters in a minute. A file can say that one takes no time at all, and then it counts as the shortest.
+export func bpm_of(tempo: int) -> float = 60000000.0 / float(max(tempo, 1))
+
+/// Millionths of a second for a quarter. A file has three bytes for it, so nothing is slower than 3.6 beats a minute.
+export func tempo_from_bpm(bpm: float) -> int = (60000000.0 / max(bpm, 1.0)).floor().clamp(1, 0xffffff)

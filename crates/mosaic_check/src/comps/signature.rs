@@ -683,12 +683,7 @@ impl<'a> Checker<'a> {
             let func = self.new_func(Symbol::new(&full), ast.name.span, info);
             self.index.definitions[of].meaning = Meaning::Func(func);
             let is_pixel = pixel.is_some_and(|pixel| std::ptr::eq(pixel, ast));
-            self.behind_at = self
-                .after_params(ast)
-                .filter(|_| is_pixel)
-                .map(|end| Span::new(end.file, ast.name.span.end, end.start));
             self.function(func, &scope, &[], None);
-            self.behind_at = None;
             self.program.funcs[func].owner = Some((comp, BlockId(0)));
             self.program.comps[comp].funcs.push((ast.name.name, func));
             if ast.name.name == wanted {
@@ -702,6 +697,10 @@ impl<'a> Checker<'a> {
         }
         if let Some(func) = shader {
             main = self.paint_of_shader(comp, func);
+            self.program.comps[comp].pixel = Some(mosaic_ir::Pixel {
+                func,
+                behind: self.program.funcs[func].params == 3,
+            });
             self.comps[comp].used.insert(Symbol::new("pixel"));
         }
         if let Some(main) = main {

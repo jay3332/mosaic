@@ -417,7 +417,10 @@ impl InComponent<'_, '_, '_> {
         let Some(e) = to_expr(self.program, &value, code.expr.ty, code.expr.span) else {
             return false;
         };
-        *code = Code::constant(e);
+        *code = Code {
+            needs_size: code.needs_size,
+            ..Code::constant(e)
+        };
         true
     }
 

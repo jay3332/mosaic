@@ -1,0 +1,30 @@
+//! What is asked before edits are lost, and what is found from last time.
+
+import song_files.{song_files}
+
+export component FileQuestions {
+  consume song_files
+
+  if song_files.waiting != none {
+    Dialog(
+      title: "Unsaved Changes",
+      on close => song_files.cancel(),
+      actions: Button(use Danger, on click => song_files.go_on()) { "Continue" },
+    ) {
+      "Your edits have not been saved. Are you sure you want to continue?"
+    }
+  } else if song_files.found != none {
+    Dialog(
+      title: "Restore Auto Saved Song",
+      cancel: "Not now",
+      on close => song_files.leave(),
+      actions: Row(gap: space.sm) {
+        Button(on click => song_files.forget_kept()) { "Delete" }
+        Button(use Primary, on click => song_files.restore()) { "Restore" }
+      },
+    ) {
+      "An auto-saved song from your last session was found. Do you want to restore it?"
+      Text("Last saved: ${song_files.found_ago}")
+    }
+  }
+}

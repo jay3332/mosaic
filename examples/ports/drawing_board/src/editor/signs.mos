@@ -1,0 +1,197 @@
+//! What is shown on top of the drawing: frames, handles, points, and the shape that an arrow would hold on to.
+//! All places are places on the screen, so that lines stay thin however large the drawing is.
+
+import editor.editor.{Editor, Line}
+import elements.board.{Board}
+import elements.element.{Element}
+import elements.handles.{Handle, Hold, handles_of}
+import elements.outline.{outline_of}
+import elements.selection.{Selection}
+import elements.targets.{binding_reach}
+import vec.{Bounds, Vec}
+
+export enum Tone {
+  case chosen
+  case group
+  case locked
+}
+
+/// A frame around something. Its corners may be turned.
+export struct Edge {
+  corners: List<Vec>
+  tone: Tone = .chosen
+  /// How long a dash is, and the gap after it.
+  dash: (float, float)? = none
+}
+
+/// A point of a line, or the middle of a piece that can be bent.
+export struct Dot {
+  at: Vec
+  radius: float
+  is_middle: bool = false
+  is_chosen: bool = false
+  /// On top of another one.
+  is_doubled: bool = false
+  is_hovered: bool = false
+}
+
+export struct Knob {
+  at: Vec
+  handle: Handle
+}
+
+/// The shape that an arrow would hold on to, with the middles of its sides.
+export struct Mooring {
+  id: string
+  outline: List<Vec>
+  width: float
+  /// The middle that the arrow would snap to.
+  middle: Vec? = none
+  /// A middle that is near.
+  near: Vec? = none
+}
+
+export extend Editor {
+  func frame_around(box: Bounds, angle: float, away: float) -> List<Vec> =
+    box.grown(away / camera.zoom).corners.map(p => camera.on_screen(p.turned(box.center, angle)))
+
+  /// Whether what is selected shows a frame. A line shows its points instead.
+  func shows_frames(hold: Hold) -> bool {
+    if new != none || laying != none || is_editing_line || writing != none { return false }
+    let one = single else { return has_selection }
+    if !one.kind.is_linear || one.is_locked { return true }
+    return handle_frame(is_touched: hold == .touch) != none
+  }
+
+  func edges(hold: Hold) -> List<Edge> {
+    var out: List<Edge> = []
+    if let id = unlockable {
+      let some = board.all.filter(e => e.id == id || e.groups.contains(id))
+      if !some.is_empty {
+        out.push(Edge(frame_around(board.bounds_of(some), 0.0, 4.0), tone: .locked, dash: (8.0, 4.0)))
+      }
+    }
+    if !shows_frames(hold) { return out }
+    for e in selected {
+      if e.groups.any(g => selection.groups.contains(g)) { continue }
+      out.push(Edge(
+        frame_around(board.frame(e), e.angle, 4.0),
+        tone: if e.is_locked { .locked } else { .chosen },
+        dash: if e.is_locked { (8.0, 4.0) } else { none },
+      ))
+    }
+    let groups = selection.groups.to_list().concat(if let open = selection.open { [open] } else { [] })
+    for group in groups {
+      let some = board.all.filter(e => e.groups.contains(group))
+      if some.is_empty { continue }
+      let tone = if some.any(e => e.is_locked) { Tone.locked } else { Tone.group }
+      out.push(Edge(frame_around(board.bounds_of(some), 0.0, 4.0), tone: tone, dash: (8.0, 4.0)))
+    }
+    if selected.count > 1 && act != .turning && !selected.any(e => e.is_locked) {
+      out.push(Edge(frame_around(board.bounds_of(selected), 0.0, 4.0), dash: (2.0, 2.0)))
+    }
+    return out
+  }
+
+  func knobs(hold: Hold) -> List<Knob> {
+    if !shows_frames(hold) || (selected.count > 1 && act == .turning) { return [] }
+    let frame = handle_frame(is_touched: hold == .touch) else { return [] }
+    return handles_of(frame, camera.zoom, hold).map(
+      h => Knob(camera.on_screen(frame.place(h, camera.zoom)), h),
+    )
+  }
+
+  /// The points of the selected line.
+  computed dots: List<Dot> = dots_of(line)
+
+  func dots_of(line: Line?) -> List<Dot> {
+    let known = line else { return [] }
+    let element = board.get(known.id) else { return [] }
+    if laying != none || new != none || element.is_locked || writing != none { return [] }
+    let radius = if known.is_open { 10.0 } else { 5.0 }
+    let last = element.points.count - 1
+    var out: List<Dot> = []
+    let places = element.points.map(p => camera.on_screen(board.on_board(element, p)))
+    for (i, place) in places.enumerated() {
+      let other = if i == last { places[0] } else { places[max(i - 1, 0)] }
+      let is_doubled = i > 0 && !(i == last && element.is_polygon) && place.distance(other) < 2.0
+      out.push(Dot(
+        place,
+        radius: radius * if is_doubled && known.is_open { 1.5 } else if is_doubled { 2.0 } else { 1.0 },
+        is_chosen: known.is_open
+          && (known.points.contains(i) || (element.is_polygon && i == last && known.points.contains(0))),
+        is_doubled: is_doubled,
+        is_hovered: hover.point == i && act == .nothing,
+      ))
+    }
+    for piece in open_pieces(element) {
+      out.push(Dot(
+        camera.on_screen(board.middle_of_piece(element, piece)),
+        radius: 5.0,
+        is_middle: true,
+        is_hovered: hover.piece == piece && act == .nothing,
+      ))
+    }
+    return out
+  }
+
+  /// The shape that the pointer would bind an arrow to, or write in.
+  computed mooring: Mooring? = mooring_of(hover.target)
+
+  func mooring_of(id: string?) -> Mooring? {
+    let shape = board.get(id) else { return none }
+    let center = board.center(shape)
+    let outline = outline_of(shape).sides.map(s => camera.on_screen(s.from.turned(center, shape.angle)))
+    let width = shape.look.width.clamp(1.75, 4.0) * camera.zoom / max(camera.zoom, 0.25)
+    let is_arrow = tool == .arrow || line_element()?.kind == .arrow
+    if !is_arrow || !snaps_to_middles || has_grid || shape.kind == .text {
+      return Mooring(shape.id, outline, width)
+    }
+    let place = camera.on_board(hover.at)
+    let reach = binding_reach(camera.zoom) + shape.look.width / 2.0
+    let near = board.side_middles(shape).min_by(p => p.distance(place))
+    let is_near = near.map(p => p.distance(place) <= reach * 2.0) ?? false
+    return Mooring(
+      shape.id,
+      outline,
+      width,
+      middle: hover.middle.map(p => camera.on_screen(p)),
+      near: if is_near && !board.is_inside(shape, place) { near.map(p => camera.on_screen(p)) } else { none },
+    )
+  }
+}
+
+func editor_with(elements: List<Element>, chosen: List<string>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(elements))
+  editor.select(Selection.of(chosen))
+  return editor
+}
+
+const card = Element(id: "a", kind: .rectangle, x: 10.0, y: 10.0, width: 100.0, height: 50.0)
+const line = card.with(id: "l", kind: .line, points: [.zero, Vec(100.0, 50.0)])
+
+test "a frame is four pixels away, however large the drawing is" {
+  var editor = editor_with([card], chosen: ["a"])
+  editor.camera = editor.camera.with(zoom: 2.0)
+  expect editor.edges(.mouse).map(e => e.corners[0]) == [Vec(16.0, 16.0)]
+  expect editor.knobs(.mouse).count == 5 && editor.knobs(.touch).count == 9
+}
+
+test "several elements have a frame each, and one around all" {
+  let editor = editor_with([card, card.with(id: "b", x: 200.0)], chosen: ["a", "b"])
+  expect editor.edges(.mouse).map(e => e.dash == none) == [true, true, false]
+}
+
+test "a group has one dashed frame" {
+  let editor =
+    editor_with([card.with(groups: ["g"]), card.with(id: "b", x: 200.0, groups: ["g"])], chosen: ["a", "b"])
+  expect editor.edges(.mouse).filter(e => e.tone == .group).count == 1
+}
+
+test "a line of two points shows its points and their middle, and no frame" {
+  let editor = editor_with([line], chosen: ["l"])
+  expect editor.edges(.mouse).is_empty && editor.knobs(.mouse).is_empty
+  expect editor.dots.map(d => d.is_middle) == [false, false, true]
+  expect editor.dots[2].at == Vec(60.0, 35.0)
+}

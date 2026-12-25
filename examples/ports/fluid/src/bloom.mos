@@ -1,0 +1,67 @@
+//! The glow around bright smoke. It is made anew for each picture, from the smoke alone.
+
+import field.{Field, Raster}
+import light.{Light}
+import settings.{Settings}
+import shaders
+
+/// What `apply_bloom` of the original leaves in its frame buffer.
+export func bloom(dye: Field<Light>, settings: Settings, aspect: float) -> Field<Light> {
+  let grid = Raster.fitting(settings.bloom_resolution, aspect)
+  let knee = settings.bloom_threshold * settings.bloom_soft_knee + 0.0001
+  let bright = grid.from((x, y) => shaders.bloom_prefilter(dye.at(x, y), settings.bloom_threshold, knee))
+  // Smaller and smaller, so that a few neighbors reach far.
+  var levels: List<Field<Light>> = []
+  for size in bloom_grids(grid, settings.bloom_iterations) {
+    levels.push(bloom_blur(levels.last ?? bright, size))
+  }
+  if levels.count < 2 { return grid.filled(.zero()) }
+  let back = levels.reversed()
+  // And larger again. On its way, the far glow takes the nearer ones with it.
+  let glow = back.drop(1).fold(back[0], (glow, level) => bloom_blur(glow, level.grid).adding(level))
+  return bloom_blur(glow, grid).map(it => it.multiplied(settings.bloom_intensity))
+}
+
+/// Half as many cells each time, as long as there are two.
+export func bloom_grids(grid: Raster, iterations: int) -> List<Raster> = (1..iterations)
+  .map(i => Raster(grid.width >> i, grid.height >> i))
+  .take_while(it => it.width >= 2 && it.height >= 2)
+
+/// The middle between the four neighbors, one cell of `field` away. On a grid of half the size, each of them lies between four cells.
+func bloom_blur(field: Field<Light>, grid: Raster) -> Field<Light> {
+  let across = 1.0 / float(field.grid.width)
+  let up = 1.0 / float(field.grid.height)
+  return grid.from(
+    (x, y) => field
+      .at(x - across, y)
+      .adding(field.at(x + across, y))
+      .adding(field.at(x, y + up))
+      .adding(field.at(x, y - up))
+      .multiplied(0.25),
+  )
+}
+
+test "each level has half as many cells to each side, down to two" {
+  expect bloom_grids(Raster(205, 128), 8)
+    == [Raster(102, 64), Raster(51, 32), Raster(25, 16), Raster(12, 8), Raster(6, 4), Raster(3, 2)]
+  expect bloom_grids(Raster(205, 128), 2).count == 2
+}
+
+test "dim smoke doesn't glow, and bright smoke does so evenly to all sides" {
+  let settings = Settings(bloom_resolution: 16)
+  let grid = Raster(16, 16)
+  let dim = bloom(grid.filled(Light(0.15, 0.1, 0.0)), settings, 1.0)
+  expect dim == grid.filled(Light.zero())
+  let spot =
+    grid.from((x, y) => if x > 0.4 && x < 0.6 && y > 0.4 && y < 0.6 { Light(2.0, 0.0, 0.0) } else { .zero() })
+  let rows = bloom(spot, settings, 1.0).cells.map(it => it.red).chunked(16)
+  expect rows[8][8] > rows[8][12] && rows[8][12] > rows[8][15] && rows[8][15] > 0.0
+  for (row, mirrored) in rows.zip(rows.reversed()) {
+    for (a, b) in row.zip(mirrored) { expect (a - b).abs() < 0.000000001 }
+  }
+}
+
+test "a glow needs two levels" {
+  let bright = Raster(4, 4).filled(Light(2.0, 2.0, 2.0))
+  expect bloom(bright, Settings(bloom_resolution: 4), 1.0) == Raster(4, 4).filled(Light.zero())
+}

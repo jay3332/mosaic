@@ -230,6 +230,9 @@ impl<'p> Reach<'p> {
                 self.visit(Item::Func(*func), self.at);
             }
         }
+        if let Some(pixel) = &of.pixel {
+            self.visit(Item::Func(pixel.func), self.at);
+        }
         if let Some(implements) = &of.implements {
             for func in &implements.methods {
                 self.visit(Item::Func(*func), self.program.funcs[*func].span);

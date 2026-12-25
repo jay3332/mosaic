@@ -1,0 +1,151 @@
+//! The tests of the original for its editors of controllers, of the tempo and of velocities.
+
+import lanes.{Lane, LaneItem, LanePoint, between, moved_items, seen_items}
+import midi.{volume}
+import snap.{Snap, SnapChoice}
+import track.{Note, Track}
+
+const lane: Lane = .controller(11)
+
+/// A track with items at ticks.
+func with_items(lane: Lane, items: List<(int, float)>) -> Track {
+  var track = Track(channel: 0)
+  for (tick, value) in items { let _ = track.put_item(lane, tick, value) }
+  return track
+}
+
+func pairs(track: Track, lane: Lane) -> List<(int, float)> = track.items(lane).map(i => (i.tick, i.value))
+
+func at(tick: int, value: float) -> LanePoint = LanePoint(tick: float(tick), value: value)
+
+/// Parts of 10 ticks.
+const tens: Snap = Snap(choice: SnapChoice(part: 64), timebase: 160)
+
+test "adds, gets, updates, and removes items" {
+  var track = with_items(lane, [(10, 64.0)])
+  let added = track.items(lane)[0]
+  expect added == LaneItem(id: 0, tick: 10, value: 64.0)
+  track.set_items(lane, [added.with(value: 100.0)])
+  expect pairs(track, lane) == [(10, 100.0)]
+  track.remove([added.id])
+  expect track.items(lane).is_empty
+}
+
+test "only sees items matching its own type" {
+  var track = Track(channel: 0)
+  for lane in [Lane.controller(7), .controller(10), .pitch_bend] { let _ = track.put_item(lane, 0, 1.0) }
+  for lane in [Lane.controller(7), .controller(10), .pitch_bend] { expect track.items(lane).count == 1 }
+  expect track.items(.tempo).is_empty
+}
+
+test "moveItems shifts tick and value, clamping the value" {
+  let items = [LaneItem(tick: 10, value: 64.0)]
+  expect moved_items(items, 5, 100.0, 127.0) == [LaneItem(tick: 15, value: 127.0)]
+  expect moved_items(items, -15, -100.0, 127.0) == [LaneItem(tick: 0, value: 0.0)]
+}
+
+test "removeRedundantItems keeps the source item and removes others at the same tick" {
+  var track = with_items(lane, [(10, 64.0), (30, 100.0)])
+  track.set_items(lane, [track.items(lane)[1].with(tick: 10)])
+  track.remove_covered(lane, [0])
+  expect track.items(lane) == [LaneItem(id: 0, tick: 10, value: 64.0)]
+}
+
+test "duplicateItems shifts a copy by the selection's tick span" {
+  var track = with_items(lane, [(10, 1.0), (30, 2.0)])
+  let ids = track.duplicate_items(lane, [0, 1])
+  // The copy of the first comes over the last, which is changed.
+  expect ids == [1, 2]
+  expect pairs(track, lane) == [(10, 1.0), (30, 1.0), (50, 2.0)]
+}
+
+test "createOrUpdateItemValue creates a new item when nothing is selected" {
+  var track = Track(channel: 0)
+  track.set_values_or_add(lane, [], 64.0, 10)
+  expect pairs(track, lane) == [(10, 64.0)]
+}
+
+test "createOrUpdateItemValue updates every selected item's value" {
+  var track = with_items(lane, [(10, 1.0), (20, 2.0)])
+  track.set_values_or_add(lane, [0, 1], 100.0, 999)
+  expect pairs(track, lane) == [(10, 100.0), (20, 100.0)]
+}
+
+test "updateItemsInRangeWithEasing replaces the range with an eased curve" {
+  var track = Track(channel: 0)
+  track.draw_line(lane, at(0, 0.0), at(20, 100.0), tens, t => t * t)
+  expect pairs(track, lane) == [(0, 0.0), (10, 25.0), (20, 100.0)]
+}
+
+test "updateItemsInRange replaces the range with a linear ramp" {
+  var track = with_items(lane, [(3, 9.0), (15, 9.0), (21, 9.0)])
+  track.draw_line(lane, at(0, 0.0), at(20, 100.0), tens)
+  expect pairs(track, lane) == [(0, 0.0), (10, 50.0), (20, 100.0), (21, 9.0)]
+}
+
+test "updateItemsInRangeWithEasing keeps the drag direction when drawn right to left" {
+  var track = Track(channel: 0)
+  track.draw_line(lane, at(20, 100.0), at(0, 0.0), tens, t => t * t)
+  expect pairs(track, lane) == [(0, 0.0), (10, 75.0), (20, 100.0)]
+}
+
+test "updateItemsInRange draws a descending ramp" {
+  var track = Track(channel: 0)
+  track.draw_line(lane, at(0, 100.0), at(20, 0.0), tens)
+  expect pairs(track, lane) == [(0, 100.0), (10, 50.0), (20, 0.0)]
+}
+
+test "a line leaves the item that it begins at" {
+  var track = with_items(lane, [(4, 7.0)])
+  track.draw_line(lane, at(4, 7.0), at(12, 20.0), tens)
+  expect pairs(track, lane) == [(0, 7.0), (4, 7.0), (10, 16.0)]
+}
+
+test "items are pasted in their own distance" {
+  var track = Track(channel: 0)
+  let _ = track.paste_items(lane, [LaneItem(tick: 0, value: 10.0), LaneItem(tick: 5, value: 20.0)], 100)
+  expect pairs(track, lane) == [(100, 10.0), (105, 20.0)]
+}
+
+test "getItemsInRangeWithPrevious includes the last item before the range" {
+  let items = with_items(lane, [(0, 1.0), (10, 2.0), (20, 3.0)]).items(lane)
+  expect seen_items(items, 15, 25).map(i => i.tick) == [10, 20]
+  expect seen_items(items.drop(2), 0, 10).is_empty
+}
+
+test "tempo items have beats in a minute" {
+  var track = with_items(.tempo, [(0, 120.0), (480, 90.0)])
+  expect pairs(track, .tempo) == [(0, 120.0), (480, 60000000.0 / 666666.0)]
+  // At the same tick there is only one tempo.
+  let _ = track.put_item(.tempo, 480, 60.0)
+  expect track.items(.tempo).map(i => i.value) == [120.0, 60.0]
+}
+
+test "updates tempo items across a quantized range" {
+  var track = Track()
+  track.draw_line(.tempo, at(0, 100.0), at(20, 120.0), tens)
+  expect track.items(.tempo).map(i => i.value.round()) == [100, 110, 120]
+}
+
+test "updateVelocityInRange interpolates velocity across the tick range" {
+  var track = Track(channel: 0)
+  let _ = track.add_notes([0, 50, 100].map(t => Note(tick: t, duration: 10, number: 60, velocity: 1)))
+  track.draw_velocity([], at(0, 20.0), at(100, 120.0))
+  // The last one begins where the line ends, and that is not part of it.
+  expect track.notes.map(n => n.velocity) == [20, 70, 1]
+  track.draw_velocity([2], at(120, 90.0), at(0, 90.0))
+  expect track.notes.map(n => n.velocity) == [20, 70, 90]
+}
+
+test "a value between two points" {
+  expect between(at(0, 0.0), at(3, 10.0), 1.0, t => t) == 3.0
+  expect between(at(5, 0.0), at(5, 10.0), 1.0, t => t) == 10.0
+  expect between(at(0, 0.0), at(10, 10.0), 50.0, t => t) == 10.0
+}
+
+test "what is shown as 0" {
+  expect Lane.controller(10).zero == 64
+  expect Lane.controller(volume).zero == 0
+  expect Lane.pitch_bend.zero == 8192
+  expect Lane.pitch_bend.highest == 16383.0
+}

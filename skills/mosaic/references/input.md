@@ -47,18 +47,24 @@ component TaskCard {
 - The innermost view with `on click` gets the click. The ones around it don't.
 - A `drag` goes from `.started`, which comes with the press, to `.ended`, also when it was only a click. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
 - A drag that ends isn't yet one that was meant: ask for more than 10px before you act on it, or a click with an unsteady hand does both.
+- A `Drag` doesn't know which keys and which button are held. Where Shift, Alt or the right button mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.
+- `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
+- A view with `on context_menu` needs `focusable: true` and a `label` too, or the menu key of the keyboard doesn't reach it.
 - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there, so a shortcut that has to work in both is handled in both.
+- Letters as shortcuts, such as `p` for the pencil, are also heard while somebody types into a field. Keep a state for "is typing" in a service, with `on focus` and `on blur` on a `Box` around the field that stays when the field goes, and ask it first in `on key`. Test it: type such a letter into every field.
+- Enter and Space, too: an `on key` around buttons that uses both leaves nobody a way to press one with the keyboard. Let `on focus` and `on blur` around the rows of buttons say that the keyboard is there, and answer `false` to these two keys then. Test it: `find(.button, "Undo").focus()`, then `press(.enter)`.
 - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
 
 ## Focus
 
 - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
 - `autofocus: true` is for the first field of a dialog or a search page.
-- `focus.to("name")` with `consume focus` moves it to the view with `id: "name"` in this component, such as the first field with a mistake.
-- Dialogs and sheets take the focus and give it back.
+- `focus.to("name")` with `consume focus` moves it to the view with `id: "name"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens and nothing is said, so try it.
+- Dialogs and sheets take the focus and give it back when they close. For another place then, or for a view that only comes with the same change, wait for the change: `watch visits { focus.to("visit-3") }`.
+- `focusable: true` on a `Section` and `focus.to` bring its beginning into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.
 - A page that scrolls and listens to keys: `on key` on the `Column`, and `focusable: true, autofocus: true` on the `Scroll` in it. Keys don't scroll what is inside of the view with the focus.
-- A button that turns itself off or goes away with its own press loses the focus, and then no handler of the page hears a key. Say where it goes, with `focus.to`.
+- A button that turns itself off or goes away with its own press loses the focus, and then no handler of the page hears a key. Say where it goes, with `focus.to`. When a row is deleted, that is the next row, or the one before if it was the last, or what stands there instead when the list is empty.
 - `focus_ring: .clear` also takes the ring from everything inside. Set `focus_ring: color.focus` again there.
 - In a grid or a calendar with one stop for Tab, the cell with `tab_index: 0` must be there and not disabled. Clamp its position at the start, with each key and when the page turns, and try it with Tab.
 

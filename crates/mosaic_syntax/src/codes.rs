@@ -87,7 +87,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("syntax.encoding", "A source file is text in UTF-8."),
     (
         "syntax.escape",
-        "Escapes are `\\n \\r \\t \\\\ \\\" \\' \\0 \\$ \\u{…}`.",
+        "Escapes are `\\n \\r \\t \\\\ \\\" \\' \\0 \\$ \\u{…}`. In `#\"…\"#` nothing is special.",
     ),
     (
         "syntax.event",

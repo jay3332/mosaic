@@ -14,6 +14,10 @@ const a: List<int>= []
 ---
 const a = p.0.1 + p?.0
 ---
+const a = p?
+  .0
+  .1
+---
 const a = 1..<b.count
 ---
 const a = 1.5.floor() + 2.abs()
@@ -171,3 +175,15 @@ const a = forall b, c in d where e { b
 }
 ---
 const a = 1kb + 0.001kb + 1.5mb + 00x
+---
+const a = #"\d+ "quoted" $5 ${b} {c}"#
+---
+const a = ##"a "# b"## + #""# + "${#"\"#}"
+---
+const a = #"""
+  a "b" \
+    c"""#
+---
+func f() { match a { case #"\d"# => b case (c, #"""#"""#) => d } }
+---
+test #"a "b""# { }

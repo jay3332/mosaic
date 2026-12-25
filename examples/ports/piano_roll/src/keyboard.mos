@@ -1,0 +1,220 @@
+//! The keys at the side of the roll. Pressing them plays them. For drums there are names beside them.
+
+import desk.{desk}
+import editor.{editor}
+import instruments.{drum_name}
+import playback.{playback}
+import scales.{is_black, note_name}
+import track.{Note, Track}
+import track_colors.{track_tint}
+
+export const keys_width: px = 64px
+export const drums_width: px = 128px
+
+/// How much of the width a black key has.
+const black_part: float = 0.64
+
+/// The key at a point, where `exact` counts up from the lower edge of the lowest key. To the right of a black key
+/// there is the nearer one of the white ones beside it.
+export func pressed_key(x: float, exact: float, black_width: float) -> int {
+  let key = exact.floor().clamp(0, 127)
+  if x <= black_width || !is_black(key) { return key }
+  return if exact - float(key) >= 0.5 { key + 1 } else { key - 1 }
+}
+
+export struct KeyInk {
+  white: Color
+  black: Color
+  line: Color
+  label: Color
+  lit: Color
+  font: Font
+}
+
+draw Keys(offset: int, per_key: float, lit: List<int>, scale: List<int>, ink: KeyInk) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width, size.height), ink.white)
+    let first = min(127 - (float(offset) / per_key).floor(), 127)
+    let last = max(127 - ((float(offset) + size.height / 1px) / per_key).ceil(), 0)
+    let high = 1px * per_key
+    let top = (key: int) => 1px * (float(127 - key) * per_key - float(offset))
+    for key in last..first {
+      if !is_black(key) {
+        // A white key reaches under the black ones beside it.
+        let above = if is_black(key + 1) { high / 2 } else { 0px }
+        let below = if is_black(key + 11) { high / 2 } else { 0px }
+        let body = Rect(0px, top(key) - above, size.width, high + above + below)
+        if lit.contains(key) { canvas.fill_rect(body, ink.lit) }
+        if scale.contains(key % 12) {
+          canvas.fill_rect(Rect(size.width - 4px, body.y + 1px, 3px, body.height - 2px), ink.lit, 1px)
+        }
+        let edge = body.bottom - 0.5px
+        canvas.line(Point(0px, edge), Point(size.width, edge), Stroke(1px, ink.line))
+      }
+    }
+    let wide = size.width * black_part
+    for key in last..first {
+      if is_black(key) {
+        let body = Rect(0px, top(key) + 0.5px, wide, high - 1px)
+        canvas.fill_rect(
+          Rect(-3px, body.y, wide + 3px, body.height),
+          if lit.contains(key) { ink.lit } else { ink.black },
+          2px,
+        )
+        if !lit.contains(key) {
+          canvas.fill_rect(
+            Rect(0px, body.y + 1px, wide - 3px, body.height * 0.35),
+            Color.white.faded(9%),
+            1px,
+          )
+        }
+        if scale.contains(key % 12) {
+          canvas.fill_rect(Rect(wide - 4px, body.y + 2px, 3px, body.height - 4px), ink.lit, 1px)
+        }
+      }
+    }
+    for key in last..first {
+      if key % 12 == 0 && per_key >= 9.0 {
+        let tint = if lit.contains(key) { ink.lit.readable() } else { ink.label }
+        let base = top(key) + high / 2 + ink.font.size * 0.36
+        canvas.text(note_name(key), Point(size.width - 6px, base), ink.font, tint, .end)
+      }
+    }
+  }
+}
+
+/// The keys of the notes that are held at a tick.
+export func sounding(track: Track, tick: float) -> List<int> = track
+  .notes_between(tick, tick + 1.0)
+  .filter(n => float(n.tick) <= tick && float(n.end) > tick)
+  .map(n => n.number)
+
+export component Keyboard {
+  consume desk
+  consume editor
+  consume playback
+
+  event menu?(at: Point)
+
+  state last: int? = none
+
+  computed is_drum: bool = editor.is_rhythm
+  computed start: px = if is_drum { drums_width } else { 0px }
+  /// The keys that go down: the one that is tried, or those of the track that is played.
+  computed down: List<int> = if let preview = playback.preview {
+    [preview.number]
+  } else if playback.is_playing {
+    sounding(editor.track, playback.heard)
+  } else {
+    []
+  }
+
+  func key(at: Point) -> int {
+    let exact = 128.0 - (at.y / 1px + float(desk.keys.offset)) / desk.keys.scale
+    return pressed_key((at.x - start) / 1px, exact, keys_width / 1px * black_part)
+  }
+
+  func play(at: Point) {
+    let key = key(at)
+    if key != last {
+      last = key
+      playback.start_preview(key)
+    }
+  }
+
+  func release() {
+    last = none
+    playback.end_preview()
+  }
+
+  Row(
+    width: start + keys_width,
+    height: .fill,
+    clip: true,
+    role: .group,
+    label: "Keys",
+    border_end: color.line,
+    on pointer_down(p) => if p.button == .primary { play(p.position) },
+    on pointer_move(p) => if last != none { play(p.position) },
+    on pointer_up => release(),
+    on pointer_cancel => release(),
+    on context_menu(p) => menu(p.position),
+    focusable: true,
+    focus_ring: .clear,
+    when focus_visible { set border = color.focus },
+  ) {
+    if is_drum { DrumNames(width: drums_width, height: .fill) }
+    Keys(
+      offset: desk.keys.offset,
+      per_key: desk.keys.scale,
+      lit: down,
+      scale: desk.scale?.keys ?? [],
+      ink: KeyInk(
+        white: color.key_white,
+        black: color.key_black,
+        line: color.key_line,
+        label: color.key_label,
+        lit: track_tint(editor.track, color.accent),
+        font: font.caption,
+      ),
+      width: keys_width,
+      height: .fill,
+    )
+  }
+}
+
+draw DrumPaint(offset: int, per_key: float, ink: Color, line: Color, face: Font) {
+  func paint(canvas: Canvas, size: Size) {
+    for key in 35..81 {
+      let top = 1px * (float(127 - key) * per_key - float(offset))
+      if top > -30px && top < size.height {
+        let edge = top + 1px * per_key - 0.5px
+        canvas.line(Point(0px, edge), Point(size.width, edge), Stroke(1px, line))
+        if per_key >= 11.0 {
+          let base = top + 1px * per_key / 2 + face.size * 0.36
+          canvas.text(drum_name(key) ?? "", Point(size.width - 8px, base), face, ink, .end)
+        }
+      }
+    }
+  }
+}
+
+component DrumNames {
+  consume desk
+
+  DrumPaint(
+    offset: desk.keys.offset,
+    per_key: desk.keys.scale,
+    ink: color.text_muted,
+    line: color.grid,
+    face: font.caption,
+    width: .fill,
+    height: .fill,
+  )
+}
+
+test "white and black keys" {
+  expect pressed_key(10.0, 60.5, 41.0) == 60
+  expect pressed_key(10.0, 61.5, 41.0) == 61
+  expect pressed_key(60.0, 60.5, 41.0) == 60
+}
+
+test "to the right of a black key is the nearer white one" {
+  expect pressed_key(60.0, 61.7, 41.0) == 62
+  expect pressed_key(60.0, 61.2, 41.0) == 60
+}
+
+test "nothing is outside of the keys" {
+  expect pressed_key(10.0, -3.0, 41.0) == 0
+  expect pressed_key(60.0, 128.9, 41.0) == 127
+}
+
+test "the keys of notes that are held" {
+  var track = Track(channel: 0)
+  let _ = track.add_note(Note(tick: 0, duration: 100, number: 60))
+  let _ = track.add_note(Note(tick: 50, duration: 100, number: 64))
+  expect sounding(track, 0.0) == [60]
+  expect sounding(track, 99.5) == [60, 64]
+  expect sounding(track, 100.0) == [64]
+  expect sounding(track, 150.0) == []
+}
