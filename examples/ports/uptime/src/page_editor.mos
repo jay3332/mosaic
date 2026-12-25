@@ -1,0 +1,342 @@
+//! Changes a status page: its groups and monitors, their order, and what stands in no place on the page.
+
+import addresses.{Address}
+import config.{config}
+import inputs.{NumberInput}
+import pieces.{FormDialog}
+import public_page.{Entry, Group, PageTheme, PublicPage}
+import texts
+
+// Every line has the same height while the page is edited, so the place under the pointer can be worked out
+const head_height: px = 52px
+const line_height: px = 52px
+const group_gap: px = 20px
+
+/// A place between two lines.
+struct Gap {
+  group: int
+  at: int
+}
+
+/// The gap that is next to a point `y` below the top of the first group. A group without lines has the height of one.
+func gap_at(groups: List<Group>, y: px) -> Gap? {
+  var top = 0px
+  for group in groups {
+    let lines = line_height * max(group.entries.count, 1)
+    if y < top + head_height + lines + group_gap / 2 || group.id == groups.last?.id {
+      let at = ((y - top - head_height) / line_height).round().clamp(0, high: group.entries.count)
+      return Gap(group.id, at: at)
+    }
+    top += head_height + lines + group_gap
+  }
+  return none
+}
+
+/// How far a line is below the top of the first group.
+func top_of(groups: List<Group>, monitor: int) -> px {
+  var top = 0px
+  for group in groups {
+    if let i = group.entries.find_index(e => e.monitor == monitor) {
+      return top + head_height + line_height * i
+    }
+    top += head_height + line_height * max(group.entries.count, 1) + group_gap
+  }
+  return top
+}
+
+export component GroupsEditor {
+  property page: PublicPage
+  event page_change(page: PublicPage)
+  consume config
+  /// Where the line that is held would go.
+  state gap: Gap? = none
+  /// The monitor that was moved last. In another group it gets another line, which must have the keyboard again.
+  state moved: int? = none
+
+  func step(monitor: int, by: int) {
+    moved = monitor
+    var new = page
+    new.step(monitor, by: by)
+    page_change(new)
+  }
+  func drop(monitor: int) {
+    if let place = gap {
+      var new = page
+      new.move(monitor, to_group: place.group, at: place.at)
+      page_change(new)
+    }
+    gap = none
+  }
+
+  Column(gap: group_gap) {
+    for (g, group) in page.groups.enumerated() key group.id {
+      Column(
+        border: color.line,
+        radius: radius.lg,
+        background: color.surface_raised,
+        shadow: shadow.sm,
+        // A line that is held must be above the other groups, too
+        z: if gap != none && group.entries.any(e => e.monitor == moved) { 1 } else { 0 },
+      ) {
+        Row(height: head_height, pad_start: space.md, pad_end: space.sm, gap: space.xs) {
+          TextField(
+            label: texts.group_title,
+            hide_label: true,
+            value: group.name,
+            fill: true,
+            on change(name) {
+              var new = page
+              new.groups[g].name = name
+              page_change(new)
+            },
+          )
+          IconButton(
+            icon: .arrow_up,
+            label: texts.move_up,
+            disabled: g == 0,
+            on click {
+              var new = page
+              new.step_group(group.id, by: -1)
+              page_change(new)
+            },
+          )
+          IconButton(
+            icon: .arrow_down,
+            label: texts.move_down,
+            disabled: g == page.groups.count - 1,
+            on click {
+              var new = page
+              new.step_group(group.id, by: 1)
+              page_change(new)
+            },
+          )
+          IconButton(
+            icon: .x,
+            label: "${texts.remove} ${group.name}",
+            on click => page_change(page.with(groups: page.groups.filter(o => o.id != group.id))),
+          )
+        }
+        if group.entries.is_empty {
+          Box(height: line_height, align: .center) { Text(texts.page_no_monitors, color: color.text_muted) }
+        }
+        for (i, entry) in group.entries.enumerated() key entry.monitor {
+          EntryEditor(
+            entry,
+            name: config.tree.get(entry.monitor)?.name ?? "",
+            own_url: config.tree.get(entry.monitor)?.question.url ?? "",
+            has_line: gap == Gap(group.id, at: i),
+            takes_focus: moved == entry.monitor,
+            on hold(y) {
+              moved = entry.monitor
+              gap = gap_at(page.groups, top_of(page.groups, entry.monitor) + y)
+            },
+            on drop => drop(entry.monitor),
+            on cancel => gap = none,
+            on step(by) => step(entry.monitor, by),
+            on entry_change(entry) {
+              var new = page
+              new.change(entry)
+              page_change(new)
+            },
+            on remove {
+              var new = page
+              new.forget(entry.monitor)
+              page_change(new)
+            },
+          )
+        }
+        if gap == Gap(group.id, at: group.entries.count) { DropLine() }
+      }
+    }
+  }
+}
+
+component DropLine {
+  Box(height: 0px, z: 2) {
+    Box(height: 3px, width: .fill, offset_y: -1.5px, radius: radius.full, background: color.accent)
+  }
+}
+
+component EntryEditor {
+  property entry: Entry
+  property name: string
+  /// The address that is asked.
+  property own_url: string
+  property has_line: bool
+  property takes_focus: bool
+  event hold(y: px)
+  event drop()
+  event cancel()
+  event step(by: int)
+  event entry_change(entry: Entry)
+  event remove()
+  state held: px? = none
+  state is_open = false
+
+  func turn(k: Key) -> bool {
+    if k.is(.up) {
+      step(-1)
+    } else if k.is(.down) {
+      step(1)
+    } else {
+      return false
+    }
+    return true
+  }
+
+  func drag(d: Drag) {
+    match d.phase {
+      case started | moved {
+        held = d.offset.y
+        // The handle is in the middle of its line
+        hold(line_height / 2 + d.offset.y)
+      }
+      case ended {
+        held = none
+        drop()
+      }
+      case cancelled {
+        held = none
+        cancel()
+      }
+    }
+  }
+
+  Column(z: if held == none { 0 } else { 1 }) {
+    if has_line { DropLine() }
+    Row(
+      height: line_height,
+      pad_start: space.md,
+      pad_end: space.sm,
+      gap: space.sm,
+      border_top: color.line,
+      offset_y: held ?? 0px,
+      background: if held == none { .clear } else { color.surface_raised },
+      shadow: if held == none { .off } else { shadow.lg },
+      // The line below shows where it would go
+      opacity: if held == none { 100% } else { 85% },
+    ) {
+      Box(
+        role: .button,
+        label: "$name: ${texts.move_up}, ${texts.move_down}",
+        size: 28px,
+        align: .center,
+        radius: radius.sm,
+        color: color.text_muted,
+        cursor: .grab,
+        when hovered { set background = color.hover },
+        focusable: true,
+        autofocus: takes_focus,
+        on drag(d) => drag(d),
+        on key(k) => turn(k),
+      ) { Icon(.grip_vertical, size: 16px) }
+      Text(name, fill: true, min_width: 0px, overflow: .ellipsis)
+      IconButton(
+        icon: .link,
+        label: texts.monitor_setting(name),
+        active: entry.is_linked,
+        on click => is_open = true,
+      )
+      IconButton(icon: .x, label: "${texts.remove} $name", on click => remove())
+    }
+    if is_open {
+      EntryDialog(
+        entry,
+        name: name,
+        own_url: own_url,
+        on entry_change(entry) => entry_change(entry),
+        on close => is_open = false,
+      )
+    }
+  }
+}
+
+component EntryDialog {
+  property entry: Entry
+  property name: string
+  property own_url: string
+  event entry_change(entry: Entry)
+  event close()
+  state draft: Entry = entry
+
+  FormDialog(
+    title: texts.monitor_setting(name),
+    actions: Button(
+      use Primary,
+      on click {
+        entry_change(draft)
+        close()
+      },
+    ) { texts.save },
+    on close => close(),
+  ) {
+    Checkbox(label: texts.link_to_url, hint: texts.link_hint, value: bind draft.is_linked)
+    if draft.is_linked {
+      TextField(
+        label: texts.custom_url,
+        hint: texts.custom_url_hint,
+        placeholder: Address.parse(own_url)?.text ?? "https://",
+        value: bind draft.url,
+        input: .url,
+      )
+    }
+  }
+}
+
+/// What can't be changed on the page itself.
+export component PageSettings {
+  property page: PublicPage
+  event page_change(page: PublicPage)
+
+  Column(gap: space.lg) {
+    TextField(label: texts.slug, value: page.slug, on change(v) => page_change(page.with(slug: v)))
+    NumberInput(
+      label: texts.refresh_every,
+      value: float(page.refresh_every),
+      unit: "s",
+      least: 5,
+      hint: texts.refresh_hint(max(page.refresh_every, 5)),
+      on change(v) => page_change(page.with(refresh_every: v.floor())),
+    )
+    Select(
+      label: texts.theme,
+      options: PageTheme.cases,
+      name: t => texts.page_theme_name(t),
+      value: page.theme,
+      on change(v) => page_change(page.with(theme: v)),
+    )
+    Switch(
+      label: texts.show_tags,
+      value: page.shows_tags,
+      on change(v) => page_change(page.with(shows_tags: v)),
+    )
+    Switch(
+      label: texts.show_powered_by,
+      value: page.shows_powered_by,
+      on change(v) => page_change(page.with(shows_powered_by: v)),
+    )
+    Switch(
+      label: texts.show_only_last,
+      value: page.shows_only_last,
+      on change(v) => page_change(page.with(shows_only_last: v)),
+    )
+  }
+}
+
+test "the gap under a point" {
+  let groups = [
+    Group(1, name: "a", entries: [Entry(1), Entry(2)]),
+    Group(2, name: "b"),
+    Group(3, name: "c", entries: [Entry(3)]),
+  ]
+  expect gap_at(groups, -40px) == Gap(1, at: 0)
+  expect gap_at(groups, head_height + 10px) == Gap(1, at: 0)
+  expect gap_at(groups, head_height + 60px) == Gap(1, at: 1)
+  expect gap_at(groups, head_height + 104px) == Gap(1, at: 2)
+  expect gap_at(groups, top_of(groups, 3)) == Gap(3, at: 0)
+  expect gap_at(groups, 900px) == Gap(3, at: 1)
+  expect top_of(groups, 1) == head_height
+  // Group b has nothing in it, and is as high as if it had one line
+  expect top_of(groups, 3) == head_height * 3 + line_height * 3 + group_gap * 2
+  expect gap_at([], 0px) == none
+}

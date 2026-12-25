@@ -7,8 +7,8 @@ use super::func::Modifiers;
 use super::naming::Case;
 use super::recover::is_closer;
 use crate::ast::{
-    Component, Gesture, Ident, Member, MemberKind, Param, Phase, Platform, Primitive, Service,
-    Spec, SpecClause, SpecClauseKind,
+    Component, Const, Expr, ExprKind, Gesture, Ident, Member, MemberKind, Param, Phase, Platform,
+    Primitive, Service, Spec, SpecClause, SpecClauseKind, Type, TypeKind,
 };
 use crate::token::TokenKind as T;
 
@@ -70,6 +70,10 @@ impl Parser<'_> {
         self.members("`state`, `computed`, `func`, `consume` or `}`", |p, _| {
             p.member(Owner::Service, &mut members);
         });
+        let leaves_open = |m: &Member| matches!(&m.kind, MemberKind::Func(f) if f.body.is_none() && !f.is_intrinsic);
+        if implementation || !members.iter().any(leaves_open) {
+            self.need_values(&mut members, implementation);
+        }
         Service {
             name,
             implements,
@@ -77,16 +81,65 @@ impl Parser<'_> {
         }
     }
 
+    /// Reports values that are left open where nothing else is, or in an implementation.
+    fn need_values(&mut self, members: &mut [Member], implementation: bool) {
+        for member in members {
+            let MemberKind::Open {
+                is_computed,
+                name,
+                ty,
+            } = &member.kind
+            else {
+                continue;
+            };
+            let (is_computed, name, ty) = (*is_computed, *name, ty.clone());
+            let word = if is_computed { "computed" } else { "state" };
+            let at = ty.span.at_end();
+            let mut diagnostic = Diagnostic::error(
+                "syntax.missing_value",
+                at,
+                format!("`{word}` needs a value: `{} = …`", name.name),
+            );
+            if !implementation {
+                diagnostic = diagnostic.note(
+                    "a service leaves values to its implementations only if it has a function without a body, too",
+                );
+            }
+            self.report(diagnostic);
+            let value = Expr {
+                span: at,
+                kind: ExprKind::Error,
+            };
+            let decl = Const {
+                name,
+                ty: Some(ty),
+                value,
+            };
+            member.kind = match is_computed {
+                true => MemberKind::Computed {
+                    is_async: false,
+                    decl,
+                },
+                false => MemberKind::State(decl),
+            };
+        }
+    }
+
     /// `layout L(…) { … }` or `draw D(…) { … }`
     pub(super) fn primitive(&mut self, word: &'static str) -> Primitive {
         self.bump();
         let name = self.type_name(&format!("`{word}`"), word);
+        self.no_type_params(&format!("a `{word}`"));
         let after_name = self.prev.span.end;
+        let open = self.pos;
         let mut params = self.optional_params();
-        // Where another parameter would be written, and what stands before it.
-        let place = match self.prev.span.end {
-            end if end == after_name => (end, "("),
-            end => (end - 1, if params.is_empty() { "" } else { ", " }),
+        // Where another parameter would be written, and what stands before it. Nobody knows without the `)`.
+        let place = match self.prev.span {
+            last if last.end == after_name => Some((last.end, "(")),
+            last => self
+                .pair(open)
+                .filter(|close| self.tokens[*close].span == last)
+                .map(|_| (last.end - 1, if params.is_empty() { "" } else { ", " })),
         };
         let mut properties = Vec::new();
         let mut funcs = Vec::new();
@@ -97,7 +150,7 @@ impl Parser<'_> {
                 properties.push(p.property_as_param(docs.is_some(), &mut params));
                 return;
             }
-            p.member_words();
+            p.member_words(true);
             if p.at(T::Spec) && p.nth(1) == T::LBrace {
                 specs.push(p.spec());
                 return;
@@ -139,11 +192,12 @@ impl Parser<'_> {
         &mut self,
         word: &str,
         name: Ident,
-        (at, before): (u32, &str),
+        place: Option<(u32, &str)>,
         properties: &[(Span, Span, bool)],
     ) {
         let written: Vec<&str> = properties.iter().map(|p| self.slice(p.1)).collect();
         let written = written.join(", ");
+        let (at, before) = place.unwrap_or((name.span.end, "("));
         // With what is there already.
         let there = &self.text[name.span.end as usize..at as usize];
         let shown = match written.contains('\n') || there.contains('\n') {
@@ -161,7 +215,7 @@ impl Parser<'_> {
         for (word, ..) in &properties[1..] {
             diagnostic = diagnostic.label(*word, "and this");
         }
-        if properties.iter().all(|p| !p.2) {
+        if place.is_some() && properties.iter().all(|p| !p.2) {
             let end = if before == "(" { ")" } else { "" };
             let mut edits = vec![self.edit(at, at, format!("{before}{written}{end}"))];
             for (word, rest, _) in properties {
@@ -195,6 +249,7 @@ impl Parser<'_> {
     pub(super) fn gesture(&mut self) -> Gesture {
         self.bump();
         let name = self.type_name("`gesture`", "gesture");
+        self.no_type_params("a `gesture`");
         let params = self.optional_params();
         let mut members = Vec::new();
         let mut phases = Vec::new();
@@ -233,6 +288,7 @@ impl Parser<'_> {
     pub(super) fn platform(&mut self) -> Platform {
         self.bump();
         let name = self.type_name("`platform`", "platform view");
+        self.no_type_params("a `platform` view");
         let mut members = Vec::new();
         let mut impls = Vec::new();
         self.members("`property`, `event`, `impl` or `}`", |p, _| {
@@ -275,6 +331,7 @@ impl Parser<'_> {
                 MemberKind::Property(_)
                 | MemberKind::State(_)
                 | MemberKind::Computed { .. }
+                | MemberKind::Open { .. }
                 | MemberKind::Consume(_)
                 | MemberKind::Watch { .. }
                 | MemberKind::Mount { .. }
@@ -315,7 +372,7 @@ impl Parser<'_> {
 
     fn any_member(&mut self, owner: Owner, out: &mut Vec<Member>) {
         let mut docs = self.docs();
-        self.member_words();
+        self.member_words(owner != Owner::Service);
         if matches!(
             self.tok.kind,
             T::Ident | T::Var | T::Let | T::Const | T::Render
@@ -371,8 +428,14 @@ impl Parser<'_> {
                 let mut from = start;
                 loop {
                     let name = self.name("`state`", Case::Snake, "state");
-                    let decl = self.binding(name, "`state`");
-                    let kind = MemberKind::State(decl);
+                    let kind = match self.type_note() {
+                        Some(ty) if self.is_open(owner, name, &ty) => MemberKind::Open {
+                            is_computed: false,
+                            name,
+                            ty,
+                        },
+                        ty => MemberKind::State(self.initial(name, ty, "`state`")),
+                    };
                     out.push(self.finish_member(from, &mut docs, kind));
                     if !self.another(word) {
                         break;
@@ -381,12 +444,12 @@ impl Parser<'_> {
                 }
             }
             T::Computed if self.declares() => {
-                let kind = self.computed_member(false);
+                let kind = self.computed_member(owner, false);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
             T::Async if self.nth(1) == T::Computed => {
                 self.bump();
-                let kind = self.computed_member(true);
+                let kind = self.computed_member(owner, true);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
             T::Consume if self.declares() => {
@@ -500,11 +563,30 @@ impl Parser<'_> {
         }
     }
 
-    fn computed_member(&mut self, is_async: bool) -> MemberKind {
+    /// Whether a value is left open here: `state s: T` in a service.
+    fn is_open(&self, owner: Owner, name: Ident, ty: &Type) -> bool {
+        owner == Owner::Service
+            && !name.name.is_empty()
+            && !matches!(ty.kind, TypeKind::Error)
+            && !matches!(self.tok.kind, T::Eq | T::LBrace)
+            && !self.quiet()
+    }
+
+    fn computed_member(&mut self, owner: Owner, is_async: bool) -> MemberKind {
         self.bump();
         let name = self.name("`computed`", Case::Snake, "computed value");
-        let decl = self.binding(name, "`computed`");
-        MemberKind::Computed { is_async, decl }
+        let ty = self.type_note();
+        match ty {
+            Some(ty) if !is_async && self.is_open(owner, name, &ty) => MemberKind::Open {
+                is_computed: true,
+                name,
+                ty,
+            },
+            ty => MemberKind::Computed {
+                is_async,
+                decl: self.initial(name, ty, "`computed`"),
+            },
+        }
     }
 
     /// At a contextual keyword: true when a declaration follows rather than an expression.

@@ -1,0 +1,41 @@
+//! Menus that keep the press which closes them, and that close with Escape.
+
+/// A menu at the place of a press.
+export component PointMenu {
+  property at: Point
+  property label: string
+  property children: View
+  event close()
+
+  Box(width: 1px, height: 1px, offset_x: at.x, offset_y: at.y) {
+    ModalMenu(label: label, on close => close()) { children }
+  }
+}
+
+/// A button in a bar that opens a menu.
+export component BarMenu {
+  property label: string
+  property children: View
+  state is_open = false
+
+  Button(use Quiet, expanded: is_open, pad_x: space.md, on click => is_open = !is_open) {
+    label
+    if is_open {
+      ModalMenu(label: label, on close => is_open = false) { children }
+    }
+  }
+}
+
+// The press that closes a menu goes on to what is behind. The modal layer keeps it from drawing notes, and it takes
+// the focus, so that arrow keys and Escape work.
+component ModalMenu {
+  property label: string
+  property children: View
+  event close()
+
+  Layer(modal: true, anchor: .below, on dismiss => close()) {
+    Box(width: 240px) {
+      Menu(label: label, width: 240px, on close => close()) { children }
+    }
+  }
+}

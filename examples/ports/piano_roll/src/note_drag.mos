@@ -1,0 +1,227 @@
+//! A drag of notes, or of the region with its notes, worked out from where it began. So the way that the pointer
+//! took doesn't matter, only where it is.
+
+import note_editing.{highest_note}
+import region.{Edge, Region, Spot}
+import snap.{Snap, SnapChoice, nearest}
+import track.{Note}
+
+/// The shortest length of a note when nothing snaps.
+const shortest: int = 10
+
+/// Notes and the region after a part of a drag.
+export struct Dragged {
+  notes: List<Note>
+  region: Region? = none
+}
+
+export struct NoteDrag {
+  edge: Edge
+  /// All notes that move, as they were.
+  notes: List<Note>
+  /// The one under the pointer. Without one, the region is dragged.
+  grabbed: Note? = none
+  region: Region? = none
+  /// Where the drag began, with a whole key.
+  start: Spot
+
+  /// Everything at a spot. `free` is for a key that is held: then nothing snaps.
+  func at(spot: Spot, snap: Snap, free: bool = false) -> Dragged {
+    let snaps = snap.choice.is_on && !free
+    let least = if snaps { snap.length } else { shortest }
+    let tick_limits = tick_limits(least)
+    let wanted = float(anchor_tick) + spot.tick - start.tick
+    let ticks = tick_limits.put(if snaps { snap.round(wanted) } else { nearest(wanted) }) - anchor_tick
+    if edge != .center {
+      return Dragged(notes: resized(ticks, least), region: resized_region(ticks))
+    }
+    let keys = key_limits.put((spot.key - start.key).round())
+    // The region may go a little further than its notes, which keep their distances.
+    let later = max(ticks, -first)
+    let higher = note_limits.put(keys)
+    return Dragged(
+      notes: notes.map(n => n.with(tick: n.tick + later, number: n.number + higher)),
+      region: if grabbed == none { region?.moved(ticks, keys) } else { region },
+    )
+  }
+}
+
+/// The parts of the rules.
+extend NoteDrag {
+  /// What follows the pointer: the start of what is dragged, or its end.
+  computed anchor_tick: int = run(() => {
+    if let note = grabbed {
+      return if edge == .right { note.end } else { note.tick }
+    }
+    return (if edge == .right { region?.to } else { region?.from }) ?? 0
+  })
+
+  computed first: int = if notes.is_empty { 0 } else { notes.map(n => n.tick).min() }
+
+  /// The first note never goes before the start of the song.
+  func tick_limits(least: int) -> Limits {
+    if let note = grabbed {
+      return match edge {
+        case center => Limits(low: note.tick - first)
+        case left => Limits(low: note.tick - first, high: note.end - least)
+        case right => Limits(low: note.tick + least)
+      }
+    }
+    let region = region else { return Limits(low: 0) }
+    let longest = if notes.is_empty { 0 } else { notes.map(n => n.duration).max() }
+    let low = if notes.is_empty { 0 } else { region.from - first }
+    return match edge {
+      case center => Limits(low: low)
+      case left => Limits(low: low, high: min(region.to - least, region.from + longest - least))
+      case right => Limits(low: max(region.from + least, region.to - longest + least))
+    }
+  }
+
+  /// How far up and down the notes can go without one of them leaving the keyboard.
+  computed note_limits: Limits = run(() => {
+    if notes.is_empty { return Limits(low: 0) }
+    let numbers = notes.map(n => n.number)
+    return Limits(low: -numbers.min(), high: highest_note - numbers.max())
+  })
+
+  /// How far up and down the drag goes. A region can be one key beyond the ends of the keyboard.
+  computed key_limits: Limits = if let region = region, grabbed == none {
+    Limits(low: -1 - region.bottom, high: highest_note + 1 - region.top)
+  } else {
+    note_limits
+  }
+
+  /// Each note has its own limits: a short one stops before a long one when they are made shorter.
+  func resized(ticks: int, least: int) -> List<Note> {
+    if edge == .right {
+      return notes.map(n => n.with(duration: max(n.duration + ticks, least)))
+    }
+    let first = first
+    return notes.map(n => {
+      let tick = Limits(low: n.tick - first, high: n.end - least).put(n.tick + ticks)
+      return n.with(tick: tick, duration: n.end - tick)
+    })
+  }
+
+  func resized_region(ticks: int) -> Region? {
+    let region = region else { return none }
+    if grabbed != none { return region }
+    return if edge == .right {
+      region.with(to: region.to + ticks)
+    } else {
+      region.with(from: region.from + ticks)
+    }
+  }
+}
+
+struct Limits {
+  low: int
+  high: int = 2000000000
+
+  /// When the two are the wrong way round, the high one counts.
+  func put(value: int) -> int = min(max(value, low), high)
+}
+
+func piece(id: int, tick: int, duration: int, number: int) -> Note =
+  Note(id: id, tick: tick, duration: duration, number: number)
+
+const free: Snap = Snap(choice: SnapChoice(is_on: false))
+
+func spot(tick: int, key: int) -> Spot = Spot(tick: float(tick), key: float(key))
+
+test "getDraggableArea returns center move ranges based on selected notes" {
+  let first = piece(0, 10, 20, 60)
+  let drag =
+    NoteDrag(edge: .center, notes: [first, piece(1, 30, 20, 72)], grabbed: first, start: spot(15, 60))
+  let low = drag.at(spot(-900, -900), free)
+  expect low.notes.map(n => (n.tick, n.number)) == [(0, 0), (20, 12)]
+  let high = drag.at(spot(915, 900), free)
+  expect high.notes.map(n => (n.tick, n.number)) == [(910, 115), (930, 127)]
+}
+
+test "dragNote updates tick and note number when dragging center" {
+  let note = piece(0, 10, 20, 60)
+  let drag = NoteDrag(edge: .center, notes: [note], grabbed: note, start: spot(12, 60))
+  expect drag.at(spot(17, 62), free).notes == [note.with(tick: 15, number: 62)]
+}
+
+test "dragNote updates duration from edge handles" {
+  let note = piece(0, 10, 20, 60)
+  let left = NoteDrag(edge: .left, notes: [note], grabbed: note, start: spot(10, 60))
+  expect left.at(spot(6, 65), free).notes == [note.with(tick: 6, duration: 24)]
+  let right = NoteDrag(edge: .right, notes: [note], grabbed: note, start: spot(29, 60))
+  expect right.at(spot(39, 60), free).notes == [note.with(duration: 30)]
+}
+
+test "a note never becomes shorter than a part, or than 10 ticks" {
+  let note = piece(0, 480, 480, 60)
+  let right = NoteDrag(edge: .right, notes: [note], grabbed: note, start: spot(960, 60))
+  expect right.at(spot(0, 60), Snap()).notes[0].duration == 240
+  expect right.at(spot(0, 60), Snap(), free: true).notes[0].duration == 10
+  let left = NoteDrag(edge: .left, notes: [note], grabbed: note, start: spot(480, 60))
+  expect left.at(spot(5000, 60), Snap()).notes[0] == note.with(tick: 720, duration: 240)
+}
+
+test "the note under the pointer snaps, and the others keep their distance" {
+  let first = piece(0, 100, 50, 60)
+  let drag =
+    NoteDrag(edge: .center, notes: [first, piece(1, 130, 50, 60)], grabbed: first, start: spot(110, 60))
+  expect drag.at(spot(260, 60), Snap()).notes.map(n => n.tick) == [240, 270]
+  expect drag.at(spot(260, 60), Snap(), free: true).notes.map(n => n.tick) == [250, 280]
+}
+
+test "ends of more notes stop one by one" {
+  let long = piece(0, 0, 100, 60)
+  let drag = NoteDrag(edge: .right, notes: [long, piece(1, 0, 30, 62)], grabbed: long, start: spot(100, 60))
+  expect drag.at(spot(50, 60), free).notes.map(n => n.duration) == [50, 10]
+  // And they come back when the pointer does.
+  expect drag.at(spot(100, 60), free).notes.map(n => n.duration) == [100, 30]
+}
+
+test "a region takes its notes with it" {
+  let region = Region(from: 480, to: 960, top: 62, bottom: 58)
+  let notes = [piece(0, 500, 100, 60)]
+  let drag = NoteDrag(edge: .center, notes: notes, region: region, start: spot(600, 60))
+  let after = drag.at(spot(1100, 63), Snap())
+  expect after.region == Region(from: 960, to: 1440, top: 65, bottom: 61)
+  expect after.notes.map(n => (n.tick, n.number)) == [(980, 63)]
+  // The notes stop at the start of the song. So the region does too, 20 ticks before its first note.
+  expect drag.at(spot(-5000, 60), free).region?.from == -20
+}
+
+test "a chord keeps its shape at the ends of the keyboard" {
+  let drag = NoteDrag(
+    edge: .center,
+    notes: [piece(0, 500, 100, 62), piece(1, 500, 100, 61)],
+    region: Region(from: 480, to: 960, top: 62, bottom: 58),
+    start: spot(600, 60),
+  )
+  let high = drag.at(spot(600, 160), free)
+  expect high.region?.top == 128
+  expect high.notes.map(n => n.number) == [127, 126]
+  let low = drag.at(spot(600, -60), free)
+  expect low.region?.bottom == -1
+  expect low.notes.map(n => n.number) == [3, 2]
+}
+
+test "the ends of a region change the lengths of its notes" {
+  let region = Region(from: 480, to: 960, top: 62, bottom: 58)
+  let notes = [piece(0, 480, 480, 60), piece(1, 480, 240, 61)]
+  let right = NoteDrag(edge: .right, notes: notes, region: region, start: spot(960, 60))
+  let after = right.at(spot(720, 60), Snap())
+  expect after.region?.to == 720
+  expect after.notes.map(n => n.duration) == [240, 240]
+  let left = NoteDrag(edge: .left, notes: notes, region: region, start: spot(480, 60))
+  expect left.at(spot(240, 60), Snap()).notes.map(n => (n.tick, n.duration)) == [(240, 720), (240, 480)]
+  expect left.at(spot(5000, 60), Snap()).region?.from == 720
+}
+
+test "a region without notes can be moved to the start" {
+  let drag = NoteDrag(
+    edge: .center,
+    notes: [],
+    region: Region(from: 480, to: 960, top: 62, bottom: 58),
+    start: spot(500, 60),
+  )
+  expect drag.at(spot(0, 60), Snap()).region?.from == 0
+}

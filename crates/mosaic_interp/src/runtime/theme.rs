@@ -9,7 +9,7 @@ use mosaic_ir::{ThemeId, TokenId};
 use mosaic_scene::{StyleDef, StyleValue};
 
 use super::Runtime;
-use super::convert::{kind_of, motion, to_scene};
+use super::convert::{kind_of, lasting, motion};
 use crate::instance::{Due, Flags, Level, Scope, ThemeAt};
 use crate::plan::{Dep, Part};
 use crate::value::Theme;
@@ -150,6 +150,9 @@ impl Runtime {
         scope: Option<&Rc<Scope>>,
         token: TokenId,
     ) -> Result<Value, Trap> {
+        if let Some((_, value)) = self.given_tokens.iter().find(|(id, _)| *id == token) {
+            return Ok(value.clone());
+        }
         let table = self.table(self.theme_for(scope));
         self.token_in(&table, token)
     }
@@ -240,7 +243,7 @@ impl Runtime {
             else {
                 return mosaic_scene::Value::Unset;
             };
-            to_scene(&value, kind, None, &mut self.images)
+            lasting(&value, kind, &mut self.images)
         });
         let tokens: Vec<_> = tokens.collect();
         table.tokens.get_or_init(|| tokens).clone()

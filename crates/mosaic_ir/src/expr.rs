@@ -40,6 +40,10 @@ pub struct Code {
     pub expr: Expr,
     /// Cells of the component it reads, directly or through functions and computed cells.
     pub deps: BitSet,
+    /// Its text names the size of the instance, directly or through computed values, defaults and functions. Views, watches and
+    /// `async computed` with such a code wait until the size is known. Set by [`crate::mono`], and [`crate::opt`] leaves it as it is,
+    /// also when nothing is left that reads the size. See [`crate::text`].
+    pub needs_size: bool,
 }
 
 /// An expression.
@@ -123,6 +127,9 @@ pub enum ExprKind {
     Call(FuncId, Vec<TyId>, Vec<Expr>),
     /// Calls a function whose first parameter is changed in place ([`crate::Func::inout_self`]): a `mutating func`.
     /// The positions in the path are evaluated once, before the arguments; the value is read after them.
+    ///
+    /// Before `mono`, this can be a function that a trait declares. Then it stands for that of the implementation for the type of
+    /// the place, and the trait's type arguments come before the function's own, as in [`ExprKind::CallTrait`].
     CallMut(FuncId, Vec<TyId>, Box<Place>, Vec<Expr>),
     /// Calls a function value.
     CallValue(Box<Expr>, Vec<Expr>),
@@ -472,6 +479,7 @@ impl Code {
             locals: IndexVec::new(),
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 }

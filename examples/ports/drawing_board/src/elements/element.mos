@@ -1,0 +1,319 @@
+//! What a drawing is made of.
+
+import sloppy.sketcher.{Fill}
+import vec.{Bounds, Vec}
+
+export enum Kind {
+  case rectangle
+  case diamond
+  case ellipse
+  case arrow
+  case line
+  case freehand
+  case text
+  /// Something of a file that this program can't draw, such as a picture. It is kept and saved again.
+  case unknown
+
+  /// Has points instead of a size.
+  computed is_linear: bool = self == .arrow || self == .line
+  computed has_points: bool = is_linear || self == .freehand
+  /// Can have words inside.
+  computed holds_text: bool = self == .rectangle || self == .diamond || self == .ellipse || self == .arrow
+  computed has_background: bool = self != .arrow && self != .text && self != .unknown
+  computed has_dashes: bool = self != .freehand && self != .text && self != .unknown
+  computed has_edges: bool = self == .rectangle || self == .diamond || is_linear
+
+  /// What it is called in a file.
+  computed written: string = match self {
+    case rectangle => "rectangle"
+    case diamond => "diamond"
+    case ellipse => "ellipse"
+    case arrow => "arrow"
+    case line => "line"
+    case freehand => "freedraw"
+    case text => "text"
+    case unknown => "unknown"
+  }
+}
+
+export enum Dash {
+  case solid
+  case dashed
+  case dotted
+}
+
+/// How round the corners are.
+export enum Roundness {
+  /// A quarter of the side, for files from before 2023.
+  case legacy
+  /// A quarter of the side.
+  case proportional
+  /// A quarter of the side, but not more than this.
+  case adaptive(float?)
+
+  /// The radius of a corner between sides of which the shorter is `side` long.
+  func radius(side: float) -> float = match self {
+    case legacy => side * 0.25
+    case proportional => side * 0.25
+    case adaptive(fixed) => min(side * 0.25, fixed ?? 32.0)
+  }
+}
+
+export enum Arrowhead {
+  case arrow
+  case bar
+  case circle
+  case circle_outline
+  case triangle
+  case triangle_outline
+  case diamond
+  case diamond_outline
+  case one
+  case many
+  case one_or_many
+  case exactly_one
+  case zero_or_one
+  case zero_or_many
+
+  computed label: string = match self {
+    case arrow => "Arrow"
+    case bar => "Bar"
+    case circle => "Circle"
+    case circle_outline => "Circle (outline)"
+    case triangle => "Triangle"
+    case triangle_outline => "Triangle (outline)"
+    case diamond => "Diamond"
+    case diamond_outline => "Diamond (outline)"
+    case one => "Cardinality (one)"
+    case many => "Cardinality (many)"
+    case one_or_many => "Cardinality (one or many)"
+    case exactly_one => "Cardinality (exactly one)"
+    case zero_or_one => "Cardinality (zero or one)"
+    case zero_or_many => "Cardinality (zero or many)"
+  }
+
+  /// One of those that say how many, in plans of databases.
+  computed is_count: bool = match self {
+    case one => true
+    case many => true
+    case one_or_many => true
+    case exactly_one => true
+    case zero_or_one => true
+    case zero_or_many => true
+    case _ => false
+  }
+}
+
+/// How a bound arrow meets its shape.
+export enum Meeting {
+  /// Points at a place inside, but ends outside, beside the outline.
+  case orbit
+  /// Ends inside.
+  case inside
+}
+
+/// An end of an arrow that stays at a shape.
+export struct Binding {
+  to: string
+  /// Where it points: 0 is the left or top of the shape, and 1 the right or bottom.
+  place: Vec
+  meeting: Meeting = .orbit
+}
+
+/// Colors and lines. Colors are texts, as in files.
+export struct Look {
+  stroke: string = "#1e1e1e"
+  background: string = "transparent"
+  fill: Fill = .solid
+  width: float = 2.0
+  dash: Dash = .solid
+  roughness: float = 1.0
+  /// 0 to 100.
+  opacity: float = 100.0
+}
+
+export enum Side {
+  case start
+  case center
+  case end
+}
+
+/// The words of a text, and how they are set.
+export struct Words {
+  /// With the line breaks that it needs to fit.
+  text: string = ""
+  /// As it was typed.
+  original: string = ""
+  size: float = 20.0
+  /// The number of its font in files.
+  font: int = 5
+  across: Side = .start
+  down: Side = .start
+  /// Times `size`.
+  line_height: float = 1.25
+  /// As wide as its longest line. Otherwise the width is fixed, and lines break.
+  is_loose: bool = true
+  /// The shape it is inside of, or the arrow it belongs to.
+  container: string? = none
+  /// Where on its arrow it is, from 0 to 1.
+  along: float? = none
+
+  computed lines: List<string> = text.split("\n")
+}
+
+/// How a freehand line is thick.
+export struct Pressing {
+  is_constant: bool = false
+  streamline: float = 0.5
+  /// Works the pressure out from the speed of the hand.
+  is_simulated: bool = true
+  /// One for each point.
+  values: List<float> = []
+}
+
+export struct Element {
+  id: string
+  kind: Kind
+  x: float
+  y: float
+  width: float = 0.0
+  height: float = 0.0
+  /// In radians, clockwise, around its center.
+  angle: float = 0.0
+  look: Look = Look()
+  /// Sharp corners without.
+  roundness: Roundness? = none
+  /// Decides how the hand trembles.
+  seed: int = 1
+  /// Grows with each change.
+  version: int = 1
+  /// Its groups. The innermost is first.
+  groups: List<string> = []
+  /// Arrows that end here, and the text inside.
+  arrows: List<string> = []
+  label: string? = none
+  is_locked: bool = false
+  link: string? = none
+
+  /// From `x` and `y` on. The first is always the origin, except in freehand lines.
+  points: List<Vec> = []
+  start: Binding? = none
+  end: Binding? = none
+  start_head: Arrowhead? = none
+  end_head: Arrowhead? = none
+  /// A line whose ends stay together.
+  is_polygon: bool = false
+  /// An arrow with right angles. It is drawn, but not changed.
+  is_elbow: bool = false
+  pressing: Pressing = Pressing()
+  words: Words = Words()
+  /// What a file said about it, with everything that has no place here.
+  source: string = ""
+
+  computed at: Vec = Vec(x, y)
+  computed has_fill: bool = kind.has_background && !is_transparent(look.background)
+  computed is_label: bool = kind == .text && words.container != none
+  /// Whether it is an arrow that stays at a shape.
+  computed is_bound: bool = kind == .arrow && (start != none || end != none)
+  /// An arrow can end at it.
+  computed is_target: bool =
+    kind == .rectangle || kind == .diamond || kind == .ellipse || (kind == .text && words.container == none)
+
+  /// Whether its last point is where its first is, so that it can be filled.
+  func is_loop(zoom: float = 1.0) -> bool =
+    points.count >= 3 && points[0].distance(points[points.count - 1]) <= 8.0 / zoom
+
+  /// Without anything to see.
+  computed is_nothing: bool = if kind.has_points {
+    points.count < 2 || (points.count == 2 && kind == .arrow && points[0].distance(points[1]) < 0.1)
+  } else {
+    width == 0.0 && height == 0.0
+  }
+
+  func moved(by: Vec) -> Element = self.with(x: x + by.x, y: y + by.y)
+
+  /// With another size, so that one place of it stays where it is on the board. The place counts from 0 at the
+  /// left and top to 1 at the right and bottom.
+  func sized(width: float, height: float, keeps: Vec) -> Element {
+    let still = Vec(x + self.width * keeps.x, y + self.height * keeps.y).turned(box.center, angle)
+    let center = Vec((0.5 - keeps.x) * width, (0.5 - keeps.y) * height).turned(.zero, angle).plus(still)
+    return self.with(x: center.x - width / 2.0, y: center.y - height / 2.0, width: width, height: height)
+  }
+
+  /// The corners of a diamond: top, right, bottom and left. The half pixel is as old as the program.
+  computed tips: List<Vec> = [
+    Vec((width / 2.0).floored() + 1.0, 0.0),
+    Vec(width, (height / 2.0).floored() + 1.0),
+    Vec((width / 2.0).floored() + 1.0, height),
+    Vec(0.0, (height / 2.0).floored() + 1.0),
+  ]
+
+  /// Its box before turning, for what has a width and a height.
+  computed box: Bounds = Bounds(x, y, x + width, y + height)
+}
+
+/// Whether nothing of a color can be seen.
+export func is_transparent(color: string) -> bool {
+  if color == "transparent" || color == "" { return true }
+  return (color.count == 9 && color.ends_with("00") && color.starts_with("#"))
+    || (color.count == 5 && color.ends_with("0") && color.starts_with("#"))
+}
+
+/// The points so that the first is the origin, and how far that moved them.
+export func normalized(points: List<Vec>) -> (List<Vec>, Vec) {
+  let first = points.first ?? .zero
+  return (if first == .zero { points } else { points.map(p => p.minus(first)) }, first)
+}
+
+/// The size of a box around some points.
+export func size_of(points: List<Vec>) -> Vec {
+  let box = Bounds.around(points)
+  return Vec(box.width, box.height)
+}
+
+/// Points that fill another width and height. With `keeps_corner`, their left top corner stays where it is.
+export func rescaled(points: List<Vec>, width: float, height: float, keeps_corner: bool) -> List<Vec> {
+  let old = Bounds.around(points)
+  let across = if old.width == 0.0 { 1.0 } else { width / old.width }
+  let down = if old.height == 0.0 { 1.0 } else { height / old.height }
+  let scaled = points.map(p => Vec(p.x * across, p.y * down))
+  // Lines of two points are never moved, so that the first point stays the origin.
+  if !keeps_corner || points.count == 2 { return scaled }
+  let now = Bounds.around(scaled)
+  return scaled.map(p => p.plus(Vec(old.left - now.left, old.top - now.top)))
+}
+
+test "a diamond has whole corners" {
+  let diamond = Element(id: "a", kind: .diamond, x: 0.0, y: 0.0, width: 101.0, height: 50.0)
+  expect diamond.tips == [Vec(51.0, 0.0), Vec(101.0, 26.0), Vec(51.0, 50.0), Vec(0.0, 26.0)]
+}
+
+test "one corner stays where it is when a turned element grows" {
+  let card = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 40.0)
+  expect card.sized(120.0, 60.0, keeps: .zero).at == .zero
+  expect card.sized(120.0, 60.0, keeps: Vec(1.0, 1.0)).at == Vec(-20.0, -20.0)
+  let turned = card.with(angle: 1.0)
+  let grown = turned.sized(120.0, 60.0, keeps: Vec(1.0, 0.0))
+  let corner = (e: Element) => Vec(e.box.right, e.box.top).turned(e.box.center, e.angle)
+  expect corner(turned).distance(corner(grown)) < 0.0001
+}
+
+test "corners are a quarter of the shorter side" {
+  expect Roundness.proportional.radius(40.0) == 10.0
+  expect Roundness.adaptive(none).radius(40.0) == 10.0
+  expect Roundness.adaptive(none).radius(400.0) == 32.0
+  expect Roundness.adaptive(12.0).radius(400.0) == 12.0
+}
+
+test "transparent colors" {
+  expect is_transparent("transparent")
+  expect is_transparent("#ffc9c900")
+  expect !is_transparent("#ffc9c9")
+  expect !is_transparent("#000")
+}
+
+test "a loop ends near its start" {
+  let line = Element(id: "a", kind: .line, x: 0.0, y: 0.0, points: [.zero, Vec(50.0, 0.0), Vec(5.0, 5.0)])
+  expect line.is_loop()
+  expect !line.is_loop(zoom: 2.0)
+}

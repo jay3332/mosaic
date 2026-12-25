@@ -1,0 +1,135 @@
+//! Tags: names with a color that monitors are sorted by, each with a value on a monitor if somebody wants one.
+
+import monitor.{TagUse}
+import words
+
+export struct Tag {
+  id: int
+  name: string
+  color: Color
+}
+
+export const tag_colors: Map<string, Color> = [
+  "Gray": #4b5563,
+  "Red": #dc2626,
+  "Orange": #d97706,
+  "Green": #059669,
+  "Blue": #2563eb,
+  "Indigo": #4f46e5,
+  "Purple": #7c3aed,
+  "Pink": #db2777,
+]
+
+/// A tag on a monitor while its form is open. It may not exist yet: then it has no number.
+export struct Label {
+  id: int? = none
+  name: string
+  color: Color
+  value: string = ""
+
+  /// `name: value`, or the name alone.
+  computed text: string = if value == "" { name } else { "$name: $value" }
+}
+
+/// The tags of a monitor with their names and colors. A tag that was deleted elsewhere is left out.
+export func labels(uses: List<TagUse>, tags: List<Tag>) -> List<Label> = uses.compact_map(
+  used =>
+    tags.find(t => t.id == used.tag).map(t => Label(t.id, name: t.name, color: t.color, value: used.value)),
+)
+
+/// The tags that can be chosen: all that exist, and those that exist only in this form so far. They have the number 0.
+export func choices(tags: List<Tag>, labels: List<Label>) -> List<Tag> {
+  var all = tags
+  for label in labels.filter(l => l.id == none) {
+    if !all.any(t => t.name == label.name) { all.push(Tag(0, name: label.name, color: label.color)) }
+  }
+  return all
+}
+
+/// What somebody is about to add.
+export struct LabelDraft {
+  /// One that exists, or none for a new one.
+  tag: Tag? = none
+  name: string = ""
+  color: Color? = none
+  value: string = ""
+
+  /// The label that this would become, if it is complete.
+  computed label: Label? = if let known = tag {
+    Label(
+      if known.id == 0 { none } else { known.id },
+      name: known.name,
+      color: known.color,
+      value: value.trim(),
+    )
+  } else if let tint = color, name.trim() != "" {
+    Label(name: name.trim(), color: tint, value: value.trim())
+  } else {
+    none
+  }
+}
+
+export enum LabelError {
+  /// Nothing is wrong yet, something is only missing.
+  case incomplete
+  case name_exists
+  case already_staged
+  case already_there
+
+  computed message: string? = match self {
+    case incomplete => none
+    case name_exists => words.tag_name_exists
+    case already_staged => words.tag_staged
+    case already_there => words.tag_present
+  }
+}
+
+/// The label to add, or why it can't be added. `tags` are those that can be chosen, `staged` those that wait to be added with it, and `present` those that the monitor has.
+export func check_label(
+  draft: LabelDraft,
+  tags: List<Tag>,
+  staged: List<Label>,
+  present: List<Label>,
+) -> Result<Label, LabelError> {
+  let label = draft.label else { return .error(.incomplete) }
+  if draft.tag == none && tags.any(t => t.name.lower() == label.name.lower()) { return .error(.name_exists) }
+  let is_same = (other: Label) => other.name == label.name && other.value == label.value
+  if staged.any(is_same) { return .error(.already_staged) }
+  if present.any(is_same) { return .error(.already_there) }
+  return .ok(label)
+}
+
+const place: Tag = Tag(1, name: "Place", color: #2563eb)
+
+test "a new tag needs a name and a color" {
+  let check = (draft: LabelDraft) => check_label(draft, [place], [], [])
+  expect check(LabelDraft()) == .error(.incomplete)
+  expect check(LabelDraft(name: "Team")) == .error(.incomplete)
+  expect check(LabelDraft(name: "  ", color: #dc2626)) == .error(.incomplete)
+  expect check(LabelDraft(name: " Team ", color: #dc2626, value: " a ")).map(l => l.text) == .ok("Team: a")
+  expect check(LabelDraft(name: "PLACE", color: #dc2626)) == .error(.name_exists)
+}
+
+test "the same tag and value can't stand on a monitor twice" {
+  let there = Label(1, name: "Place", color: place.color, value: "Graz")
+  let check = (value: string, staged: List<Label>, present: List<Label>) =>
+    check_label(LabelDraft(tag: place, value: value), [place], staged, present)
+  expect check("Graz", [there], []) == .error(.already_staged)
+  expect check("Graz", [], [there]) == .error(.already_there)
+  expect check("Linz", [there], [there]).map(l => l.id) == .ok(1)
+}
+
+test "a tag that was made a moment ago can be chosen again" {
+  let red = Label(name: "Team", color: #dc2626, value: "a")
+  let all = choices([place], [Label(1, name: "Place", color: place.color), red, red.with(value: "b")])
+  expect all == [place, Tag(0, name: "Team", color: #dc2626)]
+  // Under its name, in whatever color, there is only one
+  expect check_label(LabelDraft(name: "team", color: #2563eb), all, [red], []) == .error(.name_exists)
+  let again = check_label(LabelDraft(tag: all[1], value: "c"), all, [red], [])
+  expect again == .ok(red.with(value: "c"))
+}
+
+test "labels of a monitor" {
+  let found = labels([TagUse(1, value: "Graz"), TagUse(9), TagUse(1)], [place])
+  expect found.map(l => l.text) == ["Place: Graz", "Place"]
+}

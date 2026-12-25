@@ -78,15 +78,14 @@ export service FakeTrips for trips {
 export service FakeSession for session {
   property start: string? = none
   property refuses: bool = false
-  /// How long it takes to sign in.
-  property delay: Duration = 0ms
-  consume clock
+  /// What signing in waits for. With a clock of the test: `async () => await clock.sleep(1s)`.
+  property wait: async () -> void = async () => {}
   state token: string? = start
   state times_asked = 0
 
   async func login(form: Login) -> Result<void, Trouble> {
     times_asked += 1
-    await clock.sleep(delay)
+    await wait()
     if refuses { return .error(Trouble("Invalid credentials")) }
     token = "TOKEN"
     return .ok()
@@ -120,6 +119,7 @@ export service Counting for http {
   state server = DemoServer.sample()
   state asked: List<Request> = []
 
+  func times_asked(path: string) -> int = asked.count_where(r => r.url.ends_with(path))
   async func send(request: Request) -> Result<Response, HttpError> {
     asked.push(request)
     return if broken { .error(.offline) } else { server.answer(request) }

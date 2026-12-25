@@ -1,0 +1,147 @@
+//! The small squares around a selection, and which of them is under the pointer.
+
+import elements.board.{Board}
+import elements.element.{Element}
+import vec.{Bounds, Segment, Vec}
+
+export enum Handle {
+  case top
+  case bottom
+  case left
+  case right
+  case top_left
+  case top_right
+  case bottom_left
+  case bottom_right
+  case rotation
+
+  /// Where it is: -1 at the left and top, 1 at the right and bottom.
+  computed side: (float, float) = match self {
+    case top => (0.0, -1.0)
+    case bottom => (0.0, 1.0)
+    case left => (-1.0, 0.0)
+    case right => (1.0, 0.0)
+    case top_left => (-1.0, -1.0)
+    case top_right => (1.0, -1.0)
+    case bottom_left => (-1.0, 1.0)
+    case bottom_right => (1.0, 1.0)
+    case rotation => (0.0, 0.0)
+  }
+  computed is_corner: bool = side.0 != 0.0 && side.1 != 0.0
+}
+
+/// How large the handles are for what the hand holds.
+export enum Hold {
+  case mouse
+  case pen
+  case touch
+
+  computed size: float = match self {
+    case mouse => 8.0
+    case pen => 16.0
+    case touch => 28.0
+  }
+}
+
+/// A box with its turn, and how far its handles are away.
+export struct Frame {
+  box: Bounds
+  angle: float = 0.0
+  margin: float = 4.0
+
+  func place(handle: Handle, zoom: float) -> Vec {
+    let away = (margin + 2.0) / zoom
+    let c = box.center
+    let straight = if handle == .rotation {
+      Vec(c.x, box.top - away - 16.0 / zoom)
+    } else {
+      let (x, y) = handle.side
+      Vec(c.x + x * (box.width / 2.0 + away), c.y + y * (box.height / 2.0 + away))
+    }
+    return straight.turned(c, angle)
+  }
+
+  /// The sides of a box a bit further out, which can be pulled too.
+  func sides(zoom: float) -> List<(Handle, Segment)> {
+    let all = box.grown(4.0 / zoom).corners.map(p => p.turned(box.center, angle))
+    return [
+      (.top, Segment(all[0], all[1])),
+      (.right, Segment(all[1], all[2])),
+      (.bottom, Segment(all[2], all[3])),
+      (.left, Segment(all[3], all[0])),
+    ]
+  }
+}
+
+const corners: List<Handle> = [.top_left, .top_right, .bottom_left, .bottom_right]
+
+export extend Board {
+  /// The box around a selection, that has handles. A line of two points has none, as its points are handles.
+  func frame_of(selected: List<Element>) -> Frame? {
+    if selected.is_empty || selected.any(e => e.is_locked) { return none }
+    if selected.count > 1 { return Frame(bounds_of(selected)) }
+    let one = selected[0]
+    if one.is_elbow || (one.kind.is_linear && one.points.count <= 2) { return none }
+    return Frame(frame(one), one.angle, if one.kind.is_linear { 10.0 } else { 2.0 })
+  }
+}
+
+/// The handles that are shown. On phones, those at the sides are shown too, as a finger can't take the thin side.
+export func handles_of(frame: Frame, zoom: float, hold: Hold) -> List<Handle> {
+  var out = corners.concat([.rotation])
+  if hold == .touch {
+    if frame.box.width > 40.0 / zoom { out.append([.top, .bottom]) }
+    if frame.box.height > 40.0 / zoom { out.append([.left, .right]) }
+  }
+  return out
+}
+
+/// The handle at a place.
+export func handle_at(frame: Frame, place: Vec, zoom: float, hold: Hold) -> Handle? {
+  let half = hold.size / 2.0 / zoom
+  let is_near = (h: Handle) => {
+    let at = frame.place(h, zoom)
+    return (at.x - place.x).abs() <= half && (at.y - place.y).abs() <= half
+  }
+  if is_near(.rotation) { return .rotation }
+  if let hit = handles_of(frame, zoom, hold).find(is_near) { return hit }
+  if hold == .touch { return none }
+  return frame.sides(zoom).find(s => s.1.distance(place) <= 4.0 / zoom)?.0
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 60.0)
+
+test "handles are outside of the corners" {
+  let frame = Frame(card.box, margin: 2.0)
+  expect frame.place(.top_left, 1.0) == Vec(-4.0, -4.0)
+  expect frame.place(.bottom_right, 2.0) == Vec(102.0, 62.0)
+  expect frame.place(.rotation, 1.0) == Vec(50.0, -20.0)
+}
+
+test "a handle is found, and a side" {
+  let frame = Frame(card.box, margin: 2.0)
+  expect handle_at(frame, Vec(-6.0, -2.0), 1.0, .mouse) == .top_left
+  expect handle_at(frame, Vec(50.0, -5.0), 1.0, .mouse) == .top
+  expect handle_at(frame, Vec(105.0, 30.0), 1.0, .mouse) == .right
+  expect handle_at(frame, Vec(50.0, -20.0), 1.0, .mouse) == .rotation
+  expect handle_at(frame, Vec(50.0, 30.0), 1.0, .mouse) == none
+}
+
+test "a finger needs larger handles" {
+  let frame = Frame(card.box, margin: 2.0)
+  expect handle_at(frame, Vec(-15.0, -15.0), 1.0, .touch) == .top_left
+  expect handle_at(frame, Vec(-15.0, -15.0), 1.0, .mouse) == none
+  expect handles_of(frame, 1.0, .touch).count == 9
+  expect handles_of(frame, 1.0, .mouse).count == 5
+}
+
+test "handles turn with the element" {
+  let frame = Frame(card.box, angle: float.pi, margin: 2.0)
+  expect handle_at(frame, Vec(104.0, 64.0), 1.0, .mouse) == .top_left
+}
+
+test "a line of two points has no box" {
+  let line = Element(id: "l", kind: .line, x: 0.0, y: 0.0, points: [.zero, Vec(10.0, 10.0)])
+  expect Board().frame_of([line]) == none
+  expect Board().frame_of([line, card]) != none
+}

@@ -125,7 +125,9 @@ pub fn lower(source: &str) -> Program {
     }
     lower.module(&library);
     lower.module(&parse(source));
-    let program = lower.b.finish();
+    let mut program = lower.b.finish();
+    // It doesn't go through `mono`.
+    mosaic_ir::text::record(&mut program);
     let errors = validate(&program, Stage::Mono);
     let shown = std::env::var("SHOW").map_or_else(
         |_| "SHOW=1 shows the program".to_owned(),
@@ -169,7 +171,7 @@ impl Lower {
         let byte = self.b.ty(Ty::Int(mosaic_ir::IntTy::U8));
         let bytes = self.b.list(byte);
         self.types.insert("Bytes".into(), bytes);
-        for name in ["image", "Theme", "Found", "Canvas", "Child"] {
+        for name in ["image", "Theme", "Found", "Canvas", "Child", "Layer"] {
             let id = self.b.program.opaques.push(mosaic_ir::Opaque {
                 name: name.into(),
                 foreign: None,
@@ -834,6 +836,7 @@ impl Lower {
             locals: inner.locals,
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 

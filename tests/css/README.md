@@ -7,6 +7,8 @@
 3. It writes the trees as HTML with the classes and values of the document, and the style sheet that it reads out of the document.
 4. A browser lays out the pages, and every box must be within 0.6px of the computed one.
 
+Trees that have shown a mistake once are in a list in `compare.js` and always compared too, except with `--trees 1`. Add those that you correct.
+
 `other-views.js` checks what the trees don't contain: text that is cut after several lines, text areas, where a click on a field gets to, layers as popovers and dialogs. `browser.js` starts the browsers.
 
 `speed.js` measures how long a browser takes for the layout after something has changed in a long list, with each of the forms that the document allows for a `Scroll`.

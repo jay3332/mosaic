@@ -1,6 +1,7 @@
 //! How long a few functions take: `cargo run --release -p mosaic_interp --example bench`.
 //!
-//! `bench.c` beside this has the same functions in C. With `-- --plain`, the program isn't optimized.
+//! `bench.c` beside this has the same functions in C. With `-- --plain`, the program isn't optimized. With names after it, only those
+//! functions run, for a profiler or for counting instructions.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -118,10 +119,15 @@ fn program(is_plain: bool) -> Program {
 }
 
 fn main() {
-    let program = Rc::new(program(std::env::args().any(|arg| arg == "--plain")));
+    let (flags, names): (Vec<String>, Vec<String>) =
+        std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
+    let program = Rc::new(program(flags.iter().any(|flag| flag == "--plain")));
     let platform = Box::new(Memory::default());
     let mut runtime = Runtime::new(program.clone(), platform, Options::default());
     for (name, size) in CASES {
+        if !names.is_empty() && !names.iter().any(|wanted| wanted == name) {
+            continue;
+        }
         let mut funcs = program.funcs.iter_enumerated();
         let func = funcs.find(|(_, func)| func.name.as_str() == name);
         let (func, _) = func.expect("the source has it");

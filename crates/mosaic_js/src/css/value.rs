@@ -383,9 +383,9 @@ fn shadow_layer(e: &Expr) -> Option<String> {
     Some(format!("{text} {}", color(tint)))
 }
 
-/// `Font` as `font`. Its `tracking` and `tabular` are properties of their own.
+/// `Font` as `font`. Its `tracking`, `tabular` and `ligatures` are properties of their own.
 pub(crate) fn font(e: &Expr) -> String {
-    let [family, size, line, weight, _, italic, _] = parts(e) else {
+    let [family, size, line, weight, _, italic, ..] = parts(e) else {
         return "inherit".into();
     };
     let limited = |e: &Expr, most: f64| px(positive(float(e)).min(most));
@@ -411,6 +411,11 @@ pub(crate) fn tracking(e: &Expr) -> String {
 /// Whether a `Font` has digits of equal width.
 pub(crate) fn tabular(e: &Expr) -> bool {
     parts(e).get(6).is_some_and(boolean)
+}
+
+/// Whether a `Font` draws some letters and signs as one.
+pub(crate) fn ligatures(e: &Expr) -> bool {
+    parts(e).get(7).is_none_or(boolean)
 }
 
 /// A family with what to use when there is none with this name.
@@ -485,6 +490,7 @@ pub(super) mod tests {
             float(tracking),
             boolean(false),
             boolean(false),
+            boolean(true),
         ])
     }
 

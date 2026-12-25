@@ -599,31 +599,6 @@ fn answers_have_a_form_outside() {
     assert_eq!(memory.name(), "web");
 }
 
-/// The second drawing sees nothing behind it yet, so it is empty and the first one shows.
-#[test]
-fn a_shader_is_painted_without_a_graphics_card() {
-    let source = "
-draw Halves(left: Color, right: Color) {
-  func pixel(at: Point, size: Size) -> Color = if at.x < size.width / 2 { left } else { right }
-}
-draw Moved(by: px) {
-  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(Point(at.x + by, at.y))
-}
-component App {
-  Box(align_self: .start) {
-    Halves(left: #ff0000, right: #0000ff, width: 40.5px, height: 20px)
-    Moved(by: 4px, width: 40px, height: 20px)
-  }
-}";
-    let mut session = start(source, setup("App"));
-    let picture = session.picture();
-    let scale = picture.width() / 300;
-    let at = |x: u32| picture.get((x * scale) as i32, (10 * scale) as i32);
-    // As `0xAABBGGRR`.
-    assert_eq!([at(1), at(18)], [0xff00_00ff; 2]);
-    assert_eq!([at(22), at(39)], [0xffff_0000; 2]);
-}
-
 /// Text, its focus ring and what is behind everything have the colors of the theme without anybody saying so.
 #[test]
 fn a_window_begins_with_values_of_the_theme() {

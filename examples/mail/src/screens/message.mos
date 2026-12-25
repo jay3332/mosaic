@@ -14,14 +14,15 @@ export component MessageScreen {
   if let letter = letter {
     Page(
       title: letter.subject,
-      actions: Row(gap: space.xs) {
-        IconButton(icon: .archive, label: "Archive", on click => archive())
-        IconButton(icon: .arrow_left, label: "Back", on click => router.back())
-      },
+      back: () => router.back(),
+      actions: IconButton(icon: .archive, label: "Archive", on click => archive()),
     ) {
       Row(gap: space.md) {
         Avatar(name: letter.from)
-        Text(letter.from, font: font.label)
+        Column {
+          Text(letter.from, font: font.label)
+          Text(letter.sent.text(.day_short), font: font.small, color: color.text_muted)
+        }
       }
       Text(letter.text, max_width: 640px, selectable: true)
     }

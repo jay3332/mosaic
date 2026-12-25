@@ -32,7 +32,7 @@ use crate::options::{
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use ffi::{Arg, Connection, Incoming, Interface, Proxy};
 use protocol::*;
-use window::{States, WWindow};
+use window::{Abilities, States, WWindow};
 
 /// What the server offers. Only the first three are certain.
 struct Globals {
@@ -49,6 +49,8 @@ struct Globals {
     tablets: Option<Proxy>,
     activation: Option<Proxy>,
     exporter: Option<Proxy>,
+    /// Whether it is GNOME's Mutter.
+    mutter: bool,
 }
 
 struct Output {
@@ -66,11 +68,15 @@ pub(super) struct Wayland {
     registry: Proxy,
     outputs: Vec<Output>,
     seat: Option<input::Seat>,
+    /// Names and versions of seats that wait until ours is gone.
+    other_seats: Vec<(u32, u32)>,
     text: text::Text,
     data: data::Data,
     cursors: cursor::Cursors,
     /// From the program that started this one, for getting the focus.
     activation_token: Option<String>,
+    /// The window that knows that it has the focus.
+    focus: Option<WindowId>,
     /// The server doesn't read as fast as we send.
     blocked: bool,
     // Last, because the others use it until they are dropped.
@@ -108,6 +114,7 @@ impl Wayland {
             };
             bind(interface).ok_or_else(error)
         };
+        let has = |name| found.iter().any(|f| f.1 == name);
         let globals = Globals {
             compositor: need(&WL_COMPOSITOR)?,
             shm: need(&WL_SHM)?,
@@ -126,6 +133,8 @@ impl Wayland {
             tablets: bind(&ZWP_TABLET_MANAGER_V2),
             activation: bind(&XDG_ACTIVATION_V1),
             exporter: bind(&ZXDG_EXPORTER_V2),
+            // Phoc and Wayfire know the first of these, too, but Mutter doesn't know the second.
+            mutter: has("gtk_shell1") && !has("zwlr_layer_shell_v1"),
         };
         ignore_broken_pipes();
         let mut this = Self {
@@ -135,12 +144,14 @@ impl Wayland {
             registry,
             outputs: Vec::new(),
             seat: None,
+            other_seats: Vec::new(),
             text: text::Text::default(),
             data: data::Data::default(),
             cursors: cursor::Cursors::default(),
             activation_token: std::env::var("XDG_ACTIVATION_TOKEN")
                 .ok()
                 .filter(|t| !t.is_empty()),
+            focus: None,
             blocked: false,
             c,
         };
@@ -167,7 +178,8 @@ impl Wayland {
                     period: 1000.0 / 60.0,
                 });
             }
-            "wl_seat" if self.seat.is_none() => {
+            "wl_seat" if self.seat.is_some() => self.other_seats.push((name, version)),
+            "wl_seat" => {
                 let proxy = self.c.bind(self.registry, name, &WL_SEAT, version);
                 self.seat = Some(input::Seat::new(proxy, name));
                 if let Some(manager) = self.globals.data {
@@ -194,14 +206,19 @@ impl Wayland {
                 self.c.destroy(output.proxy);
             }
         }
+        self.other_seats.retain(|s| s.0 != name);
+        if self.seat.as_ref().is_some_and(|s| s.name == name) {
+            self.devices_lost(true, true, true);
+        }
         if let Some(seat) = self.seat.take_if(|s| s.name == name) {
-            if let Some(id) = seat.focus {
-                self.common.event(id, Event::Focus(false));
-            }
             self.data.destroy(&self.c);
             self.text.destroy(&self.c);
             seat.destroy(&self.c);
+            if let Some((name, version)) = self.other_seats.pop() {
+                self.global_added(name, "wl_seat", version);
+            }
         }
+        self.update_focus();
     }
 
     fn window(&self, id: WindowId) -> Option<&WWindow> {
@@ -222,6 +239,7 @@ impl Wayland {
         if e.is(&WL_POINTER) {
             self.on_pointer(e);
         } else if e.is(&WL_CALLBACK) {
+            self.copy_decided(e);
             if let Some(w) = self
                 .windows
                 .iter_mut()
@@ -304,6 +322,15 @@ impl Wayland {
                     let size = Size::new(e.int(0) as f32, e.int(1) as f32);
                     w.pending = Some((size, States::from_list(&e.array(2))));
                 }
+                xdg_toplevel::ON_CONFIGURE_BOUNDS => {
+                    w.bounds = Size::new(e.int(0) as f32, e.int(1) as f32);
+                }
+                xdg_toplevel::ON_WM_CAPABILITIES => {
+                    w.abilities = Abilities::from_list(&e.array(0));
+                    if let Some(frame) = &mut w.frame {
+                        frame.changed();
+                    }
+                }
                 xdg_toplevel::ON_CLOSE => self.common.event(w.id, Event::CloseRequested),
                 _ => {}
             }
@@ -325,6 +352,7 @@ impl Wayland {
                 let args = [Arg::Text(&window::text(&token)), Arg::Object(surface)];
                 self.c.call(activation, xdg_activation_v1::ACTIVATE, &args);
             }
+            self.update_focus();
         } else if e.is(&ZXDG_TOPLEVEL_DECORATION_V1) {
             const SERVER: u32 = 2;
             w.server_decorations = e.uint(0) == SERVER;
@@ -353,7 +381,7 @@ impl Wayland {
         let displays = self.outputs.iter().filter(on).map(|o| o.scale).max();
         let scale = exact.or(w.preferred_scale.or(displays).map(|s| s as f32));
         if let Some(scale) = scale.filter(|s| *s > 0.0)
-            && w.resize(w.metrics.size, scale)
+            && w.rescale(scale)
             && w.configured
         {
             let (id, metrics) = (w.id, w.metrics);
@@ -376,9 +404,16 @@ impl Wayland {
         let c = &self.c;
         let opcode = xdg_activation_v1::GET_ACTIVATION_TOKEN;
         let token = c.create(manager, opcode, &XDG_ACTIVATION_TOKEN_V1, &[Arg::New]);
-        let args = [Arg::Uint(seat.serial), Arg::Object(seat.proxy)];
+        // Mutter looks at it when the other program is ready, and forgets a key when the next one is released. It remembers which
+        // window has the keyboard. Others want the latest.
+        let serial = if self.globals.mutter && seat.serial == seat.typed {
+            seat.focused
+        } else {
+            seat.serial
+        };
+        let args = [Arg::Uint(serial), Arg::Object(seat.proxy)];
         c.call(token, xdg_activation_token_v1::SET_SERIAL, &args);
-        let focus = seat.focus.or(self.windows.first().map(|w| w.id));
+        let focus = self.focus.or(self.windows.first().map(|w| w.id));
         if let Some(w) = focus.and_then(|id| self.window(id)) {
             c.call(
                 token,
@@ -458,6 +493,10 @@ impl Desktop for Wayland {
         for frame in self.windows.iter_mut().filter_map(|w| w.frame.as_mut()) {
             frame.changed();
         }
+        let style = &self.common.portal.settings.style;
+        if self.cursors.follow(&self.c, style) {
+            self.update_cursor();
+        }
     }
 
     fn descriptor(&self) -> i32 {
@@ -470,6 +509,7 @@ impl Desktop for Wayland {
         }
         self.handle_events();
         self.data.pump(&self.c, &mut self.common.queue);
+        self.common.retrieve(&mut self.data.keyed);
         Ok(())
     }
 
@@ -568,18 +608,20 @@ impl Desktop for Wayland {
 
     fn decorate(&mut self, app: &mut dyn App) {
         let (c, g) = (&self.c, &self.globals);
+        let style = &self.common.portal.settings.style;
         for w in &mut self.windows {
             if !w.configured || !w.frame.as_ref().is_some_and(frame::Frame::is_dirty) {
                 continue;
             }
             let look = frame::Look {
                 title: &w.options.title,
+                buttons: &w.title_buttons(&style.buttons),
                 metrics: w.metrics,
                 dark: self.common.appearance.dark,
+                high_contrast: self.common.appearance.high_contrast,
                 active: w.states.active,
                 maximized: w.states.maximized,
-                fills: w.states.fills(),
-                resizable: w.options.resizable,
+                free: w.states.free(),
             };
             if let Some(frame) = &mut w.frame {
                 frame.draw(c, g.shm, app, look);
@@ -591,11 +633,18 @@ impl Desktop for Wayland {
         }
     }
 
+    #[cfg(feature = "accessibility")]
+    fn units(&self, id: WindowId) -> (f32, f32) {
+        self.window(id)
+            .map_or((1.0, 0.0), |w| (w.metrics.scale, w.bar()))
+    }
+
     fn finish(&mut self) {
         for w in std::mem::take(&mut self.windows) {
             w.destroy(&self.c);
         }
         self.c.round_trip();
+        self.hand_over_copy();
     }
 }
 
@@ -636,6 +685,7 @@ impl Backend for Wayland {
                 }
             }
             w.destroy(&self.c);
+            self.focus.take_if(|focus| *focus == id);
         }
     }
 
@@ -649,11 +699,7 @@ impl Backend for Wayland {
 
     fn state(&self, id: WindowId) -> WindowState {
         self.window(id)
-            .map_or_else(WindowState::default, |w| WindowState {
-                maximized: w.states.maximized,
-                fullscreen: w.states.fullscreen,
-                hidden: w.states.suspended,
-            })
+            .map_or_else(WindowState::default, |w| w.states.state())
     }
 
     fn set_title(&mut self, id: WindowId, title: &str) {
@@ -797,8 +843,7 @@ impl Backend for Wayland {
 
     fn open_url(&mut self, url: &str) -> bool {
         let token = self.activation_token();
-        let focus = self.seat.as_ref().and_then(|s| s.focus);
-        let parent = self.parent_name(focus);
+        let parent = self.parent_name(self.focus);
         self.common.portal.open_url(&parent, url, token.as_deref())
     }
 

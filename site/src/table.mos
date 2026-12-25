@@ -1,0 +1,177 @@
+//! Tables. Their columns are as wide as what is in them needs, and those with sentences become entries on a phone.
+
+import content.{Words, plain}
+import floor.{tablet}
+import sizes.{Sizes, sizes}
+import words.{Sentence}
+
+/// Shares a width between columns as browsers do it: each gets what its longest word needs, and of the rest the more, the more it can use.
+func shares(least: List<px>, needs: List<px>, width: px) -> List<px> {
+  let all = needs.sum()
+  if all <= width {
+    // Everybody has enough, so each gets more of the rest the wider it is.
+    return needs.map(n => if all > 0px { n * (width / all) } else { width / float(needs.count) })
+  }
+  let rest = max(width - least.sum(), 0px)
+  let wanted = needs.sum() - least.sum()
+  return least.zip(needs).map(c => c.0 + (c.1 - c.0) * (rest / wanted))
+}
+
+/// Cells in rows, with a joint between them. Each row is as high as its highest cell, which the others fill too.
+///
+/// A layout can't ask how narrow a child can be. So the first row holds the longest word of each column. It only says how wide it is: a
+/// child without a place isn't seen by anybody.
+layout Rows(columns: int, room: px, is_even: bool, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let all = children.chunked(columns)
+    let rows = all.drop(1)
+    let least = all[0].map(word => word.natural_width)
+    let needs = (0..<columns).map(i => all.compact_map(row => row.get(i)?.natural_width).max())
+    let joints = gap * (columns - 1)
+    let widths = if is_even {
+      needs.map(_ => (room - joints) / float(columns))
+    } else {
+      shares(least: least, needs: needs, width: room - joints)
+    }
+    var top = 0px
+    for row in rows {
+      let height = row.enumerated().map(c => c.1.measure(width: widths[c.0]).height).max()
+      var left = 0px
+      for (i, cell) in row.enumerated() {
+        cell.place(x: left, y: top, width: widths[i], height: height)
+        left += widths[i] + gap
+      }
+      top += height + gap
+    }
+    // Where even the longest words have no room, the table is wider than its place.
+    return Size(widths.sum() + joints, top - gap)
+  }
+}
+
+export component Table {
+  property head: List<List<Words>>
+  /// Which columns stand at the end, because they are numbers.
+  property at_end: List<bool>
+  /// Whether there are sentences in it. Then all columns are as wide, and on a phone each row becomes an entry.
+  property is_long: bool
+  property rows: List<List<List<Words>>>
+  consume sizes
+  computed columns = max(head.count, rows.map(r => r.count).max())
+  computed is_small = window.width < tablet
+  /// The name that a row is about stays in one line.
+  computed cells = rows.map(row => row.enumerated().map(c => if c.0 == 0 { unbroken(c.1) } else { c.1 }))
+
+  if is_long && is_small {
+    Entries(head: head, rows: rows, width: .fill)
+  } else {
+    Scroll(axis: .horizontal, role: .table, width: .fill, background: color.line) {
+      Rows(columns: columns, room: self.width, is_even: is_long, gap: sizes.joint) {
+        for i in 0..<columns {
+          // On a phone, everything after the second column is for words, which need some room.
+          Cell(
+            words: longest([head].concat(cells).compact_map(row => row.get(i))),
+            min_width: if is_small && i > 1 { sizes.text * 11 } else { 0px },
+          )
+        }
+        for (i, words) in head.enumerated() {
+          Cell(words: words, role: .column_header, color: color.text_muted, is_end: at_end.get(i) ?? false)
+        }
+        for row in cells {
+          for i in 0..<columns {
+            Cell(words: row.get(i) ?? [], is_end: at_end.get(i) ?? false)
+          }
+        }
+      }
+    }
+  }
+}
+
+/// The same words, where no line ends in the middle of code.
+func unbroken(words: List<Words>) -> List<Words> =
+  words.map(w => if w.style.is_code { w.with(text: w.text.replace(" ", "\u{a0}")) } else { w })
+
+/// The longest word in these cells, with its looks. The letters of programs are a little wider than the others.
+func longest(cells: List<List<Words>>) -> List<Words> {
+  let words = cells.flat_map(cell => split(cell))
+  return words.max_by(
+    word => word.map(w => float(w.text.count) * if w.style.is_code { 1.17 } else { 1.0 }).sum(),
+  )
+    ?? []
+}
+
+/// Divides a text at its spaces, where a line can end. What stands between two spaces can have several looks.
+func split(text: List<Words>) -> List<List<Words>> {
+  var all: List<List<Words>> = [[]]
+  for words in text {
+    for (i, part) in words.text.split(" ").enumerated() {
+      if i > 0 { all.push([]) }
+      if part != "" { all[all.count - 1].push(words.with(text: part)) }
+    }
+  }
+  return all
+}
+
+/// A table with sentences on a phone: what is in a row stands below each other.
+component Entries {
+  property head: List<List<Words>>
+  property rows: List<List<List<Words>>>
+  consume sizes
+  computed small = sizes.body_font.with(line: sizes.text * 1.45)
+
+  Column(role: .table, background: color.line, gap: sizes.joint) {
+    if !head.is_empty {
+      Flow(role: .table_row, gap: sizes.tile, use Entry(sizes)) {
+        for words in head {
+          Sentence(words, role: .column_header, font: small, color: color.text_muted)
+        }
+      }
+    }
+    for row in rows {
+      Column(role: .table_row, gap: raw 6px, use Entry(sizes)) {
+        for (i, words) in row.enumerated() {
+          Sentence(
+            words,
+            role: .cell,
+            font: small,
+            color: if i < row.count - 1 { color.text } else { color.text_body },
+          )
+        }
+      }
+    }
+  }
+}
+
+template Entry(sizes: Sizes) for View {
+  set background = color.surface
+  set pad_x = sizes.tile
+  set pad_y = raw 14px
+}
+
+component Cell {
+  property words: List<Words>
+  property color: Color = color.text_body
+  property is_end: bool = false
+  consume sizes
+  Box(
+    role: .cell,
+    align: if is_end { .top_end } else { .top_start },
+    pad_x: sizes.tile,
+    pad_y: raw 11px,
+    background: color.surface,
+  ) {
+    Sentence(words, font: sizes.body_font.with(line: sizes.text * 1.45), color: self.color)
+  }
+}
+
+test "columns share a width" {
+  expect shares(least: [0px, 0px], needs: [10px, 30px], width: 80px) == [20px, 60px]
+  expect shares(least: [20px, 40px], needs: [20px, 240px], width: 120px) == [20px, 100px]
+  expect shares(least: [20px, 40px], needs: [20px, 240px], width: 30px) == [20px, 40px]
+}
+
+test "the longest word of a column" {
+  let cells =
+    [[Words("a table of "), Words("s.count()", style: .code), Words(", and so on")], [Words("s.count(),")]]
+  expect plain(longest(cells)) == "s.count(),"
+  expect longest(cells).count == 2
+}

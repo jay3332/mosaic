@@ -1,0 +1,181 @@
+//! The bar of beats: one small upright pill for each, the newest at the end.
+
+import pieces.{status_color}
+import setup.{BarTimes}
+import status.{Beat, Status}
+import texts
+import wall.{wall}
+import wording.{reach, since_last}
+
+export enum BarSize {
+  /// In the lists.
+  case small
+  /// On a page for everybody.
+  case middle
+  /// Of one monitor.
+  case big
+
+  /// Of one beat.
+  computed width: px = if self is .big { 10px } else { 5px }
+  computed height: px = if self is .big { 30px } else { 16px }
+  /// Around a beat. The space between two is twice this.
+  computed margin: px = if self is .big { 4px } else { 2px }
+  computed step: px = width + margin * 2
+}
+
+draw BeatMarks(statuses: List<Status?>, size_of: BarSize, marked: int?) {
+  func paint(canvas: Canvas, size: Size) {
+    for (i, status) in statuses.enumerated() {
+      // The one under the pointer is larger, as in a magnifying glass
+      let grown = if marked == i && status != none { 1.5 } else { 1.0 }
+      let (w, h) = (size_of.width * grown, size_of.height * grown)
+      let middle = size_of.step * i + size_of.step / 2
+      let faded = if marked == none || marked == i { 100% } else { 80% }
+      canvas.fill_rect(
+        Rect(middle - w / 2, size.height / 2 - h / 2, w, h),
+        status_color(status).faded(faded),
+        radius: w / 2,
+      )
+    }
+  }
+}
+
+export component BeatBar {
+  property beats: List<Beat>
+  property size_of: BarSize = .small
+  /// Seconds between two beats, to say how long ago the last was.
+  property interval: int = 60
+  /// What stands below. Without room for five beats it is nothing.
+  property times: BarTimes = .hidden
+  consume wall
+  state marked: int? = none
+
+  computed places = max((self.width / size_of.step).floor(), 1)
+  computed shown: List<Beat> = beats.slice(max(beats.count - places, 0))
+  /// Empty places before them, when there are too few.
+  computed empty: int = places - shown.count
+  computed statuses: List<Status?> =
+    List.filled(empty, run<Status?>(() => none)).concat(shown.map(b => run<Status?>(() => b.status)))
+  /// What is left of the width. In a list all bars end at the same place.
+  computed blank = (self.width - size_of.step * places) / if size_of is .small { 1.0 } else { 2.0 }
+  computed blank_after = self.width - size_of.step * places - blank
+  computed newest: float = beats.last?.at.ms ?? 0.0
+
+  Column(width: .fill, gap: if size_of is .big { space.xs } else { space.xxs }) {
+    Box(
+      width: .fill,
+      height: size_of.height * 1.5,
+      role: .image,
+      label: texts.beats_text(beats),
+      value_text: marked_beat().map(b => tell(b)) ?? "",
+      focusable: size_of is .big,
+      radius: radius.sm,
+      cursor: if marked_beat() == none { .auto } else { .pointer },
+      on pointer_move(p) => marked = index_at(p.position.x),
+      on hover(inside) => if !inside { marked = none },
+      on focus => if marked == none && !shown.is_empty { marked = empty },
+      on blur => marked = none,
+      on key(k) => turn(k),
+    ) {
+      // A new one pushes the others along
+      for moment in [newest] key moment {
+        Box(
+          width: .fill,
+          height: .fill,
+          pad_start: max(blank, 0px),
+          pad_end: max(blank_after, 0px),
+          enter: Transition(offset_x: size_of.step, motion: motion.enter),
+        ) {
+          BeatMarks(statuses, size_of: size_of, marked: marked, width: .fill, height: .fill)
+        }
+      }
+      if let i = marked, let beat = marked_beat() {
+        Box(offset_x: blank + size_of.step * i, width: size_of.step, height: .fill, hidden: true) {
+          BeatNote(beat)
+        }
+      }
+    }
+    if !(times is .hidden) && beats.count > 4, let first = shown.first {
+      Row(
+        gap: space.sm,
+        pad_start: blank + size_of.step * empty + size_of.margin,
+        pad_end: blank_after + size_of.margin,
+        justify: .between,
+        font: font.caption,
+        color: color.text_muted,
+        hidden: true,
+      ) {
+        Text(reach(wall.now.since(first.at)), overflow: .clip)
+        if times is .with_line { Box(fill: true, height: 1px, background: color.line) }
+        Text(since_last(wall.now.since(Instant(newest)), interval), overflow: .clip)
+      }
+    }
+  }
+
+  func marked_beat() -> Beat? = if let i = marked { shown.get(i - empty) } else { none }
+  func index_at(x: px) -> int? {
+    let i = ((x - blank) / size_of.step).floor()
+    return if i >= empty && i < places { i } else { none }
+  }
+
+  func turn(k: Key) -> bool {
+    if shown.is_empty { return false }
+    let last = places - 1
+    let now = marked ?? last
+    if k.is(.left) {
+      marked = max(now - 1, empty)
+    } else if k.is(.right) {
+      marked = min(now + 1, last)
+    } else if k.is(.home) {
+      marked = empty
+    } else if k.is(.end) {
+      marked = last
+    } else if k.is(.escape) && marked != none {
+      marked = none
+    } else {
+      return false
+    }
+    return true
+  }
+
+  func tell(beat: Beat) -> string =
+    [texts.status_name(beat.status), wall.text(beat.at), beat.message].filter(w => w != "").join(", ")
+}
+
+/// What a beat said, above it.
+component BeatNote {
+  property beat: Beat
+  consume wall
+  Layer(
+    anchor: .above_center,
+    gap: space.xs,
+    hidden: true,
+    max_width: 300px,
+    enter: Transition(opacity: 0%, motion: motion.quick),
+  ) {
+    Column(
+      pad_x: space.md,
+      pad_y: space.sm,
+      gap: space.xxs,
+      radius: radius.md,
+      background: color.surface_raised,
+      border: color.line,
+      shadow: shadow.lg,
+      font: font.caption,
+      color: color.text,
+    ) {
+      Row(gap: space.xs) {
+        Box(size: 8px, radius: radius.full, background: status_color(beat.status))
+        Text(texts.status_name(beat.status), font: font.caption.semibold)
+      }
+      Text(wall.text(beat.at), font: font.caption.numeric, color: color.text_muted)
+      if beat.message != "" { Text(beat.message, max_lines: 4, overflow: .ellipsis) }
+    }
+  }
+}
+
+test "a bar is described in words" {
+  expect texts.beats_text([]) == "Heartbeat history: No data"
+  let beats = [Beat(.up, at: Instant(0.0)), Beat(.down, at: Instant(1.0)), Beat(.pending, at: Instant(2.0))]
+  expect texts.beats_text(beats) == "Heartbeat history: 3 checks, 1 up, 1 down"
+}

@@ -1,0 +1,292 @@
+//! Drawings with a function `pixel`: what the scene gets for them, and running the function where there is no graphics card.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use mosaic_ir::{BlockId, FuncId, TokenId};
+use mosaic_paint::{Backdrop, Color, Point};
+use mosaic_scene::{PixelFunction, Pixels, ShaderTexts, Size};
+use mosaic_shader::{Number, OnStop, Pixel, Source, Type};
+
+use super::{Options, Runtime, Warning};
+use crate::code::Chunk;
+use crate::context::Outside;
+use crate::instance::{GIVEN, Inst, Level, Scope};
+use crate::platform::Memory;
+use crate::value::Handle;
+use crate::{Code, Trap, Value};
+
+/// What nobody takes for a part of a picture: the color of a pixel whose function stopped.
+const STOPPED: Color = Color::rgb(255, 0, 255);
+
+/// The functions for pixels that were needed so far.
+#[derive(Default)]
+pub(super) struct Shaders {
+    all: HashMap<FuncId, Option<Rc<Shader>>>,
+    /// Another runtime of the same program that computes pixels while the scene paints, when this one may be in the middle of something.
+    painter: Option<Rc<RefCell<Painter>>>,
+}
+
+struct Shader {
+    pixel: Pixel,
+    /// Made of the texts, so that the same function keeps its shader when the program is loaded again.
+    key: u64,
+    texts: Option<Rc<ShaderTexts>>,
+}
+
+struct Painter {
+    runtime: Runtime,
+    /// Where functions have stopped.
+    stops: Vec<Warning>,
+}
+
+/// A drawing with everything that its function reads, as it was when it was drawn.
+struct Drawn {
+    chunk: Rc<Chunk>,
+    scope: Rc<Scope>,
+    tokens: Rc<[(TokenId, Value)]>,
+    size: Value,
+    is_effect: bool,
+}
+
+impl Runtime {
+    /// What a drawing with `pixel` looks like. Nothing if it has none, or if no shader can be made of it, which the checker would have said.
+    pub(super) fn pixels(&mut self, scope: &Rc<Scope>, size: Size) -> Result<Option<Pixels>, Trap> {
+        let Some(func) = self.program.comps[scope.plan.comp].pixel else {
+            return Ok(None);
+        };
+        let Some(shader) = self.shader(func.func) else {
+            return Ok(None);
+        };
+        scope.inst().looked.set(self.now.now());
+        let (mut numbers, mut tokens) = (Some(Vec::new()), Vec::new());
+        for input in &shader.pixel.inputs {
+            let value = match input.source {
+                Source::Cell(_, cell) => self.read_cell(scope, cell)?,
+                Source::Token(token) => {
+                    let value = self.token_at(Some(scope), token)?;
+                    tokens.push((token, value.clone()));
+                    value
+                }
+            };
+            numbers = numbers.and_then(|mut all| put(&input.ty, &value, &mut all).map(|()| all));
+        }
+        let values = numbers.and_then(|numbers| shader.pixel.values(&numbers));
+
+        let given = self.as_drawn(scope)?;
+        let painter = self.painter();
+        let side = |side: f32| Value::Float(f64::from(side));
+        let drawn = Drawn {
+            chunk: painter.borrow_mut().runtime.compiled(func.func)?,
+            scope: given,
+            tokens: tokens.into(),
+            size: Value::structure([side(size.width), side(size.height)]),
+            is_effect: func.behind,
+        };
+        let reference =
+            move |at: Point, behind: &Backdrop| painter.borrow_mut().color(&drawn, at, behind);
+        Ok(Some(Pixels {
+            key: match values {
+                Some(_) => shader.key,
+                // Without its values nobody can say whether it looks the same.
+                None => unlike_any(),
+            },
+            shader: shader.texts.clone().filter(|_| values.is_some()),
+            values: values.unwrap_or_default().into(),
+            reference: PixelFunction::Own(Rc::new(reference)),
+            is_effect: func.behind,
+        }))
+    }
+
+    /// An instance with the values of now, for the runtime that computes pixels.
+    fn as_drawn(&mut self, scope: &Rc<Scope>) -> Result<Rc<Scope>, Trap> {
+        let plan = scope.plan.clone();
+        let (cells, _) = self.facts.sizes[plan.comp];
+        let level = Level::new(None, Vec::new(), None);
+        let inst = Some(Box::new(Inst::new(0)));
+        let given = Scope::new(plan.clone(), BlockId(0), cells, None, level, inst);
+        for &cell in &plan.pixel_cells {
+            let slot = &given.cells[self.facts.places[plan.comp][cell].index as usize];
+            slot.value.replace(self.read_cell(scope, cell)?);
+            slot.seen.set(GIVEN);
+        }
+        Ok(given)
+    }
+
+    fn shader(&mut self, func: FuncId) -> Option<Rc<Shader>> {
+        if let Some(shader) = self.shaders.all.get(&func) {
+            return shader.clone();
+        }
+        let made = Pixel::new(&self.program, func, OnStop::Magenta).ok();
+        let shader = made.map(|pixel| {
+            let mut hasher = DefaultHasher::new();
+            (&pixel.glsl, &pixel.metal).hash(&mut hasher);
+            let texts = self.shader_runner.map(|runner| {
+                Rc::new(ShaderTexts {
+                    glsl: pixel.glsl.clone().map(Into::into),
+                    metal: pixel.metal.clone().into(),
+                    runner,
+                })
+            });
+            Rc::new(Shader {
+                key: hasher.finish(),
+                pixel,
+                texts,
+            })
+        });
+        self.shaders.all.insert(func, shader.clone());
+        shader
+    }
+
+    fn painter(&mut self) -> Rc<RefCell<Painter>> {
+        let make = || {
+            let options = Options {
+                cancel: self.cancel.clone(),
+                most_calls: self.most_calls,
+                stack_limit: self.stack_limit,
+                ..Options::default()
+            };
+            let platform = Box::new(Memory::default());
+            let mut runtime = Self::new(self.program.clone(), platform, options);
+            runtime.facts.quick_math = true;
+            Rc::new(RefCell::new(Painter {
+                runtime,
+                stops: Vec::new(),
+            }))
+        };
+        self.shaders.painter.get_or_insert_with(make).clone()
+    }
+
+    /// Notes where functions for pixels have stopped since the last time.
+    pub(super) fn take_pixel_stops(&mut self) {
+        let Some(painter) = &self.shaders.painter else {
+            return;
+        };
+        let stops = std::mem::take(&mut painter.borrow_mut().stops);
+        for stop in stops {
+            self.pixel_stopped(stop);
+        }
+    }
+
+    fn pixel_stopped(&mut self, stop: Warning) {
+        if !self.warnings.contains(&stop) {
+            self.warn(stop);
+        }
+    }
+
+    /// A graphics card says that a shader has stopped: what `mosaic_gpu` gives with `stops`.
+    pub fn shader_stopped(&mut self, key: u64, number: u32) {
+        let mut shaders = self.shaders.all.values().flatten();
+        let Some(stop) = shaders
+            .find(|shader| shader.key == key)
+            .and_then(|shader| shader.pixel.stop(number))
+        else {
+            return;
+        };
+        let message = stop.message.map(|message| message.to_string());
+        self.pixel_stopped(Warning {
+            message: stop_message(stop.reason.name(), message.as_deref()),
+            span: stop.span,
+        });
+    }
+}
+
+impl Painter {
+    fn color(&mut self, drawn: &Drawn, at: Point, behind: &Backdrop) -> Color {
+        let runtime = &mut self.runtime;
+        runtime.enter();
+        runtime.given_tokens = drawn.tokens.clone();
+        let side = |side: f32| Value::Float(f64::from(side));
+        let at = Value::structure([side(at.x), side(at.y)]);
+        let result = if drawn.is_effect {
+            let mut args = [
+                at,
+                drawn.size.clone(),
+                Value::Handle(Rc::new(Handle::Behind)),
+            ];
+            let mut outside = Outside::Behind(behind);
+            runtime.call_chunk(
+                drawn.chunk.clone(),
+                Some(drawn.scope.clone()),
+                &[],
+                &mut args,
+                &mut outside,
+            )
+        } else {
+            runtime.call_chunk(
+                drawn.chunk.clone(),
+                Some(drawn.scope.clone()),
+                &[],
+                &mut [at, drawn.size.clone()],
+                &mut Outside::Nothing,
+            )
+        };
+        match result {
+            Ok(color) => Color::hex(color.as_color()),
+            Err(trap) => {
+                self.stopped(&trap);
+                STOPPED
+            }
+        }
+    }
+
+    #[cold]
+    fn stopped(&mut self, trap: &Trap) {
+        if trap.code() == Code::Interrupted {
+            return;
+        }
+        let message = (trap.code() == Code::Panic).then(|| trap.message());
+        let stop = Warning {
+            message: stop_message(trap.code().name(), message),
+            span: trap.span().unwrap_or_default(),
+        };
+        if !self.stops.contains(&stop) {
+            self.stops.push(stop);
+        }
+    }
+}
+
+fn stop_message(code: &str, message: Option<&str>) -> String {
+    let message = message.map_or(String::new(), |message| format!(", \"{message}\""));
+    format!("`pixel` stops here for some pixels, which are magenta: {code}{message}")
+}
+
+/// A number that stands for no other drawing.
+fn unlike_any() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Adds the parts of a value in the order in which a shader wants them.
+fn put(ty: &Type, value: &Value, all: &mut Vec<Number>) -> Option<()> {
+    all.push(match ty {
+        Type::Void => return Some(()),
+        Type::Bool => Number::Bool(value.as_bool()),
+        Type::Int(_) => match value {
+            Value::UInt64(value) => Number::Int(i64::try_from(*value).ok()?),
+            value => Number::Int(value.as_int()),
+        },
+        Type::Float => Number::Float(value.as_float() as f32),
+        Type::Color => Number::Color(value.as_color()),
+        Type::Case => Number::Case(value.as_case()),
+        Type::Layer => return None,
+        Type::Struct { fields, .. } => {
+            let parts = value.as_struct();
+            return fields
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, (_, ty))| put(ty, parts.get(i)?, all));
+        }
+        Type::List { item, count, .. } => {
+            let items = value.as_list();
+            if items.len() != *count as usize {
+                return None;
+            }
+            return items.iter().try_for_each(|value| put(item, &value, all));
+        }
+    });
+    Some(())
+}

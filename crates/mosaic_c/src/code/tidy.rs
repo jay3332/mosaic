@@ -10,9 +10,11 @@ struct Declared<'a> {
     /// Behind its line.
     at: usize,
     space: &'a str,
+    has_value: bool,
 }
 
-/// Adds `(void)x;` behind each variable of a function that is never read. No two have the same name.
+/// Adds `(void)x;` behind each variable of a function that is never read, or `(void)&x;` if it has no value yet, which
+/// nothing may read. No two have the same name.
 pub(super) fn unread(text: &str) -> Cow<'_, str> {
     let mut declared: Vec<Declared> = Vec::new();
     let mut at = 0;
@@ -31,6 +33,7 @@ pub(super) fn unread(text: &str) -> Cow<'_, str> {
                 name,
                 at,
                 space: &line[..line.len() - line.trim_start().len()],
+                has_value: line.contains('='),
             });
             open = !is_end;
         }
@@ -49,10 +52,11 @@ pub(super) fn unread(text: &str) -> Cow<'_, str> {
     }
     let mut out = String::with_capacity(text.len() + 32 * declared.len());
     let mut from = 0;
-    for Declared { name, at, space } in declared {
-        out.push_str(&text[from..at]);
-        out.push_str(&format!("{space}(void){name};\n"));
-        from = at;
+    for of in declared {
+        let sign = if of.has_value { "" } else { "&" };
+        out.push_str(&text[from..of.at]);
+        out.push_str(&format!("{}(void){sign}{};\n", of.space, of.name));
+        from = of.at;
     }
     out.push_str(&text[from..]);
     out.into()
@@ -199,7 +203,7 @@ mod tests {
     fn what_nothing_reads_is_marked() {
         let text = "  int32_t a = f(b);\n  int32_t c;\n  c = 2;\n  const T *t1 = &x->a;\n  if (y) {\n    T d = {\n      \"a c\", 1,\n    };\n  }\n  static MOS_LIST_LITERAL(t3, int32_t, 1) = MOS_ITEMS(1, 'c');\n  c += 1;\n";
         let made = unread(text);
-        assert!(made.contains("  int32_t a = f(b);\n  (void)a;\n  int32_t c;\n  (void)c;\n  c = 2;\n  const T *t1 = &x->a;\n  (void)t1;\n"), "{made}");
+        assert!(made.contains("  int32_t a = f(b);\n  (void)a;\n  int32_t c;\n  (void)&c;\n  c = 2;\n  const T *t1 = &x->a;\n  (void)t1;\n"), "{made}");
         assert!(
             made.contains("    };\n    (void)d;\n") && made.contains("'c');\n  (void)t3;\n"),
             "{made}"

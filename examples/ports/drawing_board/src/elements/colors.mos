@@ -1,0 +1,141 @@
+//! Colors of a drawing. In files they are texts, as on web pages.
+
+import elements.element.{is_transparent}
+
+/// The color that a text means. Black, if it means nothing.
+export func color_of(text: string) -> Color {
+  if is_transparent(text) { return .clear }
+  let short = text.trim().lower()
+  if let color = Color.parse(short) { return color }
+  if let color = names[short] { return color }
+  return from_function(short) ?? #000000
+}
+
+/// The basic names of web pages.
+const names: Map<string, Color> = [
+  "black": #000000,
+  "silver": #c0c0c0,
+  "gray": #808080,
+  "grey": #808080,
+  "white": #ffffff,
+  "maroon": #800000,
+  "red": #ff0000,
+  "purple": #800080,
+  "fuchsia": #ff00ff,
+  "magenta": #ff00ff,
+  "green": #008000,
+  "lime": #00ff00,
+  "olive": #808000,
+  "yellow": #ffff00,
+  "navy": #000080,
+  "blue": #0000ff,
+  "teal": #008080,
+  "aqua": #00ffff,
+  "cyan": #00ffff,
+  "orange": #ffa500,
+  "pink": #ffc0cb,
+  "brown": #a52a2a,
+]
+
+/// `rgb(1, 2, 3)` or `rgba(1, 2, 3, 0.5)`.
+func from_function(text: string) -> Color? {
+  if !text.starts_with("rgb") || !text.ends_with(")") { return none }
+  let inside = text.split("(").last ?? ""
+  let parts = inside.replace(")", "").split(",").map(p => float.parse(p.trim()))
+  if parts.count < 3 { return none }
+  let channel = (part: float?) => (part ?? 0.0).clamp(0.0, 255.0).round()
+  let alpha = (parts.get(3) ?? 1.0) ?? 1.0
+  return Color.from_channels(channel(parts[0]), channel(parts[1]), channel(parts[2]), channel(alpha * 255.0))
+}
+
+/// The color text as a file has it, with a `#`. Nothing if it isn't a color.
+export func color_text(typed: string) -> string? {
+  let short = typed.trim().lower()
+  if short == "transparent" { return "transparent" }
+  let color = names[short] ?? Color.parse(short) ?? Color.parse("#" + short) ?? from_function(short)
+  return color?.hex()
+}
+
+/// The color that it has in the dark. White becomes nearly black, and blue stays blue.
+///
+/// The original inverts by 93% and turns the hue halfway around, as a filter of a web page does it.
+export func darkened(color: Color) -> Color {
+  let inverted = (c: int) => float((float(c) * 0.07 + float(255 - c) * 0.93).round()) / 255.0
+  let (r, g, b) = (inverted(color.red), inverted(color.green), inverted(color.blue))
+  let channel = (x: float) => (x.clamp(0.0, 1.0) * 255.0).round()
+  return Color.from_channels(
+    channel(r * -0.574 + g * 1.43 + b * 0.144),
+    channel(r * 0.426 + g * 0.43 + b * 0.144),
+    channel(r * 0.426 + g * 1.43 + b * -0.856),
+    color.alpha,
+  )
+}
+
+/// A color text as it is painted.
+export func ink(text: string, is_dark: bool) -> Color =
+  if is_dark && !is_transparent(text) { darkened(color_of(text)) } else { color_of(text) }
+
+/// One color of the palette, from light to strong.
+export struct Swatch {
+  label: string
+  shades: List<string>
+}
+
+export const palette: List<Swatch> = [
+  Swatch("Transparent", ["transparent"]),
+  Swatch("White", ["#ffffff"]),
+  Swatch("Gray", ["#f8f9fa", "#e9ecef", "#ced4da", "#868e96", "#343a40"]),
+  Swatch("Black", ["#1e1e1e"]),
+  Swatch("Bronze", ["#f8f1ee", "#eaddd7", "#d2bab0", "#a18072", "#846358"]),
+  Swatch("Cyan", ["#e3fafc", "#99e9f2", "#3bc9db", "#15aabf", "#0c8599"]),
+  Swatch("Blue", ["#e7f5ff", "#a5d8ff", "#4dabf7", "#228be6", "#1971c2"]),
+  Swatch("Violet", ["#f3f0ff", "#d0bfff", "#9775fa", "#7950f2", "#6741d9"]),
+  Swatch("Grape", ["#f8f0fc", "#eebefa", "#da77f2", "#be4bdb", "#9c36b5"]),
+  Swatch("Pink", ["#fff0f6", "#fcc2d7", "#f783ac", "#e64980", "#c2255c"]),
+  Swatch("Green", ["#ebfbee", "#b2f2bb", "#69db7c", "#40c057", "#2f9e44"]),
+  Swatch("Teal", ["#e6fcf5", "#96f2d7", "#38d9a9", "#12b886", "#099268"]),
+  Swatch("Yellow", ["#fff9db", "#ffec99", "#ffd43b", "#fab005", "#f08c00"]),
+  Swatch("Orange", ["#fff4e6", "#ffd8a8", "#ffa94d", "#fd7e14", "#e8590c"]),
+  Swatch("Red", ["#fff5f5", "#ffc9c9", "#ff8787", "#fa5252", "#e03131"]),
+]
+
+/// The colors that are one click away.
+export const stroke_picks: List<string> = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00"]
+export const background_picks: List<string> = ["transparent", "#ffc9c9", "#b2f2bb", "#a5d8ff", "#ffec99"]
+export const canvas_picks: List<string> = ["#ffffff", "#f8f9fa", "#f5faff", "#fffce8", "#fdf8f6"]
+
+/// What a color is called, for people who can't see it.
+export func color_label(text: string) -> string {
+  for swatch in palette {
+    if let at = swatch.shades.index_of(text) {
+      return if swatch.shades.count == 1 { swatch.label } else { "${swatch.label} ${at + 1}" }
+    }
+  }
+  return text
+}
+
+test "colors in the dark" {
+  expect ink("#ffffff", true) == #121212
+  expect ink("#1e1e1e", true) == #d3d3d3
+  expect ink("transparent", true) == Color.clear
+  expect ink("#e03131", true) == #ff8383
+  expect ink("#a5d8ff", true) == #154162
+  expect ink("#f08c00", true) == #b86200
+  expect ink("#e03131", false) == #e03131
+}
+
+test "color texts" {
+  expect color_of("rgba(255, 0, 0, 0.5)") == Color.from_channels(255, 0, 0, 128)
+  expect color_of("Red") == #ff0000
+  expect color_of("nonsense") == #000000
+  expect color_text("e03131") == "#e03131"
+  expect color_text("#FFF") == "#ffffff"
+  expect color_text("transparent") == "transparent"
+  expect color_text("zzz") == none
+}
+
+test "every color has a label" {
+  expect color_label("#a5d8ff") == "Blue 2"
+  expect color_label("#1e1e1e") == "Black"
+  expect color_label("#123456") == "#123456"
+}

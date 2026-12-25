@@ -3,26 +3,68 @@
 
 mod support;
 
-use std::path::Path;
-use std::process::Stdio;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use support::bus::python;
 use support::x11::Desktop;
 use support::*;
 
+/// The small screen reader, and the Python that runs it. None when something for these tests is missing.
+fn reader() -> Option<(String, PathBuf)> {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/atspi.py");
+    if !installed(&["dbus-daemon", "gdbus"]) {
+        return None;
+    }
+    if !Path::new(LAUNCHER).exists() {
+        skipped(format_args!("{LAUNCHER} is not installed"));
+        return None;
+    }
+    Some((python(&script)?, script))
+}
+
+const LAUNCHER: &str = "/usr/libexec/at-spi-bus-launcher";
+
+/// Calls the service that knows whether there are assistive programs. False when it doesn't answer.
+fn ask_service(command: impl Fn(&str) -> Command, words: &[&str]) -> bool {
+    let object = [
+        "call",
+        "--session",
+        "--dest",
+        "org.a11y.Bus",
+        "--object-path",
+        "/org/a11y/bus",
+    ];
+    let answer = command("gdbus").args(object).args(words).output();
+    answer.unwrap().status.success()
+}
+
+/// Starts that service.
+fn start_service(command: impl Fn(&str) -> Command) -> Running {
+    let service = Running::start(
+        command(LAUNCHER)
+            .arg("--launch-immediately")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
+    until("the accessibility bus", || {
+        ask_service(&command, &["--method", "org.a11y.Bus.GetAddress"])
+    });
+    service
+}
+
+const ON: [&str; 5] = [
+    "--method",
+    "org.freedesktop.DBus.Properties.Set",
+    "org.a11y.Status",
+    "IsEnabled",
+    "<true>",
+];
+
 #[test]
 fn screen_readers_see_and_act() {
     let _alone = alone();
-    let launcher = Path::new("/usr/libexec/at-spi-bus-launcher");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/atspi.py");
-    if !installed(&["dbus-daemon", "gdbus"]) {
-        return;
-    }
-    if !launcher.exists() {
-        eprintln!("skipped: {} is not installed", launcher.display());
-        return;
-    }
-    let Some(python) = python(&script) else {
+    let Some((python, script)) = reader() else {
         return;
     };
     let Some(mut x) = Desktop::start("access", false) else {
@@ -30,49 +72,20 @@ fn screen_readers_see_and_act() {
     };
     let _bus = x.start_bus();
     let command = |program: &str| x.command(program);
-    let _launcher = Running::start(
-        command(launcher.to_str().unwrap())
-            .arg("--launch-immediately")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null()),
-    );
-    let bus_call = |words: &[&str]| {
-        let object = [
-            "call",
-            "--session",
-            "--dest",
-            "org.a11y.Bus",
-            "--object-path",
-            "/org/a11y/bus",
-        ];
-        command("gdbus")
-            .args(object)
-            .args(words)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    };
-    until("the accessibility bus", || {
-        bus_call(&["--method", "org.a11y.Bus.GetAddress"])
-    });
+    let _service = start_service(command);
 
     // Nobody listens yet, so nothing may be described.
-    let mut probe = Probe::start(command(probe_path("").to_str().unwrap()), &[]);
+    let mut probe = Probe::start(
+        command(probe_path("").to_str().unwrap()),
+        &[("PROBE_LIVE", "1")],
+    );
     probe.wait_for(&["frame 1 "]);
     let window = output(command("xdotool").args(["search", "--name", "^Probe 1$"]));
     output(command("xdotool").args(["windowfocus", "--sync", window.trim()]));
     probe.wait_for(&["Focus(true)"]);
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(!probe.lines().iter().any(|l| l.starts_with("accessibility")));
-    let on = [
-        "--method",
-        "org.freedesktop.DBus.Properties.Set",
-        "org.a11y.Status",
-        "IsEnabled",
-        "<true>",
-    ];
-    assert!(bus_call(&on));
+    assert!(ask_service(command, &ON));
     probe.wait_for(&["accessibility 1"]);
 
     let said = output(command(&python).arg(&script));
@@ -110,6 +123,19 @@ fn screen_readers_see_and_act() {
             probe.lines().join("\n")
         );
     }
+    // Something that speaks for itself, and a number. The order of what changes together isn't fixed.
+    for wanted in [
+        "    label '0 letters' (10, 120, 100, 20)",
+        "    slider 'Letters' (10, 150, 100, 20)",
+        "event object:announcement 1 0 17 letters",
+        "event object:property-change:accessible-value 0 0 Letters",
+        "value 17.0 0.0 10.0 1.0 True",
+    ] {
+        let found = said.lines().any(|l| l.starts_with(wanted));
+        assert!(found, "no {wanted:?} in:\n{said}");
+    }
+    probe.wait_for(&["Accessibility", "SetValue", "NumericValue(5.0)"]);
+    probe.read = 0;
     probe.wait_for(&["Accessibility", "Click", "#3"]);
     probe.wait_for(&["Accessibility", "SetValue", "hello wörld again"]);
     probe.wait_for(&["Accessibility", "SetTextSelection", "character_index: 3"]);
@@ -124,4 +150,60 @@ fn screen_readers_see_and_act() {
             .unwrap()
             .success()
     });
+}
+
+/// Assistive programs count places as the desktop does: from the corner of the window with our title bar, and not in the pixels of a display.
+#[cfg(feature = "wayland")]
+#[track_caller]
+fn places_are_those_of_the_desktop(desk: &mut support::desk::Desk, wanted: &[&str]) {
+    let Some((python, script)) = reader() else {
+        return;
+    };
+    let service = start_service(|program: &str| desk.command(program));
+    assert!(ask_service(|program: &str| desk.command(program), &ON));
+    let mut probe = desk.probe(&[]);
+    probe.read = 0;
+    probe.wait_for(&["accessibility 1"]);
+    probe.wait_for(&["Focus(true)"]);
+    let said = output(desk.command(&python).arg(&script).arg("places"));
+    for wanted in wanted {
+        let found = said.lines().any(|l| l.trim_start().starts_with(wanted));
+        assert!(found, "no {wanted:?} in:\n{said}");
+    }
+    drop(service);
+}
+
+#[cfg(feature = "wayland")]
+#[test]
+fn places_are_those_of_gnome() {
+    let _alone = alone();
+    if let Some(mut desk) = support::desk::Desk::gnome("gnome-access", &[1.5]) {
+        let wanted = [
+            "frame 'Probe' (0, 36, 480, 320)",
+            "check box 'Check me' (7, 69, 67, 20)",
+            "point 'Check me'",
+            "character 7 96 7 13",
+            "offset 2",
+            "caret 40 96 0 13",
+        ];
+        places_are_those_of_the_desktop(&mut desk, &wanted);
+    }
+}
+
+#[cfg(feature = "wayland")]
+#[test]
+fn places_are_those_of_kde() {
+    let _alone = alone();
+    if let Some(mut desk) = support::desk::Desk::kde("kde-access", &[1.5]) {
+        // KWin draws the title bar, and it doesn't count.
+        let wanted = [
+            "frame 'Probe' (0, 0, 480, 320)",
+            "check box 'Check me' (7, 33, 67, 20)",
+            "point 'Check me'",
+            "character 7 60 7 13",
+            "offset 2",
+            "caret 40 60 0 13",
+        ];
+        places_are_those_of_the_desktop(&mut desk, &wanted);
+    }
 }

@@ -31,7 +31,7 @@ component Gallery {
     ) { TextField(label: "Name", value: bind name) }
 
     // SidebarLayout
-    SidebarLayout(title: "Studio", navigation: NavItem(text: "Projects", icon: .folder, to: "/")) {
+    SidebarLayout(title: "Studio", navigation: NavItem(text: "Projects", icon: .folder, href: "/")) {
       Page(title: "Projects") { "No projects yet" }
     }
 

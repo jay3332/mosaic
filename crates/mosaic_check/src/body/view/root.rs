@@ -390,6 +390,7 @@ impl<'a> Body<'_, 'a> {
                 locals,
                 expr,
                 deps: Default::default(),
+                needs_size: false,
             };
             let local = &self.c.program.funcs[func].locals[mosaic_ir::LocalId(i as u32)];
             let name = Ident {

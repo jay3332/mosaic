@@ -711,6 +711,14 @@ const k = true && none == x
 const l = forall a, b in c where d > 1 { a == b }
 const m = exists a in c { a }
 
+=== functions are no table
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> = refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+---
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> =
+  refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+
 === render
 test "a" {
   let v = render Counter(start:1) with{a:b(),c} at(320px,200px,)
@@ -941,3 +949,41 @@ const c: ui.Color = d
 const a: ((int) -> int?)? = none
 const b: List<(string, int)>? = none
 const c: ui.Color = d
+
+=== raw strings
+component A { Text( #"a  "b"  \"# )
+      Text(#"""
+        a  \
+          """b"""
+        """#) }
+const b=match c{case #"\d"#=>d}
+---
+component A {
+  Text(#"a  "b"  \"#)
+  Text(#"""
+    a  \
+      """b"""
+    """#)
+}
+const b = match c { case #"\d"# => d }
+
+=== signs that need their space
+const a = 100 .0
+const b = f(100
+  .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent?
+      .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+---
+const a = 100 .0
+const b = f(100 .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent? .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}

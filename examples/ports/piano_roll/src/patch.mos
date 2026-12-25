@@ -1,0 +1,133 @@
+//! Which instrument a track plays from where on: a program, and the bank it is taken from.
+//!
+//! An instrument remembers the bank until the next program. So a new bank at one place would also change the
+//! programs after it, if those have no bank of their own; the functions here write it out where that would happen.
+
+import midi.{Message, bank_lsb, bank_msb}
+import track.{Track, TrackEvent}
+
+export struct Patch {
+  program: int = 0
+  msb: int = 0
+  lsb: int = 0
+
+  func bank(controller: int) -> int = if controller == bank_msb { msb } else { lsb }
+}
+
+const banks: List<int> = [bank_msb, bank_lsb]
+
+func bank_message(controller: int, value: int) -> Message =
+  .channel(0, .controller(number: controller, value: value))
+
+func is_bank(event: TrackEvent) -> bool = banks.any(b => event.controls(b) != none)
+
+func has_bank(events: List<TrackEvent>, bank: int) -> bool = events.any(e => e.controls(bank) != none)
+
+export extend Track {
+  /// The program that counts at a tick. When two are at the same tick, it is the later one.
+  func program_at(tick: int) -> TrackEvent? = events.filter(e => e.tick <= tick && e.program != none).last
+
+  /// What sounds at a tick. The bank is the one that was chosen last when the program came.
+  func patch_at(tick: int) -> Patch {
+    let event = program_at(tick) else { return Patch() }
+    var patch = Patch(program: event.program ?? 0)
+    for other in events {
+      if other.tick > event.tick { break }
+      if let value = other.controls(bank_msb) { patch.msb = value }
+      if let value = other.controls(bank_lsb) { patch.lsb = value }
+    }
+    return patch
+  }
+
+  /// The numbers of the banks that belong to a program: those at its tick.
+  func bank_ids(id: int) -> List<int> {
+    let event = event(id) else { return [] }
+    return events.filter(e => e.tick == event.tick && is_bank(e)).map(e => e.id)
+  }
+
+  /// Changes the program that counts at a tick, and gives its number. When there is none, a new one comes at the start.
+  mutating func set_patch_at(tick: int, patch: Patch) -> int {
+    let program = program_at(tick)
+    return write_patch(program?.tick ?? 0, patch, program)
+  }
+
+  /// Changes the program right at this tick, or puts one there.
+  mutating func insert_patch_at(tick: int, patch: Patch) -> int {
+    let program = program_at(tick)
+    return write_patch(tick, patch, if program?.tick == tick { program } else { none })
+  }
+
+  mutating func set_patch(id: int, patch: Patch) {
+    if let event = event(id), event.program != none { let _ = write_patch(event.tick, patch, event) }
+  }
+
+  mutating func remove_program(id: int) {
+    let event = event(id) else { return }
+    if event.program == none { return }
+    keep_next_patch(event.tick)
+    remove(Set.from(bank_ids(id).concat([id])))
+  }
+
+  /// While a program is dragged, only it and its banks move, and never to a tick that has another one: the two
+  /// would share a bank. Says whether it moved.
+  mutating func drag_program(id: int, banks: List<int>, tick: int) -> bool {
+    if events.any(e => e.tick == tick && e.id != id && e.program != none) { return false }
+    move_events(banks.concat([id]), tick)
+    return true
+  }
+
+  /// Settles a drag: every program around both places keeps the bank it had, as if the moved one had been removed
+  /// at one and written at the other.
+  mutating func move_program(id: int, banks: List<int>, from: int, to: int) {
+    move_events(banks.concat([id]), from)
+    let event = event(id) else { return }
+    if to == from || event.program == none { return }
+    let patch = patch_at(from).with(program: event.program ?? 0)
+    keep_next_patch(from)
+    remove(Set.from(banks))
+    update_event(event.with(tick: to))
+    let _ = write_patch(to, patch, event.with(tick: to))
+  }
+
+  mutating func move_events(ids: List<int>, tick: int) {
+    for id in ids {
+      if let event = event(id) { update_event(event.with(tick: tick)) }
+    }
+  }
+
+  /// Writes the bank of the next program next to it, so that a change at this tick doesn't reach it. A track that
+  /// never uses a bank needs nothing.
+  mutating func keep_next_patch(tick: int, patch: Patch? = none) {
+    let next = events.find(e => e.tick > tick && e.program != none) else { return }
+    let next_patch = patch_at(next.tick)
+    for bank in banks {
+      let has_own = events.any(e => e.tick == next.tick && e.controls(bank) != none)
+      let uses_bank = (patch?.bank(bank) ?? 0) != 0 || has_bank(events, bank)
+      if !has_own && uses_bank {
+        let _ = add_event(next.tick, bank_message(bank, next_patch.bank(bank)))
+      }
+    }
+  }
+
+  /// Writes a patch at a tick: into the program that is given, or as a new one.
+  mutating func write_patch(tick: int, patch: Patch, program: TrackEvent?) -> int {
+    let used_before = banks.map(b => has_bank(events, b))
+    keep_next_patch(tick, patch)
+    for (index, bank) in banks.enumerated() {
+      let value = patch.bank(bank)
+      if let old = events.filter(e => e.tick == tick && e.controls(bank) != none).last {
+        update_event(old.with(message: bank_message(bank, value)))
+      } else if value != 0 || has_bank(events, bank) {
+        // The first bank of a track would reach the programs before it when the song plays a second time.
+        if let first = events.find(e => e.program != none), !used_before[index] && first.tick < tick {
+          let _ = add_event(first.tick, bank_message(bank, 0))
+        }
+        let _ = add_event(tick, bank_message(bank, value))
+      }
+    }
+    let message = Message.channel(0, .program_change(patch.program))
+    let event = program else { return add_event(tick, message) }
+    update_event(event.with(message: message))
+    return event.id
+  }
+}

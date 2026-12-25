@@ -408,7 +408,10 @@ impl<'a> Checker<'a> {
             );
         } else if !near.is_empty() && near.len() <= 8 {
             let names: Vec<String> = near.iter().map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(format!("there are {}", names.join(", ")));
+            diagnostic = diagnostic.note(match &names[..] {
+                [one] => format!("there is only {one}"),
+                _ => format!("there are {}", names.join(", ")),
+            });
         }
         self.report(diagnostic);
     }
@@ -425,7 +428,8 @@ impl<'a> Checker<'a> {
     pub fn template_bodies(&mut self) {
         for id in self.templates.infos.indices() {
             let module = self.templates.infos[id].module;
-            if self.is_looked_at(module) && !self.is_stopped() {
+            let waits = self.is_known_right(module);
+            if self.is_looked_at(module) && !waits && !self.is_stopped() {
                 self.template_says(id, None);
             }
         }

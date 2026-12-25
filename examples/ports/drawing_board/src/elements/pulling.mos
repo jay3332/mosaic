@@ -1,0 +1,219 @@
+//! What happens to an arrow while one of its ends is pulled: which shape it goes to, and how it meets that shape.
+
+import elements.binding.{with_moved, with_points}
+import elements.board.{Board}
+import elements.element.{Element, Meeting}
+import elements.targets.{binding_reach}
+import vec.{Vec}
+
+/// How the hand holds the end.
+export struct Pull {
+  pointer: Vec
+  zoom: float = 1.0
+  /// The arrow is just being drawn.
+  is_new: bool = false
+  /// The end is on the grid, and the pointer somewhere near it.
+  is_on_grid: bool = false
+  /// Its angle is held to steps, with Shift.
+  is_locked: bool = false
+  /// With Alt, an arrow always ends inside.
+  goes_inside: bool = false
+  /// With Control, nothing is bound.
+  binds: bool = true
+  /// Snaps to the middles of sides.
+  snaps: bool = true
+  /// Where a new arrow began.
+  origin: Vec? = none
+  /// The other end was inside of its shape when the pull began.
+  other_was_inside: bool = false
+  /// Where the other end looks when the pulled end is away from its shape.
+  other_focus: Vec? = none
+}
+
+/// What becomes of an end.
+enum Plan {
+  case stays
+  case free
+  case at(string, Vec, Meeting)
+}
+
+/// The arrow after a pull, and the shape that its end is at.
+export struct Pulled {
+  board: Board
+  target: string? = none
+  middle: Vec? = none
+}
+
+export extend Board {
+  /// Moves points of a line. Ends of arrows find their shapes.
+  func pulled(id: string, moves: Map<int, Vec>, pull: Pull) -> Pulled {
+    let arrow = get(id) else { return Pulled(self) }
+    var out = self
+    let last = arrow.points.count - 1
+    let (start_moves, end_moves) = (moves.contains(0), moves.contains(last))
+    let next = with_moved(arrow, moves)
+
+    if arrow.kind != .arrow || arrow.is_elbow || (start_moves && end_moves) {
+      if start_moves && end_moves && arrow.kind == .arrow {
+        out.unbind(id, at_start: true)
+        out.unbind(id, at_start: false)
+      }
+      out.change(id, a => with_points(a, next))
+      return Pulled(out)
+    }
+    if !start_moves && !end_moves {
+      out.change(id, a => with_points(a, next))
+      out.settle(id)
+      return Pulled(out)
+    }
+
+    let end = on_board(arrow, next[if start_moves { 0 } else { last }])
+    let (own, other) = plans(arrow, end, start_moves, pull)
+    out.follow_plan(id, start_moves, own)
+    out.follow_plan(id, !start_moves, other)
+    var bound = (out.get(id) ?? arrow).with(points: next)
+    var points = next
+    // The end first, as the start looks at it.
+    for at_start in [false, true] {
+      if let place = out.bound_end(bound, at_start, is_dragged: at_start == start_moves) {
+        points[if at_start { 0 } else { last }] = place
+        bound = bound.with(points: points)
+      }
+    }
+    out.change(id, a => with_points(a, points))
+    out.refit(id)
+    if let .at(target, _, _) = own {
+      let shape = get(target)
+      let middle = if let known = shape { snapped_to_side(known, end, pull.zoom) } else { none }
+      return Pulled(out, target, middle)
+    }
+    return Pulled(out)
+  }
+
+  /// Puts an arrow above the shape it ends at, as its head would be hidden otherwise.
+  mutating func raise_above(id: string, target: string) {
+    let order = elements.keys
+    let from = order.index_of(id) ?? 0
+    let to = order.index_of(target) ?? 0
+    if from >= to { return }
+    let moving = with_labels([id])
+    let rest = all.filter(e => !moving.contains(e.id))
+    let at = (rest.find_index(e => e.id == target) ?? 0) + 1
+    let raised = rest.take(at).concat(some(moving)).concat(rest.drop(at))
+    elements = Board.of(raised).elements
+  }
+}
+
+extend Board {
+  mutating func follow_plan(id: string, at_start: bool, plan: Plan) {
+    match plan {
+      case stays {}
+      case free => unbind(id, at_start)
+      case at(target, focus, meeting) => bind(id, at_start, target, focus, meeting)
+    }
+  }
+
+  /// The plan for the pulled end, and for the other one.
+  func plans(arrow: Element, end: Vec, at_start: bool, pull: Pull) -> (Plan, Plan) {
+    if !pull.binds { return (.free, .stays) }
+    let is_apart = pull.is_locked || pull.is_on_grid
+    let target = target_at(if is_apart { pull.pointer } else { end }, pull.zoom)
+    let binding = arrow.binding(!at_start)
+    let other = get(binding?.to)
+    let other_focus = if let known = binding { focus_of(known) } else { none }
+
+    if let same = target {
+      // Both ends at one shape lie inside of it.
+      if same.id == other?.id && (!pull.is_new || pull.origin != none) {
+        let focus = (if pull.is_new { pull.origin } else { none }) ?? other_focus ?? end
+        return (.at(same.id, end, .inside), .at(same.id, focus, .inside))
+      }
+    }
+    if pull.goes_inside {
+      return (if let shape = target { .at(shape.id, end, .inside) } else { .free }, .stays)
+    }
+
+    let own: Plan = run(() => {
+      let shape = target else { return .free }
+      if is_inside(shape, if pull.is_locked { pull.pointer } else { end }) {
+        return .at(shape.id, end, .inside)
+      }
+      let focus = aim(arrow, end, shape, at_start, pull.zoom, snaps: pull.snaps && !pull.is_locked)
+      return .at(shape.id, focus, .orbit)
+    })
+
+    let is_other_inside = binding?.meeting == .inside
+    if pull.other_was_inside && (pull.is_new || is_other_inside) { return (own, .stays) }
+    let shape = other else { return (own, .stays) }
+    let other_end = on_board(arrow, arrow.points[if at_start { arrow.points.count - 1 } else { 0 }])
+    if is_other_inside && !pull.other_was_inside && !pull.is_new {
+      return (own, .at(shape.id, other_focus ?? other_end, .orbit))
+    }
+    let is_focus_inside =
+      if let focus = other_focus { hits(shape, focus, reach: 0.0, fills: true) } else { false }
+    let is_close = hits(shape, end, reach: binding_reach(pull.zoom), fills: true)
+    if let focus = pull.other_focus {
+      if !is_focus_inside && !is_close { return (own, .at(shape.id, focus, .orbit)) }
+    }
+    if pull.is_locked {
+      let focus = aim(arrow, other_end, shape, !at_start, pull.zoom, snaps: pull.snaps)
+      return (own, .at(shape.id, focus, .orbit))
+    }
+    return (own, .stays)
+  }
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 200.0, y: 0.0, width: 100.0, height: 100.0)
+const arrow = Element(
+  id: "a",
+  kind: .arrow,
+  x: 0.0,
+  y: 30.0,
+  points: [.zero, Vec(100.0, 0.0)],
+  width: 100.0,
+  end_head: .arrow,
+)
+
+func pull_to(board: Board, x: float, y: float, change: (Pull) -> Pull = p => p) -> Pulled {
+  let place = Vec(x, y)
+  return board.pulled("a", [1: board.in_element(arrow, place)], change(Pull(place)))
+}
+
+test "an end that comes close is bound, and stops at the outline" {
+  let board = Board.of([card, arrow])
+  let free = pull_to(board, 150.0, 40.0)
+  expect free.target == none && free.board.get("a")?.end == none
+  let near = pull_to(board, 190.0, 35.0)
+  expect near.target == "card" && near.board.get("a")?.end?.meeting == .orbit
+  let end = near.board.get("a")?.points.last ?? .zero
+  expect (end.x - 194.0).abs() < 0.1
+  let snapped = pull_to(board, 190.0, 48.0)
+  expect snapped.middle == Vec(200.0, 50.0)
+}
+
+test "an end inside of a shape stays where the pointer is" {
+  let board = Board.of([card, arrow])
+  let inside = pull_to(board, 230.0, 60.0)
+  expect inside.board.get("a")?.end?.meeting == .inside
+  expect inside.board.get("a")?.points.last == Vec(230.0, 30.0)
+}
+
+test "nothing is bound with Control" {
+  let board = Board.of([card, arrow])
+  expect pull_to(board, 230.0, 60.0, change: p => p.with(binds: false)).board.get("a")?.end == none
+}
+
+test "the first end of an arrow turns with the second" {
+  let first = card.with(id: "first", x: -106.0)
+  var board = Board.of([first, card, arrow])
+  board.bind("a", at_start: true, target: "first", focus: Vec(-50.0, 50.0), meeting: .orbit)
+  let down = pull_to(board, -50.0, 300.0)
+  let start = down.board.get("a")?.at ?? .zero
+  expect start.distance(Vec(-50.0, 106.0)) < 0.2
+}
+
+test "an arrow goes above its shape" {
+  var board = Board.of([arrow, card])
+  board.raise_above("a", "card")
+  expect board.all.map(e => e.id) == ["card", "a"]
+}

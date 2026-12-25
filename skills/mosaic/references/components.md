@@ -6,40 +6,69 @@
 |---|---|---|
 | The one main action | `Button(use Primary)` | Two of them side by side |
 | Other actions | `Button`, `Button(use Quiet)`, `IconButton(icon: .pencil, label: "Edit")` | A clickable `Text` |
+| Something that is on or off: a filter, a reaction | `Button(active: on, on click => on = !on)`, `IconButton(active: …)` | Two looks with an `if` |
 | Destroying something | `Button(use Danger)` in a `Dialog`, or do it and offer "Undo" in a toast | A dialog for everything |
-| Going somewhere | `Link`, `NavItem`, `Tabs`, `Breadcrumbs`, `Pagination` | `Button` with a `router.push` |
-| Going wherever a whole card leads | `CardButton` | |
+| Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, `Button(href: "/pricing")`, `ListRow(href: …)`, `CardButton(href: …)` | `Button` with a `router.push` |
+| Parts of one page, pages of one list | `Tabs`, with `count: t => …` for a number beside each, `Pagination` | "People (9)" as a name |
+| A whole card that can be pressed | `CardButton`, with `active: …` where one is chosen or open | |
 | Short text | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
-| Long text | `TextArea` | |
-| Yes or no in a form | `Checkbox` | |
+| Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | `TextInput(multiline: true)`, unless it is a page to write on, without an outline |
+| Yes or no in a form, several of a few things | `Checkbox` | |
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
-| One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining | `Select` |
-| One of up to about 15, one of many | `Select`, `Combobox` | `Select` with 200 entries |
-| A date, a time of day | `DateField`, `Calendar`, `TimeField` | Number fields |
-| An amount where the exact number doesn't matter | `Slider` | |
-| Several actions behind one button | `MenuButton`, `Menu` with `MenuItem` | |
+| One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
+| One of up to about 15, one of many | `Select`, `Combobox`. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
+| One of many, always in sight, beside its details | `ListBox` | |
+| A date, a time of day | `DateField`, `Calendar`, `TimeField`. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |
+| An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
+| Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
 | Something needs an answer first | `Dialog` | |
-| A longer side task or details | `Sheet` | A dialog that scrolls |
+| A longer side task | `Sheet` | A dialog that scrolls |
+| Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
 | Something attached to a control | `Popover` | |
 | The name of an icon button | `Tooltip` inside it | Important information in it |
-| It worked | `toasts.show("Saved", tone: .success)`, with one `Toasts()` in the app | A dialog |
+| It worked | `toasts.show("Saved", tone: .success)`, with one `Toasts()` in the app. `key: "cart"` replaces the one before | A dialog |
 | Something on this page needs attention | `Callout(tone: .warning)` | |
 | Loading, first time | `Skeleton(rows: 4)` | A spinner in an empty page |
 | Loading after a press | `Button(busy: saving)` | |
 | Nothing there yet | `EmptyState` with the action that changes it | An empty area |
 | It failed | `ErrorNote(message: …, on retry => …)` | "Something went wrong" |
-| Things with a title and a line of text | `RowList` with `ListRow` | A `Table` |
-| Things with the same facts to compare | `Table` | Cards |
+| Things with a title and a line of text | `RowList` with `ListRow`, and `selectable` if one can be chosen | A `Table` |
+| Settings, or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
+| Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
+| What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
+| Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
 | One number that matters | `Stat` | A chart |
 | Change over time, comparison | `Chart`, `Sparkline` | `Donut` for more than 5 parts |
 | State of a thing | `Badge(tone: .success)`, `Dot` | Color alone |
 | A frame around related things | `Card` | Cards in cards |
-| The page itself | `SidebarLayout`, `Page`, `Section` | |
+| The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+| A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom, …)` | A `Row` with a height and a border |
 
-**Also there:** `Avatar`, `CommandPalette`, `Disclosure` for more on demand, `DropZone` for files from outside, `SplitPane`, `Steps`, `Tree` for folders.
+**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone, `Steps`, `Tree` for folders.
+
+**Names of controls.** Every control has a `label`. Where the name can be read already, `hide_label: true` keeps it for those who listen:
+
+```mosaic
+state sounds = true
+state weeks = 2
+
+RowGroup {
+  Switch(label: "Sounds", hint: "When a message comes", value: bind sounds)
+  ListRow(title: "Weeks to keep") { NumberField(label: "Weeks to keep", hide_label: true, value: bind weeks, low: 1) }
+  ListRow(title: "Language", href: "/language") { "English" }
+}
+```
+
+**Forms.** A button straight in a `Column`, `Section` or `Card` is as wide as it. For one of its own width, put it into a `Row`. Fields next to each other need `Row(align: .start)`, or one with an error moves the others. What may stay empty says so in its label: "Company (optional)". Every control takes a `hint` and an `error`, so nothing needs a `Field` around it, except your own and `Rating`.
+
+A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`. `form.mos` and `signup.mos` in [`screens/`](../screens) show all of it.
+
+**Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left. A `Spacer()` pushes what follows to the end.
 
 **Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning.
 
 **Tones.** `.neutral .accent .success .warning .danger`, for `Badge`, `Callout`, `Dot`, `toasts` and others.
 
-**Slots.** Properties of type `View` take one view, `Page(title: "Team", actions: Button { "Invite" }) { … }`, or several in a `Row`.
+**Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
+
+**Lists.** A `RowList` shows many of the same, and with `selectable: true` one of them is chosen. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…)  Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.

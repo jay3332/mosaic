@@ -1,0 +1,166 @@
+//! Values over time: a controller, the pitch bend, or the tempo. The original has the same editing twice, once for
+//! controllers and once for the tempo; here it is one, because only the messages are different.
+
+import midi.{Message, pan}
+import snap.{Snap, nearest}
+import track.{Track, TrackEvent, bpm_of, tempo_from_bpm}
+
+/// The fastest tempo that can be drawn.
+export const highest_bpm: float = 320.0
+
+export enum Lane {
+  case controller(int)
+  case pitch_bend
+  case tempo
+
+  computed highest: float = match self {
+    case controller(_) => 127.0
+    case pitch_bend => 16383.0
+    case tempo => highest_bpm
+  }
+
+  /// What is shown as 0: the middle for the pitch bend and for the side of a stereo sound.
+  computed zero: int = match self {
+    case controller(number) if number == pan => 64
+    case pitch_bend => 8192
+    case _ => 0
+  }
+
+  func message(value: float) -> Message = match self {
+    case controller(number) => .channel(0, .controller(number: number, value: nearest(value)))
+    case pitch_bend => .channel(0, .pitch_bend(nearest(value)))
+    case tempo => .meta(.set_tempo(tempo_from_bpm(value)))
+  }
+
+  /// The value of an event, when it is one of this lane.
+  func value(event: TrackEvent) -> float? = match (self, event.message) {
+    case (.controller(number), .channel(_, .controller(other, value))) if number == other => float(value)
+    case (.pitch_bend, .channel(_, .pitch_bend(value))) => float(value)
+    case (.tempo, .meta(.set_tempo(value))) => bpm_of(value)
+    case _ => none
+  }
+}
+
+export struct LaneItem {
+  id: int = -1
+  tick: int
+  value: float
+}
+
+/// Where a line begins or ends.
+export struct LanePoint {
+  tick: float
+  value: float
+}
+
+export extend Track {
+  func items(lane: Lane) -> List<LaneItem> = events.compact_map(e => {
+    let value = lane.value(e) else { return none }
+    return LaneItem(id: e.id, tick: e.tick, value: value)
+  })
+
+  func items_with(lane: Lane, ids: Set<int>) -> List<LaneItem> = items(lane).filter(i => ids.contains(i.id))
+
+  /// Writes a value at a tick. One that is there already is changed.
+  mutating func put_item(lane: Lane, tick: int, value: float) -> int =
+    create_or_update(max(tick, 0), lane.message(value))
+
+  mutating func set_items(lane: Lane, items: List<LaneItem>) {
+    for item in items {
+      update_event(TrackEvent(id: item.id, tick: item.tick, message: lane.message(item.value)))
+    }
+  }
+
+  /// Gives all chosen items a value, or writes one at the tick when none is chosen.
+  mutating func set_values_or_add(lane: Lane, ids: Set<int>, value: float, tick: int) {
+    let chosen = items_with(lane, ids)
+    if chosen.is_empty {
+      let _ = put_item(lane, tick, value)
+    } else {
+      set_items(lane, chosen.map(i => i.with(value: value)))
+    }
+  }
+
+  /// After a move: the moved items stay, and others at the same ticks go.
+  mutating func remove_covered(lane: Lane, ids: Set<int>) {
+    var kept: Map<int, int> = [:]
+    for item in items_with(lane, ids) {
+      if !kept.contains(item.tick) { kept[item.tick] = item.id }
+    }
+    remove(Set.from(items(lane).filter(i => (kept[i.tick] ?? i.id) != i.id).map(i => i.id)))
+  }
+
+  /// Puts copies after the last one and gives their numbers.
+  mutating func duplicate_items(lane: Lane, ids: Set<int>) -> Set<int> {
+    let chosen = items_with(lane, ids)
+    if chosen.is_empty { return [] }
+    let ticks = chosen.map(i => i.tick)
+    return paste_items(lane, chosen, ticks.max() - ticks.min())
+  }
+
+  mutating func paste_items(lane: Lane, copied: List<LaneItem>, by: int) -> Set<int> {
+    var ids: Set<int> = []
+    for item in copied { ids.insert(put_item(lane, item.tick + by, item.value)) }
+    return ids
+  }
+
+  /// Draws a line, or a curve, with a value at each part of the measure. What was there goes, except at the start:
+  /// there the line before it ended.
+  mutating func draw_line(
+    lane: Lane,
+    from: LanePoint,
+    to: LanePoint,
+    snap: Snap,
+    curve: (float) -> float = t => t,
+  ) {
+    let first = snap.down(max(min(from.tick, to.tick), 0.0))
+    let last = snap.down(max(max(from.tick, to.tick), 0.0))
+    let low = min(min(from.tick, to.tick), float(first))
+    let high = max(max(from.tick, to.tick), float(last))
+    let old = items(lane).filter(i => {
+      let tick = float(i.tick)
+      return tick != from.tick && tick >= low && tick <= high
+    })
+    if !old.is_empty { remove(Set.from(old.map(i => i.id))) }
+    var part = 0
+    while first + nearest(float(part) * snap.unit) <= last {
+      let tick = first + nearest(float(part) * snap.unit)
+      let _ = put_item(lane, tick, between(from, to, float(tick), curve))
+      part += 1
+    }
+  }
+
+  /// Gives notes the velocities of a line. Only those that begin in it change: the chosen ones, or all when none
+  /// is chosen.
+  mutating func draw_velocity(ids: Set<int>, from: LanePoint, to: LanePoint) {
+    let low = min(from.tick, to.tick)
+    let high = max(from.tick, to.tick)
+    update_notes(
+      notes
+        .filter(n => {
+          let tick = float(n.tick)
+          return tick >= low && tick < high && (ids.is_empty || ids.contains(n.id))
+        })
+        .map(n => n.with(velocity: between(from, to, float(n.tick), t => t).floor())),
+    )
+  }
+}
+
+/// The value on a line or a curve at a tick, in whole steps, and never beyond its two ends.
+export func between(from: LanePoint, to: LanePoint, tick: float, curve: (float) -> float) -> float {
+  if from.tick == to.tick { return to.value }
+  let way = curve((tick - from.tick) / (to.tick - from.tick))
+  let value = from.value + way * (to.value - from.value)
+  return float(value.clamp(min(from.value, to.value), max(from.value, to.value)).floor())
+}
+
+/// The items that are seen in a range: also the last one before it, whose value counts at its start.
+export func seen_items(items: List<LaneItem>, from: int, to: int) -> List<LaneItem> {
+  let first = items.filter(i => i.tick < from).max_by(i => i.tick)
+  let inside = items.filter(i => i.tick >= from && i.tick < to)
+  return if let first = first { [first].concat(inside) } else { inside }
+}
+
+/// Items after a drag. Their ticks and values stay in the lane.
+export func moved_items(items: List<LaneItem>, ticks: int, value: float, highest: float) -> List<LaneItem> =
+  items.map(i => i.with(tick: max(i.tick + ticks, 0), value: (i.value + value).clamp(0.0, highest)))

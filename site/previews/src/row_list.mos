@@ -1,0 +1,23 @@
+//! paint 354 fit
+
+struct Episode { title: string, length: string }
+
+export component Preview {
+  state queue = [
+    Episode("The night baker", "24 min"),
+    Episode("Letters from a lighthouse", "31 min"),
+    Episode("How bees decide", "27 min"),
+  ]
+  RowList(
+    items: queue,
+    key: e => e.title,
+    row: e => ListRow(title: e.title, text: e.length) {
+      IconButton(
+        icon: .x,
+        label: "Remove ${e.title}",
+        on click => queue.remove_where(other => other.title == e.title),
+      )
+    },
+    empty: EmptyState(title: "Nothing to listen to", icon: .headphones),
+  )
+}

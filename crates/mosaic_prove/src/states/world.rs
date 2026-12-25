@@ -179,6 +179,7 @@ impl World {
             name: service.name,
             path: format!("world.{}", service.name).as_str().into(),
             kind: CompKind::Service,
+            pixel: None,
             exported: false,
             generics: Vec::new(),
             cells,
@@ -198,6 +199,7 @@ impl World {
             .collect(),
             implements: Some(implements),
             specs: Vec::new(),
+            uses_size: None,
             span: Span::default(),
         });
         self.program.services[id].default = Some(comp);

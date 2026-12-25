@@ -1,0 +1,155 @@
+//! Lines that fill a shape, from hachure-fill and the fillers of roughjs.
+
+import sloppy.sketcher.{Op, Sketcher}
+import vec.{Segment, Vec}
+
+/// A side of a polygon on its way down.
+struct Edge {
+  top: float
+  bottom: float
+  /// Where it is at the current height.
+  x: float
+  /// How far it goes to the side for each step down.
+  slope: float
+}
+
+/// JavaScript's way: halves go up, also below zero.
+export func rounded(x: float) -> float = (x + 0.5).floored()
+
+/// Turned around the origin.
+func turned(places: List<Vec>, degrees: float) -> List<Vec> {
+  let angle = float.pi / 180.0 * degrees
+  let (sin, cos) = (angle.sin(), angle.cos())
+  return places.map(p => Vec(p.x * cos - p.y * sin, p.x * sin + p.y * cos))
+}
+
+/// Lines across the polygons, `gap` apart, and the polygons as they are after turning them there and back. The next
+/// fill goes on from those.
+func hachure(polygons: List<List<Vec>>, gap: float, degrees: float, step: float) -> (
+  List<Segment>,
+  List<List<Vec>>,
+) {
+  let on_side = polygons.map(p => turned(p, degrees))
+  let lines = level_lines(on_side, gap, step)
+  let ends = turned(lines.flat_map(l => [l.from, l.to]), -degrees)
+  return (
+    lines.indices.map(i => Segment(ends[2 * i], ends[2 * i + 1])),
+    on_side.map(p => turned(p, -degrees)),
+  )
+}
+
+func edges_of(polygons: List<List<Vec>>) -> List<Edge> {
+  var edges: List<Edge> = []
+  for polygon in polygons {
+    if polygon.count < 2 { continue }
+    let is_closed = polygon[0] == polygon[polygon.count - 1]
+    let around = if is_closed { polygon } else { polygon.concat([polygon[0]]) }
+    if around.count < 3 { continue }
+    for i in 1..<around.count {
+      let (a, b) = (around[i - 1], around[i])
+      if a.y != b.y {
+        edges.push(Edge(
+          top: min(a.y, b.y),
+          bottom: max(a.y, b.y),
+          x: if a.y < b.y { a.x } else { b.x },
+          slope: (b.x - a.x) / (b.y - a.y),
+        ))
+      }
+    }
+  }
+  return edges.sorted_with(
+    (a, b) => a.top.compare(b.top).then(a.x.compare(b.x)).then(a.bottom.compare(b.bottom)),
+  )
+}
+
+/// Goes down from the top, step by step, and draws lines between each two edges that it meets.
+func level_lines(polygons: List<List<Vec>>, gap: float, step: float) -> List<Segment> {
+  let edges = edges_of(polygons)
+  let first = edges.first else { return [] }
+  var lines: List<Segment> = []
+  var active: List<Edge> = []
+  var next = 0
+  var y = first.top
+  var round = 0.0
+  while next < edges.count || !active.is_empty {
+    while next < edges.count && edges[next].top <= y {
+      active.push(edges[next])
+      next += 1
+    }
+    active = active.filter(e => e.bottom > y).sorted(by: e => e.x)
+    if step != 1.0 || round % gap == 0.0 {
+      for i in 0..<active.count / 2 {
+        lines.push(Segment(Vec(rounded(active[2 * i].x), y), Vec(rounded(active[2 * i + 1].x), y)))
+      }
+    }
+    y += step
+    for i in active.indices { active[i].x += step * active[i].slope }
+    round += 1.0
+  }
+  return lines
+}
+
+export extend Sketcher {
+  mutating func hachure_lines(polygons: List<List<Vec>>, angle: float, gap: float) -> (
+    List<Segment>,
+    List<List<Vec>>,
+  ) {
+    // A rough hand sometimes measures from line to line, and sometimes from pixel to pixel.
+    let skips = hand.roughness >= 1.0 && random.next() > 0.7
+    return hachure(polygons, gap, angle + 90.0, if skips { gap } else { 1.0 })
+  }
+
+  mutating func each_line(lines: List<Segment>) -> List<Op> {
+    var ops: List<Op> = []
+    // Also the lines of a dashed shape are drawn twice.
+    for l in lines { ops.append(line(l.from, l.to, single: false)) }
+    return ops
+  }
+
+  mutating func filled(polygons: List<List<Vec>>) -> List<Op> {
+    let gap = max(if hand.hachure_gap < 0.0 { hand.stroke_width * 4.0 } else { hand.hachure_gap }, 0.1)
+    let (lines, after) = hachure_lines(polygons, hand.hachure_angle, gap)
+    match hand.fill {
+      case cross_hatch {
+        let ops = each_line(lines)
+        let (across, _) = hachure_lines(after, hand.hachure_angle + 90.0, gap)
+        return ops.concat(each_line(across))
+      }
+      case zigzag {
+        let angle = float.pi / 180.0 * hand.hachure_angle
+        let (x, y) = (gap * 0.5 * angle.cos(), gap * 0.5 * angle.sin())
+        return each_line(
+          lines
+            .filter(l => l.from != l.to)
+            .flat_map(
+              l => [
+                Segment(Vec(l.from.x - x, l.from.y + y), l.to),
+                Segment(Vec(l.from.x + x, l.from.y - y), l.to),
+              ],
+            ),
+        )
+      }
+      case _ => return each_line(lines)
+    }
+  }
+}
+
+test "level lines fill a square" {
+  let square = [Vec(0.0, 0.0), Vec(10.0, 0.0), Vec(10.0, 10.0), Vec(0.0, 10.0)]
+  let lines = level_lines([square], 4.0, 1.0)
+  expect lines.map(l => l.from.y) == [0.0, 4.0, 8.0]
+  expect lines.all(l => l.from.x == 0.0 && l.to.x == 10.0)
+}
+
+test "a hole stays empty" {
+  let outer = [Vec(0.0, 0.0), Vec(30.0, 0.0), Vec(30.0, 30.0), Vec(0.0, 30.0)]
+  let inner = [Vec(10.0, 10.0), Vec(20.0, 10.0), Vec(20.0, 20.0), Vec(10.0, 20.0)]
+  let lines = level_lines([outer, inner], 5.0, 5.0)
+  expect lines.count_where(l => l.from.y == 15.0) == 2
+  expect lines.count_where(l => l.from.y == 25.0) == 1
+}
+
+test "a flat polygon has no lines" {
+  expect level_lines([[Vec(0.0, 5.0), Vec(10.0, 5.0)]], 4.0, 1.0).is_empty
+  expect level_lines([], 4.0, 1.0).is_empty
+}

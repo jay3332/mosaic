@@ -373,6 +373,7 @@ impl Make<'_> {
             expr,
             locals: std::mem::replace(&mut self.locals, outer),
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 

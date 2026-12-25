@@ -8,6 +8,7 @@ use mosaic_ir::{
     ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
+use mosaic_syntax::token::TokenKind;
 
 use super::names::Prefix;
 use super::target::known_types;
@@ -332,6 +333,14 @@ impl<'a> Body<'_, 'a> {
             return target;
         }
         if value.ty == TypeTable::ERROR || name.name == Symbol::EMPTY {
+            // `print("done")` has no value to go on with.
+            let last = self.c.diagnostics.last();
+            if last.is_some_and(|d| d.code == "type.void" && d.span == object.span)
+                && let Some(void) = self.c.diagnostics.pop()
+                && !self.is_line_of_its_own(name)
+            {
+                self.report(void);
+            }
             return Target::Error;
         }
         if value.ty == TypeTable::NEVER {
@@ -361,6 +370,9 @@ impl<'a> Body<'_, 'a> {
                 self.member_of_loaded(loaded, value.ty, object.span, name);
                 return Target::Error;
             }
+            if self.is_line_of_its_own(name) {
+                return Target::Error;
+            }
             let needs_value =
                 self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
             self.c
@@ -368,6 +380,70 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
+    }
+
+    /// Reports a line that begins with `.ball(size)` and is meant as a case of the result, but goes on with the line above.
+    fn is_line_of_its_own(&mut self, name: Ident) -> bool {
+        let file = name.span.file;
+        let Some(frame) = self.frames.last() else {
+            return false;
+        };
+        let (&super::Ret::Known(ret), last) = (&frame.ret, frame.last) else {
+            return false;
+        };
+        let start = {
+            let text = &self.c.project.sources.file(file).text;
+            let before = text[..name.span.start as usize].trim_end();
+            let Some(above) = before.strip_suffix('.') else {
+                return false;
+            };
+            let line = above.rfind('\n').map_or(0, |i| i + 1);
+            if !above[line..].trim().is_empty() {
+                return false;
+            }
+            above.len() as u32
+        };
+        let Some((id, _)) = self.enum_case(ret, name.name) else {
+            return false;
+        };
+        let dot = Span::new(file, start, start);
+        // What is in braces inside of the last statement may have others behind it.
+        let is_last = last.is_some_and(|last| {
+            let rest = Span::new(file, name.span.end, last.end.max(name.span.end));
+            let mut depth = 0;
+            is_inside(name.span, last)
+                && mosaic_syntax::lex(file, self.c.text(rest))
+                    .tokens
+                    .iter()
+                    .all(|t| {
+                        match t.kind {
+                            TokenKind::LBrace => depth += 1,
+                            TokenKind::RBrace => depth -= 1,
+                            _ => {}
+                        }
+                        depth >= 0
+                    })
+        });
+        let of = self.c.program.enums[id].name;
+        let status = match is_last {
+            true => FixStatus::Certain,
+            false => FixStatus::Likely,
+        };
+        let shown = format!("return .{}", name.name);
+        self.report(
+            Diagnostic::error(
+                "type.unknown_member",
+                name.span,
+                "a line that begins with a dot goes on with the line above",
+            )
+            .note(format!(
+                "`{}` is a case of `{of}`, so it needs something in front of it",
+                name.name
+            ))
+            .fix(status, format!("write `{shown}`"), dot, "return "),
+        );
+        self.frame().goes_on = Some(name.span);
+        true
     }
 
     /// `names.count`, where `names` is still loading or has failed.
@@ -516,6 +592,14 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, def);
                 }
                 let value = self.up_to(value, on);
+                if self.c.program.funcs[func].inout_self {
+                    return Target::Mutating {
+                        func,
+                        known: args.into_iter().map(Some).collect(),
+                        this: Box::new(value),
+                        object,
+                    };
+                }
                 Target::Trait {
                     of,
                     args,

@@ -4,6 +4,7 @@ use mosaic_base::Severity;
 use mosaic_check::{Checked, Project, check};
 
 use super::Finding;
+use super::check::is_foreseen;
 use crate::mistake::{File, Mistake};
 
 /// One diagnostic of a file.
@@ -11,6 +12,8 @@ use crate::mistake::{File, Mistake};
 struct Said {
     code: &'static str,
     is_warning: bool,
+    /// Whether it can be about the program around the mistake.
+    is_foreseen: bool,
     /// The file and the bytes in it.
     at: (usize, std::ops::Range<usize>),
     text: String,
@@ -34,6 +37,7 @@ fn said(project: &Project, checked: &Checked, ids: &[mosaic_base::FileId]) -> Ve
             Some(Said {
                 code: d.code,
                 is_warning: d.severity != Severity::Error,
+                is_foreseen: is_foreseen(&project.sources().file(d.span.file).text, d),
                 at: (file, d.span.start as usize..d.span.end as usize),
                 text: mosaic_base::render::text(project.sources(), d, false),
             })
@@ -54,15 +58,16 @@ fn is_there(file: &File, at: &std::ops::Range<usize>) -> bool {
 
 fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let code = mistake.code;
-    // The programs around a mistake have names that nothing uses, and changes that nothing reads.
-    let without_unused = |all: &[Said]| -> Vec<Said> {
-        let unused = ["name.unused", "needs.unused", "statement.lost_change"];
-        all.iter()
-            .filter(|s| s.code == code || !unused.contains(&s.code))
-            .cloned()
-            .collect()
-    };
-    let (right, wrong) = (&without_unused(right)[..], &without_unused(wrong)[..]);
+    // The texts of the rules have names that nothing uses, too, and changes that nothing reads.
+    let unused = ["name.unused", "statement.lost_change"];
+    let is_around = |s: &&Said| s.is_foreseen || s.code != code && unused.contains(&s.code);
+    let right: Vec<Said> = right.iter().filter(|s| !is_around(s)).cloned().collect();
+    let is_meant = |s: &Said| s.code == code && is_there(&mistake.wrong[s.at.0], &s.at.1);
+    let wrong: Vec<Said> = (wrong.iter())
+        .filter(|s| is_meant(s) || !is_around(s))
+        .cloned()
+        .collect();
+    let (right, wrong) = (&right[..], &wrong[..]);
     let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
     let source = |files: &[File]| {
         files
@@ -132,8 +137,8 @@ fn alone(files: &[File]) -> Vec<Said> {
     said(&project, &check(&project), &ids)
 }
 
-/// What is said about files that are changed after a first check, as in an editor. It must be the
-/// same as for a new project.
+/// What is said about files with the same names that are changed after a first check, as in an
+/// editor. It must be the same as for a new project.
 fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
     let (mut project, ids) = package(old, |i| old[i].path.clone());
     check(&project);
@@ -146,9 +151,8 @@ fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
 /// Looks at one program with a mistake by itself.
 fn judge_alone(mistake: &Mistake) -> Option<Finding> {
     let wrong = alone(&mistake.wrong);
-    let is_edit = mistake.right.len() == mistake.wrong.len()
-        && (mistake.right.iter().zip(&mistake.wrong)).all(|(old, new)| old.path == new.path);
-    if is_edit {
+    let paths = |files: &[File]| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+    if paths(&mistake.right) == paths(&mistake.wrong) {
         let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
         let (new, edited) = (
             texts(&wrong),

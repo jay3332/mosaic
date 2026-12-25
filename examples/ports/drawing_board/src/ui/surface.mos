@@ -1,0 +1,134 @@
+//! The board itself: it shows the elements, and hears the pointer, the wheel and two fingers.
+
+import editor.camera.{Camera, Insets}
+import editor.fingers.{Fingers, Meaning}
+import elements.colors.{ink}
+import ui.desk.{desk}
+import ui.picture.{Picture, Sight}
+import ui.signs.{GridLines, Signs}
+import ui.welcome.{Welcome}
+import ui.writer.{Writer}
+import vec.{Vec}
+
+func vec(p: Point) -> Vec = Vec(p.x / 1px, p.y / 1px)
+
+/// The elements that can be seen, below what shows the selection.
+component Scene {
+  consume desk
+  property is_dark: bool
+  computed camera: Camera = desk.camera
+  computed written: string? = desk.editor.writing?.id
+  /// A text without its shape would look as if it could be taken, so the text of an unknown shape isn't shown either.
+  computed shown: List<Sight> = run(() => {
+    let (board, seen) = (desk.board, camera.seen.grown(50.0))
+    return board.all.compact_map(e => {
+      if e.kind == .unknown || board.container_of(e)?.kind == .unknown { return none }
+      let sight = Sight.of(e, board)
+      return if sight.box.overlaps(seen) { sight } else { none }
+    })
+  })
+
+  Box(
+    offset_x: 1px * (camera.scroll.x * camera.zoom),
+    offset_y: 1px * (camera.scroll.y * camera.zoom),
+    scale: camera.zoom,
+    transform_origin: .top_start,
+    align: .top_start,
+  ) {
+    for sight in shown key sight.element.id {
+      if sight.element.id != written {
+        Picture(
+          sight: sight,
+          paper: desk.editor.background,
+          is_dark: is_dark,
+          is_doomed: desk.editor.doomed.contains(sight.element.id),
+        )
+      }
+    }
+    Writer(is_dark: is_dark)
+  }
+}
+
+export component Surface {
+  consume clock, desk, focus
+  property is_apple: bool
+  property is_narrow: bool
+  property covered: Insets
+  computed is_dark: bool = look.dark
+  computed background: string = desk.editor.background
+  /// Where two fingers began.
+  state from: Camera = Camera()
+
+  state fingers: Fingers = Fingers()
+
+  func do(meaning: Meaning, p: Pointer) {
+    match meaning {
+      case nothing {}
+      case press => desk.press(p)
+      case move => desk.move(p)
+      case release => desk.release(p)
+      case take_back {
+        desk.give_up()
+        from = desk.camera
+      }
+      case pinch(share, middle, moved) => desk.pinch(from, share, middle, moved)
+    }
+  }
+
+  mount { desk.cover(covered) }
+  watch covered { desk.cover(covered) }
+
+  // A finger that rests asks for the menu.
+  watch desk.presses {
+    if desk.hold != .touch { return }
+    let press = desk.presses
+    await clock.sleep(500ms)
+    desk.hold_on(press)
+  }
+
+  // Without it, the first key after a click on a tool would go to its button, and that after a text to nobody.
+  watch (desk.tool, desk.editor.writing == none) {
+    if desk.editor.writing == none { focus.to("board") }
+  }
+
+  Box(
+    id: "board",
+    width: .fill,
+    height: .fill,
+    clip: true,
+    background: ink(if background == "transparent" { "#ffffff" } else { background }, is_dark),
+    role: .image,
+    label: "Drawing with ${desk.board.all.count} ${if desk.board.all.count == 1 { "element" } else { "elements" }}",
+    cursor: match desk.pointing {
+      case arrow => .arrow
+      case cross => .crosshair
+      case hand => .grab
+      case fist => .grabbing
+      case finger => .pointer
+      case move => .move
+      case text => .text
+      case eraser => .crosshair
+      case level => .resize_horizontal
+      case upright => .resize_vertical
+      case turn => .grab
+    },
+    align: .top_start,
+    focusable: true,
+    autofocus: true,
+    // The whole window would get a ring. What is selected shows enough.
+    focus_ring: .clear,
+    on key(k) => desk.press_key(k, is_apple),
+    on pointer_down(p) => do(fingers.down(p.id, at: vec(p.position), is_touch: p.kind == .touch), p),
+    on pointer_move(p) => do(fingers.move(p.id, at: vec(p.position)), p),
+    on pointer_up(p) => do(fingers.up(p.id), p),
+    on pointer_cancel(p) => do(fingers.up(p.id, is_cancelled: true), p),
+    on wheel(w) => desk.wheel(w),
+    on resize(size) => desk.resize(size),
+  ) {
+    GridLines(tint: ink("#1e1e1e", is_dark))
+    // Below everything, and inside of what hears the pointer, so that it is in nobody's way.
+    Welcome(is_narrow: is_narrow)
+    Scene(is_dark: is_dark)
+    Signs(paper: ink("#ffffff", is_dark), ink: ink("#1e1e1e", is_dark))
+  }
+}
