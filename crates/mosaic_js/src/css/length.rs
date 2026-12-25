@@ -103,6 +103,7 @@ impl Length {
     pub fn over(self, divisor: Self) -> Self {
         match (self, divisor) {
             (Px(a), Px(b)) if b != 0.0 => Px(a / b),
+            (Part(a), Px(b)) if b != 0.0 => Part(a / b),
             (a, Px(1.0)) => a,
             (a, b) => Times(Box::new(a), Box::new(b), true),
         }

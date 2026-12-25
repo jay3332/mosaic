@@ -6,7 +6,7 @@ use mosaic_ir::{
     builder::*,
     intrinsics::normalized,
     locale::CURRENT,
-    mono::mono,
+    mono::{MonoOptions, mono, mono_with},
     print,
     validate::{Stage, assert_valid},
     *,
@@ -137,6 +137,37 @@ fn functions_hand_it_on() {
             "(n: int, locale: Locale) -> string pure = number_text(n, locale.tag)",
             "environment @locale: Locale of locale",
             "(1, @locale) deps {@locale}",
+        ],
+    );
+}
+
+/// Tools call functions by their ids, with the arguments that were written.
+#[test]
+fn functions_stay_as_written_for_tools() {
+    let mut m = Made::new();
+    let text = m.text;
+    let page = m.b.func("page", &[("n", T::INT)], T::STR, |f| {
+        f.call(text, vec![f.param(0)])
+    });
+    let comp = m.b.component("Page");
+    m.show(comp, ROOT, page, 1);
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let program = mono_with(m.b.program, &options).expect("a program that ends");
+    assert_valid(&program, Stage::Mono);
+    for name in ["text", "page"] {
+        let mut named = program.funcs.iter().filter(|f| f.name == name);
+        assert_eq!(named.next().map(|f| f.params), Some(1), "{name}");
+        assert_eq!(named.next().map(|f| f.params), Some(2), "{name}");
+        assert!(named.next().is_none(), "{name}");
+    }
+    has(
+        &print::program(&program),
+        &[
+            "let locale = Locale(tag: \"en\")",
+            "(n: int, locale: Locale) -> string pure = text",
         ],
     );
 }
@@ -306,4 +337,36 @@ fn tests_run_in_the_languages_of_the_program() {
             "test \"given\" with locale = some(Locale(tag: \"de\")) given",
         ],
     );
+}
+
+/// Texts for cases that a program never makes are none of its words, unless they can come from elsewhere.
+#[test]
+fn words_are_those_that_can_be_reached() {
+    let made = |decodes: bool| {
+        let mut b = Builder::new();
+        let id = b.enumeration("Measure", &[], &[("km", &[]), ("mi", &[]), ("kg", &[])]);
+        let ty = b.enum_ty(id);
+        let case = |i| Pattern::Variant(i, vec![]);
+        let key = b.func("key", &[("m", ty)], T::STR, |f| {
+            let arms = vec![
+                (case(0), string("km")),
+                (Pattern::Or(vec![case(1), case(2)]), string("mi or kg")),
+                (Pattern::Any, string("other")),
+            ];
+            match_on(f.param(0), arms)
+        });
+        b.func("main", &[], T::STR, |f| {
+            f.call(key, vec![make(ExprKind::Variant(0, vec![]), ty)])
+        });
+        if decodes {
+            let list = b.list(ty);
+            b.func("read", &[("text", T::STR)], list, |f| {
+                make(ExprKind::Json(JsonOp::Decode, Box::new(f.param(0))), list)
+            });
+        }
+        locale::words(&b.program)
+    };
+    assert_eq!(made(false).len(), 2);
+    assert!(made(false).contains("km") && made(false).contains("other"));
+    assert!(made(true).contains("mi or kg"));
 }

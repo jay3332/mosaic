@@ -68,7 +68,11 @@ impl Turns<'_> {
         for index in 0..due.loads.len() {
             let inputs: Vec<_> = due.loads[index].inputs.iter().map(|(id, _)| *id).collect();
             due.loads[index].inputs = self.values_of(&inputs);
-            self.run(RootCode::Load(due.loads[index].cell), Some(&scope), Vec::new());
+            self.run(
+                RootCode::Load(due.loads[index].cell),
+                Some(&scope),
+                Vec::new(),
+            );
         }
         due.watched = self.due().watched;
         self.settle(&mut due);
@@ -244,7 +248,9 @@ impl Turns<'_> {
     /// Tasks of some code end, because it starts again.
     fn cancel(&mut self, code: RootCode, scope: &Scope) {
         let program = self.case.machine.program;
-        let root = self.follow.root_of(self.case.machine.program, code, Some(scope));
+        let root = self
+            .follow
+            .root_of(self.case.machine.program, code, Some(scope));
         let path = self.m().path.clone();
         let span = self.m().g.cx.at;
         self.follow.0.borrow_mut().acts.push(Done {

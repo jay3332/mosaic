@@ -17,6 +17,9 @@ use crate::geometry::{Damage, Metrics};
 use crate::options::{Presentation, WindowId};
 use crate::reactor;
 
+/// How many times the display may ask in vain until the compositor has given back what it doesn't show any more.
+const PATIENCE: u8 = 8;
+
 /// The frames of a window.
 pub(super) struct Frames {
     window: WindowId,
@@ -31,6 +34,8 @@ pub(super) struct Frames {
     link: RefCell<Option<Link>>,
     /// When the last one was drawn, and for when.
     last: Cell<(f64, f64)>,
+    /// How many times the display has asked in vain since then.
+    idle: Cell<u8>,
     screen: RefCell<Option<Screen>>,
 }
 
@@ -45,6 +50,7 @@ impl Frames {
             stopped: Cell::new(false),
             link: RefCell::new(None),
             last: Cell::new((f64::NEG_INFINITY, f64::NEG_INFINITY)),
+            idle: Cell::new(0),
             screen: RefCell::new(None),
         }
     }
@@ -107,6 +113,7 @@ impl Frames {
         self.stopped.set(on);
         if on {
             self.pause(true);
+            self.rest();
         } else {
             self.schedule();
         }
@@ -118,6 +125,12 @@ impl Frames {
         if let Some(link) = self.link.take() {
             link.end();
         }
+    }
+
+    /// Gives back the memory of what isn't shown. False if some of it is still in use.
+    fn rest(&self) -> bool {
+        let screen = self.screen.try_borrow();
+        screen.is_ok_and(|s| s.as_ref().is_none_or(Screen::rest))
     }
 
     fn pause(&self, on: bool) {
@@ -158,11 +171,16 @@ impl Frames {
         self.link.borrow().as_ref()?.take()
     }
 
-    /// The display is ready for another picture. Whether one is wanted; if not, it stops asking.
+    /// The display is ready for another picture. Whether one is wanted; if not, it stops asking, once the memory of the others is given back.
     pub(super) fn tick(&self) -> bool {
         let wanted = self.wanted.get() && !self.stopped.get();
         if !wanted {
-            self.pause(true);
+            let idle = self.idle.get() + 1;
+            let stops = self.rest() || idle >= PATIENCE || self.stopped.get();
+            self.idle.set(if stops { 0 } else { idle });
+            if stops {
+                self.pause(true);
+            }
         }
         wanted
     }
@@ -179,6 +197,7 @@ impl Frames {
         let done = reactor::with(|app, shell| {
             self.wanted.set(false);
             self.urgent.set(false);
+            self.idle.set(0);
             let Metrics {
                 width,
                 height,

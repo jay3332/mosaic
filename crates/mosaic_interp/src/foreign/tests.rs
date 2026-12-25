@@ -295,6 +295,8 @@ fn what_belongs_to_a_type() {
         (bytes, list(&[256]), false),
         (small, Value::from(List::from(vec![1_u8])), false),
         (small, list(&[127]), true),
+        (small, list(&[]), true),
+        (small, Value::bytes(Vec::new()), true),
         (small, list(&[1, 128]), false),
         (optional, Value::None, true),
         (optional, Value::Int(1), true),

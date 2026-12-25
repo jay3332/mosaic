@@ -453,6 +453,9 @@ export component Picker<T: Equatable + Hashable, U> {
   async func h() needs { clock } { }
   watch a { g(1) }
   watch (a, b) needs { clock, http } { }
+  watch a => g(1)
+  watch (a, b) needs { log } => b = a
+  watch a.b(x => x + 1) => { g(1) }
   mount { }
   mount needs { audio } { }
   semantics(role: .list, label: title)
@@ -487,6 +490,11 @@ export component Picker<T: Equatable + Hashable, U> {
     (func async h (needs clock) block)
     (watch a (block (call g (() (arg 1)))))
     (watch (tuple a b) (needs clock http) block)
+    (watch=> a (block (call g (() (arg 1)))))
+    (watch=> (tuple a b) (needs log) (block (= b a)))
+    (watch
+      (call (. a b) (() (arg (=> (params x) (+ x 1)))))
+      (block (call g (() (arg 1)))))
     (mount block)
     (mount (needs audio) block)
     (semantics (: role .list) (: label title))

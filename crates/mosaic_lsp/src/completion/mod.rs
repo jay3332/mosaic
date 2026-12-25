@@ -92,6 +92,8 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
             | Place::Token(_)
             | Place::Setting
             | Place::Nothing
+            | Place::Next(_)
+            | Place::Clause
             | Place::Arm
     );
     if needs_checking {
@@ -166,6 +168,14 @@ impl List<'_> {
         }
     }
 
+    /// Whether the call around the place makes a view. If nothing is known about it, it could.
+    fn is_in_view_call(&self) -> bool {
+        self.here
+            .call
+            .as_ref()
+            .is_none_or(|call| call.gives.is_none())
+    }
+
     /// The expected type as it is written.
     fn wanted_text(&self) -> Option<String> {
         let analysis = self.analysis.as_ref()?;
@@ -203,7 +213,12 @@ impl List<'_> {
                 self.words();
                 self.groups();
             }
-            Place::Item { .. } | Place::Member(_) | Place::Arm | Place::Nothing => self.words(),
+            Place::Item { .. }
+            | Place::Member(_)
+            | Place::Arm
+            | Place::Clause
+            | Place::Next(_)
+            | Place::Nothing => self.words(),
             Place::Value => {
                 self.words();
                 self.ready_values();
@@ -246,16 +261,23 @@ impl List<'_> {
         let wanted = self.wanted_text().unwrap_or_default();
         let is_start = matches!(
             self.place,
-            Place::Item { .. } | Place::Member(_) | Place::Arm
+            Place::Item { .. } | Place::Member(_) | Place::Arm | Place::Clause | Place::Next(_)
         );
         for (i, word) in words::words(self.place, self.probe).into_iter().enumerate() {
             let is_value = words::is_value_of(word, &wanted);
+            let is_of_view = matches!(word.text, "on" | "use" | "when");
+            if is_of_view && self.place == &Place::Argument && !self.is_in_view_call() {
+                continue;
+            }
             let rank = match (is_value, is_start) {
-                (true, _) => -8,
+                // Behind variables of the function that fit, before those of the component.
+                (true, _) => -21,
                 (_, true) => i as i32,
-                // After variables, but before all that the module and the library have.
+                // After the arguments of the component itself, before those that every view has.
+                _ if is_of_view => 3,
+                // After variables, but before all that the module has, or the library.
                 _ if matches!(self.place, Place::Statement { .. }) => 11,
-                _ => 50 + i as i32,
+                _ => 23,
             };
             // Where a type is expected that has other values, these can't be meant.
             let is_wrong =

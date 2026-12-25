@@ -4,6 +4,7 @@
 mod endless;
 mod keys;
 mod labels;
+mod missing;
 mod order;
 mod purity;
 mod sizes;
@@ -26,6 +27,7 @@ impl Checker<'_> {
         self.sizes();
         self.endless_views();
         self.service_circles();
+        self.missing_implementations();
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             self.unused_members(comp);
         }

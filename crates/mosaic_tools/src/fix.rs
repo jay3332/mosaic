@@ -301,19 +301,30 @@ impl State {
                 chosen.push((d.is_error(), d.span, d.code, fix));
             }
         }
+        // What a function doesn't need itself, nobody has to give it, so that goes before what is missing.
+        let has_others: HashSet<FileId> = report
+            .problems
+            .iter()
+            .filter(|d| d.is_error() && d.code != "needs.missing")
+            .map(|d| d.span.file)
+            .collect();
+        let goes_first =
+            |code: &str, span: Span| code == "needs.unused" && !has_others.contains(&span.file);
+        if chosen
+            .iter()
+            .any(|(_, span, code, _)| goes_first(code, *span))
+        {
+            chosen.retain(|(is_error, span, code, _)| {
+                goes_first(code, *span) || *is_error && *code != "needs.missing"
+            });
+            return made(chosen);
+        }
         // Errors go first, wherever they are: a warning can be about something that nobody would write with them mended.
         let any_error = chosen.iter().any(|(is_error, ..)| *is_error);
         chosen.retain(|(is_error, span, ..)| {
             *is_error || !any_error && !has_errors.contains(&span.file)
         });
-        chosen
-            .into_iter()
-            .map(|(_, span, code, fix)| Chosen {
-                code,
-                span,
-                fix: fix.clone(),
-            })
-            .collect()
+        made(chosen)
     }
 
     /// The files with these edits made, or nothing if a file would no longer be one that can be parsed.
@@ -409,6 +420,18 @@ impl State {
             self.useless.push(useless);
         }
     }
+}
+
+/// What was chosen, on its own: whether it is for an error, where, for what, and the fix.
+fn made(chosen: Vec<(bool, Span, &'static str, &Fix)>) -> Vec<Chosen> {
+    chosen
+        .into_iter()
+        .map(|(_, span, code, fix)| Chosen {
+            code,
+            span,
+            fix: fix.clone(),
+        })
+        .collect()
 }
 
 /// All problems there are, with the titles of their fixes.

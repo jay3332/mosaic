@@ -190,6 +190,12 @@ impl Parser<'_> {
                     }
                     ExprKind::Is(Box::new(left), pattern)
                 }
+                Op::Binary(BinaryOp::Coalesce)
+                    if matches!(self.tok.kind, T::Return | T::Break | T::Continue) =>
+                {
+                    left = self.leaves_instead(left);
+                    continue;
+                }
                 Op::Binary(op) => {
                     let right = self.right_operand(strength, op.text());
                     if !self.wrap() {

@@ -5,19 +5,20 @@
 //! right whatever the rules of the layout style sheet are, and nothing is written twice.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_ir::Expr;
 
-use super::layout::{Form, Look, looks};
+use super::form::Form;
+use super::layout::{Look, looks};
 use super::look::{self, Setting};
 use super::rules::{Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
-use super::when::When;
+use super::when::{Together, When, together};
 
 type C = Classes;
 
@@ -65,12 +66,10 @@ type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
 
 /// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
-const HELPERS: [&str; 10] = [
-    "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--span", "--col", "--in",
+const HELPERS: [&str; 11] = [
+    "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--least", "--span", "--col",
+    "--in",
 ];
-
-/// More combinations of conditions of one view than this aren't looked at.
-const MOST: usize = 1500;
 
 pub(crate) struct Cascade<'w, 'a, 'p> {
     pub web: &'w Web<'a, 'p>,
@@ -138,7 +137,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         for &view in &self.web.group[&node] {
             let blocks = self.web.blocks_of(view);
             let usual: Vec<&Block> = blocks.iter().filter(|block| block.is_always()).collect();
-            let looks = self.looks(view, Place::default(), &usual, &[]);
+            let mut looks = self.looks(view, Place::default(), &usual, &[]);
+            if self.web.padded.contains(&node) {
+                // `::before` is there only with this class, and does nothing without the value.
+                looks[0].classes = looks[0].classes.with(C::BY);
+            }
             let own = looks.iter().map(|look| look.classes.without(dropped));
             let classes = match self.web.views[view].base {
                 None => own.collect(),
@@ -203,6 +206,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             looks[0].classes = looks[0].classes.with(C::Y);
         }
         look::add(&mut looks[0], kind, &state, setting, self.enter);
+        if let (NodeKind::Image, [_, image]) = (kind, looks.as_mut_slice()) {
+            look::add_to_image(image, &state);
+        }
         looks
     }
 
@@ -288,32 +294,53 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             let blocks: Vec<&Block> = blocks.iter().filter(|b| b.is_always() || on(b)).collect();
             self.place_in(parent, &self.looks(parent, Place::default(), &blocks, &[]))
         };
-        let usual = place(&|_| false);
-        let mut changes = Vec::new();
-        let is_about = |block: &&Block| block.values.iter().any(|(prop, _)| PROPS.contains(prop));
-        let mut whens: Vec<When> = Vec::new();
-        for block in blocks.iter().filter(|b| !b.is_always()).filter(is_about) {
-            let when = block.when();
-            if !whens.contains(&when) && whens.len() < 6 {
-                whens.push(when);
-            }
-        }
-        // Later ones win, so more conditions come after fewer.
-        let mut rows: Vec<usize> = (1..1 << whens.len()).collect();
-        rows.sort_by_key(|row| row.count_ones());
-        for row in rows {
-            let on: Vec<&When> = (0..whens.len())
-                .filter(|i| row >> i & 1 == 1)
-                .map(|i| &whens[i])
-                .collect();
-            let when = on.iter().fold(When::always(), |a, b| a.and(b));
-            if when.is_never() {
+        let props = |block: &Block| {
+            let props = block.values.iter().map(|(prop, _)| *prop);
+            props
+                .filter(|prop| PROPS.contains(prop))
+                .collect::<Vec<_>>()
+        };
+        // Blocks that do the same: one of them, and when one of them applies. Each of the properties says something else, so what a block does
+        // alone says what it does with others.
+        let mut same: Vec<(usize, Vec<PropId>, Place, When)> = Vec::new();
+        for (i, block) in blocks.iter().enumerate() {
+            let (props, when) = (props(block), block.when());
+            if block.is_always() || props.is_empty() {
                 continue;
             }
-            let place = place(&|block| on.contains(&&block.when()));
-            if place != usual || !changes.is_empty() {
-                changes.push((when.seen_inside(parent.marker(), has_theme), place));
+            let does = place(&|other| std::ptr::eq(other, block));
+            // It can go to an earlier one if nothing between them can apply together with it.
+            let earlier = same.iter().rposition(|other| {
+                (&other.1, other.2) == (&props, does) || !other.3.clone().and(&when).is_never()
+            });
+            match earlier {
+                Some(at) if (&same[at].1, same[at].2) == (&props, does) => {
+                    let old = std::mem::replace(&mut same[at].3, When::never());
+                    same[at].3 = old.or(when);
+                }
+                _ => same.push((i, props, does, when)),
             }
+        }
+        let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
+        let mut rows = together(&whens, &|_, _| true);
+        // Later ones win, so more conditions come after fewer.
+        rows.sort_by_key(|(on, _)| on.len());
+        let usual = place(&|_| false);
+        let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
+        let mut changes = Vec::new();
+        for (on, when) in rows {
+            let is_on = |block: &Block| on.iter().any(|i| std::ptr::eq(block, &blocks[same[*i].0]));
+            let place = place(&is_on);
+            let wins = |(some, _): &&(Vec<usize>, Place)| some.iter().all(|i| on.contains(i));
+            if kept
+                .iter()
+                .rfind(wins)
+                .is_some_and(|(_, old)| *old == place)
+            {
+                continue;
+            }
+            changes.push((when.seen_inside(parent.marker(), has_theme), place));
+            kept.push((on, place));
         }
         Context {
             place: usual,
@@ -342,11 +369,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let inherited = rules.len();
         let mut blocking = C::NONE;
 
-        for on in self.combinations(view, &blocks) {
-            let mut when = When::always();
-            for i in &on {
-                when = when.and(&blocks[*i].when());
-            }
+        for (on, when) in self.combinations(view, &blocks) {
             let mut own_contexts = on.iter().filter_map(|i| of_context.get(i));
             let own_context = own_contexts.next();
             if own_contexts.any(|other| Some(other) != own_context) {
@@ -390,7 +413,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     let is_blocked =
                         |(name, _): &(String, String)| now.get(name).is_some_and(|v| v.1);
                     if values.iter().any(is_blocked) {
-                        blocking = blocking.with(classes[element].both(C::FL.with(C::LY)));
+                        let mut may_go = C::FL.with(C::LY);
+                        if classes[element].has(C::IMG) || classes[element].has(C::CANVAS) {
+                            may_go = may_go.with(C::FY);
+                        }
+                        blocking = blocking.with(classes[element].both(may_go));
                     }
                     found[element].push((number, values));
                     // What is inside of this element.
@@ -431,38 +458,20 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         (Written { rules, inherited }, blocking)
     }
 
-    /// Sets of blocks that can apply together and depend on each other, in the order in which their rules have to be written.
-    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Vec<usize>> {
+    /// Sets of blocks that can apply together and depend on each other, and when that is, in the order in which their rules have to be written.
+    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Together> {
         let joint = joint(self.web.kind(view), self.web.form(view), blocks);
         let some: Vec<usize> = (0..blocks.len())
             .filter(|i| !blocks[*i].is_always())
             .collect();
-        let is_next = |on: &[usize], i: usize| {
-            !on.contains(&i) && on.iter().any(|j| joint[i] & joint[*j] != 0)
-        };
-        let mut all: Vec<Vec<usize>> = vec![Vec::new()];
-        let mut seen: HashSet<Vec<usize>> = HashSet::new();
-        let mut open: Vec<(Vec<usize>, When)> =
-            some.iter().map(|i| (vec![*i], blocks[*i].when())).collect();
-        while let Some((on, when)) = open.pop() {
-            if when.is_never() || all.len() > MOST || !seen.insert(on.clone()) {
-                continue;
-            }
-            let mut is_whole = true;
-            for &i in some.iter().filter(|i| is_next(&on, **i)) {
-                let both = when.clone().and(&blocks[i].when());
-                // Something that is always true with these belongs to them.
-                is_whole &= both != when;
-                let mut next = on.clone();
-                next.push(i);
-                next.sort_unstable();
-                open.push((next, both));
-            }
-            if is_whole {
-                all.push(on);
-            }
+        let whens: Vec<When> = some.iter().map(|i| blocks[*i].when()).collect();
+        let mut all = together(&whens, &|on, i| {
+            on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0)
+        });
+        for (on, _) in &mut all {
+            on.iter_mut().for_each(|i| *i = some[*i]);
         }
-        all.sort_by(|a, b| (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b)));
+        all.sort_by(|(a, _), (b, _)| (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b)));
         all
     }
 }
@@ -738,6 +747,7 @@ fn initial(name: &str) -> &'static str {
         "border-color" | "stroke" => "currentColor",
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
+        "fill-rule" => "nonzero",
         "cursor"
         | "color"
         | "font"

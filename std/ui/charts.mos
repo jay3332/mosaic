@@ -147,11 +147,7 @@ export component Chart {
   property names: List<string>
   property kind: ChartKind = .lines
   /// The words for a value.
-  property format: (float) -> string = v => if v.abs() >= 1000.0 {
-    "${(v / 1000.0).fixed(1).trim_suffix(".0")}k"
-  } else {
-    "$v"
-  }
+  property format: (float) -> string = v => if v.abs() >= 1000.0 { v.compact() } else { v.text() }
   property plot_height: px = 220px
   state marked: int? = none
 

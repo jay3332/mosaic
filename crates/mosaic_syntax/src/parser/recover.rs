@@ -39,6 +39,8 @@ pub(super) struct State {
     pub(super) let_again: Option<(usize, bool)>,
     /// The first and the last token of one line that should have been on a line of their own.
     pub(super) crowded: Option<(usize, usize)>,
+    /// The last `e ?? return`.
+    pub(super) leaving: Option<super::foreign::Leaving>,
     /// The token after the last block that stood on its own.
     pub(super) bare_block: Option<usize>,
     /// What to change in the `[T]` or `T[]` being read, for one diagnostic about all that are in it.
@@ -118,6 +120,17 @@ impl Parser<'_> {
         });
     }
 
+    /// Reports the current token, which is no member of the block that it stands in, also at the start of a line.
+    pub(super) fn no_member(&mut self, what: &str) {
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.expected",
+                p.tok.span,
+                format!("expected {what}, but found {}", p.found_token()),
+            )
+        });
+    }
+
     /// Where to point for something missing before the current token.
     pub(super) fn here(&self) -> Span {
         if self.tok.newline_before || self.at(T::Eof) {
@@ -132,14 +145,20 @@ impl Parser<'_> {
         match self.tok.kind {
             T::Eof => "the file ends".to_owned(),
             _ if self.tok.newline_before && self.prev.kind != T::Eof => "the line ends".to_owned(),
-            T::StrStart => "found a string".to_owned(),
-            T::StrClose | T::StrEnd => format!("found {}", self.tok.kind.describe()),
+            _ => format!("found {}", self.found_token()),
+        }
+    }
+
+    fn found_token(&self) -> String {
+        match self.tok.kind {
+            T::StrStart => "a string".to_owned(),
+            T::StrClose | T::StrEnd => self.tok.kind.describe().to_owned(),
             _ => {
                 let text = self.word();
                 if text.len() <= 40 && !text.contains('`') {
-                    format!("found `{text}`")
+                    format!("`{text}`")
                 } else {
-                    format!("found {}", self.tok.kind.describe())
+                    self.tok.kind.describe().to_owned()
                 }
             }
         }
@@ -507,6 +526,13 @@ impl Parser<'_> {
                 self.diagnostics.push(diagnostic);
             }
         }
+    }
+
+    /// The first diagnostic with a code that [`Self::grouped`] has for a group.
+    pub(super) fn first_of(&mut self, group: usize, code: &str) -> Option<&mut Diagnostic> {
+        let mut groups = self.recovery.groups.iter();
+        let (_, _, index) = groups.find(|(g, c, _)| *g == group && *c == code)?;
+        self.diagnostics.get_mut(*index)
     }
 
     /// Forgets what was reported between `start` and `end`, which turned out to be in another notation.

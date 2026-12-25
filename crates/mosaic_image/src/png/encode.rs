@@ -3,23 +3,19 @@
 use super::deflate::compress;
 use super::rows::paeth;
 use crate::color::unpremultiply;
-use crate::{Error, Pixels};
+use crate::{Error, Pixels, reserved};
 
 /// Writes a PNG file without loss, apart from what premultiplying has lost already.
 ///
-/// Uses a palette, gray, or no alpha when that is enough for the picture. Fails only when `data` of the pixels does not
-/// fit their size.
+/// Uses a palette, gray, or no alpha when that is enough for the picture. Fails when `data` of the pixels does not fit their
+/// size, or when there is not enough memory.
 pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
     if !pixels.is_valid() {
         return Err(Error::Corrupt("size and data of the pixels disagree"));
     }
-    let colors: Vec<[u8; 4]> = pixels
-        .data
-        .as_chunks()
-        .0
-        .iter()
-        .map(|p| unpremultiply(*p))
-        .collect();
+    let all = pixels.data.as_chunks().0;
+    let mut colors: Vec<[u8; 4]> = reserved(all.len())?;
+    colors.extend(all.iter().map(|p| unpremultiply(*p)));
     let opaque = colors.iter().all(|p| p[3] == 255);
     let gray = opaque && colors.iter().all(|p| p[0] == p[1] && p[1] == p[2]);
 
@@ -53,15 +49,12 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
             } else {
                 (if opaque { 2 } else { 6 }, if opaque { 3 } else { 4 })
             };
-            let samples: Vec<u8> = colors
-                .iter()
-                .flat_map(|p| &p[..channels])
-                .copied()
-                .collect();
+            let mut samples: Vec<u8> = reserved(colors.len() * channels)?;
+            samples.extend(colors.iter().flat_map(|p| &p[..channels]));
             (
                 8,
                 kind,
-                filter(&samples, pixels.width as usize * channels, channels),
+                filter(&samples, pixels.width as usize * channels, channels)?,
             )
         }
     };
@@ -74,7 +67,11 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
     let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
     write_chunk(&mut file, b"IHDR", &header);
     file.extend(chunks);
-    write_chunk(&mut file, b"IDAT", &compress(&data));
+    let compressed = compress(&data)?;
+    drop(data);
+    file.try_reserve_exact(compressed.len() + 64)
+        .map_err(|_| Error::OutOfMemory)?;
+    write_chunk(&mut file, b"IDAT", &compressed);
     write_chunk(&mut file, b"IEND", &[]);
     Ok(file)
 }
@@ -195,8 +192,8 @@ impl Palette {
 }
 
 /// Puts the filter in front of each row that makes its bytes smallest.
-fn filter(samples: &[u8], stride: usize, channels: usize) -> Vec<u8> {
-    let mut data = Vec::with_capacity(samples.len() + samples.len() / stride);
+fn filter(samples: &[u8], stride: usize, channels: usize) -> Result<Vec<u8>, Error> {
+    let mut data = reserved(samples.len() + samples.len() / stride)?;
     let zeros = vec![0; stride];
     let mut above = zeros.as_slice();
     let mut candidates: [Vec<u8>; 5] = std::array::from_fn(|_| vec![0; stride]);
@@ -225,15 +222,15 @@ fn filter(samples: &[u8], stride: usize, channels: usize) -> Vec<u8> {
         }
         let size = |v: &[u8]| {
             v.iter()
-                .map(|&b| u32::from((b as i8).unsigned_abs()))
-                .sum::<u32>()
+                .map(|&b| u64::from((b as i8).unsigned_abs()))
+                .sum::<u64>()
         };
         let best = (0..5).min_by_key(|&i| size(&candidates[i])).unwrap_or(0);
         data.push(best as u8);
         data.extend_from_slice(&candidates[best]);
         above = row;
     }
-    data
+    Ok(data)
 }
 
 #[cfg(test)]
@@ -244,7 +241,7 @@ mod tests {
     use crate::test_util::Random;
 
     fn round_trip(data: &[u8]) -> usize {
-        let packed = compress(data);
+        let packed = compress(data).unwrap();
         let unpacked = Inflate::new(&packed).unwrap().read_all(usize::MAX).unwrap();
         assert!(unpacked == data, "{} bytes changed", data.len());
         packed.len()

@@ -40,7 +40,7 @@ export struct Event {
   rhythm: Rhythm = .once
 
   computed length: int = end - start
-  computed hours: string = "${time_text(start)} to ${time_text(end)}"
+  computed hours: string = time_of(start).text_to(time_of(end))
 
   /// Whether it happens on `other`. What repeats begins on its first day.
   func happens(other: Date) -> bool {
@@ -56,8 +56,9 @@ export struct Event {
   func overlaps(other: Event) -> bool = start < other.end && other.start < end
 }
 
-/// `9:05`, and `24:00` for the end of a day.
-export func time_text(minutes: int) -> string = "${minutes / 60}:${(minutes % 60).padded(2)}"
+/// The time so many minutes after midnight. The end of a day is midnight again.
+export func time_of(minutes: int) -> Time = Time(minutes / 60 % 24, minutes % 60)
+export func time_text(minutes: int) -> string = time_of(minutes).text()
 
 /// An event and its place beside others at the same time: lane `lane` of `lanes`.
 export struct Placed {

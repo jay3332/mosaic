@@ -393,7 +393,8 @@ impl<'a> Printer<'a> {
             self.func_name(k.reference);
             put!(self, " verify {:?}", k.verify);
             if let Some(keep) = k.keep {
-                put!(self, " keep {keep:?}");
+                self.out.push_str(" keep ");
+                self.func_name(keep);
             }
             for (target, func) in &k.impls {
                 put!(self, ", {target}: ");

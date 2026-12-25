@@ -188,7 +188,7 @@ fn prepare(seed: u64, options: &Options, passes: Option<&OptOptions>) -> Case {
         runs.push((what[i].clone(), done));
     }
 
-    let facts = Facts::of(&program);
+    let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     let factory = g.instance(comp, &calls, &cells, seed.is_multiple_of(2));
     let make = g.script.vars.add(Symbol::new("make"));

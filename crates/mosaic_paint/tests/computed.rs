@@ -1,5 +1,7 @@
 //! Pictures that functions compute, and effects.
 
+mod orders;
+
 use mosaic_paint::{
     Affine, Backdrop, Color, Computed, IRect, Layer, Painter, ParallelRenderer, Pixmap, Point,
     RRect, Rect, Reference, Renderer,
@@ -10,7 +12,7 @@ const SIZE: u32 = 200;
 fn paint(draw: &(dyn Fn(&mut dyn Painter) + Sync)) -> Pixmap {
     let mut pixmap = Pixmap::new(SIZE, SIZE);
     let area = pixmap.bounds();
-    draw(&mut Renderer::new().paint(&mut pixmap, area));
+    orders::paint(&mut Renderer::new(), &mut pixmap, area, |p| draw(p));
     pixmap
 }
 
@@ -178,6 +180,10 @@ fn threads_and_parts_give_the_same() {
             let area = found.bounds();
             ParallelRenderer::new(threads).paint(&mut found, area, draw);
             assert!(found.pixels() == expected.pixels(), "{threads}");
+            let mut window = orders::Window::new(&Pixmap::new(SIZE, SIZE));
+            ParallelRenderer::new(threads).paint(window.target(), area, draw);
+            let found = window.pixmap();
+            assert!(found.pixels() == expected.pixels(), "{threads}, blue first");
         }
     }
     // Without an effect, a part is the same as the whole.

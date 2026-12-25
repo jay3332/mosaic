@@ -80,7 +80,11 @@ impl<'p> Gen<'p> {
         let steps = place.path.iter().map(|step| match step {
             PlaceStep::Field(i) => Step::Field(*i),
             PlaceStep::Index(e) => {
-                let is_safe = self.facts.proofs.is_index_safe(e);
+                let is_safe = self
+                    .facts
+                    .proofs
+                    .as_ref()
+                    .is_some_and(|proofs| proofs.is_index_safe(e));
                 Step::Index(values.next().expect("one for each"), is_safe)
             }
             PlaceStep::Key(_) => Step::Key(values.next().expect("one for each")),
@@ -421,9 +425,13 @@ impl<'p> Gen<'p> {
             op,
             left: place.ty,
             right: value.ty,
-            is_safe: self.facts.proofs.is_update_safe(stmt),
+            is_safe: self
+                .facts
+                .proofs
+                .as_ref()
+                .is_some_and(|proofs| proofs.is_update_safe(stmt)),
             a: None,
-            b: self.facts.proofs.range(value),
+            b: self.facts.range(value),
             at: self.at,
         };
         let (mut steps, _) = self.path(place, &[]);
@@ -523,7 +531,7 @@ impl<'p> Gen<'p> {
             spot.ty = place.ty;
             let container = self.take(&spot, is_root);
             self.changed(place.root);
-            let is_safe = self.facts.proofs.is_safe(e);
+            let is_safe = self.facts.is_safe(e);
             return self.change(&name, container, values, place.ty, is_safe, is_used);
         }
         // What the function gets besides must not change with the place.

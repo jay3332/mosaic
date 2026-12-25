@@ -2,86 +2,13 @@
 
 use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky};
 
+use super::form::{Form, has_plain_height};
 use super::length::Length;
 use super::rules::{BORDER_WIDTHS, Classes};
-use super::slot::{Format, Part, Test};
+use super::slot::{Format, Part};
 use super::state::{Columns, Inside, Size, State, plain};
 
 type C = Classes;
-
-/// Which elements a view consists of. The outermost one is the view itself, as what is around it sees it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Form {
-    /// One element, which also holds the children.
-    #[default]
-    One,
-    /// A grid whose number of columns follows from its width, in an element that has the limits of the width.
-    Limited,
-    /// Text in an element of its own, which cuts it.
-    Cut,
-    /// An `<input>` or `<textarea>`, which covers its padding.
-    Field,
-    /// A `<canvas>` over an element that has the ratio.
-    Over,
-    /// The view, what scrolls, and what holds the children.
-    Scroll3,
-    /// The view, which scrolls, and what holds the children.
-    Scroll2,
-    /// The view, and what holds the children and scrolls.
-    ScrollSelf,
-    /// The view and what scrolls. The only child is a `Column` that stands for what holds the children.
-    Around3,
-    /// The view, which scrolls. The only child as above.
-    Around2,
-}
-
-impl Form {
-    /// How many elements there are.
-    pub const fn count(self) -> usize {
-        match self {
-            Self::One | Self::Around2 => 1,
-            Self::Scroll3 => 3,
-            _ => 2,
-        }
-    }
-
-    /// The names of the elements, where the view means nothing that needs another. A field is an `<input>`, or a `<textarea>` with `multiline`.
-    pub const fn elements(self, kind: NodeKind) -> &'static [&'static str] {
-        match (kind, self) {
-            (NodeKind::Text, Self::Cut) => &["p", "span"],
-            (NodeKind::Text, _) => &["p"],
-            (NodeKind::Span, _) => &["span"],
-            (NodeKind::Image, _) => &["img"],
-            (NodeKind::Icon, _) => &["svg"],
-            (NodeKind::Canvas, Self::One) => &["canvas"],
-            (NodeKind::Canvas, _) => &["div", "canvas"],
-            (NodeKind::TextInput, _) => &["div", "input"],
-            _ => match self.count() {
-                1 => &["div"],
-                2 => &["div", "div"],
-                _ => &["div", "div", "div"],
-            },
-        }
-    }
-
-    /// The number of the element that the children are in, counted from the outside.
-    pub const fn content(self) -> usize {
-        self.count() - 1
-    }
-
-    pub(crate) const fn is_around(self) -> bool {
-        matches!(self, Self::Around2 | Self::Around3)
-    }
-
-    /// The number of the element that scrolls.
-    pub const fn scroller(self) -> Option<usize> {
-        match self {
-            Self::Scroll2 | Self::Around2 => Some(0),
-            Self::Scroll3 | Self::ScrollSelf | Self::Around3 => Some(1),
-            _ => None,
-        }
-    }
-}
 
 /// Along which axis a container puts its children.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -339,6 +266,18 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
             view.add(C::CANVAS);
             vec![view]
         }
+        (NodeKind::Image, Form::Over) => {
+            view.add(C::REL);
+            vec![view, Look::new(C::IMG.with(C::OVER))]
+        }
+        (NodeKind::Image, _) => {
+            view.add(C::IMG);
+            vec![view]
+        }
+        (NodeKind::Icon, Form::Over) => {
+            view.add(C::REL);
+            vec![view, Look::new(C::OVER)]
+        }
         (NodeKind::Custom, _) => {
             view.add(C::REL);
             view.set("display", "grid");
@@ -422,11 +361,16 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     look.add(C::PIC.when(image || icon));
     look.add(C::COVER.when(covers));
     if icon {
-        look.add(C::ICON);
-        look.set_length("--icon", &state.icon_size());
+        self::icon(&mut look, state, &width, &height);
     }
     for (name, prop) in LIMITS {
-        if let Some(limit) = limit(prop) {
+        let limit = match (&height, prop) {
+            (Size::Px(height), PropId::MinHeight) if image && !given_aspect => {
+                least_height(state, height)
+            }
+            _ => limit(prop),
+        };
+        if let Some(limit) = limit {
             look.set_length(name, &limit);
         }
     }
@@ -438,7 +382,51 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     look
 }
 
-const LIMITS: [(&str, PropId); 4] = [
+/// The size of an icon, which is what it takes up by nature. The height of one that isn't always a length follows from the width.
+fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
+    look.add(C::ICON);
+    let mut size = state.icon_size();
+    if !has_plain_height(state) {
+        let in_row = state.place.parent.has(C::ROW);
+        let filled = state.is_positive(PropId::Fill);
+        if height.is_own() && (in_row || !filled) {
+            look.add(C::BY);
+            let [x, y] = frame(NodeKind::Icon, state);
+            let minus = |length: &Length| length.clone().times(Length::Px(-1.0));
+            let by = |width| Length::sum([width, x.clone()]).over(aspect(state));
+            look.set_length("--by", &Length::sum([by(Length::Part(1.0)), minus(&y)]));
+            // Limits of the height count for the natural width too.
+            let limit = |prop| state.limit(prop);
+            let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
+            let height = limited(by(size), most, least, y);
+            let natural = Length::sum([height.times(aspect(state)), minus(&x)]);
+            size = Length::max([natural, Length::ZERO]);
+        }
+        // One that fills a row gives way, unless a limit in px takes the place of the one in percent.
+        let fills_row = in_row && (filled || matches!(width, Size::Fill(_)));
+        if fills_row && state.limit(PropId::MaxWidth).is_some() {
+            look.set("--least", "var(--icon)");
+        }
+    }
+    look.set("--icon", inner_text(&size));
+}
+
+/// `min_height` of an image with this height. If nothing is left inside of the frame, only that keeps Safari from making it larger.
+fn least_height(state: &State<'_, '_>, height: &Length) -> Option<Length> {
+    let least = state.limit(PropId::MinHeight);
+    let [_, frame] = frame(NodeKind::Image, state);
+    if frame.is_zero() {
+        return least;
+    }
+    let px = least.as_ref().map_or(Some(0.0), Length::known);
+    match (height.known(), px, frame.known()) {
+        (Some(height), Some(px), Some(whole)) if height.max(px) > whole => least,
+        (Some(_), Some(_), Some(_)) => Some(frame),
+        _ => Some(Length::max(least.into_iter().chain([frame]))),
+    }
+}
+
+pub(crate) const LIMITS: [(&str, PropId); 4] = [
     ("min-width", PropId::MinWidth),
     ("min-height", PropId::MinHeight),
     ("max-width", PropId::MaxWidth),
@@ -458,7 +446,7 @@ fn set_height(look: &mut Look, kind: NodeKind, height: &Size, state: &State<'_, 
     match height {
         Size::Auto | Size::Hug if has_ratio(kind, state) => {
             look.add(C::HY);
-            if given_aspect || kind == NodeKind::Icon {
+            if given_aspect && kind != NodeKind::Icon {
                 look.add(C::RATIO);
                 look.set("--ratio", plain(&aspect(state)));
             }
@@ -507,6 +495,10 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
                     y = "start";
                     if width.is_own() && matches!(height, Size::Px(_)) {
                         x = "start";
+                    }
+                    let has_ratio = kind == NodeKind::Image && state.is_positive(PropId::Aspect);
+                    if has_ratio && *width == Size::Auto && height.is_own() {
+                        look.set("width", "auto");
                     }
                 }
                 _ => {}
@@ -786,7 +778,7 @@ fn scroll(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     };
     let mut container = Look::new(container);
     set_edges(&mut container, state, PADDING, PADS);
-    if form == Form::ScrollSelf {
+    if form.scrolls_itself() {
         container.add(scroller);
         // Views stick to the edge itself, not to the padding.
         let sticks = [
@@ -813,44 +805,9 @@ fn scroll(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     let scroller = Look::new(scroller);
     match form {
         Form::Scroll2 | Form::ScrollSelf => vec![view, container],
+        Form::ScrollBoxed => vec![view, container, Look::new(C::COLUMN.with(C::Z))],
         Form::Around3 => vec![view, scroller],
         Form::Around2 => vec![view],
         _ => vec![view, scroller, container],
     }
-}
-
-/// Whether a view with this size and these limits is a plain `Column`, which can stand for what holds the children of a scroll around it.
-pub(crate) fn is_plain_column(kind: NodeKind, state: &State<'_, '_>) -> bool {
-    let is_free = |prop: PropId| state.limit(prop).is_none();
-    let is_whole = |weight: &Length| weight.known().is_some_and(|w| w >= 1.0);
-    kind == NodeKind::Column
-        && matches!(state.size(PropId::Width), Size::Auto | Size::Fill(_))
-        && match state.size(PropId::Height) {
-            Size::Auto | Size::Hug => true,
-            Size::Fill(weight) => is_whole(&weight),
-            _ => false,
-        }
-        && !state.is_positive(PropId::Fill)
-        && !state.is_positive(PropId::Aspect)
-        && !state.has(PropId::AlignSelf)
-        && state.case(PropId::Sticky).unwrap_or(0) == 0
-        && LIMITS.iter().all(|(_, prop)| is_free(*prop))
-}
-
-/// Whether a browser finds the number of columns from such limits, whatever the width becomes.
-pub(crate) fn has_width_limits(state: &State<'_, '_>) -> bool {
-    let set = |prop| state.limit(prop).is_some();
-    let has_height_limit = set(PropId::MinHeight) || set(PropId::MaxHeight);
-    set(PropId::MinWidth)
-        || set(PropId::MaxWidth)
-        || state.is_positive(PropId::Aspect) && has_height_limit
-}
-
-/// Whether something but the text says how high a text is.
-pub(crate) fn has_own_height(state: &State<'_, '_>) -> bool {
-    !state.size(PropId::Height).is_own()
-        || state.is_positive(PropId::Aspect)
-        || state.is_positive(PropId::Fill)
-        || state.test(PropId::MinHeight) == Some(Test::Some)
-        || state.test(PropId::MaxHeight) == Some(Test::Some)
 }

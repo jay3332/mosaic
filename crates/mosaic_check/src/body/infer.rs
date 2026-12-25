@@ -92,7 +92,7 @@ pub(super) struct Arg<'a> {
     pub span: Span,
     /// The parameter that it is for.
     pub param: Option<usize>,
-    class: Class,
+    pub(super) class: Class,
     found: Option<Expr>,
     /// Its type fits the parameter already.
     done: bool,
@@ -296,6 +296,16 @@ impl<'a> Body<'_, 'a> {
 
     /// The arguments that are values. Others belong to components.
     pub(super) fn arguments(&mut self, given: Given<'a>, failed: &mut bool) -> Vec<Arg<'a>> {
+        self.arguments_with(given, false, failed)
+    }
+
+    /// The same for a template, where `raw` marks a literal that isn't from the theme on purpose.
+    pub(super) fn arguments_with(
+        &mut self,
+        given: Given<'a>,
+        takes_raw: bool,
+        failed: &mut bool,
+    ) -> Vec<Arg<'a>> {
         let mut args = Vec::with_capacity(given.args.len());
         for arg in given.args {
             let problem = match &arg.kind {
@@ -312,6 +322,7 @@ impl<'a> Body<'_, 'a> {
                     });
                     match mode {
                         ArgMode::Plain => continue,
+                        ArgMode::Raw if takes_raw => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
@@ -588,7 +599,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn default_for(
+    pub(super) fn default_for(
         &mut self,
         of: Defaults,
         param: u32,
@@ -606,7 +617,12 @@ impl<'a> Body<'_, 'a> {
 
     /// Makes sure that parts are evaluated in the order in which they are written, `order`, and not in the one in which they
     /// are needed.
-    fn keep_order(&mut self, values: &mut [Option<Expr>], order: &[usize], before: &mut Vec<Stmt>) {
+    pub(super) fn keep_order(
+        &mut self,
+        values: &mut [Option<Expr>],
+        order: &[usize],
+        before: &mut Vec<Stmt>,
+    ) {
         let mut last = None;
         let mut in_order = true;
         for param in order {

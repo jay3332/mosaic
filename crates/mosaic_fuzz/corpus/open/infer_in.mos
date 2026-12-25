@@ -1,0 +1,6 @@
+// Chapter 5, "Membership and tests": `x` in `x in s` is checked against the type of the items.
+
+func main() { print("${[4, 9].compact_map(_ => none) in [[1], []]}") }
+
+// prints "true"
+// ends

@@ -23,6 +23,8 @@ pub struct Manifest {
     pub source: String,
     /// The value of `source` if it is written, and otherwise the start of the file.
     pub source_span: Span,
+    /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
+    pub language: Option<(String, Span)>,
     /// `[dependencies]`, in the order of the file.
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
@@ -133,6 +135,7 @@ impl Reader {
             version: Version::default(),
             source: "src".into(),
             source_span: start,
+            language: None,
             dependencies: Vec::new(),
             links: Vec::new(),
         };
@@ -157,6 +160,10 @@ impl Reader {
                     if let Some(path) = self.inner_path(value) {
                         manifest.source = path;
                     }
+                }
+                "language" => {
+                    let tag = self.string(value).map(str::to_owned);
+                    manifest.language = tag.map(|tag| (tag, value.span));
                 }
                 "dependencies" => {
                     if let Some(table) = self.table(value, "`charts = { path = \"../charts\" }`") {
@@ -188,7 +195,14 @@ impl Reader {
                 }
                 _ => self.unknown(
                     entry,
-                    &["name", "version", "source", "dependencies", "link"],
+                    &[
+                        "name",
+                        "version",
+                        "source",
+                        "language",
+                        "dependencies",
+                        "link",
+                    ],
                 ),
             }
         }

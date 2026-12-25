@@ -15,8 +15,10 @@ use super::walk::{Visit, declared, read};
 /// Property names that elements have, so that ours can't be the same: `x`, `y`, `r`, `d` and `z` of SVG shapes.
 const ELEMENT_NAMES: [&str; 5] = ["x", "y", "z", "r", "d"];
 
-/// Words that can't be names of variables.
+/// Words that can't be names of variables, sorted.
 const KEYWORDS: &[&str] = &[
+    "Infinity",
+    "NaN",
     "arguments",
     "as",
     "async",
@@ -71,14 +73,18 @@ const KEYWORDS: &[&str] = &[
     "while",
     "with",
     "yield",
-    "NaN",
-    "Infinity",
 ];
+
+fn is_keyword(name: &str) -> bool {
+    KEYWORDS.binary_search(&name).is_ok()
+}
 
 /// The names in a text.
 #[derive(Debug, Default)]
 pub struct Names {
-    vars: Vec<Box<str>>,
+    /// Which of the names each variable has.
+    vars: Vec<u32>,
+    names: Vec<Box<str>>,
     /// Only for short ones.
     properties: HashMap<Symbol, Box<str>>,
 }
@@ -86,7 +92,8 @@ pub struct Names {
 impl Names {
     /// The name of a variable.
     pub fn var(&self, var: Var) -> &str {
-        &self.vars[var.0 as usize]
+        let name = self.vars[var.0 as usize];
+        self.names.get(name as usize).map_or("", |name| name)
     }
 
     /// The name of a property.
@@ -116,12 +123,13 @@ impl Names {
         let mut order: Vec<usize> = (0..uses.len()).collect();
         order.sort_by_key(|slot| (std::cmp::Reverse(uses[*slot]), *slot));
         let mut names = Short::default();
-        let mut by_slot = vec![String::new(); uses.len()];
+        let mut by_slot = vec![Box::default(); uses.len()];
         for slot in order {
             by_slot[slot] = names
                 .by_ref()
-                .find(|name| !KEYWORDS.contains(&&**name) && !found.globals.contains(name))
-                .expect("there is always one more");
+                .find(|name| !is_keyword(name) && !found.globals.contains(name))
+                .expect("there is always one more")
+                .into_boxed_str();
         }
 
         // Properties by the same rule. Equal counts are in the order of the alphabet, so that nothing depends on the order of a table.
@@ -134,13 +142,8 @@ impl Names {
         });
         Self {
             properties: properties.collect(),
-            vars: slots
-                .iter()
-                .map(|slot| match *slot {
-                    NONE => Box::default(),
-                    slot => by_slot[slot as usize].clone().into_boxed_str(),
-                })
-                .collect(),
+            vars: slots,
+            names: by_slot,
         }
     }
 
@@ -148,37 +151,100 @@ impl Names {
     pub fn readable(script: &Script) -> Self {
         let mut found = Found::new(&script.vars, false);
         found.script(script);
-        let mut vars: Vec<Box<str>> = vec![Box::default(); script.vars.len()];
-        let mut taken: HashSet<Box<str>> = HashSet::new();
-        let choose = |var: Var, taken: &mut HashSet<Box<str>>, vars: &mut Vec<Box<str>>| {
-            let wish = readable_name(script.vars.name(var).as_str());
-            let is_free = |name: &str| {
-                !taken.contains(name) && !KEYWORDS.contains(&name) && !found.globals.contains(name)
-            };
-            let mut name = wish.clone();
-            let mut n = 2;
-            while !is_free(&name) {
-                name = format!("{wish}{}{n}", if ends_in_digit(&wish) { "_" } else { "" });
-                n += 1;
-            }
-            taken.insert(name.clone().into_boxed_str());
-            vars[var.0 as usize] = name.into_boxed_str();
-        };
+        let mut vars = vec![NONE; script.vars.len()];
+        let mut readable = Readable::new(&found.globals);
         for var in &found.scopes[0].declared {
-            choose(*var, &mut taken, &mut vars);
+            vars[var.0 as usize] = readable.choose(script.vars.name(*var), true);
         }
         for scope in &found.scopes[1..] {
-            taken.clear();
+            readable.scope += 1;
             for var in &scope.outside {
-                taken.insert(vars[var.0 as usize].clone());
+                readable.take(vars[var.0 as usize]);
             }
             for var in &scope.declared {
-                choose(*var, &mut taken, &mut vars);
+                vars[var.0 as usize] = readable.choose(script.vars.name(*var), false);
             }
         }
         Self {
             vars,
+            names: readable.names,
             properties: HashMap::new(),
+        }
+    }
+}
+
+/// Chooses readable names. Large programs have many functions that wish for the same ones, so everything is made once.
+struct Readable<'a> {
+    names: Vec<Box<str>>,
+    /// The scope that has used each name last. Those that nobody may use have [`NEVER`].
+    used_in: Vec<u32>,
+    numbers: HashMap<Box<str>, u32>,
+    wishes: HashMap<Symbol, Wish>,
+    globals: &'a HashSet<String>,
+    scope: u32,
+}
+
+/// The names for one wish: itself, and with the numbers from 2.
+struct Wish {
+    text: String,
+    names: Vec<u32>,
+    /// How many of them have been taken at the top, where names are never free again.
+    taken: usize,
+}
+
+const NEVER: u32 = u32::MAX;
+
+impl<'a> Readable<'a> {
+    fn new(globals: &'a HashSet<String>) -> Self {
+        Self {
+            names: Vec::new(),
+            used_in: Vec::new(),
+            numbers: HashMap::new(),
+            wishes: HashMap::new(),
+            globals,
+            scope: 1,
+        }
+    }
+
+    fn take(&mut self, name: u32) {
+        self.used_in[name as usize] = self.scope;
+    }
+
+    /// The first name for a wish that is free in the current scope, which has it from now on.
+    fn choose(&mut self, wish: Symbol, is_top: bool) -> u32 {
+        let wish = self.wishes.entry(wish).or_insert_with(|| Wish {
+            text: readable_name(wish.as_str()),
+            names: Vec::new(),
+            taken: 0,
+        });
+        let mut i = if is_top { wish.taken } else { 0 };
+        loop {
+            if i == wish.names.len() {
+                let name = match i {
+                    0 => wish.text.clone(),
+                    _ if ends_in_digit(&wish.text) => format!("{}_{}", wish.text, i + 1),
+                    _ => format!("{}{}", wish.text, i + 1),
+                };
+                let is_word = is_keyword(&name) || self.globals.contains(&*name);
+                let (names, used_in) = (&mut self.names, &mut self.used_in);
+                let number = self.numbers.entry(name.into_boxed_str());
+                let number = *number.or_insert_with_key(|name| {
+                    names.push(name.clone());
+                    used_in.push(if is_word { NEVER } else { 0 });
+                    names.len() as u32 - 1
+                });
+                wish.names.push(number);
+            }
+            let name = wish.names[i];
+            let used_in = &mut self.used_in[name as usize];
+            i += 1;
+            if *used_in != self.scope && *used_in != NEVER {
+                *used_in = self.scope;
+                if is_top {
+                    wish.taken = i;
+                }
+                return name;
+            }
         }
     }
 }

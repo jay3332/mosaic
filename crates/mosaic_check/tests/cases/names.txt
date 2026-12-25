@@ -281,3 +281,10 @@ struct S { x: int
 >>   fix (certain): remove `mutating`: 4:1 `mutating ` -> ``
 >> function.modifier 6:3 `static`: a `static` function has no `self` that it could change
 >>   fix (likely): remove `static`: 6:3 `static ` -> ``
+
+## a keyword as the name of a parameter
+func go(to: int, extend: bool) -> int = if extend { to } else { 0 }
+func a() -> int = go(1, extend: true) + go(2, extend: false)
+extend int { func half() -> int = self / 2 }
+>> syntax.reserved 1:18 `extend`: `extend` is a keyword and can't be a name
+>>   fix (likely): write `extend_`: 1:24 `` -> `_`, 1:50 `` -> `_`, 2:31 `` -> `_`, 2:53 `` -> `_`
