@@ -328,7 +328,10 @@ pub(super) const FIRST: &[PropId] = &[
 /// What changes neither boxes nor what is hit.
 const HARMLESS: &[PropId] = &[
     PropId::Background,
-    PropId::BorderColor,
+    PropId::BorderTopColor,
+    PropId::BorderEndColor,
+    PropId::BorderBottomColor,
+    PropId::BorderStartColor,
     PropId::Color,
     PropId::Opacity,
     PropId::Shadow,

@@ -10,7 +10,7 @@ use mosaic_scene::{Input, Key, NamedKey, Point, PointerAction, PointerKind, Size
 use crate::app::{App, Event, Notice, Options, RequestId, Shell, Target, Waker, Wish, now};
 use crate::caps::Capabilities;
 use crate::color::Depth;
-use crate::input::{Item, Missing, Mouse, Parser, Reply, encode};
+use crate::input::{Item, Missing, Mouse, Parser, Reply, by_word, encode};
 use crate::modes::{self, Modes};
 use crate::screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 use crate::sys::{self, Terminal, Woken};
@@ -235,11 +235,15 @@ impl<A: App> Runner<A> {
         self.screen.leave(&mut self.output);
         self.output.extend(self.cleanup(false));
         // Answers that are still on their way, and moves of the mouse, would be typed into the shell.
-        let can_wait = self.shell.capabilities.can_be_asked
+        let is_ready = self.shell.capabilities.can_be_asked;
+        let can_wait = (is_ready || self.shell.capabilities.has_colors)
             && !self.terminal.is_restored()
             && (self.has_answered || now() < self.asked_at + STRING);
         if can_wait {
-            self.output.extend_from_slice(modes::READY);
+            self.output.extend_from_slice(match is_ready {
+                true => modes::READY,
+                false => modes::ATTRIBUTES,
+            });
         }
         let written = self.terminal.write(&self.output);
         self.output.clear();
@@ -258,7 +262,9 @@ impl<A: App> Runner<A> {
 
     /// Reads until the terminal has answered the last question.
     fn await_last(&mut self) {
-        let mut left = self.pending.take().map_or(0, |all| all.len()) + 1;
+        let is_ready = self.shell.capabilities.can_be_asked;
+        let before = self.pending.take().map_or(0, |all| all.len());
+        let mut left = 1 + if is_ready { before } else { usize::from(!self.has_attributes) };
         let end = now() + if self.is_far { FAR_LAST } else { LAST };
         while left > 0 && now() < end {
             let Ok(woken) = self.terminal.wait(Some(end - now())) else {
@@ -269,7 +275,12 @@ impl<A: App> Runner<A> {
                 break;
             }
             while let Some(item) = self.parser.next() {
-                left -= usize::from(item == Item::Reply(Reply::Ready)).min(left);
+                let is_last = match item {
+                    Item::Reply(Reply::Ready) => is_ready,
+                    Item::Reply(Reply::Attributes(_)) => !is_ready,
+                    _ => false,
+                };
+                left -= usize::from(is_last).min(left);
             }
         }
         self.pending = Some(VecDeque::new());
@@ -307,7 +318,7 @@ impl<A: App> Runner<A> {
         // The size may be different, and has to be told in any case. The colors as well.
         self.shell.size = (0, 0);
         self.resize()?;
-        if self.shell.capabilities.can_be_asked {
+        if self.shell.capabilities.can_be_asked || self.shell.capabilities.has_colors {
             self.ask_colors();
         }
         Ok(())
@@ -349,13 +360,13 @@ impl<A: App> Runner<A> {
         let size = self.terminal.size();
         let mut capabilities = self.shell.capabilities.clone();
         capabilities.cell = size.cell;
-        if capabilities.can_be_asked {
-            self.has_probes = self.options.full_screen && size.rows > 1;
+        if capabilities.can_be_asked || capabilities.has_colors {
+            let can_probe = capabilities.can_be_asked && size.rows > 1;
+            self.has_probes = self.options.full_screen && can_probe;
             if self.has_probes {
                 self.parser.awaits_positions = 2;
             }
-            let takes_strings = capabilities.takes_strings;
-            let questions = modes::questions(self.has_probes, takes_strings);
+            let questions = modes::questions(&capabilities, self.has_probes);
             self.terminal.write(&questions)?;
             (self.asked_at, self.awaits) = (now(), true);
             let end = now() + if self.is_far { FAR_ANSWERS } else { ANSWERS };
@@ -446,6 +457,7 @@ impl<A: App> Runner<A> {
             self.screen.set_capabilities(capabilities.clone());
             self.shell.request_frame();
         }
+        self.parser.modern_keys = capabilities.modern_keys;
         self.shell.set_capabilities(capabilities);
         Ok(())
     }
@@ -503,6 +515,7 @@ impl<A: App> Runner<A> {
         if self.is_far
             && self.sent >= PART
             && self.has_answered
+            && self.shell.capabilities.can_be_asked
             && let Some(pending) = &mut self.pending
         {
             self.output.extend_from_slice(modes::READY);
@@ -655,7 +668,7 @@ impl<A: App> Runner<A> {
         let time = now();
         let held = key.modifiers;
         let shortcut = match held.control && !held.alt && !held.meta && !held.shift {
-            true => key.text.chars().next(),
+            true => key.base.chars().next(),
             false => None,
         };
         let is_second =
@@ -668,7 +681,10 @@ impl<A: App> Runner<A> {
             // Text of an input method, not a key.
             false
         } else {
+            let by_word = by_word(&key);
+            // Only if the program has nothing else for Alt.
             self.send(Input::Key { time, key })
+                || by_word.is_some_and(|key| self.send(Input::Key { time, key }))
         };
         if is_second || !was_used && shortcut == Some('c') {
             self.app.event(&mut self.shell, Event::CloseRequested);

@@ -49,6 +49,7 @@ export const adopt = (up, o) => ((up._in ||= []).push(o), o);
 
 /** What everything belongs to. */
 export const top = {
+  _root: undefined,     // the instance of the component that everything else is in
   _in: [],
   _path: 0,
   _dirty: 0,
@@ -159,6 +160,7 @@ export const kill = o => {
   if (o._gone) for (let i = o._gone.length; i--;) o._gone[i]();         //?GONE
   if (o._parked) while (o._parked.length) cancel(o._parked.pop());      //?PARK
   o._follows?.forEach(f => f._from._subs.delete(f));                    //?SCOPE
+  o._sizes?.forEach(check => now._sizes.delete(check));                 //?FIRST
   o._of?._live.delete(o);                                               //?SLOT
 };
 /** Before the owner is removed, `f` runs: for `disappear`. The one added last runs first. */
@@ -166,7 +168,8 @@ export const gone = (o, f) => { (o._gone ||= []).push(f) };
 
 /**
  * The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. `_inner` is
- * what is being updated, `_at` how far an update of the views has come, `_pass` its number, and `_late` what has changed behind it.
+ * what is being updated, `_at` how far an update of the views has come, `_pass` its number, and `_late` what has changed behind it. `_sizes` are the checks of
+ * all that hears of its size, and `_turn` is the number of the turn for them.
  */
 export const now = {
   _starts: 0,           //?SETTLE
@@ -174,6 +177,8 @@ export const now = {
   _later: [],
   _mounts: [],          //?MOUNT
   _first: [],           //?AFTER
+  _sizes: new Set,      //?FIRST
+  _turn: 0,             //?FIRST
   _inner: undefined,    //?ORDER
   _at: undefined,       //?ORDER
   _pass: 0,             //?ORDER
@@ -208,6 +213,7 @@ export const turn = (cause, ...args) => {
   now._busy = 1;
   now._clock = undefined;                            //?TASKS
   now._timed = false;                                //?TIME
+  now._turn++;                                       //?FIRST
   const result = cause(...args);
   settle();
   afterLayout();                                     //?AFTER
@@ -222,18 +228,22 @@ export const turnInFrame = (cause, ...args) => {
 };
 /**
  * What needs the new nodes to be in the page, by rank: 0 changes how they are laid out, 1 is `self.width` and `self.height`, 2 is `resize`. Then `mount`s and
- * `appear`.
+ * `appear`. The browser tells what was there before of its new size when it paints. That is too late if something is mounted, so all are asked before.
  */
 export const afterLayout = () => {
+  let ask = true;                                         //?FIRST
   for (let round = 0; now._first.length
     || now._mounts.length                                 //?MOUNT
   ;) {
     if (round++ === 100) endless();
-    if (now._first.length) {                              //?FIRST
-      now._first.splice(0).sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());   //?FIRST
+    const all = ask && now._mounts?.length ? now._sizes : [];                    //?FIRST
+    if (now._first.length || all.size) {                  //?FIRST
+      const list = [...new Set([...now._first.splice(0), ...all])].sort((a, b) => a[0] - b[0] || a[0] && inOrder(a[2], b[2]));   //?FIRST
+      ask = list.filter(([, f]) => f()).length > 0;       //?FIRST
       settle();                                           //?FIRST
       continue;                                           //?FIRST
     }                                                     //?FIRST
+    ask = true;                                           //?FIRST
     // Nodes that aren't in the page have no order.
     const list = now._mounts.splice(0).filter(m => m[0]._path >= 0), act = m => m[0]._path < 0 || m[1]();   //?MOUNT
     // Services have no node. They come first.
@@ -258,7 +268,7 @@ export const mount = (o, f, node) => { now._mounts.push([o, f, node]) };
 
 /** Starts the program: `make` makes the root instance. */
 export const run = (make, into) => turn(() => {
-  const o = make(top);
+  const o = top._root = make(top);
   freshNodes().add(into);                                 //?ENTER
   placeNodes(o, into, null);
 });

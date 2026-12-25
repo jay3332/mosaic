@@ -1,0 +1,663 @@
+//! Places where blocks come and go: `if`, `match`, `for`, slots and `provide`, by section 4 of the runtime's README.
+
+use mosaic_abi::PropId;
+use mosaic_base::{BitSet, Idx, Span};
+use mosaic_ir::{
+    BlockId, CellId, Code, ContextId, ExprKind, Pattern, PatternVar, Provided, ServiceId, Ty,
+    View, ViewArm,
+};
+
+use super::component::{Bound, Maker, Shape};
+use super::html::{NodeRef, Part};
+use crate::code::pattern::Subject;
+use crate::code::{Gen, Want};
+use crate::js::tree::{Binary, StmtKind as Js};
+use crate::js::{self, Stmt, Var};
+use crate::runtime;
+
+/// The number of no block.
+const NOTHING: i64 = 9;
+
+/// Where the blocks of a place go.
+pub(super) struct Where {
+    /// The node that follows. Without one they are everything in an element.
+    at: Option<NodeRef>,
+    parent: Option<NodeRef>,
+    /// The element is a list that makes only what is near.
+    is_lazy: bool,
+}
+
+impl<'p> Gen<'p> {
+    /// Generates a place. `alone` is the element that it is everything in.
+    pub(super) fn place(
+        &mut self,
+        view: &'p View,
+        alone: Option<&NodeRef>,
+        is_lazy: bool,
+    ) -> Option<Part> {
+        let place = Where {
+            at: alone.is_none().then(NodeRef::default),
+            parent: alone.cloned(),
+            is_lazy: is_lazy && alone.is_some(),
+        };
+        match view {
+            View::If {
+                cond,
+                then,
+                or_else,
+                ..
+            } => self.if_place(&place, cond, *then, *or_else),
+            View::Match { value, arms, .. } => self.match_place(&place, value, arms),
+            View::For {
+                iter,
+                range,
+                pattern,
+                key,
+                body,
+                ..
+            } => self.for_place(&place, iter, *range, pattern, key.as_ref(), *body),
+            View::Slot { value, .. } => self.slot_place(&place, value),
+            _ => unreachable!("everything else is no place"),
+        }
+        place.at.map(Part::Spot)
+    }
+
+    /// Declares something that is made here, after everything before it.
+    pub(super) fn made(&mut self, name: &str, value: js::Expr) -> Var {
+        if self.frame().is_loud() {
+            let var = self.changing_var(name);
+            self.make(Stmt::variable(var, None));
+            self.when_new(vec![Stmt::expr(js::Expr::assign(var.into(), value))]);
+            var
+        } else {
+            let var = self.var(name);
+            self.make(Stmt::constant(var, value));
+            var
+        }
+    }
+
+    /// `const r = spot(…)`
+    fn spot(
+        &mut self,
+        place: &Where,
+        makes: js::Expr,
+        is_owner: bool,
+        uses: Option<u32>,
+        key: Option<js::Expr>,
+    ) -> Var {
+        let is_owner = is_owner || self.is_ordered();
+        let up = if is_owner {
+            self.frame().is_owner = true;
+            js::Expr::from(self.frame().owner)
+        } else {
+            js::Expr::int(0)
+        };
+        let mut node = |node: &Option<NodeRef>| match node {
+            Some(node) => node.var(&mut self.script.vars).into(),
+            None => js::Expr::Undefined,
+        };
+        let mut args = vec![up, node(&place.at), node(&place.parent), makes];
+        if uses.is_some() || key.is_some() {
+            // The bits of an update don't have the sign, so all of them are -1.
+            args.push(js::Expr::int(uses.map_or(0, |uses| i64::from(uses as i32))));
+        }
+        args.extend(key);
+        let made = self.call("spot", args, Span::default());
+        self.made("r", made)
+    }
+
+    /// A value that is computed again only when one of these cells has changed, in a program where that matters or when it takes statements.
+    fn kept(
+        &mut self,
+        stmts: Vec<Stmt>,
+        value: js::Expr,
+        bits: u32,
+        all: u32,
+        before: &mut Vec<Stmt>,
+    ) -> js::Expr {
+        if bits == all || bits == 0 {
+            before.extend(stmts);
+            return value;
+        }
+        if stmts.is_empty() && (!self.is_ordered() || self.is_stable(&value)) {
+            return value;
+        }
+        let var = self.changing_var("v");
+        self.make(Stmt::variable(var, None));
+        let test = self.has_changed(bits);
+        let mut then = stmts;
+        then.push(Stmt::expr(js::Expr::assign(var.into(), value)));
+        before.push(Stmt::new(Js::If(test, then, Vec::new())));
+        var.into()
+    }
+
+    /// `if (d & bits) upTo(x, d), …`
+    pub(super) fn up_to(&mut self, x: Var, before: &mut Vec<Stmt>) {
+        if self.is_ordered() {
+            self.uses(runtime::Part::ORDER);
+            let d = self.changed_cells();
+            let call = self.call("upTo", vec![x.into(), d], Span::default());
+            before.push(Stmt::expr(call));
+        }
+    }
+
+    fn if_place(&mut self, place: &Where, cond: &'p Code, then: BlockId, or_else: Option<BlockId>) {
+        let comp = self.current_comp();
+        let names = self.program.comps[comp].blocks[then].params.clone();
+        let bits = self.bits_of(cond);
+        let waits = self.waits_for_size(cond);
+        // The value first: names in the blocks stand for what it finds.
+        let (mut stmts, (test, values)) = self.apart(|g| {
+            let test = g.seen(cond);
+            let values: Vec<js::Expr> = names.iter().map(|id| g.body.cells.read(*id)).collect();
+            (test, values)
+        });
+        let bound = self.bind_all(&names);
+        let yes = self.block_maker(then, bound);
+        let no = or_else.map(|id| self.block_maker(id, Bound::default()));
+        let uses = yes.uses | no.as_ref().map_or(0, |no| no.uses);
+        let is_owner = yes.is_owner || no.as_ref().is_some_and(|no| no.is_owner);
+        let mut makes = vec![yes.func];
+        makes.extend(no.map(|no| no.func));
+        let r = self.spot(place, js::Expr::Array(makes), is_owner, None, None);
+        let all = bits | uses;
+        let mut before = Vec::new();
+        self.up_to(r, &mut before);
+        let which = match &test {
+            js::Expr::Bool(yes) => js::Expr::int(i64::from(!yes)),
+            test => js::Expr::cond(test.clone(), js::Expr::int(0), js::Expr::int(1)),
+        };
+        let which = match &waits {
+            Some(known) => js::Expr::cond(known.clone(), which, js::Expr::int(NOTHING)),
+            None => which,
+        };
+        let mut args = vec![r.into()];
+        if names.is_empty() {
+            let which = self.kept(stmts, which, bits, all, &mut before);
+            args.push(which);
+            let d = self.changed_cells();
+            args.push(d);
+        } else {
+            let (w, v) = (self.changing_var("w"), self.changing_var("v"));
+            self.make(Stmt::variable(w, None));
+            self.make(Stmt::variable(v, None));
+            let value = one_or_list(values);
+            let set = |w: Var, x| Stmt::expr(js::Expr::assign(w.into(), x));
+            let found = vec![set(w, js::Expr::int(0)), set(v, value)];
+            stmts.push(Stmt::new(Js::If(
+                match waits {
+                    Some(known) => js::Expr::binary(Binary::And, known, test),
+                    None => test,
+                },
+                found,
+                vec![set(w, js::Expr::int(1))],
+            )));
+            self.when_changed(bits, all, stmts, &mut before);
+            let d = self.changed_cells();
+            args.extend([w.into(), d, v.into()]);
+        }
+        let choose = self.call("choose", args, Span::default());
+        before.push(Stmt::expr(choose));
+        self.loud_piece(all, before);
+    }
+
+    /// Statements that are only needed when one of these cells has changed.
+    fn when_changed(&mut self, bits: u32, all: u32, stmts: Vec<Stmt>, out: &mut Vec<Stmt>) {
+        if bits == all {
+            out.extend(stmts);
+            return;
+        }
+        let test = if bits == 0 {
+            self.is_new()
+        } else {
+            self.has_changed(bits)
+        };
+        out.push(Stmt::new(Js::If(test, stmts, Vec::new())));
+    }
+
+    /// Variables for the names that a block has for a value, or for the parts of a list.
+    fn bind_all(&mut self, names: &[CellId]) -> Bound {
+        let comp = self.current_comp();
+        let mut bound = Bound::default();
+        for id in names {
+            let var = self.changing_var(self.program.comps[comp].cells[*id].name.as_str());
+            bound.vars.push(var);
+            bound.cells.push(vec![(*id, var.into())]);
+        }
+        if names.len() > 1 {
+            bound.shape = Shape::List((0..names.len()).map(Some).collect());
+        }
+        bound
+    }
+
+    fn match_place(&mut self, place: &Where, value: &'p Code, arms: &'p [ViewArm]) {
+        let comp = self.current_comp();
+        let program = self.program;
+        let waits = self.waits_for_size(value);
+        let mut bits = self.bits_of(value);
+        let names: Vec<Vec<CellId>> = (arms.iter())
+            .map(|arm| program.comps[comp].blocks[arm.body].params.clone())
+            .collect();
+        let binds = names.iter().any(|names| !names.is_empty());
+        let (w, v) = (self.changing_var("w"), self.changing_var("v"));
+        let set = |w: Var, x| Stmt::expr(js::Expr::assign(w.into(), x));
+        let out = self.var("out");
+        let has_guard = arms.iter().any(|arm| arm.guard.is_some());
+        // Which arm it is, and what its names stand for.
+        let ty = value.expr.ty;
+        let (mut stmts, tests) = self.apart(|g| {
+            let subject = g.with_code(Some(comp), value, |g| g.subject(&value.expr, false));
+            let mut tests = Vec::with_capacity(arms.len());
+            for (i, arm) in arms.iter().enumerate() {
+                let (before, test) = g.apart(|g| g.test(&arm.pattern, &subject, ty));
+                let values: Vec<js::Expr> =
+                    names[i].iter().map(|id| g.body.cells.read(*id)).collect();
+                let mut then = vec![set(w, js::Expr::int(i as i64))];
+                if !values.is_empty() {
+                    then.push(set(v, one_or_list(values)));
+                }
+                if has_guard {
+                    then.push(Stmt::new(Js::Break(Some(out))));
+                }
+                if let Some(guard) = &arm.guard {
+                    let (mut before, test) = g.apart(|g| g.seen(guard));
+                    before.push(Stmt::new(Js::If(test, then, Vec::new())));
+                    then = before;
+                }
+                tests.push((before, test, then));
+            }
+            tests
+        });
+        for arm in arms {
+            bits |= arm.guard.as_ref().map_or(0, |guard| self.bits_of(guard));
+        }
+        let mut rest = if has_guard {
+            Vec::new()
+        } else {
+            vec![set(w, js::Expr::int(-1))]
+        };
+        for (before, test, then) in tests.into_iter().rev() {
+            let one = match test {
+                Some(test) if has_guard => vec![Stmt::new(Js::If(test, then, Vec::new()))],
+                Some(test) => vec![Stmt::new(Js::If(test, then, std::mem::take(&mut rest)))],
+                None if has_guard => then,
+                None => {
+                    rest.clear();
+                    then
+                }
+            };
+            let mut all = before;
+            all.extend(one);
+            all.append(&mut rest);
+            rest = all;
+        }
+        if has_guard {
+            stmts.push(set(w, js::Expr::int(-1)));
+            stmts.push(Stmt::new(Js::Label(out, Box::new(Stmt::new(Js::Block(rest))))));
+        } else {
+            stmts.extend(rest);
+        }
+        if let Some(known) = waits {
+            let nothing = vec![set(w, js::Expr::int(-1))];
+            stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
+        }
+
+        let mut makes = Vec::with_capacity(arms.len());
+        let (mut uses, mut is_owner) = (0, false);
+        for (arm, names) in arms.iter().zip(&names) {
+            let bound = self.bind_all(names);
+            let made = self.block_maker(arm.body, bound);
+            uses |= made.uses;
+            is_owner |= made.is_owner;
+            makes.push(made.func);
+        }
+        let r = self.spot(place, js::Expr::Array(makes), is_owner, None, None);
+        let all = bits | uses;
+        self.make(Stmt::variable(w, None));
+        if binds {
+            self.make(Stmt::variable(v, None));
+        }
+        let mut before = Vec::new();
+        self.up_to(r, &mut before);
+        self.when_changed(bits, all, stmts, &mut before);
+        let d = self.changed_cells();
+        let mut args = vec![r.into(), w.into(), d];
+        if binds {
+            args.push(v.into());
+        }
+        let choose = self.call("choose", args, Span::default());
+        before.push(Stmt::expr(choose));
+        self.loud_piece(all, before);
+    }
+
+    fn for_place(
+        &mut self,
+        place: &Where,
+        iter: &'p Code,
+        range: Option<bool>,
+        pattern: &'p Pattern,
+        key: Option<&'p Code>,
+        body: BlockId,
+    ) {
+        let comp = self.current_comp();
+        let bits = self.bits_of(iter);
+        let waits = self.waits_for_size(iter);
+        let (item_ty, is_map) = self.item_type(iter.expr.ty, range.is_some());
+        let (stmts, items) = self.apart(|g| match range {
+            Some(is_exclusive) => g.range(iter, is_exclusive),
+            None => {
+                let list = g.seen(iter);
+                g.items_of(list, iter.expr.ty)
+            }
+        });
+        let items = match waits {
+            Some(known) => js::Expr::cond(known, items, js::Expr::Array(Vec::new())),
+            None => items,
+        };
+        // A function that gives the key of an item.
+        let key = key.map(|key| {
+            let item = self.var("item");
+            let (mut stmts, value) = self.apart(|g| {
+                let test = g.test(pattern, &Subject::One(item.into()), item_ty);
+                debug_assert!(test.is_none(), "every item has a place");
+                let value = g.code(Some(comp), key, Want::Read);
+                let is_simple = g.types.is_simple_key(key.expr.ty);
+                if is_simple {
+                    value
+                } else {
+                    let f = g.key(key.expr.ty);
+                    js::Expr::call(f, vec![value], Span::default())
+                }
+            });
+            stmts.push(Stmt::new(Js::Return(Some(value))));
+            js::Expr::from(js::Func::arrow(vec![item], stmts))
+        });
+        let in_place = if is_map || !self.types.owns(item_ty) {
+            0
+        } else {
+            bits
+        };
+        let bound = self.bind_item(pattern, item_ty, in_place);
+        let made = self.block_maker(body, bound);
+        let Maker {
+            func,
+            uses,
+            is_owner,
+        } = made;
+        let has_key = key.is_some();
+        let r = self.spot(place, func, is_owner, Some(uses | in_place), key);
+        let all = bits | uses;
+        let mut before = Vec::new();
+        self.up_to(r, &mut before);
+        let items = self.kept(stmts, items, bits, all, &mut before);
+        let name = match (place.is_lazy, has_key) {
+            (true, _) => "eachLazy",
+            (_, true) => "eachKeyed",
+            _ => "each",
+        };
+        let d = self.changed_cells();
+        let each = self.call(name, vec![r.into(), items, d], iter.expr.span);
+        before.push(Stmt::expr(each));
+        self.loud_piece(all, before);
+    }
+
+    /// The type of the items, and whether each is made anew, as pairs of a map are.
+    fn item_type(&self, ty: mosaic_ir::TyId, is_range: bool) -> (mosaic_ir::TyId, bool) {
+        match self.types.get(ty) {
+            Ty::Tuple(ends) if is_range => (ends[0], false),
+            Ty::List(item) | Ty::Set(item) => (*item, false),
+            Ty::Map(..) => (ty, true),
+            Ty::Str => (mosaic_ir::TypeTable::CHAR, false),
+            other => unreachable!("{other:?} has no items"),
+        }
+    }
+
+    /// The numbers from the first to the last as a list.
+    fn range(&mut self, iter: &'p Code, is_exclusive: bool) -> js::Expr {
+        let comp = self.current_comp();
+        self.with_code(Some(comp), iter, |g| {
+            let parts = match &iter.expr.kind {
+                ExprKind::Tuple(parts) => {
+                    let parts: Vec<_> = parts.iter().map(|part| (part, Want::Read)).collect();
+                    g.values(&parts)
+                }
+                _ => {
+                    let both = g.value(&iter.expr, Want::Read);
+                    let both = g.stable("ends", both);
+                    (0..2)
+                        .map(|i| both.clone().index(js::Expr::int(i)))
+                        .collect()
+                }
+            };
+            let [first, last] = <[_; 2]>::try_from(parts).expect("two ends");
+            let first = g.stable("first", first);
+            let is_zero = matches!(first, js::Expr::Num(x) if x == 0.0);
+            let mut count = match is_zero {
+                true => last,
+                false => js::Expr::binary(Binary::Sub, last, first.clone()),
+            };
+            if !is_exclusive {
+                count = js::Expr::binary(Binary::Add, count, js::Expr::int(1));
+            }
+            let max = js::Expr::method(
+                js::Expr::global("Math"),
+                "max",
+                vec![count, js::Expr::int(0)],
+            );
+            let of = js::Expr::Object(vec![js::tree::Prop::Named(js::Name::new("length"), max)]);
+            let (x, i) = (g.var("_"), g.var("i"));
+            let value = match is_zero {
+                true => i.into(),
+                false => js::Expr::binary(Binary::Add, first, i.into()),
+            };
+            let f = js::Func::giving(vec![x, i], value);
+            js::Expr::method(js::Expr::global("Array"), "from", vec![of, f.into()])
+        })
+    }
+
+    /// The items of a collection as a list.
+    fn items_of(&mut self, list: js::Expr, ty: mosaic_ir::TyId) -> js::Expr {
+        let spread = |of| js::Expr::Array(vec![js::Expr::Spread(Box::new(of))]);
+        match self.types.get(ty) {
+            Ty::Map(key, _) if self.types.is_simple_key(*key) => spread(list),
+            Ty::Map(..) => spread(js::Expr::method(list, "values", Vec::new())),
+            Ty::Set(item) if self.types.is_simple_key(*item) => spread(list),
+            Ty::Set(_) => spread(js::Expr::method(list, "values", Vec::new())),
+            Ty::Str => {
+                let c = self.var("c");
+                let code = js::Expr::method(c.into(), "codePointAt", Vec::new());
+                let f = js::Func::giving(vec![c], code);
+                js::Expr::method(js::Expr::global("Array"), "from", vec![list, f.into()])
+            }
+            _ => list,
+        }
+    }
+
+    /// The names of a loop.
+    fn bind_item(&mut self, pattern: &'p Pattern, ty: mosaic_ir::TyId, in_place: u32) -> Bound {
+        let comp = self.current_comp();
+        let name = |g: &Self, id: CellId| g.program.comps[comp].cells[id].name.as_str();
+        let mut bound = Bound {
+            in_place,
+            ..Bound::default()
+        };
+        // Each part of a pair is compared by itself, because the pair is a new one each time.
+        if let Pattern::Tuple(parts) = pattern
+            && parts.iter().all(|part| {
+                matches!(part, Pattern::Any | Pattern::Bind(PatternVar::Cell(_)))
+            })
+        {
+            let mut shape = Vec::with_capacity(parts.len());
+            for part in parts {
+                let Pattern::Bind(PatternVar::Cell(id)) = part else {
+                    shape.push(None);
+                    continue;
+                };
+                let var = self.changing_var(name(self, *id));
+                shape.push(Some(bound.vars.len()));
+                bound.vars.push(var);
+                bound.cells.push(vec![(*id, var.into())]);
+            }
+            if !bound.vars.is_empty() {
+                bound.shape = Shape::List(shape);
+            }
+            return bound;
+        }
+        let mut found = Vec::new();
+        cells_of(pattern, &mut found);
+        if found.is_empty() {
+            return bound;
+        }
+        let var = match pattern {
+            Pattern::Bind(PatternVar::Cell(id)) => self.changing_var(name(self, *id)),
+            _ => self.changing_var("item"),
+        };
+        let test = self.test(pattern, &Subject::One(var.into()), ty);
+        debug_assert!(test.is_none(), "every item has a place");
+        let parts = found.iter().map(|id| (*id, self.body.cells.read(*id)));
+        bound.cells.push(parts.collect());
+        bound.vars.push(var);
+        bound
+    }
+
+    /// A view that is a value.
+    fn slot_place(&mut self, place: &Where, value: &'p Code) {
+        let bits = self.bits_of(value);
+        let (stmts, view) = self.apart(|g| g.seen(value));
+        self.frame().is_owner = true;
+        let r = self.spot(place, js::Expr::Undefined, true, None, None);
+        let mut before = Vec::new();
+        self.up_to(r, &mut before);
+        before.extend(stmts);
+        let d = self.changed_cells();
+        self.uses(runtime::Part::SLOT);
+        let show = self.call("show", vec![r.into(), view, d], value.expr.span);
+        before.push(Stmt::expr(show));
+        self.loud_piece(bits, before);
+    }
+
+    // `provide`
+
+    /// `provide level = value { … }`: gives the owner of what is around it.
+    pub(super) fn provide_context(&mut self, context: ContextId, value: &'p Code) -> Var {
+        let outer = self.new_owner();
+        let bits = self.bits_of(value);
+        let owner = self.frame().owner;
+        let name = js::Expr::Str(self.context_name(context).text);
+        let comp = self.current_comp();
+        let (stmts, value) = self.apart(|g| g.code(Some(comp), value, Want::Keep));
+        if bits == 0 {
+            let provide = self.call("provide", vec![owner.into(), name, value], Span::default());
+            let mut all = stmts;
+            all.push(Stmt::expr(provide));
+            self.when_new(all);
+            return outer;
+        }
+        let holder = self.changing_var("holder");
+        self.make(Stmt::variable(holder, None));
+        let mut before = Vec::new();
+        self.up_to(owner, &mut before);
+        before.extend(stmts);
+        let value = self.var_of(value, &mut before);
+        let provide = self.call(
+            "provide",
+            vec![owner.into(), name, value.clone()],
+            Span::default(),
+        );
+        let first = js::Expr::assign(holder.into(), provide);
+        let next = self.call("setContext", vec![holder.into(), value], Span::default());
+        let test = self.is_new();
+        before.push(Stmt::new(Js::If(
+            test,
+            vec![Stmt::expr(first)],
+            vec![Stmt::expr(next)],
+        )));
+        self.loud_piece(bits, before);
+        outer
+    }
+
+    /// The value in a variable, if it isn't in one.
+    fn var_of(&mut self, value: js::Expr, before: &mut Vec<Stmt>) -> js::Expr {
+        if matches!(value, js::Expr::Var(_)) {
+            return value;
+        }
+        let var = self.var("v");
+        before.push(Stmt::constant(var, value));
+        var.into()
+    }
+
+    /// `provide bank = TestBank() { … }`
+    pub(super) fn provide_service(&mut self, service: ServiceId, value: &'p Provided) -> Var {
+        let outer = self.new_owner();
+        let owner = self.frame().owner;
+        let (stmts, make) = self.apart(|g| g.provided_service(value));
+        let name = self.service_name(service);
+        let makes = js::Expr::Object(vec![js::tree::Prop::Named(name, make)]);
+        let serve = self.call("serve", vec![owner.into(), makes], Span::default());
+        let mut all = stmts;
+        all.push(Stmt::expr(serve));
+        self.when_new(all);
+        outer
+    }
+
+    /// A function that makes the implementation of a service: `up => TestBank(up, …)`.
+    pub(super) fn provided_service(&mut self, value: &'p Provided) -> js::Expr {
+        if value.props.is_empty() {
+            return self.default_maker(value.comp);
+        }
+        let comp = self.body.cells.comp();
+        let up = self.var("up");
+        let mut values = Vec::with_capacity(value.props.len());
+        for (cell, code) in &value.props {
+            let found = self.code(comp, code, Want::Keep);
+            values.push((*cell, self.stable("value", found)));
+        }
+        let outer = self.body.owner.replace(up.into());
+        let (mut stmts, instance) = self.apart(|g| g.instance_with(value.comp, &mut values));
+        self.body.owner = outer;
+        stmts.push(Stmt::new(Js::Return(Some(instance))));
+        js::Func::arrow(vec![up], stmts).into()
+    }
+
+    /// Puts what follows under an owner of its own. Gives the one until now.
+    pub(super) fn new_owner(&mut self) -> Var {
+        self.frame().is_owner = true;
+        let outer = self.frame().owner;
+        let made = self.call("child", vec![outer.into()], Span::default());
+        let p = self.made("p", made);
+        self.frame().owner = p;
+        outer
+    }
+
+    /// Whether a value needs the size of the instance, which nobody knows at first. Gives what tells whether it is known.
+    pub(in crate::code) fn waits_for_size(&self, code: &Code) -> Option<js::Expr> {
+        let known = self.body.cells.size()?.known;
+        code.needs_size.then(|| known.into())
+    }
+}
+
+/// `x`, or `[x, y]` for several.
+fn one_or_list(mut values: Vec<js::Expr>) -> js::Expr {
+    if values.len() == 1 {
+        return values.pop().expect("one");
+    }
+    js::Expr::Array(values)
+}
+
+/// The cells that a pattern binds.
+fn cells_of(pattern: &Pattern, out: &mut Vec<CellId>) {
+    match pattern {
+        Pattern::Bind(PatternVar::Cell(id)) => out.push(*id),
+        Pattern::Some(inner) => cells_of(inner, out),
+        Pattern::Variant(_, parts) | Pattern::Tuple(parts) => {
+            parts.iter().for_each(|part| cells_of(part, out));
+        }
+        Pattern::Or(parts) => parts.iter().take(1).for_each(|part| cells_of(part, out)),
+        _ => {}
+    }
+}
+
+/// Whether a node is a list that makes only what is near.
+pub(super) fn is_lazy(style: &mosaic_ir::style::Style) -> bool {
+    super::element::constant(style, PropId::Lazy).and_then(super::element::boolean) == Some(true)
+}

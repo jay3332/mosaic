@@ -33,6 +33,7 @@ pub mod locale;
 pub mod math;
 pub mod mono;
 pub mod opt;
+pub mod outside;
 pub mod print;
 pub mod proofs;
 pub mod style;

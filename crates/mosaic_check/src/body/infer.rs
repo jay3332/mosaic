@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
@@ -48,6 +48,17 @@ pub(super) struct Given<'a> {
     pub children: Option<&'a ast::Block>,
     /// The parentheses.
     pub parens: Option<Span>,
+}
+
+impl Given<'_> {
+    /// The call without the block after it.
+    pub(super) fn head(&self) -> Span {
+        match self.parens {
+            Some(parens) => self.name.to(parens),
+            None if self.children.is_some() => self.name,
+            None => self.span,
+        }
+    }
 }
 
 /// A call with everything found.
@@ -117,6 +128,14 @@ impl<'a> Body<'_, 'a> {
     /// Checks arguments against a signature.
     pub(super) fn call_with(&mut self, callee: &Callee, given: Given<'a>, want: Want) -> Called {
         let sig = callee.sig.clone();
+        let declared = match callee.defaults {
+            Defaults::None => None,
+            Defaults::Func(func, _) => Some(self.c.program.funcs[func].span),
+            Defaults::Struct(id) => Some(self.c.index.definitions[self.c.structs[id].def].span),
+        };
+        if let Some(declared) = declared {
+            self.c.broken.used(declared, given.head());
+        }
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
@@ -349,7 +368,15 @@ impl<'a> Body<'_, 'a> {
                 ArgKind::When(..) => "`when` changes how a component looks, and this isn't one",
             };
             *failed = true;
-            self.report(Diagnostic::error("call.arguments", arg.span, problem));
+            let mut diagnostic = Diagnostic::error("call.arguments", arg.span, problem);
+            if let ArgKind::Value { mode: ArgMode::Raw, value, .. } = &arg.kind {
+                let word = Span::new(arg.span.file, value.span.start - "raw ".len() as u32, value.span.start);
+                diagnostic = diagnostic.note("it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`");
+                if self.c.text(word) == "raw " {
+                    diagnostic = diagnostic.fix(FixStatus::Likely, "leave it out", word, "");
+                }
+            }
+            self.report(diagnostic);
         }
         if let Some(children) = given.children {
             *failed = true;

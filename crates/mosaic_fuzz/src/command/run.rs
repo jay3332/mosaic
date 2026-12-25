@@ -64,15 +64,16 @@ pub(super) fn quietly<T>(run: impl FnOnce() -> T) -> T {
 }
 
 /// Shows a small program for each kind of finding of a program.
-fn show_shrunk(case: &Case, o: &Options) {
+fn show_shrunk(case: &Case, o: &Options) -> Result<(), String> {
+    let mut parts = o.parts()?;
     quietly(|| {
-        let look = |case: &Case| {
-            let found = catch_unwind(|| o.parts().compare(std::slice::from_ref(case)).remove(0));
-            found.unwrap_or_else(|panic| vec![panicked(&*panic)])
+        let mut look = |case: &Case| {
+            let alone = AssertUnwindSafe(|| parts.compare(std::slice::from_ref(case)).remove(0));
+            catch_unwind(alone).unwrap_or_else(|panic| vec![panicked(&*panic)])
         };
         for finding in look(case).iter().filter(|f| f.kind.contains(&o.kind)) {
             let start = Instant::now();
-            let small = o.parts().shrink(case.clone(), &finding.kind);
+            let small = o.parts()?.shrink(case.clone(), &finding.kind);
             println!(
                 "---- {} ({:.1?})\n{}",
                 finding.kind,
@@ -102,14 +103,14 @@ fn show_shrunk(case: &Case, o: &Options) {
                 );
             }
         }
-    });
+        Ok(())
+    })
 }
 
 /// Makes one program small.
 pub(super) fn shrink(o: &Options) -> Result<(), String> {
     let (kind, seed) = chosen(o)?;
-    show_shrunk(&case(kind, seed, o.set)?, o);
-    Ok(())
+    show_shrunk(&case(kind, seed, o.set)?, o)
 }
 
 /// Shows one program.
@@ -126,7 +127,7 @@ pub(super) fn show(o: &Options) -> Result<(), String> {
         }
         None => println!("// nobody knows what it prints"),
     }
-    for finding in o.parts().compare(&[case]).remove(0) {
+    for finding in o.parts()?.compare(&[case]).remove(0) {
         println!("{}\n{}", finding.kind, finding.detail);
     }
     Ok(())
@@ -139,7 +140,7 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let start = Instant::now();
     let mut tally = Tally::default();
     let (mut lines, mut stops, mut known, mut length) = (0, 0, 0, 0);
-    let mut parts = o.parts();
+    let mut parts = o.parts()?;
     let mut waiting: Vec<(u64, Case)> = Vec::new();
     for seed in o.from..o.from + o.count {
         match catch_unwind(|| case(kind, seed, o.set)) {
@@ -194,17 +195,19 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
         o.count,
         start.elapsed()
     );
+    for (name, count) in parts.ran() {
+        println!("{name} has run {count}");
+    }
+    let mut result = Ok(());
     tally.show(o, |kind, seed| {
         if o.shrink && !kind.starts_with("the generator") {
-            let case = case(&o.words[1], seed, o.set).expect("the kind is known");
-            show_shrunk(
-                &case,
-                &Options {
-                    kind: kind.into(),
-                    ..o.clone()
-                },
-            );
+            let o = Options {
+                kind: kind.into(),
+                ..o.clone()
+            };
+            let shown = case(&o.words[1], seed, o.set).and_then(|case| show_shrunk(&case, &o));
+            result = result.clone().and(shown);
         }
     });
-    Ok(tally.is_empty())
+    result.map(|()| tally.is_empty())
 }

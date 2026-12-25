@@ -3,19 +3,22 @@
 //! This is not where behavior is defined: whatever can't be evaluated with certainty here, or would stop the program, is left for the
 //! program to do.
 
-use std::rc::Rc;
+mod ops;
+mod place;
+mod stmt;
+
+use std::sync::Arc;
 
 use mosaic_base::Span;
 
 use super::evaluate::Why;
 use super::intrinsic;
-use super::value::{Value, from_const, is_set};
+use super::value::{Keyed, Value, from_const, is_set};
 use crate::{
-    BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Iter, LocalId,
-    Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, TraitId, Ty, TyId,
-    UnaryOp, const_intrinsics as c,
-    types_util::{is_generic, underlying},
+    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Program, TokenId, TraitId, Ty, TyId,
+    types_util::is_generic,
 };
+use ops::{convert, unary};
 
 /// Why there is no value.
 #[derive(Clone, Debug)]
@@ -34,8 +37,20 @@ pub(super) enum Stop {
 
 pub(super) type Result<T = Value> = std::result::Result<T, Stop>;
 
-/// How deep calls may be nested.
-const MOST_CALLS: u32 = 64;
+/// How many calls may be inside each other on the stack of whoever compiles.
+const FEW_CALLS: u32 = 64;
+
+/// How many calls may be inside each other in a constant: as many as the interpreter allows a running program.
+const MOST_CALLS: u32 = 10_000;
+
+/// The stack for those. Only what is used of it takes memory.
+const STACK: usize = if usize::BITS == 64 { 1 << 30 } else { 1 << 26 };
+
+/// What must be left of it for the parts of an expression and a function of the library.
+const SPARE: usize = 16 << 20;
+
+/// Values of tokens, for code in a theme.
+pub(super) type Tokens<'a> = &'a (dyn Fn(TokenId) -> Option<Value> + Sync);
 
 /// What evaluation can look up.
 pub(super) struct Eval<'a> {
@@ -45,16 +60,24 @@ pub(super) struct Eval<'a> {
     /// Values of cells of the component that never change, by [`crate::CellId`].
     pub cells: &'a [Option<Value>],
     /// Values of the tokens of the theme in use, when there is one.
-    pub tokens: Option<&'a dyn Fn(crate::TokenId) -> Option<Value>>,
-    /// Work that may still be done.
+    pub tokens: Option<Tokens<'a>>,
+    /// Work that may still be done, in steps of about one expression each.
     pub fuel: u64,
+    /// Calls and rounds of loops that may still be done.
+    pub rounds: u64,
     /// After [`Stop::Trap`], where the program would stop, and what that is in, innermost first.
     pub trap: Vec<Span>,
     /// Why it would.
     pub why: Option<Why>,
     /// Something was left because it depends on type arguments.
     pub generic: bool,
+    /// How many calls are running, and how many may be.
     calls: u32,
+    most_calls: u32,
+    /// Something was left because there were too many calls inside each other for this stack.
+    is_too_deep: bool,
+    /// Where this stack began, and how much of it may be used.
+    stack: (usize, usize),
     /// What the type parameters of the function that is running are, as far as that is known.
     types: Vec<Option<TyId>>,
 }
@@ -71,7 +94,14 @@ fn bind(locals: &mut Locals, id: LocalId, value: Value) {
     locals[at] = Some(value);
 }
 
+/// About where the stack is now.
+fn stack_place() -> usize {
+    let here = 0u8;
+    std::ptr::from_ref(&here).addr()
+}
+
 impl<'a> Eval<'a> {
+    /// Evaluates a part of a program as long as there is fuel.
     pub fn new(program: &'a Program, globals: &'a [Option<Value>], fuel: u64) -> Self {
         Self {
             program,
@@ -79,12 +109,55 @@ impl<'a> Eval<'a> {
             cells: &[],
             tokens: None,
             fuel,
+            rounds: u64::MAX,
             trap: Vec::new(),
             why: None,
             generic: false,
             calls: 0,
+            most_calls: FEW_CALLS,
+            is_too_deep: false,
+            stack: (stack_place(), usize::MAX),
             types: Vec::new(),
         }
+    }
+
+    /// Evaluates a constant with at most so many calls and rounds of loops, and as many calls inside each other as a running program may
+    /// have. `prepare` can say more about what may be looked up, and `run` may run twice.
+    pub fn constant(
+        program: &'a Program,
+        globals: &'a [Option<Value>],
+        rounds: u64,
+        prepare: impl Fn(&mut Self) + Sync,
+        run: impl Fn(&mut Self) -> Result + Sync,
+    ) -> (Self, Result) {
+        let new = || {
+            let mut eval = Self::new(program, globals, u64::MAX);
+            eval.rounds = rounds;
+            prepare(&mut eval);
+            eval
+        };
+        let mut eval = new();
+        let result = run(&mut eval);
+        if !eval.is_too_deep || !matches!(result, Err(Stop::Unknown)) {
+            return (eval, result);
+        }
+        let again = || {
+            let mut eval = new();
+            eval.most_calls = MOST_CALLS;
+            eval.stack = (stack_place(), STACK - SPARE);
+            let result = run(&mut eval);
+            (eval, result)
+        };
+        std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().stack_size(STACK);
+            match thread.spawn_scoped(scope, again) {
+                Ok(thread) => thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                // Not every system has threads, or room for this one.
+                Err(_) => (eval, result),
+            }
+        })
     }
 
     /// Uses up fuel.
@@ -99,6 +172,20 @@ impl<'a> Eval<'a> {
                 Err(Stop::Unknown)
             }
         }
+    }
+
+    /// Counts a call or a round of a loop.
+    fn round(&mut self) -> Result<()> {
+        self.rounds = self.rounds.checked_sub(1).ok_or(Stop::Unknown)?;
+        Ok(())
+    }
+
+    /// Counts what a function of the library does with each of so many items.
+    pub fn go_through(&mut self, items: usize) -> Result<()> {
+        // A round of a loop takes much longer than copying an item.
+        let rounds = self.rounds.checked_sub(items as u64 / 4);
+        self.rounds = rounds.ok_or(Stop::Unknown)?;
+        self.work(items)
     }
 
     /// Evaluates an expression that may use these locals.
@@ -154,6 +241,7 @@ impl<'a> Eval<'a> {
         if func.is_async || func.inout_self {
             return Err(Stop::Unknown);
         }
+        self.round()?;
         match &func.body {
             FuncBody::Intrinsic(name) => {
                 let result = intrinsic::call(self, name.as_str(), args);
@@ -172,7 +260,9 @@ impl<'a> Eval<'a> {
 
     /// Notes why a function of the library stops.
     fn explain<T>(&mut self, name: &str, result: Result<T>) -> Result<T> {
-        if let Err(Stop::Trap) = result {
+        if let Err(Stop::Trap) = result
+            && self.why.is_none()
+        {
             let is_list = name.starts_with("list.") || name.starts_with("List.");
             self.why = Some(if is_list { Why::Outside } else { Why::Overflow });
         }
@@ -180,7 +270,16 @@ impl<'a> Eval<'a> {
     }
 
     fn enter(&mut self, func: &Func, captures: &[Value], args: Vec<Value>) -> Result<Locals> {
-        if self.calls == MOST_CALLS {
+        if self.calls == self.most_calls {
+            if self.most_calls == MOST_CALLS {
+                self.why = Some(Why::TooDeep);
+                return Err(Stop::Trap);
+            }
+            self.is_too_deep = true;
+            return Err(Stop::Unknown);
+        }
+        let (start, most) = self.stack;
+        if start.abs_diff(stack_place()) > most {
             return Err(Stop::Unknown);
         }
         self.work(func.locals.len())?;
@@ -266,36 +365,32 @@ impl<'a> Eval<'a> {
                 convert(program, *conversion, a.ty, e.ty, value)?
             }
             ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
-                Value::Parts(Rc::new(self.all(parts, locals)?))
+                Value::Parts(self.all(parts, locals)?.into())
             }
             ExprKind::Variant(case, parts) => {
-                Value::Variant(*case, Rc::new(self.all(parts, locals)?))
+                Value::Variant(*case, self.all(parts, locals)?.into())
             }
             ExprKind::Field(a, i) => match self.expr(a, locals)? {
                 Value::Parts(parts) => parts.get(*i as usize).cloned().ok_or(Stop::Unknown)?,
                 _ => return Err(Stop::Unknown),
             },
             ExprKind::None => Value::None,
-            ExprKind::Some(a) => Value::Some(Rc::new(self.expr(a, locals)?)),
+            ExprKind::Some(a) => Value::Some(Arc::new(self.expr(a, locals)?)),
             ExprKind::List(items) => {
                 let items = self.all(items, locals)?;
                 if is_set(program, e.ty) {
-                    self.set(items)?
+                    Value::set(items)
                 } else {
                     Value::list(items)
                 }
             }
             ExprKind::Map(entries) => {
-                let mut map = Vec::with_capacity(entries.len());
+                let mut map = Keyed::default();
                 for (k, v) in entries {
                     let key = self.expr(k, locals)?;
-                    let value = self.expr(v, locals)?;
-                    match self.find_key(&map, &key)? {
-                        Some(known) => map[known].1 = value,
-                        None => map.push((key, value)),
-                    }
+                    map.insert(key, self.expr(v, locals)?);
                 }
-                Value::Map(Rc::new(map))
+                Value::Map(Arc::new(map))
             }
             ExprKind::Concat(parts) => {
                 let mut text = String::new();
@@ -305,7 +400,10 @@ impl<'a> Eval<'a> {
                         _ => return Err(Stop::Unknown),
                     }
                 }
-                self.work(text.len() / 16)?;
+                self.go_through(text.len() / 16)?;
+                if text.len() > intrinsic::LONGEST {
+                    return Err(Stop::Unknown);
+                }
                 Value::text(text)
             }
             ExprKind::Call(func, types, args) => {
@@ -323,16 +421,10 @@ impl<'a> Eval<'a> {
                 self.call_value(&callee, args)?
             }
             ExprKind::Closure(func, captures) => {
-                Value::Func(*func, Rc::new(self.all(captures, locals)?))
+                Value::Func(*func, self.all(captures, locals)?.into())
             }
             ExprKind::Block(stmts, value) => {
-                for stmt in stmts {
-                    self.stmt(stmt, locals)?;
-                }
-                match value {
-                    Some(value) => self.expr(value, locals)?,
-                    None => Value::Void,
-                }
+                self.block(stmts, value.as_deref(), locals)?
             }
             ExprKind::If(cond, then, or_else) => {
                 if self.truth(cond, locals)? {
@@ -370,7 +462,7 @@ impl<'a> Eval<'a> {
                         Some(case) => Value::Variant(*case, parts),
                         None => parts[0].clone(),
                     };
-                    return Err(Stop::Return(Value::Variant(1, Rc::new(vec![error]))));
+                    return Err(Stop::Return(Value::Variant(1, vec![error].into())));
                 }
                 _ => return Err(Stop::Unknown),
             },
@@ -409,457 +501,4 @@ impl<'a> Eval<'a> {
             _ => return Err(Stop::Unknown),
         })
     }
-
-    pub fn binary(&mut self, op: BinaryOp, ty: TyId, a: &Value, b: &Value) -> Result {
-        use BinaryOp::*;
-        let program = self.program;
-        match op {
-            Eq | Ne => {
-                self.work(a.size(1 << 16).ok_or(Stop::Unknown)? / 4)?;
-                if !in_order(program, ty, &mut Vec::new()) {
-                    return Err(Stop::Unknown);
-                }
-                let same = a.equals(b).ok_or(Stop::Unknown)?;
-                return Ok(Value::Bool(same == (op == Eq)));
-            }
-            Lt | Le | Gt | Ge => {
-                return Value::compares(op, a, b)
-                    .map(Value::Bool)
-                    .ok_or(Stop::Unknown);
-            }
-            _ => {}
-        }
-        let is_zero = matches!(b, Value::Int(0));
-        let why = &mut self.why;
-        let mut trap = |r: std::result::Result<i128, c::Stop>| {
-            r.map(Value::Int).map_err(|_| {
-                let is_division = matches!(op, Div | Rem) && is_zero;
-                *why = Some(if is_division {
-                    Why::DividesByZero
-                } else {
-                    Why::Overflow
-                });
-                Stop::Trap
-            })
-        };
-        match (a, b, program.types.get(ty)) {
-            (Value::Int(a), Value::Int(b), Ty::Int(ty)) => trap(c::int_op(op, *ty, *a, *b)),
-            (Value::Int(a), Value::Int(b), Ty::Dim(Dim::Bytes)) => match op {
-                Div => Ok(Value::Float(c::bytes_ratio(*a, *b))),
-                _ => trap(c::bytes_op(op, *a, *b)),
-            },
-            (Value::Int(a), Value::Float(b), Ty::Dim(Dim::Bytes)) => {
-                trap(c::bytes_scale(op, *a, *b))
-            }
-            (Value::Float(a), Value::Float(b), Ty::Float32) => {
-                Ok(Value::Float(f64::from(c::float_op(op, *a, *b) as f32)))
-            }
-            (Value::Float(a), Value::Float(b), _) => Ok(Value::Float(c::float_op(op, *a, *b))),
-            _ => Err(Stop::Unknown),
-        }
-    }
-
-    // Maps and sets
-
-    /// Position of a key.
-    pub fn find_key(&mut self, map: &[(Value, Value)], key: &Value) -> Result<Option<usize>> {
-        self.find(map.iter().map(|(k, _)| k), key)
-    }
-
-    /// Position of an item of a set or a key of a map.
-    pub fn find<'v>(
-        &mut self,
-        mut items: impl ExactSizeIterator<Item = &'v Value>,
-        key: &Value,
-    ) -> Result<Option<usize>> {
-        self.work(items.len() / 4)?;
-        if !key.is_plain_key() {
-            return Err(Stop::Unknown);
-        }
-        Ok(items.position(|item| item.equals(key) == Some(true)))
-    }
-
-    /// The different items, in the order of their first appearance.
-    pub fn set(&mut self, items: Vec<Value>) -> Result {
-        let mut set: Vec<Value> = Vec::with_capacity(items.len());
-        for item in items {
-            if self.find(set.iter(), &item)?.is_none() {
-                set.push(item);
-            }
-        }
-        Ok(Value::list(set))
-    }
-
-    // Statements and patterns
-
-    fn stmt(&mut self, s: &Stmt, locals: &mut Locals) -> Result<()> {
-        match &s.kind {
-            StmtKind::Let(id, value) => {
-                let value = self.expr(value, locals)?;
-                bind(locals, *id, value);
-            }
-            StmtKind::LetPattern(pattern, value, or_else) => {
-                let value = self.expr(value, locals)?;
-                if !self.pattern(pattern, &value, locals)? {
-                    if let Some(or_else) = or_else {
-                        self.expr(or_else, locals)?;
-                    }
-                    return Err(Stop::Unknown);
-                }
-            }
-            StmtKind::Assign(place, value) => {
-                let path = self.path(place, locals)?;
-                let value = self.expr(value, locals)?;
-                *self.target(place, &path, true, locals)? = value;
-            }
-            StmtKind::AssignOp(op, place, value) => {
-                let path = self.path(place, locals)?;
-                let old = self.target(place, &path, false, locals)?.clone();
-                let right = self.expr(value, locals)?;
-                let new = self.binary(*op, place.ty, &old, &right);
-                if let Err(Stop::Trap) = new {
-                    self.trap.push(s.span);
-                }
-                let new = new?;
-                *self.target(place, &path, false, locals)? = new;
-            }
-            StmtKind::Expr(e) => {
-                self.expr(e, locals)?;
-            }
-            StmtKind::Return(value) => {
-                let value = match value {
-                    Some(value) => self.expr(value, locals)?,
-                    None => Value::Void,
-                };
-                return Err(Stop::Return(value));
-            }
-            StmtKind::Break => return Err(Stop::Break),
-            StmtKind::Continue => return Err(Stop::Continue),
-            StmtKind::While(cond, body) => {
-                while self.truth(cond, locals)? {
-                    if !self.round(body, locals)? {
-                        break;
-                    }
-                }
-            }
-            StmtKind::For {
-                pattern,
-                iter,
-                body,
-            } => self.each(pattern, iter, body, locals)?,
-            StmtKind::Defer(_) | StmtKind::Expect(_) => return Err(Stop::Unknown),
-        }
-        Ok(())
-    }
-
-    /// Runs the body of a loop once. False after `break`.
-    fn round(&mut self, body: &Expr, locals: &mut Locals) -> Result<bool> {
-        match self.expr(body, locals) {
-            Ok(_) | Err(Stop::Continue) => Ok(true),
-            Err(Stop::Break) => Ok(false),
-            Err(other) => Err(other),
-        }
-    }
-
-    fn each(
-        &mut self,
-        pattern: &Pattern,
-        iter: &Iter,
-        body: &Expr,
-        locals: &mut Locals,
-    ) -> Result<()> {
-        let run = |eval: &mut Self, item: Value, locals: &mut Locals| {
-            if !eval.pattern(pattern, &item, locals)? {
-                return Err(Stop::Unknown);
-            }
-            eval.round(body, locals)
-        };
-        match iter {
-            Iter::Range {
-                start,
-                end,
-                exclusive,
-            } => {
-                let (Value::Int(start), Value::Int(end)) =
-                    (self.expr(start, locals)?, self.expr(end, locals)?)
-                else {
-                    return Err(Stop::Unknown);
-                };
-                let mut at = start;
-                while at < end || (at == end && !exclusive) {
-                    if !run(self, Value::Int(at), locals)? {
-                        break;
-                    }
-                    at += 1;
-                }
-            }
-            Iter::Value(value) => {
-                let items: Vec<Value> = match self.expr(value, locals)? {
-                    Value::List(items) => items.to_vec(),
-                    Value::Str(s) => s.chars().map(Value::Char).collect(),
-                    Value::Map(map) => map
-                        .iter()
-                        .map(|(k, v)| Value::Parts(Rc::new(vec![k.clone(), v.clone()])))
-                        .collect(),
-                    _ => return Err(Stop::Unknown),
-                };
-                self.work(items.len())?;
-                for item in items {
-                    if !run(self, item, locals)? {
-                        break;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Tests a pattern and sets the names in it.
-    pub fn pattern(&mut self, p: &Pattern, value: &Value, locals: &mut Locals) -> Result<bool> {
-        self.work(1)?;
-        Ok(match (p, value) {
-            (Pattern::Any, _) => true,
-            (Pattern::Bind(PatternVar::Local(id)), value) => {
-                bind(locals, *id, value.clone());
-                true
-            }
-            (Pattern::Bind(PatternVar::Cell(_)), _) => return Err(Stop::Unknown),
-            (Pattern::Const(c), value) => {
-                let constant = pattern_const(c)?;
-                value.equals(&constant).ok_or(Stop::Unknown)?
-            }
-            (Pattern::Range(low, high, exclusive), value) => {
-                let below = if *exclusive {
-                    BinaryOp::Lt
-                } else {
-                    BinaryOp::Le
-                };
-                let low = Value::compares(BinaryOp::Le, &pattern_const(low)?, value);
-                let high = Value::compares(below, value, &pattern_const(high)?);
-                low.zip(high).map(|(a, b)| a && b).ok_or(Stop::Unknown)?
-            }
-            (Pattern::Variant(case, parts), Value::Variant(actual, values)) => {
-                case == actual && self.patterns(parts, values, locals)?
-            }
-            (Pattern::None, Value::None) => true,
-            (Pattern::None, Value::Some(_)) | (Pattern::Some(_), Value::None) => false,
-            (Pattern::Some(part), Value::Some(value)) => self.pattern(part, value, locals)?,
-            (Pattern::Tuple(parts), Value::Parts(values)) => {
-                self.patterns(parts, values, locals)?
-            }
-            (Pattern::Or(parts), value) => {
-                for part in parts {
-                    if self.pattern(part, value, locals)? {
-                        return Ok(true);
-                    }
-                }
-                false
-            }
-            _ => return Err(Stop::Unknown),
-        })
-    }
-
-    fn patterns(&mut self, ps: &[Pattern], values: &[Value], locals: &mut Locals) -> Result<bool> {
-        for (p, value) in ps.iter().zip(values) {
-            if !self.pattern(p, value, locals)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    // Places
-
-    /// Evaluates the indexes and keys in a path. Fields have none.
-    fn path(&mut self, place: &Place, locals: &mut Locals) -> Result<Vec<Value>> {
-        let steps = place.path.iter().map(|step| match step {
-            PlaceStep::Field(_) => Ok(Value::Void),
-            PlaceStep::Index(e) | PlaceStep::Key(e) => self.expr(e, locals),
-        });
-        steps.collect()
-    }
-
-    /// The value in a place. With `insert`, a last step to a missing key of a map makes an entry.
-    fn target<'l>(
-        &mut self,
-        place: &Place,
-        path: &[Value],
-        insert: bool,
-        locals: &'l mut Locals,
-    ) -> Result<&'l mut Value> {
-        let PlaceRoot::Local(root) = place.root else {
-            return Err(Stop::Unknown);
-        };
-        let known = locals.get_mut(root.0 as usize).and_then(Option::as_mut);
-        let mut at = known.ok_or(Stop::Unknown)?;
-        for (i, (step, value)) in place.path.iter().zip(path).enumerate() {
-            at = match (step, at, value) {
-                (PlaceStep::Field(i), Value::Parts(parts), _) => {
-                    self.own(parts)?;
-                    &mut Rc::make_mut(parts)[*i as usize]
-                }
-                (PlaceStep::Index(_), Value::List(items), Value::Int(index)) => {
-                    self.own(items)?;
-                    let index = usize::try_from(*index).map_err(|_| Stop::Trap)?;
-                    Rc::make_mut(items).get_mut(index).ok_or(Stop::Trap)?
-                }
-                (PlaceStep::Key(_), Value::Map(map), key) => {
-                    let known = self.find_key(map, key)?;
-                    self.own(map)?;
-                    let map = Rc::make_mut(map);
-                    let index = match known {
-                        Some(index) => index,
-                        None if insert && i + 1 == place.path.len() => {
-                            map.push((key.clone(), Value::Void));
-                            map.len() - 1
-                        }
-                        None => return Err(Stop::Unknown),
-                    };
-                    &mut map[index].1
-                }
-                _ => return Err(Stop::Unknown),
-            };
-        }
-        Ok(at)
-    }
-
-    /// Counts the work of copying something shared before it is changed.
-    pub fn own<T>(&mut self, items: &Rc<Vec<T>>) -> Result<()> {
-        if Rc::strong_count(items) > 1 {
-            self.work(items.len())?;
-        }
-        Ok(())
-    }
-
-    fn call_mut(
-        &mut self,
-        id: FuncId,
-        types: Vec<Option<TyId>>,
-        place: &Place,
-        args: &[Expr],
-        locals: &mut Locals,
-    ) -> Result {
-        let path = self.path(place, locals)?;
-        let args = self.all(args, locals)?;
-        // Taken out while the function runs, so that changing it doesn't copy it.
-        let this = std::mem::replace(self.target(place, &path, false, locals)?, Value::Void);
-        let func = &self.program.funcs[id];
-        if func.is_async || !func.inout_self {
-            return Err(Stop::Unknown);
-        }
-        let (this, result) = match &func.body {
-            FuncBody::Intrinsic(name) => {
-                let result = intrinsic::call_mut(self, name.as_str(), this, args);
-                self.explain(name.as_str(), result)?
-            }
-            FuncBody::Expr(body) => {
-                let mut all = vec![this];
-                all.extend(args);
-                let mut own = self.enter(func, &[], all)?;
-                let around = std::mem::replace(&mut self.types, types);
-                let result = self.body(body, &mut own);
-                self.types = around;
-                self.calls -= 1;
-                let result = result?;
-                (own[0].take().ok_or(Stop::Unknown)?, result)
-            }
-            _ => return Err(Stop::Unknown),
-        };
-        *self.target(place, &path, false, locals)? = this;
-        Ok(result)
-    }
-}
-
-/// Whether equality of values of this type is that of their parts in order: they hold no maps, sets or functions.
-fn in_order(program: &Program, ty: TyId, seen: &mut Vec<TyId>) -> bool {
-    if seen.contains(&ty) {
-        return true;
-    }
-    let parts: Vec<TyId> = match program.types.get(ty) {
-        Ty::Map(..) | Ty::Set(_) | Ty::Func { .. } => return false,
-        Ty::Optional(t) | Ty::List(t) => vec![*t],
-        Ty::Tuple(ts) => ts.clone(),
-        Ty::Struct(id, _) => program.structs[*id].fields.iter().map(|f| f.ty).collect(),
-        Ty::Enum(id, _) => {
-            let cases = &program.enums[*id].cases;
-            cases
-                .iter()
-                .flat_map(|c| &c.payload)
-                .map(|(_, ty)| *ty)
-                .collect()
-        }
-        Ty::Refined(id) => vec![program.refined[*id].base],
-        _ => return true,
-    };
-    seen.push(ty);
-    parts.into_iter().all(|part| in_order(program, part, seen))
-}
-
-/// The value of a constant in a pattern. Its type isn't written down, so one that `float32` would round isn't known.
-fn pattern_const(c: &Const) -> Result {
-    Ok(match c {
-        Const::Bool(b) => Value::Bool(*b),
-        Const::Int(i) => Value::Int(*i),
-        Const::Float(f) if f64::from(*f as f32) == *f => Value::Float(*f),
-        Const::Float(_) => return Err(Stop::Unknown),
-        Const::Char(c) => Value::Char(*c),
-        Const::Str(s) => Value::text(s.as_str()),
-        Const::Color(c) => Value::Color(*c),
-        Const::Void => Value::Void,
-    })
-}
-
-pub(super) fn unary(program: &Program, op: UnaryOp, ty: TyId, a: &Value) -> Result {
-    Ok(match (op, a, program.types.get(ty)) {
-        (UnaryOp::Not, Value::Bool(b), _) => Value::Bool(!b),
-        (UnaryOp::Not, Value::Int(i), Ty::Int(ty)) => Value::Int(c::int_not(*ty, *i)),
-        (UnaryOp::Neg, Value::Int(i), Ty::Int(ty)) => {
-            Value::Int(c::int_negate(*ty, *i).map_err(|_| Stop::Trap)?)
-        }
-        (UnaryOp::Neg, Value::Int(i), Ty::Dim(Dim::Bytes)) => {
-            Value::Int(c::int_negate(IntTy::I64, *i).map_err(|_| Stop::Trap)?)
-        }
-        (UnaryOp::Neg, Value::Float(f), _) => Value::Float(-f),
-        _ => return Err(Stop::Unknown),
-    })
-}
-
-pub(super) fn convert(
-    program: &Program,
-    conversion: Conversion,
-    from: TyId,
-    to: TyId,
-    value: Value,
-) -> Result {
-    let from = underlying(program, from);
-    Ok(match (conversion, value) {
-        (Conversion::IntToInt, Value::Int(i)) => match program.types.get(to) {
-            // The checker only converts what fits.
-            Ty::Int(ty) if (ty.range().0..=ty.range().1).contains(&i) => Value::Int(i),
-            _ => return Err(Stop::Unknown),
-        },
-        (Conversion::IntToFloat, Value::Int(i)) => match program.types.get(to) {
-            Ty::Float32 => Value::Float(f64::from(i as f32)),
-            _ => Value::Float(i as f64),
-        },
-        (Conversion::FloatToFloat, Value::Float(f)) => match program.types.get(to) {
-            Ty::Float32 => Value::Float(f64::from(f as f32)),
-            _ => Value::Float(f),
-        },
-        (Conversion::Retag | Conversion::Refine, value) => value,
-        (Conversion::Wrap, value) => Value::Some(Rc::new(value)),
-        (Conversion::ToString, value) => Value::text(match (value, program.types.get(from)) {
-            (Value::Bool(b), _) => b.to_string(),
-            (Value::Char(ch), _) => ch.to_string(),
-            (Value::Str(s), _) => return Ok(Value::Str(s)),
-            (Value::Color(color), _) => c::color_hex(color),
-            (Value::Int(i), Ty::Dim(dim)) => c::dimension_to_string(*dim, i as f64),
-            (Value::Int(i), _) => i.to_string(),
-            (Value::Float(f), Ty::Dim(dim)) => c::dimension_to_string(*dim, f),
-            (Value::Float(f), Ty::Float32) => c::float32_to_string(f as f32),
-            (Value::Float(f), _) => c::float_to_string(f),
-            _ => return Err(Stop::Unknown),
-        }),
-        _ => return Err(Stop::Unknown),
-    })
 }

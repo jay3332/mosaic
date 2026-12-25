@@ -369,6 +369,19 @@ impl<'a> Body<'_, 'a> {
                 "write it without quotes".into(),
                 bare,
             ),
+            (Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Bool, Ty::Opaque(_))
+                if let Some(new) = self.in_all_lanes(target, &text) =>
+            {
+                let title = "put it into all lanes".to_owned();
+                replace(diagnostic, FixStatus::Likely, title, new)
+            }
+            (Ty::Str, _) if let Some(new) = self.constant_in_quotes(target, &text) => {
+                let title = format!("use `{new}`");
+                replace(diagnostic, FixStatus::Certain, title, new)
+            }
+            (Ty::Str, _) if let Some(note) = self.instead_of_text(target, &text) => {
+                diagnostic.note(note)
+            }
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
                 let number = format!("{object} / {unit}");
@@ -405,9 +418,25 @@ impl<'a> Body<'_, 'a> {
                     None => diagnostic,
                 }
             }
-            (Ty::Str, Ty::Int(_) | Ty::Float) => diagnostic.note(format!(
-                "`{name}.parse({text})` reads a number, and gives `none` for other texts"
-            )),
+            (Ty::Str, Ty::Int(_) | Ty::Float) => {
+                let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
+                // `from` converts numbers.
+                let of = before.strip_suffix(".from(").and_then(|before| {
+                    let word = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_');
+                    word.into_iter().next()
+                });
+                let of = of.filter(|of| ["int", "int64", "float"].contains(of));
+                let diagnostic = diagnostic.note(format!(
+                    "`{}.parse({text})` reads a number, and gives `none` for other texts",
+                    of.unwrap_or(&name)
+                ));
+                if of.is_none() {
+                    return diagnostic;
+                }
+                let end = span.start - 1;
+                let word = Span::new(span.file, end - "from".len() as u32, end);
+                diagnostic.fix(FixStatus::Certain, "read it with `parse`", word, "parse")
+            }
             (_, Ty::List(item)) if self.fits(from, item) => {
                 let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
                 if let Some(before) = before.strip_suffix("append(")

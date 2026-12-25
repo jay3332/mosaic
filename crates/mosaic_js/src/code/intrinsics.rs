@@ -341,7 +341,8 @@ impl<'p> Gen<'p> {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])
             }
-            "clock.utc_offset" => {
+            // The number of the time zone only says when to ask again.
+            "zone_offset" => {
                 let moment = next();
                 let moment = self.part(moment, types[0], 0);
                 self.call("utcOffset", vec![moment], at)
@@ -376,7 +377,6 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testclock.utc_offset" => int(0),
             // Pictures are their addresses.
             "image.url" => next(),
             "asset" => match next() {

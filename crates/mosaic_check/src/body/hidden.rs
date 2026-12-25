@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
-use crate::again::is_inside;
+use crate::text::is_inside;
 use crate::collect::is_reserved;
 use crate::comps::{Change, InstanceKind, InstanceName};
 use crate::decl::{Def, Entry, MemberKind};

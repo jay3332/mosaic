@@ -4,6 +4,7 @@ use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
 const DERIVED: &str = "Declare it with `computed total = …`. It is always up to date, and only computed when something in it changed.";
+const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 const EFFECT: &str = "`watch query { … }` runs when `query` changes, and `mount { … }` when the view appears. What is loaded belongs in an `async computed`.";
 const LEAVES: &str =
     "`mount { … }` runs when the view appears, and a `defer close()` in it when the view leaves.";
@@ -28,6 +29,7 @@ const PAGES: &str = "`router.path` is the current page, `router.push(\"/path\")`
 const SETTLED: &str = "`await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list.";
 const THEME: &str = "Colors come from the theme: `color.text`, `color.accent`, `color.surface`. Others are written `#3366ff` or `oklch(0.6, 0.2, 260)`.";
 const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
+const EXPECT: &str = "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
 
 pub(super) const VALUES: &[Foreign] = &[
@@ -71,6 +73,9 @@ pub(super) const VALUES: &[Foreign] = &[
     near("createMemo", "computed", DERIVED),
     near("derived", "computed", DERIVED),
     near("derivedStateOf", "computed", DERIVED),
+    near("hsl", "oklch(0.6, 0.15, 250.0)", OKLCH),
+    near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
+    near("lab", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("useEffect", "watch", EFFECT),
     near("useLayoutEffect", "watch", EFFECT),
     near("createEffect", "watch", EFFECT),
@@ -580,6 +585,15 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "defer close()",
         "`defer close()` runs at the end of the block, however it ends.",
     ),
+    // Tests
+    gone("toBe", EXPECT),
+    gone("toEqual", EXPECT),
+    gone("toStrictEqual", EXPECT),
+    gone("toContain", EXPECT),
+    gone("toBeTrue", EXPECT),
+    gone("toBeTruthy", EXPECT),
+    gone("toBeVisible", EXPECT),
+    gone("toHaveText", EXPECT),
     // Events and references
     near(
         "target",
@@ -606,6 +620,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("entries", "cases", ""),
     like("with_alpha", "faded"),
     like("withOpacity", "faded"),
+    like("opacity", "faded"),
     like("withValues", "faded"),
     like("lighten", "lighter"),
     like("darken", "darker"),

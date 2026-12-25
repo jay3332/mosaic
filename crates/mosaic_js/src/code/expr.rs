@@ -167,6 +167,9 @@ impl<'p> Gen<'p> {
 
     /// The value of an expression. Statements that it needs are generated before.
     pub(super) fn value(&mut self, e: &'p Expr, want: Want) -> js::Expr {
+        if let Some(value) = self.end_of(e) {
+            return value;
+        }
         if let Some(value) = self.decided(e) {
             return js::Expr::Bool(value);
         }
@@ -300,8 +303,7 @@ impl<'p> Gen<'p> {
             ExprKind::Call(..) | ExprKind::CallValue(..) | ExprKind::CallService(..)
                 if is_async_call(self.program, e) =>
             {
-                let steps = self.steps(e);
-                self.started(steps)
+                self.started(e)
             }
             ExprKind::Call(id, _, args) => self.call_func(e, *id, args, want),
             ExprKind::CallMut(id, _, place, args) => {
@@ -346,10 +348,7 @@ impl<'p> Gen<'p> {
                 let (value, held) = self.wait(task);
                 self.own(value, e.ty, held, want)
             }
-            ExprKind::Spawn(call) => {
-                let steps = self.steps(call);
-                self.started(steps)
-            }
+            ExprKind::Spawn(call) => self.started(call),
             ExprKind::Panic(message) => {
                 let message = self.value(message, Want::Read);
                 self.call("stop", vec![js::Expr::str("program.panic"), message], at)

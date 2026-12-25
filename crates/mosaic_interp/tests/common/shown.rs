@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use mosaic_interp::platform::Memory;
 use mosaic_interp::testing::items;
+use mosaic_interp::tools::Restored;
 use mosaic_interp::{Code, Options, Runtime};
 use mosaic_scene::{Button, Input, Modifiers, Point, PointerAction, PointerKind, Size};
 
@@ -16,11 +17,27 @@ pub struct Shown {
 impl Shown {
     /// Starts a program, and shows its windows.
     pub fn with(source: &str, options: Options) -> Self {
-        let mut rt = Runtime::new(
-            Rc::new(super::lower(source)),
-            Box::new(Memory::default()),
-            options,
-        );
+        Self::on(&Memory::default().name, source, options)
+    }
+
+    /// Starts a program on a target with this name.
+    pub fn on(target: &str, source: &str, options: Options) -> Self {
+        Self::begin(target, source, options, false)
+    }
+
+    /// Starts a program that is going to [change](Self::change).
+    pub fn changing(source: &str) -> Self {
+        Self::begin("web", source, super::options(), true)
+    }
+
+    fn begin(target: &str, source: &str, options: Options, changes: bool) -> Self {
+        let mut platform = Memory::default();
+        target.clone_into(&mut platform.name);
+        let program = Rc::new(super::lower(source));
+        let mut rt = Runtime::new(program, Box::new(platform), options);
+        if changes {
+            rt.expect_changes();
+        }
         rt.start(None, 0.0);
         let mut shown = Self { rt, now: 0.0 };
         for window in shown.rt.windows().collect::<Vec<_>>() {
@@ -33,6 +50,17 @@ impl Shown {
     /// Starts a program that never runs for ever.
     pub fn new(source: &str) -> Self {
         Self::with(source, super::options())
+    }
+
+    /// Goes on with another program.
+    pub fn change(&mut self, source: &str) -> Restored {
+        let program = Rc::new(super::lower(source));
+        let size = Input::Resize {
+            size: Size::new(400.0, 300.0),
+            scale: 1.0,
+            insets: [0.0; 4],
+        };
+        self.rt.change_program(program, &mut |_| size.clone())
     }
 
     /// Gives a window a size.

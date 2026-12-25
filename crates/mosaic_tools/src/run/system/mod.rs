@@ -1,0 +1,607 @@
+//! This computer, for a program that runs in the interpreter.
+//!
+//! What takes time happens on threads, which never touch the program: their results wait in [`Platform::finished`], and whoever shows the
+//! program is woken. What only the front end can do, such as using the clipboard, waits on the [`Desk`] between the two.
+
+mod files;
+mod http;
+mod storage;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mosaic_interp::platform::{
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, decode_picture, picture_from,
+};
+use mosaic_interp::value::Image;
+use mosaic_interp::{Str, Trap};
+use mosaic_ir::Program;
+use mosaic_scene::{ImageRef, Picture};
+
+use self::files::{Done, Work};
+use self::http::{Call, Reply, UnderWay};
+use self::storage::Storage;
+
+/// Something that the front end does for the program.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wish {
+    /// Another title for a window.
+    Title(u32, String),
+    /// A window closes.
+    Close(u32),
+    /// An address in the browser.
+    Open(String),
+    /// Text for the clipboard.
+    Copy(String),
+    /// The text on the clipboard. The answer is [`Answer::Text`].
+    Paste(OperationId),
+    /// Something that the front end shows, or answers with "no".
+    Ask(OperationId, Request),
+}
+
+/// What a thread has found out.
+#[derive(Debug)]
+enum Found {
+    Http(Result<Reply, HttpFailure>),
+    File(Done),
+    Agreed(bool),
+    /// The file of a picture, or why there is none, and the run that asked for it.
+    Picture(u32, ImageRef, Result<Vec<u8>, String>),
+}
+
+/// The operation is nothing for pictures, which nobody waits for.
+type Arrival = (Option<OperationId>, Found);
+
+/// Something to do with a file, one after the other.
+type Job = Box<dyn FnOnce() + Send>;
+
+/// How a program gets to know that something has finished, on any thread.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Between the program and whoever shows it: what each has for the other.
+#[derive(Clone, Default)]
+pub struct Desk(Rc<RefCell<OnDesk>>);
+
+#[derive(Default)]
+struct OnDesk {
+    assets: HashMap<String, PathBuf>,
+    /// Pictures have other numbers after the program has changed.
+    run: u32,
+    pictures: Vec<(ImageRef, Option<Picture>)>,
+    wishes: Vec<Wish>,
+    printed: Vec<String>,
+}
+
+impl std::fmt::Debug for Desk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Desk").finish_non_exhaustive()
+    }
+}
+
+impl Desk {
+    /// For a program whose pictures are in these places.
+    pub fn new(assets: HashMap<String, PathBuf>) -> Self {
+        let desk = Self::default();
+        desk.0.borrow_mut().assets = assets;
+        desk
+    }
+
+    /// Another program goes on in place of the one before. It has its own pictures.
+    pub fn go_on(&self, assets: HashMap<String, PathBuf>) {
+        let mut desk = self.0.borrow_mut();
+        desk.assets = assets;
+        desk.run += 1;
+        desk.pictures.clear();
+    }
+
+    /// What the front end has to do for the program, since the last call.
+    pub fn wishes(&self) -> Vec<Wish> {
+        std::mem::take(&mut self.0.borrow_mut().wishes)
+    }
+
+    /// What the program has printed since the last call, line by line.
+    pub fn printed(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.borrow_mut().printed)
+    }
+
+    /// Pictures that have arrived since the last call, for [`Runtime::set_picture`](mosaic_interp::Runtime::set_picture). Those that can't be
+    /// shown are nothing.
+    pub fn pictures(&self) -> Vec<(ImageRef, Option<Picture>)> {
+        std::mem::take(&mut self.0.borrow_mut().pictures)
+    }
+
+    fn wish(&self, wish: Wish) {
+        self.0.borrow_mut().wishes.push(wish);
+    }
+
+    fn say(&self, line: String) {
+        self.0.borrow_mut().printed.push(line);
+    }
+
+    fn take(&self, run: u32, image: ImageRef, file: Result<Vec<u8>, String>) {
+        if self.0.borrow().run != run {
+            return;
+        }
+        let picture = file.and_then(|bytes| {
+            decode_picture(&bytes).ok_or_else(|| "a picture has a form that isn't known".to_owned())
+        });
+        if let Err(why) = &picture {
+            self.say(format!("mosaic: {why}"));
+        }
+        self.0.borrow_mut().pictures.push((image, picture.ok()));
+    }
+}
+
+/// This computer.
+pub struct System {
+    name: &'static str,
+    language: String,
+    /// What requests say about who sends them.
+    agent: String,
+    epoch: f64,
+    utc_offset: fn(f64) -> f64,
+    random: (RandomState, u64),
+    folder: PathBuf,
+    storage: Option<Storage>,
+    desk: Desk,
+    wake: Wake,
+    to_here: Sender<Arrival>,
+    arrivals: Receiver<Arrival>,
+    files: Option<Sender<Job>>,
+    requests: HashMap<OperationId, UnderWay>,
+}
+
+impl std::fmt::Debug for System {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("System")
+            .field("folder", &self.folder)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a [`System`] has to know.
+#[derive(Clone)]
+pub struct Around {
+    /// What `system.platform()` gives: `terminal`, `linux`, …
+    pub name: &'static str,
+    /// The language of the person, such as `pt-BR`.
+    pub language: String,
+    /// How far the clocks here are from UTC at a time, both in ms.
+    pub utc_offset: fn(f64) -> f64,
+    /// Where the program keeps its things. See [`folder_for`].
+    pub folder: PathBuf,
+    /// How many ms ago the time of the runtime began.
+    pub ago: f64,
+    /// Called on any thread when something has finished.
+    pub wake: Wake,
+}
+
+/// The folder for the files and the storage of a program that is being developed. It isn't the one of the finished program, so that trying
+/// something never harms what somebody has in there. `MOSAIC_DATA` names another one.
+pub fn folder_for(program: &Program) -> PathBuf {
+    let id = program.app.as_ref().map_or("", |app| app.id.as_str());
+    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(folder) = var("MOSAIC_DATA") {
+        return folder.into();
+    }
+    let base = if cfg!(windows) {
+        var("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_vendor = "apple") {
+        var("HOME").map(|home| PathBuf::from(home).join("Library/Application Support"))
+    } else {
+        let own = var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute());
+        own.or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+    };
+    let base = base.unwrap_or_else(std::env::temp_dir);
+    base.join("mosaic").join("run").join(folder_name(id))
+}
+
+/// The name of the app as a folder: nothing that could lead elsewhere.
+fn folder_name(id: &str) -> String {
+    let is_fine = |c: char| c.is_alphanumeric() || "-_.".contains(c);
+    let name: String = id
+        .chars()
+        .map(|c| if is_fine(c) { c } else { '_' })
+        .collect();
+    match name.trim_matches('.') {
+        "" => "app".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
+impl System {
+    /// This computer for a program.
+    pub fn new(around: Around, program: &Program, desk: Desk) -> Self {
+        let (to_here, arrivals) = channel();
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        let agent = program
+            .app
+            .as_ref()
+            .map(|app| format!("{}/{}", app.name, app.version));
+        Self {
+            name: around.name,
+            language: around.language,
+            agent: agent
+                .filter(|a| a.bytes().all(|c| c.is_ascii_graphic()))
+                .unwrap_or_default(),
+            epoch: since.map_or(0.0, |time| {
+                (time.as_secs_f64() * 1000.0 - around.ago).floor()
+            }),
+            utc_offset: around.utc_offset,
+            random: (RandomState::new(), 0),
+            folder: around.folder,
+            storage: None,
+            desk,
+            wake: around.wake,
+            to_here,
+            arrivals,
+            files: None,
+            requests: HashMap::new(),
+        }
+    }
+
+    fn storage(&mut self) -> &mut Storage {
+        if self.storage.is_none() {
+            let loaded = Storage::load(self.folder.join("storage.json"));
+            self.storage = Some(loaded.unwrap_or_else(|why| {
+                self.desk.say(format!("mosaic: {why}"));
+                Storage::default()
+            }));
+        }
+        self.storage.get_or_insert_default()
+    }
+
+    /// Does something on a thread of its own, and hands in what comes out.
+    fn on_thread(&self, id: Option<OperationId>, work: impl FnOnce() -> Found + Send + 'static) {
+        let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+        thread::spawn(move || {
+            if to_here.send((id, work())).is_ok() {
+                wake();
+            }
+        });
+    }
+
+    /// Does something with a file, after everything that was asked for before.
+    fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
+        let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+        let (folder, path) = (self.folder.clone(), path.to_string());
+        let job: Job = Box::new(move || {
+            let done = files::work(&folder, &path, work);
+            if to_here.send((Some(id), Found::File(done))).is_ok() {
+                wake();
+            }
+        });
+        let files = self.files.get_or_insert_with(|| {
+            let (files, jobs) = channel::<Job>();
+            thread::spawn(move || jobs.into_iter().for_each(|job| job()));
+            files
+        });
+        // The thread only ends when this is gone.
+        let _ = files.send(job);
+    }
+
+    fn fetch(&self, image: ImageRef, url: &str) {
+        let call = Call {
+            method: "GET",
+            url: url.to_owned(),
+            headers: Vec::new(),
+            body: String::new(),
+            timeout: 60_000.0,
+        };
+        let run = self.desk.0.borrow().run;
+        self.on_thread(None, move || {
+            let file = match http::fetch(&call) {
+                Ok((200..300, bytes)) => Ok(bytes),
+                Ok((status, _)) => Err(format!("the server answered with {status}")),
+                Err(HttpFailure::Offline) => Err("no connection".to_owned()),
+                Err(HttpFailure::Timeout) => Err("the server took too long to answer".to_owned()),
+                Err(HttpFailure::Other(why)) => Err(why),
+            };
+            Found::Picture(
+                run,
+                image,
+                file.map_err(|why| format!("{}: {why}", call.url)),
+            )
+        });
+    }
+}
+
+impl Platform for System {
+    fn epoch(&self) -> f64 {
+        self.epoch
+    }
+
+    fn utc_offset(&self, at: f64) -> f64 {
+        (self.utc_offset)(at)
+    }
+
+    fn random(&mut self) -> f64 {
+        // The standard library asks the system for the secret, and its hashes don't tell it.
+        self.random.1 += 1;
+        let number = self.random.0.hash_one(self.random.1);
+        (number >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        match request {
+            Request::Http {
+                method,
+                url,
+                headers,
+                body,
+                timeout,
+            } => {
+                let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
+                let mut call = Call {
+                    method,
+                    url: url.to_string(),
+                    headers: headers.collect(),
+                    body: body.to_string(),
+                    timeout,
+                };
+                if !call.body.is_empty() && !call.has("content-type") {
+                    // A text that nobody has given a type is one, as browsers say.
+                    let text = "text/plain;charset=UTF-8";
+                    call.headers.push(("Content-Type".into(), text.into()));
+                }
+                if !call.has("user-agent") && !self.agent.is_empty() {
+                    call.headers.push(("User-Agent".into(), self.agent.clone()));
+                }
+                let under_way = UnderWay::default();
+                self.requests.insert(id, under_way.clone());
+                self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
+            }
+            Request::ReadFile(path) => self.with_file(id, &path, Work::Read),
+            Request::WriteFile(path, bytes) => self.with_file(id, &path, Work::Write(bytes)),
+            Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
+            Request::ListFolder(path) => self.with_file(id, &path, Work::List),
+            Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
+            Request::Notify { title, text } => {
+                let app = self.agent.split('/').next().unwrap_or("").to_owned();
+                let (title, text) = (title.to_string(), text.to_string());
+                self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
+            }
+            request @ (Request::ChooseFiles { .. }
+            | Request::SaveAs(..)
+            | Request::Share { .. }
+            | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
+        }
+        Ok(())
+    }
+
+    fn finished(&mut self) -> Option<(OperationId, Answer)> {
+        while let Ok((id, found)) = self.arrivals.try_recv() {
+            let answer = match found {
+                Found::Picture(run, image, file) => {
+                    self.desk.take(run, image, file);
+                    continue;
+                }
+                Found::Http(reply) => Answer::Http(reply.map(|reply| {
+                    let headers = reply.headers.iter();
+                    HttpResponse {
+                        status: reply.status,
+                        headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
+                        body: Str::new(&reply.body),
+                    }
+                })),
+                Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
+                Found::File(Done::Nothing(done)) => Answer::Done(done),
+                Found::File(Done::Names(names)) => {
+                    Answer::Names(names.map(|names| names.iter().map(|n| Str::new(n)).collect()))
+                }
+                Found::Agreed(done) => Answer::Agreed(done),
+            };
+            let Some(id) = id else { continue };
+            self.requests.remove(&id);
+            return Some((id, answer));
+        }
+        None
+    }
+
+    fn cancel(&mut self, id: OperationId) {
+        if let Some(under_way) = self.requests.remove(&id) {
+            under_way.give_up();
+        }
+    }
+
+    fn stored(&mut self, key: &str) -> Option<Str> {
+        self.storage().get(key).map(Str::new)
+    }
+
+    fn store(&mut self, key: &str, value: Option<&Str>) {
+        if let Err(why) = self.storage().set(key, value.map(|value| &**value)) {
+            self.desk.say(format!("mosaic: {why}"));
+        }
+    }
+
+    fn copy_text(&mut self, text: &str) {
+        self.desk.wish(Wish::Copy(text.to_owned()));
+    }
+
+    fn set_title(&mut self, window: u32, title: &str) {
+        self.desk.wish(Wish::Title(window, title.to_owned()));
+    }
+
+    fn close_window(&mut self, window: u32) {
+        self.desk.wish(Wish::Close(window));
+    }
+
+    fn open_url(&mut self, url: &str) {
+        self.desk.wish(Wish::Open(url.to_owned()));
+    }
+
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn language(&self) -> &str {
+        &self.language
+    }
+
+    fn print(&mut self, line: &str) {
+        self.desk.say(line.to_owned());
+    }
+
+    fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
+        match source {
+            Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
+            Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
+            Image::Url(url) => {
+                self.fetch(image, url);
+                None
+            }
+            Image::Asset(name) => {
+                let place = self.desk.0.borrow().assets.get(&**name)?.clone();
+                let file = std::fs::read(&place);
+                match file.map_err(|why| why.to_string()).and_then(|bytes| {
+                    decode_picture(&bytes).ok_or_else(|| "it has a form that isn't known".into())
+                }) {
+                    Ok(picture) => Some(picture),
+                    Err(why) => {
+                        let line = format!("mosaic: {} can't be shown: {why}", place.display());
+                        self.desk.say(line);
+                        None
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Shows a message of the system. False if nobody will see it.
+fn notify(app: &str, title: &str, text: &str) -> bool {
+    let mut command;
+    if cfg!(target_vendor = "apple") {
+        // Values come as arguments, so that nothing in them is a part of the script.
+        command = Command::new("osascript");
+        command.args(["-e", "on run argv"]);
+        command.args([
+            "-e",
+            "display notification (item 2 of argv) with title (item 1 of argv)",
+        ]);
+        command.args(["-e", "end run", "--", title, text]);
+    } else if cfg!(windows) {
+        return false;
+    } else {
+        command = Command::new("notify-send");
+        command
+            .arg(format!("--app-name={app}"))
+            .args(["--", title, text]);
+    }
+    let quiet = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    quiet.status().is_ok_and(|status| status.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use mosaic_interp::platform::FileFailure;
+
+    use super::*;
+    use crate::testing::TestFolder;
+
+    fn system(folder: &TestFolder) -> System {
+        let around = Around {
+            name: "terminal",
+            language: "de-DE".into(),
+            utc_offset: |_| 3_600_000.0,
+            folder: folder.path().to_owned(),
+            ago: 0.0,
+            wake: Arc::new(|| {}),
+        };
+        System::new(around, &Program::default(), Desk::default())
+    }
+
+    fn wait(system: &mut System) -> (OperationId, Answer) {
+        for _ in 0..2000 {
+            if let Some(found) = system.finished() {
+                return found;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("nothing has arrived");
+    }
+
+    #[test]
+    fn files_come_one_after_the_other() {
+        let folder = TestFolder::new(&[]);
+        let mut system = system(&folder);
+        for number in 0..50 {
+            let text = number.to_string().into_bytes();
+            let write = Request::WriteFile("a.txt".into(), text.clone());
+            system.start(OperationId(2 * number), write).unwrap();
+            let read = Request::ReadFile("a.txt".into());
+            system.start(OperationId(2 * number + 1), read).unwrap();
+        }
+        for number in 0..50 {
+            assert_eq!(
+                wait(&mut system),
+                (OperationId(2 * number), Answer::Done(Ok(())))
+            );
+            let text = number.to_string().into_bytes();
+            assert_eq!(
+                wait(&mut system),
+                (OperationId(2 * number + 1), Answer::Bytes(Ok(text)))
+            );
+        }
+        system
+            .start(OperationId(200), Request::ReadFile("b".into()))
+            .unwrap();
+        let missing = Answer::Bytes(Err(FileFailure::NotFound));
+        assert_eq!(wait(&mut system), (OperationId(200), missing));
+    }
+
+    #[test]
+    fn what_is_kept() {
+        let folder = TestFolder::new(&[]);
+        let mut first = system(&folder);
+        first.store("a", Some(&"1".into()));
+        first.store("b", Some(&"2".into()));
+        first.store("a", None);
+        let mut next = system(&folder);
+        assert_eq!(
+            (next.stored("a"), next.stored("b")),
+            (None, Some("2".into()))
+        );
+        assert_eq!(next.desk.printed(), Vec::<String>::new());
+        folder.write("storage.json", "[]");
+        let mut broken = system(&folder);
+        assert_eq!(broken.stored("b"), None);
+        broken.store("b", Some(&"3".into()));
+        assert_eq!(broken.stored("b"), Some("3".into()));
+        assert_eq!(folder.read("storage.json"), "[]");
+        assert!(broken.desk.printed()[0].contains("can't be read"));
+    }
+
+    #[test]
+    fn names_stay_inside() {
+        assert_eq!(folder_name("org.example.notes"), "org.example.notes");
+        assert_eq!(folder_name("../../etc"), "_.._etc");
+        assert_eq!(folder_name(".."), "app");
+        assert_eq!(folder_name(""), "app");
+    }
+
+    #[test]
+    fn numbers_differ() {
+        let folder = TestFolder::new(&[]);
+        let mut system = system(&folder);
+        let numbers: Vec<f64> = (0..1000).map(|_| system.random()).collect();
+        assert!(numbers.iter().all(|n| (0.0..1.0).contains(n)));
+        let mean = numbers.iter().sum::<f64>() / 1000.0;
+        assert!((0.4..0.6).contains(&mean), "{mean}");
+    }
+}

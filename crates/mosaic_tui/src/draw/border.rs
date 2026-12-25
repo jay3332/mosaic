@@ -6,12 +6,12 @@ use mosaic_scene::{CellsBox, CellsLines};
 
 use super::lines::{Arms, DOUBLE, DOWN, LEFT, RIGHT, THICK, THIN, UP};
 use super::{Drawer, common, contains};
-use crate::color::{brightness, is_near};
+use crate::color::{Depth, OWN, brightness, is_near, is_tinted};
 use crate::grid::{Cell, attr};
 use crate::screen::{CELL_HEIGHT, CELL_WIDTH};
 
 /// From this thickness in px on, lines are made of blocks.
-const BLOCKS: f32 = 4.0;
+pub(super) const BLOCKS: f32 = 4.0;
 
 /// How much brighter or darker a small round thing is than what is behind it, if it isn't only an outline.
 const SOLID: i32 = 80;
@@ -29,12 +29,28 @@ fn weight(px: f32) -> u8 {
     }
 }
 
+/// The color of the thickest line, for what stands for all of a border.
+pub(super) fn strongest(lines: &CellsLines) -> u32 {
+    let seen = (0..4).filter(|&side| lines.colors[side] & 0xff != 0);
+    // The first of those that are equally thick.
+    let thickest = seen.rev().max_by(|&a, &b| lines.widths[a].total_cmp(&lines.widths[b]));
+    thickest.map_or(0, |side| lines.colors[side])
+}
+
 /// Whether a box is one line high with a border all around, which then has no room above and below.
 pub(super) fn is_flat(area: &CellsBox, lines: &CellsLines) -> bool {
     area.edges.bottom - area.edges.top == 1
         && lines.widths[TOP_SIDE] > 0.0
         && lines.widths[BOTTOM_SIDE] > 0.0
         && !lines.room[TOP_SIDE]
+}
+
+/// Whether a box is a small one with a border all around, such as that in front of a choice.
+pub(super) fn is_mark(area: &CellsBox) -> bool {
+    let e = area.edges;
+    e.bottom - e.top == 1
+        && e.right - e.left <= 3
+        && area.lines.is_some_and(|lines| lines.widths.iter().all(|w| *w > 0.0))
 }
 
 impl Drawer<'_> {
@@ -68,26 +84,31 @@ impl Drawer<'_> {
         }
     }
 
-    pub(super) fn draw_border(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
+    pub(super) fn draw_border(&mut self, area: &CellsBox, lines: &CellsLines) {
         let e = area.edges;
         let part = common(&e, &area.clip, self.grid.bounds());
         if part.is_empty() {
             return;
         }
-        if e.bottom - e.top == 1 && e.right - e.left <= 3 && lines.widths.iter().all(|w| *w > 0.0) {
-            return self.draw_mark(area, lines, color);
+        if is_mark(&CellsBox {
+            lines: Some(*lines),
+            ..*area
+        }) {
+            return self.draw_mark(area, lines);
         }
         if is_flat(area, lines) {
-            return self.draw_flat(area, lines, color);
+            return self.draw_flat(area, lines);
         }
-        let has: [bool; 4] = std::array::from_fn(|n| lines.widths[n] > 0.0 && lines.room[n]);
+        let has: [bool; 4] = std::array::from_fn(|n| {
+            lines.widths[n] > 0.0 && lines.room[n] && lines.colors[n] & 0xff != 0
+        });
         let [top, right, bottom, left] = has;
         let sides = usize::from(right) + usize::from(left);
         // A thick line at one side only is a mark rather than a frame.
         let is_mark = !top && !bottom && sides == 1;
         let thickest = lines.widths.iter().fold(0.0, |a: f32, b| a.max(*b));
         if thickest >= if is_mark { BLOCKS - 1.0 } else { BLOCKS } {
-            return self.draw_blocks(area, lines, color, has);
+            return self.draw_blocks(area, lines, has);
         }
         let mut cell = |x: i32, y: i32| {
             let on = [
@@ -97,6 +118,7 @@ impl Drawer<'_> {
                 left && x == e.left,
             ];
             let (arms, letter) = part_of(on, area, lines);
+            let color = lines.colors[side_of(on, lines)];
             self.put_line(x, y, arms, letter, color, area.opacity);
         };
         for (on, y) in [(top, e.top), (bottom, e.bottom - 1)] {
@@ -115,7 +137,7 @@ impl Drawer<'_> {
     }
 
     /// A thick border, of blocks: as many halves of cells as it is thick, but no more cells than the layout has given it.
-    fn draw_blocks(&mut self, area: &CellsBox, lines: &CellsLines, color: u32, has: [bool; 4]) {
+    fn draw_blocks(&mut self, area: &CellsBox, lines: &CellsLines, has: [bool; 4]) {
         let e = area.edges;
         let part = common(&e, &area.clip, self.grid.bounds());
         let halves = |side: usize| {
@@ -146,27 +168,42 @@ impl Drawer<'_> {
                 let on = |row: usize, column: usize| rows[row] || columns[column];
                 let letter = block([[on(0, 0), on(0, 1)], [on(1, 0), on(1, 1)]]);
                 if letter != ' ' {
+                    // How far the middle of the cell is from each edge, in halves of cells.
+                    let deep = [
+                        y * 2 + 1 - e.top * 2,
+                        e.right * 2 - x * 2 - 1,
+                        e.bottom * 2 - y * 2 - 1,
+                        x * 2 + 1 - e.left * 2,
+                    ];
+                    let sizes = [TOP_SIDE, RIGHT_SIDE, BOTTOM_SIDE, LEFT_SIDE].map(halves);
+                    let color = lines.colors[side_near(deep, sizes)];
                     self.put(x, y, letter as u32, color, area.opacity);
                 }
             }
         }
     }
 
-    /// The border of a box that is one line high: its ends. Only a small box has no room for them, but it is empty or
-    /// will have something in front of them.
-    fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
+    /// The border of a box that is one line high: its ends. A gray one around something with a color of its own says nothing
+    /// that the color doesn't. With 16 colors nobody knows how well that one is seen.
+    fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines) {
         let e = area.edges;
-        let is_small = e.right - e.left <= 3;
-        // Two bars that near to each other don't look like a box.
-        let [first, last] = if is_small { ['[', ']'] } else { ['▏', '▕'] };
-        for (side, x, letter) in [(LEFT_SIDE, e.left, first), (RIGHT_SIDE, e.right - 1, last)] {
-            let is_seen = self
-                .grid
-                .get(x, e.top)
-                .is_some_and(|cell| !is_near(self.behind(cell), color));
+        let outside = self.beside(&e);
+        for (side, x, letter) in [
+            (LEFT_SIDE, e.left, '▏'),
+            (RIGHT_SIDE, e.right - 1, '▕'),
+        ] {
+            let color = lines.colors[side];
+            let Some(inside) = self.grid.get(x, e.top).map(|cell| self.behind(cell)) else {
+                continue;
+            };
+            let is_needed = self.look.depth <= Depth::Ansi
+                || is_near(inside, outside)
+                || is_tinted(color, outside);
             if lines.widths[side] > 0.0
-                && (lines.room[side] || is_small)
-                && is_seen
+                && color & 0xff != 0
+                && lines.room[side]
+                && is_needed
+                && !is_near(inside, color)
                 && contains(&area.clip, x, e.top)
             {
                 self.put(x, e.top, letter as u32, color, area.opacity);
@@ -174,13 +211,22 @@ impl Drawer<'_> {
         }
     }
 
-    /// A small box with a border, as in front of a choice: `[]` or `○`, and `◉` if the border fills most of it.
-    fn draw_mark(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
+    /// The color next to something that is one line high.
+    fn beside(&self, e: &IRect) -> u32 {
+        match self.beside_cell(e) {
+            OWN => self.look.bg,
+            color => color,
+        }
+    }
+
+    /// A small box with a border, as in front of a choice: `[ ]` or `○`, and `◉` if the border fills most of it.
+    fn draw_mark(&mut self, area: &CellsBox, lines: &CellsLines) {
         let e = area.edges;
+        let color = strongest(lines);
         let is_full = lines.widths[TOP_SIDE] >= 3.0;
         let is_round = area.radii.iter().all(|r| *r >= 8.0);
         if !is_round && e.right - e.left > 1 {
-            return self.draw_flat(area, lines, color);
+            return self.draw_box(area, color);
         }
         let (x, y) = (e.left, e.top);
         if !contains(&area.clip, x, y) {
@@ -194,13 +240,17 @@ impl Drawer<'_> {
             let is_solid = (brightness(inside) - brightness(behind)).abs() > SOLID;
             // Something to hold on to, as on a slider, has a stronger border than something to choose.
             let slides = !is_full && lines.widths[TOP_SIDE] >= 1.75;
-            if e.right - e.left == 2 && (is_solid || slides) {
+            if is_solid || slides {
                 let (color, opacity) = if is_solid {
                     (inside, 1.0)
                 } else {
                     (color, area.opacity)
                 };
-                return self.draw_knob(area, color, opacity);
+                match e.right - e.left {
+                    1 => return self.put(x, y, '●' as u32, color, opacity),
+                    2 => return self.draw_knob(area, color, opacity),
+                    _ => {}
+                }
             }
         }
         let letter = match (is_round, is_full) {
@@ -212,12 +262,53 @@ impl Drawer<'_> {
         self.put(x, y, letter as u32, color, area.opacity);
     }
 
+    /// A small box of two or three cells: `[ ]`, or if it is filled with the color of its border, a square with nothing of that at
+    /// its sides.
+    fn draw_box(&mut self, area: &CellsBox, color: u32) {
+        let e = area.edges;
+        let (first, last) = (e.left, e.right - 1);
+        let inside = self.grid.get(first, e.top).map_or(0, |cell| self.behind(cell));
+        let is_filled = is_near(inside, color) && self.look.depth > Depth::None;
+        if is_filled && last - first < 2 {
+            return;
+        }
+        let ends = match is_filled {
+            true => {
+                let end = |x: i32| IRect {
+                    left: x,
+                    right: x + 1,
+                    ..e
+                };
+                let outside = Cell::blank(self.beside_cell(&e));
+                for x in [first, last] {
+                    let part = common(&end(x), &area.clip, self.grid.bounds());
+                    if !part.is_empty() {
+                        self.grid.row_mut(e.top, part.left, part.right).fill(outside);
+                    }
+                }
+                [(first, '▐'), (last, '▌')]
+            }
+            false => {
+                self.unfill(e, &area.clip);
+                [(first, '['), (last, ']')]
+            }
+        };
+        for (x, letter) in ends {
+            if contains(&area.clip, x, e.top) {
+                self.put(x, e.top, letter as u32, color, area.opacity);
+            }
+        }
+    }
+
+    /// What the cells next to something have behind them, which can be [`OWN`].
+    fn beside_cell(&self, e: &IRect) -> u32 {
+        let next = |x: i32| self.grid.get(x, e.top).map(|cell| cell.bg);
+        next(e.left - 1).or_else(|| next(e.right)).unwrap_or(OWN)
+    }
+
     /// Gives cells the color of what is next to them.
     fn unfill(&mut self, e: IRect, clip: &IRect) {
-        let next = |x: i32| self.grid.get(x, e.top).map(|cell| cell.bg);
-        let Some(bg) = next(e.left - 1).or_else(|| next(e.right)) else {
-            return;
-        };
+        let bg = self.beside_cell(&e);
         let part = common(&e, clip, self.grid.bounds());
         for y in part.top..part.bottom {
             self.grid
@@ -274,6 +365,31 @@ impl Drawer<'_> {
     }
 }
 
+/// The side whose color a cell has where one or two sides have a line: that of the thicker line.
+fn side_of(on: [bool; 4], lines: &CellsLines) -> usize {
+    let across = if on[TOP_SIDE] { TOP_SIDE } else { BOTTOM_SIDE };
+    let up = if on[LEFT_SIDE] { LEFT_SIDE } else { RIGHT_SIDE };
+    match (on[across], on[up]) {
+        (true, true) if lines.widths[up] > lines.widths[across] => up,
+        (true, _) => across,
+        _ => up,
+    }
+}
+
+/// The side to which a place in a border of blocks belongs, by its distance to each edge: corners are divided along the line from the outer to the
+/// inner corner.
+fn side_near(deep: [i32; 4], sizes: [i32; 4]) -> usize {
+    let within = |side: usize| deep[side] <= sizes[side];
+    let is_nearer = |a: usize, b: usize| deep[a] * sizes[b] <= deep[b] * sizes[a];
+    let across = if within(TOP_SIDE) { TOP_SIDE } else { BOTTOM_SIDE };
+    let up = if within(LEFT_SIDE) { LEFT_SIDE } else { RIGHT_SIDE };
+    match (within(across), within(up)) {
+        (true, true) if !is_nearer(across, up) => up,
+        (true, _) => across,
+        _ => up,
+    }
+}
+
 /// The line in a cell at some sides of a box, and its character.
 fn part_of(on: [bool; 4], area: &CellsBox, lines: &CellsLines) -> (Arms, u32) {
     let [top, right, bottom, left] = on;
@@ -310,7 +426,7 @@ fn part_of(on: [bool; 4], area: &CellsBox, lines: &CellsLines) -> (Arms, u32) {
             _ => arms.letter(),
         }
     } else {
-        match (is_corner, lines.style, sideways, upright) {
+        match (is_corner, lines.styles[side_of(on, lines)], sideways, upright) {
             (false, LineStyle::Dashed, THIN, 0) => '╌' as u32,
             (false, LineStyle::Dashed, THICK, 0) => '╍' as u32,
             (false, LineStyle::Dashed, 0, THIN) => '╎' as u32,

@@ -147,6 +147,13 @@ fn symbols_of(item: &Item) -> Vec<Symbol> {
         ItemKind::Gesture(it) => {
             let mut parts = properties(&it.params);
             parts.extend(it.members.iter().filter_map(member));
+            parts.extend(it.phases.iter().map(|phase| {
+                let last = phase.handlers.last().map(|handler| handler.span);
+                Symbol {
+                    name: format!("when {}", phase.name.name),
+                    ..Symbol::new(&phase.name, kind::METHOD, last.unwrap_or(phase.name.span))
+                }
+            }));
             one(kind::CLASS, parts)
         }
         ItemKind::Template(_) | ItemKind::Context(_) => one(kind::VARIABLE, Vec::new()),

@@ -59,7 +59,7 @@ impl Format {
     pub(crate) fn unset(&self) -> &'static str {
         match self {
             Self::Px | Self::SignedPx => "0px",
-            // `fit` and `border_style` begin with the first word, and in browsers with another one.
+            // `fit` and the styles of borders begin with the first word, and in browsers with another one.
             Self::Word([first @ ("cover" | "solid"), ..]) => first,
             _ => "initial",
         }
@@ -346,7 +346,10 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         | P::Overflow
         | P::Axis
         | P::Anchor
-        | P::BorderStyle => Kinds::Cases,
+        | P::BorderTopStyle
+        | P::BorderEndStyle
+        | P::BorderBottomStyle
+        | P::BorderStartStyle => Kinds::Cases,
         P::Clip
         | P::Underline
         | P::Strikethrough

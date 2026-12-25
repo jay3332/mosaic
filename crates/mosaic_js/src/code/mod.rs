@@ -21,7 +21,7 @@ mod stmt;
 mod tasks;
 mod testing;
 mod types;
-mod views;
+mod view;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -142,6 +142,8 @@ pub struct Gen<'p> {
     speech: Option<locale::Speech>,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
+    /// What is known about views.
+    views: view::Views<'p>,
     /// What the program needs and nobody generates yet.
     pub missing: Vec<Missing>,
     /// How many constants there are at the top.
@@ -196,6 +198,7 @@ enum Todo {
     Func(FuncId),
     Helper(Helper, TyId),
     Service(CompId),
+    Component(CompId),
 }
 
 /// What is known while a function or code is generated.
@@ -216,6 +219,8 @@ struct Body<'p> {
     defers: u32,
     /// In an expression that needs no statements, so nothing in it has to be asked for that.
     is_simple: bool,
+    /// It runs at any time, and not only while views are made or updated. So what views have computed can be out of date.
+    is_later: bool,
     /// Cells that code can see, by their numbers in the component.
     cells: members::Cells,
 }
@@ -262,6 +267,7 @@ impl Body<'_> {
             first: Vec::new(),
             defers: 0,
             is_simple: false,
+            is_later: false,
             cells: members::Cells::default(),
         }
     }
@@ -289,6 +295,7 @@ impl<'p> Gen<'p> {
             members: members::Facts::of(program),
             speech: None,
             makers: HashMap::new(),
+            views: view::Views::default(),
             defaults,
             missing: Vec::new(),
             count: 0,
@@ -309,6 +316,8 @@ impl<'p> Gen<'p> {
             return Err(self.missing);
         }
         self.add_languages();
+        // Other constants can be made of themes.
+        self.script.items.splice(0..0, self.views.take_themes());
         self.runtime.link(&mut self.script);
         if self.options.is_release() {
             crate::small::make_small(&mut self.script);
@@ -318,6 +327,20 @@ impl<'p> Gen<'p> {
 
     /// Generates everything that is used and wasn't generated yet.
     pub fn finish(&mut self) {
+        loop {
+            self.finish_todo();
+            if !self.finish_themes() {
+                break;
+            }
+        }
+        self.items.sort_by_key(|(order, _)| *order);
+        let items = std::mem::take(&mut self.items);
+        self.script
+            .items
+            .extend(items.into_iter().map(|(_, item)| item));
+    }
+
+    fn finish_todo(&mut self) {
         while let Some(next) = self.todo.pop_front() {
             match next {
                 Todo::Func(id) => {
@@ -342,6 +365,7 @@ impl<'p> Gen<'p> {
                     };
                     self.items.push((Order::Helper(var.0), item));
                 }
+                Todo::Component(comp) => self.finish_component(comp),
                 Todo::Service(comp) => {
                     let value = self.service(comp);
                     let item = Item {
@@ -354,11 +378,6 @@ impl<'p> Gen<'p> {
                 }
             }
         }
-        self.items.sort_by_key(|(order, _)| *order);
-        let items = std::mem::take(&mut self.items);
-        self.script
-            .items
-            .extend(items.into_iter().map(|(_, item)| item));
     }
 
     // Variables
@@ -618,6 +637,7 @@ impl<'p> Gen<'p> {
             result,
             owner,
             cells,
+            is_later: true,
             ..Body::new()
         };
         let outer = std::mem::replace(&mut self.body, new);
@@ -670,6 +690,7 @@ impl<'p> Gen<'p> {
             reads: count_reads(code.locals.len(), &code.expr),
             owner: self.body.owner.clone(),
             cells: self.body.cells.clone(),
+            is_later: self.body.is_later,
             first: std::mem::take(&mut self.body.first),
             ..Body::new()
         };
@@ -711,7 +732,7 @@ impl<'p> Gen<'p> {
 
     /// The cell's variable.
     fn cell_value(&self, cell: CellId) -> js::Expr {
-        self.body.cells.read(cell)
+        self.body.cells.read_at(cell, self.body.is_later)
     }
 }
 

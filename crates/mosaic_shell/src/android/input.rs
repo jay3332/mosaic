@@ -3,7 +3,7 @@
 use crate::event::{Button, Buttons, Key, Pointer, PointerKind, PointerPhase};
 use crate::geometry::Point;
 use crate::key::{
-    Modifiers, NamedKey, Physical, from_evdev, named_from_physical, shortcut_character,
+    Modifiers, NamedKey, Physical, base_character, from_evdev, named_from_physical,
 };
 use crate::options::{Purpose, TextInput};
 
@@ -121,6 +121,8 @@ pub(crate) struct RawKey<'a> {
     pub(crate) typed: &'a str,
     /// What it types without them, except Shift.
     pub(crate) own: &'a str,
+    /// What it types without any other key.
+    pub(crate) plain: &'a str,
     pub(crate) dead: bool,
     pub(crate) meta: i32,
     pub(crate) repeat: bool,
@@ -152,11 +154,13 @@ pub(crate) fn key(raw: &RawKey) -> Option<Key> {
         key.text = raw.typed.to_owned();
     }
     key.character = match named {
-        NamedKey::Character if key.shortcut => shortcut_character(raw.own, physical),
         NamedKey::Character if plain && !raw.typed.is_empty() => raw.typed.to_owned(),
         NamedKey::Character | NamedKey::Dead => raw.own.to_owned(),
         _ => String::new(),
     };
+    if matches!(named, NamedKey::Character | NamedKey::Dead) {
+        key.base = base_character(raw.plain, physical);
+    }
     Some(key)
 }
 
@@ -337,6 +341,7 @@ mod tests {
             scan,
             typed,
             own: typed,
+            plain: typed,
             meta,
             ..RawKey::default()
         }
@@ -348,8 +353,8 @@ mod tests {
     fn letters_and_shortcuts() {
         let q = key(&press(45, 16, "Q", 0x41)).unwrap();
         assert_eq!(
-            (q.named, &*q.text, &*q.character, q.physical),
-            (NamedKey::Character, "Q", "Q", Physical::KeyQ)
+            (q.named, &*q.text, &*q.character, &*q.base, q.physical),
+            (NamedKey::Character, "Q", "Q", "q", Physical::KeyQ)
         );
         assert!(q.modifiers.shift && !q.shortcut);
         const CONTROL_LEFT: i32 = 0x3000;
@@ -357,16 +362,22 @@ mod tests {
         let raw = RawKey {
             typed: "",
             own: "c",
+            plain: "c",
             ..press(31, 46, "", CONTROL_LEFT)
         };
         let copy = key(&raw).unwrap();
         assert_eq!(
-            (&*copy.character, &*copy.text, copy.shortcut),
-            ("c", "", true)
+            (&*copy.character, &*copy.base, &*copy.text, copy.shortcut),
+            ("c", "c", "", true)
         );
         // On a Russian layout, too.
-        let copy = key(&RawKey { own: "с", ..raw }).unwrap();
-        assert_eq!(copy.character, "c");
+        let copy = key(&RawKey {
+            own: "С",
+            plain: "с",
+            ..raw
+        })
+        .unwrap();
+        assert_eq!((&*copy.character, &*copy.base), ("С", "c"));
         let space = key(&press(62, 57, " ", 0)).unwrap();
         assert_eq!(
             (space.named, &*space.character, &*space.text),

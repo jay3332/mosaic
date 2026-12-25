@@ -10,7 +10,7 @@ use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
 use super::target::known_types;
 use super::{Body, Direct, Want};
-use crate::again::is_inside;
+use crate::text::is_inside;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
@@ -347,7 +347,7 @@ impl<'a> Body<'_, 'a> {
                 span: given.name,
             });
         }
-        if self.c.lang.claim == Some(func) && !self.claims(given.name) {
+        if self.c.lang.claim == Some(func) && !self.claims(func, given.name) {
             return self.error(span);
         }
         let lang = &self.c.lang;
@@ -503,6 +503,9 @@ impl<'a> Body<'_, 'a> {
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
                         diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
                     }
+                    _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
+                        "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
+                    )),
                     _ => diagnostic,
                 }
             };

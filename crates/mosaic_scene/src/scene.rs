@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
+use mosaic_abi::{Address, EventId, Interaction, NodeKind, PropId};
 use mosaic_layout::{Layout, NodeCache, Rect};
 use mosaic_paint::IRect;
 use mosaic_text::FontDb;
@@ -13,6 +13,7 @@ use crate::edit::EditState;
 use crate::geometry::{Geometry, Old, When};
 use crate::glyphs::{Glyphs, QuickMap};
 use crate::input::InputState;
+use crate::look::whole;
 use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, bit, dirty};
 use crate::picture::Pictures;
@@ -76,8 +77,10 @@ pub struct Scene {
     pub(crate) in_frame: bool,
 
     // Nodes in the tree with something special. They may contain nodes that are gone until `sweep` runs.
-    /// In the order they came, which is the order they are painted in.
+    /// In the order they are painted in: by `z`, and equal ones as they came.
     pub(crate) layers: Vec<u32>,
+    /// The same layers in the order they came.
+    layers_made: Vec<u32>,
     pub(crate) scrolls: Vec<u32>,
     pub(crate) lazies: Vec<u32>,
     pub(crate) stickies: Vec<u32>,
@@ -150,6 +153,7 @@ impl Scene {
             now: 0.0,
             in_frame: false,
             layers: Vec::new(),
+            layers_made: Vec::new(),
             scrolls: Vec::new(),
             lazies: Vec::new(),
             stickies: Vec::new(),
@@ -258,6 +262,11 @@ impl Scene {
         if self.backdrop.take().is_some() {
             self.damage.all();
         }
+    }
+
+    /// The color behind everything, if there is one: see [`set_backdrop`](Self::set_backdrop).
+    pub fn backdrop(&self) -> Option<u32> {
+        self.backdrop
     }
 
     /// Makes a node that isn't in the tree yet.
@@ -605,17 +614,62 @@ impl Scene {
         }
     }
 
-    /// Puts a layer above all others. One that was only moved to another place in the tree stays where it was, unless
-    /// that is now below the layer it is in.
+    /// Puts a layer above all others with its `z`. One that was only moved to another place in the tree stays where it
+    /// was among them, unless that is now below the layer it is in.
     fn list_layer(&mut self, ix: u32, maybe_there: bool) {
-        if maybe_there && let Some(at) = self.layers.iter().position(|&l| l == ix) {
+        let at = self.layers_made.iter().position(|&l| l == ix);
+        if maybe_there && let Some(at) = at {
             let around = self.nodes.parent(ix).and_then(|p| self.layer_of(p));
-            if around.is_none_or(|around| self.layers[..at].contains(&around)) {
-                return;
+            if around.is_none_or(|around| self.layers_made[..at].contains(&around)) {
+                return self.order_layers();
             }
-            self.layers.remove(at);
+            self.layers_made.remove(at);
         }
-        self.layers.push(ix);
+        self.layers_made.push(ix);
+        self.order_layers();
+    }
+
+    /// Sorts the layers of the window again, after one has come or its `z` is another one.
+    pub(crate) fn order_layers(&mut self) {
+        let mut order: Vec<(i32, u32)> = Vec::with_capacity(self.layers_made.len());
+        for &ix in &self.layers_made {
+            order.push((self.z_of_layer(ix), ix));
+        }
+        order.sort_by_key(|&(z, _)| z);
+        let order: Vec<u32> = order.into_iter().map(|(_, ix)| ix).collect();
+        if order == self.layers {
+            return;
+        }
+        let old = std::mem::replace(&mut self.layers, order);
+        self.layers_stale = true;
+        let known = self.layers.iter().filter(|ix| old.contains(ix));
+        let moved = known.zip(&old).filter(|(now, before)| now != before);
+        let moved: Vec<u32> = moved.map(|(now, _)| *now).collect();
+        // They look different where they are on top of each other.
+        for ix in moved {
+            if self.nodes[ix].has(Flags::ATTACHED) {
+                self.remember(ix);
+                self.mark_paint(ix, Flags::MOVED);
+                access::changed(self, ix);
+            }
+        }
+    }
+
+    /// The `z` that a layer has among all others. One inside of another is never behind that.
+    fn z_of_layer(&self, ix: u32) -> i32 {
+        let mut z = i32::MIN;
+        let mut at = Some(ix);
+        while let Some(layer) = at {
+            let node = &self.nodes[layer];
+            z = z.max(if node.dirty & (dirty::LOOK | dirty::RULES) == 0 {
+                node.look.z
+            } else {
+                // It may have changed since styles were computed.
+                whole(&self.value(layer, PropId::Z))
+            });
+            at = self.nodes.parent(layer).and_then(|p| self.layer_of(p));
+        }
+        z
     }
 
     /// Takes nodes that are gone or changed out of all lists, so that their slots can be used again.
@@ -626,6 +680,7 @@ impl Scene {
         let nodes = &self.nodes;
         let there = |ix: u32| nodes[ix].has(Flags::ATTACHED);
         self.layers.retain(|&ix| there(ix));
+        self.layers_made.retain(|&ix| there(ix));
         self.scrolls.retain(|&ix| there(ix));
         self.lazies
             .retain(|&ix| there(ix) && nodes[ix].lazy().is_some());
@@ -821,6 +876,20 @@ impl Scene {
     /// What the scene wants from the window it is in, since the last call.
     pub fn take_asks(&mut self) -> Vec<Ask> {
         std::mem::take(&mut self.asks)
+    }
+
+    /// Where links in the program led since the last call: addresses such as `/notes/7`, for the router. What the system opens stays among
+    /// the [asks](Self::take_asks).
+    pub fn take_places(&mut self) -> Vec<crate::Str> {
+        let is_place = |ask: &mut Ask| {
+            matches!(ask, Ask::Open(to) if matches!(Address::read(to), Some(Address::Inside(_))))
+        };
+        let places = self.asks.extract_if(.., is_place);
+        let places = places.filter_map(|ask| match ask {
+            Ask::Open(to) => Some(to),
+            _ => None,
+        });
+        places.collect()
     }
 
     // Questions.
