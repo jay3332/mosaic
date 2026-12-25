@@ -1,7 +1,6 @@
 //! Pictures in memory.
 
 use crate::geom::IRect;
-use crate::kernels::Kernels;
 
 /// Pixels in rows without gaps, premultiplied, with the bytes of each in the order R, G, B, A.
 #[derive(Clone, PartialEq, Eq, Default)]
@@ -102,24 +101,6 @@ impl Pixmap {
             pixels,
         };
     }
-
-    /// Copies the part inside `area` into the buffer of a window, whose pixels have the bytes B, G, R, A.
-    ///
-    /// `out` has the size of this picture, with `stride` pixels from one row to the next. Rows that don't fit are
-    /// skipped.
-    pub fn copy_to_bgra(&self, area: IRect, out: &mut [u32], stride: usize) {
-        let area = area.intersect(&self.bounds());
-        let width = self.width as usize;
-        let columns = area.left as usize..area.right as usize;
-        let kernels = Kernels::best();
-        for y in area.top as usize..area.bottom as usize {
-            let from = &self.pixels[y * width..][columns.clone()];
-            let start = y * stride;
-            if let Some(to) = out.get_mut(start + columns.start..start + columns.end) {
-                kernels.swap_rb(to, from);
-            }
-        }
-    }
 }
 
 impl std::fmt::Debug for Pixmap {
@@ -148,18 +129,5 @@ mod tests {
             Some(p)
         );
         assert!(Pixmap::from_pixels(2, 2, vec![0; 3]).is_none());
-    }
-
-    #[test]
-    fn copies_a_part_for_windows() {
-        let pixels = (0..12).map(|i| 0xff00_0000 | i).collect();
-        let p = Pixmap::from_pixels(4, 3, pixels).unwrap();
-        let mut out = vec![7; 5 * 3];
-        p.copy_to_bgra(IRect::new(1, 1, 9, 9), &mut out, 5);
-        let mut expected = vec![7; 15];
-        for (x, y) in [(1, 1), (2, 1), (3, 1), (1, 2), (2, 2), (3, 2)] {
-            expected[y * 5 + x] = 0xff00_0000 | ((y * 4 + x) << 16) as u32;
-        }
-        assert_eq!(out, expected);
     }
 }

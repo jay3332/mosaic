@@ -11,10 +11,10 @@ use crate::mask::{Clip, Clipped, Mask, RowBuf};
 use crate::paint::{Border, Layer, LineStyle, Paint, Shadow, Stroke};
 use crate::painter::Painter;
 use crate::path::{Arc, FillRule, Path, outline_rrect};
-use crate::pixmap::Pixmap;
 use crate::raster::{Cover, Raster, Run, Sink};
 use crate::shadow::{self, Shadows};
 use crate::stroke::{self, StrokeBuf, Stroker};
+use crate::target::{Order, Target};
 use crate::wide::Map;
 
 /// Shadows of larger corners are blurred as pictures.
@@ -74,23 +74,25 @@ impl Renderer {
 
     /// Starts painting the part of a picture inside `area`. The other pixels stay as they are.
     ///
+    /// `target` is a [`Pixmap`](crate::Pixmap) or a [`Target`].
+    ///
     /// Painting only a part gives the same pixels as painting everything, with one exception: see
     /// [`Painter::backdrop_blur`].
-    pub fn paint<'a>(&'a mut self, pixmap: &'a mut Pixmap, area: IRect) -> Canvas<'a> {
-        let bounds = pixmap.bounds();
-        self.paint_rows(pixmap.pixels_mut(), bounds, area)
-    }
-
-    /// Like `paint`, for some rows of a larger picture.
-    pub(crate) fn paint_rows<'a>(
-        &'a mut self,
-        pixels: &'a mut [u32],
-        bounds: IRect,
-        area: IRect,
-    ) -> Canvas<'a> {
+    pub fn paint<'a>(&'a mut self, target: impl Into<Target<'a>>, area: IRect) -> Canvas<'a> {
+        let Target {
+            pixels,
+            bounds,
+            stride,
+            order,
+        } = target.into();
         Canvas {
             r: self,
-            base: Surface { pixels, bounds },
+            base: Surface {
+                pixels,
+                bounds,
+                stride,
+            },
+            order,
             touched: IRect::EMPTY,
             layers: Vec::new(),
             state: State {
@@ -135,10 +137,22 @@ struct Open {
     depth: usize,
 }
 
+impl Open {
+    fn surface(&mut self) -> Surface<'_> {
+        Surface {
+            pixels: &mut self.pixels,
+            bounds: self.bounds,
+            stride: self.bounds.width(),
+        }
+    }
+}
+
 /// A picture being painted by a [`Renderer`]. Layers that are still open when it goes away are finished.
 pub struct Canvas<'a> {
     r: &'a mut Renderer,
     base: Surface<'a>,
+    /// Of all pixels, also those of layers.
+    order: Order,
     touched: IRect,
     layers: Vec<Open>,
     state: State,
@@ -168,12 +182,15 @@ impl Canvas<'_> {
         } = &mut *self.r;
         let shader = match *ink {
             Ink::Paint(Paint::Color(color)) if color.a == 0 => None,
-            Ink::Paint(Paint::Color(color)) => Some(Shader::solid(color.premultiplied())),
+            Ink::Paint(Paint::Color(color)) => Some(Shader::solid(self.order.pixel(*color))),
             Ink::Paint(Paint::Gradient(gradient)) => {
                 let opaque = gradient.ramp(ramp);
+                if self.order == Order::Bgra {
+                    ramp.swap_rb();
+                }
                 Shader::gradient(&gradient.shape, ramp, opaque, &m)
             }
-            Ink::Paint(Paint::Image(image)) => Shader::image(image, &m, &area),
+            Ink::Paint(Paint::Image(image)) => Shader::image(image, &m, &area, self.order),
             Ink::Pixels {
                 pixels,
                 bounds,
@@ -209,12 +226,20 @@ impl Canvas<'_> {
         let m = self.state.m;
         let mut pixels = std::mem::take(&mut self.r.computed);
         let threads = self.r.threads;
+        // Functions read and write red first.
+        let is_turned = self.order == Order::Bgra;
         if computed.is_effect {
             let area = self.behind(&computed.rect);
+            if is_turned {
+                self.r.k.swap_rb(&mut self.r.blur.pixels);
+            }
             let behind = Some((&self.r.blur.pixels[..], area));
             computed.pixels(&m, visible, behind, threads, &mut pixels);
         } else {
             computed.pixels(&m, visible, None, threads, &mut pixels);
+        }
+        if is_turned {
+            self.r.k.swap_rb(&mut pixels);
         }
         let ink = Ink::Pixels {
             pixels: &pixels,
@@ -230,11 +255,8 @@ impl Canvas<'_> {
     fn behind(&mut self, rect: &Rect) -> IRect {
         let area = self.state.m.pixels(rect);
         let area = area.intersect(&self.state.clip.outer);
-        let (pixels, bounds) = match self.layers.last() {
-            None => (&*self.base.pixels, self.base.bounds),
-            Some(layer) => (&layer.pixels[..], layer.bounds),
-        };
-        gather(pixels, bounds, area, &mut self.r.blur.pixels);
+        let (surface, _) = target(&mut self.base, &mut self.touched, &mut self.layers);
+        gather(&surface, area, &mut self.r.blur.pixels);
         area
     }
 
@@ -711,7 +733,7 @@ impl Painter for Canvas<'_> {
         if let Paint::Color(color) = paint
             && self.state.clip.mask(&area).is_none()
         {
-            let color = color.premultiplied();
+            let color = self.order.pixel(*color);
             let (mut surface, touched) =
                 target(&mut self.base, &mut self.touched, &mut self.layers);
             *touched = touched.union(&area);
@@ -767,23 +789,20 @@ impl Painter for Canvas<'_> {
         self.saved.truncate(layer.depth);
         self.state = layer.outer.clone();
         if !layer.touched.is_empty() {
-            let mut area = layer.touched;
+            let touched = layer.touched;
+            let mut area = touched;
             if layer.sigma > 0.0 {
                 area = area.grow(blur::reach(layer.sigma)).intersect(&layer.bounds);
                 let blur = &mut self.r.blur;
-                gather(&layer.pixels, layer.bounds, area, &mut blur.pixels);
+                gather(&layer.surface(), area, &mut blur.pixels);
                 blur.run(self.r.k, area, layer.sigma, Beyond::Nothing);
             }
             let visible = area.intersect(&self.state.clip.bounds);
             self.copy(Some(&layer), area, visible, None);
             // The next layer finds only transparent pixels.
-            let mut surface = Surface {
-                pixels: &mut layer.pixels,
-                bounds: layer.bounds,
-            };
-            let t = layer.touched;
-            for y in t.top..t.bottom {
-                surface.span(y, t.left, t.right).fill(0);
+            let mut surface = layer.surface();
+            for y in touched.top..touched.bottom {
+                surface.span(y, touched.left, touched.right).fill(0);
             }
         }
         self.r.pool.push(layer.pixels);
@@ -800,7 +819,7 @@ fn target<'b>(
         None => (
             Surface {
                 pixels: base.pixels,
-                bounds: base.bounds,
+                ..*base
             },
             touched,
         ),
@@ -808,6 +827,7 @@ fn target<'b>(
             Surface {
                 pixels: &mut layer.pixels,
                 bounds: layer.bounds,
+                stride: layer.bounds.width(),
             },
             &mut layer.touched,
         ),
@@ -815,12 +835,12 @@ fn target<'b>(
 }
 
 /// Copies some pixels of a surface without gaps.
-fn gather(from: &[u32], bounds: IRect, area: IRect, to: &mut Vec<u32>) {
+fn gather(from: &Surface, area: IRect, to: &mut Vec<u32>) {
     to.clear();
     to.reserve(area.width() * area.height());
     for y in area.top..area.bottom {
-        let at = (y - bounds.top) as usize * bounds.width() + (area.left - bounds.left) as usize;
-        to.extend_from_slice(&from[at..at + area.width()]);
+        let at = from.index(area.left, y);
+        to.extend_from_slice(&from.pixels[at..at + area.width()]);
     }
 }
 
