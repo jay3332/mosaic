@@ -20,7 +20,7 @@ use crate::consts::STEPS;
 use crate::hash::{Map, Set};
 
 /// The contrast that text needs, and the one for lines around controls.
-pub(super) const TEXT: f64 = 4.5;
+pub(crate) const TEXT: f64 = 4.5;
 const LINE: f64 = 3.0;
 
 /// Two colors, one shown on the other.
@@ -83,7 +83,7 @@ impl Colors {
 }
 
 /// The nearest color of the same hue for which `is_enough` holds.
-pub(super) fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32> {
+pub(crate) fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32> {
     let (l, c, h) = (lightness(color), chroma(color), hue(color));
     let alpha = f64::from(color & 255) / 255.0;
     for alpha in [alpha, 1.0] {
@@ -114,7 +114,7 @@ pub(super) fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32
 }
 
 /// Two digits after the point, never more than there is.
-pub(super) fn shown_contrast(contrast: f64) -> String {
+pub(crate) fn shown_contrast(contrast: f64) -> String {
     format!("{}", (contrast * 100.0).floor() / 100.0)
 }
 

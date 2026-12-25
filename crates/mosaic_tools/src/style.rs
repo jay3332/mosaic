@@ -122,6 +122,15 @@ impl Style {
         self.paint("1;36", text)
     }
 
+    /// A line that stays one for programs that read it, and breaks between words in a terminal that is too narrow for it.
+    /// `used` is what the line has already.
+    pub fn fitting(self, text: &str, used: usize) -> String {
+        match self.width {
+            Some(room) if used + width(text) > room => self.wrap(text, used, 4),
+            _ => text.to_owned(),
+        }
+    }
+
     /// Breaks a paragraph into lines that fit in the terminal, or in 100 columns, all but the first with `indent` spaces
     /// in front. `used` is what the first line has already.
     pub fn wrap(self, text: &str, used: usize, indent: usize) -> String {

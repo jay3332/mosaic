@@ -6,7 +6,7 @@ import { attribute, escape } from './highlight.mjs';
 import { plain } from './markdown.mjs';
 
 /**
- * Text, programs and tables become tiles of their own, with a joint between them. A new part begins a new tile.
+ * Each topic becomes one part, with its text, programs and tables, and there are joints only between topics.
  *
  * @param {object} context `link(href)` gives the address of a link, `code(text, language)` the HTML of a program, `inlineCode(text)` that of
  *   code in a line, `image(block)` the HTML of a picture or nothing, and `shots(name)` that of the pictures of a program.
@@ -71,26 +71,33 @@ export function html(blocks, context) {
 const swatches = ([light, dark]) =>
   `<svg class=swatches width=66 height=22 role=img aria-label="${light} in light, ${dark} in dark"><path d="M1 1h32v20H1z" fill="${light}"/><path d="M33 1h32v20H33z" fill="${dark}"/></svg>`;
 
-/** Puts pieces of HTML into tiles: those that are `alone` get one each, and the text between them shares one, up to the next heading. */
+/**
+ * Makes one part of the floor for each topic: a heading of the second level begins one, and everything up to the next one lies in it,
+ * without a joint. Inside of it stand texts (`c`) and what is `alone`, such as a program. What is `whole` brings its own parts.
+ */
 export function tiles(pieces) {
   const all = [];
-  let open;
+  let topic, text;
+  const close = () => {
+    if (text) topic.push(`<div class=c>\n${text.join('\n')}\n</div>`);
+    text = undefined;
+  };
   for (const { html, alone, first, whole } of pieces) {
     if (!html) continue;
+    if (first || whole || !topic) {
+      close();
+      all.push((topic = []));
+    }
     if (whole) {
-      open = undefined;
-      all.push([html]);
-      continue;
-    }
-    if (alone) {
-      open = undefined;
-      all.push([html.replace(/^<(\w+)(?: class=(?:"([^"]*)"|(\w+)))?/, (_, tag, many, one) => `<${tag} class="t${many || one ? ` ${many ?? one}` : ''}"`)]);
-      continue;
-    }
-    if (!open || first) all.push((open = ['<div class="t c">']));
-    open.push(html);
+      all[all.length - 1] = html;
+      topic = undefined;
+    } else if (alone) {
+      close();
+      topic.push(html);
+    } else (text ??= []).push(html);
   }
-  return all.map(tile => tile.join('\n') + (tile.length > 1 ? '\n</div>' : '')).join('\n');
+  close();
+  return all.map(part => (typeof part === 'string' ? part : `<section class="t topic">\n${part.join('\n')}\n</section>`)).join('\n');
 }
 
 /** What doesn't stand among the text. */

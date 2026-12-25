@@ -96,8 +96,8 @@ fn is_js(ty: &Type, place: Place, named: &dyn Fn(&str) -> Option<Named>) -> bool
         // JavaScript has nothing like `T??`.
         Type::Optional(of) => !matches!(**of, Type::Optional(_)) && is_js(of, place, named),
         Type::Func(params, result) => {
-            place != Place::Field
-                && place != Place::Const
+            // Chapter 18 only names parameters, and so does the checker.
+            place == Place::Param
                 && params.iter().all(part)
                 && (**result == Type::Void || part(result))
         }
@@ -198,14 +198,6 @@ impl Rules<'_> {
         self.once(name, place, seen);
     }
 
-    /// The name of a field or a case.
-    fn inner<'n>(&mut self, name: &'n str, place: &str, seen: &mut Vec<&'n str>) {
-        self.ensure(names::is_field(name), || {
-            format!("{place}: `{name}` can't be a name")
-        });
-        self.once(name, place, seen);
-    }
-
     fn once<'n>(&mut self, name: &'n str, place: &str, seen: &mut Vec<&'n str>) {
         self.ensure(!seen.contains(&name), || {
             format!("{place}: `{name}` is there twice")
@@ -219,10 +211,10 @@ impl Rules<'_> {
         });
         let mut seen = Vec::new();
         for case in &it.cases {
-            self.inner(case, &it.name, &mut seen);
             self.ensure(names::is_case(case), || {
-                format!("`{}.{case}` has upper-case letters", it.name)
+                format!("{}: `{case}` can't be the name of a case", it.name)
             });
+            self.once(case, &it.name, &mut seen);
         }
     }
 
@@ -246,7 +238,11 @@ impl Rules<'_> {
         });
         let mut seen = Vec::new();
         for field in &it.fields {
-            self.inner(&field.name, &it.name, &mut seen);
+            let name = &field.name;
+            self.ensure(names::is_field(name), || {
+                format!("{}: `{name}` can't be a name", it.name)
+            });
+            self.once(name, &it.name, &mut seen);
             self.ty(
                 &format!("{}.{}", it.name, field.name),
                 &field.ty,
@@ -358,8 +354,8 @@ mod tests {
             (named_ty("S").optional(), "", "prfc"),
             (named_ty("E"), "", "prfc"),
             (named_ty("X"), "", ""),
-            (callback.clone(), "", "pr"),
-            (callback.clone().optional(), "", "pr"),
+            (callback.clone(), "", "p"),
+            (callback.clone().optional(), "", "p"),
             (callback.list(), "", ""),
         ] {
             for (lang, wanted) in [(Lang::C, c), (Lang::Js, js)] {

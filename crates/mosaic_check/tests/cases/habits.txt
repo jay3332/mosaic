@@ -221,6 +221,9 @@ component Page { Button("a", on click => { color.accent = #ff0000; look.dark = t
 component Page { state n = 3; Box(width: raw 3px, pad: raw space.sm, on click => print(raw "a"), label: raw "x") }
 >> warning name.unused 1:24 `n`: nothing in `Page` uses the state `n`
 >>   fix (likely): remove it: 1:18 `state n = 3` -> ``
+>> warning access.small_view 1:46 `3px`: this is only 3px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 1:46 `3px` -> `24px`
 
 ## a misspelled token
 theme Mine { color { acent = #aa0000; brand = #aa0000 }  space { medium = 12px } }
