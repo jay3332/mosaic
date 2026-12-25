@@ -43,7 +43,9 @@ Conditions don't count: a path in an `if`, an arm of a `match` or a loop is read
 
 What the parameters of a lambda are depends on what is done with it. There the compiler evaluates the innermost expression around the lambda whose value holds no function, and takes the paths that come up. It does the same around a `var` that changes, and with the call of a function that calls itself. What is done there with the contents of files can need any amount of work, as long as no path and no condition or loop around one depends on it.
 
-#error-rule("asset.constant")[The path of a file isn't known while compiling, or an evaluation that it needs is one that an implementation may give up on.]
+#limit("Paths of one call", "200,000 combinations, 10 million rounds")[An implementation finds the paths of a call for up to 200,000 combinations of the values that the names in it can have, if the evaluations for all of them together need at most 10 million calls and rounds of loops.]
+
+#error-rule("asset.constant")[The path of a file isn't known while compiling, or an implementation may give up on finding it.]
 
 ```mosaic-part
 const names = asset.names("photos")

@@ -162,10 +162,19 @@ struct Run<'r, 'a> {
 }
 
 impl Run<'_, '_> {
-    /// Does the steps from this one on for each value that they have.
+    /// Does the steps from this one on, and counts the combinations of values, also those that lead nowhere.
     fn go(&mut self, at: usize, root: &Piece) -> Result<(), (Span, What)> {
-        let many = (root.e.span, What::Many);
-        self.left.values = self.left.values.checked_sub(1).ok_or(many)?;
+        let before = self.left.values;
+        self.step(at, root)?;
+        if self.left.values == before {
+            let many = (root.e.span, What::Many);
+            self.left.values = before.checked_sub(1).ok_or(many)?;
+        }
+        Ok(())
+    }
+
+    /// Does this step, and for each value that it has, those after it.
+    fn step(&mut self, at: usize, root: &Piece) -> Result<(), (Span, What)> {
         let Some(step) = self.order.get(at).copied() else {
             return match self.evaluate_root(root) {
                 Err((_, What::Wrong)) => {

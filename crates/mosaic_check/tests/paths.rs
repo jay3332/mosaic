@@ -287,6 +287,29 @@ component Page { Column { for i in 0..<1000 { Text(asset.text("${heavy(i) * 0}.m
     assert_eq!(messages(&["0.md"], main), [message]);
 }
 
+/// A call opens files for 200,000 combinations of values, and no more.
+#[test]
+fn many_combinations() {
+    let main = |to: i32| {
+        format!(
+            r#"
+export func texts() -> int {{
+  var n = 0
+  for i in 0..<{to} {{ let k = i % 2; for j in 0..<200 {{ n += asset.text("${{(k + j) % 2}}.md").count }} }}
+  return n
+}}
+"#
+        )
+    };
+    let files = ["0.md", "1.md"];
+    let (program, _) = right(&files, &main(1000));
+    assert_eq!(tables(&program), [files]);
+    let message = "this path can't be computed while the program is built: there are too many";
+    assert_eq!(messages(&files, &main(1001)), [message]);
+    let nothing = "component Page { Column { for i in 0..<2_000_000_000 { for j in 0..<i / 2_000_000_000 { Text(asset.text(\"$j.md\")) } } } }";
+    assert_eq!(messages(&files, nothing), [message]);
+}
+
 fn messages(files: &[&str], main: &str) -> Vec<String> {
     let diagnostics = checked(files, main).diagnostics;
     diagnostics.into_iter().map(|d| d.message).collect()
