@@ -48,7 +48,8 @@ export struct CodePart {
 export func parts(text: string, language: string) -> List<CodePart> =
   parts_of(text, language_called(language))
 
-/// The name of a language as people write it: `code.title("js")` is `"JavaScript"`. Of one that isn't known, it is the name itself.
+/// The name of a language as people write it: `code.title("js")` is `"JavaScript"`. Of one that isn't known, it is the name itself, and of
+/// `text`, which is none, it is empty.
 export func title(language: string) -> string = match short_name(language) {
   case "mosaic" => "Mosaic"
   case "sh" => "Shell"
@@ -67,6 +68,7 @@ export func title(language: string) -> string = match short_name(language) {
   case "css" => "CSS"
   case "sql" => "SQL"
   case "diff" => "Diff"
+  case "text" | "txt" | "plain" => ""
   case _ => language
 }
 
@@ -206,8 +208,8 @@ func mosaic() -> Language = Language(
     spawn struct trait true var while
     """,
   soft: """
-    across app assert bind budget close component computed consume context draw event exists expect explore extern forall gesture given go
-    impl intrinsic judge kernel key layout mutating on out platform private property provide pure raw render route service set state static
+    across app assert at bind budget close component computed consume context draw event exists expect explore extern forall gesture given go
+    impl intrinsic judge keep kernel key layout mutating on out platform private property provide pure raw render route service set state static
     template test theme type use vary verify watch when where window
     """,
   openers: "mount needs semantics spec targets with",
@@ -240,7 +242,8 @@ func toml() -> Language = Language(
   ],
 )
 
-func json_language() -> Language = Language(words: "false null true", quotes: [Quote('"')], has_keys: true)
+func json_language() -> Language =
+  Language(words: "false null true", quotes: [Quote('"'), Quote('\'')], has_keys: true)
 
 func yaml() -> Language = Language(
   .outline,
@@ -686,6 +689,8 @@ struct Reader {
 
   mutating func read_program() {
     learn()
+    if has("#!/", 0) { take(end_of_line(), .comment) }
+    first = next_sign(at)
     while at < chars.count {
       let c = chars[at]
       if c == '\n' {
@@ -727,7 +732,8 @@ struct Reader {
 
   mutating func take_number() -> bool {
     let c = chars[at]
-    let is_fraction = c == '.' && char_at(at + 1).is_digit() && !is_in_word(char_at(at - 1))
+    // Neither in `1..3` nor in `pair.0`.
+    let is_fraction = c == '.' && char_at(at + 1).is_digit() && !is_after_value && char_at(at - 1) != '.'
     if !c.is_digit() && !is_fraction { return false }
     take(end_of_number(), .number)
     last_word = ""
@@ -792,12 +798,14 @@ struct Reader {
 
   /// `#ff8800`, `#include <a.h>`, or only the sign.
   mutating func read_mark() {
-    let end = end_while(is_in_word, from: at + 1)
-    if end == at + 1 || !language.has_colors && !language.has_directives {
+    // `#  define` is the same as `#define`.
+    let from = if language.has_directives && at == first { next_sign(at + 1) } else { at + 1 }
+    let end = end_while(is_in_word, from: from)
+    if end == from || !language.has_colors && !language.has_directives {
       read_sign('#')
       return
     }
-    let name = text(at + 1, end)
+    let name = text(from, end)
     take(end, if language.has_colors { .number } else { .word })
     is_after_value = true
     let next = next_sign(at)
@@ -849,20 +857,19 @@ struct Reader {
     let next = char_at(end)
     let is_member = char_at(at - 1) == '.' && char_at(at - 2) != '.'
     let is_upper = starts_upper(word)
-    // At the start of a line, it goes on with the line above.
-    if is_member && language.has_cases && !is_upper && at - 1 != first && !is_in_value(char_at(at - 2)) {
-      return .number
-    }
+    if is_member && language.has_cases && !is_upper && !is_behind_value() { return .number }
     let is_opened = char_at(next_sign(end)) == '{'
     // The first name in `[string: int]` is a type.
     let is_label = language.has_labels && next == ':' && word != "default" && char_at(at - 1) != '['
     if (!is_member || word == "await") && !is_label {
       match known[if language.ignores_case { word.lower() } else { word }] {
         case word => return .word
-        case soft =>
-          if is_in_front_of_name(end) || is_opened && (last_word == "import" || last_word == "export") {
-            return .word
-          }
+        case soft {
+          // A `{` begins a block, except behind `import`, and in Python, where it is a value.
+          let is_value_opened =
+            is_opened && (last_word == "import" || last_word == "export" || language.line_comment == "#")
+          if is_value_opened || is_in_front_of_name(end) { return .word }
+        }
         case opener => if is_opened { return .word }
         case type => return .type
         case none {}
@@ -875,12 +882,22 @@ struct Reader {
     }
     if next == '(' && (!is_upper || is_constant(word) || language.has_upper_fields) { return .name }
     if is_opened && language.has_block_calls && !is_upper { return .name }
-    if next == '!' && language.has_lifetimes && "([{".contains("${char_at(end + 1)}") { return .name }
+    if next == '!' && language.has_lifetimes && "([{ ".contains("${char_at(end + 1)}") { return .name }
     if !is_upper {
       return if word.ends_with("_t") && language.has_directives { .type } else { .plain }
     }
     if is_constant(word) || language.has_upper_fields && is_field(end, is_member) { return .plain }
     return .type
+  }
+
+  /// Whether a value ends in front of the point of a name. At the start of a line, the one above goes on.
+  func is_behind_value() -> bool {
+    var i = at - 2
+    if at - 1 == first {
+      while i >= 0 && chars[i].is_space() { i -= 1 }
+      if i < 0 { return true }
+    }
+    return is_in_value(char_at(i))
   }
 
   /// `Name` in `person.Name`, `Name: "Ana"` and, at the start of a line, `Name string`. Neither in `http.Handler` where a type belongs.
@@ -895,9 +912,14 @@ struct Reader {
     let i = next_sign(end)
     if i == end { return false }
     let c = char_at(i)
-    if !is_in_word(c) { return "\"'([#.@".contains("$c") }
+    if c == '!' || c == '-' {
+      // `when !open` and `raw -6px`, but neither `state != 3` nor `raw - 1`.
+      let next = char_at(i + 1)
+      return !(next.is_space() || next == '=' || next == '>')
+    }
+    if !is_in_word(c) { return "\"'`([#.@".contains("$c") }
     return match text(i, end_while(is_in_word, from: i)) {
-      case "in" | "is" | "as" | "else" => false
+      case "in" | "is" | "as" | "else" | "for" | "case" => false
       case _ => true
     }
   }
@@ -1419,9 +1441,20 @@ struct Reader {
 /// What a variable of a shell is.
 const variable: CodeKind = .type
 
-/// Whether another command follows a word at the start of one, as in `if grep …`.
+/// Whether another command follows a word at the start of one, as in `if grep …`, or the name of a new one.
 func goes_on_with_command(word: string) -> bool = match word {
-  case "do" | "elif" | "else" | "exec" | "if" | "sudo" | "then" | "time" | "until" | "while" | "!" => true
+  case "do"
+      | "elif"
+      | "else"
+      | "exec"
+      | "function"
+      | "if"
+      | "sudo"
+      | "then"
+      | "time"
+      | "until"
+      | "while"
+      | "!" => true
   case _ => false
 }
 
@@ -1488,6 +1521,10 @@ test "Mosaic" {
     == "word:when plain:hovered sign:{ word:set plain:color sign:= plain:color sign:. plain:accent sign:}"
   expect short("/* a /* b */ c */ extern func f<T: Equatable>(x: T?) -> [string: int]", "mosaic")
     == "comment:/* a /* b */ c */ word:extern word:func name:f sign:< type:T sign:: type:Equatable sign:>( plain:x sign:: type:T sign:?) sign:-> sign:[ type:string sign:: type:int sign:]"
+  expect short("when !a && b != -1 { expect -c == d - 1 }", "mosaic")
+    == "word:when sign:! plain:a sign:&& plain:b sign:!= sign:- number:1 sign:{ word:expect sign:- plain:c sign:== plain:d sign:- number:1 sign:}"
+  expect short("a(\n  .b,\n  1..3 + .5,\n)\n  .c().0", "mosaic")
+    == "name:a sign:( sign:. number:b sign:, number:1 sign:.. number:3 sign:+ number:.5 sign:, sign:) sign:. name:c sign:(). number:0"
   expect short("component Card { needs { \"\"\"\n  a\n  \"\"\" } }", "mosaic")
     == "word:component type:Card sign:{ word:needs sign:{ text:\"\"\"\n  a\n  \"\"\" sign:} sign:}"
 }
@@ -1503,6 +1540,7 @@ test "Shell" {
     == #"name:cat sign:<< text:EOF sign:> plain:a text:x type:$y text:EOF name:ls number:2 sign:>& number:1"#
   expect short(#"a) ls ;; b | c) rm -rf "$(d "e")" ;;"#, "sh")
     == #"plain:a sign:) name:ls sign:;; plain:b sign:| plain:c sign:) name:rm number:-rf text:" sign:$( name:d text:"e" sign:) text:" sign:;;"#
+  expect short("function f { ls; }", "sh") == "word:function name:f sign:{ name:ls sign:; sign:}"
   expect short("x=\$((a << b)); y=(a\n b); z a#b '\$c'", "sh")
     == "plain:x sign:=\$(( plain:a sign:<< plain:b sign:)); plain:y sign:=( plain:a\n b sign:); name:z plain:a#b text:'\$c'"
 }
@@ -1532,6 +1570,7 @@ test "JavaScript" {
     == #"word:const plain:a sign:= text:/[/"]+/g sign:. name:test sign:( plain:b sign:) sign:? plain:a sign:/ plain:b sign:/ plain:c sign:: text:`d sign:${ plain:e sign:+ text:`f` sign:} text:g`"#
   expect short("async function* f({ a = 1 }) { return a.default ?? null }", "js")
     == "word:async word:function sign:* name:f sign:({ plain:a sign:= number:1 sign:}) sign:{ word:return plain:a sign:. plain:default sign:?? word:null sign:}"
+  expect short("#!/usr/bin/env node\nf()", "js") == "comment:#!/usr/bin/env node name:f sign:()"
   expect short("for (const x of xs) x.of = from; /* a", "js")
     == "word:for sign:( word:const plain:x word:of plain:xs sign:) plain:x sign:. plain:of sign:= plain:from sign:; comment:/* a"
 }
@@ -1539,6 +1578,7 @@ test "JavaScript" {
 test "TypeScript" {
   expect short("type A<T> = { b?: string; readonly c: T[] } | 'd'", "ts")
     == "word:type type:A sign:< type:T sign:> sign:= sign:{ plain:b sign:?: type:string sign:; word:readonly plain:c sign:: type:T sign:[] sign:} sign:| text:'d'"
+  expect short("[K in A as `b`]", "ts") == "sign:[ type:K word:in type:A word:as text:`b` sign:]"
   expect short("export interface A extends B<C> { type: number }", "ts")
     == "word:export word:interface type:A word:extends type:B sign:< type:C sign:> sign:{ plain:type sign:: type:number sign:}"
 }
@@ -1560,12 +1600,14 @@ test "Kotlin" {
 }
 
 test "C" {
-  expect short("#include <a.h>\n#define B 1", "c") == "word:#include text:<a.h> word:#define type:B number:1"
+  expect short("#include <a.h>\n# define B 1", "c")
+    == "word:#include text:<a.h> word:# define type:B number:1"
   expect short("size_t n = sizeof(struct a) - 'b'; /* c", "c")
     == "type:size_t plain:n sign:= word:sizeof sign:( word:struct type:a sign:) sign:- text:'b' sign:; comment:/* c"
 }
 
 test "Rust" {
+  expect short("macro_rules! a { }", "rust") == "name:macro_rules sign:! plain:a sign:{ sign:}"
   expect short(#"fn f<'a>(x: &'a str) -> Vec<u8> { println!("{}", 'b', '\''); }"#, "rust")
     == #"word:fn name:f sign:< type:'a sign:>( plain:x sign:: sign:& type:'a type:str sign:) sign:-> type:Vec sign:< type:u8 sign:> sign:{ name:println sign:!( text:"{}" sign:, text:'b' sign:, text:'\'' sign:); sign:}"#
   expect short(##"r#"a "b" c"# b"d" #[derive(Debug)] x != y"##, "rust")
@@ -1582,6 +1624,8 @@ test "Go" {
 test "Python" {
   expect short("@a.b\ndef c(d: int = 1) -> str: return f\"e {g!r} {{ }}\" # j", "python")
     == #"sign:@ plain:a sign:. plain:b word:def name:c sign:( plain:d sign:: type:int sign:= number:1 sign:) sign:-> type:str sign:: word:return text:f"e sign:{ plain:g sign:! plain:r sign:} text:{{ }}" comment:# j"#
+  expect short("match a:\n  case {'b': c}: match = {}", "python")
+    == "word:match plain:a sign:: word:case sign:{ text:'b' sign:: plain:c sign:}: plain:match sign:= sign:{}"
   expect short("print(rb'a\\'b', \"\"\"c\n\"d\" \"\"\", None)", "python")
     == "name:print sign:( text:rb'a\\'b' sign:, text:\"\"\"c\n\"d\" \"\"\" sign:, word:None sign:)"
 }
@@ -1613,7 +1657,10 @@ test "Diff" {
 }
 
 test "names of languages" {
-  expect title("js") == "JavaScript" && title("kt") == "Kotlin" && title("cobol") == "cobol"
+  expect title("js") == "JavaScript"
+    && title("kt") == "Kotlin"
+    && title("cobol") == "cobol"
+    && title("text") == ""
   expect short("let a = 1", "") == "plain:let a = 1" && short("let a = 1", "fortran") == "plain:let a = 1"
   expect short("if", "BASH") == "word:if" && parts("", "js").is_empty
 }
