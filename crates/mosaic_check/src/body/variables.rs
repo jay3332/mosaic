@@ -59,6 +59,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            opened: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -123,6 +124,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            opened: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -215,6 +217,9 @@ impl<'a> Body<'_, 'a> {
                         "only test whether there is a value",
                         *span,
                         test.clone(),
+                    ),
+                    None if var.opened && !self.c.behind_none.contains(&var.span) => diagnostic.note(
+                        "`_` would match `none`, too, so it can stand here only behind an arm for `none`",
                     ),
                     None => {
                         let mut all = vec![var.span];
