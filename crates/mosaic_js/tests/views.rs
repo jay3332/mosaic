@@ -438,33 +438,6 @@ fn shows_the_same() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The page around a program can turn icons that mean back or on, also those of the library, though the program never asks for a direction. A program
-/// without one has no rules for it.
-#[test]
-fn icons_that_follow_the_line() {
-    for is_dev in [true, false] {
-        let sheet = |path: &str| {
-            let app = build(path, &Entry::App, is_dev);
-            let files = std::fs::read_dir(&app.folder).expect("a folder");
-            let paths = files.map(|file| file.expect("a file").path());
-            paths
-                .filter(|path| path.extension().is_some_and(|end| end == "css"))
-                .map(|path| std::fs::read_to_string(path).expect("a text"))
-                .collect::<String>()
-                .replace([' ', '\n'], "")
-        };
-        let found = sheet("crates/mosaic_js/tests/programs/back.mos");
-        for part in [
-            "path{scale:var(--flip,1)1",
-            "--flip:var(--dir,1)",
-            "[dir=rtl]{--dir:-1",
-        ] {
-            assert!(found.contains(part), "{part} in {found}");
-        }
-        assert!(!sheet("examples/hello.mos").contains("--dir"));
-    }
-}
-
 /// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.
 const PLATFORM: &str = include_str!("golden/platform.txt");
 

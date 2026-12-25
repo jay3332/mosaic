@@ -586,6 +586,15 @@ fn result_of_test(source: &str) -> Result<(), Trap> {
 }
 
 #[test]
+fn components_in_other_themes() {
+    check(
+        "other_themes.mos",
+        include_str!("library/other_themes.mos"),
+        "",
+    );
+}
+
+#[test]
 fn measured_texts() {
     check(
         "measure.mos",
