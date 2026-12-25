@@ -61,6 +61,11 @@ block-comment = "/*" (block-comment | !"*/" any-character)* "*/"
 ```
 
 Block comments nest, so a piece of code that has comments can itself be put in one.
+Text that turns the direction of what is shown has to turn it back before the comment ends; #sec("lexical-direction") says how.
+
+A line comment can't hold a carriage return, U+0085, U+2028 or U+2029: some editors begin a new line there, and show the rest of the comment as code. The carriage return of a #nt("line-break") isn't a part of the comment.
+
+#error-rule("syntax.character")[A line comment holds a carriage return, U+0085, U+2028 or U+2029.]
 
 #error-rule("syntax.unclosed_comment")[A block comment isn't closed before the end of the file.]
 #error-rule("syntax.comment")[A line comment starts with `#`, as in other languages.]
@@ -309,6 +314,16 @@ The value is made after indentation is removed: escapes are replaced by the char
 White space that an escape stands for is never removed.
 A raw string has neither escapes nor interpolations, so its value is its text.
 A line break in a literal is always the one character U+000A, whatever the file uses.
+
+=== The direction of text <lexical-direction>
+
+The characters U+202A, U+202B, U+202D and U+202E turn the direction in which the text after them is shown until the next U+202C, and U+2066, U+2067 and U+2068 until the next U+2069.
+Text in a comment or string that turns the direction of what is shown must turn it back before it ends, so that the code after it is shown as it is read: each of these characters needs its own U+202C or U+2069, nested like brackets.
+A block comment is one text, also over several lines. In a string with interpolations each #nt("string-text") is a text of its own, because code stands between them, and so is a character literal.
+An escape such as `\u{2067}` turns nothing in the source.
+
+#error-rule("syntax.character")[A comment, a string without interpolations, a #nt("string-text") or a character literal turns the direction of the text and not back.]
+#error-rule("syntax.character", severity: "warning")[One of them holds U+202A to U+202E or U+2066 to U+2069, and that isn't the error above.]
 
 == Colors <lexical-colors>
 

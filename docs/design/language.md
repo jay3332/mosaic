@@ -27,7 +27,8 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
+Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized. A comment or string that turns the direction of
+what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it back before it ends, and a `//` comment has no carriage return, U+0085, U+2028 or U+2029 in it.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
