@@ -1,17 +1,24 @@
 // A private display whose pixels are a file, so that one can see when a picture is there. Both
 // toolkits are looked at in the same way, and neither of them has to say that it is ready.
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
 import { now } from './client.mjs'
 
 const nap = new Int32Array(new SharedArrayBuffer(4))
-/** Waits without giving anything else in this program a turn, which makes the times more exact. */
-export const rest = (ms) => Atomics.wait(nap, 0, 0, ms)
+/** Waits for half a millisecond, which timers can't. Then everything else in this program has a turn. */
+async function rest() {
+  Atomics.wait(nap, 0, 0, 0.5)
+  await new Promise(setImmediate)
+}
+
+/** The displays that are open. They end with this program, also when somebody stops it. */
+const open = new Set()
+process.on('exit', () => open.forEach((screen) => screen.close()))
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1))
 
 /** Mesa's software for OpenGL, EGL and Vulkan, and nothing of the desktop of whoever runs this. */
 function surroundings(folder) {
@@ -34,6 +41,7 @@ export class Screen {
   /** A display as large as the window. It has no pointer that would be in the picture. */
   static async open(width, height, base = tmpdir()) {
     const screen = new Screen()
+    open.add(screen)
     screen.folder = mkdtempSync(join(base, 'screen-'))
     const key = randomBytes(16).toString('hex')
     const keys = (name, display) => {
@@ -107,15 +115,14 @@ export class Screen {
   }
 
   /**
-   * Looks at the display until nothing has changed for `quiet` ms, and gives the times of the first picture that differs from the
-   * one before `began`, and of the first complete one: it differs in fewer than 100 pixels from the one that stays.
+   * Looks at the display until nothing has changed for `quiet` ms. Gives the times of the first picture that differs from the one
+   * before `began`, and of the first complete one: at most a hundredth of the pixels that have changed in the end are still missing.
    */
-  watch(began, { quiet = 1000, limit = 120_000, least = 1, alive = () => true } = {}) {
+  async watch(began, child, { quiet = 1000, limit = 120_000 } = {}) {
     const before = this.last
     const seen = []
     let spare = Buffer.allocUnsafe(this.size)
     let latest = before
-    let checked = began
     for (;;) {
       this.read(spare)
       const at = now()
@@ -127,17 +134,15 @@ export class Screen {
         spare = Buffer.allocUnsafe(this.size)
       }
       const last = seen.at(-1)
-      if (last && at - last.at > quiet && this.difference(before, latest) >= least) break
+      if (last && at - last.at > quiet && !latest.equals(before)) break
       if (at - began > limit) throw new Error(`no new picture after ${limit / 1000} s`)
-      if (at - checked > 200) {
-        checked = at
-        if (!alive()) throw new Error('the program has ended')
-      }
-      rest(0.5)
+      if (child.exitCode !== null || child.signalCode) throw new Error(`the program has ended with ${child.signalCode ?? child.exitCode}`)
+      await rest()
     }
     this.last = latest
-    const complete = seen.find(({ picture }) => this.difference(picture, latest) < 100)
-    return { first: seen[0].at - began, complete: complete.at - began, changed: this.difference(before, latest), pictures: seen.length }
+    const changed = this.difference(before, latest)
+    const complete = seen.find(({ picture }) => this.difference(picture, latest) * 100 <= changed)
+    return { first: seen[0].at - began, complete: complete.at - began, changed }
   }
 
   /** The picture as a file that everything can open. */
@@ -156,6 +161,7 @@ export class Screen {
   }
 
   close() {
+    if (!open.delete(this)) return
     if (this.file) closeSync(this.file)
     this.bus?.kill()
     this.server?.kill()
@@ -183,12 +189,4 @@ export function memory(pid) {
     } catch {}
   }
   return sum / 1024
-}
-
-export function is_alive(pid) {
-  try {
-    return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'))
-  } catch {
-    return false
-  }
 }

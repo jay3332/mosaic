@@ -6,6 +6,8 @@ export function plan({ count, areas, features }) {
   const first = areas[0]
   const mos = (feature, kind) => `src/${feature.area.snake}/${feature.many.snake}/${feature.snake}_${kind}.mos`
   const slint = (feature, kind) => `ui/${feature.area.kebab}/${feature.many.kebab}/${feature.kebab}-${kind}.slint`
+  // No component has this text by itself.
+  const about = 'Changed by hand a moment ago'
   // How many components set the title of a panel themselves: that is what renaming it has to change.
   const panels = features.flatMap(({ kinds }) => kinds.filter((kind) => ['details', 'editor', 'history', 'chart', 'legend', 'screen'].includes(kind)))
   return {
@@ -15,7 +17,7 @@ export function plan({ count, areas, features }) {
       folder: 'mosaic',
       language: 'mosaic',
       // A text that is on the first page, in the component at the end of the chain: only its area uses it.
-      end: { file: mos(f, 'screen'), from: f.about, to: `${f.about}!` },
+      end: { file: mos(f, 'screen'), from: f.about, to: about },
       // The color of all small print. Nearly every component has some, or uses one that has.
       common: { file: 'src/shared/caption.mos', from: 'color.text_muted', to: 'color.accent' },
       typo: { file: mos(f, 'screen'), from: 'on search(value) => query = value', to: 'on search(value) => queryx = value', says: 'queryx' },
@@ -31,7 +33,7 @@ export function plan({ count, areas, features }) {
     slint: {
       folder: 'slint',
       language: 'slint',
-      end: { file: slint(f, 'screen'), from: f.about, to: `${f.about}!` },
+      end: { file: slint(f, 'screen'), from: f.about, to: about },
       common: { file: 'ui/shared/caption.slint', from: 'Theme.text-muted', to: 'Theme.accent' },
       typo: { file: slint(f, 'screen'), from: 'root.query = value', to: 'root.queryx = value', says: 'queryx' },
       common_typo: { file: 'ui/shared/caption.slint', from: 'Theme.text-muted', to: 'Theme.text-mutedx', says: 'text-mutedx' },

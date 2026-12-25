@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, thread};
 
+use mosaic_c::driver::Links;
 use mosaic_c::whole::{self, Front, Library, Whole};
 use mosaic_c::{Options, Target};
 use mosaic_ir::Optimize;
@@ -36,7 +37,8 @@ fn make() -> Result<String, String> {
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let tree = workspace.checked().program.clone();
-    let output = whole::translate(tree, workspace.sources(), &options, None).map_err(|e| e.to_string())?;
+    let output =
+        whole::translate(tree, workspace.sources(), &options, None).map_err(|e| e.to_string())?;
     let translated = began.elapsed();
     let whole = Whole {
         options: &options,
@@ -45,8 +47,7 @@ fn make() -> Result<String, String> {
         library: Library::Source(&root),
         extra: &[],
         link: &[],
-        include: &[],
-        folders: &[],
+        links: &Links::default(),
         cache: &cache,
         program: &program,
     };

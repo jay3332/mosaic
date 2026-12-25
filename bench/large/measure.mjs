@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Measures how Mosaic's and Slint's tools do with the programs of generate.mjs:
 //
-//   node bench/large/measure.mjs <folder> [preview] [editor] [build] [--rounds 10] [--out results.json]
+//   node bench/large/measure.mjs <folder> [preview] [editor] [check] [build] [release] [libraries] [--rounds 10]
 //
 // README.md says what is measured, and which programs this needs.
 
@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Client, now } from './lib/client.mjs'
-import { is_alive, memory, Screen } from './lib/screen.mjs'
+import { memory, Screen } from './lib/screen.mjs'
 import { builds } from './lib/builds.mjs'
 import { compare, shuffled } from './lib/numbers.mjs'
 
@@ -24,37 +24,35 @@ const only = option('only')?.split(',')
 const pictures = option('pictures')
 const [folder, ...wanted] = words
 if (!folder) {
-  console.error('usage: node measure.mjs <folder> [preview] [editor] [build] [--rounds 10] [--only mosaic,slint] [--out results.json] [--pictures folder]')
+  console.error('usage: node measure.mjs <folder> [preview] [editor] [check] [build] [release] [libraries] [--rounds 10] [--only mosaic,slint] [--out results.json] [--pictures folder]')
   process.exit(1)
 }
-const does = (part) => !wanted.length || wanted.includes(part)
 const base = resolve(folder)
 const plan = JSON.parse(readFileSync(join(base, 'plan.json'), 'utf8'))
-const chosen = (list) => list.filter(({ name }) => !only || only.includes(name))
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const programs = {
   mosaic: process.env.MOSAIC ?? 'mosaic',
   viewer: process.env.SLINT_VIEWER ?? 'slint-viewer',
   server: process.env.SLINT_LSP ?? 'slint-lsp',
+  compiler: process.env.SLINT_COMPILER ?? 'slint-compiler',
 }
 
-const previews = chosen([
+const previews = [
   { name: 'mosaic', title: 'Mosaic', at: 'mosaic', command: [programs.mosaic, 'run', '.'] },
   // Without a setting the viewer takes femtovg, which paints with OpenGL. That is software here, so its software renderer is tried too.
   { name: 'slint', title: 'Slint', at: 'slint', command: [programs.viewer, '--auto-reload', '.'] },
   { name: 'slint-software', title: 'Slint, software renderer', at: 'slint', command: [programs.viewer, '--auto-reload', '.'], env: { SLINT_BACKEND: 'winit-software' } },
-])
+]
 
-const servers = chosen([
+const servers = [
   { name: 'mosaic', title: 'Mosaic', at: 'mosaic', command: [programs.mosaic, 'lsp'] },
   { name: 'slint', title: 'Slint', at: 'slint', command: [programs.server] },
-])
+]
 
 const samples = {}
-const note = (part, name, what, value) => (((samples[part] ??= {})[what] ??= {})[name] ??= []).push(value)
 
-/** Changes a file as an editor does it when it saves, and gives the time just before. */
+/** Writes a file anew, as VS Code does it when somebody saves, and gives the time just before. */
 function save(file, text) {
   const began = now()
   writeFileSync(file, text)
@@ -62,7 +60,7 @@ function save(file, text) {
 }
 
 /** From the start of the program to its picture, then from saving a file to the new picture, for two files. */
-async function preview(tool, isTrial) {
+async function preview(tool, put, isTrial) {
   const steps = plan[tool.at]
   const at = join(base, steps.folder)
   const texts = new Map([steps.end, steps.common].map(({ file }) => [file, readFileSync(join(at, file), 'utf8')]))
@@ -72,11 +70,8 @@ async function preview(tool, isTrial) {
   try {
     const began = now()
     child = spawn(tool.command[0], tool.command.slice(1), { cwd: at, env: { ...screen.env, ...tool.env }, stdio: ['ignore', said, said] })
-    const alive = () => is_alive(child.pid)
-    const put = (what, value) => isTrial || note('preview', tool.name, what, value)
-    // A window that is only one color isn't the program yet.
-    const start = screen.watch(began, { alive, quiet: 1500 })
-    put('start to something in the window', start.first)
+    const start = await screen.watch(began, child)
+    put('start to the window', start.first)
     put('start to the picture', start.complete)
     if (pictures && isTrial) screen.save(join(pictures, `${tool.name}-${plan.count}.ppm`))
     const first = Buffer.from(screen.last)
@@ -84,9 +79,9 @@ async function preview(tool, isTrial) {
     put('memory after the start', memory(child.pid))
     for (const [what, { file, from, to }] of [['a component at the end', steps.end], ['the one that others use', steps.common]]) {
       const text = texts.get(file)
-      const there = screen.watch(save(join(at, file), text.replace(from, to)), { alive })
+      const there = await screen.watch(save(join(at, file), text.replace(from, to)), child)
       if (pictures && isTrial) screen.save(join(pictures, `${tool.name}-${plan.count}-${what.split(' ').at(-1)}.ppm`))
-      const back = screen.watch(save(join(at, file), text), { alive })
+      const back = await screen.watch(save(join(at, file), text), child)
       put(`saved to the picture, ${what}`, there.complete)
       put(`saved to the picture, ${what}`, back.complete)
       put(`pixels that change, ${what}`, there.changed)
@@ -96,7 +91,7 @@ async function preview(tool, isTrial) {
     put('memory after four changes', memory(child.pid))
   } catch (e) {
     const log = readFileSync(join(screen.folder, 'said'), 'utf8').trim()
-    throw new Error(`${tool.title}: ${e.message}${log && `\n${log.slice(-2000)}`}`)
+    throw new Error(`${e.message}${log && `\n${log.slice(-2000)}`}`)
   } finally {
     for (const [file, text] of texts) writeFileSync(join(at, file), text)
     if (child?.exitCode === null && child.signalCode === null) {
@@ -113,10 +108,9 @@ const has = (problems, says) => problems.some(({ message, severity }) => (severi
 /** How long a server has nothing to do before the next question, so that no question waits for the one before. */
 const pause = 700
 
-async function editor(tool, isTrial) {
+async function editor(tool, put) {
   const steps = plan[tool.at]
   const at = join(base, steps.folder)
-  const put = (what, value) => isTrial || note('editor', tool.name, what, value)
   const { end, typo, common_typo, elsewhere, complete, rename, definition, hidden } = steps
   const hiding = readFileSync(join(at, hidden.file), 'utf8')
   // Someone made a mistake in a file that nobody opens here.
@@ -193,34 +187,42 @@ async function editor(tool, isTrial) {
     await wait(2 * pause)
     put('memory', memory(client.process.pid))
   } catch (e) {
-    throw new Error(`${tool.title}: ${e.message}${client.said && `\n${client.said.trim()}`}`)
+    throw new Error(`${e.message}${client.said && `\n${client.said.trim()}`}`)
   } finally {
     writeFileSync(join(at, hidden.file), hiding)
     await client.end()
   }
 }
 
-/** Every tool once in each round, in another order each time. The first turn of each only fills the caches. */
-async function turns(part, tools, run) {
+/** Every tool once in each round, in another order each time. The first turn of each only fills the caches, and looks whether all is well. */
+async function turns(part, { tools, run }) {
+  const failed = {}
   for (let round = 0; round <= rounds; round++) {
     for (const tool of shuffled(tools)) {
-      if (tool.failed) continue
+      if (failed[tool.name]) continue
+      const put = (what, value) => round && (((samples[part] ??= {})[what] ??= {})[tool.name] ??= []).push(value)
       try {
-        await run(tool, round === 0)
+        await run(tool, put, !round)
       } catch (e) {
-        // What can't be measured is said in the table, and the others go on.
-        tool.failed = true
-        ;((samples.failed ??= {})[part] ??= {})[tool.name] = e.message
-        console.error(`${part}: ${e.message}`)
+        // What can't be measured is said below the table, and the others go on.
+        failed[tool.name] = e.message
+        console.error(`${part}: ${tool.title}: ${e.message}`)
       }
     }
     if (round) console.error(`${part}: round ${round} of ${rounds}`)
   }
-  compare(part, samples[part] ?? {}, tools, samples.failed?.[part])
+  samples[part] ??= {}
+  compare(part, samples[part], tools, failed)
+  if (Object.keys(failed).length) samples[part].failed = failed
 }
 
+const parts = {
+  preview: { tools: previews, run: preview },
+  editor: { tools: servers, run: editor },
+  ...builds(base, plan, programs, pictures),
+}
 console.log(`${plan.count} components, ${rounds} rounds, ${new Date().toISOString().slice(0, 10)}`)
-if (does('preview')) await turns('preview', previews, preview)
-if (does('editor')) await turns('editor', servers, editor)
-if (does('build')) await turns('build', chosen(builds(base, plan, programs, pictures)), (tool, isTrial) => tool.run((what, value) => isTrial || note('build', tool.name, what, value), isTrial))
+for (const [part, { tools, run }] of Object.entries(parts)) {
+  if (!wanted.length || wanted.includes(part)) await turns(part, { tools: tools.filter(({ name }) => !only || only.includes(name)), run })
+}
 if (out) writeFileSync(out, `${JSON.stringify({ count: plan.count, rounds, date: new Date().toISOString(), samples }, null, 2)}\n`)
