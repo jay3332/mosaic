@@ -10,7 +10,7 @@ component Card {
     Text(if self.hovered { "$title is hovered" } else { title })
     if self.focused { Text("focused") }
     if is_near { Text("near $seen") }
-    Button(id: "in $title") { "x" }
+    Button(id: "in $title", on click { }) { "x" }
     children
   }
 }

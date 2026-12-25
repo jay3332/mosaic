@@ -5,6 +5,7 @@ component Help {
   /// Read by code that isn't a condition.
   computed how = if can_hover { "rest" } else { "tap" }
   Column(
+    id: "help",
     width: 100px,
     height: 100px,
     opacity: 100%,
@@ -19,13 +20,13 @@ component Help {
 test "a mouse can hover, and that is the usual one" {
   let view = render Help("What it is")
   expect view.text == "rest"
-  expect view.bounds.height == 100px
+  expect view.by_id("help").bounds.height == 100px
 }
 
 test "a finger can't" {
   let view = render Help("What it is") with { can_hover: false }
   expect view.text == "What it is\ntap"
-  expect view.bounds.height == 140px
+  expect view.by_id("help").bounds.height == 140px
 }
 
 test "for a whole test" with { can_hover: false } {
