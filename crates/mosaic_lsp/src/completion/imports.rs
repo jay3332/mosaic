@@ -36,7 +36,9 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
         }
     }
     if before.is_empty() {
-        found.entry("json".into()).or_insert((true, None));
+        for name in ["json", "url"] {
+            found.entry(name.into()).or_insert((true, None));
+        }
     }
     let entries = found.into_iter().map(|(name, (is_module, file))| {
         let kind = if is_module {

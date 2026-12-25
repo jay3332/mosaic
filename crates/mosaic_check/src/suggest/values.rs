@@ -183,6 +183,10 @@ pub(super) const VALUES: &[Foreign] = &[
     ),
     near("crypto", "random.id()", ""),
     near("uuid", "random.id()", ""),
+    near("encodeURIComponent", "url.encode(text)", ""),
+    near("decodeURIComponent", "url.decode(text)", ""),
+    near("btoa", "text.to_bytes().base64()", ""),
+    near("atob", "Bytes.from_base64(text)", ""),
     near("Promise", "", SETTLED),
     // Functions that are members or operators
     near("abs", "x.abs()", MATH),
