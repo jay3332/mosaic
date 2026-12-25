@@ -313,7 +313,8 @@ impl Checker<'_> {
         let mut labeled: Set<CompId> = Set::default();
         let mut under: Vec<(CompId, CompId)> = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            if self.comps[id].is_broken {
+            let info = &self.comps[id];
+            if info.is_broken || self.is_known_right(info.module) {
                 continue;
             }
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();

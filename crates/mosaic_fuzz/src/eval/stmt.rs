@@ -191,7 +191,8 @@ impl Eval<'_> {
                 };
                 let mut value = self.eval(f, value)?;
                 if let (Some(op), Some(before)) = (op, before) {
-                    let result = self.operator(*op, &before, &value)?;
+                    let result = self.operator(*op, &before, &value);
+                    let result = self.paid(result)?;
                     // The result of the operator fits the place by a conversion, as for `r += 0.5`
                     // on a float.
                     value = result;
@@ -353,5 +354,31 @@ impl Eval<'_> {
         };
         var.expect("the variable exists").1 = value;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::{Kind, Program, Root};
+
+    #[test]
+    fn a_text_that_doubles_again_and_again_ends() {
+        let program = Program::empty();
+        let mut eval = Eval::new(&program, 300_000);
+        let mut frame = Frame::default();
+        frame.vars.push((1, Value::text("ab")));
+        let place = Place {
+            root: Root::Local(1),
+            path: Vec::new(),
+            ty: Type::Str,
+        };
+        let value = Expr {
+            kind: Kind::Var(1),
+            ty: Type::Str,
+        };
+        // Without a limit, this would be 128 GB.
+        let block = vec![Stmt::Assign(place, Some(Op::Add), value); 36];
+        assert!(matches!(eval.block(&mut frame, &block), Err(Exit::Fuel)));
     }
 }

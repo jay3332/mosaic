@@ -29,14 +29,16 @@ impl<'a> Checker<'a> {
                     .iter()
                     .any(|w| !w.quiet && self.is_looked_at(w.module));
             let is_other = matches!(self.comps[comp].sort, Sort::Made | Sort::Template(_));
-            if !is_other && is_looked_at && !self.is_stopped() {
+            let waits = self.is_known_right(info.module);
+            if !is_other && !waits && is_looked_at && !self.is_stopped() {
                 self.member_code(comp);
             }
         }
         self.template_bodies();
     }
 
-    fn member_code(&mut self, comp: CompId) {
+    /// Checks everything in a component, service or drawing except for its functions.
+    pub fn member_code(&mut self, comp: CompId) {
         let written = self.comps[comp].written.clone();
         for cell in (0..self.comps[comp].cells.len()).map(|i| CellId(i as u32)) {
             self.cell_code(comp, cell, Span::default());

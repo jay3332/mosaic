@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 4 // changes whenever something here changes
+#define MOS_INTERFACE 5 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -44,7 +44,7 @@ typedef struct mos_font {
   double size, line;
   int32_t weight;
   double tracking;
-  bool italic, tabular;
+  bool italic, tabular, ligatures;
 } mos_font;
 
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
@@ -347,6 +347,7 @@ mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_
 
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
+mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;

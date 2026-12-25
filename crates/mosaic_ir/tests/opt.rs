@@ -188,6 +188,41 @@ fn small_functions_become_part_of_their_callers() {
     );
 }
 
+/// What a `mount` itself defers waits until the instance is removed. What a function defers doesn't, also as a part of a `mount`.
+#[test]
+fn a_function_in_a_mount_keeps_its_end() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let busy = b.state(page, "busy", int(1));
+    let ready = b.state(page, "ready", int(0));
+    let text = b.code(|_| {
+        let both = add(cell(busy, T::INT), cell(ready, T::INT));
+        convert(Conversion::ToString, both, T::STR)
+    });
+    b.view(page, ROOT, View::Node(Box::new(text_node(text))));
+    let load = b.method(page, ROOT, "load", &[], T::VOID, |_| {
+        let end = Stmt {
+            kind: StmtKind::Defer(steps(vec![assign_cell(busy, int(0))])),
+            span: Span::default(),
+        };
+        steps(vec![end, assign_cell(ready, int(1))])
+    });
+    let mount = b.method(page, ROOT, "mount", &[], T::VOID, |f| f.call(load, vec![]));
+    b.program.funcs[mount].is_async = true;
+    b.program.comps[page].mounts.push(mount);
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "mount"),
+        "{
+  {
+    defer {
+      @busy = 0
+    }
+    @ready = 1
+  }
+}"
+    );
+}
+
 #[test]
 fn options_and_variants_that_are_only_looked_into_are_never_made() {
     let mut b = Builder::new();
@@ -280,6 +315,74 @@ fn what_could_stop_the_program_stays() {
             T::INT,
         )
     });
+}
+
+/// A component has cells of its own for what it reads of services and contexts, and reading these can stop the program too.
+#[test]
+fn what_stops_in_a_service_or_context_stays() {
+    let mut b = Builder::new();
+    let default = b.component("Sizes");
+    let sizes = b.program.services.push(Service {
+        name: "sizes".into(),
+        span: Span::default(),
+        methods: vec![],
+        cells: vec![("near".into(), T::INT), ("far".into(), T::INT)],
+        default: Some(default),
+    });
+    let one = b.state(default, "one", int(1));
+    let change = b.method(default, ROOT, "change", &[], T::VOID, |_| {
+        steps(vec![assign_cell(one, int(2))])
+    });
+    b.program.funcs[change].is_async = true;
+    b.program.comps[default].mounts.push(change);
+    let computed = |b: &mut Builder, name, op, by| {
+        let code = b.code(|_| binary(op, cell(one, T::INT), int(by)));
+        b.cell(default, name, T::INT, CellKind::Computed(code))
+    };
+    let cells = vec![
+        computed(&mut b, "near", BinaryOp::BitAnd, 3),
+        computed(&mut b, "far", BinaryOp::Shl, 64),
+    ];
+    b.program.comps[default].kind = CompKind::Service;
+    b.program.comps[default].implements = Some(Implements {
+        service: sizes,
+        methods: vec![],
+        cells,
+    });
+    let mut context = |name: &str, by| {
+        b.program.contexts.push(Context {
+            name: name.into(),
+            ty: T::INT,
+            default: Code::constant(binary(BinaryOp::Div, int(1), int(by))),
+            span: Span::default(),
+        })
+    };
+    let (whole, share) = (context("whole", 1), context("share", 0));
+
+    let page = b.component("Page");
+    b.program.comps[page].consumes = vec![sizes];
+    let mut reads = Vec::new();
+    for (name, kind) in [
+        ("near", CellKind::Service(sizes, 0)),
+        ("far", CellKind::Service(sizes, 1)),
+        ("whole", CellKind::Context(whole)),
+        ("share", CellKind::Context(share)),
+    ] {
+        reads.push(discard(cell(b.cell(page, name, T::INT, kind), T::INT)));
+    }
+    b.method(page, ROOT, "read", &[], T::VOID, |_| steps(reads));
+    b.view(
+        page,
+        ROOT,
+        View::Node(Box::new(text_node(Code::constant(string("x"))))),
+    );
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "read"),
+        "{
+  @far
+  @share
+}"
+    );
 }
 
 #[test]
@@ -1005,6 +1108,8 @@ fn a_block_whose_names_nothing_sets_is_empty() {
         View::Node(Box::new(text_node(Code::constant(text))))
     };
     b.view(page, shown, text(n));
+    // As a lambda in the block that nothing calls anymore. It goes too, also where unused functions stay.
+    b.method(page, shown, "read", &[], T::INT, |_| cell(n, T::INT));
     // The sum may be too large, so it stays. But nothing sets `n` after it.
     let maybe = b.optional(T::INT);
     let names = Pattern::Some(Box::new(Pattern::Bind(PatternVar::Cell(n))));
@@ -1021,7 +1126,7 @@ fn a_block_whose_names_nothing_sets_is_empty() {
     };
     let root = column(vec![branch, text(count)]);
     b.view(page, ROOT, View::Node(Box::new(root)));
-    let after = run(b.finish(), &release());
+    let after = run(b.finish(), &keeping());
     assert_eq!(
         print::component(&after, CompId(0)),
         r#"component Page export {

@@ -27,14 +27,16 @@ pub struct UsedFont {
     pub is_italic: bool,
     /// All digits are equally wide.
     pub is_tabular: bool,
+    /// Letters and signs can be drawn as one.
+    pub has_ligatures: bool,
 }
 
 impl UsedFont {
     /// Reads the name that fonts have in [`crate::replay::Example::widths`]. `None` for a text in several fonts.
     pub fn read(name: &str) -> Option<Self> {
-        let mut parts: Vec<&str> = name.rsplitn(6, ' ').collect();
+        let mut parts: Vec<&str> = name.rsplitn(7, ' ').collect();
         let family = parts.pop()?.to_owned();
-        let [tabular, italic, tracking, weight, size] = parts[..] else {
+        let [ligatures, tabular, italic, tracking, weight, size] = parts[..] else {
             return None;
         };
         let number = |text: &str| Some(text.parse::<Rational>().ok()?.to_f64());
@@ -45,6 +47,7 @@ impl UsedFont {
             tracking: number(tracking)?,
             is_italic: number(italic)? != 0.0,
             is_tabular: number(tabular)? != 0.0,
+            has_ligatures: number(ligatures)? != 0.0,
         })
     }
 }
@@ -234,15 +237,15 @@ mod tests {
     use super::*;
 
     fn font() -> UsedFont {
-        UsedFont::read("system 16 400 0 0 0").expect("a font")
+        UsedFont::read("system 16 400 0 0 0 1").expect("a font")
     }
 
     #[test]
     fn names_of_fonts() {
-        let font = UsedFont::read("Source Sans 3 14 600 1/2 1 0").expect("a font");
+        let font = UsedFont::read("Source Sans 3 14 600 1/2 1 0 1").expect("a font");
         assert_eq!(font.family, "Source Sans 3");
         assert_eq!((font.size, font.weight, font.tracking), (14.0, 600.0, 0.5));
-        assert!(font.is_italic && !font.is_tabular);
+        assert!(font.is_italic && !font.is_tabular && font.has_ligatures);
         assert_eq!(UsedFont::read("several fonts 1"), None);
     }
 

@@ -1,0 +1,38 @@
+//! paint 354 420 --click Commands
+//! wide 612 420 --click Commands
+//! window
+
+export component Preview {
+  state targets = ["Saturn", "Pleiades"]
+  state red = false
+  state searching = false
+  computed commands = [
+    Command("Add a target", group: "Tonight", icon: .plus, keys: "⌘N", run: () => add()),
+    Command("Sort by name", group: "Tonight", icon: .arrow_down_a_z, run: () => targets = targets.sorted()),
+    Command("Start again", group: "Tonight", icon: .rotate_ccw, words: "clear", run: () => targets = []),
+    Command("Red light", group: "View", icon: .moon, words: "night dark", run: () => red = !red),
+  ]
+
+  func add() { targets.push("Orion Nebula") }
+
+  Row(
+    pad: space.xl,
+    gap: space.md,
+    on key(k) {
+      if k.shortcut("k") {
+        searching = true
+      } else if k.shortcut("n") {
+        add()
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Text(targets.join(", "), fill: true, color: if red { color.text_danger } else { color.text })
+    Button(icon: .search, on click => searching = true) { "Commands" }
+    if searching {
+      CommandPalette(commands: commands, on close => searching = false)
+    }
+  }
+}

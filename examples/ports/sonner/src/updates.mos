@@ -128,7 +128,7 @@ test "the last update wins when a polling callback is followed by a message" {
 component Uploading {
   consume toast
   Toaster {
-    Button(on click => toast.custom(id => Text("Custom done"), id: "file")) { "Finish" }
+    Button(on click => toast.custom(_ => Text("Custom done"), id: "file")) { "Finish" }
   }
   mount { toast.loading("Loading", id: "file") }
 }

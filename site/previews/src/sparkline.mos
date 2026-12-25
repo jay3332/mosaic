@@ -1,0 +1,27 @@
+//! paint 354 fit
+
+struct River {
+  name: string
+  gauge: string
+  meters: List<float>
+  computed level: float = meters[meters.count - 1]
+}
+
+const rivers = [
+  River("Aller", gauge: "Celle", meters: [1.42, 1.40, 1.46, 1.44, 1.39, 1.41, 1.38]),
+  River("Leine", gauge: "Hanover", meters: [1.12, 1.15, 1.31, 1.78, 2.24, 2.61, 2.85]),
+  River("Oker", gauge: "Brunswick", meters: [1.21, 1.14, 1.10, 1.02, 0.97, 0.95, 0.92]),
+]
+
+export component Preview {
+  RowList(items: rivers, key: r => r.name, row: r => ListRow(title: r.name, text: r.gauge) {
+    Sparkline(
+      r.meters,
+      label: "Level in the last 7 days",
+      tint: if r.level > 2.5 { color.danger } else { color.accent },
+      width: 96px,
+      height: 32px,
+    )
+    Text("${r.level.fixed(2)} m", font: font.label.numeric)
+  })
+}

@@ -1,0 +1,22 @@
+//! paint 354 fit
+
+component Room {
+  property name: string
+  property packed: int
+  property boxes: int
+  Column(gap: space.sm) {
+    Row(gap: space.sm, font: font.small) {
+      Text(name, font: font.label, fill: true)
+      Text("$packed of $boxes boxes", color: color.text_muted)
+    }
+    Progress(label: "$name, packed", value: float(packed) / float(boxes) * 1x)
+  }
+}
+
+export component Preview {
+  Column(gap: space.xl) {
+    Room(name: "Kitchen", packed: 8, boxes: 8)
+    Room(name: "Study", packed: 9, boxes: 14)
+    Room(name: "Attic", packed: 3, boxes: 22)
+  }
+}

@@ -1,22 +1,19 @@
-//! The app with a server behind it: it asks who is there, and bookings are kept by the server.
+//! The app with a server behind it: it asks who is there, and bookings are kept by the server. For this one, the window in `main.mos` shows
+//! `Online()` in the place of `Router()`.
 
 import demo_server.{DemoHttp}
-import frame.{Frame}
 import server_trips.{ServerTrips}
 import session.{ServerSession, session}
-import theme.{Ink}
 import trips.{trips}
 
-app FernwehOnline {
-  id = "com.example.fernweh.online"
-  title = "Fernweh"
-  theme = Ink
+/// What is inside asks a server, and not what lies in the app.
+export component Online {
   // Without this line the app talks to the server of the original, which listens at localhost:8080.
-  provide http = DemoHttp()
-  provide session = ServerSession()
-  provide trips = ServerTrips()
-
-  route "/*rest" => Frame()
-
-  window Main(width: 1080px, height: 820px, min_width: 320px) { Router() }
+  provide http = DemoHttp() {
+    provide session = ServerSession() {
+      provide trips = ServerTrips() {
+        Box(width: .fill, height: .fill) { Router() }
+      }
+    }
+  }
 }

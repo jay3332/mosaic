@@ -1,0 +1,28 @@
+//! Pages come from the site one by one, as JSON.
+
+import address.{site}
+import json
+
+/// Why a page can't be shown.
+export enum LoadError {
+  /// There is no page at this address.
+  case missing
+  case network(HttpError)
+  /// The file isn't what this version of the program expects.
+  case unreadable
+
+  computed message: string = match self {
+    case missing => "There is nothing at this address."
+    case network(e) => e.message
+    case unreadable => "The page has another form than expected. Load the site again."
+  }
+}
+
+/// The JSON file with this name, as a value of the type that is asked for.
+export async func load<T: Codable>(name: string) -> Result<T, LoadError> needs { http } {
+  match await http.get("$site/$name.json") {
+    case ok(answer) => return json.decode<T>(answer.body).map_error(_ => LoadError.unreadable)
+    case error(.status(404, _)) => return .error(.missing)
+    case error(e) => return .error(.network(e))
+  }
+}

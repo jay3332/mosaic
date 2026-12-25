@@ -1,0 +1,373 @@
+//! How the parts of a document look.
+
+import catalog.{part_of}
+import content.{Block, Card, File, Member, NoteKind, Part, Words, parts}
+import floor.{Tile, tablet}
+import formal.{Judgment, Rules}
+import formula.{Equations}
+import icons.{Icons}
+import pictures.{LookTile, Preview, Shots, picture, wide}
+import pieces.{Pieces, cut_of}
+import place.{Place}
+import sizes.{sizes}
+import table.{Table}
+import words.{Listing, Program, Sentence}
+
+/// What stands in one tile of a document, or in several that belong together.
+export component PartView {
+  property part: Part
+  /// How much of the space at its start is taken by the band of a note.
+  property band: px = 0px
+  consume sizes
+
+  if part.is_text {
+    // Below a heading alone comes a program or a table, to which it belongs.
+    Tile(
+      pad_top: raw 28px,
+      pad_bottom: raw if part.id != "" && part.blocks.count == 1 { 18px } else { 32px },
+    ) { Blocks(part.blocks) }
+  } else {
+    match part.blocks[0] {
+      case program(name, code) => Listing(name: name, code: code, band: band)
+      case table(head, at_end, is_long, rows) =>
+        Table(head: head, at_end: at_end, is_long: is_long, rows: rows)
+      case members(all) {
+        Column(background: color.line, gap: sizes.joint) {
+          for member in all key member.id { MemberView(member) }
+        }
+      }
+      case note(kind, blocks) => Note(kind: kind, blocks: blocks)
+      case cards(title, id, cards, is_gallery) =>
+        Cards(title: title, id: id, cards: cards, is_gallery: is_gallery)
+      case files(all) => Files(files: all)
+      case preview(label, is_window, narrow, wide) =>
+        Preview(label: label, is_window: is_window, narrow: narrow, wide: wide)
+      case looks(says, all) {
+        // Four of them in one row, two rows or four, so that none has a hole beside it.
+        Grid(
+          columns: if window.width >= 1600px { 4 } else if window.width >= tablet { 2 } else { 1 },
+          gap: sizes.joint,
+          background: color.line,
+        ) {
+          for look in all key look.theme { LookTile(look, says: says) }
+        }
+      }
+      case formula(lines) {
+        Tile(pad_y: raw 20px) { Equations(lines) }
+      }
+      case icons(all) => Icons(icons: all)
+      case shots(name, title) => Shots(name: name, title: title)
+      case _ {}
+    }
+  }
+}
+
+/// Text from top to bottom.
+component Blocks {
+  property blocks: List<Block>
+  property gap: px = space.text
+  consume sizes
+
+  Column(gap: self.gap) {
+    for (i, block) in blocks.enumerated() key i {
+      match block {
+        case heading(level, id, words, number) => Heading(level: level, id: id, number: number, words: words)
+        case text(words, is_lead) {
+          if is_lead {
+            Sentence(words, font: sizes.lead_font, color: color.text, max_width: sizes.text * 28 * 1.28)
+          } else {
+            Sentence(words, max_width: sizes.text * 35)
+          }
+        }
+        case list(marks, items) {
+          Column(role: .list, gap: raw 8px) {
+            for (i, item) in items.enumerated() key i { Item(mark: marks.get(i), blocks: item) }
+          }
+        }
+        case program(_, code) {
+          Program(code, background: color.surface_sunken, pad_x: sizes.tile, pad_y: raw 20px)
+        }
+        case table(head, at_end, is_long, rows) =>
+          Table(head: head, at_end: at_end, is_long: is_long, rows: rows)
+        case note(kind, blocks) => Note(kind: kind, blocks: blocks)
+        case rules(all) => Rules(rules: all)
+        case judgment(form, says) => Judgment(form: form, says: says)
+        case line {
+          Box(pad_y: raw 10px) {
+            Box(width: .fill, height: sizes.joint, background: color.line)
+          }
+        }
+        case _ {}
+      }
+    }
+  }
+}
+
+/// A heading that a link can lead to.
+component Heading {
+  property level: int
+  property id: string
+  property number: string? = none
+  property words: List<Words>
+  consume sizes
+
+  Place(id: id, pad_top: raw if level > 2 { 10px } else { 0px }) {
+    Sentence(
+      if let n = number { [Words(text: "$n ")].concat(words) } else { words },
+      font: if level <= 2 { sizes.heading_font } else { sizes.subheading_font },
+      color: color.text,
+      role: .heading,
+      level: level,
+    )
+  }
+}
+
+/// One thing in a list, beside its mark or a small square.
+component Item {
+  property mark: string?
+  property blocks: List<Block>
+  consume sizes
+
+  Row(role: .list_item, align: .start, gap: sizes.text * 0.35) {
+    if let mark = mark {
+      Text(
+        mark,
+        font: sizes.body_font,
+        color: color.text_body,
+        min_width: sizes.text * 1.35,
+        pad_end: sizes.text * 0.3,
+        text_align: .end,
+      )
+    } else {
+      Box(
+        width: sizes.text * 1.35,
+        height: sizes.text * 1.55,
+        pad_end: sizes.text * 0.45,
+        align: .center,
+        hidden: true,
+      ) { Box(size: sizes.text * 0.36, background: color.cyan) }
+    }
+    Blocks(blocks, fill: true)
+  }
+}
+
+/// Something in the library: what one writes, and what it does.
+component MemberView {
+  property member: Member
+  consume router, sizes
+  computed is_meant = member.id != "" && part_of(router.path) == member.id
+
+  Place(
+    id: member.id,
+    background: color.surface,
+    pad_x: sizes.tile,
+    pad_y: raw 14px,
+    when is_meant { set border_start = Border(color.cyan, 4px)  set pad_start = sizes.tile - 4px },
+  ) {
+    Column(gap: raw 4px) {
+      Row(gap: raw 16px, justify: .between, align: .center) {
+        Program(member.code, font: sizes.code_font.with(line: sizes.code * 1.5))
+        if let colors = member.colors { Swatches(light: colors.0, dark: colors.1) }
+      }
+      if !member.docs.is_empty { Sentence(member.docs, max_width: sizes.text * 35) }
+    }
+  }
+}
+
+/// What a token for a color is in light and in dark.
+component Swatches {
+  property light: Color
+  property dark: Color
+  Row(
+    role: .image,
+    label: "${light.hex()} in light, ${dark.hex()} in dark",
+    border: Border(color.line, 1px),
+  ) {
+    for c in [light, dark] { Box(width: 32px, height: 20px, background: c) }
+  }
+}
+
+/// Something beside the text, with a band whose color says what it is about.
+component Note {
+  property kind: NoteKind
+  property blocks: List<Block>
+  consume sizes
+  computed band: Color = match kind {
+    case plain => color.cyan
+    case example => color.indigo
+    case choice | limit => color.green
+    case open | warning => color.orchid
+    case algorithm | stop => color.violet
+    case error => color.text_wrong
+  }
+  // What can go wrong stands in lists, close together.
+  computed is_brief = kind is .error || kind is .warning || kind is .stop || kind is .limit
+  computed all = parts(blocks)
+
+  Column(role: .region, border_start: Border(band, 6px), background: color.line, gap: sizes.joint) {
+    for (i, part) in all.enumerated() key i {
+      if part.is_text {
+        Box(
+          pad_x: sizes.tile,
+          pad_start: sizes.tile - 6px,
+          pad_top: raw if is_brief || i > 0 { 12px } else { 22px },
+          pad_bottom: raw if is_brief || i < all.count - 1 { 12px } else { 26px },
+          background: color.surface,
+        ) {
+          Blocks(part.blocks, gap: if is_brief { 0px } else { space.text }, width: .fill)
+        }
+      } else {
+        PartView(part, band: 6px)
+      }
+    }
+  }
+}
+
+/// Pages with a few words about each.
+component Cards {
+  property title: string
+  property id: string
+  property cards: List<Card>
+  property is_gallery: bool
+  consume sizes
+
+  Column(background: color.line, gap: sizes.joint) {
+    if title != "" {
+      Heading(
+        level: 2,
+        id: id,
+        words: [Words(title)],
+        background: color.surface,
+        pad_x: sizes.tile,
+        pad_top: raw 28px,
+        pad_bottom: raw 16px,
+      )
+    }
+    if is_gallery {
+      // The last row may have room left, so the joints belong to the cards here.
+      Grid(
+        columns: .fit(min: 270px),
+        gap: sizes.joint,
+        role: .list,
+        background: color.surface,
+        clip: true,
+        fill: true,
+      ) {
+        for card in cards key card.to { Framed(card) }
+      }
+    } else {
+      Column(background: color.line, gap: sizes.joint, role: .list, fill: true) {
+        for card in cards key card.to { Line(card, fill: card.to == cards.last?.to) }
+      }
+    }
+  }
+}
+
+/// A page in a list: its name, and beside it what it is about.
+component Line {
+  property card: Card
+  consume sizes
+  state inside = false
+
+  Grid(
+    columns: if window.width >= tablet { [3fr, 7fr] } else { 1 },
+    gap: raw 20px,
+    line_gap: raw 2px,
+    align: .baseline,
+    href: card.to,
+    pad_x: sizes.tile,
+    pad_y: raw 13px,
+    background: if inside { color.accent } else { color.surface },
+    animate: motion.quick,
+    on hover(now) => inside = now,
+  ) {
+    Name(card, color: if inside { color.on_accent } else { color.text })
+    if !card.about.is_empty {
+      let shade = if inside { color.on_accent } else { color.text_muted }
+      Sentence(card.about, color: shade, accent: shade)
+    }
+  }
+}
+
+/// A page with a picture of what it is about.
+component Framed {
+  property card: Card
+  consume sizes
+  state inside = false
+
+  Column(
+    href: card.to,
+    gap: raw 2px,
+    pad_bottom: raw 18px,
+    shadow: Shadow([ShadowLayer(0px, 0px, 0px, sizes.joint, color.line)]),
+    background: if inside { color.accent } else { color.surface },
+    animate: motion.quick,
+    on hover(now) => inside = now,
+  ) {
+    Column(border_bottom: Border(color.line, sizes.joint)) {
+      if card.picture != "" {
+        Image(picture("shots/${card.picture}-card"), label: .decorative, width: .fill, aspect: wide)
+      } else {
+        Pieces(
+          picture: cut_of(card.piece),
+          joint: Stroke(sizes.joint, color.line),
+          width: .fill,
+          aspect: wide,
+          clip: true,
+          hidden: true,
+        )
+      }
+    }
+    Column(gap: raw 2px, pad_x: sizes.tile, pad_top: raw 12px) {
+      Name(card, color: if inside { color.on_accent } else { color.text })
+      let shade = if inside { color.on_accent } else { color.text_muted }
+      Sentence(card.about, color: shade, accent: shade)
+    }
+  }
+}
+
+/// The name of a page in a list.
+component Name {
+  property card: Card
+  property color: Color
+  consume sizes
+  Text(
+    card.title,
+    // A lower line for the letters of programs, which would push the text beside them down.
+    font: if card.is_code {
+      sizes.inline_code_font.with(line: sizes.text * 1.3, weight: 500)
+    } else {
+      sizes.body_font.medium
+    },
+    color: self.color,
+  )
+}
+
+/// The files of a program, with the number of their lines.
+component Files {
+  property files: List<File>
+  consume sizes
+
+  Grid(
+    columns: .fit(min: sizes.text * 9.6),
+    gap: sizes.tile * 2,
+    line_gap: 0px,
+    role: .navigation,
+    label: "Files",
+    pad_x: sizes.tile,
+    pad_y: raw 18px,
+    background: color.surface,
+  ) {
+    for file in files key file.to {
+      Row(justify: .between, height: sizes.text * 1.9, href: file.to) {
+        Text(
+          file.name,
+          font: sizes.inline_code_font,
+          color: color.text,
+          when hovered { set underline = true },
+        )
+        Text("${file.lines}", font: sizes.body_font.with(tabular: true), color: color.text_muted)
+      }
+    }
+  }
+}

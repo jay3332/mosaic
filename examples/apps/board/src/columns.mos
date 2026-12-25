@@ -56,6 +56,7 @@ export component Columns {
   state said = ""
 
   computed found = board.tasks.filter(t => t.matches(query))
+  computed wide = self.width >= 600px
 
   func cards(stage: Stage) -> List<Task> = found.filter(t => t.stage == stage)
 
@@ -121,10 +122,18 @@ export component Columns {
       return false
     },
   ) {
-    Row(role: .banner, height: control.bar, pad_x: space.xl, gap: space.lg, border_bottom: color.line) {
-      Heading("Summer release", level: 1, font: font.heading, fill: true)
-      SearchField(label: "Search cards", value: bind query, max_width: 260px)
-      Button(use Primary, icon: .plus, on click => adding = .ideas) { "New card" }
+    Column(role: .banner, pad_x: space.xl, border_bottom: color.line) {
+      Row(height: control.bar, gap: space.lg) {
+        Heading("Summer release", level: 1, font: font.heading, overflow: .ellipsis, fill: true)
+        if wide {
+          SearchField(label: "Search cards", value: bind query, width: 260px)
+        }
+        Button(use Primary, icon: .plus, on click => adding = .ideas) { "New card" }
+      }
+      // On a phone it has a line of its own, or there would be room for three letters.
+      if !wide {
+        SearchField(label: "Search cards", value: bind query, pad_bottom: space.md)
+      }
     }
     Scroll(axis: .horizontal, fill: true) {
       provide today = day {
@@ -188,6 +197,9 @@ component StageColumn {
 
   Column(
     width: column_width,
+    // `z` counts among the children of one view, so the column has to rise with its card, or the
+    // card would go below the columns after it.
+    z: if tasks.any(t => t.id == trip?.id) { 1 } else { 0 },
     gap: space.sm,
     pad: space.sm,
     radius: radius.lg,
@@ -286,11 +298,13 @@ component TaskCard {
     hint: "Alt with an arrow key moves the card",
     offset_x: offset?.x ?? 0px,
     offset_y: offset?.y ?? 0px,
-    z: if held { 10 } else { 0 },
+    z: if held { 1 } else { 0 },
     rotate: if held { 2deg } else { 0deg },
     shadow: if held { shadow.lg } else { shadow.sm },
     cursor: if held { .grabbing } else { .pointer },
     animate: if held { .instant } else { motion.settle },
+    // It is in the hand and not a pressed button any more.
+    when held { set background = color.surface_raised },
     on click => open(),
     on drag(d) => carry(d),
     on key(k) {
@@ -366,7 +380,7 @@ test "moves a card with the keyboard, and takes it back" {
 test "drags a card to the next column" {
   let view = render Columns() at (1400px, 900px)
   view.find(.button, "Words A name for the shared list").drag(Point(300px, 0px))
-  expect view.has(.group, "In progress, 3 cards")
+  expect view.has(.group, "Doing, 3 cards")
 }
 
 test "searching hides what doesn't fit" {

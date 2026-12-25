@@ -1,6 +1,6 @@
 //! Tests of Net.
 
-import frame.midend.{Midend, made, opened}
+import frame.midend.{Midend, opened}
 import frame.puzzle.{Input, Spot}
 import frame.random.{Random}
 import frame.saving.{SaveError, game_from, save_text}

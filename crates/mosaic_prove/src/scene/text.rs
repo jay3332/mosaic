@@ -74,12 +74,12 @@ impl Machine<'_> {
         }
     }
 
-    /// The parts of a font: family, size, line, weight, tracking, italic, tabular.
+    /// The parts of a font: family, size, line, weight, tracking, italic, tabular, ligatures.
     fn font_part(&mut self, font: &Value, index: usize) -> Value {
         let ty = match index {
             0 => TypeTable::STR,
             3 => TypeTable::INT,
-            5 | 6 => TypeTable::BOOL,
+            5..=7 => TypeTable::BOOL,
             _ => TypeTable::FLOAT,
         };
         self.part(font, index, ty)
@@ -102,7 +102,7 @@ impl Machine<'_> {
             numbers.push(self.num(&part));
         }
         let mut truths = Vec::new();
-        for index in [5, 6] {
+        for index in [5, 6, 7] {
             let part = self.font_part(font, index);
             truths.push(self.truth(&part));
         }

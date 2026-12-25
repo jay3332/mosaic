@@ -10,10 +10,15 @@ export context texts: Texts = english
 export func texts_for(language: string) -> Texts =
   if language.lower().split("-").first == "de" { german } else { english }
 
+const english_months: List<string> = [
+  "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+  "November", "December",
+]
+
 export const english: Texts = Texts(
-  months: Date.month_names,
-  short_months: Date.month_names.map(m => m.slice(0, 3)),
-  weekdays: Weekday.cases.map(d => d.title),
+  months: english_months,
+  short_months: english_months.map(m => m.slice(0, 3)),
+  weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
   short_weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
   day: n => "$n",
   time_of_day: time => match time {

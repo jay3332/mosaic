@@ -157,6 +157,7 @@ fn random_style(random: &mut Random, ligatures: Family) -> TextStyle {
         italic: random.below(5) == 0,
         tracking: random.pick(&[0.0, 0.0, 0.0, 1.5, -0.5]),
         tabular: random.below(5) == 0,
+        ligatures: random.below(5) != 0,
         color: random.below(3) as u16,
     }
 }

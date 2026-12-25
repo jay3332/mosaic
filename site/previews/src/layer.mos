@@ -1,0 +1,37 @@
+//! paint 300 120 --click React
+
+const answers: List<(IconData, string)> =
+  [(.heart, "Love it"), (.thumbs_up, "Good"), (.party_popper, "Hurray"), (.croissant, "On my way")]
+
+export component Preview {
+  state is_open = false
+  state given: IconData = .face_slightly_smiling_plus
+
+  func give(icon: IconData) {
+    given = icon
+    is_open = false
+  }
+
+  Row(gap: space.sm, width: .hug) {
+    Text(
+      "The bread is out of the oven!",
+      pad: Insets.xy(space.lg, space.md),
+      background: color.surface_sunken,
+      radius: radius.xl,
+    )
+    IconButton(icon: given, label: "React", expanded: is_open, on click => is_open = true)
+    if is_open {
+      Layer(anchor: .below_end, gap: space.sm, on dismiss => is_open = false) {
+        Row(
+          pad: space.xs,
+          background: color.surface_raised,
+          border: color.line,
+          radius: radius.full,
+          shadow: shadow.md,
+        ) {
+          for (icon, name) in answers key name { IconButton(icon: icon, label: name, on click => give(icon)) }
+        }
+      }
+    }
+  }
+}

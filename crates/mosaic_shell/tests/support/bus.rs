@@ -7,6 +7,11 @@ use super::{Folder, Running};
 
 /// A Python that has the bindings, which only belong to one of the installed versions.
 pub fn python(script: &Path) -> Option<String> {
+    python_for(script, &[])
+}
+
+/// The same for a script that needs other bindings for these arguments.
+pub fn python_for(script: &Path, words: &[&str]) -> Option<String> {
     let names = [
         "python3",
         "/usr/bin/python3",
@@ -16,7 +21,11 @@ pub fn python(script: &Path) -> Option<String> {
     ];
     let has = |name: &&str| {
         let mut command = Command::new(name);
-        command.arg(script).arg("check").stderr(Stdio::null());
+        command
+            .arg(script)
+            .args(words)
+            .arg("check")
+            .stderr(Stdio::null());
         command.status().is_ok_and(|s| s.success())
     };
     let found = names.iter().copied().find(has);
@@ -31,12 +40,17 @@ pub fn python(script: &Path) -> Option<String> {
 
 /// Starts a bus, and returns its address with it.
 pub fn start(folder: &Folder) -> (Running, String) {
+    start_as(folder, "bus")
+}
+
+/// The same with another name for its files.
+pub fn start_as(folder: &Folder, name: &str) -> (Running, String) {
     // No folder with services: nothing but what a test starts.
-    let config = folder.join("bus.conf");
+    let config = folder.join(&format!("{name}.conf"));
     let text = format!(
         "<busconfig><type>session</type><listen>unix:path={}</listen><policy context=\"default\">\
          <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
-        folder.join("bus").display()
+        folder.join(name).display()
     );
     std::fs::write(&config, text).unwrap();
     let mut bus = Running::start(

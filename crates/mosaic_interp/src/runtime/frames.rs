@@ -104,7 +104,25 @@ impl Runtime {
                 "what the program does after a layout leads to another layout, without an end";
             self.stop(Trap::new(Code::TurnEndless, message).in_turn(|| "a frame".to_owned()));
         }
+        if self.images.are_many() {
+            self.forget_pictures();
+        }
         frame
+    }
+
+    /// Frees the pictures that the program has made and that no window shows any more.
+    fn forget_pictures(&mut self) {
+        let mut shown = std::collections::HashSet::new();
+        for window in &self.windows {
+            window.scene.each_image(&mut |image| {
+                shown.insert(image);
+            });
+        }
+        for image in self.images.forget(&shown) {
+            for window in &mut self.windows {
+                window.scene.set_image(image, None);
+            }
+        }
     }
 
     /// Something happened to a window, such as a key press. False if nothing in it had a use for this.
