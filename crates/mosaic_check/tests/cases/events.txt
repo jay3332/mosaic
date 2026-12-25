@@ -688,3 +688,29 @@ component Page {
 >> component.unknown_argument 6:32 `change`: `TextField` has no property `change`
 >>   note: `change` is an event, which is handled with `on change => …`
 >>   fix (likely): handle the event: 6:32 `change: text => ` -> `on change(text) => `
+
+## a state with a condition that is bound
+type Word = string where self.count >= 1
+
+component App {
+  state word: Word = "a"
+  TextField("word", value: bind word)
+}
+>> bind.type 5:33 `word`: this is a `string`, and `word` is a `Word`
+>>   note: a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it
+
+## an event whose value has the name of the state
+component Item {
+  event pick(id: int)
+  Button("a", on click => pick(1))
+}
+component Page {
+  state id = 0
+  state names: List<string> = []
+  Column {
+    Item(on pick(id) => id = id)
+    Item(on pick(id) => self.id = id)
+    for names in [["a"], ["b"]] { Item(on pick => names.push("c")) }
+    Text("$id ${names.count}")
+  }
+}

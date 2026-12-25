@@ -21,7 +21,7 @@ large stack, because syntax trees can be deep.
 | `packages`, `documents`, `library`, `uri` | Open packages and documents, files of the standard library, addresses |
 | `analysis` | What checking has found out, and the thread that checks whole packages |
 | `diagnostics` | Problems, and only those that the editor doesn't know yet |
-| `completion` | `place`: what can stand at the cursor, from the tokens around it. `values`: names that the checker knows. `words`: words of the language. `imports`: other modules. `entry`: one line of the list |
+| `completion` | `place`: what can stand at the cursor, from the tokens around it. `next`: what a line that has begun goes on with. `values`: names that the checker knows. `words`: words of the language. `imports`: other modules. `entry`: one line of the list |
 | `hover`, `signature`, `hints`, `tokens` | What helps with reading |
 | `declared`, `facts`, `pictures`, `theme` | Signatures and documentation, what `spec` can ask about, squares of colors and pictures of icons, the colors of tokens |
 | `definition`, `references`, `highlight`, `rename`, `symbols`, `fuzzy` | From names to places |

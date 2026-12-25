@@ -10,7 +10,7 @@ use mosaic_ir::style::{Cond, Constant, Slot, Source, Style, StyleValue, Styles};
 use mosaic_ir::{
     CellId, CompId, CompUse, Const, Expr, ExprKind, Node, Program, ThemeId, TokenId, Ty, View,
 };
-use mosaic_js::css::{Css, Leaf, Meaning, Sheet, Static, Target, ViewCss, ViewId, What};
+use mosaic_js::css::{Count, Css, Leaf, Meaning, Sheet, Static, Target, ViewCss, ViewId, What};
 
 use super::program::{Made, number};
 
@@ -104,7 +104,7 @@ impl<'p> Views<'p> {
                 self.known.insert(address(&**node), (id, style));
                 for child in &node.children {
                     let child = self.add(css, comp, child);
-                    css.put(id, child, true);
+                    css.put(id, child, Count::One);
                 }
                 id
             }
