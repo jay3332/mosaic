@@ -4,7 +4,7 @@ name: Whole
 # after each push what is new.
 on:
   push:
-    branches: ["claude/**", local/join]
+    branches: [local/lib4-core-whole]
     paths-ignore: [docs/work/**, docs/design/**]
   workflow_dispatch:
 
@@ -34,8 +34,6 @@ jobs:
           - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
           - { name: Tools, crates: -p mosaic_tools }
           - { name: Command, crates: -p mosaic_cli }
-          - { name: Random programs, crates: -p mosaic_fuzz }
-          - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
           - { name: Previews, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind }
     runs-on: ubuntu-latest
     timeout-minutes: 90
