@@ -40,6 +40,8 @@ pub struct Settings {
     pub stops: u32,
     /// Which features may be there.
     pub allowed: Features,
+    /// Whether programs may print how large views are and where. Some backends don't know.
+    pub measures: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +52,7 @@ impl Default for Settings {
             mixing: 75,
             stops: 15,
             allowed: Features::all(),
+            measures: true,
         }
     }
 }

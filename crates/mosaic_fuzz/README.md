@@ -61,7 +61,7 @@ The program for `c` is the core of the runtime with the stand-ins of its own tes
 
 All but `page` run programs without an interface. The generators can say what they can't make yet: such a program is left out and not a finding.
 
-`page` compares what a program does: what it prints, the texts in it, what a screen reader is told, and how it stops. The stand-in is `crates/mosaic_js/runtime/dom`. It knows sizes only roughly, so programs that ask for them can differ, and how a page looks is a question for the tests in a real browser.
+`page` compares what a program does: what it prints, the texts in it, what a screen reader is told, and how it stops. The stand-in is `crates/mosaic_js/runtime/dom`. It doesn't lay out, so the programs of such a run never print where something is and how large, and are others than without `page`. How a page looks is a question for the tests in a real browser.
 
 ```sh
 cargo run --release -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c

@@ -209,6 +209,12 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             _ => return Err(format!("there is no option {arg}")),
         }
     }
+    #[cfg(feature = "js")]
+    {
+        // The stand-in for a browser doesn't lay out.
+        let is_page = |part: &String| [false, true].map(Page::name).contains(&part.as_str());
+        o.set.measures = !o.parts.iter().any(is_page);
+    }
     Ok(o)
 }
 
