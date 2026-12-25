@@ -1,8 +1,8 @@
 //! The programs in `docs/design/websites.md` that are made of a folder of texts. What stands there and isn't here waits for its own step: `site`, a `for`
 //! around `route`, `Redirect`, `feed`, `facts` and `url`.
 
-import markdown.{Block, Markdown}
 import markdown
+import markdown.{Block, Markdown}
 
 // A blog
 
@@ -12,7 +12,8 @@ struct Post {
   draft: bool = false
 }
 
-const posts = markdown.files<Post>("posts", at: name => "/$name")
+const posts = markdown
+  .files<Post>("posts", at: name => "/$name")
   .filter(post => !post.head.draft)
   .sorted(by: post => post.head.day)
   .reversed()
@@ -21,7 +22,9 @@ app Blog {
   title = "Ana cooks"
   route "/" => Home()
   route "/:name" => PostNamed(name: route.name)
-  window Main { Scroll { Router() } }
+  window Main {
+    Scroll { Router() }
+  }
 }
 
 component PostNamed {
@@ -43,10 +46,12 @@ component Home {
 
 component PostPage {
   property post: markdown.File<Post>
-  page(title: "${post.title} · Ana cooks", description: markdown.summary(post.text), picture: post.head.picture)
-  Page(title: post.title, subtitle: post.head.day.text(.long), max_width: 720px) {
-    Markdown(post.text)
-  }
+  page(
+    title: "${post.title} · Ana cooks",
+    description: markdown.summary(post.text),
+    picture: post.head.picture,
+  )
+  Page(title: post.title, subtitle: post.head.day.text(.long), max_width: 720px) { Markdown(post.text) }
 }
 
 test "a blog" {
@@ -64,7 +69,8 @@ test "a blog" {
 
 struct Chapter { order: int = 0 }
 
-const chapters = markdown.files<Chapter>("chapters", at: name => "/$name").sorted(by: chapter => chapter.head.order)
+const chapters =
+  markdown.files<Chapter>("chapters", at: name => "/$name").sorted(by: chapter => chapter.head.order)
 
 component Forecast {
   property city: string
@@ -79,7 +85,8 @@ component ChapterPage {
 }
 
 func own_parts(block: Block, usual: View) -> View = match block {
-  case tag("forecast", values, _) => Forecast(city: values["city"] ?? "", days: int.parse(values["days"] ?? "") ?? 3)
+  case tag("forecast", values, _) =>
+    Forecast(city: values["city"] ?? "", days: int.parse(values["days"] ?? "") ?? 3)
   case tag("note", values, _) => Callout(values["title"] ?? "Note") { usual }
   case _ => usual
 }
@@ -114,23 +121,27 @@ func without_number(name: string, by: string) -> string {
 func address(folder: string, name: string) -> string =
   if name == "README" { "/$folder" } else { "/$folder/${without_number(name, by: "-")}" }
 
-func in_folder(folder: string, group: string) -> List<Doc> =
-  markdown.files<Head>(folder, at: name => address(folder, name)).map(file => Doc(
-    group: group,
-    path: file.address,
-    title: without_number(file.title, by: " "),
-    summary: file.head.summary ?? markdown.summary(file.text),
-    text: file.text,
-    file: file.file,
-  ))
+func in_folder(folder: string, group: string) -> List<Doc> = markdown
+  .files<Head>(folder, at: name => address(folder, name))
+  .map(
+    file => Doc(
+      group: group,
+      path: file.address,
+      title: without_number(file.title, by: " "),
+      summary: file.head.summary ?? markdown.summary(file.text),
+      text: file.text,
+      file: file.file,
+    ),
+  )
 
 const all_docs: List<Doc> = in_folder("guide", group: "Guide")
   .concat(in_folder("tutorials", group: "Tutorials"))
   .concat(asset.value<List<Doc>>("reference.json"))
 
 /// For the search.
-struct Found { path: string  title: string  parts: List<markdown.Part> }
-const found: List<Found> = all_docs.map(doc => Found(path: doc.path, title: doc.title, parts: markdown.parts(doc.text)))
+struct Found { path: string, title: string, parts: List<markdown.Part> }
+const found: List<Found> =
+  all_docs.map(doc => Found(path: doc.path, title: doc.title, parts: markdown.parts(doc.text)))
 
 /// For agents: all pages, one in each line.
 func overview() -> string {
@@ -139,7 +150,8 @@ func overview() -> string {
 }
 
 test "a site for a language" {
-  expect overview() == "# Mosaic\n\n- [State](/guide/state.md): What changes.\n- [The guide](/guide.md): Begin with state.\n- [From React](/tutorials/from-react.md): What is different.\n- [Button](/reference/Button.md): Something to press.\n"
+  expect overview()
+    == "# Mosaic\n\n- [State](/guide/state.md): What changes.\n- [The guide](/guide.md): Begin with state.\n- [From React](/tutorials/from-react.md): What is different.\n- [Button](/reference/Button.md): Something to press.\n"
   expect all_docs[1].text == "Begin with [state](/guide/state).\n"
   expect found[0].parts.map(part => part.title) == ["", "Where it lives"]
 }

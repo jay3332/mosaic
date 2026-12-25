@@ -1,4 +1,5 @@
-//! What the checker itself looks for in a text in Markdown: its pictures, which the program has to come with, and where its first heading ends.
+//! What the checker itself looks for in a text in Markdown: its pictures, which the program has to come with, where its first heading ends, and which parts
+//! can have an address that changes.
 //!
 //! `markdown.mos` reads Markdown, and this only finds places. What it takes for a picture by mistake is packed and never shown. What it doesn't find
 //! keeps the address that the text has.
@@ -108,7 +109,7 @@ impl Fence {
 
     fn ends_with(&self, line: &str) -> bool {
         let rest = line.trim_start_matches(self.sign);
-        line.len() - rest.len() >= self.count && rest.trim().is_empty()
+        line.len() - rest.len() >= self.count && is_blank(rest)
     }
 }
 
@@ -312,37 +313,148 @@ pub(crate) fn written_path(path: &str) -> String {
     written
 }
 
-/// Where a text goes on behind the lines at its start that look like a heading of level 1, and behind the empty lines after them. Only
-/// `markdown.mos` knows whether they are one. 0 if they can't be.
+/// Where a text goes on behind the heading of level 1 with which it begins, and behind the empty lines after it. 0 if there is none.
 pub(crate) fn after_heading(text: &str) -> usize {
     let mut end = 0;
     for line in text.split_inclusive('\n') {
         let inside = line.trim_start_matches(' ');
+        let is_near = line.len() - inside.len() < 4 && !inside.starts_with('\t');
         let is_first = end == 0;
         end += line.len();
-        let is_near = line.len() - inside.len() < 4;
-        let signs = |sign: char| inside.len() - inside.trim_start_matches(sign).len();
         let is_over = if is_first {
-            let rest = &inside[signs('#')..];
-            is_near && signs('#') == 1 && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+            let rest = inside.strip_prefix('#');
+            rest.is_some_and(|rest| is_near && is_apart(rest))
         } else {
-            is_near && signs('=') > 0 && inside.trim_end().len() == signs('=')
+            let rest = inside.trim_start_matches('=');
+            is_near && rest.len() < inside.len() && is_blank(rest)
         };
         if is_over {
             return end + empty_lines(&text[end..]);
         }
-        if inside.trim().is_empty() {
+        if is_first && !is_near || !is_words(line) {
             return 0;
         }
     }
     0
 }
 
+/// Whether a line can be one of a heading above `===`, and nothing else.
+fn is_words(line: &str) -> bool {
+    let line = line.trim_start_matches([' ', '\t']);
+    let behind = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let signs = if behind.len() < line.len() {
+        &['.', ')'][..]
+    } else {
+        &['-', '+', '*']
+    };
+    let is_item = behind.strip_prefix(signs).is_some_and(is_apart);
+    let name = line.trim_start_matches('#');
+    let is_heading = (1..=6).contains(&(line.len() - name.len())) && is_apart(name);
+    let is_line = line.trim_end().chars().all(|c| "-*_=:| \t".contains(c));
+    let is_other = is_item || is_heading || is_line || line.starts_with(['>', ':']);
+    !is_other && !line.contains("]:") && Fence::new(line, false).is_none()
+}
+
+/// Whether a line ends here, or goes on with a space.
+fn is_apart(rest: &str) -> bool {
+    rest.starts_with([' ', '\t']) || is_blank(rest)
+}
+
+/// Whether nothing stands in a line. For Markdown, only these two are spaces.
+fn is_blank(line: &str) -> bool {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    line.chars().all(|c| matches!(c, ' ' | '\t'))
+}
+
 /// How long the empty lines are with which a text begins.
 pub(crate) fn empty_lines(text: &str) -> usize {
     let lines = text.split_inclusive('\n');
-    let empty = lines.take_while(|line| line.trim().is_empty());
-    empty.map(str::len).sum()
+    lines.take_while(|line| is_blank(line)).map(str::len).sum()
+}
+
+/// A text in parts, of which only the second, the fourth and so on can have an address that changes. `markdown.mos` reads those and no others, so a long
+/// text costs little.
+pub(crate) fn parts(text: &str, has_pictures: bool) -> Vec<&str> {
+    // An address behind `](` or `]:` that isn't one of the web.
+    let can_change = |rest: &str| {
+        let rest = rest.trim_start();
+        let rest = rest.strip_prefix('<').unwrap_or(rest);
+        let is_of_the_web = rest.starts_with("https://") || rest.starts_with("http://");
+        let line = rest.split('\n').next().unwrap_or(rest);
+        // Nobody goes through a long line for each of its signs.
+        !is_of_the_web && (has_pictures || line.len() > 1000 || line.contains(".md"))
+    };
+    let has_address = |part: &str| {
+        let mut places = part.match_indices("](").chain(part.match_indices("]:"));
+        places.any(|(at, sign)| can_change(&part[at + sign.len()..]))
+    };
+    let cuts = cuts(text).unwrap_or_default();
+    let mut parts = Vec::new();
+    let (mut start, mut at) = (0, 0);
+    for cut in cuts.into_iter().chain([text.len()]) {
+        let is_read = parts.len() % 2 == 1;
+        if has_address(&text[at..cut]) != is_read {
+            parts.push(&text[start..at]);
+            start = at;
+        }
+        at = cut;
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+/// Places where a text can be cut, so that each part alone means what it means in the whole: a line that isn't indented, behind an empty one. Nothing if
+/// that isn't sure, because an address has a name that is used somewhere else, or because it isn't clear where a program begins and ends.
+fn cuts(text: &str) -> Option<Vec<usize>> {
+    let mut cuts = Vec::new();
+    let mut fence: Option<(Fence, usize)> = None;
+    let mut is_behind_empty = true;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let (inside, _) = inside(line);
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        if let Some((open, margin)) = &fence {
+            if is_blank(line) {
+                continue;
+            }
+            // It would end with the item of a list that it is in.
+            if spaces < *margin {
+                return None;
+            }
+            if open.ends_with(inside) {
+                if line.len() - inside.len() != *margin || spaces != *margin {
+                    return None;
+                }
+                fence = None;
+            }
+            continue;
+        }
+        if line.contains("]:") {
+            return None;
+        }
+        if is_behind_empty && !line.starts_with([' ', '\t']) && !is_blank(line) {
+            cuts.push(start);
+        }
+        let margin = &line[..line.len() - inside.len()];
+        fence = Fence::new(inside, false).map(|fence| (fence, margin.len()));
+        let has_number = margin.contains(|c: char| c.is_ascii_digit());
+        let is_unclear = margin.contains("    ")
+            || margin.contains(['\t', '>'])
+            || margin.len() > 12
+            || has_number && !is_behind_empty;
+        // A tab behind the sign of an item, and what looks like code in a line.
+        let is_hidden = fence.is_none()
+            && line.contains('\t')
+            && (line.contains("```") || line.contains("~~~"));
+        if fence.is_some() && is_unclear || is_hidden {
+            return None;
+        }
+        is_behind_empty = is_blank(line);
+    }
+    Some(cuts)
 }
 
 #[cfg(test)]
@@ -415,7 +527,7 @@ mod tests {
 
     #[test]
     fn anything_can_stand_there() {
-        let parts = [
+        let signs = [
             "[", "]", "(", ")", "!", "`", "```", "~~~", "\\", "<", ">", "\n", " ", "é", "a.png",
             ":", "#", "- ", "1. ", "=", "&amp;", "%4",
         ];
@@ -424,17 +536,21 @@ mod tests {
             let mut text = String::new();
             for _ in 0..14 {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                text += parts[(seed >> 16) as usize % parts.len()];
+                text += signs[(seed >> 16) as usize % signs.len()];
             }
             for address in pictures(&text) {
                 assert_eq!(plain(&text[address.place.clone()]), address.text, "{text}");
                 _ = path_of(&address.text);
             }
             _ = &text[after_heading(&text)..];
+            for has_pictures in [true, false] {
+                assert_eq!(parts(&text, has_pictures).concat(), text);
+            }
         }
         // Nor may it take much longer than the text is long.
         for part in ["`", "![", "`a``b", "![a](", "[a]:", "\\", "(", "> "] {
             _ = pictures(&part.repeat(100_000));
+            _ = parts(&part.repeat(100_000), false);
         }
         let more: String = (1..1_000).map(|count| "`".repeat(count) + " ").collect();
         assert!(pictures(&more).is_empty());
@@ -463,6 +579,45 @@ mod tests {
     }
 
     #[test]
+    fn parts_that_are_read() {
+        let text = "a\n\nb [c](d.md)\n- e\n\n- f\n\n  g [h](i.md)\n\nj\n[k](l)\n\nm";
+        assert_eq!(
+            parts(text, false),
+            [
+                "a\n\n",
+                "b [c](d.md)\n- e\n\n- f\n\n  g [h](i.md)\n\n",
+                "j\n[k](l)\n\nm"
+            ]
+        );
+        assert_eq!(parts(text, true)[1..].concat(), text[3..]);
+        assert_eq!(parts("[a](b.md)", false), ["", "[a](b.md)"]);
+        for text in [
+            "",
+            "a.md\n\nb",
+            "[a](b)\n\n[c]: d",
+            "```\na.md",
+            "[a](<https://b.c/d.md>)",
+        ] {
+            assert_eq!(parts(text, false), [text]);
+        }
+        // Programs stay in one piece, also in a list.
+        let program = "- ```\n  a\n\n  [b](c.md)\n  ```\n\nd";
+        assert_eq!(parts(program, false)[1], &program[..program.len() - 1]);
+        // Whatever isn't clear is read as a whole.
+        for text in [
+            "a\n\n[b][c]\n\n[c]: d.md",
+            "a\n\n    ```\n\n[b](c.md)",
+            "a\n\n-\t```\n\n[b](c.md)",
+            "a\n\n- ```\n```\n\n[b](c.md)",
+            "a\n\n```\n- ```\n\n[b](c.md)",
+            "a\n\n> ```\n\n[b](c.md)",
+            "a\n2. ```\n\n[b](c.md)",
+        ] {
+            assert_eq!(parts(text, false), ["", text], "{text}");
+        }
+    }
+
+    #[test]
     fn headings() {
         for (text, rest) in [
             ("# Rice\n\n \nWash it", "Wash it"),
@@ -472,6 +627,8 @@ mod tests {
             ("# Rice", ""),
             ("Rice\n===\nWash it", "Wash it"),
             ("Rice\nand *beans*\n  =  \n\nWash it", "Wash it"),
+            ("*Rice* | 2.5 `kg`\n=\nWash it", "Wash it"),
+            ("2026\n#1\n===\nWash it", "Wash it"),
         ] {
             assert_eq!(&text[after_heading(text)..], rest, "{text}");
         }
@@ -485,9 +642,17 @@ mod tests {
             "Rice\n---\n===",
             "Rice\n= =",
             "===",
+            "\tRice\n===",
+            "- Rice\n===",
+            "2)\n===",
+            "> Rice\n===",
+            "Rice\n## Beans\n===",
+            "```\n===\n```",
+            "[a]: b\n===",
+            ":::note\nRice\n===",
+            "a|b\n-|-\n===",
         ] {
-            let is_one = text == "Rice\n---\n===";
-            assert_eq!(after_heading(text) > 0, is_one, "{text}");
+            assert_eq!(after_heading(text), 0, "{text}");
         }
         assert_eq!(empty_lines("\n \r\n    a\n"), 4);
     }

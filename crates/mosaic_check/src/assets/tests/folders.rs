@@ -63,7 +63,7 @@ fn a_new_text_is_noticed() {
     assert!(changed(&checked));
     assert_eq!(
         problems(&package.check()),
-        ["asset.content: this is a text, and `order` is an `int`"]
+        ["asset.content: `order` has to be a number, and this is a text"]
     );
 }
 
