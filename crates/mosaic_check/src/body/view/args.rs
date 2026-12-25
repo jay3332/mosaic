@@ -8,6 +8,7 @@ use mosaic_ir::{Code, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
+use super::super::address::Leads;
 use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
@@ -218,7 +219,26 @@ impl<'a> Body<'_, 'a> {
             self.given_twice(Symbol::new("children"), brace, *first);
         }
         self.view_here(&call.sig, &call.every, given, &names, &events);
+        self.addresses(&call);
         call
+    }
+
+    /// Looks at what is written for an `href`.
+    fn addresses(&mut self, call: &Use<'a>) {
+        for arg in call.own.iter().chain(&call.universal) {
+            let is_address = match arg.name.as_str() {
+                "href" => true,
+                // `Link` and `NavItem`
+                "to" => call.on.is_some_and(|on| {
+                    let module = self.c.others[on].module;
+                    self.c.modules[module].is_std
+                }),
+                _ => false,
+            };
+            if is_address {
+                self.address(arg.value, Leads::Anywhere);
+            }
+        }
     }
 
     /// The name of an argument. The first one can do without, and then it is for the first property.

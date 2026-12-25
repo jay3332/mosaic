@@ -174,6 +174,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 let called = self.call_with(&callee, given, want);
                 self.called(func, given);
+                self.address_given(id, func, given);
                 let expr = Expr::new(
                     ExprKind::CallService(id, method, called.values),
                     called.ret,

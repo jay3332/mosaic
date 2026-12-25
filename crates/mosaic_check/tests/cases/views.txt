@@ -521,3 +521,67 @@ component Card { "card" }
 >>   note: show a view only sometimes with `if`: `if details != none { Sheet(…, on close => …) }`
 >> component.unknown_argument 8:10 `visible`: `Card` has no property `visible`
 >>   note: show a view only sometimes with `if`: `if is_open { Card(…) }`
+
+## links that lead nowhere
+component Card {
+  property href: string
+  property to: string = "x"
+  Text(to, href: href)
+}
+component Main {
+  property id: string
+  property on: bool
+  consume window
+  Column {
+    Text { Span("a", href: "#") }
+    Text { Span("a", href: "about") }
+    Text { Span("a", href: "example.org/a") }
+    Text { Span("a", href: "javascript:void(0)") }
+    Link("a", to: "about")
+    Link("a", to: "about/$id")
+    Link("a", to: "$id/a")
+    Card(href: "#", to: "y")
+    Text("a", href: if on { "#a" } else { "/b" })
+    Text("a", href: "")
+    Text("a", href: "/a")
+    Text("a", href: "https://$id")
+    Text("a", href: "http$id")
+    Text("a", href: "ftp://$id")
+    Text("a", href: "a\u{62}")
+    Button(on click => window.open_url("/about")) { "a" }
+    Button(on click => window.open_url("example.org")) { "a" }
+    Button(on click => window.open_url("about")) { "a" }
+    Button(on click => window.open_url("https://example.org")) { "a" }
+  }
+}
+>> warning link.nowhere 11:28 `"#"`: `"#"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 12:28 `"about"`: `"about"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/about"`: 12:29 `about` -> `/about`
+>> warning link.nowhere 13:28 `"example.org/a"`: `"example.org/a"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"https://example.org/a"`: 13:29 `example.org/a` -> `https://example.org/a`
+>> warning link.nowhere 14:28 `"javascript:void(0)"`: `"javascript:void(0)"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 15:19 `"about"`: `"about"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/about"`: 15:20 `about` -> `/about`
+>> warning link.nowhere 16:19 `"about/$id"`: `"about/$id"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): begin with `/about/`: 16:20 `about/` -> `/about/`
+>> warning link.nowhere 18:16 `"#"`: `"#"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 19:29 `"#a"`: `"#a"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 24:21 `"ftp://$id"`: `"ftp://$id"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>> warning link.nowhere 25:21 `"a\u{62}"`: `"a\u{62}"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>> warning link.nowhere 26:40 `"/about"`: `"/about"` is a place in the program, and `open_url` opens what is outside
+>>   note: `router.push(…)` shows a place in the program
+>> warning link.nowhere 27:40 `"example.org"`: `"example.org"` leads nowhere
+>>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"https://example.org"`: 27:41 `example.org` -> `https://example.org`
+>> warning link.nowhere 28:40 `"about"`: `"about"` leads nowhere
+>>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`

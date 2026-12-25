@@ -7,6 +7,7 @@
 //! Code of a component or service sees its members. Views are lowered by the same [`Body`], in [`view`]: every value in them
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
+mod address;
 mod arguments;
 mod asset;
 mod assigned;
