@@ -43,7 +43,7 @@ float soft(float wide, float limit, float noise) {
         return sharp();
     }
     vec2 turn = vec2(cos(noise * 2.0 * PI), sin(noise * 2.0 * PI));
-    float search = max(min(wide * h_depth, limit), 1.0);
+    float search = clamp(wide * h_depth, 1.0, limit);
     float sum = 0.0;
     float count = 0.0;
     int half_n = max((n + 1) / 2, 8);
