@@ -106,7 +106,7 @@ export service storage {
   /// that happens between two calls.
   ///
   /// ```
-  /// watch {
+  /// mount {
   ///   while true {
   ///     await storage.changed("user")
   ///     user = storage.get("user")

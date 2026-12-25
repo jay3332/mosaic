@@ -286,7 +286,7 @@ test('the theme of a part, for code', async () => {
   choose(night), same(reader._n.textContent, 'true night-accent'), turn(() => innermost(light)), same(reader._n.textContent, 'false light-accent');
 });
 test('small things of the system', () => {
-  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
+  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.randomFloat() < 1], ['web', 'string', 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
 test('pictures from numbers', async () => {

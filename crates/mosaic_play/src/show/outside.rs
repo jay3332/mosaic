@@ -67,11 +67,13 @@ impl Platform for Outside {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
             Request::ReadFile(_) => Answer::Bytes(Err(FileFailure::NotFound)),
             Request::ListFolder(_) => Answer::Names(Err(FileFailure::NotFound)),
-            Request::WriteFile { .. } | Request::RemoveFile(_) => Answer::Done(Err(denied)),
-            // There is nobody else who could change something.
-            Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
+            Request::WriteFile { .. } | Request::RemoveFile(_) | Request::SaveAs(..) => {
+                Answer::Done(Err(denied))
+            }
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
-            Request::Notify { .. } | Request::SaveAs(..) => Answer::Agreed(false),
+            // Nobody else is there.
+            Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
+            Request::Notify { .. } => Answer::Agreed(false),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::ReadClipboard => Answer::Text(None),
             Request::Foreign { function, .. } => {
