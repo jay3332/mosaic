@@ -1,7 +1,7 @@
 # Hunting, second part: programs with views on the web
 
-Status: ready
-Updated: 2026-12-25 19:14 UTC
+Status: handed over
+Updated: 2026-12-25 19:26 UTC
 Paths: `crates/mosaic_fuzz`, this report
 
 On [the third machine](machine-3.md), a container with Linux and 4 cores. It is switched off now, and the cloud goes on with this. The branch has the shared branch of 18:49 on 25 December (`0b6718bac`).
@@ -42,6 +42,8 @@ What it found is corrected, each in a commit of its own:
 `cargo test -p mosaic_fuzz --features js` runs the corpus as pages too, and some random programs of each kind.
 
 ## How it was tested
+
+**Not ready: three tests of `mosaic_fuzz` fail** on the state with the shared branch of 18:49 (`cargo test -p mosaic_fuzz --features js`). This report said `ready` from 19:17 on, before that run had ended, which was wrong. The three are `codes_are_covered` (`tests/codes.rs`: `type.too_large` has a rule now, so its reason in `src/mistake/codes.rs` has to go), `interfaces_do_the_same_as_pages` (`tests/parts.rs`: a page stops with `program.unsupported` in program 28), and `shrinking_leaves_what_matters` (`tests/programs.rs`: the program of seed 10 stays above 450 characters, the second one that does).
 
 On Linux with 4 cores, beside other builds:
 
