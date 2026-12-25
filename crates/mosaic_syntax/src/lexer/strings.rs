@@ -1,6 +1,6 @@
 //! Strings, their interpolations, and characters.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 
 use super::{BraceInString, Lexer};
 use crate::token::TokenKind as T;
@@ -14,6 +14,14 @@ enum Quote {
     Triple,
     /// `` ` ``, from JavaScript.
     Backtick,
+}
+
+/// `'rows: for …`, `rows: for …` and `break 'rows`. All of them in a file are one mistake.
+#[cold]
+pub(crate) fn no_labels(label: Span) -> Diagnostic {
+    Diagnostic::error("syntax.unexpected", label, "loops have no labels").note(
+        "`break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.",
+    )
 }
 
 /// A string whose text or interpolation is being read.
@@ -719,6 +727,9 @@ impl Lexer<'_> {
             self.pos = start + 2 + c.len_utf8();
             return self.push(T::Char, start, self.pos);
         }
+        if self.loop_label(start) {
+            return;
+        }
         let mut end = start + 1;
         let closed = loop {
             match self.bytes.get(end) {
@@ -741,6 +752,35 @@ impl Lexer<'_> {
             return self.push(T::Char, start, self.pos);
         }
         self.single_quotes(start, end);
+    }
+
+    /// `'rows: for …` and `break 'rows`, from Rust.
+    fn loop_label(&mut self, start: usize) -> bool {
+        let word = |text: &str| {
+            let end = |c: char| c != '_' && !unicode_ident::is_xid_continue(c);
+            text.find(end).unwrap_or(text.len())
+        };
+        let mut end = start + 1 + word(&self.text[start + 1..]);
+        let label = self.span(start, end);
+        let last = self.out.tokens.last().map(|t| t.kind);
+        if self.newline || !matches!(last, Some(T::Break | T::Continue)) {
+            let after = self.text[end..].trim_start_matches([' ', '\t']);
+            let Some(after) = after.strip_prefix(':').map(str::trim_start) else {
+                return false;
+            };
+            if !matches!(&after[..word(after)], "for" | "while" | "loop") {
+                return false;
+            }
+            end = self.text.len() - after.len();
+        } else if end == start + 1 {
+            return false;
+        }
+        if !std::mem::replace(&mut self.labels, true) {
+            self.report(no_labels(label));
+        }
+        self.push(T::Error, start, end);
+        self.pos = end;
+        true
     }
 
     /// `'''text'''`, from Python. False if nothing closes it.

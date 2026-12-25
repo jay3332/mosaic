@@ -17,6 +17,7 @@ use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 pub(crate) use numbers::unit;
 pub use numbers::{color_value, number_value, whole_bytes};
 pub(crate) use raw::Marks;
+pub(crate) use strings::no_labels;
 pub(crate) use text::{dedent, line_breaks, unescape};
 
 /// What [`lex`] gives.
@@ -75,6 +76,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         no_raw_end_before: 0,
         raw_ends: Default::default(),
         no_single_triple: false,
+        labels: false,
         lone_returns: None,
     };
     lexer.run()
@@ -98,6 +100,8 @@ struct Lexer<'a> {
     raw_ends: [raw::Ends; 3],
     /// No `'''` is left that could close another one.
     no_single_triple: bool,
+    /// A loop with a label was reported.
+    labels: bool,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }

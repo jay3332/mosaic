@@ -347,6 +347,10 @@ impl Parser<'_> {
     pub(super) fn stmt(&mut self) -> bool {
         let next = self.nth(1);
         if (next == T::Colon || self.tok.kind.is_contextual()) && self.at_stray_arg() {
+            if next == T::Colon && matches!(self.nth(2), T::For | T::While) {
+                self.loop_label();
+                return self.stmt();
+            }
             return self.add_some(Self::stray_arg);
         }
         if self
@@ -384,11 +388,11 @@ impl Parser<'_> {
                 StmtKind::While(cond, body)
             }),
             T::Break => self.add_kind(|p| {
-                p.bump();
+                p.leaves_loop();
                 StmtKind::Break
             }),
             T::Continue => self.add_kind(|p| {
-                p.bump();
+                p.leaves_loop();
                 StmtKind::Continue
             }),
             T::Defer => self.add_kind(|p| {

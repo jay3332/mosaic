@@ -2738,3 +2738,31 @@ func with(first: int, rest: string...) { }
 4:35 error syntax.parameter at `...`: a parameter takes one value, and any number of them as a list
     note: The call writes the list: `f([1, 2])`.
     fix (Likely): write `List<string>`
+
+=== labels of loops, from Java
+func f(xs: List<int>) -> int {
+  rows: for x in xs {
+    while x > 1 {
+      if x == 2 { continue rows; }
+      break rows
+    }
+  }
+  return 1
+}
+---
+2:3 error syntax.unexpected at `rows`: loops have no labels
+    note: `break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.
+
+=== labels of loops
+func f(xs: List<int>) -> int {
+  'rows: for x in xs {
+    for y in xs {
+      if x == y { break 'rows }
+      if x > y { continue 'rows; }
+    }
+  }
+  return 1
+}
+---
+2:3 error syntax.unexpected at `'rows`: loops have no labels
+    note: `break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.

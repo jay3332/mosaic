@@ -79,6 +79,8 @@ pub(super) struct State {
     pub(super) type_edits: Option<Vec<Edit>>,
     /// Token of the `)` after a view that was returned in parentheses.
     pub(super) view_end: Option<usize>,
+    /// A loop with a label was reported, so `break` and `continue` can name it.
+    pub(super) labels: bool,
     /// How many tags could not be converted to views.
     pub(super) broken_tags: u32,
     /// Words of other languages that the file declares or imports, once somebody asked.

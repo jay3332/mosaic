@@ -5,6 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::expr::{COMPARISON, RANGE};
 use super::super::{Ctx, Parser};
 use crate::ast::{Expr, ExprKind, Ident, Pattern, PatternKind, Stmt, StmtKind};
+use crate::lexer::no_labels;
 use crate::token::TokenKind as T;
 
 /// How strongly names, calls and members hold together, beside [`crate::ast::BinaryOp::precedence`].
@@ -272,7 +273,25 @@ impl Parser<'_> {
         self.bump();
     }
 
-    /// How a value is written beside an operator: in parentheses if what is in it binds less than `least`.
+    /// `rows: for …`, from Java, at the name.
+    #[cold]
+    pub(in super::super) fn loop_label(&mut self) {
+        let span = self.tok.span;
+        self.bump();
+        self.bump();
+        if !std::mem::replace(&mut self.recovery.labels, true) {
+            self.report(no_labels(span));
+        }
+    }
+
+    /// `break` or `continue`, at the word.
+    pub(in super::super) fn leaves_loop(&mut self) {
+        self.bump();
+        if self.recovery.labels && self.at(T::Ident) && self.same_line() {
+            self.bump();
+        }
+    }
+
     /// `a until b`, `a downTo b` and `a..b step c`, from Kotlin, at the word.
     #[cold]
     pub(in super::super) fn words_of_ranges(&mut self, mut range: Expr) -> Expr {
