@@ -882,6 +882,38 @@ fn pictures_that_are_longer_than_a_texture_stay_sharp() {
 }
 
 #[test]
+fn large_pictures_are_not_sent_again_and_again() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    // Each is more than what is usually kept. Two windows show one each, or somebody moves from one to the other.
+    let image = |i: u32| {
+        let pixels = vec![0xff00_0000 | i; 4500 * 4000];
+        Image::new(Pixmap::from_pixels(4500, 4000, pixels).unwrap())
+    };
+    let images = [image(1), image(2)];
+    let place = target(&gpu, 100, 80);
+    let mut sent = Vec::new();
+    for i in 0..60 {
+        let stats = paint(
+            &gpu,
+            (place, 100, 80),
+            &mut vec![IRect::new(0, 0, 100, 80)],
+            &mut |p| p.image(&images[i % 2], Rect::new(0.0, 0.0, 4500.0, 4000.0), 1.0),
+        );
+        sent.push(stats.bytes >> 20);
+    }
+    assert!(sent[10..].iter().all(|mb| *mb == 0), "{sent:?}");
+    // They still go when nobody looks at them any more.
+    for _ in 0..1100 {
+        gpu.picture(10, 10, |p| p.fill_rect(Rect::new(1.0, 1.0, 5.0, 5.0), RED))
+            .unwrap();
+    }
+    assert!(seen.borrow().bytes() < 10_000_000);
+}
+
+#[test]
 fn a_refused_shader_does_not_take_the_others_with_it() {
     let Some((gpu, seen)) = checked(16384) else {
         return;
