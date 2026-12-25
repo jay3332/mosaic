@@ -13,7 +13,7 @@ clang -Oz -flto -fuse-ld=lld -ffp-contract=off -fno-asynchronous-unwind-tables -
    libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -Wl,--icf=all -s -o app
 ```
 
-`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` leaves out the tables. For `size` it also builds the standard library anew without that.
+`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` takes out the tables, about 180 kB of each program for Linux, BSD and Android. For `size` it also builds the standard library anew without that.
 
 `--gc-sections` matters. (`-dead_strip` for macOS; Windows does it on its own.) The library reaches the code for HTTP, pictures, files and so on only from the functions of `mosaic.h` that need it. What the program never calls isn't in it.
 
