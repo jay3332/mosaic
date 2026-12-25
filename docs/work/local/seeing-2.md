@@ -5,7 +5,6 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 
 ## Done
 - `tools.md` has every option of `tree`, `render` and `try` as they are built. Each example in it was tried with the command.
-
 - **Icons that a program can't mean aren't parsed** by `check`, `fix`, `test`, `tree`, `render`, `try` and `run`, nor by the same tools for agents. `crates/mosaic_check/src/icons.rs` says how: an icon stays if its name stands anywhere in the program or in the rest of the library, and a comment takes the place of the others, so every place stays as it is. If a message needs the names of all icons, as a suggestion for a wrong one does, the check starts again with all of them.
 - `Project::parsed` still gives whole files. So editors, `mosaic icons`, `mosaic docs` and `mosaic build` have all icons as before, and nothing changed in `mosaic_tools`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_play`.
 - The plan had a table of places in the build script. Now that only lists the 156 icons whose names the library has itself, and the places are found line by line, which takes 3 million instructions.
