@@ -539,7 +539,7 @@ fn below(width: f32) -> Cond {
 fn a_rule_can_ask_for_the_widths_of_two_components() {
     let program = Program::default();
     let mut css = Css::new(&program, Options::default());
-    let mut view = |css: &mut Css<'_>, kind, style: &Style, comp| {
+    let view = |css: &mut Css<'_>, kind, style: &Style, comp| {
         css.view(kind, (style, &[]), Some(comp), Meaning::default(), "view")
     };
     let (outer, inner) = (CompId(0), CompId(1));
