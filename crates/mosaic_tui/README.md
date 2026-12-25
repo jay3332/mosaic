@@ -27,7 +27,8 @@ mosaic_tui::run(Options { title, full_screen, least, mouse }, program)
 What is different from `mosaic_shell`, and why:
 
 - `event` returns whether the program made use of the event, as `Scene::input` does. A key that types and wasn't used comes again as `Input::Text`,
-  and Ctrl+C, Ctrl+Z and Ctrl+L have their usual meaning only if the program has no other for them. Ctrl+C twice in a second always asks to close.
+  and Ctrl+C, Ctrl+Z and Ctrl+L have their usual meaning only if the program has no other for them. Ctrl+C twice in a second always asks to close. `Waker::is_interrupted` tells
+  another thread that Ctrl+C is waiting, so that work without an end can be stopped.
 - `Target::show` takes the scene and its `Frame` in place of pixels.
 - `Shell::answer` does what `Scene::take_asks` returns, and `Shell::follow` what `Frame::next` asks for.
 - `Notice::Fonts`: the terminal said how it measures letters after the first frame. Give the scene `cx.fonts()` and call `fonts_changed()`.

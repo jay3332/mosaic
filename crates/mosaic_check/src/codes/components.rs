@@ -651,7 +651,7 @@ component Tools {
     warning(
         "layout.overflow",
         "The children can stick out",
-        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`.",
+        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`. A list that gets longer in a window needs a `Scroll` around it too, because what doesn't fit is cut off.",
         r#"
 component Person {
   property name: string
