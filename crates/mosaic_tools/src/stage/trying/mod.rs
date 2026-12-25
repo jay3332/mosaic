@@ -9,6 +9,7 @@ mod steps;
 mod tests;
 
 use std::collections::HashSet;
+use std::convert::Infallible;
 
 use mosaic_base::Span;
 use mosaic_interp::tools::{Action, Session, Turn};
@@ -92,6 +93,8 @@ pub struct Tried {
     pub steps: Vec<Step>,
     /// Actions that nobody tried, because one before them couldn't be done.
     pub left: Vec<String>,
+    /// What somebody could use, by name, if nothing was to be done.
+    pub usable: Vec<String>,
     /// What there is to know at the end.
     pub notes: Notes,
     /// What is on the screen at the end.
@@ -185,6 +188,7 @@ impl Attempt {
             start_stop: notes.stop.clone(),
             steps: Vec::new(),
             left: Vec::new(),
+            usable: Vec::new(),
             notes,
             tree: Tree::default(),
             with_tree: false,
@@ -253,6 +257,8 @@ impl Attempt {
                 message.trim_end_matches(". On the screen are:").to_owned()
             }));
         }
+        // Somebody has said now how high it is.
+        self.fits &= !matches!(action, Action::Resize(_));
         if self.fits {
             let size = self.stage.session().scene().window_size();
             grow(&mut self.stage, size.height);
@@ -370,23 +376,46 @@ impl Attempt {
 
     /// Does everything in order. Unless `goes_on`, it ends with the first action that can't be done.
     pub fn act_all(&mut self, steps: &Steps, goes_on: bool) {
-        if self.tried.start_stop.is_some() {
-            self.tried.left = steps.all.iter().map(|told| told.text.clone()).collect();
-            return;
-        }
-        for (at, told) in steps.all.iter().enumerate() {
-            let step = self.act(told);
-            if step.stop.is_some() || step.refused.is_some() && !goes_on {
-                let left = steps.all[at + 1..].iter();
-                self.tried.left = left.map(|told| told.text.clone()).collect();
-                return;
+        let done: Result<(), Infallible> = self.act_each(steps, goes_on, &mut |_| Ok(()));
+        let Ok(()) = done;
+    }
+
+    /// The same, and does something after each action.
+    ///
+    /// # Errors
+    /// That of `after`, which ends it.
+    pub fn act_each<E>(
+        &mut self,
+        steps: &Steps,
+        goes_on: bool,
+        after: &mut dyn FnMut(&mut Self) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut all = steps.all.iter();
+        if self.tried.start_stop.is_none() {
+            for told in all.by_ref() {
+                let step = self.act(told);
+                let is_over = step.stop.is_some() || step.refused.is_some() && !goes_on;
+                after(self)?;
+                if is_over {
+                    break;
+                }
             }
         }
+        self.tried.left = all.map(|told| told.text.clone()).collect();
+        Ok(())
+    }
+
+    /// What was done until now.
+    pub fn tried(&self) -> &Tried {
+        &self.tried
     }
 
     /// Everything that was done.
     pub fn end(mut self) -> Tried {
         self.tried.tree = self.stage.tree();
+        if self.tried.steps.is_empty() && self.tried.left.is_empty() {
+            self.tried.usable = refusal::usable(&self.stage.session().items());
+        }
         self.tried
     }
 
