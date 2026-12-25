@@ -187,6 +187,31 @@ fn files_change_on_the_disk() {
 }
 
 #[test]
+fn folders_come_and_go_as_a_whole() {
+    let mut session = Session::with(&[("main.mos", "import parts.a.{one}\nconst b: int = one\n")]);
+    assert!(!session.codes().is_empty());
+    let mut tell = |path: &str, kind: i64| {
+        let change = obj! { "uri" => session.folder.uri(path), "type" => kind };
+        let params = obj! { "changes" => vec![change] };
+        session
+            .client
+            .notify("workspace/didChangeWatchedFiles", params);
+        let path = session.uri.clone();
+        let is_right = kind == 1;
+        session.client.until("another check", |client| {
+            shown(client, &path).is_empty() == is_right
+        });
+    };
+    let folder = session.folder.path().join("src/parts");
+    session
+        .folder
+        .write("src/parts/a.mos", "export const one = 1\n");
+    tell("src/parts", 1);
+    fs::rename(&folder, folder.with_file_name("others")).expect("it was there");
+    tell("src/parts", 3);
+}
+
+#[test]
 fn mistakes_in_the_manifest_are_shown_there() {
     let folder = Folder::package(&[("main.mos", "func f() {}")]);
     folder.write("mosaic.toml", &format!("{MANIFEST}wrong = 1\n"));

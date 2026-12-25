@@ -306,6 +306,19 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The source of an expression, in a form that a `.` can follow.
+    pub(super) fn object_of(&self, e: &ast::Expr) -> String {
+        match e.kind {
+            ast::ExprKind::Name(_)
+            | ast::ExprKind::Member { .. }
+            | ast::ExprKind::Call(_)
+            | ast::ExprKind::Index(..)
+            | ast::ExprKind::List(_)
+            | ast::ExprKind::Paren(_) => self.c.text(e.span).to_owned(),
+            _ => self.as_object(e.span),
+        }
+    }
+
+    /// The same for code of which only the place is known.
     pub(super) fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
         let simple = text
@@ -389,14 +402,11 @@ impl<'a> Body<'_, 'a> {
                 format!("{object}.value"),
             );
         }
-        let diagnostic = if base == TypeTable::STR {
-            match self.with_css(diagnostic, target, span) {
-                Ok(diagnostic) => return diagnostic,
-                Err(diagnostic) => diagnostic,
-            }
-        } else {
-            diagnostic
-        };
+        if base == TypeTable::STR
+            && let Some(css) = self.css_at(target, span)
+        {
+            return css.say(diagnostic, &text, span);
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }

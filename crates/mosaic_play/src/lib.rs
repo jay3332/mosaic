@@ -17,6 +17,11 @@
 //! They stay until others come, and files whose text is the same aren't parsed again. So whoever asks can always send them,
 //! and never has to know what the module has.
 //!
+//! Who knows it can send less: with `gone`, a list of paths, `files` are only those that are new or different, and all others stay.
+//! `packages` is what the request `mosaic/preview` of the language server says about packages, for programs that need some: a list with the one that
+//! is opened first, each with `name`, `folder` (what the paths of its files begin with), `version`, `language`, `uses` (the names that it imports
+//! others with, and their folders) and `assets`. It has to come with all files when it is there for the first time.
+//!
 //! | `do` | Also takes | Gives, besides `ok` |
 //! |---|---|---|
 //! | `version` | | `version`, `interface` (a number that grows with changes that old pages wouldn't understand), `web` (whether `compile` can work), `show` (whether programs can run), `requests` (every `do` there is) |
@@ -48,11 +53,12 @@
 //!
 //! | `do` | Also takes | Gives, besides `ok` |
 //! |---|---|---|
-//! | `show` | `component`: its name or its path, for one of them in place of the app. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `touch` for a device whose pointer is a finger, `language`. Without `rtl`, the direction is that of the language. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`: its path, or `null` for the app. `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
+//! | `show` | `component`: its name or its path, for one of them in place of the app. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `touch` for a device whose pointer is a finger, `language`. Without `rtl`, the direction is that of the language. More about how it looks below. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`: its path, or `null` for the app. `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
 //! | `input` | `events`: what a person did, in order | `used`: whether the program had a use for any of it |
 //! | `frame` | `now` | `width` and `height` of the picture in pixels. `areas`: what is different in it, each `[left, top, right, bottom]`. `next`: when to ask again if nothing happens before, or `null`. `printed`: new lines. `stopped`: why the program doesn't go on, `message` and a place |
+//! | `at` | `x`, `y` | The view that is there, or without them the one with the focus: `file` and the rest of a place in the text, and `area`, `[x, y, width, height]`. Nothing if there is none |
 //!
-//! `show` starts a program: its `app`, or without one the component from before or the last one. If the same runs already and looks the same, it goes on with its new code, and its state stays where that
+//! `show` starts a program: its `app`, or without one the component from before or the last one. If the same runs already, it goes on with its new code and its new look, and its state stays where that
 //! still fits. A `frame` also says what the program wants, if it does: `cursor`, the name of a pointer; `copy`, a text for the clipboard; `paste`;
 //! `open`, an address; `title`; and `field`: `false`, or where text is written now: `x`, `y`, `height`, `kind`, `multiline`, `text`, `selection`.
 //!
@@ -61,7 +67,21 @@
 //! `text`, `compose` and `paste` with `text`; `focus` with `has`; `resize` with `width`, `height`, `scale`. Those of pointers and keys have a `time`, and
 //! `shift`, `control`, `alt` and `meta`.
 //!
+//! `show` also takes what `mosaic render` does: `size`, `"390x844"` or `"390"` for as high as what is in it; `theme`; `locale`; `text_scale`; `props`, the
+//! values of properties by their names; and `with`, what plays a service: `{"http": "FakeHttp"}`.
+//!
 //! Nothing outside is there for the program: requests to the network find no connection, files aren't there, and what it stores is gone with it.
+//!
+//! With `stage: true` it is on a stage, for somebody who writes it: properties have values that are made up, services that nothing provides are
+//! played by the program's own stand-ins, and other questions stay without an answer. Files with errors that the component doesn't need are left out. The answer has more then:
+//!
+//! | | |
+//! |---|---|
+//! | `has_app` | Whether there is an app, too |
+//! | `choices` | `themes`, with those of the program first. `languages`, first the one of the texts in the code. `props`, each with `name`, `type`, `kind` (`bool`, `number`, `text`, `case` or `json`), `options` of a `case`, `value` if JSON can say it, `is_given`, and `is_made_up`. `services`, each with `name` and `by`: what can play it |
+//! | `stand_ins` | Each `service` that is played, and `by` whom, or `null` if nobody answers. A `frame` has it, too, when somebody new has asked in vain, with all such questions in `unanswered` |
+//! | `left_out` | Files with errors that what is shown doesn't need. Inside of functions and views that it doesn't use, nobody looks for errors |
+//! | `wrong` | Properties that couldn't have the value in `props`, each with `name` and `why` |
 //!
 //! # When it stops
 //!

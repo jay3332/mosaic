@@ -265,6 +265,14 @@ impl Runtime {
         props.find(|cell| comp.cells[*cell].name.as_str() == name)
     }
 
+    /// The value of a property of the component that a window shows, unless it is a default that nobody has needed yet.
+    pub(crate) fn property_value(&self, window: u32, prop: CellId) -> Option<Value> {
+        let top = self.windows.get(window as usize)?.top.as_ref()?;
+        let cell = top.cells.get(self.place_of(top, prop))?;
+        let value = cell.value.borrow().clone();
+        (!matches!(value, Value::Void)).then_some(value)
+    }
+
     /// Says which properties a component has instead of one that it doesn't have.
     pub(crate) fn no_property(&self, comp: CompId, name: &str) -> String {
         let comp = &self.program.comps[comp];

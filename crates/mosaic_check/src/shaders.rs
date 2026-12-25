@@ -161,7 +161,8 @@ impl<'a> Checker<'a> {
             let ViewTarget::Canvas(comp, _) = sig.target else {
                 continue;
             };
-            if self.program.comps[comp].pixel.is_some() {
+            let is_shown = !self.is_out_of_sight(self.comps[comp].module);
+            if self.program.comps[comp].pixel.is_some() && is_shown {
                 found.push(Shader {
                     comp,
                     span: item.span,

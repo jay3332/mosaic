@@ -326,7 +326,8 @@ impl<'a> Checker<'a> {
         let own: Vec<GlobalId> = self
             .globals
             .iter_enumerated()
-            .filter(|(_, g)| !self.modules[g.module].is_std)
+            // Others can stop only when the program runs, which is said then.
+            .filter(|(_, g)| !self.modules[g.module].is_std && !self.is_out_of_sight(g.module))
             .map(|(id, _)| id)
             .collect();
         let proofs = std::mem::take(&mut self.pending_proofs);
