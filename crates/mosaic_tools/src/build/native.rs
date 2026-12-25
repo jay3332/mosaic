@@ -13,10 +13,11 @@ use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::FuncBody;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_rt::notices::Notice;
 
 use super::about::about;
 use super::folder::Folder;
-use super::native_fonts::native_files;
+use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -38,7 +39,13 @@ pub fn build(
     };
     let in_terminal = target == "terminal";
     let cache = Loader::default().cache.join("build");
-    let (files, notes) = native_files(workspace, checked, in_terminal, &cache)?;
+    let how = Fonts {
+        in_terminal,
+        develop: options.develop,
+        letters: None,
+    };
+    let taken = native_files(workspace, checked, how, &cache)?;
+    let files = &taken.all;
     let kinds: &[Kind] = match target {
         // Whoever looks for mistakes gives nothing away.
         "macos" if options.develop => &[Kind::MacApp],
@@ -53,7 +60,7 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    about.notices = notices(goals[0], in_terminal);
+    about.notices = notices(goals[0], in_terminal, &taken.notices);
     if target == "android" && uses_network(checked) {
         about
             .permissions
@@ -61,7 +68,7 @@ pub fn build(
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
-        about.files.clone_from(&files);
+        about.files.clone_from(files);
     }
     if let Some(error) = about.check(kinds).into_iter().next() {
         return Err(refused(&error));
@@ -128,7 +135,7 @@ pub fn build(
     }
     let program = &programs[0];
     let mut content = Content {
-        notes,
+        notes: taken.notes.clone(),
         ..Content::default()
     };
     if let Some(list) = list {
@@ -142,7 +149,7 @@ pub fn build(
             content.notes.push(note.to_owned());
         }
         content.notes.extend(card.map(|card| why(card, workspace)));
-        content.parts = parts::with_files(content.parts, &files);
+        content.parts = parts::with_files(content.parts, &taken);
     }
     if let Some(work) = work {
         let programs = programs
@@ -162,14 +169,14 @@ pub fn build(
     } else {
         let size = fs::metadata(program).map_err(|e| unwritable(place, &e))?;
         folder.has(&name, size.len());
-        take_along(&files, &mut folder)?;
+        take_along(files, &mut folder)?;
         folder.write(NOTICES, about.notices.as_bytes())?;
     }
     if target == "linux" && !options.develop {
         for_linux(
             workspace,
             about,
-            files,
+            taken.all,
             program,
             options,
             &mut folder,
@@ -381,7 +388,8 @@ fn ready_library(target: Target, front: Front) -> Option<PathBuf> {
     places.find_map(|library| library)
 }
 
-pub fn notices(host: Target, in_terminal: bool) -> String {
+/// The licenses of everything in a program, with those of the fonts that it brings.
+pub fn notices(host: Target, in_terminal: bool, fonts: &[Notice]) -> String {
     // As `mosaic_c::whole` makes the library.
     let features: &[&str] = if in_terminal {
         &["images", "terminal"]
@@ -397,7 +405,8 @@ pub fn notices(host: Target, in_terminal: bool) -> String {
         ]
     };
     // Icons are a part of the usual controls.
-    let all = mosaic_rt::notices::notices(host.rust_name(), features, true);
+    let mut all = mosaic_rt::notices::notices(host.rust_name(), features, true);
+    all.extend_from_slice(fonts);
     mosaic_rt::notices::as_text(&all)
 }
 

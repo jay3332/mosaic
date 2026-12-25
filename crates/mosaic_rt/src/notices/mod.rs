@@ -5,19 +5,39 @@
 
 mod crates;
 
+use std::borrow::Cow;
+
 use crates::CRATES;
 
 /// Something that is in a program, and its license.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     /// What it is called.
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     /// Empty for what has none.
     pub version: &'static str,
-    /// The identifier of the license in the list of SPDX.
+    /// The identifier of the license in the list of SPDX. Empty for one that nobody knows here.
     pub license: &'static str,
     /// Who made it, and the conditions.
-    pub text: &'static str,
+    pub text: Cow<'static, str>,
+}
+
+impl Notice {
+    /// For a font that a package brings, with the text that is beside it.
+    pub fn of_font(family: &str, text: &str) -> Self {
+        let has = |words: &str| text.to_ascii_lowercase().contains(words);
+        let license = match () {
+            () if has("sil open font license") => "OFL-1.1",
+            () if has("apache license") && has("version 2.0") => "Apache-2.0",
+            () => "",
+        };
+        Self {
+            name: family.to_owned().into(),
+            version: "",
+            license,
+            text: text.to_owned().into(),
+        }
+    }
 }
 
 /// Bits for the systems, as `tools/notices.py` writes them.
@@ -83,11 +103,11 @@ pub fn notices(target: &str, features: &[&str], has_icons: bool) -> Vec<Notice> 
     let system = system_of(target);
     let features = all_features(features);
     let texts: Vec<&'static str> = LICENSES.split("\n\u{c}\n").map(str::trim_end).collect();
-    let own = |name, license, text| Notice {
-        name,
+    let own = |name: &'static str, license, text: &'static str| Notice {
+        name: name.into(),
         version: "",
         license,
-        text,
+        text: text.into(),
     };
     let mut all = vec![
         own("Mosaic", "MIT", MIT),
@@ -107,10 +127,10 @@ pub fn notices(target: &str, features: &[&str], has_icons: bool) -> Vec<Notice> 
         })
     };
     all.extend(CRATES.iter().filter(is_there).map(|made| Notice {
-        name: made.name,
+        name: made.name.into(),
         version: made.version,
         license: made.license,
-        text: texts[made.text],
+        text: texts[made.text].into(),
     }));
     all
 }
@@ -123,14 +143,17 @@ pub fn as_text(notices: &[Notice]) -> String {
         if is_written[at] {
             continue;
         }
-        let text = notices[at].text;
+        let text = &notices[at].text;
         out.push_str("\n----------------------------------------\n\n");
         for (notice, is_written) in notices.iter().zip(&mut is_written).skip(at) {
-            if notice.text == text {
+            if notice.text == *text {
                 *is_written = true;
                 let line = format!("{} {}", notice.name, notice.version);
                 out.push_str(line.trim_end());
-                out.push_str(&format!(" ({})\n", notice.license));
+                if !notice.license.is_empty() {
+                    out.push_str(&format!(" ({})", notice.license));
+                }
+                out.push('\n');
             }
         }
         out.push('\n');
@@ -144,21 +167,21 @@ pub fn as_text(notices: &[Notice]) -> String {
 mod tests {
     use super::*;
 
-    fn names(target: &str, features: &[&str]) -> Vec<&'static str> {
+    fn names(target: &str, features: &[&str]) -> Vec<Cow<'static, str>> {
         let all = notices(target, features, false);
-        all.iter().map(|notice| notice.name).collect()
+        all.into_iter().map(|notice| notice.name).collect()
     }
 
     #[test]
     fn only_what_is_used() {
         let small = names("x86_64-unknown-linux-gnu", &["desktop", "x11"]);
-        assert!(small.contains(&"raw-window-handle"), "{small:?}");
-        assert!(!small.contains(&"harfrust"), "{small:?}");
-        assert!(!small.contains(&"accesskit"), "{small:?}");
+        assert!(small.contains(&"raw-window-handle".into()), "{small:?}");
+        assert!(!small.contains(&"harfrust".into()), "{small:?}");
+        assert!(!small.contains(&"accesskit".into()), "{small:?}");
         let shaped = names("linux", &["desktop", "x11", "shaping", "accessibility"]);
-        assert!(shaped.contains(&"harfrust") && shaped.contains(&"accesskit"));
-        assert!(!shaped.contains(&"windows-sys"));
-        assert!(names("x86_64-pc-windows-msvc", &["desktop"]).contains(&"windows-sys"));
+        assert!(shaped.contains(&"harfrust".into()) && shaped.contains(&"accesskit".into()));
+        assert!(!shaped.contains(&"windows-sys".into()));
+        assert!(names("x86_64-pc-windows-msvc", &["desktop"]).contains(&"windows-sys".into()));
     }
 
     #[test]
@@ -182,8 +205,21 @@ mod tests {
             let all = notices(target, &features, true);
             assert!(all.iter().all(|notice| notice.text.len() > 200));
             let text = as_text(&all);
-            assert!(all.iter().all(|notice| text.contains(notice.name)));
+            assert!(all.iter().all(|notice| text.contains(&*notice.name)));
             assert!(text.contains("SIL OPEN FONT LICENSE"));
         }
+    }
+
+    #[test]
+    fn fonts_of_a_package() {
+        let fonts = [
+            Notice::of_font("One", INTER),
+            Notice::of_font("Two", INTER),
+            Notice::of_font("Three", "Only for us."),
+        ];
+        let text = as_text(&fonts);
+        assert!(text.contains("\n\nOne (OFL-1.1)\nTwo (OFL-1.1)\n\nCopyright"));
+        assert!(text.ends_with("\n\nThree\n\nOnly for us.\n"));
+        assert_eq!(text.matches("PREAMBLE").count(), 1);
     }
 }
