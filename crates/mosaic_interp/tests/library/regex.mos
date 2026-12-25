@@ -192,18 +192,20 @@ test "hostile patterns take no longer" {
   expect Regex.of(".*b|a").find_all(many).count == 2000
 }
 
-/// Whether a pattern that is only a text finds the same as one that is looked for step by step.
-func finds_the_same(pattern: string, text: string, ignore_case: bool) -> bool {
+/// Whether a pattern that is only a text finds the same in all texts as one that is looked for step by step.
+func finds_the_same(pattern: string, texts: List<string>, ignore_case: bool) -> bool {
   let quick = Regex.parse(pattern, ignore_case).value else { return false }
   let slow = Regex.parse("(?:$pattern)|(?:$pattern)", ignore_case).value else { return false }
-  let is_same =
-    quick.matches(text) == slow.matches(text)
-    && quick.find_all(text) == slow.find_all(text)
-    && quick.replace(text, "<é>") == slow.replace(text, "<é>")
-    && quick.replace_each(text, m => "${m.start}${m.text}")
-      == slow.replace_each(text, m => "${m.start}${m.text}")
-    && quick.split(text) == slow.split(text)
-  return is_same && (-1..6).all(from => quick.find(text, from) == slow.find(text, from))
+  let shown = (m: RegexMatch) => "<${m.start}é${m.text}>"
+  return texts.all(
+    text =>
+      quick.matches(text) == slow.matches(text)
+      && quick.find_all(text) == slow.find_all(text)
+      && quick.replace(text, "<é>") == slow.replace(text, "<é>")
+      && quick.replace_each(text, shown) == slow.replace_each(text, shown)
+      && quick.split(text) == slow.split(text)
+      && (-1..6).all(from => quick.find(text, from) == slow.find(text, from)),
+  )
 }
 
 test "plain text is found as any other pattern" {
@@ -261,10 +263,8 @@ test "plain text is found as any other pattern" {
     "a".repeated(205),
   ]
   for pattern in patterns {
-    for text in texts {
-      expect finds_the_same(pattern, text, false)
-      expect finds_the_same(pattern, text, true)
-    }
+    expect finds_the_same(pattern, texts, false)
+    expect finds_the_same(pattern, texts, true)
   }
 }
 
