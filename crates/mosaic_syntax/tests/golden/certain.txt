@@ -2620,3 +2620,41 @@ func f(a: bool, b: bool, n: int) {
   if !(a && b) { g() } else { h() }
   if !(n == 1) { g() }
 }
+
+=== ranges with words, from Kotlin
+func f(n: int, xs: List<int>) {
+  for i in 0 until n { g(i) }
+  for (i in 0 until xs.count - 1) { g(i) }
+  for i in n downTo 1 { g(i) }
+  for i in 0..10 step 2 { g(i) }
+  for (i in n + 1 downTo 0 step 3) { g(i) }
+}
+---
+2:12 error syntax.range at `0 until n`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Certain): write `0..<n`
+3:7 error syntax.for at `(`: a loop is written `for x in xs { … }`, without parentheses
+    fix (Certain): write `for … in`
+3:13 error syntax.range at `0 until xs.count - 1`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Certain): write `0..<xs.count - 1`
+4:12 error syntax.range at `n downTo 1`: a range that counts down is `(a..b).reversed()`
+    fix (Certain): write `(1..n).reversed()`
+5:18 error syntax.range at `step`: a range takes every number, so it has no `step`
+    note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
+6:7 error syntax.for at `(`: a loop is written `for x in xs { … }`, without parentheses
+    fix (Certain): write `for … in`
+6:13 error syntax.range at `n + 1 downTo 0`: a range that counts down is `(a..b).reversed()`
+    fix (Certain): write `(0..n + 1).reversed()`
+6:28 error syntax.range at `step`: a range takes every number, so it has no `step`
+    note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
+---
+func f(n: int, xs: List<int>) {
+  for i in 0..<n { g(i) }
+  for i in 0..<xs.count - 1 { g(i) }
+  for i in (1..n).reversed() { g(i) }
+  for i in 0..10 step 2 { g(i) }
+  for i in (0..n + 1).reversed() step 3 { g(i) }
+}
+5:18 error syntax.range at `step`: a range takes every number, so it has no `step`
+    note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
+6:34 error syntax.range at `step`: a range takes every number, so it has no `step`
+    note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
