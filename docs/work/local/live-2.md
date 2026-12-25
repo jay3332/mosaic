@@ -1,6 +1,7 @@
 # Agents see and use a program that is running, second part
 Status: working
-Updated: 2026-12-25 16:20 UTC
+Updated: 2026-12-25 17:54 UTC
+Taken over by the fifth machine at 2026-12-25 17:54 UTC, as the board says.
 Paths: as [`live`](live.md)
 
 This goes on from `local/live`, which was handed in by itself at `11596ea8`. Nothing goes there any more until it is answered. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
