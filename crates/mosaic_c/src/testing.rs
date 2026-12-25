@@ -432,6 +432,7 @@ impl Maker<'_> {
             name: Symbol::new(name),
             path: Symbol::new(&format!("test.{name}{}", self.program.comps.len())),
             kind: CompKind::View,
+            shows: mosaic_ir::ViewKind::Flat,
             exported: false,
             generics: Vec::new(),
             cells: new.cells,
