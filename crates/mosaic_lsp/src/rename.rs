@@ -42,18 +42,7 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     }
     good_name(&old, new)?;
     let (before, id) = everywhere(question, analysis, name)?;
-    // Another name for it in an import (`a as b`) stays, or is what is renamed.
-    let mut places: Vec<Span> = before
-        .index()
-        .references_to(id)
-        .filter(|span| !span.is_empty() && before.text(*span) == old)
-        .collect();
-    let is_alias = old != before.definition(id).name.as_str();
-    if is_alias {
-        places.retain(|span| span.file == question.file());
-    }
-    places.sort_by_key(|span| (span.file, span.start));
-    places.dedup();
+    let places = places_of(&before, id, &old, question.file());
     if let Some(span) = places
         .iter()
         .find(|span| !question.package().can_edit(span.file))
@@ -63,42 +52,44 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
             "`{old}` is also in `{file}`, which isn't yours to change"
         ));
     }
-    if !is_certain(&question.project, &before, id, &places, new) {
+    if !is_certain(&before, id, &places, &old, new) {
         check(question, &before, &places, new)?;
     }
     edits(question, &places, new)
 }
 
+/// Where a definition is called by a name. Another name for it in an import (`a as b`) stays, or is what is renamed in a file.
+fn places_of(before: &Analysis, id: DefinitionId, name: &str, file: FileId) -> Vec<Span> {
+    let is_alias = name != before.definition(id).name.as_str();
+    let mut places: Vec<Span> = before
+        .index()
+        .references_to(id)
+        .filter(|span| !is_alias || span.file == file)
+        .filter(|span| !span.is_empty() && before.text(*span) == name)
+        .collect();
+    places.sort_by_key(|span| (span.file, span.start));
+    places.dedup();
+    places
+}
+
 /// Whether nothing can break or mean something else: nobody finds the definition by its name alone, everything that has the old name is
 /// known, and nothing has the new one, neither here nor in the library.
-fn is_certain(
-    project: &Project,
-    before: &Analysis,
-    id: DefinitionId,
-    places: &[Span],
-    new: &str,
-) -> bool {
-    if TokenKind::of_word(new) != TokenKind::Ident || is_looked_for(project, before, id) {
+fn is_certain(before: &Analysis, id: DefinitionId, places: &[Span], old: &str, new: &str) -> bool {
+    let project = &before.project;
+    if TokenKind::of_word(new) != TokenKind::Ident || is_looked_for(before, id) {
         return false;
     }
     let sources = project.sources();
-    let old = before.definition(id).name.as_str();
     project.files().all(|file| {
         let text = &sources.file(file).text;
-        let is_known = |at| is_known(project, before, id, places, Span::new(file, at, at));
+        let is_known = |at| is_known(before, id, places, Span::new(file, at, at));
         !has_word(text, new) && (project.is_std(file) || words(text, old).all(is_known))
     })
 }
 
 /// Whether it is known what a word means, and it isn't both what gets another name and something else.
-fn is_known(
-    project: &Project,
-    before: &Analysis,
-    id: DefinitionId,
-    places: &[Span],
-    at: Span,
-) -> bool {
-    let tokens = &project.parsed(at.file).tokens;
+fn is_known(before: &Analysis, id: DefinitionId, places: &[Span], at: Span) -> bool {
+    let tokens = &before.project.parsed(at.file).tokens;
     let next = tokens.partition_point(|token| token.span.end <= at.start);
     let token = tokens.get(next).filter(|t| t.span.start <= at.start);
     let is_name = |kind: TokenKind| kind.is_word() || kind == TokenKind::StrName;
@@ -115,7 +106,7 @@ fn is_known(
 
 /// Whether something else can look for a definition by its name: a trait for the functions of a type, a service for its members, or the
 /// library for `arrange` in a layout.
-fn is_looked_for(project: &Project, before: &Analysis, id: DefinitionId) -> bool {
+fn is_looked_for(before: &Analysis, id: DefinitionId) -> bool {
     use DefinitionKind as Kind;
     let definition = before.definition(id);
     if matches!(definition.kind, Kind::Let | Kind::Var | Kind::TypeParam) {
@@ -125,7 +116,8 @@ fn is_looked_for(project: &Project, before: &Analysis, id: DefinitionId) -> bool
         let (item, name) = (item.span, definition.span);
         item.start <= name.start && name.end <= item.end
     };
-    let mut items = project.tree(definition.span.file).items.iter();
+    let tree = before.project.tree(definition.span.file);
+    let mut items = tree.items.iter();
     let Some(item) = items.find(is_inside) else {
         return true;
     };
@@ -209,69 +201,32 @@ fn check(
     places: &[Span],
     new: &str,
 ) -> Result<(), Problem> {
-    let mut project = (*question.project).clone();
-    let mut by_file: BTreeMap<FileId, Vec<Span>> = BTreeMap::new();
-    for span in places {
-        by_file.entry(span.file).or_default().push(*span);
-    }
-    for (file, spans) in &by_file {
-        let old = &before.source(*file).text;
-        let mut text = String::with_capacity(old.len());
-        let mut done = 0;
-        for span in spans {
-            text.push_str(&old[done..span.start as usize]);
-            text.push_str(new);
-            done = span.end as usize;
-        }
-        text.push_str(&old[done..]);
-        project.set_file(*file, text);
-    }
+    let renamed = Renamed::new(&question.project, places, new);
     // Files that have the new name already can be the ones where it means something else now.
-    let mut files: Vec<FileId> = by_file.keys().copied().collect();
     let sources = question.project.sources();
-    for file in question.project.files() {
-        let is_candidate = !question.project.is_std(file) && !by_file.contains_key(&file);
-        if is_candidate && sources.file(file).text.contains(new) {
-            files.push(file);
-        }
-    }
-    let look = |project| Analysis::among(project, &files, question.stop);
-    let changed = look(Arc::new(project)).ok_or(Problem::Canceled)?;
+    let others = question.project.files().filter(|file| {
+        let is_other = !question.project.is_std(*file) && !renamed.places.contains_key(file);
+        is_other && sources.file(*file).text.contains(new)
+    });
+    let files: Vec<FileId> = renamed.places.keys().copied().chain(others).collect();
+    let look = |project| {
+        let analysis = Analysis::among(project, &files, question.stop);
+        analysis.ok_or(Problem::Canceled)
+    };
+    let changed = look(renamed.project.clone())?;
     let full = question.package().full();
     let old = match full.filter(|full| Arc::ptr_eq(full, before)) {
         Some(full) => full.clone(),
-        None => Arc::new(look(question.project.clone()).ok_or(Problem::Canceled)?),
+        None => Arc::new(look(question.project.clone())?),
     };
-    let moved = |span: Span| moved(by_file.get(&span.file), span, new);
-    // Everything has to refer to the same places as before.
-    let means = |analysis: &Analysis, moved: &dyn Fn(Span) -> Span| {
-        let index = analysis.index();
-        let references = index.references.iter();
-        let mut all: Vec<(Span, Span)> = references
-            .map(|(span, id)| (moved(*span), moved(index.definitions[*id].span)))
-            .filter(|(span, _)| files.contains(&span.file))
-            .collect();
-        all.sort_by_key(|(a, b)| (a.file, a.start, a.end, b.file, b.start));
-        all
-    };
-    let (was, is) = (means(&old, &moved), means(&changed, &|span| span));
-    // A look at some files finds only what is wrong with their code by itself.
-    let errors = |analysis: &Analysis| {
-        let all = analysis.checked.diagnostics.iter();
-        let all = all.filter(|d| d.is_early && files.contains(&d.span.file));
-        all.filter(|d| d.severity == Severity::Error).count()
-    };
-    if was == is && errors(&changed) <= errors(&old) {
+    let Some(different) = renamed.different(&old, &changed, &files) else {
         return Ok(());
-    }
-    let (old, new_ones): (HashSet<_>, HashSet<_>) = (was.iter().collect(), is.iter().collect());
-    let lost = was.iter().filter(|one| !new_ones.contains(one));
-    let added = is.iter().filter(|one| !old.contains(one));
+    };
     // The file that somebody looks at says it best.
-    let different = lost
-        .chain(added)
-        .min_by_key(|(span, _)| span.file != question.file());
-    let place = different.map(|(span, _)| {
+    let first = different
+        .iter()
+        .min_by_key(|span| span.file != question.file());
+    let place = first.map(|span| {
         let file = changed.project.sources().file(span.file);
         let line = file.line_index(span.start) + 1;
         match span.file == question.file() {
@@ -281,6 +236,79 @@ fn check(
     });
     let place = place.unwrap_or_default();
     refuse(format!("`{new}` already means something else{place}"))
+}
+
+/// A project in which a name has become another one.
+struct Renamed<'a> {
+    project: Arc<Project>,
+    new: &'a str,
+    /// Where the old name was.
+    places: BTreeMap<FileId, Vec<Span>>,
+}
+
+impl<'a> Renamed<'a> {
+    fn new(before: &Project, all: &[Span], new: &'a str) -> Self {
+        let mut project = before.clone();
+        let mut places: BTreeMap<FileId, Vec<Span>> = BTreeMap::new();
+        for span in all {
+            places.entry(span.file).or_default().push(*span);
+        }
+        for (file, spans) in &places {
+            let old = &before.sources().file(*file).text;
+            let mut text = String::with_capacity(old.len());
+            let mut done = 0;
+            for span in spans {
+                text.push_str(&old[done..span.start as usize]);
+                text.push_str(new);
+                done = span.end as usize;
+            }
+            text.push_str(&old[done..]);
+            project.set_file(*file, text);
+        }
+        Self {
+            project: Arc::new(project),
+            new,
+            places,
+        }
+    }
+
+    /// Where a place is now.
+    fn moved(&self, span: Span) -> Span {
+        moved(self.places.get(&span.file), span, self.new)
+    }
+
+    /// Where something in these files means something else now. `None` if nothing does, and nothing is wrong that wasn't before.
+    fn different(&self, old: &Analysis, now: &Analysis, files: &[FileId]) -> Option<Vec<Span>> {
+        let files: HashSet<FileId> = files.iter().copied().collect();
+        // Everything has to refer to the same places as before.
+        let means = |analysis: &Analysis, moved: &dyn Fn(Span) -> Span| {
+            let index = analysis.index();
+            let references = index.references.iter();
+            let references = references.filter(|(span, _)| files.contains(&span.file));
+            let mut all: Vec<(Span, Span)> = references
+                .map(|(span, id)| (moved(*span), moved(index.definitions[*id].span)))
+                .collect();
+            all.sort_by_key(|(a, b)| (a.file, a.start, a.end, b.file, b.start));
+            all
+        };
+        let (was, is) = (
+            means(old, &|span| self.moved(span)),
+            means(now, &|span| span),
+        );
+        // A look at some files finds only what is wrong with their code by itself.
+        let errors = |analysis: &Analysis| {
+            let all = analysis.checked.diagnostics.iter();
+            let all = all.filter(|d| d.is_early && files.contains(&d.span.file));
+            all.filter(|d| d.severity == Severity::Error).count()
+        };
+        if was == is && errors(now) <= errors(old) {
+            return None;
+        }
+        let (old, new): (HashSet<_>, HashSet<_>) = (was.iter().collect(), is.iter().collect());
+        let lost = was.iter().filter(|one| !new.contains(one));
+        let added = is.iter().filter(|one| !old.contains(one));
+        Some(lost.chain(added).map(|(span, _)| *span).collect())
+    }
 }
 
 /// The path of a file as somebody sees it in an editor: from the folder of its package.
@@ -333,7 +361,145 @@ pub fn workspace_edit(files: impl Iterator<Item = (String, Vec<Json>)>) -> Json 
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::Mutex;
+    use std::{fs, thread};
+
+    use mosaic_base::source::is_code;
+    use mosaic_check::{LOOK_STACK, LibraryCode, Look, codes, look_on_this_thread, package};
+
     use super::*;
+
+    /// How many definitions of one program get another name.
+    const MOST: usize = 60;
+
+    /// The programs of the checker's tests, and the examples.
+    fn programs(root: &Path) -> Vec<(String, Project)> {
+        let entries = |folder: &str| {
+            let entries = fs::read_dir(root.join(folder)).expect("a folder");
+            entries.map(|entry| entry.expect("an entry").path())
+        };
+        let mut all = Vec::new();
+        for path in entries("crates/mosaic_check/tests/cases") {
+            let text = fs::read_to_string(&path).expect("a text");
+            for case in format!("\n{text}").split("\n## ").skip(1) {
+                let (name, code) = case.split_once('\n').unwrap_or((case, ""));
+                let code = code.lines().filter(|line| !line.starts_with(">>"));
+                let code: String = code.flat_map(|line| [line, "\n"]).collect();
+                let mut project = Project::new();
+                let package = project.add_package("example", "example/");
+                for (path, text) in codes::files(&code).into_iter().filter(|(p, _)| is_code(p)) {
+                    project.add_file(package, path, text);
+                }
+                all.push((format!("{}, {name}", path.display()), project));
+            }
+        }
+        for path in ["examples", "examples/apps"].into_iter().flat_map(entries) {
+            let name = path.display().to_string();
+            if is_code(&name) || path.join("mosaic.toml").exists() {
+                all.push((name, package::load(&path).project));
+            }
+        }
+        all
+    }
+
+    fn everything(project: &Arc<Project>) -> Analysis {
+        let look = Look {
+            library: LibraryCode::Used(&[]),
+            ..Look::default()
+        };
+        let looked = look_on_this_thread(project, &look).expect("nothing stops it");
+        Analysis {
+            project: project.clone(),
+            checked: looked.checked,
+        }
+    }
+
+    /// Gives definitions of a program other names. Says how many there were, and how many of them needed no check.
+    fn rename_in(project: Project, name: &str, words: &[&str]) -> (usize, usize) {
+        let before = everything(&Arc::new(project));
+        let own: Vec<FileId> = before
+            .project
+            .files()
+            .filter(|file| !before.project.is_std(*file))
+            .collect();
+        let definitions = before.index().definitions.iter_enumerated();
+        let of_program: Vec<_> = definitions
+            .filter(|(_, d)| own.contains(&d.span.file) && d.kind != DefinitionKind::Module)
+            .filter(|(_, d)| !d.span.is_empty())
+            .collect();
+        let step = of_program.len().div_ceil(MOST).max(1);
+        let (mut all, mut certain) = (0, 0);
+        for (i, (id, definition)) in of_program.into_iter().step_by(step).enumerate() {
+            let old = definition.name.as_str();
+            let places = places_of(&before, id, old, definition.span.file);
+            // What the documentation has could be known to the checker, though nobody has declared it.
+            let known = words.iter().cycle().skip(i * 7919 % words.len());
+            let fitting = |new: &&&str| good_name(old, new).is_ok();
+            let known = known.take(words.len()).find(fitting).expect("a word");
+            let new = match i % 2 {
+                0 => known,
+                _ if old.starts_with(char::is_uppercase) => "Zyx_1",
+                _ => "zyx_1",
+            };
+            all += 1;
+            if !is_certain(&before, id, &places, old, new) {
+                continue;
+            }
+            certain += 1;
+            let renamed = Renamed::new(&before.project, &places, new);
+            let after = everything(&renamed.project);
+            assert_eq!(
+                renamed.different(&before, &after, &own),
+                None,
+                "{name}: `{old}` to `{new}`"
+            );
+            let errors = |analysis: &Analysis, moved: &dyn Fn(Span) -> Span| -> Vec<_> {
+                let all = analysis.checked.diagnostics.iter();
+                let all = all.filter(|d| d.severity == Severity::Error);
+                all.map(|d| (moved(d.span), d.code)).collect()
+            };
+            assert_eq!(
+                errors(&before, &|span| renamed.moved(span)),
+                errors(&after, &|span| span),
+                "{name}: `{old}` to `{new}`"
+            );
+        }
+        (all, certain)
+    }
+
+    #[test]
+    fn what_needs_no_check_breaks_nothing() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let language = fs::read_to_string(root.join("docs/design/language.md")).expect("a text");
+        let mut words: Vec<&str> = language
+            .split(|c: char| c != '_' && !c.is_alphanumeric())
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        let programs = Mutex::new(programs(&root));
+        let next = || programs.lock().expect("no other panicked").pop();
+        let work = || {
+            let mut sums = (0, 0);
+            while let Some((name, project)) = next() {
+                let (all, certain) = rename_in(project, &name, &words);
+                sums = (sums.0 + all, sums.1 + certain);
+            }
+            sums
+        };
+        let threads = thread::available_parallelism().map_or(1, usize::from);
+        let sums = thread::scope(|scope| {
+            let start = |_| {
+                let thread = thread::Builder::new().stack_size(LOOK_STACK);
+                thread.spawn_scoped(scope, work).expect("a thread")
+            };
+            let threads: Vec<_> = (0..threads).map(start).collect();
+            let sums = threads.into_iter().map(|t| t.join().expect("no panic"));
+            sums.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+        });
+        println!("{} of {} names needed no check", sums.1, sums.0);
+        assert!(sums.1 * 3 > sums.0, "{sums:?}");
+    }
 
     #[test]
     fn names() {

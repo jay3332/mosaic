@@ -322,6 +322,7 @@ fn compare(project: &Project, what: Look) -> Result<(), String> {
 /// Says what is different if somebody hears something early about a file that is not what everybody hears in the end: from a look at
 /// everything, or from one at this file.
 fn compare_early(project: &Project, file: Option<FileId>) -> Result<(), String> {
+    let file = file.map(|file| [file]);
     let begin = |files| {
         let what = Look {
             files,
@@ -332,13 +333,12 @@ fn compare_early(project: &Project, file: Option<FileId>) -> Result<(), String> 
     };
     let everything = begin(None);
     let early = everything.early().to_vec();
-    if let Some(file) = file {
+    if let Some(file) = &file {
         let about = |all: &[Diagnostic]| -> Vec<Diagnostic> {
-            let about = all.iter().filter(|d| d.span.file == file);
+            let about = all.iter().filter(|d| file.contains(&d.span.file));
             about.cloned().collect()
         };
-        let alone = [file];
-        let alone = about(begin(Some(&alone)).early());
+        let alone = about(begin(Some(file)).early());
         same(
             "early messages of a look at one file",
             &alone,
