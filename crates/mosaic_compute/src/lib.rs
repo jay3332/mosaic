@@ -553,7 +553,9 @@ impl Compute {
         }
         let before = clock();
         let made = self.card()?.program(&kernel.shader);
-        self.preparing = (clock() - before).min(PREPARING);
+        if made.is_ok() {
+            self.preparing = (clock() - before).min(PREPARING);
+        }
         if !matches!(made, Err(Trouble::Lost(_))) {
             let pace = Pace::default();
             self.programs.push((kernel.key, made.clone(), pace));

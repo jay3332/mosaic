@@ -30,7 +30,7 @@ pub struct Job {
     phase: Phase,
     /// Whether this can be done on a card, as far as is known.
     card: bool,
-    /// How many nanoseconds the card could save at most.
+    /// How many nanoseconds the card could have saved at most, if it doesn't get this list.
     saves: f64,
     trash: Trash,
 }
@@ -62,7 +62,7 @@ struct Flight {
     pace: Pace,
     /// How long the next piece should take, in nanoseconds.
     wish: f64,
-    /// How long the processor would take for everything.
+    /// How long the processor would have taken for what was left when the card got the list.
     here: f64,
     trash: Trash,
 }
