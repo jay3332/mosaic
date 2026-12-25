@@ -64,6 +64,11 @@ function look(properties) {
   });
 }
 
+// Runs in the page: the field in a view is what a program disables. The browser has rules of its own for that.
+function disable(views) {
+  document.querySelectorAll('[data-v]').forEach((el, i) => el.querySelectorAll(':scope > input, :scope > textarea').forEach(field => { field.disabled = views.includes(i); }));
+}
+
 // Runs in the page: what the program would do for a state.
 function apply(k) {
   const scene = scenes[k], all = [...document.querySelectorAll('[data-v]')];
@@ -71,6 +76,7 @@ function apply(k) {
   document.activeElement?.blur();
   if (scene.dark === null) delete document.documentElement.dataset.dark; else document.documentElement.dataset.dark = scene.dark;
   for (const name of ['disabled', 'selected', 'checked']) all.forEach((el, i) => el.setAttribute('aria-' + name, scene[name].includes(i)));
+  disable(scene.disabled);
   for (const [name, id] of [['over', scene.over], ['held', scene.held]]) all.forEach((el, i) => { if (i === id) el.dataset[name] = ''; else delete el.dataset[name]; });
   all.forEach((el, i) => elements[i].forEach(([view], j) => {
     const slots = scene.slots[i][j];
@@ -139,7 +145,7 @@ async function record(browser, folder, files) {
     const errors = [];
     page.on('pageerror', e => errors.push(e));
     await page.goto('file://' + path.join(folder, file), { timeout: PATIENCE });
-    await page.addScriptTag({ content: `${open}\n${look}\n${apply}\n${settle}` });
+    await page.addScriptTag({ content: `${open}\n${look}\n${disable}\n${apply}\n${settle}` });
     if (errors.length) throw errors[0];
     facts[seed] = [], looks[seed] = [];
     for (let k = 0, count = await page.evaluate(() => scenes.length); k < count; k++) {
@@ -196,6 +202,7 @@ async function compare(browser, folder, files) {
     if (!facts[seed][k].isSettled) continue;
     page = await openFile(browser, page, path.join(folder, file), scene);
     await page.addScriptTag({ content: `${open}\n${look}` });
+    await page.evaluate(disable, scene.disabled);
     const want = await page.evaluate(properties => look(properties), PROPERTIES);
     const lines = [];
     // Which elements there are depends on what a program can do, and not only on what it does.
