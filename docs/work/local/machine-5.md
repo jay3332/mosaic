@@ -1,13 +1,14 @@
 # A fifth machine
-Status: working
-Updated: 2026-12-25 19:10 UTC
+Status: off
+Updated: 2026-12-25 19:15 UTC
 Paths: docs/work/local/machine-5.md
+
 
 
 
 ## Handed over
 
-This machine is about to be switched off, and the last branches are being finished. Each branch below was compared with `git ls-remote origin` at the time above. What stands under *What runs here* is from the morning of 25 December and kept as it was.
+This machine is off. Everything that it had is on GitHub: each branch below was compared with `git ls-remote origin` at the time above. What stands under *What runs here* is from the morning of 25 December and kept as it was.
 
 | Branch | Last commit | State | Goes to |
 | --- | --- | --- | --- |
@@ -16,10 +17,10 @@ This machine is about to be switched off, and the last branches are being finish
 | `editor-preview-2` | `cb23bef18` | **handed over**. Hover, definitions, completion and signatures in the playground. The Rust tests pass; the last look by somebody else and 34 tests of the page are missing | The seventh, after `editor-preview` |
 | `playground-2` | `15bda187b` | **ready**. What the playground found: `self.width` in passed views, texts without letters, many conditions, a limit in proofs. After its report was written, `cargo test -p mosaic_c --test programs` ran on it: 9 pass, 4 are ignored | The seventh |
 | `live-2` | `5237264fe` | **handed over**. Not begun here: as the eighth machine left it | The seventh, after `seeing-2` |
-| `look-syntax-2` | `7751352a1` | **ready**. The corrections and the board's answers. For a branch of its own: the line breaks of a file in fixes and completion | The Mac |
+| `look-syntax-2` | `7751352a1` | **ready**. The corrections and the board's answers. For a branch of its own: the line breaks of a file in fixes and completion. **`local/look-syntax-2-joined` (`5fdfe9a93`) is the same with the shared branch of 18:49 in it**, and the one collision done: all tests of `mosaic_syntax` and `mosaic_lsp` pass there, and of `mosaic_check` the modules, `nesting` and `spec`. `golden` fails in one case, `habits, percentages as text`, as it does on the shared branch itself (run 51832010467) | The Mac |
 | `desktops-2` | `2f2fd1cd8` | **ready**. What a program can ask the system for: accent and text size, sleep and wake, notifications, the clipboard with types. Green on all systems, run 51831738636. It collides with the shared branch in one line of `examples/probe.rs`, which both have added: keep the shared one | The Mac |
 | `fonts` | `7238b8a83` | **ready**. The foundation, finished in itself | The Mac |
-| `fonts-2` | `2dc78fe5f` | **working**. Which letters a program can show, and the fonts of native programs. It compiles, 20 tests pass, and nothing calls `letters.rs` yet | The Mac |
+| `fonts-2` | `2dc78fe5f` | **working**. The Mac has it since 18:53 and goes on in it. From here: which letters a program can show, and the fonts of native programs, up to `50a6a6a10` | The Mac |
 | `race-editor-2` | `8343c559f` | **handed over**. Not begun here. Its report says what is in it, in `race-editor-2-unfinished`, `race-editor` and `race-watch`, and what collides | The cloud |
 | `foreign` | `e6bcaa1e1` | **handed over**. Not begun here. All of step 4 of `cores.md` from another machine, not tested | The cloud |
 | `look-ir` | – | Never begun: the second look at `mono` and `opt` of `mosaic_ir`. `look-syntax-2.md` has two findings for it, values that double | The Mac |
