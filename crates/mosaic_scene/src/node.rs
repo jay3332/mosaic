@@ -107,6 +107,8 @@ impl Flags {
     pub const LIST_CHANGED: Self = Self(1 << 24);
     /// In `Scene::layers` and the other lists of special nodes.
     pub const LISTED: Self = Self(1 << 25);
+    /// The program wants to know whether the pointer, a press or the focus is on it.
+    pub const ASKED: Self = Self(1 << 26);
     /// Not new anymore, so its `autofocus` does nothing.
     pub const MET: Self = Self(1 << 27);
     /// Something about it moves, or did a moment ago: in the list of `motion`.

@@ -434,6 +434,7 @@ impl<'p> Split<'p> {
             StyleCond::Interaction(what) => Cond::Interaction(*what),
             StyleCond::Dark => Cond::Dark,
             StyleCond::ReducedMotion => Cond::ReducedMotion,
+            StyleCond::CanHover => Cond::CanHover,
             StyleCond::SelfWidth(from, below) => match Widths::new(*from, *below) {
                 widths if widths.is_empty() => Cond::never(),
                 widths if self.other_width => {

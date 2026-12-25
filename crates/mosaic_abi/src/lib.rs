@@ -408,6 +408,14 @@ props! {
     /// Whether an icon that points sideways is shown the other way round where the layout runs from right to left. It is unless
     /// this is false.
     Mirror = "mirror": Bool, Paint;
+    /// A least width that isn't a length: a part of the parent, or as wide as the content. It counts where `MinWidth` is NaN.
+    MinWidthSize = "min_width_size": Extent, Layout;
+    /// A greatest width that isn't a length. It counts where `MaxWidth` is NaN.
+    MaxWidthSize = "max_width_size": Extent, Layout;
+    /// A least height that isn't a length. It counts where `MinHeight` is NaN.
+    MinHeightSize = "min_height_size": Extent, Layout;
+    /// A greatest height that isn't a length. It counts where `MaxHeight` is NaN.
+    MaxHeightSize = "max_height_size": Extent, Layout;
     // Things in space. What they are given moves in `mosaic_space`, if it moves.
     /// Where a thing is, in what it is in.
     At = "at": Numbers, Paint;

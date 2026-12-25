@@ -92,6 +92,9 @@ pub struct Runtime {
     pub(crate) stack_start: Option<usize>,
     pub(crate) stack_limit: usize,
     stopped: Option<Trap>,
+    /// What the app does when the program has stopped, until then.
+    on_stop: Option<FuncId>,
+    places: Option<Rc<dyn Fn(Span) -> String>>,
 
     // Values
     pub(crate) now: Changes,
@@ -211,21 +214,20 @@ pub struct Options {
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// How a place in the source is written, `app.mos:12:3`, for `on stop` of the app. Without it, no place is known there.
+    pub places: Option<Rc<dyn Fn(Span) -> String>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
+            places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: None,
-            },
+            look: Look::default(),
             shaders: None,
         }
     }
@@ -301,6 +303,8 @@ impl Runtime {
             stack_start: None,
             stack_limit: options.stack_limit,
             stopped: None,
+            on_stop: None,
+            places: options.places,
             now: Changes::default(),
             globals: program.globals.iter().map(|_| Global::default()).collect(),
             images: Images::default(),
@@ -316,6 +320,7 @@ impl Runtime {
                 height: 0.0,
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
+                can_hover: look.can_hover,
                 rtl: false,
                 theme: None,
                 changed: 0,

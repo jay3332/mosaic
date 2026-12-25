@@ -110,7 +110,7 @@ impl Parser<'_> {
             };
         };
         let end = converter.pos as u32;
-        self.drop_diagnostics(start, end);
+        self.drop_lexed(start, end, None);
         while self.tok.span.start < end && !self.at(T::Eof) {
             self.bump();
         }

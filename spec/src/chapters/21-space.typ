@@ -21,7 +21,7 @@ A #term("flat view")[flat view] has a box in the window and the type `View`. A #
 
 Things accept the arguments in #sec("appendix-properties-things"), and no others. Layout doesn't know them, so they have no size.
 
-#error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`. Or a component that is a thing uses `self.width` or `self.height`.]
+#error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`. Or a component that is a thing uses `self.width`, `self.height`, `self.hovered`, `self.pressed` or `self.focused`.]
 
 #example[`Bar` is a thing, so it accepts `at`, though it doesn't declare it.
 ```mosaic

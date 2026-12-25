@@ -27,7 +27,7 @@ impl<'a> Body<'_, 'a> {
     /// Renders a component. `with` and `at` are evaluated after its arguments.
     pub(in crate::body) fn render(&mut self, render: &'a ast::Render, span: Span) -> Expr {
         let word = Span::new(span.file, span.start, span.start + "render".len() as u32);
-        if self.test.is_none() {
+        if self.test.is_none() || self.is_last_moment {
             self.outside_test("render", word);
         } else {
             self.effect(crate::effects::EffectKind::Action, word);

@@ -131,6 +131,8 @@ impl Scene {
     pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
+            || !self.changed.is_empty()
+            || !self.unsure.is_empty()
             || !self.resized.is_empty()
             || !self.redraw.is_empty()
             || !self.pictures.wanted.is_empty();
@@ -467,8 +469,14 @@ impl Scene {
     pub(crate) fn deliver(&mut self, host: &mut dyn Host) -> bool {
         let mut any = false;
         for _ in 0..MOST_TURNS {
-            if self.raised.is_empty() {
+            if self.raised.is_empty() && self.changed.is_empty() {
                 break;
+            }
+            for node in std::mem::take(&mut self.changed) {
+                if self.there(node).is_some() {
+                    host.state_changed(self, node);
+                    any = true;
+                }
             }
             for (node, event, data) in std::mem::take(&mut self.raised) {
                 if self.there(node).is_some() {

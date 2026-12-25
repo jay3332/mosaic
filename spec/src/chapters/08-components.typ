@@ -29,13 +29,13 @@ Members can be written in any order and mixed with views. A member can be used b
 
 *The root view.* The views in the body of a component are its root block. It must show exactly one thing, the #term("root view")[root view]:
 
-+ Of the statements among the members, exactly one isn't a `let`. This is the root statement.
++ Of the statements among the members, exactly one isn't a `let`. This is the root statement. A component with a `mount` or a `watch` can do without: it works in the background and shows nothing.
 + The root statement is a call of a component, a string, a call of a function that returns a `View` or a `ScenePart` and whose own result fits this list, or an `if`, `match` or `provide`.
 + Each block of such an `if`, `match` or `provide` holds `let`s and at most one other statement, which fits this list too.
 
-A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches.
+A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches. It takes no place, and the `gap` of a container isn't put around it.
 
-#error-rule("component.root")[A component shows no view, two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
+#error-rule("component.root")[A component without `mount` and `watch` shows no view, or one has two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
 
 #example[The first component is right. The second one needs a `Column` around its views.
 ```mosaic

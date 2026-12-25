@@ -366,14 +366,16 @@ component A {
 >> space.argument 11:35 `hovered`: `Mesh` is a thing in space, which is never `hovered`
 >>   note: the `Scene3D` that it is in can be, and a `state` can keep it for its things
 
-## a thing has no size
+## a thing knows neither its size nor whether somebody points at it
 import scene3d.{Mesh, Scene3D}
 component Cube {
-  Mesh(.box(width: self.width / 1px, height: 1, depth: 1))
+  Mesh(.box(width: self.width / 1px, height: 1, depth: if self.hovered { 2 } else { 1 }))
 }
 component Page { Scene3D(label: "A cube") { Cube() } }
 >> space.argument 3:20 `self.width`: `Cube` is a thing in space, which has no `self.width`
 >>   note: a property can say how large its shapes are
+>> space.argument 3:59 `self.hovered`: `Cube` is a thing in space, which has no `self.hovered`
+>>   note: the component that shows the `Scene3D` knows it, and can hand it on as a property
 
 ## places that a shape can lie at
 import scene3d.{Mesh, Scene3D}

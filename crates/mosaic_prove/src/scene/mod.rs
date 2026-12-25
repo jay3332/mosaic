@@ -864,9 +864,13 @@ impl Machine<'_> {
                 holds
             }
             StyleCond::Dark => self.on_screen(at, |m| m.dark_at(None)),
-            StyleCond::ReducedMotion => {
+            StyleCond::ReducedMotion | StyleCond::CanHover => {
+                let name = match cond {
+                    StyleCond::CanHover => "can_hover",
+                    _ => "reduced_motion",
+                };
                 let ty = mosaic_ir::TypeTable::BOOL;
-                let value = self.environment_cell(mosaic_base::Symbol::new("reduced_motion"), ty);
+                let value = self.environment_cell(mosaic_base::Symbol::new(name), ty);
                 self.truth(&value)
             }
             StyleCond::SelfWidth(from, below) => {

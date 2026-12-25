@@ -176,7 +176,7 @@ index 04273c2..0a1a48f 100644
 -Things accept the arguments in #sec("appendix-properties-things"), and no others. Layout doesn't know them, so they have no size.
 +Things accept the arguments and events in #sec("appendix-properties-things"), and no others. Layout doesn't know them, so they have no size.
  
- #error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`. Or a component that is a thing uses `self.width` or `self.height`.]
+ #error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`. Or a component that is a thing uses `self.width`, `self.height`, `self.hovered`, `self.pressed` or `self.focused`.]
  
 -#example[`Bar` is a thing, so it accepts `at`, though it doesn't declare it.
 +#example[`Bar` is a thing, so it accepts `at` and `label`, though it declares neither.

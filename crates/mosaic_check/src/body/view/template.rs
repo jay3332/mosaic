@@ -300,8 +300,9 @@ impl<'a> Body<'_, 'a> {
         (!found.failed).then_some(found.values)
     }
 
-    /// What the code is for, if that has no size to ask for: a component that is a thing, or the target of a template.
-    pub(in crate::body) fn without_size(&self) -> Option<(Symbol, ViewKind)> {
+    /// What the code is for, if that knows nothing of itself: a component that is a thing, or a built-in view that has a template. The size
+    /// is all that others with one can be asked for.
+    pub(in crate::body) fn without_facts(&self) -> Option<(Symbol, ViewKind)> {
         let comp = self.comp()?;
         let Sort::Template(id) = self.c.comps[comp].sort else {
             let of = &self.c.program.comps[comp];
@@ -313,21 +314,28 @@ impl<'a> Body<'_, 'a> {
         (!has_size).then(|| (sig.sig.name, sig.shows()))
     }
 
-    pub(in crate::body) fn no_own_size(
+    /// Reports something that a view would know about itself, such as `self.width`, where there is nothing to know.
+    pub(in crate::body) fn no_own_fact(
         &mut self,
         of: Symbol,
         kind: ViewKind,
-        size: &str,
+        fact: &str,
         at: Span,
     ) {
         if kind == ViewKind::Thing {
+            let note = match fact {
+                "self.width" | "self.height" => "a property can say how large its shapes are",
+                _ => {
+                    "the component that shows the `Scene3D` knows it, and can hand it on as a property"
+                }
+            };
             self.report(
                 Diagnostic::error(
                     "space.argument",
                     at,
-                    format!("`{of}` is a thing in space, which has no `{size}`"),
+                    format!("`{of}` is a thing in space, which has no `{fact}`"),
                 )
-                .note("a property can say how large its shapes are"),
+                .note(note),
             );
             return;
         }
@@ -338,8 +346,8 @@ impl<'a> Body<'_, 'a> {
                 format!("only components know their size, and `{of}` is a view that is built in"),
             )
             .note(format!(
-                "make a component that shows it, which can use its own `{size}`, or use `{}`",
-                size.replace("self", "window")
+                "make a component that shows it, which can use its own `{fact}`, or use `{}`",
+                fact.replace("self", "window")
             )),
         );
     }
@@ -354,7 +362,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether the code is that of a template.
-    pub(super) fn is_template(&self) -> bool {
+    pub(in crate::body) fn is_template(&self) -> bool {
         let sort = self.comp().map(|comp| self.c.comps[comp].sort);
         matches!(sort, Some(Sort::Template(_)))
     }
