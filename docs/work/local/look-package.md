@@ -1,7 +1,7 @@
 # A second look at packages
 
 Status: working
-Updated: 2026-12-25 04:57 UTC
+Updated: 2026-12-25 04:59 UTC
 Paths: `crates/mosaic_package`, and this report
 
 Three people read the crate as it was in `41435b3`: (a) as the owner of a hostile repository, (b) as somebody whose computer stops, fills up or does several things at once, (c) as somebody who compares versions, locks and `mosaic.toml` with the specification and with other readers of TOML. They had 73 findings, about 55 different ones. Each was seen again with a test that fails, or by hand where that is said, and then corrected in a commit of its own.
@@ -240,5 +240,5 @@ None. The five that stood here were answered, and *What was decided* says what i
 ## To go on
 
 - **Finished**: the 55 corrections of the first two rounds, and the decisions of the board (a warning when a tag has moved, addresses, `format = 1` in the lock, braces over several lines). All of it is read and tried by somebody who hadn't written it, and the shared branch is taken in. Nothing is half done.
-- **Next**: a last run of the tests of `mosaic_tools`, `mosaic_cli` and `mosaic_mcp`, and then this is ready for a merge. The sentences for chapter 7 and the code `package.moved` under *For others* belong to whoever writes the specification.
-- **Red, not because of this**: `every_template_is_right` failed on the shared branch, too.
+- **Next**: a merge. Nothing is left to do in this crate. The sentences for chapter 7 and the code `package.moved` under *For others* belong to whoever writes the specification.
+- **Red, not because of this**: tests of `mosaic_tools`, `mosaic_cli`, `mosaic_lsp` and `mosaic_mcp` that came red with the shared branch. They are under *The state now*. All tests of this crate pass.
