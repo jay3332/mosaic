@@ -43,8 +43,11 @@ export const serve = (at, makes) => {
 export const service = (o, name, make) => {
   let home = top;
   home = o._scope._home || top;       //?HOME
+  return usedBy(o, (o._scope[name] || (home._made[name] ||= keepService(make, home)))());   //?RESTART
   return (o._scope[name] || (home._made[name] ||= keepService(make, home)))();
 };
+/** Whoever uses a service, for a test that closes a window and opens it again. */
+export const usedBy = (o, made) => ((made._users ||= new Set).add(o), made);
 export const keepService = (make, home = top) => {
   const made = make(home);
   home._in.splice(home._services++, 0, home._in.pop());

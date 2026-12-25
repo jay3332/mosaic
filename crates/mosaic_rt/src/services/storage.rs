@@ -269,7 +269,7 @@ impl Storage {
         if self.problem == Problem::None && self.get(key) == text {
             return self.problem;
         }
-        self.waiting.insert(key.to_owned(), text.map(str::to_owned));
+        let earlier = self.waiting.insert(key.to_owned(), text.map(str::to_owned));
         let before = self.problem;
         self.problem = Problem::None;
         match self.write_waiting() {
@@ -277,7 +277,11 @@ impl Storage {
             Err(why) => {
                 self.problem = Problem::of(&why);
                 if self.problem == Problem::Full {
-                    self.waiting.remove(key);
+                    // What it was before waits as it did.
+                    match earlier {
+                        Some(text) => self.waiting.insert(key.to_owned(), text),
+                        None => self.waiting.remove(key),
+                    };
                     let what = format!("there is no room for {key:?}, which is dropped");
                     self.warn("storage.full", &what, &why);
                     return self.problem;
@@ -519,6 +523,31 @@ mod tests {
         let mut nowhere = Storage::load(None);
         assert_eq!(nowhere.set("a", "1"), Problem::Refused);
         assert_eq!(nowhere.get("a"), Some("1"));
+    }
+
+    /// What waits is newer than what is in the file, whoever has written that.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_change_that_waits_stays() {
+        let folder = Folder::new("storage-waits");
+        let (file, aside) = (folder.0.join("storage"), folder.0.join("aside"));
+        let mut storage = folder.load();
+        storage.set("a", "1");
+        fs::rename(&file, &aside).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert_eq!(storage.set("a", "2"), Problem::Refused);
+        let bytes = fs::read(&aside).unwrap();
+        assert!(storage.take_changes(&["a".to_owned()], &bytes).is_empty());
+        assert_eq!(storage.get("a"), Some("2"));
+        // One for which there is no room afterwards doesn't take its place.
+        fs::remove_dir(&file).unwrap();
+        std::os::unix::fs::symlink("/dev/full", &file).unwrap();
+        assert_eq!(storage.set("a", "3"), Problem::Full);
+        assert_eq!(storage.get("a"), Some("2"));
+        fs::remove_file(&file).unwrap();
+        fs::rename(&aside, &file).unwrap();
+        assert_eq!(storage.set("b", "1"), Problem::None);
+        assert_eq!(folder.load().all, storage.all);
     }
 
     #[test]

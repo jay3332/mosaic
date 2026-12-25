@@ -197,3 +197,36 @@ fn more_texts_than_it_keeps() {
     assert_eq!(ruler.measure(&long, &font, Room::default()), size);
     assert_eq!(measure(&mut ruler, 11_999), first[11_999]);
 }
+
+/// There is no room below 0, and none in what isn't a number. Lines without a height are still lines.
+#[test]
+fn numbers_that_make_no_sense() {
+    let mut world = World::new(300.0, 200.0);
+    let mut ruler = world.scene.ruler();
+    let mut measure = |line: f32, width: Option<f32>| {
+        let font = Font {
+            line,
+            ..Font::default()
+        };
+        let room = Room {
+            width,
+            max_lines: 0,
+        };
+        (ruler.measure("a few words", &font, room), font, room)
+    };
+    let ((none, ..), (free, ..)) = (measure(20.0, Some(0.0)), measure(20.0, None));
+    assert!(none.lines > 3 && free.lines == 1, "{none:?}, {free:?}");
+    for width in [-20.0, f32::NEG_INFINITY, f32::NAN] {
+        assert_eq!(measure(20.0, Some(width)).0, none, "{width}");
+    }
+    assert_eq!(measure(20.0, Some(f32::INFINITY)).0, free);
+    for line in [0.0, -20.0] {
+        for width in [None, Some(40.0)] {
+            let (size, font, room) = measure(line, width);
+            let usual = measure(20.0, width).0;
+            assert_eq!((size.lines, size.width), (usual.lines, usual.width));
+            assert_eq!(size.height, shown(&mut world, "a few words", &font, room).1);
+            assert_eq!(size.height, 0.0);
+        }
+    }
+}

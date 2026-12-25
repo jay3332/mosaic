@@ -304,11 +304,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 let (dirty, stale) = plan.follow_of(Source::Service(service));
                 map[last] = (map[last].0 | dirty, map[last].1 | stale);
+                let found = format!("&{}(up, pos)->inst", views.use_name(service));
+                let kept = if views.roots.tests.is_some() {
+                    format!("mos_test_keep({found}, &self->inst)")
+                } else {
+                    format!("mos_frame_keep({found}.frame)")
+                };
                 (
-                    format!(
-                        "mos_frame_keep(&{}(up, pos)->inst.frame)",
-                        views.use_name(service)
-                    ),
+                    kept,
                     format!("self->{field}->source"),
                     map,
                 )

@@ -230,7 +230,7 @@ test('storage', async () => {
   // Many changes are written once: soon, when something is read, or when the page is left.
   const real = Storage.prototype.setItem, writes = [];
   Storage.prototype.setItem = function (...a) { writes.push(a.join('=')), real.apply(this, a) };
-  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('k'), m.kept.size], [['k=2', 'j=1'], '2', 0]);
+  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('k'), m.kept.size], [['j=1', 'k=2'], '2', 0]);
   m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('k'), '3'), m.removeKept('k'), same(localStorage.getItem('k'), '3'), await pause(20), same([localStorage.getItem('k'), writes.length], [null, 1]);
   // What doesn't fit is ignored, and that can be read at once.
   Storage.prototype.setItem = real, m.setKept('j', 'x'.repeat(2e7)), same(m.getKept('j'), '1'), m.removeKept('j'), same([m.getKept('j'), m.kept.size], [undefined, 0]);
@@ -299,9 +299,16 @@ test('why nothing is stored', async () => {
   m.setKept('j', 'x'.repeat(2e7)), same(seen, [undefined]), await pause(20), same([seen.splice(0), said.splice(0)], [[undefined, 0], ['storage.full']]);
   m.setKept('j', 'x'.repeat(2e7)), await pause(20), same([seen, said.splice(0)], [[], ['storage.full']]);
   m.setKept('j', 'fits'), await pause(20), same([seen.splice(0), said], [[undefined], []]);
+  // The last write of a turn counts, as where each is written at once.
+  m.setKept('i', 'x'.repeat(2e7)), m.setKept('j', 'too'), await pause(20), same([seen, said.splice(0), m.getKept('i')], [[], ['storage.full'], undefined]);
+  m.setKept('i', 'x'), m.setKept('j', 'too'), m.setKept('i', 'x'.repeat(2e7)), await pause(20), same([seen.splice(0), said.splice(0)], [[0], ['storage.full']]);
+  m.removeKept('i'), await pause(20), same([seen.splice(0), said], [[undefined], []]);
   const { localStorage: own } = globalThis;
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('no', 'SecurityError') } });
-  m.setKept('k', 'w'), await pause(20), m.setKept('k', 'v'), await pause(20), same([seen.splice(0), said.splice(0)], [[1], ['storage.refused']]);
+  m.setKept('k', 'w'), await pause(20), m.setKept('k', 'v'), await pause(20), same([seen.splice(0), said.splice(0), m.getKept('k')], [[1], ['storage.refused'], 'v']);
+  // It may still let the page read.
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => own.getItem(key), setItem() { throw new DOMException('no', 'SecurityError') } } });
+  m.setKept('j', 'new'), same([m.getKept('j'), m.getKept('k'), own.getItem('j')], ['new', 'v', 'too']);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: own });
   m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
   console.warn = real;

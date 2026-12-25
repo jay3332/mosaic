@@ -118,6 +118,11 @@ impl Scene {
 impl Ruler {
     /// How large a `Text` is that shows this without a size of its own.
     pub fn measure(&mut self, text: &str, font: &Font, room: Room) -> TextSize {
+        // As every length: 0 if it is below 0 or not a number.
+        let room = Room {
+            width: room.width.map(|width| width.max(0.0)),
+            ..room
+        };
         let fonts = &mut *self.fonts.borrow_mut();
         if self.generation != fonts.generation() {
             self.generation = fonts.generation();

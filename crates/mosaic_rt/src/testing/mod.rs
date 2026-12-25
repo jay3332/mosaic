@@ -62,6 +62,7 @@ pub(crate) struct Tests {
     clock: u32,
     test_clock: *const c_void,
     clock_starts: Option<unsafe extern "C" fn(*const Inst) -> f64>,
+    test_random: *const c_void,
     random_seed: Option<unsafe extern "C" fn(*const Inst) -> i32>,
     language: *const c_char,
 }
@@ -180,6 +181,8 @@ struct State {
     at: At,
     /// What windows have around them, unless a `render` says something else.
     look: Look,
+    /// The window of each `TestView`, which is another one after a `restart`.
+    views: Vec<usize>,
     windows: Vec<Shown>,
     /// What `mos_found` stands for: a window and a view in it.
     found: Vec<(usize, NodeId)>,
@@ -274,6 +277,9 @@ fn do_what_is_left() -> Result<bool, Trap> {
 }
 
 fn needs_frame(window: usize) -> bool {
+    if !with(|rt| rt.windows[window].is_open()) {
+        return false;
+    }
     let next = state(|state| {
         let shown = &state.windows[window];
         if shown.is_stale || shown.seen != turn() {
@@ -373,6 +379,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
             right_to_left: -1,
             theme: -1,
         },
+        views: Vec::new(),
         windows: Vec::new(),
         found: Vec::new(),
         clipboard: None,
