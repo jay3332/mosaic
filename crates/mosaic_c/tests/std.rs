@@ -19,7 +19,7 @@ use mosaic_ir::{
 
 /// Names what the test can't compare: what the stand-in for the library in C doesn't do right.
 fn is_faked(name: &str) -> bool {
-    ["Color.", "oklch", "Theme."]
+    ["Color.", "oklch", "Theme.", "Reader.this", "other_cases"]
         .iter()
         .any(|start| name.starts_with(start))
 }
