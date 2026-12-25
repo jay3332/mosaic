@@ -1,6 +1,6 @@
 # A sixth machine
 Status: working
-Updated: 2026-12-25 20:20 UTC
+Updated: 2026-12-25 20:29 UTC
 Paths: docs/work/local/machine-6.md
 
 ## Done
@@ -61,6 +61,12 @@ Open work that has no branch yet:
 - **Four steps for `pages-2`** stand in [its report](pages-2.md#to-go-on), the 10 million steps first, where two answers of the board meet.
 
 [`machine-6/`](machine-6) has the small programs that I worked with, and what each is for.
+
+**For whoever joins `library-4` or `pages-2` now.** `local/library-4-joined` and `local/pages-2` have three corrections that came after 20:13, for collisions that only tests show:
+
+- **Why all of `Native` fails with `'mosaic/program.h' file not found`:** runs that start without a saved cache pass, and runs with one fail. The step that saves the cache takes old files out of `target/tmp` and leaves the folder of the C runtime there, and `unpack` in `crates/mosaic_c/src/driver/core.rs` only asked whether the folder is there. The same happens to everybody whose system tidies up caches, and it stays like that for ever. It asks for each file now and puts back what is gone, with the test `files_that_are_gone_from_the_cache_come_back`. Until it is joined, deleting the caches of `Native` on GitHub helps as well.
+- **Icons:** `seeing-2` thins out each file in `std/icons`, and `library-4` has the list of all icons in `std/icons/all.mos`. `has_icons` in `mosaic_check/src/project.rs` means only `lucide.mos` now, and a program with `import std.icons.all` keeps them all. Before, two tests in `icons.rs` failed.
+- **The language server** watches files with two patterns now, and `files_that_a_program_reads_are_watched` took them for those of `asset`. It asks by the name of the watcher.
 
 **What I know that stands nowhere else:**
 
