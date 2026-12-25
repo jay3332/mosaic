@@ -102,6 +102,9 @@ impl<'m, 'a> Rewrite<'m, 'a> {
             self.service_id(service);
             self.provided(provided);
         }
+        if let Some(func) = &mut app.on_stop {
+            self.func_id(func, None);
+        }
     }
 
     /// Makes the type of the items of a loop through a map, which nothing else may mention.

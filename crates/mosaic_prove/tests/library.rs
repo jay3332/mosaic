@@ -95,6 +95,9 @@ fn compile(name: String, mut project: Project) -> Example {
     }
 }
 
+/// No component may take longer than this, on a computer that is several times slower than usual.
+const LONGEST: Duration = Duration::from_secs(20);
+
 /// Components of the examples with a `spec` that isn't decided, and why.
 const OPEN: [&str; 3] = [
     // Whether one can play from every state: a game has too many.
@@ -222,6 +225,9 @@ fn look_at_all(jobs: &[Job<'_>], options: Options) -> Vec<Said> {
     });
     let mut all = all.into_inner().expect("no thread stopped");
     all.sort_by_key(|said| std::cmp::Reverse(said.time));
+    let slow = all.iter().take_while(|said| said.time > LONGEST);
+    let slow: Vec<_> = slow.map(|said| (&said.name, said.time)).collect();
+    assert!(slow.is_empty(), "these take too long: {slow:#?}");
     println!("The slowest ones:");
     for said in all.iter().take(8) {
         println!("  {}: {:?}", said.name, said.time);

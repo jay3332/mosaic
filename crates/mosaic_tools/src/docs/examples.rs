@@ -100,19 +100,6 @@ impl Library<'_> {
                 return Some(Example { place: None, text });
             }
         }
-        if let Some((_, part)) = self.part(topic)
-            && part.kind == PartKind::Field
-        {
-            // `Font("serif", size: 19px)` says more about a field than `ink.font.size * 0.36`.
-            let made = Wanted {
-                pattern: Pattern::Argument(vec![&part.name], vec![&page.name]),
-                ..self.wanted(topic, page)
-            };
-            let found = self.use_of(&made);
-            if found.is_some() {
-                return found;
-            }
-        }
         let found = self.use_of(&self.wanted(topic, page));
         if found.is_some() {
             return found;
