@@ -77,6 +77,9 @@ struct Entry {
     is_growing: bool,
 }
 
+/// Takes the number of a drawing, its file, and how many pixels it needs.
+type Enlarge = fn(u32, Arc<[u8]>, (u32, u32));
+
 /// All pictures.
 #[derive(Default)]
 pub(crate) struct Images {
@@ -92,7 +95,7 @@ pub(crate) struct Images {
     /// Decodes on another thread. Set with the first picture.
     load: Option<fn(u32, Source)>,
     /// The same for more pixels of a drawing.
-    enlarge: Option<fn(u32, Arc<[u8]>, (u32, u32))>,
+    enlarge: Option<Enlarge>,
 }
 
 impl Images {
@@ -512,6 +515,14 @@ fn percent_decoded(text: &str) -> Vec<u8> {
         }
     }
     out
+}
+
+/// A picture that comes when a test says so.
+#[cfg(feature = "test-host")]
+pub(crate) fn coming(name: String) -> *mut Image {
+    give(with(|rt| {
+        rt.images.add(Name::Address(name), || State::Coming)
+    }))
 }
 
 fn give(number: u32) -> *mut Image {

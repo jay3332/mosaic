@@ -5,6 +5,7 @@
 #include "../../../mosaic_c/runtime/tests/fake_scene.h"
 
 extern uint32_t fake_pictures(void);
+extern mos_image fake_picture(uint32_t number);
 extern void fake_picture_comes(mos_image image, uint32_t side);
 extern float fake_width(mos_node node);
 
@@ -14,17 +15,6 @@ static mos_style image_style = {image_props, NULL, 1, 0, 1, 0};
 static const mos_prop row_props[] = {MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_LENGTH, 20)};
 static mos_style row_style = {row_props, NULL, 1, 0, 0, 0};
 static mos_node node;
-
-// A file that is another one for each number. The library decodes it on another thread, but nobody takes what that gives.
-static mos_image file(uint8_t n) {
-  const char *text = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
-  mos_bytes bytes = mos_bytes_new(80);
-  for (const char *c = text; *c; c++) mos_bytes_push(&bytes, (uint8_t)*c);
-  for (int i = 0; i <= n; i++) mos_bytes_push(&bytes, ' ');
-  mos_image image = mos_image_bytes(bytes);
-  mos_bytes_drop(bytes);
-  return image;
-}
 
 static void say(const char *what) { fake_layout(), printf("%s: %g wide, %u pictures\n", what, (double)fake_width(node), fake_pictures()); }
 static void show(mos_image image) { mos_set_image(node, MOS_AT_SLOT(0, SLOT), image); }
@@ -38,7 +28,7 @@ int main(void) {
   mos_node row = mos_node_new(fake_window(), 0, MOS_NODE_ROW, &row_style);
   node = mos_node_new(row, 0, MOS_NODE_IMAGE, &image_style);
   mos_image all[8];
-  for (uint8_t n = 0; n < 8; n++) all[n] = file(n);
+  for (uint32_t n = 0; n < 8; n++) all[n] = fake_picture(n);
 
   show(all[0]), say("the first one is wanted");
   fake_picture_comes(all[0], 10), say("it is there");

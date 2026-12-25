@@ -157,6 +157,12 @@ extern "C" fn fake_pictures() -> u32 {
     with(|rt| rt.images.count() as u32)
 }
 
+/// A picture that is being decoded until [`fake_picture_comes`].
+#[unsafe(no_mangle)]
+extern "C" fn fake_picture(number: u32) -> *mut abi::Image {
+    crate::images::coming(number.to_string())
+}
+
 /// Another thread has decoded a picture, which has only this one color and is square. With a side of 0 it can't be shown.
 ///
 /// # Safety
