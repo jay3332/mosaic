@@ -286,6 +286,8 @@ pub struct Machine<'p> {
     pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
+    /// What goes wrong in works in the background that nothing has waited for so far. The program stops when they arrive.
+    pub(crate) wrong_works: Vec<Issue>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
     /// The places of the languages that somebody may have, among those of the program.
@@ -339,6 +341,7 @@ impl<'p> Machine<'p> {
             is_awaited: false,
             awaited_calls: 0,
             waits: None,
+            wrong_works: Vec::new(),
             languages: OnceCell::new(),
             spoken: locale::all_languages(program),
             speech: OnceCell::new(),

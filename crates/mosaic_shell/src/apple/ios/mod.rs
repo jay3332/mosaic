@@ -419,6 +419,7 @@ impl State {
                 // Each program has an accent color of its own.
                 accent: None,
                 text_scale: text_scale((font.pointSize() / USUAL) as f32),
+                ..Appearance::default()
             }
         }
     }
