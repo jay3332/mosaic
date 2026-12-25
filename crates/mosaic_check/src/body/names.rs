@@ -1,6 +1,6 @@
 //! What a name in code stands for.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, Expr, ExprKind, FuncId, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
