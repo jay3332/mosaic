@@ -26,7 +26,7 @@ import ui.markdown_signs.{entity_name, slug, unescaped}
 /// ```
 export component Markdown {
   property text: string
-  /// Where a link leads. It gets the address as it stands in the text.
+  /// Where a link leads. It gets the address as it stands in the text. With `""` the words are no link.
   property link: (string) -> string = to => to
   /// Gets each block and its usual view, and gives the one that is shown. The usual view of a tag is what stands in it. One's own ends with
   /// `case _ => markdown.notes(block, usual)`, so that the notes of GitHub stay what they are.
@@ -518,6 +518,13 @@ test "what a screen reader gets" {
   expect view.find(.table).find_all(.table_row).count == 2
   expect view.find(.table).find_all(.cell).map(cell => cell.text) == ["c", "d"]
   expect view.has(.link, "more")
+}
+
+test "a link can be left out" {
+  let view =
+    render Markdown("[a](/b) and [c](d)", link: to => if to == "d" { "" } else { to }) at (600px, 800px)
+  expect view.has(.link, "a") && !view.has(.link, "c")
+  expect view.text.contains("c")
 }
 
 test "notes and tags are views" {

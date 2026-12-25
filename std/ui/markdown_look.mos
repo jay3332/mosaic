@@ -149,11 +149,12 @@ component Words {
 
   Text(font: face, selectable: true) {
     for piece in pieces {
-      if let to = piece.href {
+      // Whoever gives `""` for an address wants no link.
+      if let to = piece.href.map(style.link), to != "" {
         Span(
           piece.text,
           font: font_of(piece),
-          href: style.link(to),
+          href: to,
           color: style.ink ?? color.text_accent,
           underline: true,
           strikethrough: piece.struck,
