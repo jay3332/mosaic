@@ -510,6 +510,12 @@ export func constant_numbers(a: int) -> (float, float, float32, float32, float32
 }
 export func constant_part(a: float32) -> (float32, float) = (a + part * 3.0, float(part) - 0.1)
 export func constant_comparisons(a: int) -> (bool, bool, bool) = (large > 16777216.0 && a > 0, 0.1 + 0.2 == 0.3 || a > 0, large != 16777216.0 && a > 1)
+export func constant_names(a: int) -> (float32, float32, bool) {
+  let big = 16777217.0
+  let more = 1.1
+  let rest = big - 16777216.0
+  return (if a > 0 { rest.to_float32() } else { 0.5 }, (more - 0.7).to_float32(), rest == 1.0 && a > 0)
+}
 
 // Rounded once, which `a * b + c` isn't.
 
