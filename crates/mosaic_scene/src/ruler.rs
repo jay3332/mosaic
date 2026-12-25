@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::hash::Hasher as _;
 use std::rc::Rc;
 
+use mosaic_layout::Cell;
 use mosaic_text::{FontDb, Paragraph, ParagraphStyle, Span, TextStyle};
 
 use crate::glyphs::{QuickHasher, QuickMap};
@@ -118,12 +119,17 @@ impl Scene {
 impl Ruler {
     /// How large a `Text` is that shows this without a size of its own.
     pub fn measure(&mut self, text: &str, font: &Font, room: Room) -> TextSize {
-        // As every length: 0 if it is below 0 or not a number.
+        let fonts = &mut *self.fonts.borrow_mut();
+        // As every length: 0 if it is below 0 or not a number, and whole cells in a terminal.
+        let cell = fonts.as_cells().map(|cells| Cell {
+            width: cells.width,
+            height: cells.height,
+        });
+        let whole = |width: f32| cell.map_or(width, |cell| cell.whole_width(width));
         let room = Room {
-            width: room.width.map(|width| width.max(0.0)),
+            width: room.width.map(|width| whole(width.max(0.0))),
             ..room
         };
-        let fonts = &mut *self.fonts.borrow_mut();
         if self.generation != fonts.generation() {
             self.generation = fonts.generation();
             (self.new, self.old) = (Answers::default(), Answers::default());

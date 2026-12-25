@@ -3,9 +3,11 @@
 use std::rc::Rc;
 
 use mosaic_abi::{Align, NodeKind, PropId};
-use mosaic_text::{Cells, FontDb};
+use mosaic_layout::Cell;
+use mosaic_text::{Cells, FontDb, Paragraph, ParagraphStyle, Span};
 
 use super::{World, fonts, row, text, view};
+use crate::look::text_style;
 use crate::test_util::Random;
 use crate::{Font, Room, TextSize, Value};
 
@@ -68,7 +70,20 @@ fn shown(world: &mut World, words: &str, font: &Font, room: Room) -> (f32, f32) 
     (width, height)
 }
 
-fn compare(mut world: World, random: &mut Random, line: impl Fn(&Font) -> f32) {
+/// The width of the longest word.
+fn longest_word(world: &mut World, words: &str, font: &Font) -> f32 {
+    let fonts = &mut *world.scene.fonts();
+    let style = text_style(font, fonts);
+    let look = ParagraphStyle {
+        text: style,
+        ..ParagraphStyle::default()
+    };
+    let mut paragraph = Paragraph::default();
+    paragraph.update(&[Span { text: words, style }], look);
+    paragraph.least_width(fonts)
+}
+
+fn compare(mut world: World, random: &mut Random, cell: Option<Cell>) {
     const COUNT: usize = 1500;
     let mut ruler = world.scene.ruler();
     let mut seen = [0; 4];
@@ -78,13 +93,15 @@ fn compare(mut world: World, random: &mut Random, line: impl Fn(&Font) -> f32) {
             width: (random.below(4) > 0).then(|| (random.below(400) as f32).mul_add(0.75, 8.0)),
             max_lines: [0, 0, 1, 2, 3][random.below(5) as usize],
         };
+        let line = cell.map_or(font.line, |cell| cell.height);
+        let most = (room.width).map(|most| cell.map_or(most, |cell| cell.whole_width(most)));
         let size = ruler.measure(&words, &font, room);
         let about = format!("{words:?} with {font:?} in {room:?}: {size:?}");
         let (width, height) = shown(&mut world, &words, &font, room);
         assert_eq!(size.height, height, "{about}");
-        assert_eq!(size.height, size.lines as f32 * line(&font), "{about}");
+        assert_eq!(size.height, size.lines as f32 * line, "{about}");
         // A node takes the whole width once its text needs more than one line because of it.
-        if room.width.is_none_or(|most| width < most) {
+        if most.is_none_or(|most| width < most) {
             assert_eq!(size.width, width, "{about}");
         }
         assert!(
@@ -92,8 +109,9 @@ fn compare(mut world: World, random: &mut Random, line: impl Fn(&Font) -> f32) {
             "{about}"
         );
         assert_eq!(ruler.measure(&words, &font, room), size, "{about}");
-        // What is as wide as this has the same lines. Only a letter that is wider than all the room can't be helped.
-        if room.width.is_some_and(|most| size.width <= most) {
+        // What is as wide as this has the same lines, unless a word had to be broken.
+        if most.is_some_and(|most| longest_word(&mut world, &words, &font) <= most) {
+            seen[0] += 1;
             let tight = Room {
                 width: Some(size.width),
                 ..room
@@ -102,17 +120,12 @@ fn compare(mut world: World, random: &mut Random, line: impl Fn(&Font) -> f32) {
         }
         seen[size.lines.min(3) as usize] += 1;
     }
-    assert!(
-        seen[1..].iter().all(|times| *times > COUNT / 50),
-        "{seen:?}"
-    );
+    assert!(seen.iter().all(|times| *times > COUNT / 50), "{seen:?}");
 }
 
 #[test]
 fn as_large_as_a_text() {
-    compare(World::new(1000.0, 800.0), &mut Random::new(1), |font| {
-        font.line
-    });
+    compare(World::new(1000.0, 800.0), &mut Random::new(1), None);
 }
 
 #[test]
@@ -123,7 +136,7 @@ fn as_large_as_a_text_in_a_terminal() {
         joins: true,
     };
     let world = World::with(FontDb::cells(cells), 1000.0, 800.0);
-    compare(world, &mut Random::new(2), |_| 16.0);
+    compare(world, &mut Random::new(2), Some(Cell::TERMINAL));
 }
 
 /// A program can ask while it draws, and gets the same as from the canvas.
