@@ -1,9 +1,13 @@
 # Kernels through CUDA
-Status: working
-Updated: 2026-12-25 14:58 UTC
+Status: ready
+Updated: 2026-12-25 15:20 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`, one line in `crates/mosaic_c/src/views/pixel.rs`
 
 ## Done
+- **A correction that the shared branch needs soon.** What it took in at 14:45 and 14:55 UTC breaks `pixel` in native programs: `mosaic_c` makes C of the text for
+  CUDA, and that text has C++ in it now. I had said `ready` without trying `mosaic_c`. The text of `translate_pixel` has none of CUDA's own helpers any more,
+  and `mosaic_c` knows one more word, `__fsqrt_rn`. `text_of_a_pixel_for_cuda_is_almost_c` says which words the text can have. All other languages have the
+  same text again as before this branch: only CUDA has the exact functions of `float32` under names of their own.
 - **The text that `mosaic_shader` writes for CUDA has run on a card, and gives the same bits as the interpreter.** `crates/mosaic_shader/tests/cuda.rs`
   compiles it with NVRTC, `nvcc` and clang, runs it, and compares: every function of `cases.mos` with random arguments, random functions, and whole
   kernels, also those of `mosaic_compute`'s tests. Without a card or a compiler it says what is missing and passes.
@@ -26,8 +30,6 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`, one
   the others had checks around them that CUDA's don't need. `log10` stays ours: `log10f(1e9)` is 9.000001, and the library says that powers of 10 are exact.
 - **Faster:** `/` and `%` without the ways around mistakes of Metal's compiler, and a check of `+` and `-` that is one comparison if a side is a constant. A
   kernel of 16 rounds with `* + % / -` takes three quarters of the time, a loop that only adds 0.7.
-- **`mosaic_c` makes C of the text for CUDA**, for `pixel` on processors: the shared branch has that since today. So the text of `translate_pixel` has none
-  of CUDA's own helpers, which are C++. `text_of_a_pixel_for_cuda_is_almost_c` says which words it can have, and `mosaic_c` knows one more: `__fsqrt_rn`.
 - **Without a card**, `tests/processor.rs` compiles the same functions and kernels as C++ and runs them on the processor, also with the edges, and
   `tests/check.rs` looks at the text.
 
@@ -103,9 +105,14 @@ nothing else.
 On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
 `compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
-All of this was before `local/nvidia` was taken in at 14:52 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state has passed
-GitHub's `Try` for `mosaic_shader` and `mosaic_compute` under Linux, with clippy: all tests that need no card, also those that run the text for CUDA as C++
-on the processor. The tests on the card wait for a build.
+All runs on the card were before `local/nvidia` was taken in at 14:52 UTC. That state, with the correction for `mosaic_c`, has passed GitHub's `Try`:
+
+- Linux: `mosaic_shader`, `mosaic_compute` and `mosaic_gpu`, also the tests that run the text for CUDA as C++ on the processor. In `mosaic_c`, everything about
+  `pixel` passes, and `blocks_of_the_model` fails for `sizes_that_never_settle` and `watch_never_settles`: the program stops with another message for
+  `turn.endless`. That has nothing to do with shaders.
+- macOS: `mosaic_shader` and `mosaic_compute`, with Metal and Apple's OpenGL.
+
+The tests on the card wait for a build.
 
 | What | What came out |
 | --- | --- |
