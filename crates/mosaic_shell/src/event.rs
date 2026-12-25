@@ -316,6 +316,7 @@ impl Default for Appearance {
 }
 
 /// What the system says about the size of text, within limits that a program can deal with.
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn text_scale(said: f32) -> f32 {
     if said.is_finite() {
         said.clamp(0.5, 4.0)
