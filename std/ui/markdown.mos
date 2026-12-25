@@ -1,8 +1,8 @@
 //! Reads Markdown, and shows it.
 
 import ui.markdown_blocks.{draft}
-import ui.markdown_inline.{read_paragraph, read_pieces}
-import ui.markdown_signs.{slug}
+import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
+import ui.markdown_signs.{entity_name, slug, unescaped}
 
 /// A part of a text in Markdown.
 export enum Block {
@@ -105,3 +105,315 @@ struct Finisher {
 
 /// The words of pieces without any look.
 func plain(pieces: List<Piece>) -> string = pieces.map(piece => piece.text).join("")
+
+// What others need of a text
+
+/// What stands from a heading to the next one, for a search or a list of what is on a page.
+export struct Part {
+  /// Empty for what stands before the first heading.
+  id: string
+  title: string
+  /// All words without any look, with each block in a line of its own.
+  text: string
+}
+
+/// The parts of a text. The first one has no title: it is what stands before the first heading.
+///
+/// ```
+/// let titles = markdown.parts(text).map(part => part.title).filter(title => title != "")
+/// ```
+export func parts(text: string) -> List<Part> {
+  var all: List<Part> = []
+  var id = ""
+  var title = ""
+  var lines: List<string> = []
+  for block in parse(text) {
+    if let .heading(_, next, words) = block {
+      all.push(Part(id, title, text: lines.join("\n")))
+      id = next
+      title = plain(words)
+      lines = []
+    } else {
+      lines.append(words_of(block))
+    }
+  }
+  all.push(Part(id, title, text: lines.join("\n")))
+  return all
+}
+
+/// The lines of words in a block.
+func words_of(block: Block) -> List<string> = match block {
+  case heading(_, _, text) => [plain(text)]
+  case paragraph(text) => [plain(text)]
+  case list(items, _) => items.flat_map(item => item.blocks.flat_map(words_of))
+  case quote(blocks) => blocks.flat_map(words_of)
+  case code(_, text) => [text]
+  case table(_, head, rows) => [head].concat(rows).map(row => row.map(plain).join(" "))
+  case picture(_, label) => if label == "" { [] } else { [label] }
+  case line => []
+  case tag(_, _, blocks) => blocks.flat_map(words_of)
+}
+
+/// The first paragraph as plain text, for the description of a page or a card that leads to it. It has at most 160 characters, and only whole words.
+export func summary(text: string) -> string {
+  for block in parse(text) {
+    if let .paragraph(pieces) = block { return shortened(plain(pieces), to: 160) }
+  }
+  return ""
+}
+
+func shortened(text: string, to: int) -> string {
+  let words = text.words()
+  var count = -1
+  var taken = 0
+  for word in words {
+    if count + 1 + word.count > to { break }
+    count += 1 + word.count
+    taken += 1
+  }
+  // Chinese and Japanese have no spaces between words.
+  if taken == 0 { return (words.first ?? "").slice(0, to) }
+  return words.take(taken).join(" ")
+}
+
+/// The same text, with other addresses of links and pictures. All else stays as it is, so this is for Markdown that somebody else reads.
+///
+/// An address that is shown itself, as in `<https://example.com>`, doesn't change.
+///
+/// ```
+/// let whole = markdown.with_links(text, link: to => if to.starts_with("/") { "https://example.com$to" } else { to })
+/// ```
+export func with_links(text: string, link: (string) -> string) -> string {
+  let lines = lines_of(text)
+  var starts: List<int> = []
+  var start = 0
+  for line in lines {
+    starts.push(start)
+    start += line.count + 1
+  }
+  let found = draft(lines, starts)
+  var places = found.addresses
+  for source in found.sources {
+    for (from, to) in address_places(source.text.slice(source.from), found.references) {
+      places.push((source.place(source.from + from), source.place(source.from + to)))
+    }
+  }
+  let chars = text.chars()
+  var parts: List<string> = []
+  var at = 0
+  for (from, to) in places.sorted(by: place => place.0) {
+    let old = unescaped(string.from_chars(chars.slice(from, to)))
+    let new = link(old)
+    if new == old { continue }
+    parts.push(string.from_chars(chars.slice(at, from)))
+    parts.push(escaped(new, is_in_angles: from > 0 && chars[from - 1] == '<'))
+    at = to
+  }
+  parts.push(string.from_chars(chars.slice(at)))
+  return parts.join("")
+}
+
+/// An address as it has to be written, so that it is read as the same one.
+func escaped(address: string, is_in_angles: bool) -> string {
+  let chars = address.chars()
+  let needs_angles =
+    !is_in_angles
+    && (address == "" || address.starts_with("<") || chars.any(c => c <= ' ' || c == '(' || c == ')'))
+  var parts: List<string> = []
+  for (i, c) in chars.enumerated() {
+    let is_special =
+      c == '\\' || c == '|' || c == '<' || c == '>' || c == '&' && entity_name(chars, i) != none
+    parts.push(if c == '\n' { "%0A" } else if is_special { "\\$c" } else { "$c" })
+  }
+  let text = parts.join("")
+  return if needs_angles { "<$text>" } else { text }
+}
+
+// Tests
+
+/// Blocks as a short text, so that a test shows what it expects.
+func drawn(text: string) -> string = parse(text).map(drawn_block).join(" ")
+
+func drawn_block(block: Block) -> string = match block {
+  case heading(level, id, text) => "h$level#$id(${drawn_pieces(text)})"
+  case paragraph(text) => "p(${drawn_pieces(text)})"
+  case list(items, first) =>
+    "${if let n = first { "ol$n" } else { "ul" }}(${items.map(drawn_item).join(" ")})"
+  case quote(blocks) => "quote(${blocks.map(drawn_block).join(" ")})"
+  case code(language, text) => "code[$language](${text.replace("\n", with: "/")})"
+  case table(columns, head, rows) => run(() => {
+    let sides =
+      columns.map(side => match side { case end => ">"  case center => "="  case _ => "<" }).join("")
+    let lines = [head].concat(rows).map(row => row.map(drawn_pieces).join("|"))
+    return "table$sides(${lines.join(" / ")})"
+  })
+  case picture(_, label) => "picture($label)"
+  case line => "line"
+  case tag(name, values, blocks) => run(() => {
+    let values = values.entries.map(value => "${value.0}=${value.1}").join(",")
+    return "$name{$values}(${blocks.map(drawn_block).join(" ")})"
+  })
+}
+
+func drawn_item(item: Item) -> string {
+  let sign = match item.done { case true => "+"  case false => "-"  case none => "" }
+  return "$sign${if item.loose { "loose" } else { "item" }}(${item.blocks.map(drawn_block).join(" ")})"
+}
+
+func drawn_pieces(pieces: List<Piece>) -> string = pieces
+  .map(
+    piece => run(() => {
+      var text = piece.text.replace("\n", with: "/")
+      if piece.code { text = "`$text`" }
+      if piece.bold { text = "*$text*" }
+      if piece.italic { text = "_${text}_" }
+      if piece.struck { text = "~$text~" }
+      return if let to = piece.href { "[$text]($to)" } else { text }
+    }),
+  )
+  .join("")
+
+test "headings have the ids of GitHub" {
+  expect drawn("# Cooking the *rice*\n## What's next?")
+    == "h1#cooking-the-rice(Cooking the _rice_) h2#whats-next(What's next?)"
+  expect drawn("# A\n# A\n# A-1\n# A") == "h1#a(A) h1#a-1(A) h1#a-1-1(A-1) h1#a-2(A)"
+  expect drawn("Title\n===\n\nSmaller\n---") == "h1#title(Title) h2#smaller(Smaller)"
+  expect drawn("# C#\n#5 is no heading\n### Closed ###") == "h1#c(C#) p(#5 is no heading) h3#closed(Closed)"
+}
+
+test "looks of words" {
+  expect drawn("*a* __b__ `c` ~~d~~ ~e~ ***f***") == "p(_a_ *b* `c` ~d~ ~e~ _*f*_)"
+  expect drawn("*a **b** c*") == "p(_a __*b*__ c_)"
+  expect drawn("2 * 3 * 4, snake_case_name, 5*") == "p(2 * 3 * 4, snake_case_name, 5*)"
+  expect drawn("\\*a\\* &amp; &copy;") == "p(*a* & ©)"
+  expect drawn("`` a`b `` and `*c*`") == "p(`a`b` and `*c*`)"
+}
+
+test "lines of a paragraph" {
+  expect drawn("a\nb") == "p(a b)"
+  expect drawn("a  \nb\\\nc") == "p(a/b/c)"
+  expect drawn("a\r\n\r\nb\r\n") == "p(a) p(b)"
+  expect drawn("") == ""
+  expect drawn("\n \n") == ""
+}
+
+test "links" {
+  expect drawn("[a](/b) and [**c** d](/e \"Title\")") == "p([a](/b) and [*c*](/e)[ d](/e))"
+  expect drawn("[a][b], [B] and [c]\n\n[b]: https://b.example")
+    == "p([a](https://b.example), [B](https://b.example) and [c])"
+  expect drawn("[a](<b c>) [a](b(c)) [a](b c)") == "p([a](b c) [a](b(c)) [a](b c))"
+  expect drawn("[a [b](/c) d](/e)") == "p([a [b](/c) d](/e))"
+  // Where it leads is a question for the program: this one leads nowhere.
+  expect drawn("[a](javascript:alert(1))") == "p([a](javascript:alert(1)))"
+}
+
+test "addresses without brackets" {
+  expect drawn("See https://a.example/b_c_d, or www.b.example.")
+    == "p(See [https://a.example/b_c_d](https://a.example/b_c_d), or [www.b.example](https://www.b.example).)"
+  expect drawn("<https://a.example> me@a.example")
+    == "p([https://a.example](https://a.example) [me@a.example](mailto:me@a.example))"
+  expect drawn("(https://a.example/b_(c))") == "p(([https://a.example/b_(c)](https://a.example/b_(c))))"
+  expect drawn("[https://a.example](/b)") == "p([https://a.example](/b))"
+  expect drawn("`https://a.example` 10:30 a@b") == "p(`https://a.example` 10:30 a@b)"
+}
+
+test "pictures" {
+  expect parse("![A pot](/rice.jpg)") == [.picture(picture: image.url("/rice.jpg"), label: "A pot")]
+  expect drawn("![a](/a.png) ![*b*](/b.png)") == "picture(a) picture(b)"
+  expect drawn("Look: ![a pot](/a.png)!") == "p(Look: a pot!)"
+  expect drawn("[![a](/a.png)](/b)") == "p([a](/b))"
+}
+
+test "lists" {
+  expect drawn("- a\n- b\n  - c") == "ul(item(p(a)) item(p(b) ul(item(p(c)))))"
+  expect drawn("3. a\n4. b") == "ol3(item(p(a)) item(p(b)))"
+  expect drawn("- a\n\n- b") == "ul(loose(p(a)) loose(p(b)))"
+  expect drawn("- a\n* b") == "ul(item(p(a))) ul(item(p(b)))"
+  expect drawn("a\n2. b") == "p(a 2. b)"
+  expect drawn("a\n- b") == "p(a) ul(item(p(b)))"
+  expect drawn("- a\nb") == "ul(item(p(a b)))"
+  expect drawn("- [ ] a\n- [x] b\n- [c] d") == "ul(-item(p(a)) +item(p(b)) item(p([c] d)))"
+}
+
+test "quotes and notes" {
+  expect drawn("> a\nb\n>\n> - c") == "quote(p(a b) ul(item(p(c))))"
+  expect drawn("> [!TIP]\n> a\n>\n> b") == "tip{title=Tip}(p(a) p(b))"
+  expect drawn("> [!warning] Hot pot\n> a") == "warning{title=Hot pot}(p(a))"
+  expect drawn("> [!OTHER]\n> a") == "quote(p([!OTHER] a))"
+}
+
+test "code" {
+  expect drawn("```mosaic title\nlet a = 1\n\n  b\n```") == "code[mosaic](let a = 1//  b)"
+  expect drawn("~~~\n```\n~~~") == "code[](```)"
+  expect drawn("    a\n\n      b\n\nc") == "code[](a//  b) p(c)"
+  expect drawn("```\na") == "code[](a)"
+}
+
+test "tables" {
+  expect drawn("| a | b | c | d |\n|---|:--|:-:|--:|\n| 1 | `2\\|3` | *4* | |\n| 5 |")
+    == "table<<=>(a|b|c|d / 1|`2|3`|_4_| / 5|||)"
+  expect drawn("a\nb | c\n--|--\nd\n\ne") == "p(a) table<<(b|c / d|) p(e)"
+  expect drawn("a | b\n--- | --- | ---") == "p(a | b --- | --- | ---)"
+}
+
+test "tags" {
+  expect drawn("::forecast{city=\"New York\" days=3 wide}") == "forecast{city=New York,days=3,wide=}()"
+  expect drawn(":::note{title='Not at noon'}\na\n\n- b\n:::\nc")
+    == "note{title=Not at noon}(p(a) ul(item(p(b)))) p(c)"
+  expect drawn("::::a\n:::b\nc\n:::\nd\n::::") == "a{}(b{}(p(c)) p(d))"
+  expect drawn(":::a\n```\n:::\n```") == "a{}(code[](:::))"
+  expect drawn("::a and ::b{ or :c:") == "p(::a and ::b{ or :c:)"
+}
+
+test "HTML is text" {
+  expect drawn("<b>a</b> *b* <!-- *c* -->") == "p(<b>a</b> _b_ <!-- *c* -->)"
+  expect drawn("<script>\nalert(1)\n</script>") == "p(<script> alert(1) </script>)"
+  expect drawn("---\n<br>") == "line p(<br>)"
+}
+
+test "a text can end anywhere" {
+  let text =
+    "# a\n> - [x] *b **c** [d](<e> \"f\") `g` ![h][i] <j k=\"l\"> &amp; https://m.n/(o) \\\n>   1. p\n\n|q|r|\n|-|:-:|\n|s\\||\n:::t{u=\"v\"}\n```w\nx\n[i]: <y> 'z'"
+  let chars = text.chars()
+  for i in 0..chars.count {
+    let begin = string.from_chars(chars.slice(0, i))
+    let end = string.from_chars(chars.slice(i))
+    expect with_links(begin, link: to => to) == begin
+    expect parse(begin).count + parse(end).count > 0
+  }
+}
+
+test "parts of a text" {
+  let found = parts("Before\n\n# Rice\nWash *it*.\n\n- a\n- b\n\n## Rice\n```\ncode\n```")
+  expect found
+    == [
+      Part("", title: "", text: "Before"),
+      Part("rice", title: "Rice", text: "Wash it.\na\nb"),
+      Part("rice-1", title: "Rice", text: "code"),
+    ]
+}
+
+test "a summary has whole words" {
+  expect summary("# Rice\n\n![a](/b)\n\nWash\n**it**.\n\nMore") == "Wash it."
+  expect summary("# Rice") == ""
+  let long = summary("word, ".repeated(100))
+  expect long.count <= 160 && long.count > 150 && long.ends_with("word,")
+  expect summary("米".repeated(200)).count == 160
+}
+
+test "only addresses change" {
+  let text =
+    "# [a](b.md)\r\n> 🍚 ![c]( <d e.png> \"b.md\")\r\n> `[a](b.md)` [x][y] <https://b.md>\n\n|a|\n|-|\n|\\| [f](b.md#g)|\n\n[y]: b.md 'b.md'\n"
+  expect with_links(text, link: to => to) == text
+  expect with_links(text, link: to => "/$to")
+    == "# [a](/b.md)\r\n> 🍚 ![c]( </d e.png> \"b.md\")\r\n> `[a](b.md)` [x][y] <https://b.md>\n\n|a|\n|-|\n|\\| [f](/b.md#g)|\n\n[y]: /b.md 'b.md'\n"
+}
+
+test "a new address is read as what it is" {
+  for address in ["a b", "a(b", "a\\b", "<a>", "a&amp;b", "a|b", "ä\"'*_", "a>b"] {
+    for text in ["[x](y)", "[x](<y>)", "[x]\n\n[x]: y", "|a|\n|-|\n|[x](y)|"] {
+      expect drawn(with_links(text, link: _ => address)).contains("[x]($address)")
+    }
+  }
+  expect with_links("[x](y)", link: _ => "") == "[x](<>)"
+}
