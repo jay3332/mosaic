@@ -114,7 +114,7 @@ impl<'a> Body<'_, 'a> {
                     };
                     let new = wrap(self, side, name);
                     diagnostic = diagnostic.fix(
-                        FixStatus::Certain,
+                        FixStatus::Likely,
                         format!("make both a `{name}`"),
                         side.span,
                         new,
@@ -158,12 +158,8 @@ impl<'a> Body<'_, 'a> {
             return diagnostic;
         };
         let (whole, name) = (self.show(whole), self.show(to));
-        // `float(n).to_float32()` can lose digits.
-        let status = match new.starts_with(&format!("{name}(")) {
-            true => FixStatus::Certain,
-            false => FixStatus::Likely,
-        };
-        diagnostic.fix(status, format!("make the `{whole}` a `{name}`"), span, new)
+        let title = format!("make the `{whole}` a `{name}`");
+        diagnostic.fix(FixStatus::Likely, title, span, new)
     }
 
     /// Whether a value is the variable that is being assigned to.

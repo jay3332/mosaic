@@ -238,7 +238,7 @@ impl<'a> Body<'_, 'a> {
                                 format!("this parameter is a `{shown}` here"),
                             )
                             .fix(
-                                FixStatus::Certain,
+                                FixStatus::Likely,
                                 format!("write `{shown}`"),
                                 written.span,
                                 shown,
@@ -341,8 +341,14 @@ impl<'a> Body<'_, 'a> {
                 _ => format!("({})", names.join(", ")),
             };
             let place = Span::new(span.file, self.start_of(l, span), head.end - 2);
+            // Of several, another one may be meant than the first.
+            let status = if given == 0 {
+                FixStatus::Certain
+            } else {
+                FixStatus::Likely
+            };
             diagnostic = diagnostic.fix(
-                FixStatus::Certain,
+                status,
                 "add `_` for what isn't used",
                 place,
                 format!("{new} "),

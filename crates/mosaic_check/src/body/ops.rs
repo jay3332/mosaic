@@ -641,7 +641,7 @@ impl<'a> Body<'_, 'a> {
             if is_number && self.fits(value.ty, ty) {
                 let text = self.c.text(e.span);
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    FixStatus::Likely,
                     format!("make it a `{name}`"),
                     e.span,
                     format!("{name}({text})"),

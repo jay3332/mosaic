@@ -155,7 +155,7 @@ component Page {
 }
 >> type.mismatch 4:40 `"full"`: this is a `string`, and a `Ratio` is expected
 >> type.mismatch 8:14 `5`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 8:14 `5` -> `"5"`
+>>   fix (likely): write it as a text: 8:14 `5` -> `"5"`
 >> type.mismatch 9:28 `"2"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("2")` reads a number, and gives `none` for other texts
 >> type.mismatch 10:30 `1.0`: this is a `float`, and a `Ratio` is expected
@@ -409,7 +409,7 @@ component Page {
 }
 >> type.mismatch 21:22 `1`: this is an `int`, and a `string` is expected
 >>   21:25 `2`: here too
->>   fix (certain): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
+>>   fix (likely): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
 
 ## generic components that nothing decides
 component Empty<T> { property items: List<T> = []; Text("${items.count}") }

@@ -14,13 +14,13 @@ func b(n: int, x: float) -> float = x + n
 func c(n: int) -> float = n / 2.0
 func d(n: int) -> float = n + 1.5
 >> type.operator 1:37 `n * x`: `*` doesn't work between an `int` and a `float`
->>   fix (certain): make the `int` a `float`: 1:37 `n` -> `float(n)`
+>>   fix (likely): make the `int` a `float`: 1:37 `n` -> `float(n)`
 >> type.operator 2:37 `x + n`: `+` doesn't work between a `float` and an `int`
->>   fix (certain): make the `int` a `float`: 2:41 `n` -> `float(n)`
+>>   fix (likely): make the `int` a `float`: 2:41 `n` -> `float(n)`
 >> type.operator 3:27 `n / 2.0`: `/` doesn't work between an `int` and a number
->>   fix (certain): make the `int` a `float`: 3:27 `n` -> `float(n)`
+>>   fix (likely): make the `int` a `float`: 3:27 `n` -> `float(n)`
 >> type.operator 4:27 `n + 1.5`: `+` doesn't work between an `int` and a number
->>   fix (certain): make the `int` a `float`: 4:27 `n` -> `float(n)`
+>>   fix (likely): make the `int` a `float`: 4:27 `n` -> `float(n)`
 
 ## a share of two whole numbers
 func a(done: int, count: int) -> Ratio = done / count
@@ -78,11 +78,11 @@ func nearest(a: int, b: uint8, x: float32) -> float32 = x * a + (b * x)
 >>   note: if the whole number is meant, write `(a / b).to_float()`
 >>   fix (likely): divide with a fraction: 4:44 `a / b` -> `a.to_float() / b.to_float()`
 >> type.operator 6:39 `0.5 * (a * b)`: `*` doesn't work between a number and an `int`
->>   fix (certain): make the `int` a `float`: 6:45 `(a * b)` -> `float(a * b)`
+>>   fix (likely): make the `int` a `float`: 6:45 `(a * b)` -> `float(a * b)`
 >> type.operator 7:57 `x * a`: `*` doesn't work between a `float32` and an `int`
 >>   fix (likely): make the `int` a `float32`: 7:61 `a` -> `float(a).to_float32()`
 >> type.operator 7:66 `b * x`: `*` doesn't work between a `uint8` and a `float32`
->>   fix (certain): make the `uint8` a `float32`: 7:66 `b` -> `float32(b)`
+>>   fix (likely): make the `uint8` a `float32`: 7:66 `b` -> `float32(b)`
 
 ## dimensions that don't go together
 func a(w: px) -> px = w + 1
@@ -126,9 +126,9 @@ func b(x: uint8, y: uint8) -> uint8 = x + y
 func c(x: uint8, y: int) -> int = x + y
 func d(x: uint64, y: int64) -> int64 = x + y
 >> type.operator 1:37 `x + y`: `+` doesn't work between an `int` and an `int64`
->>   fix (certain): make both an `int64`: 1:37 `x` -> `int64(x)`
+>>   fix (likely): make both an `int64`: 1:37 `x` -> `int64(x)`
 >> type.operator 3:35 `x + y`: `+` doesn't work between a `uint8` and an `int`
->>   fix (certain): make both an `int`: 3:35 `x` -> `int(x)`
+>>   fix (likely): make both an `int`: 3:35 `x` -> `int(x)`
 >> type.operator 4:40 `x + y`: `+` doesn't work between a `uint64` and an `int64`
 >>   note: both sides must have the same integer type
 
@@ -163,7 +163,7 @@ func h(x: List<int>, y: List<int>) -> bool = x < y
 >> type.operator 4:25 `x < 3`: `<` can't compare a `px` with an `int`
 >>   fix (likely): give the number the unit `px`: 4:30 `` -> `px`
 >> type.operator 6:36 `x < y`: `<` can't compare an `int` with a `float`
->>   fix (certain): make it a `float`: 6:36 `x` -> `float(x)`
+>>   fix (likely): make it a `float`: 6:36 `x` -> `float(x)`
 >> type.not_comparable 8:46 `x < y`: values of type `List<int>` have no order, because it isn't `Comparable`
 
 ## equality
@@ -179,7 +179,7 @@ func h(x: int, y: float) -> bool = x == y
 >> type.not_optional 4:26 `x`: this is an `int`, which is never `none`
 >> type.not_equatable 6:35 `x == x`: two values of type `(int) -> int` can't be compared with `==`
 >> type.operator 8:36 `x == y`: `==` can't compare an `int` with a `float`
->>   fix (certain): make it a `float`: 8:36 `x` -> `float(x)`
+>>   fix (likely): make it a `float`: 8:36 `x` -> `float(x)`
 
 ## comparing in a chain
 func f(x: int) -> bool = 0 < x < 10
@@ -212,7 +212,7 @@ func g(x: float) -> bool = x in 0.0..1.0
 >>   fix (likely): use `contains`: 4:40 `x in s` -> `s.contains(x)`
 >> type.mismatch 5:35 `1`: this is an `int`, and a `string` is expected
 >>   5:38 `2`: here too
->>   fix (certain): write it as a text: 5:35 `1` -> `"1"`, 5:38 `2` -> `"2"`
+>>   fix (likely): write it as a text: 5:35 `1` -> `"1"`, 5:38 `2` -> `"2"`
 >> type.operator 6:31 `5`: `in` looks into a list, a set, the keys of a map or a range, and this is an `int`
 
 ## ranges
@@ -241,7 +241,7 @@ func i(p: (int, int)) -> int = p[0]
 >> type.mismatch 4:35 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.mismatch 5:41 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 5:41 `1` -> `"1"`
+>>   fix (likely): write it as a text: 5:41 `1` -> `"1"`
 >> type.operator 6:29 `s[0]`: `[ ]` gives an item of a list or map, and this is a `string`
 >>   note: `chars()` gives the characters, and `slice(a, b)` a part of the text
 >> type.operator 7:25 `n[0]`: `[ ]` gives an item of a list or map, and this is an `int`
@@ -262,4 +262,17 @@ func f(x: string?) -> string = x ?? 1
 >> type.mismatch 3:31 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.mismatch 6:37 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 6:37 `1` -> `"1"`
+>>   fix (likely): write it as a text: 6:37 `1` -> `"1"`
+
+## angles from numbers
+func f(x: float, y: float) -> deg = y.atan2(x)
+func g(x: float) -> deg = x
+func h() -> deg = 90
+>> type.mismatch 1:37 `y.atan2(x)`: this is a `float`, and a `deg` is expected
+>>   note: if it counts radians, write `y.atan2(x) * 180deg / float.pi`
+>>   fix (likely): make it a `deg`: 1:37 `y.atan2(x)` -> `deg(y.atan2(x))`
+>> type.mismatch 2:27 `x`: this is a `float`, and a `deg` is expected
+>>   note: if it counts radians, write `x * 180deg / float.pi`
+>>   fix (likely): make it a `deg`: 2:27 `x` -> `deg(x)`
+>> type.mismatch 3:19 `90`: this is an `int`, and a `deg` is expected
+>>   fix (likely): give it the unit `deg`: 3:21 `` -> `deg`

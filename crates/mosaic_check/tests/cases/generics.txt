@@ -62,7 +62,7 @@ const d: Tree<string> = Tree.node(1)
 >> type.unknown 3:11 `Tree.leaf`: nothing here says which type `Tree.leaf` has
 >>   note: write the type where the value goes, as in `let x: Tree<…> = …`
 >> type.mismatch 5:35 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 5:35 `1` -> `"1"`
+>>   fix (likely): write it as a text: 5:35 `1` -> `"1"`
 
 ## a function that gives a function
 func adder(n: int) -> (int) -> int = x => x + n
@@ -125,7 +125,7 @@ const f = pick(true, none, none)
 >> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
 >>   note: `int?` is the type of an `int` or `none`
 >> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 6:27 `1` -> `"1"`
+>>   fix (likely): write it as a text: 6:27 `1` -> `"1"`
 >> type.unknown 7:22 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
 
@@ -135,7 +135,7 @@ func a() -> int? = or_first(none, [1])
 func b() -> int? = or_first(3, [])
 func c() -> string? = or_first(3, [])
 >> type.mismatch 4:32 `3`: this is an `int`, and a `string?` is expected
->>   fix (certain): write it as a text: 4:32 `3` -> `"3"`
+>>   fix (likely): write it as a text: 4:32 `3` -> `"3"`
 
 ## a set and a map need keys
 struct Key { a: int, b: string }

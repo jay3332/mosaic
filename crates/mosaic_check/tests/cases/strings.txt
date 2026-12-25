@@ -45,7 +45,7 @@ func c(n: int) -> never = panic(n)
 >> type.mismatch 1:24 `n`: this is an `int`, and a `string` is expected
 >>   fix (certain): put it into a text: 1:24 `n` -> `"$n"`
 >> type.mismatch 3:33 `n`: this is an `int`, and a `string` is expected
->>   fix (certain): put it into a text: 3:33 `n` -> `"$n"`
+>>   fix (likely): put it into a text: 3:33 `n` -> `"$n"`
 
 ## `in` with a text
 func is_separator(c: char) -> bool = c in ",.()+-/*"
