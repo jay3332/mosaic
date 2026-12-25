@@ -122,6 +122,7 @@ static const struct {
     {"max_width_size", KIND_EXTENT},
     {"min_height_size", KIND_EXTENT},
     {"max_height_size", KIND_EXTENT},
+    {"direction", KIND_ENUM},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};

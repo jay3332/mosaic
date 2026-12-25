@@ -753,8 +753,7 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
     match app.renderer {
         1 => Choice::Cpu,
         2 => Choice::Gpu,
-        // The drivers alone need more memory than such a program.
-        _ if app.optimize == super::MEMORY => Choice::Cpu,
+        // Whether it is worth its memory was decided when the program was built.
         _ => Choice::Best,
     }
 }

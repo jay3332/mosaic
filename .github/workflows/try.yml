@@ -50,7 +50,7 @@ jobs:
         with:
           node-version: 22
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld libegl1 libgl1-mesa-dri
       - name: Which crates
         env:
           ASKED: ${{ inputs.crates || github.event.head_commit.message }}

@@ -152,6 +152,7 @@ impl Workspace {
                 git: None,
                 links: Vec::new(),
                 publish: Publish::default(),
+                renderer: None,
             });
         }
         for (i, package) in packages.iter().enumerate() {
@@ -556,6 +557,7 @@ impl Workspace {
             places.push(package.folder.join("mosaic.toml"));
             places.push(package.source.clone());
             places.push(package.folder.join(LANGUAGES));
+            places.push(package.folder.join("fonts"));
         }
         places
     }

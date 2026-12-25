@@ -39,6 +39,7 @@ pub use android::{Signing, classes_dex};
 pub use app::{App, Category, File, FileType, Permission};
 pub use error::Error;
 pub use program::{Arch, Program, System};
+pub use zip::zlib;
 
 use std::path::{Path, PathBuf};
 
