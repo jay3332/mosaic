@@ -287,6 +287,15 @@ theme Pale {
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
 >>   fix (likely): use `#6e6e6e`: 2:24 `#c0c0c0` -> `#6e6e6e`
 
+## contrast of the colors of code on surfaces, but not of what a theme adds to them
+theme Pale {
+  code { comment = #c0c0c0  marked = #fff3c4 }
+}
+>> theme.contrast 2:20 `#c0c0c0`: `code.comment` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
+>>   note: the same goes for `code.comment` on `color.surface` and `code.comment` on `color.surface_raised`
+>>   note: the nearest color for `code.comment` with the same hue and enough contrast is `#707070`
+>>   fix (likely): use `#707070`: 2:20 `#c0c0c0` -> `#707070`
+
 ## contrast because of the surface
 theme Pale {
   color {
@@ -294,7 +303,7 @@ theme Pale {
   }
 }
 >> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
->>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 2 more
+>>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 10 more
 >>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#ededed`
 >>   fix (likely): use `#ededed`: 3:15 `#707070` -> `#ededed`
 
@@ -402,12 +411,12 @@ theme Fog {
 }
 >> theme.contrast 3:12 `#7a7a7a`: `color.text` can't be read well on `color.surface_sunken`: the contrast is 3.9, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_raised`
->>   note: the nearest color for `color.text` with the same hue and enough contrast is `#6c6c6c`
->>   fix (likely): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
+>>   note: the nearest color for `color.text` with the same hue and enough contrast is `#686868`
+>>   fix (likely): use `#686868`: 3:12 `#7a7a7a` -> `#686868`
 >> theme.contrast 4:18 `#767676`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 4.13, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface`
->>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
->>   fix (likely): use `#707070`: 4:18 `#767676` -> `#707070`
+>>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6a6a6a`
+>>   fix (likely): use `#6a6a6a`: 4:18 `#767676` -> `#6a6a6a`
 
 ## values that are written out
 component Note {

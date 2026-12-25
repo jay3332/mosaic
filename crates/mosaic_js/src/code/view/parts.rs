@@ -12,6 +12,7 @@ pub(super) fn of_expr<'p>(e: &'p Expr, out: &mut Vec<&'p Expr>) {
         | E::Error
         | E::Local(_)
         | E::Cell(_)
+        | E::Known(_)
         | E::Reload(_)
         | E::Global(_)
         | E::Token(_)
@@ -39,6 +40,7 @@ pub(super) fn of_expr<'p>(e: &'p Expr, out: &mut Vec<&'p Expr>) {
         | E::Concat(parts)
         | E::Emit(_, parts)
         | E::Closure(_, parts)
+        | E::Background(_, parts)
         | E::Call(_, _, parts)
         | E::CallService(_, _, parts)
         | E::CallTrait { values: parts, .. } => out.extend(parts),
