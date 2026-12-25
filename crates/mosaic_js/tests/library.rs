@@ -152,6 +152,8 @@ fn compare(name: &str, original: &Program) {
             // Those that aren't pure belong to services.
             let is_there = match &f.body {
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
+                // A page finds a file at another address than a program on a device, on purpose.
+                FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,
                 FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
                 FuncBody::Extern(..) | FuncBody::None => false,
             };

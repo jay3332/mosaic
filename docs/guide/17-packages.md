@@ -196,9 +196,12 @@ export component ReviewPage {
   }
 }
 
-test "a link leads to the page of the other review" {
-  expect reviews.map(review => review.title) == ["A desert worth the walk", "Everybody is wrong about everybody"]
-  expect reviews[0].text.contains("[Emma](/reviews/emma)")
+test "the newest review comes first, and leads to the other one" {
+  let list = render Reviews()
+  expect list.find_all(.link).map(link => link.text) == ["A desert worth the walk", "Everybody is wrong about everybody"]
+  let page = render ReviewPage("dune")
+  expect page.text.contains("I read it in three days.")
+  expect reviews.any(review => review.text.contains("[Emma](/reviews/emma)"))
 }
 ```
 

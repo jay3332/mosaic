@@ -457,6 +457,60 @@ fn pages() {
     check_texts(source, include_str!("library/pages/files.txt"));
 }
 
+/// `markdown.files` reads only the parts of a text that can have a link or a picture. The whole text at once has to give the same.
+#[test]
+fn parts_of_texts() {
+    let source = "import markdown\n\
+        struct Head { order: int = 0 }\n\
+        const files = markdown.files<Head>(\"all\", at: name => \"/$name\")\n\
+        const texts = asset.names(\"all\").filter(name => name.ends_with(\".md\")).map(name => asset.text(\"all/$name\"))\n\
+        func moved(to: string) -> string = if to == \"x.md\" { \"/x\" } else if to == \"p.png\" { \"all/p.png\" } else { to }\n\
+        test \"parts and the whole\" {\n\
+          expect files.count == texts.count && files.count > 400\n\
+          for (i, file) in files.enumerated() {\n\
+            expect file.text == markdown.with_links(texts[i].trim_prefix(\"---\\ntitle: T\\n---\\n\"), link: moved)\n\
+          }\n\
+        }\n";
+    let starts = ["a", "# a\n", "a\n===\n", "- a\n", "```\n", ":::note\n"];
+    let parts = [
+        "a",
+        "[b](x.md)",
+        "![c](p.png)",
+        "[d][e]",
+        "[e]: x.md",
+        "\n",
+        "\n\n",
+        "\n\n",
+        "\n\n",
+        "    ",
+        "  ",
+        "- ",
+        "2. ",
+        "> ",
+        "```\n",
+        "~~~\n",
+        "\t",
+        "# ",
+        "===",
+        "---",
+        "|",
+        ":::",
+        "`",
+        "](",
+        "\r\n",
+    ];
+    let mut files = "// file: all/p.png\n// file: all/x.md\n---\ntitle: T\n---\na".to_owned();
+    let mut seed = 5u32;
+    for i in 0..500 {
+        files += &format!("// file: all/{i}.md\n---\ntitle: T\n---\n{}", starts[i % 6]);
+        for _ in 0..16 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            files += parts[(seed >> 16) as usize % parts.len()];
+        }
+    }
+    check_texts(source, &files);
+}
+
 /// Tests a program with files beside it. Each of them stands behind a line with its path.
 #[track_caller]
 fn check_texts(source: &str, files: &str) {
