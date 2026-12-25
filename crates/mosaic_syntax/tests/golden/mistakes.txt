@@ -458,6 +458,33 @@ func f() { for i, x in enumerate(xs) { g(i, x) } }
 ---
 func f() { for (i, x) in xs.enumerated() { g(i, x) } }
 
+=== whole numbers with the suffix of a fraction
+const a = 10f / 4f + 1.5f + 2d + 3f64 + 10L + 7u8
+---
+1:13 error syntax.unit at `f`: numbers have no type suffix such as `f`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `10.0`
+1:18 error syntax.unit at `f`: numbers have no type suffix such as `f`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `4.0`
+1:25 error syntax.unit at `f`: numbers have no type suffix such as `f`
+    note: The type of a number comes from where it is used.
+    fix (Certain): remove `f`
+1:30 error syntax.unit at `d`: numbers have no type suffix such as `d`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `2.0`
+1:35 error syntax.unit at `f64`: numbers have no type suffix such as `f64`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `3.0`
+1:43 error syntax.unit at `L`: numbers have no type suffix such as `L`
+    note: The type of a number comes from where it is used.
+    fix (Certain): remove `L`
+1:48 error syntax.unit at `u8`: numbers have no type suffix such as `u8`
+    note: The type of a number comes from where it is used.
+    fix (Certain): remove `u8`
+---
+const a = 10.0 / 4.0 + 1.5 + 2.0 + 3.0 + 10 + 7
+
 === class
 class Point { x: int  y: int }
 ---

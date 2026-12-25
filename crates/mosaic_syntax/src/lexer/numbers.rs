@@ -312,6 +312,14 @@ impl Lexer<'_> {
                 | "f64"
         ) || (suffix.starts_with(['u', 'i']) && suffix[1..].parse::<u8>().is_ok());
         if typed {
+            let is_float = suffix.to_lowercase().starts_with(['f', 'd']);
+            let is_whole = digits.bytes().all(|b| b.is_ascii_digit() || b == b'_');
+            let (title, text) = if is_float && is_whole {
+                // Without it, `10f / 4` would become a division of whole numbers.
+                (format!("write `{digits}.0`"), ".0")
+            } else {
+                (format!("remove `{suffix}`"), "")
+            };
             self.report(
                 Diagnostic::error(
                     "syntax.unit",
@@ -319,7 +327,7 @@ impl Lexer<'_> {
                     format!("numbers have no type suffix such as `{suffix}`"),
                 )
                 .note("The type of a number comes from where it is used.")
-                .fix(FixStatus::Certain, format!("remove `{suffix}`"), span, ""),
+                .fix(FixStatus::Certain, title, span, text),
             );
             return;
         }
