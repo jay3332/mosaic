@@ -57,7 +57,7 @@ fn examples_are_the_same() {
     let apps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps");
     // The last one has routes, and the second one services with stand-ins.
     for app in ["board", "commander", "player"] {
-        same(&load(&apps.join(app)).project);
+        same(&load(apps.join(app)).project);
     }
 }
 
