@@ -15,7 +15,7 @@ const ONCE_WRONG = [
   5019964, 5027692, // the baseline of a scroll that scrolls sideways
 ];
 
-const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, browser: 'chromium', workspace: path.join(__dirname, '../..') };
+const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, grids: 0, browser: 'chromium', workspace: path.join(__dirname, '../..') };
 for (let i = 2; i < process.argv.length; i += 2) {
   const name = process.argv[i].replace(/^--/, '');
   if (!(name in options)) {
@@ -111,7 +111,8 @@ function check(tolerance) {
 async function main() {
   const directory = fs.mkdtempSync(path.join(process.env.MOSAIC_TMP || os.tmpdir(), 'mosaic-css-'));
   const write = (seed, trees) => {
-    const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(seed), String(trees)];
+    const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(seed), String(trees), '100'];
+    if (options.grids) args.push('grids');
     const run = spawnSync('cargo', args, { cwd: options.workspace, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
     if (run.status !== 0) process.exit(2);
     return run.stdout.trim().split('\n');

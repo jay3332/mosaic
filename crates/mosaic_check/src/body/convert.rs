@@ -118,7 +118,7 @@ impl Checker<'_> {
             ("Extent", TypeTable::PX) => "length",
             ("Extent", TypeTable::RATIO) => "part",
             ("Extent", TypeTable::FR) => "weight",
-            ("Tracks", TypeTable::INT) => "count",
+            ("Tracks" | "ColumnSpan", TypeTable::INT) => "count",
             ("Tracks", _) => match *self.kind(from) {
                 Ty::List(item) if self.is_extent(item) => "list",
                 _ => return None,

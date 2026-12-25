@@ -126,6 +126,7 @@ fn structs_are_the_same_in_c() {
         with_parent
     );
     same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
+    same!(out, abi::FitTracks, "mos_fit_tracks", min, most);
     same!(
         out,
         abi::Icon,

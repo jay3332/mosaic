@@ -189,8 +189,10 @@ MOS_LIST(mos_extents, mos_extent, extent_type)
 static void put_tracks(const mos_tracks *t) {
   put("tracks(");
   if (t->tag == MOS_TRACKS_COUNT) put_number(t->as.count);
-  else if (t->tag == MOS_TRACKS_FIT) put("fit "), put_number(t->as.fit);
-  else MOS_EACH(mos_extent, e, t->as.list) put_number(e->value), put(e->tag == MOS_EXTENT_WEIGHT ? "fr " : " ");
+  else if (t->tag != MOS_TRACKS_LIST) {
+    put(t->tag == MOS_TRACKS_FILL ? "fill " : "fit "), put_number(t->as.fit.min);
+    if (t->as.fit.most > 0) put(" most "), put_number(t->as.fit.most);
+  } else MOS_EACH(mos_extent, e, t->as.list) put_number(e->value), put(e->tag == MOS_EXTENT_WEIGHT ? "fr " : " ");
   put(")");
 }
 static void put_icon(const mos_icon *i) { put("icon("), put_text(i->name), put(" "), put_number(i->size), put(")"); }
