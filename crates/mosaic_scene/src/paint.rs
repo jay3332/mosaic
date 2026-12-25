@@ -353,7 +353,7 @@ impl Walk<'_> {
                 replay.draw(drawing, at);
             }
             Content::Space(space) => {
-                if let Some(picture) = &space.picture {
+                if let Some(picture) = space.picture() {
                     self.space(node, picture, shape);
                 }
             }

@@ -5,6 +5,8 @@
 //! [`Space`], which also gives the pictures.
 //!
 //! All of this is behind [`Scene::in_space`], so that a program that shows no scene has neither the code nor the memory.
+//! Without the feature `space` it does nothing, and there is no `Scene::use_space`.
+#![cfg_attr(not(feature = "space"), allow(dead_code))]
 
 use std::rc::Rc;
 
@@ -59,9 +61,16 @@ pub(crate) struct SpaceNode {
     thing: ThingNode,
     /// What the picture is like, and the picture.
     shot: Option<Shot>,
-    pub picture: Option<Picture>,
+    picture: Option<Picture>,
     /// What the program knows about it.
     told: Option<Seen>,
+}
+
+impl SpaceNode {
+    /// What it shows, once it was painted.
+    pub fn picture(&self) -> Option<&Picture> {
+        self.picture.as_ref().filter(|_| cfg!(feature = "space"))
+    }
 }
 
 impl Node {
@@ -84,6 +93,7 @@ impl Node {
 impl Scene {
     /// Says who keeps the things in space of this window. Call it before each node for a scene is made: only the first
     /// call does something. Without one, scenes stay empty.
+    #[cfg(feature = "space")]
     pub fn use_space(&mut self, new: fn() -> Box<dyn Space>) {
         self.spaces.get_or_insert_with(|| {
             Box::new(Spaces {
@@ -97,8 +107,8 @@ impl Scene {
     /// Does something for scenes in space. False if there are none, or if it isn't about one.
     pub(crate) fn in_space(&mut self, step: Step) -> bool {
         match &self.spaces {
-            Some(spaces) => (spaces.run)(self, step),
-            None => false,
+            Some(spaces) if cfg!(feature = "space") => (spaces.run)(self, step),
+            _ => false,
         }
     }
 }

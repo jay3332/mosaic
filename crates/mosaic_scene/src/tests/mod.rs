@@ -21,6 +21,7 @@ mod problems;
 mod random;
 mod scrolling;
 mod seams;
+#[cfg(feature = "space")]
 mod space;
 mod styles;
 mod torture;

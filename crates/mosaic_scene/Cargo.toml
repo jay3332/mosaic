@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["picture-emoji", "shaping"]
+default = ["picture-emoji", "shaping", "space"]
 # Fonts with all their rules: see mosaic_text. A program for terminals needs neither this nor pictures of emoji, only
 # `bidi`.
 shaping = ["mosaic_text/shaping"]
@@ -18,6 +18,8 @@ bidi = ["mosaic_text/bidi"]
 picture-emoji = ["fonts", "mosaic_paint/png"]
 # Turns the accessibility tree into updates for AccessKit.
 accesskit = ["dep:accesskit"]
+# Scenes in space. The library of a program that shows none is made without this, and then has nothing of them.
+space = []
 
 [dependencies]
 mosaic_abi.workspace = true
