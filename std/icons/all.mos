@@ -1,6 +1,6 @@
 //! All icons in one list, for a program that lets people choose one. Made by tools/icons.py.
 //!
-//! A program gets the drawings of the icons that it names, and this names all of them. They are over half a megabyte, so the module is only
+//! A program gets the drawings of the icons that it names, and this names all of them. They are a third of a megabyte, so the module is only
 //! there for those who import it. `name` is what Lucide calls an icon, such as `arrow-down` for `.arrow_down`.
 //!
 //! ```mosaic
