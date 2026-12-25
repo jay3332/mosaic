@@ -210,7 +210,9 @@ fn what_moves_is_told_where_it_comes_to_rest() {
         ..Surroundings::default()
     };
     let play = Play::new(&workspace, &subject, &around).expect("it can be shown");
-    let expected = tried(Stage::of(play).expect("it starts"), actions);
+    let mut stage = Stage::of(play).expect("it starts");
+    stage.session().trace();
+    let expected = tried(stage, actions);
     let mut open = Open::new(&folder);
     assert_eq!(open.tried(actions), expected);
     let picture = open.with_tool(|mut program| {
