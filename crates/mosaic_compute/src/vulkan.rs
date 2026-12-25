@@ -2,6 +2,8 @@
 //!
 //! Every piece of work is a submission of its own: what was written before, and the kernel.
 
+use std::collections::VecDeque;
+use std::mem::MaybeUninit;
 use std::ptr::null;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,6 +25,13 @@ const SHARED: usize = 512;
 const LEAST: usize = 256;
 /// Why it did.
 const REASON: usize = LEAST + 4;
+
+/// How many bytes of a list come here together, and how many such parts are on their way at most. New memory for all of a long list would take longer
+/// than everything else: the 33 MB of a picture in 4K need 62 ms with it, and 3 without.
+const PART: usize = 4 << 20;
+const PARTS: usize = 2;
+/// How long one question may be busy with parts, in nanoseconds. The program perhaps paints, too.
+const BUSY: f64 = 3_000_000.0;
 
 /// The number of the instruction in SPIR-V that asks for an ability, with its length.
 const CAPABILITY: u32 = 2 << 16 | 17;
@@ -59,7 +68,7 @@ struct Slot {
 
 /// Something that was started.
 struct Work {
-    /// Its submission.
+    /// The submission to wait for.
     number: u64,
     what: What,
 }
@@ -73,7 +82,83 @@ enum What {
         /// The item that stopped, once that is known and the reason is on its way.
         stopped: Option<usize>,
     },
-    Read(Memory),
+    Read(Reading),
+}
+
+/// A list on its way here, in parts.
+struct Reading {
+    /// It stays until this is done, also if it was freed meanwhile.
+    list: Rc<Memory>,
+    /// Those parts that are on their way, in order: their submissions, and where they arrive.
+    parts: VecDeque<(u64, Memory)>,
+    /// How many bytes were asked for.
+    asked: usize,
+    /// How many words are here.
+    here: usize,
+    words: Rc<[MaybeUninit<u32>]>,
+}
+
+impl Reading {
+    fn new(list: Rc<Memory>) -> Self {
+        Self {
+            parts: VecDeque::new(),
+            asked: 0,
+            here: 0,
+            words: Rc::new_uninit_slice(list.size / 4),
+            list,
+        }
+    }
+
+    /// How many bytes nobody has asked for.
+    fn rest(&self) -> usize {
+        self.list.size - self.asked
+    }
+
+    /// Asks for the next part.
+    fn ask(&mut self, device: &mut Device, to: Memory) -> Result<(), Trouble> {
+        let size = to.size.min(self.rest());
+        match fetch(device, (&self.list, self.asked), (&to, 0), size) {
+            Ok(number) => {
+                self.asked += size;
+                self.parts.push_back((number, to));
+                Ok(())
+            }
+            Err(trouble) => {
+                device.free(to);
+                Err(trouble)
+            }
+        }
+    }
+
+    /// Takes the first part, and asks for another one in its place. Returns the submission of the one that comes next, or nothing if all words are here.
+    ///
+    /// # Safety
+    /// The card must be done with the first part.
+    unsafe fn take(&mut self, device: &mut Device) -> Result<Option<u64>, Trouble> {
+        if let Some((_, part)) = self.parts.pop_front() {
+            let all = Rc::get_mut(&mut self.words).expect("nobody else has it before it is here");
+            let to = &mut all[self.here..];
+            let count = to.len().min(part.size / 4);
+            // SAFETY: the caller promises it.
+            let from = unsafe { words(&part, 0, count) };
+            // SAFETY: both have so many words, and they are different memory.
+            unsafe {
+                from.as_ptr()
+                    .copy_to_nonoverlapping(to.as_mut_ptr().cast(), count)
+            };
+            self.here += count;
+            if self.rest() > 0 {
+                self.ask(device, part)?;
+            } else {
+                device.free(part);
+            }
+        }
+        match self.parts.front() {
+            Some((number, _)) => Ok(Some(*number)),
+            None if self.here == self.words.len() => Ok(None),
+            None => Err(gone("a part of a list")),
+        }
+    }
 }
 
 /// What a card can do.
@@ -132,7 +217,7 @@ pub(crate) struct Vulkan {
     latency: f64,
     limits: Limits,
     kernels: Slots<Kernel>,
-    lists: Slots<Memory>,
+    lists: Slots<Rc<Memory>>,
     work: Slots<Work>,
     spare: Vec<Slot>,
     /// Those of kernels that nobody will ask for, with their submissions.
@@ -152,11 +237,11 @@ fn bytes(words: &[u32]) -> &[u8] {
 ///
 /// # Safety
 /// It must be so.
-unsafe fn words(memory: &Memory, at: usize, count: usize) -> Rc<[u32]> {
+unsafe fn words(memory: &Memory, at: usize, count: usize) -> &[u32] {
     // SAFETY: the caller promises that nobody writes, and any bytes are a word.
     let (before, words, _) = unsafe { memory.bytes()[at..at + count * 4].align_to::<u32>() };
     assert!(before.is_empty(), "memory begins at a multiple of 4 bytes");
-    words.into()
+    words
 }
 
 /// What comes later waits for what kernels and copies have written before.
@@ -194,7 +279,7 @@ fn copy(
     unsafe { (device.vk.vkCmdCopyBuffer)(commands, from, to, 1, &raw const part) };
 }
 
-fn list(lists: &mut Slots<Memory>, buffer: Buffer) -> Result<&Memory, Trouble> {
+fn list(lists: &mut Slots<Rc<Memory>>, buffer: Buffer) -> Result<&Rc<Memory>, Trouble> {
     let list = lists.get(buffer.0).map(|list| &*list);
     list.ok_or_else(|| gone("a list"))
 }
@@ -218,43 +303,66 @@ fn fetch(
     Ok(device.submit()?)
 }
 
-impl Vulkan {
-    /// Opens the first card that may be used.
-    pub fn new(may_use: &Choice) -> Result<Self, String> {
-        let mut others = Vec::new();
-        for card in Found::all()? {
-            let queue = card.queue(vk::QUEUE_COMPUTE_BIT);
-            if let Some(queue) = queue.filter(|_| may_use(&card)) {
-                return Self::open(&card, queue).map_err(|error| error.to_string());
-            }
-            others.push(card.name);
-        }
-        Err(match &others[..] {
-            [] => "there is no graphics card for Vulkan 1.1".into(),
-            _ => format!("kernels don't run on {}", others.join(" and ")),
-        })
-    }
+/// A card that is open, and how long the shortest way there and back takes, in nanoseconds.
+type Opened = (Device, f64);
 
-    fn open(card: &Found, queue: u32) -> Result<Self, Error> {
+/// Opens the first card that may be used.
+fn open_first(may_use: &Choice) -> Result<Opened, String> {
+    let mut others = Vec::new();
+    for card in Found::all()? {
+        if card.queue(vk::QUEUE_COMPUTE_BIT).is_some() && may_use(&card) {
+            return open(&card).map_err(|error| error.to_string());
+        }
+        others.push(card.name);
+    }
+    Err(match &others[..] {
+        [] => "there is no graphics card for Vulkan 1.1".into(),
+        _ => format!("kernels don't run on {}", others.join(" and ")),
+    })
+}
+
+fn open(card: &Found) -> Result<Opened, Error> {
+    let mut device = Device::open(card, vk::QUEUE_COMPUTE_BIT)?;
+    let mut latency = f64::INFINITY;
+    for _ in 0..4 {
+        let before = clock();
+        let number = device.submit()?;
+        device.wait(number)?;
+        latency = latency.min(clock() - before);
+    }
+    Ok((device, latency))
+}
+
+impl Vulkan {
+    fn new((device, latency): Opened) -> Self {
+        let card = &device.card;
         let (major, minor) = card.version;
-        let mut all = Self {
-            device: Device::open(card, vk::QUEUE_COMPUTE_BIT)?,
+        Self {
             name: format!("{}, Vulkan {major}.{minor}", card.name),
-            latency: f64::INFINITY,
-            limits: Limits::of(card, queue),
+            latency,
+            limits: Limits::of(card, device.kind),
+            device,
             kernels: Slots::default(),
             lists: Slots::default(),
             work: Slots::default(),
             spare: Vec::new(),
             forgotten: Vec::new(),
-        };
-        for _ in 0..4 {
-            let before = clock();
-            let number = all.device.submit()?;
-            all.device.wait(number)?;
-            all.latency = all.latency.min(clock() - before);
         }
-        Ok(all)
+    }
+
+    /// Frees a list as soon as nobody reads it any more.
+    fn give(&mut self, list: Rc<Memory>) {
+        if let Some(list) = Rc::into_inner(list) {
+            self.device.free(list);
+        }
+    }
+
+    /// Stops reading a list.
+    fn stop(&mut self, reading: Reading) {
+        for (_, part) in reading.parts {
+            self.device.free(part);
+        }
+        self.give(reading.list);
     }
 
     /// Makes all parts of a kernel. If one doesn't work, those before it are there.
@@ -547,11 +655,12 @@ impl Card for Vulkan {
             ));
         }
         let list = self.device.buffer(size, Place::Card)?;
-        Ok(Buffer(self.lists.add(list)))
+        Ok(Buffer(self.lists.add(Rc::new(list))))
     }
 
     fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
-        let list = self.lists.get(buffer.0).ok_or_else(|| gone("a list"))?;
+        let list = self.lists.get(buffer.0).and_then(Rc::get_mut);
+        let list = list.ok_or_else(|| gone("a list"))?;
         let bytes = bytes(words);
         let bytes = &bytes[..bytes.len().min(list.size)];
         if list.is_mapped() {
@@ -577,7 +686,7 @@ impl Card for Vulkan {
 
     fn free(&mut self, buffer: Buffer) {
         if let Some(list) = self.lists.take(buffer.0) {
-            self.device.free(list);
+            self.give(list);
         }
     }
 
@@ -601,78 +710,87 @@ impl Card for Vulkan {
     }
 
     fn read(&mut self, buffer: Buffer) -> Result<Ticket, Trouble> {
-        let list = list(&mut self.lists, buffer)?;
-        let to = self.device.buffer(list.size, Place::FromCard)?;
-        match fetch(&mut self.device, (list, 0), (&to, 0), list.size) {
-            Ok(number) => {
-                let what = What::Read(to);
-                Ok(Ticket(self.work.add(Work { number, what })))
-            }
-            Err(trouble) => {
-                self.device.free(to);
-                Err(trouble)
+        let mut reading = Reading::new(list(&mut self.lists, buffer)?.clone());
+        while reading.parts.len() < PARTS && reading.rest() > 0 {
+            let room = self
+                .device
+                .buffer(reading.rest().min(PART), Place::FromCard);
+            let asked = room.map_err(Trouble::from);
+            if let Err(trouble) = asked.and_then(|to| reading.ask(&mut self.device, to)) {
+                self.stop(reading);
+                return Err(trouble);
             }
         }
+        let first = reading.parts.front().map(|(number, _)| *number);
+        let (number, what) = (first.unwrap_or(0), What::Read(reading));
+        Ok(Ticket(self.work.add(Work { number, what })))
     }
 
     fn answer(&mut self, ticket: Ticket, wait: bool) -> Result<Option<Answer>, Trouble> {
+        let start = clock();
         loop {
             let work = self.work.get(ticket.0).ok_or_else(|| gone("some work"))?;
             if wait {
                 self.device.wait(work.number)?;
-            } else if !self.device.is_done(work.number)? {
+            } else if !self.device.is_done(work.number)? || clock() - start > BUSY {
                 return Ok(None);
             }
-            let What::Run {
-                slot,
-                out,
-                words: size,
-                stopped: stopped @ None,
-            } = &mut work.what
-            else {
-                break;
-            };
-            // SAFETY: the card is done with it.
-            let at = unsafe { words(&slot.shared, LEAST, 1) }[0] as usize;
-            if at == u32::MAX as usize {
-                break;
+            match &mut work.what {
+                What::Run {
+                    slot,
+                    out,
+                    words: size,
+                    stopped: stopped @ None,
+                } => {
+                    // SAFETY: the card is done with it.
+                    let at = unsafe { words(&slot.shared, LEAST, 1) }[0] as usize;
+                    if at == u32::MAX as usize {
+                        break;
+                    }
+                    // The first word of its result says why.
+                    let from = (&**list(&mut self.lists, *out)?, at * *size * 4);
+                    work.number = fetch(&mut self.device, from, (&slot.shared, REASON), 4)?;
+                    *stopped = Some(at);
+                }
+                What::Run { .. } => break,
+                What::Read(reading) => {
+                    // SAFETY: the card is done with it.
+                    match unsafe { reading.take(&mut self.device) }? {
+                        Some(next) => work.number = next,
+                        None => break,
+                    }
+                }
             }
-            // The first word of its result says why.
-            let from = (list(&mut self.lists, *out)?, at * *size * 4);
-            work.number = fetch(&mut self.device, from, (&slot.shared, REASON), 4)?;
-            *stopped = Some(at);
         }
         let work = self.work.take(ticket.0).ok_or_else(|| gone("some work"))?;
-        // SAFETY: the card is done with all of this.
-        unsafe {
-            match work.what {
-                What::Run { slot, stopped, .. } => {
-                    let shared = &slot.shared;
-                    let answer = Answer {
-                        stopped,
-                        words: words(shared, REASON, usize::from(stopped.is_some())),
-                        time: self.time(&slot),
-                    };
-                    self.spare.push(slot);
-                    Ok(Some(answer))
-                }
-                What::Read(memory) => {
-                    let words = words(&memory, 0, memory.size / 4);
-                    self.device.free(memory);
-                    Ok(Some(Answer {
-                        words,
-                        ..Answer::default()
-                    }))
+        Ok(Some(match work.what {
+            What::Run { slot, stopped, .. } => {
+                // SAFETY: the card is done with it.
+                let why = unsafe { words(&slot.shared, REASON, usize::from(stopped.is_some())) };
+                let answer = Answer {
+                    stopped,
+                    words: why.into(),
+                    time: self.time(&slot),
+                };
+                self.spare.push(slot);
+                answer
+            }
+            What::Read(reading) => {
+                self.give(reading.list);
+                Answer {
+                    // SAFETY: `Reading::take` has said that all words are here.
+                    words: unsafe { reading.words.assume_init() },
+                    ..Answer::default()
                 }
             }
-        }
+        }))
     }
 
     fn forget(&mut self, ticket: Ticket) {
         if let Some(work) = self.work.take(ticket.0) {
             match work.what {
                 What::Run { slot, .. } => self.forgotten.push((work.number, slot)),
-                What::Read(memory) => self.device.free(memory),
+                What::Read(reading) => self.stop(reading),
             }
         }
     }
@@ -693,20 +811,20 @@ impl Drop for Vulkan {
         for work in std::mem::take(&mut self.work).into_iter() {
             match work.what {
                 What::Run { slot, .. } => slots.push(slot),
-                What::Read(memory) => self.device.free(memory),
+                What::Read(reading) => self.stop(reading),
             }
         }
         for slot in slots {
             self.destroy_slot(slot);
         }
         for list in std::mem::take(&mut self.lists).into_iter() {
-            self.device.free(list);
+            self.give(list);
         }
     }
 }
 
 /// A card that is being opened on another thread, because that takes more than a tenth of a second.
-struct Opening(Option<JoinHandle<Result<Vulkan, String>>>);
+struct Opening(Option<JoinHandle<Result<Opened, String>>>);
 
 impl Drop for Opening {
     fn drop(&mut self) {
@@ -722,16 +840,15 @@ pub(crate) fn connect(may_use: Choice) -> impl FnMut() -> Result<Option<Vulkan>,
     let mut opening = Opening(None);
     move || {
         if let Some(thread) = opening.0.take_if(|thread| thread.is_finished()) {
-            let result = thread.join();
-            return result
-                .map_err(|_| "the graphics card can't be opened")?
-                .map(Some);
+            let opened = thread.join();
+            let opened = opened.map_err(|_| "the graphics card can't be opened")??;
+            return Ok(Some(Vulkan::new(opened)));
         }
         if opening.0.is_none() {
             let choice = may_use.clone();
             let thread = std::thread::Builder::new().name("kernels".into());
-            let Ok(thread) = thread.spawn(move || Vulkan::new(&choice)) else {
-                return Vulkan::new(&may_use).map(Some);
+            let Ok(thread) = thread.spawn(move || open_first(&choice)) else {
+                return open_first(&may_use).map(|opened| Some(Vulkan::new(opened)));
             };
             opening.0 = Some(thread);
         }
@@ -775,8 +892,7 @@ mod tests {
             Vec::new()
         });
         let open = |card: &Found| {
-            let queue = card.queue(vk::QUEUE_COMPUTE_BIT).unwrap();
-            let card = Vulkan::open(card, queue).unwrap();
+            let card = Vulkan::new(open(card).unwrap());
             eprintln!("{}: {:.1} µs there and back", card.name, card.latency / 1e3);
             card
         };
@@ -879,6 +995,32 @@ mod tests {
             }
             // The first ones are used again.
             assert!(card.spare.len() + card.forgotten.len() < 150);
+        }
+    }
+
+    #[test]
+    fn long_lists_come_in_parts() {
+        const PART: usize = super::PART / 4;
+        for mut card in cards() {
+            for count in [PART, PART + 1, PARTS * PART, 5 * PART + 7] {
+                let numbers = (0..count as u32).map(|i| i.wrapping_mul(0x9e37_79b9));
+                let numbers: Vec<_> = numbers.collect();
+                for waits in [false, true] {
+                    let list = card.buffer(1, count).unwrap();
+                    card.write(list, &numbers).unwrap();
+                    let [first, second] = [(); 2].map(|()| card.read(list).unwrap());
+                    // What was started still gets done, unless nobody needs it any more.
+                    card.free(list);
+                    let _ = card.answer(second, false).unwrap();
+                    card.forget(second);
+                    let answer = loop {
+                        if let Some(answer) = card.answer(first, waits).unwrap() {
+                            break answer;
+                        }
+                    };
+                    assert!(answer.words[..] == numbers, "{count}");
+                }
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 11:38 UTC
+Updated: 2026-12-25 11:54 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -51,7 +51,7 @@ From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR
 
 **Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
 
-**Not compiled yet**, as of 11:38 UTC: the correction for HLSL in `mosaic_shader` with its case `shifts_of_constants`, a corrected line in `modules.rs`, and the rule that leaves out `too_many…` in one place.
+**Not compiled yet**, as of 11:54 UTC: long lists come back from the card in parts of 4 MB (`Reading` in `crates/mosaic_compute/src/vulkan.rs`), with the test `long_lists_come_in_parts`.
 
 **Kernels**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
 
@@ -101,6 +101,7 @@ None.
 - [`architecture.md`](../../design/architecture.md), table of crates: `mosaic_vulkan`, "Vulkan: the loader, cards, memory and submissions", nothing; `mosaic_spirv`, "Shaders and kernels as SPIR-V, for the tools", nothing but `naga`. The first one belongs to the runtime crates below the table. `mosaic_compute` isn't in it yet either.
 - `.github/workflows/ci.yml`: `PARTS` doesn't have the two new crates. With the packages `mesa-vulkan-drivers`, `vulkan-validationlayers` and `spirv-tools` of Ubuntu, kernels would run there on lavapipe, with the layer.
 - `crates/mosaic_shader/src/lower/expr.rs`: the correction for HLSL above, one line in `shift`, which writes `int(…)` around numbers in all languages. The new case `shifts_of_constants` is in `cases.mos`.
+- `crates/mosaic_shader/tests/cases.mos`: `small_near_vectors` and `small_near_mixed` add squares now. The test was wrong for them: it allows 6 units in the last place, but `a + b * t` can be close to 0 while its parts aren't. With every step rounded as well as 32 bits can, it is up to 248 units off, more than 6 for 1 of 1,732 values and more than 16 for 1 of 5,063 (400,000 random arguments). A test compares 800 such values, so every third seed failed. One random sequence runs through all functions, so any new case can bring it up.
 - `crates/mosaic_shader/tests/common/mod.rs`: `Judge` has a second switch, `near`. With Vulkan, sums and products are those of the processor, but sines and quotients are only as near as WGSL promises. `local/cuda` changes the same struct.
 - `mosaic_shader`: quotients could be exact on every card if the remainder were computed in integers and the last digit corrected. Then kernels that divide wouldn't be `nearly`. Not tried.
 - `local/cuda` changes `System` and `Shader` in `mosaic_compute/src/lib.rs`, and so does this branch: each adds a case and a field.
