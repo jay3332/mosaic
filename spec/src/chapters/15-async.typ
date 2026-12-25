@@ -83,10 +83,11 @@ The type of a call of an `async` function is that of a task. It is written $code
 
 In words: calling an async function gives a task, `await` gives its result, and `await` of a tuple waits for several tasks and gives a tuple of their results. `spawn` takes a call and gives its task.
 
-A call $f(...)$ of an async function can stand in three places:
+A call $f(...)$ of an async function can stand in four places:
 
 + after `await`, also as a part of a tuple there;
 + after `spawn`, or as the body of a lambda that is short for an async one (#sec("expressions-lambdas"));
++ in `let _ = f()`, which starts the task and says that nobody waits for it, and that it doesn't matter whether it fails;
 + alone as a statement, or as the body of a lambda whose result is `void`. The task is started and its result dropped. This is allowed only in code that doesn't wait: outside of `async` functions and lambdas, and outside of handlers, `watch`, `mount` and tests in which an `await` stands.
 
 A name with the type of a task, as in `let t = spawn f()`, can be awaited, any number of times, and can be used in lambdas. It can't be used for anything else.

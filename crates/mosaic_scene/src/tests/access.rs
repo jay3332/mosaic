@@ -19,11 +19,11 @@ fn yes() -> Value {
 }
 
 impl Spec {
-    fn role(self, is: Role) -> Self {
+    pub(super) fn role(self, is: Role) -> Self {
         self.p(PropId::Role, role(is))
     }
 
-    fn label(self, text: &str) -> Self {
+    pub(super) fn label(self, text: &str) -> Self {
         self.p(PropId::Label, string(text))
     }
 }

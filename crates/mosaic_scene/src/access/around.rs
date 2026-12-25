@@ -1,5 +1,7 @@
 //! What is said about items by what is around them: names, how many there are, and what the focus is on.
 
+use std::collections::HashSet;
+
 use mosaic_abi::{EventId, NodeKind, Role, Tristate};
 
 use super::walk::{Known, Made, is_shown};
@@ -129,7 +131,8 @@ pub(super) fn name(scene: &Scene, known: &mut Known, items: &mut [AccessNode], p
 ///
 /// Where only the chosen one says so, as in a list that belongs to a field, choosing another takes its place.
 pub(super) fn choices(items: &mut [AccessNode], places: &[u32]) {
-    let mut last = None;
+    // Lists with an entry that is chosen.
+    let mut with_one = HashSet::new();
     for at in 0..items.len() {
         let item = &items[at];
         let is_entry = matches!(item.role, Role::Option | Role::TreeItem | Role::TableRow);
@@ -141,8 +144,7 @@ pub(super) fn choices(items: &mut [AccessNode], places: &[u32]) {
         while let Some(place) = outer.and_then(|node| number_at(places, node)) {
             let list = &mut items[place];
             if matches!(list.role, Role::ListBox | Role::Tree | Role::Table) {
-                list.several |= !is_chosen || last == Some(place);
-                last = Some(place);
+                list.several |= !is_chosen || !with_one.insert(place);
                 break;
             }
             outer = list.parent;

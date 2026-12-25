@@ -758,9 +758,11 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_bind",
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_js",
  "mosaic_locale",
  "mosaic_package",
  "mosaic_paint",
