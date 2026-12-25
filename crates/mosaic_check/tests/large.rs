@@ -208,3 +208,26 @@ fn components_with_two_ways_to_the_next() {
     let stated = stated.replace("component Page { Row { C0(width: 100px); C0() } }", page);
     soon("components with a state in a loop", &stated);
 }
+
+#[test]
+fn views_that_are_shown_twice() {
+    let start = "service store { func save() }
+service Kept for store { func save() { } }
+component Save { consume store; Button(\"Save\", on click => store.save()) }
+component Both { property a: View; property b: View = a; Column { a; b } }
+app Main { provide store = Kept(); window Main { Page() } }";
+    // Each of these shows Save 2⁴⁰ times.
+    let nested = format!("{}Save(){}", "Both(a: ".repeat(40), ")".repeat(40));
+    let nested = format!("{start}\ncomponent Page {{ {nested} }}");
+    soon("views in two places of a component", &nested);
+    let funcs = many(40, |i| {
+        let next = i + 1;
+        format!("func f{i}(v: View) -> View = Column {{ f{next}(v); f{next}(Card {{ v }}) }}\n")
+    });
+    let last = "func f40(v: View) -> View = Column { v }\ncomponent Page { f0(Save()) }";
+    let card = "component Card { property children: View; Column { children } }";
+    soon(
+        "views in two calls",
+        &format!("{start}\n{card}\n{funcs}{last}"),
+    );
+}

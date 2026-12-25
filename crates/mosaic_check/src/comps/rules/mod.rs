@@ -29,7 +29,6 @@ impl Checker<'_> {
         self.sizes();
         self.floors();
         self.endless_views();
-        self.service_circles();
         self.missing_implementations();
         self.same_defaults();
         self.kept_views();

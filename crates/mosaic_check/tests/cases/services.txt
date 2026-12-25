@@ -686,3 +686,46 @@ service Loud for greeter {
 component Shown { consume greeter; Text(greeter.hello() + greeter.other() + greeter.all) }
 >> name.unknown 6:31 `extra`: there is no name `extra` here
 >>   note: `$` puts a value into a text, and the character itself is written `\$`
+
+## a service that is provided for one of two slots
+service store { func get() -> int }
+service Memory for store { func get() -> int = 2 }
+component Panel {
+  property header: View
+  property children: View
+  Column { header; provide store = Memory() { Column { children } } }
+}
+component Child { consume store; Button("go", on click => print("${store.get()}")) }
+component Right { Panel(header: Text("Title")) { Child() } }
+component Wrong { Panel(header: Child()) { "a" } }
+test "the child finds the store" { let _ = render Right() }
+test "the header doesn't" { let _ = render Wrong() }
+test "what a test gives is shown too" {
+  let _ = render Panel(header: "a", children: Child())
+  let row = () => Child()
+  let _ = render Panel(header: row(), children: "a")
+}
+
+## services that are provided together and need each other
+service a { func n() -> int }
+service b { func n() -> int = 1 }
+service c { consume a; func n() -> int = a.n() }
+service A2 for a { consume b; func n() -> int = b.n() }
+service A3 for a { consume c; func n() -> int = c.n() }
+service A4 for a { func n() -> int = 4 }
+service B2 for b { consume a; func n() -> int = a.n() }
+component App { consume a; Button("x", on click => print("${a.n()}")) }
+app Main { provide a = A2(); provide b = B2(); window Main { App() } }
+test "the same again" { let _ = render App() with { a: A2(), b: B2() } }
+test "the default one is no part of it" { let _ = render App() with { a: A2() } }
+test "through a default one" with { a: A3() } { let _ = render App() }
+test "on two levels" with { a: A4() } { let _ = render App() with { a: A2(), b: B2() } }
+test "one inside of the other" with { b: B2(), a: A4() } { let _ = render App() with { a: A2() } }
+
+## a service that uses itself
+service store { consume store; state n = 1; func get() -> int = store.n }
+service open { consume open; func get() -> int; func twice() -> int = open.get() * 2 }
+service Open for open { func get() -> int = 1 }
+service Louder for store { consume store; func get() -> int = store.get() + 1 }
+component App { consume store, open; Text("${store.get() + open.twice()}") }
+app Main { provide store = Louder(); provide open = Open(); window Main { App() } }

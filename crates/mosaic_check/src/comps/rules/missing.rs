@@ -4,7 +4,7 @@
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read::walk_expr};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, ServiceId};
+use mosaic_ir::{CellId, CompId, Expr, ExprKind, FuncBody, FuncId, ServiceId};
 
 use mosaic_syntax::ast::ItemKind;
 
@@ -12,18 +12,17 @@ use crate::checker::Checker;
 use crate::comps::{CompInfo, Sort};
 use crate::decl::Needed;
 use crate::hash::Set;
-use crate::services::missing_services;
+use crate::services::{Level, Needs, Start};
 use crate::text::list_of_names;
 
-/// From where components are reached.
-struct Start {
+/// What is shown or made, and where the program says so.
+struct Place {
+    start: Start,
     span: Span,
     /// The app, or the `test` or `render` whose `with` gives the services. What it lacks is one mistake.
     of: Span,
     /// The app, or a test.
     is_app: bool,
-    given: Vec<ServiceId>,
-    comps: Vec<CompId>,
 }
 
 impl Checker<'_> {
@@ -56,71 +55,88 @@ impl Checker<'_> {
         }
     }
 
-    /// Reports what is missing for the app and for tests. The services that a component of a library needs are up to those
-    /// who use it.
+    /// Reports what is missing for the app and for tests, and implementations that need each other. The services that a
+    /// component of a library needs are up to those who use it.
     pub(super) fn missing_implementations(&mut self) {
-        let services = &self.program.services;
-        if services.iter().all(|service| service.default.is_some()) {
-            return;
-        }
-        let mut starts = Vec::new();
+        let mut places = Vec::new();
+        let mut levels = Vec::new();
+        let mut found = Vec::new();
         if let Some(app) = &self.program.app {
-            let implementations = app.provides.iter().map(|(_, provided)| provided.comp);
-            let windows = app.windows.iter().map(|w| w.comp);
-            let routes = app.routes.iter().map(|(_, comp)| *comp);
-            let given = app.provides.iter().map(|(service, _)| *service);
-            starts.push(Start {
+            let entries = app.provides.iter().map(|(of, by)| (*of, Some(by.comp)));
+            levels.push(Level {
+                span: app.span,
+                entries: entries.collect(),
+                around: self.apps.unclear.clone(),
+            });
+            let given: Vec<_> = app.provides.iter().map(|(service, _)| *service).collect();
+            let unclear = &self.apps.unclear;
+            let place = |comp, own| Place {
+                start: Start {
+                    comp,
+                    props: None,
+                    provided: given.iter().chain(unclear).copied().collect(),
+                    own,
+                },
                 span: app.span,
                 of: app.span,
                 is_app: true,
-                given: given.chain(self.apps.unclear.iter().copied()).collect(),
-                comps: windows.chain(routes).chain(implementations).collect(),
-            });
-        }
-        let mut found = Vec::new();
-        if let Some(app) = &self.program.app
-            && let Some(func) = app.on_stop
-        {
-            let mut code = TestCode {
-                checker: self,
-                given: app.provides.iter().map(|(service, _)| *service).collect(),
-                is_unclear: false,
-                starts: &mut starts,
-                missing: Vec::new(),
-                seen: Set::default(),
             };
-            code.func(func);
-            found.append(&mut code.missing);
+            // What the routes show is in the views of a window.
+            places.extend(app.windows.iter().map(|w| place(w.comp, None)));
+            places.extend(
+                app.provides
+                    .iter()
+                    .map(|(of, by)| place(by.comp, Some(*of))),
+            );
+            if let Some(func) = app.on_stop {
+                let mut code = TestCode {
+                    checker: self,
+                    given,
+                    is_unclear: false,
+                    places: &mut places,
+                    levels: &mut levels,
+                    missing: Vec::new(),
+                    seen: Set::default(),
+                    at: func,
+                };
+                code.func(func);
+                found.append(&mut code.missing);
+            }
         }
         for test in &self.program.tests {
             let mut code = TestCode {
                 checker: self,
                 given: test.services.iter().map(|(service, _)| *service).collect(),
                 is_unclear: self.unclear_with.contains(&test.span),
-                starts: &mut starts,
+                places: &mut places,
+                levels: &mut levels,
                 missing: Vec::new(),
                 seen: Set::default(),
+                at: test.func,
             };
             code.func(test.func);
-            for (service, value) in &test.services {
-                code.entry(*service, &value.expr, code.given.clone(), test.span);
-            }
+            let entries = test.services.iter().map(|(of, value)| (*of, &value.expr));
+            code.entries(&entries.collect::<Vec<_>>(), Vec::new(), test.span);
             found.append(&mut code.missing);
         }
-        let mut problems = Vec::new();
-        let mut seen = Set::default();
-        for start in &starts {
-            for comp in &start.comps {
-                for missing in missing_services(&self.program, *comp, &start.given) {
-                    // The first user of each is enough.
-                    if seen.insert((start.of, missing.service)) {
-                        problems.push((missing, start.span, start.is_app));
-                    }
-                }
-            }
-        }
+        self.service_circles(&levels);
         for (service, span) in found {
             self.report(self.nobody_provides(service, span, None, false));
+        }
+        let services = &self.program.services;
+        if services.iter().all(|service| service.default.is_some()) {
+            return;
+        }
+        let mut problems = Vec::new();
+        let mut needs = Needs::new(&self.program);
+        let mut seen = Set::default();
+        for place in &places {
+            for missing in needs.missing(&place.start) {
+                // The first user of each is enough.
+                if seen.insert((place.of, missing.service)) {
+                    problems.push((missing, place.span, place.is_app));
+                }
+            }
         }
         for (missing, span, is_app) in problems {
             self.report(self.nobody_provides(missing.service, span, Some(missing.user), is_app));
@@ -153,9 +169,17 @@ impl Checker<'_> {
         let place = self.services[service].place.ast.name.span;
         let bodies = "it has functions without a body, so it needs an implementation";
         diagnostic = diagnostic.label(place, bodies);
+        let is_own = user.is_some_and(|comp| self.comps[comp].sort == Sort::Service(service));
+        if is_own {
+            let place = if is_app { "app" } else { "test" };
+            return diagnostic.note(format!(
+                "an implementation of `{name}` that uses `{name}` gets the one around it, and there is none around the {place}"
+            ));
+        }
         let is_implementation = |comp: &&mosaic_ir::Component| {
             let of = comp.implements.as_ref().map(|i| i.service);
-            of == Some(service) && comp.name != name
+            // One that uses the service itself wouldn't be enough.
+            of == Some(service) && comp.name != name && !comp.consumes.contains(&service)
         };
         let known: Vec<_> = self
             .program
@@ -243,10 +267,13 @@ struct TestCode<'t, 'a> {
     given: Vec<ServiceId>,
     /// What it is given isn't known.
     is_unclear: bool,
-    starts: &'t mut Vec<Start>,
+    places: &'t mut Vec<Place>,
+    levels: &'t mut Vec<Level>,
     /// Services that its code needs, and where first.
     missing: Vec<(ServiceId, Span)>,
     seen: Set<FuncId>,
+    /// The function that is looked at.
+    at: FuncId,
 }
 
 impl TestCode<'_, '_> {
@@ -256,30 +283,51 @@ impl TestCode<'_, '_> {
         }
         let checker = self.checker;
         if let FuncBody::Expr(body) = &checker.program.funcs[id].body {
+            let around = std::mem::replace(&mut self.at, id);
             self.expr(body);
+            self.at = around;
         }
     }
 
-    /// An entry of a `with`. The entries see each other, and an implementation that uses its own service gets the one
-    /// around it.
-    fn entry(&mut self, service: ServiceId, value: &Expr, mut given: Vec<ServiceId>, of: Span) {
-        let ExprKind::MakeService(comp, _) = &value.kind else {
-            self.expr(value);
-            return;
-        };
-        if let Some(at) = given.iter().rposition(|s| *s == service) {
-            given.remove(at);
-        }
+    fn place(&mut self, start: Start, span: Span, of: Span) {
         if !self.is_unclear {
-            self.starts.push(Start {
-                span: value.span,
+            self.places.push(Place {
+                start,
+                span,
                 of,
                 is_app: false,
-                given,
-                comps: vec![*comp],
             });
         }
-        walk_expr(self, value);
+    }
+
+    /// The entries of a `with`, with the services that are provided around it. They see each other, and an implementation
+    /// that uses its own service gets the one around it.
+    fn entries(&mut self, entries: &[(ServiceId, &Expr)], around: Vec<ServiceId>, of: Span) {
+        let mut level = Vec::new();
+        for (service, value) in entries {
+            let ExprKind::MakeService(comp, _) = &value.kind else {
+                level.push((*service, None));
+                self.expr(value);
+                continue;
+            };
+            level.push((*service, Some(*comp)));
+            let given = entries.iter().map(|(other, _)| other).chain(&around);
+            let start = Start {
+                comp: *comp,
+                props: None,
+                provided: given.copied().collect(),
+                own: Some(*service).filter(|service| !around.contains(service)),
+            };
+            self.place(start, value.span, of);
+            walk_expr(self, value);
+        }
+        if !self.is_unclear && !level.is_empty() {
+            self.levels.push(Level {
+                span: of,
+                entries: level,
+                around,
+            });
+        }
     }
 
     fn needs(&mut self, service: ServiceId, span: Span) {
@@ -312,37 +360,35 @@ impl Visitor for TestCode<'_, '_> {
                 }
             }
             ExprKind::Closure(func, _) => self.func(*func),
-            ExprKind::MakeService(comp, _) if !self.is_unclear => {
-                self.starts.push(Start {
-                    span: e.span,
-                    of: e.span,
-                    is_app: false,
-                    given: self.given.clone(),
-                    comps: vec![*comp],
-                });
+            ExprKind::MakeService(comp, _) => {
+                let start = Start {
+                    comp: *comp,
+                    props: None,
+                    provided: self.given.clone(),
+                    own: None,
+                };
+                self.place(start, e.span, e.span);
             }
             ExprKind::Render(render) => {
                 if self.is_unclear || self.checker.unclear_with.contains(&e.span) {
                     return;
                 }
-                let mut given = self.given.clone();
-                given.extend(render.services.iter().map(|(service, _)| *service));
                 for (_, value) in &render.props {
                     self.expr(value);
                 }
                 for (_, value) in &render.contexts {
                     self.expr(value);
                 }
-                self.starts.push(Start {
-                    span: e.span,
-                    of: e.span,
-                    is_app: false,
-                    given: given.clone(),
-                    comps: vec![render.comp],
-                });
-                for (service, value) in &render.services {
-                    self.entry(*service, value, given.clone(), e.span);
-                }
+                let own = render.services.iter().map(|(service, _)| service);
+                let start = Start {
+                    comp: render.comp,
+                    props: Some((self.at, render.props.clone())),
+                    provided: self.given.iter().chain(own).copied().collect(),
+                    own: None,
+                };
+                self.place(start, e.span, e.span);
+                let entries = render.services.iter().map(|(of, value)| (*of, value));
+                self.entries(&entries.collect::<Vec<_>>(), self.given.clone(), e.span);
                 return;
             }
             _ => {}

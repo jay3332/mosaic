@@ -45,7 +45,7 @@ mod private;
 mod problems;
 mod project;
 pub mod refine;
-pub mod services;
+mod services;
 mod shaders;
 mod signatures;
 pub mod suggest;

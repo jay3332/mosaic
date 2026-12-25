@@ -589,3 +589,22 @@ component Page { Button("a", height: 16px, on click => print("a")) }
 >>   note: the app is also for `web`, `macos`, `windows`, `linux`, `ios` and `android`, where controls need at least 24px
 >>   note: `control.target` is 16px in a terminal and 24px elsewhere
 >>   fix (likely): use the size that is right in both: 7:38 `16px` -> `control.target`
+
+## an implementation that uses the service that it replaces
+service pay { func f() -> int }
+service Audit for pay { consume pay; func f() -> int = pay.f() + 1 }
+service Bank for pay { func f() -> int = 1 }
+component Home { consume pay; Button("Pay", on click => print("${pay.f()}")) }
+app Demo { provide pay = Audit(); window Main { Home() } }
+test "nothing is around it" { let _ = render Home() with { pay: Audit() } }
+test "the bank is around it" with { pay: Bank() } { let _ = render Home() with { pay: Audit() } }
+
+## pages are shown where the router is
+service store { func get() -> int }
+service Memory for store { func get() -> int = 2 }
+component Home { consume store; Button("go", on click => print("${store.get()}")) }
+component Shell { provide store = Memory() { Column { Router() } } }
+component Bare { Column { Router() } }
+app Demo { window Main { Shell() }; route "/" => Home() }
+test "with a store" { let _ = render Shell() }
+test "without one" { let _ = render Bare() }
