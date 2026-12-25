@@ -1,0 +1,118 @@
+//! `sphere.h`
+
+import aabb.{Aabb}
+import hittable.{HitRecord, Hittable}
+import interval.{Interval}
+import material.{Material}
+import ray.{Ray}
+import vec3.{Point3, Vec3}
+
+/// A length that can't be below zero.
+export type Radius = float where self >= 0.0
+
+export struct Sphere {
+  center: Point3
+  radius: Radius
+  material: Material
+
+  func bounding_box() -> Aabb {
+    let corner = Vec3(radius, radius, radius)
+    return Aabb(center.minus(corner), center.plus(corner))
+  }
+
+  /// The `t` of the first hit in `within`.
+  func root(ray: Ray, within: Interval) -> float? {
+    let oc = center.minus(ray.origin)
+    let a = ray.direction.length_squared
+    let h = ray.direction.dot(oc)
+    let c = oc.length_squared - radius * radius
+    let discriminant = h * h - a * c
+    if discriminant < 0.0 { return none }
+    let sqrtd = discriminant.sqrt()
+    let near = (h - sqrtd) / a
+    if within.surrounds(near) { return near }
+    let far = (h + sqrtd) / a
+    return if within.surrounds(far) { far } else { none }
+  }
+
+  /// What there is to know about the hit at `t`.
+  func record(ray: Ray, t: float) -> HitRecord {
+    let p = ray.at(t)
+    let outward_normal = p.minus(center).divided(by: radius)
+    let front_face = ray.direction.dot(outward_normal) < 0.0
+    return HitRecord(
+      t: t,
+      p: p,
+      normal: if front_face { outward_normal } else { outward_normal.negated },
+      front_face: front_face,
+      material: material,
+    )
+  }
+}
+
+extend Sphere: Hittable {
+  func hit(ray: Ray, within: Interval) -> HitRecord? = root(ray, within).map(t => record(ray, t))
+}
+
+const red: Material = .lambertian(Vec3(1.0, 0.0, 0.0))
+const ahead: Interval = Interval(0.001, float.infinity)
+
+test "a sphere is hit where the ray goes in" {
+  let ball = Sphere(Point3(0.0, 0.0, -3.0), 1.0, red)
+  let rec = ball.hit(Ray(Vec3.zero, Vec3(0.0, 0.0, -2.0)), ahead)
+  expect rec
+    == HitRecord(
+      // In steps of the direction, which has the length 2.
+      t: 1.0,
+      p: Point3(0.0, 0.0, -2.0),
+      normal: Vec3(0.0, 0.0, 1.0),
+      front_face: true,
+      material: red,
+    )
+}
+
+test "a hit beside the middle" {
+  let ball = Sphere(Point3(0.0, 0.0, -3.0), 1.0, red)
+  let ray = Ray(Point3(0.5, 0.25, 0.0), Vec3(0.1, 0.0, -1.0))
+  let near = ball.hit(ray, ahead) else { panic("nothing is hit") }
+  expect near.t == 2.3723138661841503
+  expect near.p == Point3(0.737231386618415, 0.25, -2.3723138661841503)
+  expect near.normal == Vec3(0.737231386618415, 0.25, 0.6276861338158497)
+
+  // From there on, only the way out is left. Its normal looks to the inside.
+  let far = ball.hit(ray, Interval(near.t, float.infinity)) else { panic("nothing is hit") }
+  expect far.t == 3.4692702922316916
+  expect far.normal == Vec3(-0.8469270292231692, -0.25, 0.4692702922316916)
+  expect near.front_face && !far.front_face
+}
+
+test "a ray that begins inside hits the other side" {
+  let ball = Sphere(Point3(0.0, 0.0, 0.0), 2.0, red)
+  let rec = ball.hit(Ray(Vec3.zero, Vec3(1.0, 0.0, 0.0)), ahead) else { panic("nothing is hit") }
+  expect rec.t == 2.0
+  expect !rec.front_face
+  expect rec.normal == Vec3(-1.0, 0.0, 0.0)
+}
+
+test "a sphere is missed beside it, behind the ray and outside of the interval" {
+  let ball = Sphere(Point3(0.0, 0.0, -3.0), 1.0, red)
+  let forward = Vec3(0.0, 0.0, -1.0)
+  expect ball.hit(Ray(Point3(1.01, 0.0, 0.0), forward), ahead) == none
+  expect ball.hit(Ray(Vec3.zero, forward.negated), ahead) == none
+  // It goes in at 2 and out at 4. An end doesn't count.
+  expect ball.root(Ray(Vec3.zero, forward), Interval(0.0, 2.0)) == none
+  expect ball.root(Ray(Vec3.zero, forward), Interval(2.0, 4.0)) == none
+  expect ball.root(Ray(Vec3.zero, forward), Interval(2.0, 4.5)) == 4.0
+}
+
+test "a ray that only touches the sphere hits it once" {
+  let ball = Sphere(Point3(0.0, 0.0, -3.0), 1.0, red)
+  let touching = Ray(Point3(1.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+  expect ball.root(touching, ahead) == 3.0
+  expect ball.root(touching, Interval(3.0, 9.0)) == none
+}
+
+test "a box around a sphere" {
+  let box = Sphere(Point3(1.0, 2.0, 3.0), 0.5, red).bounding_box()
+  expect box == Aabb(Point3(0.5, 1.5, 2.5), Point3(1.5, 2.5, 3.5))
+}

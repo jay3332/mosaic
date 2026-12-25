@@ -1,0 +1,14 @@
+//! The file that the original writes: PPM in the form `P3`, a picture as text.
+
+/// `bytes` has red, green and blue of each pixel, from left to right and from top to bottom.
+export func ppm(width: int, height: int, bytes: Bytes) -> string {
+  var lines = ["P3", "$width $height", "255"]
+  for i in 0..<width * height {
+    lines.push("${bytes[i * 3]} ${bytes[i * 3 + 1]} ${bytes[i * 3 + 2]}")
+  }
+  return "${lines.join("\n")}\n"
+}
+
+test "ppm writes a head and one line for each pixel" {
+  expect ppm(2, 1, [255, 0, 7, 1, 2, 3]) == "P3\n2 1\n255\n255 0 7\n1 2 3\n"
+}
