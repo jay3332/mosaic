@@ -1,6 +1,6 @@
 # the small changes of the language
 Status: working
-Updated: 2026-12-25 06:55 UTC
+Updated: 2026-12-25 04:19 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, tests of the interpreter, of both generators and of the shaders, `skills/`, and one file of `examples/ports/ray_weekend`
 
 ## Done
@@ -8,6 +8,7 @@ Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars 
 - **A service that asks for values (109)**, `838ce3e2`. `state token: string?` and `computed signed_in: bool` without a value, beside a function without a body.
 - **Texts in which nothing is special (77)**, `b3997847`. `#"\d+ "x""#`, with more `#` where needed, and over several lines with three quotes.
 - **`private` (76)**, `4b7da4f9`. In front of a field, constant, `computed` or function of a type or an `extend`, and of the members of a service. What a failed test prints still shows the field: question 1.
+- **Operators for points and several numbers (110)**, `ff0520e9`. `(a + b) * 0.5` for `Point`, `float2`, `float3` and `float4`, which are new in `std/core/vectors.mos`. The checker writes them as arithmetic with the parts, so the IR and the generators are as they were.
 
 What was decided where the rule left something open:
 
@@ -18,6 +19,9 @@ What was decided where the rule left something open:
 - 76: `extend Token: Codable { }` is allowed only in the module of a struct with a private field, and counts everywhere.
 - 76: an implementation in another module takes a private member over as it is. It can't use or replace it, nor implement a service that leaves one open.
 - 76: the fix that takes `private` away is certain only where it changes nothing, as in a component. For a case or a trait it is likely.
+- 110: the number may stand on the left of `*`, as with dimensions, and may be anything that becomes a `float` by itself, so an `int` and a `Ratio` too. Two points have no product, because the product of two lengths is no length.
+- 110: `length` and `normalized` are `computed`, `mix` takes 0.5 if no amount is given, and `normalized` of zero is zero.
+- 110: the names `float2`, `float3` and `float4` are kept for the library, like `float32`. `Point.plus` and `Point.minus` stay, because programs use them.
 
 ### The first part
 Three of the eight changes.
