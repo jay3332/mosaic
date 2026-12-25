@@ -18,9 +18,7 @@ Everything but `mosaic_3d`. The places that [step 1](#step-1-a-thin-way-through-
 Not built in step 1: everything about hands, pins, labels, motion, light, models, and a graphics card.
 
 ### Step 2, the renderer
-Only `crates/mosaic_3d`. **`local/nvidia` is taken in** (`4d5000bb`, merge `9022141d`), before anything else: it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too, so step 1 needn't do it.
-
-Nothing of the nine points is built yet.
+On a branch of its own, `local/space-3d`: [its report](space-3d.md) says what is there, and how to use it. `local/nvidia` is taken in there, so step 1 needn't do it.
 
 ## Done
 The design, [`space.md`](../../design/space.md), is corrected after two reviews and the answers on the board. One reviewer wrote four programs with it, the other one read it as somebody who has to build it. **Nothing of it is built.** Beside it are:

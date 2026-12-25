@@ -741,10 +741,32 @@ mod tests {
         );
         scene.add(thing(Mesh::sphere(0.6)), vec3(1.0, 0.8, 0.0));
         scene.add(thing(Mesh::torus(0.6, 0.15)), vec3(0.0, 1.6, -1.0));
+        // Flat things, which keep light away from those of their sides that can be seen.
+        let flat = || Mesh::panel(1.4, 0.9);
+        let both_sides = Material {
+            both_sides: true,
+            ..Material::new(0xff_ffff)
+        };
+        let two_sides = Thing::Mesh(Arc::new(flat()), Arc::new(both_sides));
+        for i in 0..4 {
+            let at = Place::at(i as f32 * 1.6 - 2.4, 1.0, -1.8);
+            // The second and the third one look away from the lights, and the last one is mirrored and looks away again.
+            let turn = if i == 0 { 180.0 } else { 0.0 };
+            let thing = if i == 2 {
+                two_sides.clone()
+            } else {
+                thing(flat())
+            };
+            let mut place = at.turned(Turn::y(turn) * Turn::x(60.0));
+            if i == 3 {
+                place.scale.x = -1.0;
+            }
+            scene.add(thing, place);
+        }
         scene
     }
 
-    /// Compares what the texture with shadows says with rays to the light, at everything that is seen.
+    /// Compares what the texture with shadows says with rays from the light, to everything that is seen.
     #[test]
     fn shadows_are_where_rays_say() {
         let lights = [
@@ -772,17 +794,18 @@ mod tests {
                 .map(|hit| {
                     let hit = (*hit)?;
                     let to = match light.shape {
-                        crate::light::Shape::Sun { .. } => -light.direction * 100.0,
-                        _ => at - hit.at,
+                        crate::light::Shape::Sun { .. } => light.direction * 100.0,
+                        _ => hit.at - at,
                     };
-                    if hit.normal.dot(to.normalized()) < 0.05 {
+                    if hit.normal.dot(to.normalized()) > -0.05 {
                         return None;
                     }
                     let ray = Ray {
-                        from: hit.at + hit.normal * 1e-3,
+                        from: hit.at - to,
                         to,
                     };
-                    Some(scene.hit(&ray).is_none_or(|h| h.distance > to.length()))
+                    let first = scene.hit(&ray);
+                    Some(first.is_none_or(|h| h.distance > to.length() - 2e-3))
                 })
                 .collect();
             let frame = Frame::new(&scene, &view);
@@ -806,6 +829,73 @@ mod tests {
             println!("{:?}: {wrong} of {counted}", light.shape);
             assert!(counted > 1000 && wrong * 100 < counted, "{:?}", light.shape);
         }
+    }
+
+    /// Wherever somebody stops it, there is no picture, and the next one is as if it had never begun.
+    #[test]
+    fn stopping_leaves_nothing_behind() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let mut scene = scene();
+        scene.add(Light::sun(vec3(-1.0, -1.5, -0.6), 3.0), Vec3::ZERO);
+        let speck = scene.add(thing(Mesh::sphere(0.1)), vec3(0.0, 2.0, 0.0));
+        let glass = Material {
+            cover: Cover::Partly,
+            both_sides: true,
+            ..Material::new(0x80_ffff)
+        };
+        let glass = Thing::Mesh(Arc::new(Mesh::sphere(0.7)), Arc::new(glass));
+        scene.add(glass, vec3(0.5, 0.8, 1.0));
+        let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(160, 120, camera);
+        view.quality = Quality::LOW;
+        let asked = AtomicU32::new(0);
+        let mut painter = Painter::new();
+        // How often it asks at all.
+        let count = |_: &AtomicU32| {
+            asked.fetch_add(1, Ordering::Relaxed);
+            false
+        };
+        painter.paint_until(&mut scene, &view, 3, &|| count(&asked));
+        let all = asked.load(Ordering::Relaxed);
+        assert!(all > 20, "{all}");
+        let mut stopped = 0;
+        for after in (0..all + 2).step_by((all as usize / 25).max(1)) {
+            // Shadows are painted again each time.
+            scene.set_place(speck, vec3(after as f32 * 0.01, 2.0, 0.0));
+            let asked = AtomicU32::new(0);
+            let stop = || asked.fetch_add(1, Ordering::Relaxed) >= after;
+            let picture = painter.paint_until(&mut scene, &view, 3, &stop);
+            stopped += u32::from(picture.is_none());
+            let next = painter.paint_with(&mut scene, &view, 3);
+            let right = Painter::new().paint_with(&mut scene, &view, 1);
+            assert!(next.bytes() == right.bytes(), "after {after} of {all}");
+            if let Some(picture) = picture {
+                assert!(picture.bytes() == right.bytes());
+            }
+        }
+        assert!(stopped >= 20, "{stopped}");
+    }
+
+    /// Another thread paints a copy while the scene changes.
+    #[test]
+    fn copies_are_painted_elsewhere() {
+        fn can_go<T: Send + Sync>(_: &T) {}
+        let mut scene = scene();
+        let light = scene.add(Light::sun(vec3(-1.0, -1.5, -0.6), 3.0), Vec3::ZERO);
+        can_go(&scene);
+        let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(80, 60, camera);
+        view.quality = Quality::LOW;
+        let right = Painter::new().paint(&mut scene, &view);
+        let mut copy = scene.clone();
+        assert_eq!(copy.version(), scene.version());
+        let picture = std::thread::spawn(move || Painter::new().paint(&mut copy, &view));
+        scene.remove(light);
+        assert_eq!(picture.join().unwrap().bytes(), right.bytes());
+        assert_ne!(
+            Painter::new().paint(&mut scene, &view).bytes(),
+            right.bytes()
+        );
     }
 
     #[test]

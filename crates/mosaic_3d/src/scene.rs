@@ -204,6 +204,18 @@ pub struct Hit {
     pub triangle: u32,
 }
 
+impl Hit {
+    /// The place and the normal as something with this matrix sees them, such as [`Scene::matrix`] of an object. Nothing if it
+    /// is flat.
+    pub fn within(&self, world: &Matrix) -> Option<(Vec3, Vec3)> {
+        let back = world.inverse()?;
+        // Directions along the surface go back with the inverse, so what is at right angles to them doesn't.
+        let n = [world.x, world.y, world.z].map(|axis| axis.dot(self.normal));
+        let normal = Vec3::from(n).normalized_or(self.normal);
+        Some((back.vector(self.at - world.at), normal))
+    }
+}
+
 /// Things in space.
 ///
 /// A copy is made quickly, because meshes, materials and models are shared, and another thread can paint it while this one
@@ -639,8 +651,8 @@ impl Scene {
         outline.rect()
     }
 
-    /// Takes places in an object to the world, however it and everything that it is in are placed. Its inverse takes a
-    /// [`Hit`] to the object.
+    /// Takes places in an object to the world, however it and everything that it is in are placed. [`Hit::within`] goes the other
+    /// way.
     pub fn matrix(&mut self, id: Id) -> Option<Matrix> {
         self.update();
         self.get(id).map(|o| o.world)
@@ -1076,6 +1088,9 @@ impl Object {
 }
 
 #[cfg(test)]
+mod slow;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::math::vec3;
@@ -1119,6 +1134,90 @@ mod tests {
         assert!(c != a && c != group);
         assert!(!scene.contains(a));
         assert_eq!(scene.add_to(a, ball(), Place::ORIGIN), None);
+    }
+
+    /// The place and the normal of a hit, as everything that it is in sees them.
+    #[test]
+    fn hits_as_things_see_them() {
+        let mut scene = Scene::new();
+        let place = Place {
+            at: vec3(5.0, -1.0, 2.0),
+            turn: Turn::z(90.0) * Turn::y(30.0),
+            scale: vec3(2.0, 0.5, -3.0),
+        };
+        let group = scene.add(Thing::Group, place);
+        let inner = Place::at(0.0, 1.0, 0.0).turned(Turn::x(50.0));
+        let id = scene.add_to(group, ball(), inner).unwrap();
+        // The shape itself is larger and elsewhere, which doesn't change what its object sees.
+        let own = Place::at(0.0, 0.0, 0.5).scaled(2.0);
+        scene.set_own_place(id, own);
+        let world = scene.matrix(id).unwrap();
+        for i in 0..50 {
+            let to = vec3((i % 7) as f32 - 3.0, (i % 5) as f32 - 2.0, 1.3).normalized();
+            let on = own.at + to * 2.0;
+            let from = world.point(own.at + to * 9.0);
+            let ray = Ray {
+                from,
+                to: world.point(on) - from,
+            };
+            let hit = scene.hit(&ray).unwrap();
+            assert_eq!(hit.object, id);
+            let (at, normal) = hit.within(&world).unwrap();
+            assert!((at - on).length() < 0.02, "{at:?} {on:?}");
+            assert!((normal - to).length() < 0.05, "{normal:?} {to:?}");
+            // And for the one that it is in.
+            let outer = scene.matrix(group).unwrap();
+            let (at, normal) = hit.within(&outer).unwrap();
+            let inner = inner.matrix();
+            assert!((at - inner.point(on)).length() < 0.02);
+            assert!((normal - inner.vector(to)).length() < 0.05);
+        }
+        assert_eq!(scene.matrix(id).map(|m| m.at), Some(world.at));
+        scene.remove(group);
+        assert_eq!(scene.matrix(id), None);
+    }
+
+    /// Lists stay right whatever is removed from them, and how long that takes doesn't depend on what is left.
+    #[test]
+    fn removing_many() {
+        let mut scene = Scene::new();
+        let group = scene.add(Thing::Group, Place::ORIGIN);
+        let ids: Vec<Id> = (0..50_000)
+            .map(|i| {
+                let place = Place::at(i as f32, 0.0, 0.0);
+                match i % 2 {
+                    0 => scene.add(Thing::Group, place),
+                    _ => scene.add_to(group, Thing::Group, place).unwrap(),
+                }
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        // From the front, from the back, and from the middle.
+        for i in 0..20_000 {
+            let i = [i / 3, 49_999 - i / 3, 25_000 - i / 3][i % 3];
+            scene.remove(ids[i]);
+            assert!(!scene.contains(ids[i]));
+        }
+        // With lists that have to be looked through this took 20 seconds.
+        assert!(start.elapsed().as_secs() < 5);
+        let left: Vec<Id> = scene
+            .visible(None)
+            .map(|(index, _)| Id {
+                index,
+                round: scene.slots[index as usize].round,
+            })
+            .collect();
+        assert_eq!(left.len(), scene.len());
+        // The order in both lists is that in which they came.
+        let is_left = |id: &&Id| scene.contains(**id);
+        let right: Vec<Id> = [1, 0]
+            .iter()
+            .flat_map(|k| ids.iter().skip(*k).step_by(2).filter(is_left))
+            .copied()
+            .collect();
+        assert_eq!(left[1..], right);
+        scene.remove(group);
+        assert_eq!(scene.len(), right.len() - right.len() / 2);
     }
 
     #[test]

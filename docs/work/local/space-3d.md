@@ -1,11 +1,11 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 11:05 UTC
+Updated: 2026-12-25 11:17 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
 
-**`local/nvidia` is taken in** (`4d5000bb`, merge `9022141d`), before anything else: it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too.
+**`local/nvidia` is taken in** up to `74892b6a` (merges `9022141d` and `ae245139`): it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too. Four places in `mosaic_3d` were changed on both sides: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
 
 ## Done
 What there is now, by the numbers of the list:
@@ -28,4 +28,12 @@ What there is now, by the numbers of the list:
 `cargo test --profile quick -p mosaic_3d` on the NVIDIA card: 86 tests pass, among them 40 random scenes with groups in groups that are partly there, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures. Both painters agree in them within the old limits.
 
 ## To go on
-Written, but not compiled when this was pushed: a slow search over all triangles to compare hits, boxes and seen places with (`src/scene/slow.rs`), and what pictures have to show (`tests/looks.rs`). Then: stopping at any moment, the numbers before and after, the README.
+Written, but not compiled when this was pushed, because of a long queue for builds:
+
+- the second merge;
+- `src/scene/slow.rs`: a slow search over all triangles with 64 bits, to compare hits, boxes and seen places with;
+- `tests/looks.rs`: what pictures have to show, in both painters;
+- tests that stop a picture at 25 moments and a stranger's model that would take half a minute, that paint a copy in another thread, and that compare shadows with rays for open shapes;
+- cloth that moves in the random scenes, `Hit::within`, and `speed find` for how long it takes to find things.
+
+Then: the numbers before and after, the README, clippy.

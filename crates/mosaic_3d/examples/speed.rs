@@ -2,6 +2,7 @@
 //!
 //! - `speed [<name>]` paints with the processor.
 //! - `speed card` shows what this crate itself needs to paint with graphics cards: a device takes all calls and does nothing.
+//! - `speed find` shows how long it takes to find what is at a point, and where a thing is in a picture.
 //! - `speed driver [<name>]` paints with the card that is there, which says itself how long it worked where it can, in turns with the processor.
 
 use std::sync::Arc;
@@ -54,6 +55,82 @@ fn boxes(side: i32) -> (Scene, View, Id) {
     let camera = Camera::showing(&scene.bounds(), vec3(-0.3, -0.7, -1.0), 40.0);
     let view = View::new(1920, 1080, camera);
     (scene, view, last.expect("there are some"))
+}
+
+/// A crystal of balls in three sizes, each of which is a thing of its own, but all have the same mesh.
+fn atoms(side: i32) -> (Scene, View, Id) {
+    let mut scene = Scene::new();
+    let ball = Arc::new(Mesh::sphere(1.0));
+    let materials: Vec<Arc<Material>> = [0xe0_e0e8, 0xd0_4040, 0x40_60d0]
+        .map(|c| Arc::new(Material::new(c)))
+        .to_vec();
+    let mut last = None;
+    for i in 0..side * side * side {
+        let at = [i % side, i / side % side, i / side / side];
+        let kind = (at.iter().sum::<i32>() % 3) as usize;
+        let thing = Thing::Mesh(ball.clone(), materials[kind].clone());
+        let id = scene.add(thing, mosaic_3d::Vec3::from(at.map(|v| v as f32)));
+        let size = [0.2, 0.3, 0.4][kind];
+        scene.set_own_place(id, Place::ORIGIN.scaled(size));
+        last = Some(id);
+    }
+    scene.set_environment(Some(Environment::studio()), 0.7, 0.0);
+    scene.add(Light::sun(vec3(-1.0, -2.0, -0.7), 2.0), Place::ORIGIN);
+    let camera = Camera::showing(&scene.bounds(), vec3(-0.5, -0.4, -1.0), 40.0);
+    let view = View::new(1920, 1080, camera);
+    (scene, view, last.expect("there are some"))
+}
+
+/// Finds things in scenes with many of them. Every number is the middle of 21 runs, in microseconds.
+fn find() {
+    println!("scene            things  one ray  each of 256  a pin  a box in the picture  a copy");
+    let many = [
+        ("1,024 boxes", boxes(32)),
+        ("10,000 boxes", boxes(100)),
+        ("1,728 atoms", atoms(12)),
+    ];
+    for (name, (mut scene, view, id)) in many {
+        let place = scene.place(id).expect("it is there");
+        let mut number = 0;
+        let mut measure = |scene: &mut Scene, count: usize, one: &dyn Fn(&mut Scene, usize)| {
+            let time = middle(21, || {
+                // As after something moved.
+                number += 1;
+                let mut place = place;
+                place.at.y += (number % 7) as f32 * 0.01;
+                scene.set_place(id, place);
+                scene.update();
+                (0..count).for_each(|i| one(scene, i));
+            });
+            time * 1000.0 / count as f64
+        };
+        let ray = |i: usize| {
+            let (x, y) = ((i % 16) as f32 + 0.5, (i / 16) as f32 + 0.5);
+            view.ray(
+                x / 16.0 * view.width as f32,
+                y / 16.0 * view.height as f32,
+            )
+        };
+        let hit = |scene: &mut Scene, i: usize| {
+            std::hint::black_box(scene.hit(&ray(i)));
+        };
+        let first = measure(&mut scene, 1, &|scene, _| hit(scene, 120));
+        let each = measure(&mut scene, 256, &hit);
+        let pin = measure(&mut scene, 256, &|scene, i| {
+            let ray = ray(i);
+            std::hint::black_box(scene.is_seen(ray.at(30.0), &view));
+        });
+        let area = measure(&mut scene, 256, &|scene, _| {
+            std::hint::black_box(scene.area_in(id, &view));
+        });
+        let copy = measure(&mut scene, 1, &|scene, _| {
+            std::hint::black_box(scene.clone());
+        });
+        println!(
+            "{name:15} {:7}  {first:7.1}  {each:11.2}  {pin:5.2}  {area:20.2}  {copy:6.0}",
+            scene.len()
+        );
+    }
 }
 
 /// What this crate itself takes for graphics cards: a device takes all calls and does nothing.
@@ -340,6 +417,10 @@ fn card() {
             scene.set_place(id, card::turned(number));
         });
     }
+    let (mut scene, view, id) = atoms(12);
+    card::frames("1728 atoms", &mut scene, &view, &|scene, number| {
+        scene.set_place(id, card::turned(number));
+    });
 }
 
 #[cfg(not(feature = "gpu"))]
@@ -349,6 +430,7 @@ fn main() {
     let only = std::env::args().nth(1);
     match only.as_deref() {
         Some("card") => return card(),
+        Some("find") => return find(),
         #[cfg(feature = "gpu")]
         Some("driver") => return driver::scenes(std::env::args().nth(2).as_deref()),
         _ => {}
