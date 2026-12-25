@@ -863,6 +863,8 @@ impl GpuPainter {
                 ..TextureInfo::new(size, size, Format::Depth)
             });
             self.shadows = Some((depth, size));
+            // Nothing is on it yet, also if the device refuses something before that.
+            self.shadows_id = None;
         }
         let how = |d: &Draw| {
             let holes = d.material.cover != Cover::Whole;
