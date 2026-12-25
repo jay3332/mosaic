@@ -13,6 +13,6 @@ export component Preview {
       Code("backup.sh")
       Text("and run it every night:")
     }
-    Code(script, block: true)
+    Code(script, block: true, language: "sh")
   }
 }
