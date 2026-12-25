@@ -396,7 +396,7 @@ impl Machine<'_> {
                     let mut most = Term::zero();
                     for shown in [PropId::Value, PropId::Placeholder] {
                         let text = m.string_of(s, shown);
-                        most = most + m.texts.count(&mut m.g.cx, &text);
+                        most += m.texts.count(&mut m.g.cx, &text);
                     }
                     m.g.cx.usual.push(more.le(most));
                     Lines::Fixed(m.g.cx.ite(&multiline, more + 1, 1.into()))
