@@ -441,13 +441,13 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
 const MOST_SETS: usize = 1500;
 
 /// Whether there are more sets than [`sets`] has found.
-pub(crate) fn is_cut(sets: &[Set]) -> bool {
-    sets.len() >= most_sets()
+pub(crate) const fn is_cut(sets: &[Set]) -> bool {
+    sets.len() >= MOST_SETS
 }
-thread_local! { pub(crate) static FULL: Cell<bool> = const { Cell::new(false) }; }
-fn most_sets() -> usize {
-    if FULL.get() { return MOST_SETS }
-    std::env::var("FEW_SETS").map_or(MOST_SETS, |n| n.parse().unwrap())
+
+/// Whether so many conditions can have more sets than [`sets`] looks for.
+pub(crate) const fn may_be_cut(conditions: usize) -> bool {
+    conditions > MOST_SETS.ilog2() as usize
 }
 
 /// Conditions that hold together.
@@ -465,6 +465,16 @@ pub(crate) struct Set {
 /// This looks for one way in which conditions can hold, and never writes down all of them: with a few conditions of fifty alternatives each those are
 /// millions.
 pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) -> Vec<Set> {
+    sets_to_see(whens, is_next, &|_, _| false)
+}
+
+/// The same without what can't be seen: `is_hidden(on, i)` says of a condition in a set that others in it hide what it does. Such a one is left out, and sets
+/// that are the same then are there once. When it holds all the same, the set is still the right one.
+pub(crate) fn sets_to_see(
+    whens: &[When],
+    is_next: &dyn Fn(&[usize], usize) -> bool,
+    is_hidden: &dyn Fn(&[usize], usize) -> bool,
+) -> Vec<Set> {
     let nots: Vec<Vec<When>> = whens.iter().map(When::denials).collect();
     // What two of them say about each other answers most questions about more of them.
     let about = |ask: &dyn Fn(usize, usize) -> bool| -> Vec<Vec<bool>> {
@@ -483,7 +493,7 @@ pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) ->
     while done < all.len() {
         for i in 0..whens.len() {
             // The rest would only be looked at to be left out, and there are more than a million ways to combine 20 conditions.
-            if all.len() >= most_sets() {
+            if all.len() == MOST_SETS {
                 return all;
             }
             let Set { on, from } = &all[done];
@@ -496,6 +506,10 @@ pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) ->
                 continue;
             }
             let from: Vec<usize> = from.iter().copied().chain([i]).collect();
+            // What is in the set is seen, so a way that needs something hidden isn't needed.
+            if from.iter().any(|j| is_hidden(&on, *j)) {
+                continue;
+            }
             let hold = || from.iter().map(|i| &whens[*i]);
             let Some(way) = way_from(&ways[done], [&whens[i]], hold()) else {
                 continue;
@@ -510,7 +524,9 @@ pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) ->
                 }
             }
             on.sort_unstable();
-            if seen.insert(on.clone()) {
+            // Only now: something that is hidden can still make something else hold.
+            let on: Vec<usize> = on.iter().copied().filter(|j| !is_hidden(&on, *j)).collect();
+            if from.iter().all(|j| on.contains(j)) && seen.insert(on.clone()) {
                 all.push(Set { on, from });
                 ways.push(way);
             }
@@ -874,6 +890,8 @@ const EVERYTHING: Widths = Widths {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     fn state(what: Interaction) -> When {
@@ -981,6 +999,26 @@ mod tests {
                 let found: Vec<(Vec<usize>, When)> = found.collect();
                 assert_eq!(found, together(&whens, is_next), "{whens:#?}");
             }
+            // Each changes some of three things, and later ones win.
+            let changes = |i: usize| [0b001_u32, 0b110, 0b010, 0b011, 0b100][i % 5];
+            let is_hidden = |on: &[usize], i: usize| {
+                let later = on.iter().filter(|j| **j > i);
+                changes(i) & !later.fold(0, |all, j| all | changes(*j)) == 0
+            };
+            let seen = sets(&whens, &|_, _| true).into_iter().map(|set| {
+                let on = set.on.iter().copied();
+                on.filter(|i| !is_hidden(&set.on, *i)).collect()
+            });
+            let seen: BTreeSet<Vec<usize>> = seen.collect();
+            let found = sets_to_see(&whens, &|_, _| true, &is_hidden);
+            assert!(
+                found
+                    .iter()
+                    .all(|set| set.from.iter().all(|i| set.on.contains(i)))
+            );
+            let found: Vec<Vec<usize>> = found.into_iter().map(|set| set.on).collect();
+            assert_eq!(found.len(), seen.len(), "{whens:#?}");
+            assert_eq!(BTreeSet::from_iter(found), seen, "{whens:#?}");
             for set in 0..1_usize << whens.len() {
                 let on = || (0..whens.len()).filter(|i| set >> i & 1 == 1);
                 let both = on().fold(When::always(), |both, i| both.and(&whens[i]));

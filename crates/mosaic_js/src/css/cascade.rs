@@ -18,7 +18,7 @@ use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
-use super::when::{Set, When, can_meet, is_cut, sets};
+use super::when::{Set, When, can_meet, is_cut, may_be_cut, sets, sets_to_see};
 
 type C = Classes;
 
@@ -70,6 +70,9 @@ impl Written {
 type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
 
+/// Properties that have nothing to do with those of another number. 0 are those that a [`Change`] belongs to.
+type Parts = BTreeMap<PropId, usize>;
+
 /// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
 const HELPERS: [&str; 16] = [
     "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--least", "--span", "--col",
@@ -87,6 +90,8 @@ pub(crate) struct Cascade<'w, 'a, 'p> {
     pub classes: HashMap<ViewId, Vec<Classes>>,
     /// By node.
     pub contexts: HashMap<ViewId, Vec<Context>>,
+    /// By node, for those that have too many sets of conditions to write each down.
+    parts: HashMap<ViewId, Parts>,
     layered: RefCell<HashMap<(Classes, Place), Layered>>,
 }
 
@@ -103,6 +108,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             written: HashMap::new(),
             classes: HashMap::new(),
             contexts: HashMap::new(),
+            parts: HashMap::new(),
             layered: RefCell::default(),
         }
     }
@@ -117,6 +123,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         for node in nodes {
             let contexts = self.find_contexts(node);
             self.contexts.insert(node, contexts);
+            if let Some(parts) = self.find_parts(node) {
+                self.parts.insert(node, parts);
+            }
             let mut dropped = C::NONE;
             loop {
                 let mut again = C::NONE;
@@ -175,7 +184,71 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         }
     }
 
-    /// All blocks of a view. Those that change the place come after those about the content, with the context they are for.
+    /// The parts of the properties of a node, if there are too many sets of conditions for a view of it.
+    fn find_parts(&self, node: ViewId) -> Option<Parts> {
+        let group = &self.web.group[&node];
+        let all: Vec<_> = group
+            .iter()
+            .map(|view| (view, self.blocks(*view).0))
+            .collect();
+        let is_many = |(view, blocks): &(&ViewId, Vec<Block>)| {
+            if !may_be_cut(blocks.iter().filter(|block| !block.is_always()).count()) {
+                return false;
+            }
+            let joint = joint(&self.joint_props(**view, blocks), blocks);
+            is_cut(&sets_of(blocks, &|a, b| joint[a] & joint[b] != 0))
+        };
+        if !all.iter().any(is_many) {
+            return None;
+        }
+        // The edges have no group, but a rule for each would say the same four times.
+        let edges = vec![
+            PropId::PadTop,
+            PropId::PadEnd,
+            PropId::PadBottom,
+            PropId::PadStart,
+        ];
+        let mut parts: Vec<BTreeSet<PropId>> = vec![BTreeSet::new()];
+        for (view, blocks) in &all {
+            let conditional = blocks.iter().filter(|block| !block.is_always());
+            let used: BTreeSet<PropId> = conditional
+                .flat_map(|block| block.values.iter().map(|(prop, _)| *prop))
+                .collect();
+            let groups = self.joint_props(**view, blocks);
+            for (i, group) in groups.into_iter().chain([edges.clone()]).enumerate() {
+                let mut group: BTreeSet<PropId> = group
+                    .into_iter()
+                    .filter(|prop| used.contains(prop))
+                    .collect();
+                // The first group goes to the first part, also when there is nothing of it here.
+                let near = |(number, part): &(usize, &BTreeSet<PropId>)| {
+                    i == 0 && *number == 0 || !part.is_disjoint(&group)
+                };
+                let near: Vec<usize> = parts.iter().enumerate().filter(near).map(|p| p.0).collect();
+                for number in near.iter().rev() {
+                    group.append(&mut parts[*number]);
+                }
+                match near.first() {
+                    Some(first) => parts[*first] = group,
+                    None => parts.push(group),
+                }
+            }
+            for prop in used {
+                if !parts.iter().any(|part| part.contains(&prop)) {
+                    parts.push([prop].into());
+                }
+            }
+        }
+        let numbers = parts.iter().enumerate();
+        Some(
+            numbers
+                .flat_map(|(i, part)| part.iter().map(move |prop| (*prop, i)))
+                .collect(),
+        )
+    }
+
+    /// All blocks of a view. Those that change the place come after those about the content, with the context they are for. A block with a condition that
+    /// changes several [`Parts`] becomes one for each.
     fn blocks(&self, view: ViewId) -> (Vec<Block>, HashMap<usize, usize>, Vec<Place>) {
         let mut blocks = self.web.content_blocks(view);
         let (mut of_context, mut places) = (HashMap::new(), Vec::new());
@@ -188,6 +261,18 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         }
         for id in self.web.chain(view) {
             blocks.extend(self.web.blocks[id.0 as usize].iter().cloned());
+        }
+        if let Some(parts) = self.parts.get(&self.web.node(view)) {
+            let mut contexts = HashMap::new();
+            let mut apart = Vec::new();
+            for (i, block) in blocks.into_iter().enumerate() {
+                contexts.extend(of_context.get(&i).map(|context| (apart.len(), *context)));
+                match block.is_always() {
+                    true => apart.push(block),
+                    false => apart.extend(split(block, parts)),
+                }
+            }
+            (blocks, of_context) = (apart, contexts);
         }
         (blocks, of_context, places)
     }
@@ -576,38 +661,30 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         blocks: &[Block],
         is_hidden: &dyn Fn(&[usize], usize) -> bool,
     ) -> (Vec<Set>, bool) {
-        let joint = joint(self.web.kind(view), self.web.form(view), blocks);
-        let some: Vec<usize> = (0..blocks.len())
-            .filter(|i| !blocks[*i].is_always())
-            .collect();
-        let whens: Vec<When> = some.iter().map(|i| blocks[*i].when()).collect();
-        let is_near =
-            |on: &[usize], i: usize| on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0);
-        let mut all = sets(&whens, &is_near);
-        let is_many = is_cut(&all);
-        if is_many {
-            // A set also says again what its blocks hide. So everything that has to do with one of them, also through others, has to be in the set:
-            // a later block that isn't would be undone.
-            let part = connected(blocks, &joint);
-            let is_near =
-                |on: &[usize], i: usize| on.iter().any(|j| part[some[i]] == part[some[*j]]);
-            all = self.shown(view, &whens, &is_near, &|on, i| {
-                let on: Vec<usize> = on.iter().map(|j| some[*j]).collect();
-                is_hidden(&on, some[i])
-            });
-        }
-        for i in all
-            .iter_mut()
-            .flat_map(|set| set.on.iter_mut().chain(&mut set.from))
-        {
-            *i = some[*i];
-        }
-        if !is_many {
+        let Some(parts) = self.parts.get(&self.web.node(view)) else {
+            let joint = joint(&self.joint_props(view, blocks), blocks);
+            let mut all = sets_of(blocks, &|a, b| joint[a] & joint[b] != 0);
             all.sort_by(|Set { on: a, .. }, Set { on: b, .. }| {
                 (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
             });
-        }
-        (all, is_many)
+            return (all, false);
+        };
+        // A set also says again what its blocks hide. So everything that has to do with one of them has to be in the set, also through others: a later block
+        // that isn't would be undone.
+        let part = |i: usize| part_of(&blocks[i], parts);
+        let (some, whens) = conditional(blocks);
+        let is_near = |on: &[usize], i: usize| on.iter().any(|j| part(some[i]) == part(some[*j]));
+        let mut all = self.shown(view, &whens, &is_near, &|on, i| {
+            let on: Vec<usize> = on.iter().map(|j| some[*j]).collect();
+            is_hidden(&on, some[i])
+        });
+        renumber(&mut all, &some);
+        (all, true)
+    }
+
+    /// The groups of properties of which the CSS depends on all. The first is that of a [`Change`].
+    fn joint_props(&self, view: ViewId, blocks: &[Block]) -> Vec<Vec<PropId>> {
+        joint_props(self.web.kind(view), self.web.form(view), blocks)
     }
 
     /// The sets of conditions that can hold together without one that the others hide: `is_hidden(on, i)` says that everything `i` changes is changed again by
@@ -622,38 +699,63 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         is_next: &dyn Fn(&[usize], usize) -> bool,
         is_hidden: &dyn Fn(&[usize], usize) -> bool,
     ) -> Vec<Set> {
-        let is_seen = |on: &[usize], i: usize| {
-            let with = [on, &[i]].concat();
-            !with.iter().any(|j| is_hidden(&with, *j))
-        };
-        super::when::FULL.set(true);
-        let mut all = sets(whens, &|on, i| is_next(on, i) && is_seen(on, i));
+        let mut all = sets_to_see(whens, is_next, is_hidden);
         if is_cut(&all) {
             self.web.give_up(view);
         }
-        super::when::FULL.set(false);
         all.sort_by(|a, b| a.on.iter().rev().cmp(b.on.iter().rev()));
         all
     }
 }
 
-/// The same number for blocks that have a property or one of these groups in common, also through others.
-fn connected(blocks: &[Block], joint: &[u128]) -> Vec<usize> {
-    let is_near = |a: usize, b: usize| {
-        let mut props = blocks[a].values.iter().map(|(prop, _)| prop);
-        joint[a] & joint[b] != 0
-            || props.any(|prop| blocks[b].values.iter().any(|(other, _)| other == prop))
-    };
-    let mut part: Vec<usize> = (0..blocks.len()).collect();
-    for a in 0..blocks.len() {
-        for b in (0..a).filter(|b| !blocks[a].is_always() && !blocks[*b].is_always()) {
-            if part[a] != part[b] && is_near(a, b) {
-                let (old, new) = (part[a], part[b]);
-                part.iter_mut().filter(|p| **p == old).for_each(|p| *p = new);
-            }
-        }
+/// The numbers of the blocks with a condition, and the conditions.
+fn conditional(blocks: &[Block]) -> (Vec<usize>, Vec<When>) {
+    let some = blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| !block.is_always());
+    some.map(|(i, block)| (i, block.when())).unzip()
+}
+
+/// The sets of blocks that can apply together and are near each other, directly or through others.
+fn sets_of(blocks: &[Block], is_near: &dyn Fn(usize, usize) -> bool) -> Vec<Set> {
+    let (some, whens) = conditional(blocks);
+    let mut all = sets(&whens, &|on, i| {
+        on.iter().any(|j| is_near(some[i], some[*j]))
+    });
+    renumber(&mut all, &some);
+    all
+}
+
+fn renumber(sets: &mut [Set], some: &[usize]) {
+    for i in sets
+        .iter_mut()
+        .flat_map(|set| set.on.iter_mut().chain(&mut set.from))
+    {
+        *i = some[*i];
     }
-    part
+}
+
+/// The number of the part that a block is about after [`split`].
+fn part_of(block: &Block, parts: &Parts) -> usize {
+    block.values.first().map_or(0, |(prop, _)| parts[prop])
+}
+
+/// The same as blocks that change one part each.
+fn split(block: Block, parts: &Parts) -> Vec<Block> {
+    let mut apart: BTreeMap<usize, Block> = BTreeMap::new();
+    let new = || Block {
+        when: block.when.clone(),
+        ..Block::default()
+    };
+    if block.change.is_some() {
+        apart.entry(0).or_insert_with(new).change = block.change;
+    }
+    for (prop, value) in &block.values {
+        let part = apart.entry(parts[prop]).or_insert_with(new);
+        part.values.push((*prop, value.clone()));
+    }
+    apart.into_values().collect()
 }
 
 /// Whether some conditions can hold at the same time as a set with nothing hidden in it: each is in the set or hidden by it.
@@ -677,8 +779,8 @@ fn is_hidden_by(block: &Block, later: &[&Block]) -> bool {
     changes && block.values.iter().all(|(prop, _)| sets(*prop))
 }
 
-/// For each block the groups of properties that it changes, as bits. The CSS of properties in a group depends on all of them.
-fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
+/// Groups of properties of which the CSS depends on all.
+fn joint_props(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<Vec<PropId>> {
     use PropId as P;
     let has = |prop: P| {
         blocks
@@ -758,6 +860,11 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
             groups.push(vec![prop]);
         }
     }
+    groups
+}
+
+/// For each block the groups of properties that it changes, as bits.
+fn joint(groups: &[Vec<PropId>], blocks: &[Block]) -> Vec<u128> {
     let bits = |block: &Block| {
         let mut bits = u128::from(block.change.is_some());
         for (i, group) in groups.iter().enumerate() {
