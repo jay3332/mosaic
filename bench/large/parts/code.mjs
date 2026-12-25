@@ -1,5 +1,6 @@
 // A tag for templates of code. What is put in keeps the indentation of its place, `gone` takes its
-// line away, and `#{` becomes `${`, which begins a value in Mosaic and in JavaScript alike.
+// line away, several empty lines become one, and `#{` becomes `${`, which begins a value in Mosaic
+// and in JavaScript alike.
 
 export const gone = '\u0000'
 
@@ -16,5 +17,5 @@ export function code({ raw }, ...values) {
   while (lines.at(-1)?.trim() === '') lines.pop()
   const depths = lines.filter((line) => line.trim() !== '').map((line) => /^ */.exec(line)[0].length)
   const depth = Math.min(...depths)
-  return lines.map((line) => line.slice(depth).trimEnd()).join('\n').replaceAll('#{', '${')
+  return lines.map((line) => line.slice(depth).trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').replaceAll('#{', '${')
 }

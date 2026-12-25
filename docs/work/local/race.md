@@ -8,7 +8,7 @@ Paths: `bench/large` (new), `bench/native`
 
 - `generate.mjs` writes one interface in both languages, with as many components as asked for, each in a file of its own and each used by others. `mosaic check` and Slint's compiler have no remark, and both look the same.
 - `measure.mjs` measures the preview, the language servers, the compilers alone, and builds for development and for release, with the same steps for both. `--add` puts more rounds to those that are there.
-- `mosaic run`, which this measures, is the one of `local/seeing` (`95c186f7`). `make/` builds native programs in the place of `mosaic build`.
+- `mosaic run`, which this measures, is the one of `local/seeing` (`95c186f7`). The example `build` of `mosaic_c` makes native programs in the place of `mosaic build`.
 
 **Small programs**, `bench/native`:
 

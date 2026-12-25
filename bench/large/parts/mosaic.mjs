@@ -402,20 +402,18 @@ function note(f) {
 
     /// A hint for people who see the ${f.many.text} for the first time.
     export component ${f.Type}Note {
-      state open = true
+      event close()
 
-      if open {
-        Row(
-          width: .fill,
-          height: 44px,
-          pad_x: space.md,
-          gap: space.md,
-          radius: radius.md,
-          background: color.accent_soft,
-        ) {
-          Row(fill: true) { BodyText("${f.hint}") }
-          GlyphButton("×", name: "Close", on clicked => open = false)
-        }
+      Row(
+        width: .fill,
+        height: 44px,
+        pad_x: space.md,
+        gap: space.md,
+        radius: radius.md,
+        background: color.accent_soft,
+      ) {
+        Row(fill: true) { BodyText("${f.hint}") }
+        GlyphButton("×", name: "Close", on clicked => close())
       }
     }
   `
@@ -475,19 +473,27 @@ function screen(f) {
       state only: ${f.Type}Status? = none
       state query = ""
       state chosen = 0
+      ${has('note') ? 'state hint = true' : gone}
       ${has('editor') ? 'state editing = false' : gone}
 
       func add() {
         ${items}.push(${items}[0].with(title: "Another ${f.text}", status: .${f.statuses[0][0]}, done: 0))
-        chosen = ${items}.count - 1
+        ${has('editor') ? `choose(${items}.count - 1)` : `chosen = ${items}.count - 1`}
       }
+
+      ${has('editor') ? code`
+        func choose(index: int) {
+          chosen = index
+          editing = false
+        }
+      ` : gone}
 
       Scroll(width: .fill, height: .fill) {
         Column(width: .fill, pad: space.xl, gap: space.lg) {
           PageBar(title: "${f.many.Title}", note: "${f.about}") {
             ActionButton("New ${f.text}", primary: true, on clicked => add())
           }
-          ${has('note') ? `${f.Type}Note()` : gone}
+          ${has('note') ? `if hint { ${f.Type}Note(on close => hint = false) }` : gone}
           ${f.Type}Summary(count: ${items}.count, ${good}: ${f.good}, ${bad}: ${f.bad})
           Row(width: .fill, gap: space.lg, align: .start) {
             Panel(title: "All ${f.many.text}") {
@@ -497,7 +503,7 @@ function screen(f) {
                 on search(value) => query = value,
                 on show(status) => only = status,
               )
-              ${call(10, `${f.Type}List`, `${items}: ${items}`, 'only: only', 'query: query', 'chosen: chosen', 'on choose(index) => chosen = index')}
+              ${call(10, `${f.Type}List`, `${items}: ${items}`, 'only: only', 'query: query', 'chosen: chosen', `on choose(index) => ${has('editor') ? 'choose(index)' : 'chosen = index'}`)}
             }
             ${has('editor') ? code`
               Column(width: 340px) {

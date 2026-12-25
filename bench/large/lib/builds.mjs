@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { change, take_back } from './changes.mjs'
 import { now } from './client.mjs'
 import { shown } from './screen.mjs'
@@ -63,16 +64,17 @@ function cargo(base, { live = false, release = 'release' } = {}) {
   }
 }
 
-/** Mosaic's way with C. ../make does what `mosaic build` will do. */
-function maker(base) {
+/** Mosaic's way with C. An example of `mosaic_c` does what `mosaic build` will do. */
+function native(base) {
   const cache = join(base, 'build', 'mosaic-cache')
   const libraries = join(base, 'build', 'mosaic-libraries')
   const program = (isRelease) => join(base, 'build', isRelease ? 'mosaic-release' : 'mosaic')
-  const command = [process.env.MOSAIC_MAKE ?? 'mosaic-large-make', join(base, 'mosaic')]
+  const maker = process.env.MOSAIC_BUILD ?? fileURLToPath(new URL('../../../target/release/examples/build', import.meta.url))
+  const level = (isRelease) => ['--optimize', isRelease ? 'balanced' : 'develop']
   const options = { env: { CARGO_TARGET_DIR: libraries } }
   return {
     prepare: () => mkdirSync(join(base, 'build'), { recursive: true }),
-    make: (isRelease) => run([...command, program(isRelease), cache, ...(isRelease ? ['--release'] : [])], options),
+    make: (isRelease) => run([maker, join(base, 'mosaic'), program(isRelease), '--cache', cache, ...level(isRelease)], options),
     clean: () => readdirSync(cache).filter((name) => !name.endsWith('.library.a')).forEach((name) => rmSync(join(cache, name), { recursive: true })),
     empty: () => [cache, libraries].forEach((folder) => rmSync(folder, { recursive: true, force: true })),
     program,
@@ -81,7 +83,7 @@ function maker(base) {
 
 export function builds(base, plan, programs, pictures) {
   const picture = (name) => pictures && join(pictures, `${name}-${plan.count}.ppm`)
-  const mosaic = { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: maker(base) }
+  const mosaic = { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: native(base) }
   const slint = { name: 'slint', title: 'Slint', at: 'slint', way: cargo(base) }
   const live = { name: 'slint-live', title: 'Slint with its live preview', at: 'slint', way: cargo(base, { live: true }) }
   const small = { name: 'slint-small', title: 'Slint with the settings of the small programs', at: 'slint', way: cargo(base, { release: 'small' }) }

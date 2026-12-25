@@ -526,29 +526,27 @@ function note(f) {
     ${uses('BodyText', 'GlyphButton')}
 
     /// A hint for people who see the ${f.many.text} for the first time.
-    export component ${f.Type}Note {
-        property <bool> open: true;
+    export component ${f.Type}Note inherits Rectangle {
+        callback close;
 
-        if root.open : Rectangle {
-            background: Theme.accent-soft;
-            border-radius: 8px;
-            height: 44px;
+        background: Theme.accent-soft;
+        border-radius: 8px;
+        height: 44px;
 
-            HorizontalLayout {
-                cross-axis-alignment: center;
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 12px;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
 
-                BodyText {
-                    horizontal-stretch: 1;
-                    text: "${f.hint}";
-                }
-                GlyphButton {
-                    clicked => { root.open = false; }
-                    glyph: "×";
-                    name: "Close";
-                }
+            BodyText {
+                horizontal-stretch: 1;
+                text: "${f.hint}";
+            }
+            GlyphButton {
+                clicked => { root.close(); }
+                glyph: "×";
+                name: "Close";
             }
         }
     }
@@ -615,6 +613,7 @@ function screen(f) {
         property <${S}> only;
         property <string> query;
         property <int> chosen;
+        ${has('note') ? 'property <bool> hint: true;' : gone}
         ${has('editor') ? 'property <bool> editing;' : gone}
 
         function add() {
@@ -628,8 +627,15 @@ function screen(f) {
                 urgent: root.${items}[0].urgent,
                 ${f.facts.map(([name]) => `${name}: root.${items}[0].${name},`)}
             });
-            root.chosen = root.${items}.length - 1;
+            ${has('editor') ? `root.choose(root.${items}.length - 1);` : `root.chosen = root.${items}.length - 1;`}
         }
+
+        ${has('editor') ? code`
+          function choose(index: int) {
+              root.chosen = index;
+              root.editing = false;
+          }
+        ` : gone}
 
         ScrollView {
             VerticalLayout {
@@ -648,7 +654,7 @@ function screen(f) {
                     }
                 }
 
-                ${has('note') ? `${f.Type}Note { }` : gone}
+                ${has('note') ? `if root.hint : ${f.Type}Note { close => { root.hint = false; } }` : gone}
 
                 ${f.Type}Summary {
                     count: root.${items}.length;
@@ -676,7 +682,7 @@ function screen(f) {
                         }
                         ${f.Type}List {
                             all: root.all;
-                            choose(index) => { root.chosen = index; }
+                            choose(index) => { ${has('editor') ? 'root.choose(index)' : 'root.chosen = index'}; }
                             chosen: root.chosen;
                             ${items}: root.${items};
                             only: root.only;

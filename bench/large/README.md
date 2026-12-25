@@ -18,7 +18,7 @@ It runs on Linux, with Node 20 or newer, `xauth` and `dbus-daemon`, and with the
 | Variable | Program |
 |---|---|
 | `MOSAIC` | `mosaic`: `cargo build --release -p mosaic_cli` |
-| `MOSAIC_MAKE` | `mosaic-large-make`, see [Builds](#builds): `cargo build --release --manifest-path make/Cargo.toml`. It needs clang |
+| `MOSAIC_BUILD` | what [builds](#builds) Mosaic's program: `cargo build --release -p mosaic_c --example build`. It needs clang |
 | `SLINT_VIEWER`, `SLINT_LSP`, `SLINT_COMPILER` | `slint-viewer`, `slint-lsp` and `slint-compiler` 1.19.1, from [its releases](https://github.com/slint-ui/slint/releases) |
 | `XVFB` | `Xvfb` |
 
@@ -65,7 +65,7 @@ Neither has to say when it is done. The window is as large as a private display,
 
 ### Builds
 
-There is no `mosaic build` yet. `make/` calls the functions that it will call: checking, translating to C with `mosaic_c`, clang, and linking with the library of `mosaic_rt`. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
+There is no `mosaic build` yet. [An example of `mosaic_c`](../../crates/mosaic_c/examples/build.rs) calls the functions that it will call: checking, translating to C, clang, and linking with the library of `mosaic_rt`. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
 
 - `build`: for development, with the information for debuggers that both have by themselves. From nothing but the libraries, then after the two changes of the preview. Slint is there a second time in the way that its guide recommends while somebody works on a program, with the feature `live-preview`: then the interpreter is in the program, and there is less for rustc to do.
 - `release`: the same from nothing for release, and the size of the program. Mosaic is there as `balanced`, which people get if they say nothing. Slint is there with the settings that Cargo has by itself, and with those of [the small programs](../native): link-time optimization, one codegen unit, `panic = "abort"` and no symbols. They make the program smaller and take much longer.
@@ -85,5 +85,4 @@ lib/client.mjs      an editor, for a language server
 lib/changes.mjs     changes the files, and takes that back
 lib/builds.mjs      compilers and builds
 lib/numbers.mjs     the middle, the spread and the tables
-make/               what `mosaic build` will do
 ```
