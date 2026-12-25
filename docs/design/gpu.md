@@ -122,7 +122,8 @@ When works have threads of their own (step 11 of [cores.md](cores.md#19-order-of
 
 **Kernels in a row become one.** `b.over(a.over(xs))` is one loop over `b(a(x))` if nothing else reads the list in between, neither has other versions, and at most one of them can stop. Otherwise another item could stop first. This needs no card and helps in turns too: six kernels over 1.7 million pixels took 19 ms instead of 51 with `-O2`, and 5.7 instead of 46 with AVX2.
 
-**Natively**, a chain is what an async function of a C library is today: a block with all that it needs, `run` on another thread, `done` in a turn. Its first 0.2 ms run in the turn, so that a short list needs no thread: 4,000 chains over 64 items took 0.5 to 0.7 ms, and with a thread for each 70 to 83. In tests, all of it runs in the turn. `mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
+**Natively**, a chain is what an async function of a C library is today: a block with all that it needs, `run` on another thread, `done` in a turn. Its first 0.2 ms run in the turn, so that a short list needs no thread: 4,000 chains over 64 items took 0.5 to 0.7 ms, and with a thread for each 70 to 83. In tests, all of it runs in the turn. As many chains run at once as there are cores without one, and the others wait in their order. A hundred at once, with a thread for each, were done after 106 to 144 ms on 8 processors, and with 7 at a time after 39.
+`mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
 
 | | Place | In the program | What the library gets more |
 |---|---|---|---|
@@ -179,7 +180,7 @@ Two designs were made independently. Where they differed or measured something e
 ### Steps
 
 After each one everything works. Lines are estimates without tests, first those in new files, then those in files that are there. *Cloud* and *Mac* own the files by the board, *ours* are those of the eighth machine. Whoever changes `mosaic.h` first takes `MOS_INTERFACE` 20.
-All of it begins after `in_background` works in both generators, which `local/background-3` is building.
+Step 1 needs `in_background` in both generators, which `local/background-3` is building. Steps 2, 3 and 9 wait for no other step.
 
 | | Then this works | Files and lines | Whose files |
 |---|---|---|---|
@@ -196,4 +197,4 @@ All of it begins after `in_background` works in both generators, which `local/ba
 | 11 | The card of the window paints them: step 6 of `space.md` | `mosaic_space`, `mosaic_gpu`, `mosaic_shell/src/gpu.rs` | Ours, Mac |
 | 12 | The first picture is in the page, and browsers without WebGL 2 have scenes | `build/web.rs`, `space.js`, `mosaic_js/src/first` 250 | The seventh, ours, cloud |
 
-Later: loops that stay on the card as a whole (`ports/fluid` is the measure), `impl cuda`, Android, and models that the build has read already.
+Later: loops that stay on the card as a whole (`ports/fluid` is the measure), kernels in CUDA, cards on Android, and models that the build has read already.

@@ -1,6 +1,6 @@
 # Kernels and scenes in what `mosaic build` makes
 Status: question
-Updated: 2026-12-25 16:24 UTC
+Updated: 2026-12-25 16:27 UTC
 Paths: section "In finished programs" of `docs/design/gpu.md`, and this report
 
 The second task after 15 hours in [`graphics-card.md`](../graphics-card.md#after-15-hours): `kernel.over` on a graphics card and `Scene3D` in built programs, natively and for the web. Two designs were
@@ -29,6 +29,7 @@ repository. "By hand" means: written as the generator would write it, not by it.
 | Do both generators write it? | `mosaic build`, with foreign async functions in place of the chains, in a loop, a branch and an argument | Yes, without any change. The C was read, not run |
 | Is it right in C? | `works/c/works.c`, by hand on the core of the runtime | 90 works that arrive are right, 60 are left at each of their waits, a kernel stops at its place. No block is left, and Valgrind finds nothing |
 | What do short lists cost? | the same, 4,000 chains over 64 items | 70 to 83 ms with a thread for each, 0.5 to 0.7 if the first 0.2 ms run in the turn |
+| A hundred chains at once | `works/c/many.c`, on 8 processors, three times | A thread for each: all after 106 to 144 ms, half of them after 91 to 110. At most 7 at once: 39 and 21 |
 | How large is it? | `size` of the same work in both forms, `-O2` and `-Os` | 3.2 and 2.4 kB, against 2.0 and 1.5 for a work that must begin with its kernels |
 | Lists that change meanwhile, stops in both halves | `rest/rest.c`, 120 works over 200,003 items | Right. Valgrind and Helgrind find nothing |
 | Does a cancelled work stop computing? | `rest/left.c`, 58,680 pieces in all works | Yes: 54,000 to 57,000 were computed. `mosaic_rt` needs no change for it |
