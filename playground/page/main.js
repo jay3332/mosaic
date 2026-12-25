@@ -502,7 +502,7 @@ const goToTarget = async ({ uri, range }) => {
 addEventListener('popstate', ({ state }) => {
   const from = stopHere(), before = wayAt, stop = way[wayAt = state?.way ?? 0];
   // It is about a program that isn't open any more.
-  if (!stop) return leaveLibrary();
+  if (!stop) return closeLibrary();
   way[before] = from;
   if (location.hash !== address) history.replaceState(state, '', location.pathname + location.search + address);
   showStop(stop);

@@ -25,8 +25,10 @@ const SIGNS = '.(,:{$ ';
 const REST = 600, SOON = 80;
 /** Documentation needs so many pixels beside the list. */
 const LEAST = 240;
-/** So many entries are in the row of a phone. */
-const ROW = 24;
+/** So many entries are in the row of a phone, and so many can be seen in the list, with some more. */
+const ROW = 24, SEEN = 14;
+/** How high an entry is, as in the style sheet, in the size of the letters of the page. */
+const HEIGHT = 1.625;
 
 /** Pictures for the kinds that the protocol has numbers for. */
 const kinds = /** @type {Record<number, string>} */ ({
@@ -52,6 +54,8 @@ export class Completion {
   /** @type {ReturnType<typeof setTimeout> | undefined} */ #resting;
   /** @type {ReturnType<typeof setTimeout> | undefined} */ #soon;
   #isAbove = false;
+  /** The first entry that is in the page. */ #first = 0;
+  #isScrolled = false;
 
   /**
    * @param {Editor} editor
@@ -69,7 +73,11 @@ export class Completion {
     this.#row = row;
     this.#heard = heard;
     card.append(this.#all);
-    card.addEventListener('scroll', () => this.#fill(), { passive: true });
+    card.addEventListener('scroll', () => {
+      const { scrollTop } = card, first = Math.max(Math.floor(scrollTop / this.#height) - 1, 0);
+      this.#isScrolled = scrollTop > 0;
+      if (first !== this.#first) this.#first = first, this.#fill();
+    }, { passive: true });
     for (const place of [card, about, row]) place.addEventListener('mousedown', event => {
       // The caret stays in the text. In the documentation there are words to select, and links.
       if (place !== about) event.preventDefault();
@@ -87,6 +95,9 @@ export class Completion {
     editor.area.setAttribute('aria-autocomplete', 'list');
   }
 
+  get #height() {
+    return HEIGHT * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  }
   get isShown() {
     return !this.#card.hidden || !this.#row.hidden;
   }
@@ -107,7 +118,9 @@ export class Completion {
     if (first !== undefined && first <= from && start >= first && !typed.includes('\n') && this.#goesOn(first, start, letter)) return this.#update(start);
     this.close();
     const word = wordAt(text, start).from;
-    if (!put || typed.includes('\n') || typed.length > 1 && !isTouched) return;
+    // A key can also move lines or make comments of them. And keyboards on a screen write several letters at once.
+    if (!put || !typed || typed.includes('\n') || typed.length > 1 && !isTouched) return;
+    if (start - word === typed.length) this.#unwanted = -1;
     if (isLetter(letter)) {
       if (!/\p{N}/u.test(text[word]) && word !== this.#unwanted) this.#ask(word);
     } else if (SIGNS.includes(letter) && !(letter === ' ' && /^\s?$/.test(text[start - 2] ?? ''))) this.#ask(start, letter);
@@ -180,7 +193,9 @@ export class Completion {
     }
     this.#all.style.setProperty('--count', String(this.#found.length));
     if (isNew) this.place(), this.#heard.show();
-    this.#card.scrollTo(0, 0);
+    // Nothing here asks how large something is, because then the browser would have to measure the whole text with every letter.
+    if (this.#isScrolled) this.#card.scrollTo(0, 0);
+    this.#first = 0;
     this.#fill();
     this.#about.hidden = true;
     clearTimeout(this.#soon);
@@ -204,10 +219,8 @@ export class Completion {
 
   /** Has the entries in the page that can be seen. */
   #fill() {
-    if (this.#card.hidden) return;
-    const { scrollTop, clientHeight } = this.#card, count = this.#found.length, height = this.#all.offsetHeight / count || 1;
-    const first = Math.max(Math.floor(scrollTop / height) - 2, 0), last = Math.min(Math.ceil((scrollTop + clientHeight) / height) + 2, count);
-    this.#all.replaceChildren(...this.#found.slice(first, last).map(({ entry, places }, i) => {
+    const first = this.#first;
+    this.#all.replaceChildren(...this.#found.slice(first, first + SEEN).map(({ entry, places }, i) => {
       const option = this.#option(entry, places, first + i);
       option.style.setProperty('--at', String(first + i));
       return option;
@@ -246,9 +259,10 @@ export class Completion {
       this.#row.children[at]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       return this.#point();
     }
-    const card = this.#card, height = this.#all.offsetHeight / this.#found.length, top = at * height, { clientHeight, scrollTop } = card;
+    const card = this.#card, height = this.#height, top = at * height, { clientHeight, scrollTop } = card;
     if (top < scrollTop) card.scrollTop = top;
     else if (top + height > scrollTop + clientHeight) card.scrollTop = top + height - clientHeight + 2 * parseFloat(getComputedStyle(card).paddingTop);
+    this.#first = Math.max(Math.floor(card.scrollTop / height) - 1, 0);
     this.#fill();
     this.#draw();
     clearTimeout(this.#resting);
