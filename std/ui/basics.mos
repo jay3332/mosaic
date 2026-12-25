@@ -82,7 +82,7 @@ export component Code {
   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
   property block: bool = false
   /// Gives it colors: `mosaic`, `sh`, `toml`, `json`, `yaml`, `js`, `ts`, `swift`, `kotlin`, `c`, `rust`, `go`, `python`, `html`, `css`, `sql`
-  /// or `diff`. Without a language, or with another one, all of it has the color of the text around it.
+  /// or `diff`, and with any other the text has no colors. Without a language, it has the color of the text around it.
   property language: string = ""
   /// Where a name leads, or `none`: `link: name => pages[name]`. It is asked for names and types, and only with a `language`.
   property link: (string) -> string? = _ => none
@@ -96,7 +96,7 @@ export component Code {
       radius: radius.md,
       pad: space.lg,
       role: .group,
-      label: if language == "" { "Code" } else { "Code in ${title(language)}" },
+      label: if language == "" || title(language) == "" { "Code" } else { "Code in ${title(language)}" },
       // With the focus, the arrow keys move it. Without anything to move, the focus would stop here for nothing.
       focusable: length > room,
       on resize(size) => room = size.width - 2 * space.lg,
@@ -135,7 +135,7 @@ component CodeText {
   if language == "" {
     Text(text, font: font.code, selectable: selectable, overflow: overflow, max_lines: 0)
   } else {
-    let is_change = language == "diff" || language == "patch"
+    let is_change = title(language) == "Diff"
     Text(font: font.code, color: code.plain, selectable: selectable, overflow: overflow, max_lines: 0) {
       for part in parts(text, language) {
         if part.kind is .plain {
@@ -606,6 +606,7 @@ test "code without a language is only a text" {
   expect (render Code("a -- b")).spoken == ["a -- b"]
   expect (render Code("a\nb", block: true)).spoken == ["Code", "a\nb"]
   expect (render Code("a -- b", language: "unknown")).spoken == ["a -- b"]
+  expect (render Code("a\nb", block: true, language: "text")).spoken == ["Code", "a\nb"]
 }
 
 /// Says whether all colors of code have a contrast of 4.5 on `color.fill`, and otherwise which contrasts they have.
