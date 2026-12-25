@@ -123,7 +123,7 @@ impl<'a> Checker<'a> {
     fn fits(&self, func: FuncId, wanted: &Wanted) -> bool {
         let (params, ret) = self.takes_and_gives(func);
         let is = |ty: TyId, name: &str| {
-            ty == TypeTable::ERROR || self.is_called(ty, name) && self.is_of_library(ty)
+            ty == TypeTable::ERROR || self.is_called(ty, name) && self.is_library_type(ty)
         };
         let ret_fits = match wanted.ret {
             Some(name) => is(ret, name),
@@ -147,9 +147,9 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a type isn't one that the program has declared itself.
-    fn is_of_library(&self, ty: TyId) -> bool {
+    fn is_library_type(&self, ty: TyId) -> bool {
         let module = match self.kind(ty) {
-            Ty::List(item) => return self.is_of_library(*item),
+            Ty::List(item) => return self.is_library_type(*item),
             Ty::Struct(id, _) => self.structs[*id].module,
             Ty::Enum(id, _) => self.enums[*id].module,
             Ty::Refined(id) => self.refined[*id].module,
@@ -167,7 +167,8 @@ impl<'a> Checker<'a> {
             .into_iter()
             .zip(types)
             .chain(wanted.ret.map(|name| (ret, name)));
-        let found = pairs.find(|(ty, name)| self.is_called(*ty, name) && !self.is_of_library(*ty));
+        let found =
+            pairs.find(|(ty, name)| self.is_called(*ty, name) && !self.is_library_type(*ty));
         found.map(|(_, name)| name)
     }
 
