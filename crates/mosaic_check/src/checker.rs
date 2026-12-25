@@ -180,6 +180,8 @@ pub(crate) struct Checker<'a> {
     pub event_enums: Map<OtherId, EnumId>,
     /// Contexts that stand for settings of the window of a test: `dark`, `theme` and others.
     pub settings: Map<Symbol, ContextId>,
+    /// The test that is being checked has given itself a `TestClock`.
+    pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
@@ -306,6 +308,7 @@ impl<'a> Checker<'a> {
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),
+            test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
             struct_sigs: Map::default(),

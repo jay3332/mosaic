@@ -286,10 +286,19 @@ pub struct Shadow {
 /// `mos_motion`
 #[repr(C)]
 pub struct Motion {
-    /// `instant`, `curve`, `spring`, or [`NO_CASE`].
+    /// `instant`, `curve` or `spring`.
     pub tag: u8,
     /// `curve`: duration, x1, y1, x2, y2, delay. `spring`: stiffness, damping, mass, delay.
     pub parts: [f64; 6],
+}
+
+/// `mos_opt_motion`
+#[repr(C)]
+pub struct OptMotion {
+    /// Only means something if there is one.
+    pub value: Motion,
+    /// Whether there is one.
+    pub has: bool,
 }
 
 /// `mos_transition`
@@ -302,7 +311,7 @@ pub struct Transition {
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
-    pub motion: Motion,
+    pub motion: OptMotion,
     pub delay: f64,
     pub repeats: u8,
     pub with_parent: bool,
