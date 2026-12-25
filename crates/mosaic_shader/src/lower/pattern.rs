@@ -21,7 +21,7 @@ impl<'a> Body<'a, '_> {
     fn pattern_constant(&mut self, value: &Const, shape: Shape) -> Option<Val> {
         Some(match (value, shape) {
             (Const::Int(value), Shape::Int(ty)) => int(*value as i64, ty),
-            (Const::Float(value), Shape::Float) => float(*value as f32),
+            (Const::Float(value), Shape::Float) => float(*value),
             (Const::Bool(value), Shape::Bool) => Val::new(value.to_string(), shape),
             (Const::Color(value), Shape::Color) => Val::new(format!("{value}u"), shape),
             _ => return None,

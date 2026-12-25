@@ -4,7 +4,7 @@ use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
 
 use super::What;
 use super::body::{Body, Known, Val};
-use super::expr::{known_float, with_all_digits};
+use super::expr::with_all_digits;
 use crate::shape::Shape;
 
 /// Functions of the standard library that are written for 64 bits. Graphics cards have their own. The optimizer leaves them alone, by
@@ -64,8 +64,7 @@ impl<'a> Body<'a, '_> {
         {
             return self.panic(message);
         }
-        let given = args;
-        let mut args = self.operands(&given.iter().collect::<Vec<_>>());
+        let mut args = self.operands(&args.iter().collect::<Vec<_>>());
         let span = self.span;
         if !Body::can_call(self.cx, func, span) {
             return Val::error();
@@ -87,7 +86,7 @@ impl<'a> Body<'a, '_> {
         {
             // The exponent is a `float`, which has more digits on the processor.
             if *native == "mo_pow_float32"
-                && let Some(exponent) = known_float(program, &given[1])
+                && let Some(Known::Float(exponent)) = args[1].known
             {
                 args[1] = with_all_digits(exponent);
             }

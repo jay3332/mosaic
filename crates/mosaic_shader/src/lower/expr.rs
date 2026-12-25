@@ -1,7 +1,10 @@
 //! Expressions.
 
 use mosaic_base::Span;
-use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Program, Ty, TyId, UnaryOp};
+use mosaic_ir::{
+    BinaryOp, Const, Conversion, Expr, ExprKind, FuncBody, IntTy, Program, Ty, TyId, TypeTable,
+    UnaryOp, intrinsics,
+};
 
 use super::What;
 use super::body::{Body, Known, Val};
@@ -10,18 +13,19 @@ use crate::Source;
 use crate::shape::Shape;
 
 /// A `float` as a constant.
-pub(super) fn float(value: f32) -> Val {
-    let text = if value.is_nan() {
+pub(super) fn float(value: f64) -> Val {
+    let short = value as f32;
+    let text = if short.is_nan() {
         "mo_float(2143289344u)".into()
-    } else if value.is_infinite()
-        || value.is_subnormal()
-        || (value == 0.0 && value.is_sign_negative())
+    } else if short.is_infinite()
+        || short.is_subnormal()
+        || (short == 0.0 && short.is_sign_negative())
     {
-        format!("mo_float({}u)", value.to_bits())
-    } else if value < 0.0 {
-        format!("({value:?})")
+        format!("mo_float({}u)", short.to_bits())
+    } else if short < 0.0 {
+        format!("({short:?})")
     } else {
-        format!("{value:?}")
+        format!("{short:?}")
     };
     Val {
         known: Some(Known::Float(value)),
@@ -31,7 +35,7 @@ pub(super) fn float(value: f32) -> Val {
 
 /// The same with all digits of 64 bits, for a helper of CUDA that has a use for them.
 pub(super) fn with_all_digits(value: f64) -> Val {
-    let short = float(value as f32);
+    let short = float(value);
     if !(value as f32).is_normal() || f64::from(value as f32) == value {
         return short;
     }
@@ -45,23 +49,45 @@ pub(super) fn with_all_digits(value: f64) -> Val {
     }
 }
 
-/// What a `float` made of constants is on the processor.
+/// What a number made of constants is on the processor. [`Body::expr`] finds the same.
 pub(crate) fn known_float(program: &Program, e: &Expr) -> Option<f64> {
     let known = |e: &Expr| known_float(program, e);
-    Some(match &e.kind {
+    let value = match &e.kind {
         ExprKind::Const(Const::Float(value)) => *value,
         ExprKind::Global(id) => known(&program.globals[*id].value.expr)?,
         ExprKind::Unary(UnaryOp::Neg, a) => -known(a)?,
-        ExprKind::Binary(op, a, b) => {
-            let (a, b) = (known(a)?, known(b)?);
-            match op {
-                BinaryOp::Add => a + b,
-                BinaryOp::Sub => a - b,
-                BinaryOp::Mul => a * b,
-                BinaryOp::Div => a / b,
-                _ => return None,
+        ExprKind::Binary(op, a, b) => arithmetic(*op, known(a)?, known(b)?)?,
+        ExprKind::Convert(Conversion::FloatToFloat, a) => known(a)?,
+        ExprKind::Call(func, _, args) => match &program.funcs[*func].body {
+            FuncBody::Intrinsic(name)
+                if intrinsics::normalized(name.as_str()) == "float.to_float32" =>
+            {
+                known(&args[0])?
             }
-        }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(rounded_to(e.ty, value))
+}
+
+/// What a value of this type keeps of a number. For `float32`, rounding after each step with 64 bits gives what steps with 32 bits give.
+fn rounded_to(ty: TyId, value: f64) -> f64 {
+    if ty == TypeTable::FLOAT32 {
+        f64::from(value as f32)
+    } else {
+        value
+    }
+}
+
+/// `a op b`, if that is a number.
+fn arithmetic(op: BinaryOp, a: f64, b: f64) -> Option<f64> {
+    Some(match op {
+        BinaryOp::Add => a + b,
+        BinaryOp::Sub => a - b,
+        BinaryOp::Mul => a * b,
+        BinaryOp::Div => a / b,
+        BinaryOp::Rem => a % b,
         _ => return None,
     })
 }
@@ -91,6 +117,9 @@ impl<'a> Body<'a, '_> {
             self.span = e.span;
         }
         let mut value = self.kind(e);
+        if let Some(Known::Float(known)) = &mut value.known {
+            *known = rounded_to(e.ty, *known);
+        }
         if self.dead {
             // Nothing after this happens, whatever it is.
             value = Val {
@@ -226,7 +255,7 @@ impl<'a> Body<'a, '_> {
             (Const::Void, _) => Val::void(),
             (Const::Bool(value), _) => Val::new(if *value { "true" } else { "false" }, shape),
             (Const::Int(value), Shape::Int(int_ty)) => int(*value as i64, int_ty),
-            (Const::Float(value), _) => float(*value as f32),
+            (Const::Float(value), _) => float(*value),
             (Const::Color(value), _) => Val::new(format!("{value}u"), shape),
             _ => Val::error(),
         }
@@ -246,6 +275,9 @@ impl<'a> Body<'a, '_> {
         let global = &self.cx.program.globals[id];
         if let ExprKind::Const(value) = &global.value.expr.kind {
             return self.constant(value, global.ty);
+        }
+        if let Some(value) = known_float(self.cx.program, &global.value.expr) {
+            return self.constant(&Const::Float(value), global.ty);
         }
         let span = self.span;
         let Some(made) = self.cx.instance(What::Global(id), Vec::new(), span) else {
@@ -395,6 +427,21 @@ impl<'a> Body<'a, '_> {
         if let Some(bad) = [&a, &b].into_iter().find(|v| !v.is_there()) {
             return bad.clone();
         }
+        if let (Some(Known::Float(x)), Some(Known::Float(y))) = (a.known, b.known) {
+            // The processor computes with 64 bits. WGSL also refuses constants such as `1.0 / 0.0`.
+            if let Some(value) = arithmetic(op, x, y) {
+                return float(value);
+            }
+            let is = match op {
+                BinaryOp::Eq => x == y,
+                BinaryOp::Ne => x != y,
+                BinaryOp::Lt => x < y,
+                BinaryOp::Le => x <= y,
+                BinaryOp::Gt => x > y,
+                _ => x >= y,
+            };
+            return Val::new(if is { "true" } else { "false" }, Shape::Bool);
+        }
         let symbol = match op {
             BinaryOp::Eq | BinaryOp::Ne => {
                 let equal = self.equal(&a, &b);
@@ -421,16 +468,6 @@ impl<'a> Body<'a, '_> {
         };
         match a.shape {
             Shape::Float => {
-                if let (Some(Known::Float(x)), Some(Known::Float(y))) = (a.known, b.known) {
-                    // WGSL refuses constants such as `1.0 / 0.0`.
-                    return float(match op {
-                        BinaryOp::Add => x + y,
-                        BinaryOp::Sub => x - y,
-                        BinaryOp::Mul => x * y,
-                        BinaryOp::Div => x / y,
-                        _ => x % y,
-                    });
-                }
                 let text = match op {
                     BinaryOp::Rem => format!("mo_rem_float({}, {})", a.text, b.text),
                     _ => format!("({} {symbol} {})", a.text, b.text),
@@ -526,7 +563,7 @@ impl<'a> Body<'a, '_> {
                 ),
             },
             (Conversion::IntToFloat, Shape::Int(_), _) => match value.known {
-                Some(Known::Int(known)) => float(known as f32),
+                Some(Known::Int(known)) => float(known as f64),
                 _ => Val::of(format!("float({})", value.text), shape, &[&value]),
             },
             (Conversion::FloatToFloat | Conversion::Retag, ..) => value,

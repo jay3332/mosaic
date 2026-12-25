@@ -12,7 +12,8 @@ use crate::shape::{Shape, plain};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Known {
     Int(i64),
-    Float(f32),
+    /// With all digits of the processor. The text has the nearest number with 32 bits.
+    Float(f64),
 }
 
 /// A value: a text that only computes. Everything that can be noticed has been written before it, as statements.

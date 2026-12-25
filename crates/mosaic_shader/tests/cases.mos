@@ -495,3 +495,15 @@ export func small_color_aurora(at: Point, size: Size, time: Duration, low: Color
 export func constant_bits(a: uint32) -> (uint32, uint32, int) = (bits_of_3 & a, !bits_of_3 ^ a, -3 >> 1)
 export func constant_shifts(a: int) -> (int, int, int) = ((-3 << 4) ^ a, (1 << 31) ^ a, (-1 >> 31) ^ a)
 export func constant_range(a: int) -> (int, bool, bool) = (-2147483648 ^ a, a == -2147483648, -2147483648 < a)
+
+// What is made of constants has 64 bits until the end, as on the processor. With 32 on the way, each of these is something else.
+
+const large: float = 16777217.0
+const third: float = 1.0 / 3.0
+
+export func constant_numbers(a: int) -> (float, float, float32, float32, float32) = if a < 0 {
+  (large - 16777216.0, third - 0.1, (1.1 - 0.7).to_float32(), (0.3 - 0.1).to_float32(), (large % 5.0).to_float32())
+} else {
+  (0.0, 0.0, 0.0, 0.0, 0.0)
+}
+export func constant_comparisons(a: int) -> (bool, bool, bool) = (large > 16777216.0 && a > 0, 0.1 + 0.2 == 0.3 || a > 0, large != 16777216.0 && a > 1)
