@@ -7,7 +7,7 @@ Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere
 
 ## Now
 
-- **`local/join` is the shared branch `ab4539ea` of 14:00 with what is [below](#localjoin).**
+- **`local/join` is the shared branch `dd972407` of 14:55 with what is [below](#localjoin).**
 - **Who corrects what:** what `Whole` finds on the shared branch is the cloud's. I do what it can't see: a real browser, windows, terminals, and what lies between two joined parts.
 - **In work here at this moment:** the next part of `agents-2`.
 
@@ -119,7 +119,7 @@ What the pictures and the use of the programs showed, all **corrected in the joi
 
 ## `local/join`
 
-On top of `ab4539ea`:
+On top of `dd972407`:
 
 - **A component computes with the theme that its call gives, on the web too.** `Card(theme: Dim)` only colored what is in it before: `theme` and `color.x` in its code, and in its arguments, were those from outside. The interpreter was right. `mosaic_js/src/code/view`, with a test in `views.mos`.
 - **A window that begins with a focused view shows the ring**, in native programs and the interpreter as in browsers.
