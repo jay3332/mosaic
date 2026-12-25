@@ -261,7 +261,7 @@ impl Shell {
     /// Asks for the text that was selected last, in this program or another one: what the middle button of the mouse pastes on Linux, for programs
     /// with [`Options::primary_selection`](crate::Options::primary_selection). It arrives as [`Notice::Clipboard`](crate::Notice::Clipboard).
     ///
-    /// The text is none when nothing is selected, when the user has turned this off (GNOME), in Wayland also when none of the program's windows has
+    /// The text is none when nothing is selected, when the user has it turned off (GNOME, from 50 on unless somebody turns it on), in Wayland also when none of the program's windows has
     /// the keyboard, and always on other systems.
     pub fn read_primary_selection(&mut self) -> RequestId {
         let request = self.request();

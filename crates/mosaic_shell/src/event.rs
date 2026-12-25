@@ -294,7 +294,7 @@ pub struct Appearance {
     /// for dark colors, it is that one while they are dark. None when the system has no such color (iOS, Android before 12, GNOME before 47).
     pub accent: Option<[u8; 3]>,
     /// How much larger than usual the user wants text to be, from 0.5 to 4. This is about text of the usual size, and large text can do with less.
-    /// It is 1 where the system has no such setting (macOS), and in X11, where the setting is a part of [`Metrics::scale`] already.
+    /// It is 1 on macOS, which has no such setting for all programs, and for GNOME in X11, where the setting is a part of [`Metrics::scale`] already.
     pub text_scale: f32,
     /// The first of the user's languages, as a BCP 47 tag such as `pt-BR`. `en` when unknown.
     pub language: String,

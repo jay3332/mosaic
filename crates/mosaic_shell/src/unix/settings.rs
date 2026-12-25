@@ -141,6 +141,7 @@ pub(super) struct Changed {
 }
 
 impl Settings {
+    #[cfg_attr(not(feature = "x11"), allow(dead_code))]
     pub(super) fn new(is_text_scaled: bool) -> Self {
         Self {
             is_text_scaled,

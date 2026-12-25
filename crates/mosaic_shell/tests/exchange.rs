@@ -209,6 +209,10 @@ fn what_is_selected_is_pasted_in_gnome() {
     if installed(&["wl-copy", "wl-paste"])
         && let Some(mut desk) = Desk::gnome("gnome-primary", &[1.0])
     {
+        // From 50 on, GNOME has it only for those who turn it on.
+        let mut settings = desk.command("gsettings");
+        settings.args(["set", "org.gnome.desktop.interface"]);
+        output(settings.args(["gtk-enable-primary-paste", "true"]));
         shares_what_is_selected(&mut desk);
     }
 }

@@ -322,6 +322,12 @@ fn preferences_come_without_a_portal() {
     probe.wait_for(&["appearance", "dark: false", "high_contrast: true"]);
     set(&desk, "interface", "text-scaling-factor", "1.25");
     probe.wait_for(&["appearance", "text_scale: 1.25"]);
+    // GNOME has it from 47 on.
+    let mut keys = desk.command("gsettings");
+    if output(keys.args(["list-keys", "org.gnome.desktop.interface"])).contains("accent-color") {
+        set(&desk, "interface", "accent-color", "purple");
+        probe.wait_for(&["appearance", "accent: Some([145, 65, 172])"]);
+    }
     set(&desk, "wm.preferences", "button-layout", ":minimize,close");
     until("the buttons are on the other side", || {
         buttons(&mut desk, window, 480) == "....xx"
