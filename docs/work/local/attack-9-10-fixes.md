@@ -1,9 +1,9 @@
 # Corrections for chapters 9 and 10
 Status: working
-Updated: 2026-12-25 14:50 UTC
-Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call}.rs`, `codes/style.rs`, `tests/cases/style.txt`, `crates/mosaic_interp/tests/components/looks.rs`, and this report
+Updated: 2026-12-25 15:10 UTC
+Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call,template}.rs`, `codes/style.rs`, `tests/cases/style.txt`, `tests/precedence.rs`, `crates/mosaic_interp/tests/components/looks.rs`, and this report
 
-It goes on from [`attack-9-10.md`](attack-9-10.md) on `local/attack-9-10`, whose [`chapter-9-10.md`](../findings/chapter-9-10.md) has 91 findings about chapters 9 and 10. My list had 34 of them: 24 about sentences and 10 messages of the parser. This branch corrects 17. The other 17 are in files that somebody else is correcting now. I left those alone, and what I know about them is under *For others*.
+It goes on from [`attack-9-10.md`](attack-9-10.md) on `local/attack-9-10`, whose [`chapter-9-10.md`](../findings/chapter-9-10.md) has 91 findings about chapters 9 and 10. My list had 34 of them: 24 about sentences and 10 messages of the parser. This branch corrects 17. The other 17 belong to files that other branches are correcting now. I left them alone, and what I know about them is under *For others*.
 
 ## Done
 
@@ -11,7 +11,9 @@ One finding needed code:
 
 | Finding | What changed |
 | --- | --- |
-| 9-10.38 | A `set max_lines = none` never did anything, and nothing said so. Now there is the warning `style.none`. It also comes for an argument `none` when a template of the same call gives a value. Chapter 10 says that `none` counts as not given, and that it is a value like any other for what a component declares itself |
+| 9-10.38 | A `set max_lines = none` never did anything, and nothing said so. Now there is the warning `style.none`, which proposes `0`, any number of lines. For `focus_group` and `text_direction` it proposes to leave the `set` out, and says how to write what was meant. It also comes for an argument `none` when a template of the same call gives a value. Chapter 10 says that `none` counts as not given, and that it is a value like any other for what a component declares itself |
+
+The fix "leave it out", which `style.overridden` has too, takes the `;` along now. Before, it made `{; set gap = space.sm }`.
 
 In the other 16 the program is right and the text was wrong or silent:
 
@@ -37,21 +39,24 @@ In the other 16 the program is right and the text was wrong or silent:
 Three sentences differ from what the findings proposed, because programs showed something more exact:
 
 - 9-10.58: "The last one in the order of the tree" isn't always right. If two events in one frame remove the second view and then the first one, the first one is linked. So the sentence speaks of one statement.
-- 9-10.63: Scrolling alone doesn't remove what was held. It stays until the list needs other items: in my program it was still there after 114px.
+- 9-10.63: Scrolling alone doesn't remove what was held. It stays until the list needs other items: in my program it was still there after 113px more.
 - 9-10.64: That an item has to be exactly one view for `lazy` to work isn't in the text, because it is a mistake of its own (9-10.15).
 
 ## How it was tested
 
-Before any change, I ran the commands of all 34 findings with the command that GitHub built from `ab4539ea`. All 34 happen as described.
+Before any change, I ran the commands of all 34 findings, 79 of them, with the command that GitHub built from `ab4539ea`. All 34 happen as described. With the command built from this branch, only the output of 9-10.38 is another one.
 
 | | |
 | --- | --- |
-| The warning | A case in `tests/cases/style.txt`, "`none` where a weaker value counts", with four `none`s that do nothing and five that are right |
-| 9-10.38, 39, 67 | Three new tests in `mosaic_interp/tests/components/looks.rs`: `values_that_are_none`, `templates_for_any_view`, `several_templates_of_a_theme`. They hold the program to the new sentences. The program was right already, so they don't fail without this branch |
+| The warning | A case in `tests/cases/style.txt`, "`none` where a weaker value counts", with four `none`s that do nothing, and others that are right. The command of `ab4539ea` finds no problems in it |
+| 9-10.39, 67 | `tests/precedence.rs` has the algorithm of chapter 10 a second time, and compares it with the checker for random programs. It left out templates for `View` that set a property which the component takes itself, and allowed a theme one template for a component. Now it has both |
+| 9-10.38, 39, 67 | Three tests in `mosaic_interp/tests/components/looks.rs`: `values_that_are_none`, `templates_for_any_view`, `several_templates_of_a_theme` |
 | 9-10.47, 58, 59, 61, 63, 64 | Tests of the scene have wanted this for longer: `neighbors_that_grow`, `several_with_one_name`, `less_motion`, `moving_forever`, `items_stay_while_they_are_needed`, `without_a_scroll_the_window_counts` |
 | The specification | `make check` in `spec/`, with Typst: 628 of 628 files accepted, 75 examples, 39 scenarios with 0 wrong, 3000 layouts with 0 that differ, appendices B and C up to date, and no problem with references |
 
-The tests of `mosaic_check` and of what uses it are running on GitHub.
+Where only the text was wrong, the program was right before. So the new tests in `precedence.rs` and `looks.rs` don't fail without this branch. They hold the program to the new sentences.
+
+**Speed.** Processor time of `mosaic check` for `glass.mos`, `dashboard.mos`, `sketch.mos`, `conduit` and `compass`, 21 times with each of the two commands, alternating, both built by GitHub in the same way: the medians of the ratios are 0.998 to 1.010, and the least times differ in both directions. Measured under limits, times vary.
 
 ## Questions
 
