@@ -1,7 +1,7 @@
 # `fonts`: a package brings its own fonts
 
 Status: working
-Updated: 2026-12-25 18:22 UTC
+Updated: 2026-12-25 18:25 UTC
 Paths: `crates/mosaic_font` (new), `mosaic_tools/src/fonts.rs`, `src/stage/fonts.rs` and `src/build/fonts.rs`, `Project::fonts` in `mosaic_check/src/assets.rs`, `faces` and the order of equal fonts in `mosaic_text/src/font`, and this
 
 The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `fonts-mac` has brought the files to every kind of program, and that is joined. This branch has the shared one of 17:05 (`749328904`), and adds what was missing there: the foundation is done, and three parts are left, **a**, **b** and **c** below.
@@ -63,7 +63,7 @@ The same walk says which families are used: those in a constant, or all if one i
 - **WOFF2:** every font of the repository is packed and unpacked without a difference, and within 1 % of the size of what fontTools makes. fontTools reads ours, and has the same outlines for the letters that were left in, in eight fonts.
 - **Damaged files:** 10,000 in the test, and 150,000 more once with other numbers: none panics or runs on, and the slowest took 0.6 s. 60 % of them can still be used. They are made from the fonts under 100 kB, so Inter as `.ttf` isn't among them. Sums that run over in other crates aren't counted, because finished programs don't check them.
 - **The tests notice** when kerning from `kern`, ligatures, Arabic forms, the parts of letters or their compositions are left out: each was taken out once, and a test failed. **Not noticed:** the sign that makes half letters in Indic scripts (`VIRAMAS`), which no font of the repository needs where it isn't in the text.
-- `cargo test`: `mosaic_font` 26 of 26, `mosaic_text` 124 of 124, `mosaic_tools` 226 of 226 (`--lib`). **`mosaic_check`: 99 of 100. `golden` fails** in 10 cases, which are about messages and proposed fixes, see *For others*. `cargo clippy -D warnings` is clean for `mosaic_font`, `mosaic_text` and `mosaic_tools`, and not for `mosaic_check`, see *For others*.
+- `cargo test`: `mosaic_font` 26 of 26, `mosaic_text` 124 of 124, `mosaic_tools` 226 of 226 (`--lib`). **`mosaic_check`: 165 of 166. `golden` fails** in 10 cases, which are about messages and proposed fixes, see *For others*. `cargo clippy -D warnings` is clean for `mosaic_font`, `mosaic_text` and `mosaic_tools`, and not for `mosaic_check`, see *For others*.
 - **Not tried:** a real program with a `.woff2` in a window, on a page or on another system; the playground with `mosaic_font` in it (the crate itself compiles for the browser); collections as WOFF2 from anybody else.
 
 | Inter, 592 kB | Font | WOFF2 |
