@@ -172,20 +172,8 @@ const OTHER_NAMES: &[(&str, &str)] = &[
 /// Words that other programs have a command for and this one doesn't, each with what helps instead.
 const MISSING: &[(&str, &str)] = &[
     (
-        "build",
-        "It can't build programs yet. `mosaic run` runs them in this terminal.",
-    ),
-    (
         "publish",
         "A package is published as a Git repository with a tag such as `v1.0.0`. Others add it with `mosaic add`.",
-    ),
-    (
-        "render",
-        "It can't draw pictures yet. `mosaic run | cat` writes the first one as text.",
-    ),
-    (
-        "test",
-        "It can't run tests yet. `mosaic check` finds the mistakes in them.",
     ),
     ("version", "`mosaic --version` shows it."),
 ];
