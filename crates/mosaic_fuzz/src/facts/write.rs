@@ -448,11 +448,17 @@ impl Writer {
         self.lines.len()
     }
 
+    /// What was written since then.
+    pub fn written_since(&self, start: usize) -> &str {
+        &self.lines[start..]
+    }
+
     /// A loop ends here. Its text and the values that are asked for in it began there. In a loop the checker of today takes the call of a
     /// function value, and of any function on something with a name, for one that may change every state. It takes an assignment to a
-    /// variable of the body for one to a state or field. So it may refuse what is known (`tests/facts/refused.txt`).
+    /// variable of the body for one to a state or field, and one to a state for one to all of them. So it may refuse what is known
+    /// (`tests/facts/refused.txt`).
     pub fn may_refuse_in_loop(&mut self, line: usize, ask: usize) {
-        let text = self.lines[line..].to_string();
+        let text = self.written_since(line).to_string();
         self.may_refuse_in(&text, ask);
     }
 
@@ -474,8 +480,10 @@ impl Writer {
             !name[..start].ends_with('.') && is_known(&name[start..])
         });
         let has_var = text.contains("var ");
+        // Only here something is assigned that isn't one of the variables.
+        let has_kept = text.contains("kept");
         for home in [Home::State, Home::Field] {
-            if !has_var && !(has_call && home == Home::State) {
+            if !has_var && !((has_call || has_kept) && home == Home::State) {
                 continue;
             }
             for asked in &mut self.asks[ask..] {

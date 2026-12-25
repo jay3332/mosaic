@@ -22,6 +22,7 @@ impl Writer {
     fn block(&mut self, least: i64, most: i64) -> bool {
         let names = (self.foci.len(), self.flags.len(), self.readers.len());
         let around = std::mem::take(&mut self.deferred);
+        let start = self.line_start();
         self.indent += 1;
         let mut leaves = false;
         for _ in 0..self.rng.range(least, most) {
@@ -33,7 +34,8 @@ impl Writer {
         }
         self.indent -= 1;
         let deferred = std::mem::replace(&mut self.deferred, around);
-        if !deferred.is_empty() {
+        // The checker of today takes what a `defer` assigns for something that changes all states and fields.
+        if self.written_since(start).contains("defer {") {
             self.may_refuse(Home::State);
             self.may_refuse(Home::Field);
         }

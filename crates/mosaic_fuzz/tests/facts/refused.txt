@@ -118,6 +118,21 @@ component App {
 }
 test "0" { let _ = render App() }
 
+=== - an assignment to a state doesn't change another state, also in a loop
+type Small = int where self < 10
+func need(it: Small) -> int = it
+component App {
+  state step: int = 5
+  state sum: int = 0
+  func work() {
+    if step >= 10 { return }
+    for _ in 0..3 { sum += need(step) }
+  }
+  mount { work() }
+  Text("$sum")
+}
+test "0" { expect (render App()).has(.text, "20") }
+
 === - an assignment to a state doesn't change a property
 type Small = int where self < 10
 component App {

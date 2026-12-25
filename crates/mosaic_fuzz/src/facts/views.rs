@@ -176,8 +176,9 @@ impl Writer {
             return None;
         }
         self.members.push_str(&state);
+        let shown = self.types[ty].subject("it");
         self.declare_once(format!(
-            "component Need{ty} {{\n  property it: T{ty}\n  Text(\"$it\")\n}}\nfunc leave{ty}(it: T{ty}) -> Transition = .fade\n"
+            "component Need{ty} {{\n  property it: T{ty}\n  Text(\"${{{shown}}}\")\n}}\nfunc leave{ty}(it: T{ty}) -> Transition = .fade\n"
         ));
         Some(format!("      {block}\n"))
     }
