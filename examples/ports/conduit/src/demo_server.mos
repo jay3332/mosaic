@@ -343,7 +343,8 @@ func reply(body: string) -> Response =
   Response(200, headers: ["content-type": "application/json"], body: body)
 func refused(code: int, body: string) -> Result<Response, HttpError> = .error(.status(code: code, body: body))
 func not_found() -> Result<Response, HttpError> = refused(404, "{\"status\":\"404\",\"error\":\"Not Found\"}")
-func forbidden() -> Result<Response, HttpError> = refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+func forbidden() -> Result<Response, HttpError> =
+  refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
 func invalid(errors: Map<string, List<string>>) -> Result<Response, HttpError> =
   refused(422, json.encode(["errors": errors]))
 
