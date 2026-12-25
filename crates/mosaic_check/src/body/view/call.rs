@@ -123,6 +123,9 @@ impl<'a> Body<'_, 'a> {
             .into_iter()
             .partition(|h: &Handler| matches!(h.event, HandlerEvent::Comp(_)));
         if let ViewTarget::Node(kind) = call.sig.target {
+            if kind == NodeKind::TextInput {
+                styling.sheet.hide_passwords(&self.c.program.types);
+            }
             let mut node = self.node(kind, styling, outer_handlers, children, given.span);
             node.gestures = gestures;
             out.push(View::Node(Box::new(node)));

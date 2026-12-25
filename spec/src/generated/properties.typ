@@ -103,7 +103,7 @@
     [`row_span`], [`int`], [`1`], [every view], [layout], [How many rows of a `Grid` it covers.],
     [`scale`], [`float`], [`1.0`], [every view], [paint, moves], [Paints it and everything inside larger or smaller, `1.0` being the normal size. Neighbors don't make room.],
     [`scrim`], [`Paint`], [`.clear`], [`Layer`], [paint], [Fill between a modal layer and what is behind it.],
-    [`secure`], [`bool`], [`false`], [`TextInput`], [layout], [Shows dots instead of characters, and doesn't let anybody copy them.],
+    [`secure`], [`bool`], [`false`], [`TextInput`], [layout], [Shows dots instead of characters, and doesn't let anybody copy them. With `input: .password` or `.new_password` it does so by itself, unless this is `false`.],
     [`selectable`], [`bool`], [`false`], [`Text`], [meaning], [Whether people can select and copy it. They can't unless you say so.],
     [`selected`], [`bool`], [`false`], [every view], [meaning], [Whether it is the chosen one, as of tabs or rows. It only says so: the look is up to `when selected`.],
     [`selection_color`], [`Color`], [`theme`], [`TextInput`], [paint], [Color behind selected text, such as `color.selection`. Unless it is set, that is up to the system.],

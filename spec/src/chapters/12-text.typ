@@ -231,7 +231,7 @@ Moving by a word goes to its end, or back to its start. On Windows it goes to th
 
 *Submit.* Enter calls `submit` if the view has a handler for it. With `multiline`, Enter inserts a line feed, and Enter with the shortcut key calls `submit`.
 
-*Secure.* With `secure`, "•" is shown for each grapheme cluster, the text can't be copied or cut, moving and deleting by a word go to the start or the end, and assistive technology isn't told the text.
+*Secure.* `input: .password` and `.new_password` set `secure`, unless it is given. With `secure`, "•" is shown for each grapheme cluster, the text can't be copied or cut, moving and deleting by a word go to the start or the end, and assistive technology isn't told the text.
 
 `input` says what kind of text is expected. It chooses the keyboard of a phone and what the system offers to fill in. It never rejects a character.
 A field with one line scrolls sideways to keep the caret in sight, and so does the nearest `Scroll` around any field.

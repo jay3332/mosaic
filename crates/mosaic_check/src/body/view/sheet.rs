@@ -1,9 +1,11 @@
 //! What is said about the look of a view, and which of several sources wins.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{InputKind, PropId};
 use mosaic_base::IndexVec;
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{Arm, Attr, Code, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable};
+use mosaic_ir::{
+    Arm, Attr, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, Rule, StyleCond, Ty, TypeTable,
+};
 
 /// Values for the properties of one node: some that always hold, and rules, of which later ones win.
 ///
@@ -122,6 +124,33 @@ impl Sheet {
         }
     }
 
+    /// Lets a field for passwords hide them. This is weaker than everything that is said about `secure` itself.
+    pub fn hide_passwords(&mut self, types: &TypeTable) {
+        let secure = |attrs: &[Attr]| -> Vec<Attr> {
+            let input = attrs.iter().filter(|a| a.prop == PropId::Input);
+            let hides = input.map(|a| Attr {
+                prop: PropId::Secure,
+                value: is_password(&a.value),
+            });
+            hides.collect()
+        };
+        let rules = self.rules.iter().map(|rule| Rule {
+            cond: rule.cond.clone(),
+            attrs: secure(&rule.attrs),
+        });
+        let mut hidden = Self {
+            attrs: secure(&self.attrs),
+            rules: rules.filter(|rule| !rule.attrs.is_empty()).collect(),
+        };
+        let shows = |a: &Attr| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(false)));
+        let mut in_rules = hidden.rules.iter().flat_map(|rule| &rule.attrs);
+        if hidden.attrs.iter().all(shows) && in_rules.all(shows) {
+            return;
+        }
+        hidden.over(std::mem::take(self), types);
+        *self = hidden;
+    }
+
     fn has(&self, prop: PropId) -> bool {
         let rules = self.rules.iter().flat_map(|r| &r.attrs);
         self.attrs.iter().chain(rules).any(|a| a.prop == prop)
@@ -133,6 +162,33 @@ impl Sheet {
             rule.attrs.retain(|a| a.prop != prop);
         }
         self.rules.retain(|r| !r.attrs.is_empty());
+    }
+}
+
+/// Whether an [`InputKind`] is one of those for passwords.
+fn is_password(input: &Code) -> Code {
+    const PASSWORDS: [u32; 2] = [InputKind::Password as u32, InputKind::NewPassword as u32];
+    let span = input.expr.span;
+    let fixed = |is| Expr::new(ExprKind::Const(Const::Bool(is)), TypeTable::BOOL, span);
+    let arm = |pattern, is| Arm {
+        pattern,
+        guard: None,
+        body: fixed(is),
+    };
+    let expr = if let ExprKind::Variant(case, _) = &input.expr.kind {
+        fixed(PASSWORDS.contains(case))
+    } else {
+        let either = PASSWORDS.map(|case| Pattern::Variant(case, Vec::new()));
+        let arms = vec![
+            arm(Pattern::Or(either.into()), true),
+            arm(Pattern::Any, false),
+        ];
+        let kind = ExprKind::Match(Box::new(input.expr.clone()), arms);
+        Expr::new(kind, TypeTable::BOOL, span)
+    };
+    Code {
+        expr,
+        ..input.clone()
     }
 }
 

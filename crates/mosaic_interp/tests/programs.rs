@@ -1066,3 +1066,114 @@ change
 "#,
     );
 }
+
+/// Neither Enter nor Escape do anything else when a gesture leaves its phase with them.
+#[test]
+fn a_key_that_changes_the_phase_is_used() {
+    check(
+        "go_with_a_key",
+        r#"
+gesture Mode() {
+  event told(what: string)
+  when out {
+    on key(k) {
+      if k.is(.enter) { go inside }
+      return false
+    }
+  }
+  when inside {
+    on key(k) {
+      told("hears ${k.named.name}")
+      if k.is(.escape) { go out }
+      return false
+    }
+  }
+}
+
+component App {
+  Layer(anchor: .window, modal: true, on dismiss => print("dismiss")) {
+    Box(label: "box", size: 40px, use Mode(on told(what) => print(what)), on click => print("click"))
+  }
+}
+
+test "keys" {
+  let view = render App()
+  view.find(.button, "box").focus()
+  view.press(.enter)
+  print("inside")
+  view.press(.enter)
+  view.press(.escape)
+  print("out")
+  view.press(.escape)
+}
+
+/* log
+inside
+hears enter
+click
+hears escape
+out
+dismiss
+*/
+"#,
+    );
+}
+
+/// `input: .password` hides the text, and any `secure` is stronger, wherever it was said.
+#[test]
+fn fields_for_passwords_hide_them() {
+    check(
+        "passwords",
+        r#"
+template Hidden for TextInput { set secure = true }
+template Password for TextInput { set input = .password }
+template Of(kind: InputKind) for TextInput { set input = kind }
+
+component App {
+  state x = "secret"
+  state shown = true
+  state kind: InputKind = .text
+  Column {
+    TextInput(label: "a", value: bind x, input: .password)
+    TextInput(label: "b", value: bind x, input: .password, when shown { set input = .text })
+    TextInput(label: "c", value: bind x, input: .password, when shown { set secure = false })
+    TextInput(label: "d", value: bind x, use Hidden, input: kind)
+    TextInput(label: "e", value: bind x, use Password)
+    TextInput(label: "f", value: bind x, use Password, input: .text)
+    TextInput(label: "g", value: bind x, input: kind)
+    TextInput(label: "h", value: bind x, input: .new_password, secure: false)
+    TextInput(label: "i", value: bind x, use Hidden, when shown { set input = .text })
+    TextInput(label: "j", value: bind x, use Of(kind))
+    TextInput(
+      label: "k",
+      value: bind x,
+      when shown { set input = .password; set secure = false },
+      when kind is .text { set input = .new_password },
+    )
+    Button("kind", on click => kind = .password)
+    Button("shown", on click => shown = !shown)
+  }
+}
+
+func hidden<E>(view: TestView<E>) -> string {
+  let all = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"]
+  return all.filter(name => view.find(.text_field, name).value == "••••••").join("")
+}
+
+test "passwords" {
+  let view = render App()
+  print(hidden(view))
+  view.find(.button, "kind").click()
+  print(hidden(view))
+  view.find(.button, "shown").click()
+  print(hidden(view))
+}
+
+/* log
+adei
+adegij
+abcdegij
+*/
+"#,
+    );
+}

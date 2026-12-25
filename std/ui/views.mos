@@ -384,7 +384,8 @@ export intrinsic component TextInput {
   property placeholder: Words = ""
   /// Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.
   property multiline: bool = false
-  /// Shows dots instead of characters, and doesn't let anybody copy them.
+  /// Shows dots instead of characters, and doesn't let anybody copy them. With `input: .password` or `.new_password` it
+  /// does so by itself, unless this is `false`.
   property secure: bool = false
   /// Which way its text is read. The first letter says that by itself, and an empty field is like the layout.
   property text_direction: TextDirection? = none
