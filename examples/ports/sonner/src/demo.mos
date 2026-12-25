@@ -1,0 +1,91 @@
+//! A page with a button for every kind of toast, and with the settings of the `Toaster`.
+
+import samples.{Buttons, Changes, Contents, Kinds, Promises, Times}
+import state.{toast}
+import toast.{Position}
+import toaster.{Shade, Toaster}
+
+export component Demo {
+  consume toast
+  state position: Position = .bottom_end
+  state shade: Shade = .app
+  state rich_colors = false
+  state close_button = false
+  state expand = false
+  state invert = false
+  /// What a toast has called last.
+  state news = "Nothing has been called yet."
+
+  Toaster(
+    position: position,
+    shade: shade,
+    rich_colors: rich_colors,
+    close_button: close_button,
+    expand: expand,
+    invert: invert,
+  ) {
+    Scroll(fill: true) {
+      Column(width: .fill, max_width: 760px, align_self: .center, pad: space.xl, gap: space.xxl) {
+        Column(gap: space.sm) {
+          Heading("Toasts", level: 1)
+          Text(
+            "They stack up, and open under the pointer or with Alt and T. They can be swiped away, and their time stands still while you look at them.",
+            color: color.text_muted,
+          )
+        }
+        Column(gap: space.lg) {
+          Flow(gap: space.lg, align: .end) {
+            Select(
+              label: "Place",
+              options: Position.cases,
+              name: p => name_of(p),
+              value: bind position,
+              width: 180px,
+            )
+            Segments(
+              label: "Look",
+              options: Shade.cases,
+              name: s => look_name(s),
+              value: bind shade,
+              min_width: 280px,
+            )
+          }
+          Flow(gap: space.xl) {
+            Switch(label: "Rich colors", value: bind rich_colors)
+            Switch(label: "Close button", value: bind close_button)
+            Switch(label: "Always open", value: bind expand)
+            Switch(label: "Inverted", value: bind invert)
+          }
+        }
+        Kinds()
+        Buttons(on call(name) => news = name)
+        Promises(on call(name) => news = name)
+        Changes()
+        Times(on call(name) => news = name)
+        Contents()
+        Row(gap: space.md) {
+          Text(news, live: .polite, fill: true, color: color.text_muted)
+          Text("${toast.history.count} in the history", color: color.text_muted)
+          Button(on click => toast.dismiss_all()) { "Dismiss all" }
+        }
+      }
+    }
+    Toaster(name: "second", position: .top_start, shade: shade, hotkey: none, label: "More notifications")
+  }
+
+  mount { toast.show("Toast rendered on mount", id: "toast-on-mount") }
+}
+
+func name_of(position: Position) -> string = match position {
+  case top_start => "Top, start"
+  case top_center => "Top, middle"
+  case top_end => "Top, end"
+  case bottom_start => "Bottom, start"
+  case bottom_center => "Bottom, middle"
+  case bottom_end => "Bottom, end"
+}
+func look_name(shade: Shade) -> string = match shade {
+  case light => "Light"
+  case dark => "Dark"
+  case app => "Like page"
+}

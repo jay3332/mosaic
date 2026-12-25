@@ -1,0 +1,211 @@
+//! The buttons of the demo page, each with the few lines that show its toast.
+
+import state.{Ending, toast}
+import toast.{Action}
+
+/// Buttons that belong together.
+component Samples {
+  property title: string
+  property children: View
+  Column(gap: space.md) {
+    Heading(title)
+    Flow(gap: space.sm) { children }
+  }
+}
+
+export component Kinds {
+  consume toast
+  Samples(title: "Kinds") {
+    Button(on click => toast.show("My Toast")) { "Default" }
+    Button(on click => toast.show("Custom Description", t => t.with(description: "string description"))) {
+      "Description"
+    }
+    Button(on click => toast.success("My Success Toast")) { "Success" }
+    Button(on click => toast.info("My Info Toast")) { "Info" }
+    Button(on click => toast.warning("My Warning Toast")) { "Warning" }
+    Button(on click => toast.error("My Error Toast")) { "Error" }
+    Button(on click => toast.loading("My Loading Toast", id: "loading")) { "Loading" }
+    Button(on click => toast.dismiss("loading")) { "Dismiss loading" }
+  }
+}
+
+export component Buttons {
+  event call(name: string)
+  consume toast
+  Samples(title: "Buttons in a toast") {
+    Button(
+      on click => toast.show("My Message", t => t.with(action: Action("Action", () => call("Action")))),
+    ) { "Action" }
+    Button(
+      on click {
+        let action = Action("Action", () => call("Action, and the toast is still there"), keeps_open: true)
+        toast.show("My Message", t => t.with(action: action))
+      },
+    ) { "Action that keeps it open" }
+    Button(
+      on click {
+        let cancel = Action("Cancel", () => call("Cancel"))
+        toast.show("My Custom Cancel Button", t => t.with(cancel: cancel, action: Action("Continue")))
+      },
+    ) { "Cancel" }
+    Button(on click => toast.show("Toast with close button", t => t.with(close_button: true))) {
+      "Close button"
+    }
+  }
+}
+
+export component Promises {
+  event call(name: string)
+  consume toast, clock
+
+  Samples(title: "Promises") {
+    Button(on click => toast.promise(() => load(), loading: "Loading...")) { "Promise" }
+    Button(
+      on click => toast.promise(
+        () => add(),
+        loading: "Loading...",
+        change: t => t.with(description: "Global description"),
+      ),
+    ) { "With more to say" }
+    Button(
+      on click => toast.promise(
+        () => fail(),
+        loading: "Loading...",
+        change: t => t.with(description: "Global description"),
+      ),
+    ) { "One that fails" }
+    Button(on click => toast.promise(() => check(), loading: "Loading...")) { "With its own icon" }
+    Button(on click => toast.promise(() => say_nothing(), loading: "Loading...")) { "Without an ending" }
+  }
+
+  async func load() -> Ending? {
+    await clock.sleep(2s)
+    call("The promise has ended")
+    return Ending(.success, "Loaded")
+  }
+  async func add() -> Ending? {
+    await clock.sleep(2s)
+    return Ending(
+      .success,
+      "Sonner toast has been added",
+      t => t.with(description: "Custom description for the Success state"),
+    )
+  }
+  async func fail() -> Ending? {
+    await clock.sleep(2s)
+    let retry = Action("Retry", () => call("Retry"), keeps_open: true)
+    return Ending(.error, "An error occurred", t => t.with(description: none, action: retry))
+  }
+  async func check() -> Ending? {
+    await clock.sleep(2s)
+    return Ending(.success, "Loaded", t => t.with(icon: .icon(.party_popper)))
+  }
+  async func say_nothing() -> Ending? {
+    await clock.sleep(2s)
+    return none
+  }
+}
+
+export component Changes {
+  consume toast, clock
+  Samples(title: "Changing a toast") {
+    Button(
+      on click {
+        let id = toast.show("My Unupdated Toast", t => t.with(lifetime: .lasts(10s)))
+        toast.show("My Updated Toast", id: id)
+      },
+    ) { "Updated at once" }
+    Button(on click => update_later()) { "Updated after 3 seconds" }
+    Button(on click => toast.show("Not loading any more", id: "loading")) { "From loading to default" }
+    Button(
+      on click {
+        toast.dismiss("again")
+        toast.show("Dismissed, and shown again", id: "again")
+      },
+    ) { "Dismissed and shown again" }
+    Button(
+      on click {
+        toast.error("Toast with action", t => t.with(action: Action("Retry")), id: "reused")
+        toast.dismiss_all()
+        toast.show("Nothing is left of the old one", id: "reused")
+      },
+    ) { "Reused id" }
+    Button(on click => for i in 1..120 { toast.dismiss(toast.show("Toast $i")) }) { "120 at once" }
+  }
+
+  async func update_later() {
+    let id = toast.show("My Unupdated Toast, Updated After 3 Seconds", t => t.with(lifetime: .lasts(10s)))
+    await clock.sleep(3s)
+    toast.show("My Updated Toast, Close After 1 Second", t => t.with(lifetime: .lasts(1s)), id: id)
+  }
+}
+
+export component Times {
+  event call(name: string)
+  consume toast
+  Samples(title: "Time and the end") {
+    Button(on click => toast.show("My Toast", t => t.with(lifetime: .forever))) { "Stays for ever" }
+    Button(on click => toast.show("My Toast", t => t.with(expired: _ => call("Its time was over")))) {
+      "A word when its time is over"
+    }
+    Button(on click => toast.show("My Toast", t => t.with(dismissed: _ => call("It was dismissed")))) {
+      "A word when it is dismissed"
+    }
+    Button(on click => toast.show("My Toast", t => t.with(dismissible: false))) { "Can't be dismissed" }
+  }
+}
+
+export component Contents {
+  consume toast
+  Samples(title: "Contents and places") {
+    Button(on click => toast.custom(id => Invitation(id: id), t => t.with(lifetime: .forever))) { "Custom" }
+    Button(
+      on click => toast.show(
+        "Parts of a toast",
+        t => t.with(detail: () => Text {
+          "A description with "
+          Span("a word", font: font.small.semibold)
+          " that stands out."
+        }),
+      ),
+    ) { "A view as description" }
+    Button(
+      on click => toast.show(
+        "Three heights in one stack, and each is right when it opens",
+        t => t.with(description: "A long description wraps, and makes this toast higher than the others. Show a short one after it, and open the stack."),
+      ),
+    ) { "A high one" }
+    Button(on click => toast.show("This one stands at the top", t => t.with(position: .top_center))) {
+      "At another place"
+    }
+    Button(on click => toast.show("Secondary Toaster Toast", t => t.with(toaster: "second"))) {
+      "In a second toaster"
+    }
+  }
+}
+
+/// A toast of one's own: it paints everything itself, and closes itself with its id.
+component Invitation {
+  property id: string
+  consume toast
+  Column(
+    width: 300px,
+    pad: space.lg,
+    gap: space.md,
+    radius: radius.lg,
+    background: color.surface_raised,
+    shadow: shadow.lg,
+  ) {
+    Text("Would you like to join?", font: font.label)
+    Text("There is one place left at the table.", font: font.small, color: color.text_muted)
+    Row(gap: space.sm) {
+      Button(use Primary, use Small, on click => join()) { "Join" }
+      Button(use Small, on click => toast.dismiss(id)) { "Dismiss" }
+    }
+  }
+
+  /// A change keeps what it doesn't mention, so the view has to go before the title can be seen.
+  func join() {
+    toast.success("See you there", t => t.with(body: none, lifetime: .usual), id: id)
+  }
+}

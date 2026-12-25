@@ -4,6 +4,7 @@ use mosaic_paint::{Affine, Blend, Coverage, IRect, Image};
 
 use crate::atlas::Atlas;
 use crate::device::{Device, Format, Mix, Texture, TextureInfo};
+use crate::programs::Runner;
 use crate::sheet::Place;
 
 /// How a quad computes the part of a pixel that is covered. Numbers are those in `quad.frag`.
@@ -81,8 +82,12 @@ pub(crate) enum Extra {
     Picture(u32),
     /// Another layer.
     Layer(u32),
+    /// One that the program has made.
+    Texture(Texture),
     /// What was behind something, blurred: a layer, and one of its captures.
     Behind(u32, u32),
+    /// What a shader of the program painted, by its number in [`Programs`](crate::programs::Programs).
+    Run(u32),
 }
 
 /// The textures that quads need: pages of an atlas plus 1, or 0 if there is no need for it.
@@ -142,6 +147,8 @@ pub(crate) struct Capture {
     pub place: Place,
     /// Number of its blur.
     pub blur: Option<u32>,
+    /// The effect that looks at it.
+    pub run: Option<u32>,
 }
 
 /// A point between batches where painting has to stop to copy pixels.
@@ -355,6 +362,7 @@ impl Layer {
             record,
             place: Place::default(),
             blur: None,
+            run: None,
         });
         self.captures.len() as u32 - 1
     }
@@ -472,10 +480,12 @@ pub(crate) struct Recorder {
     pub masks: Atlas,
     pub colors: Atlas,
     pub pictures: Pictures,
+    /// Shaders of the program, once there was one.
+    pub programs: Option<Box<dyn Runner>>,
     pub coverage: Coverage,
     pub scratch: Vec<u8>,
     pub parts: Vec<IRect>,
-    /// What everything that blurs its backdrop covers. If any of its pixels are painted, all must be.
+    /// What everything that looks at its backdrop covers. If any of its pixels are painted, all must be.
     pub backdrops: Vec<IRect>,
     /// The color of the first quad of the picture, if that covers all of it.
     pub background: Option<u32>,
@@ -496,6 +506,7 @@ impl Recorder {
             masks: Atlas::new(Format::R8, limit),
             colors: Atlas::new(Format::Rgba8, limit),
             pictures: Pictures::default(),
+            programs: None,
             coverage: Coverage::new(),
             scratch: Vec::new(),
             parts: Vec::new(),
@@ -515,6 +526,9 @@ impl Recorder {
         self.data.push([0.0; 4]);
         self.background = None;
         self.backdrops.clear();
+        if let Some(programs) = &mut self.programs {
+            programs.forget();
+        }
         self.state = State::new(area);
         self.state.clip.whole = picture;
         self.open_layer(area);

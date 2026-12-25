@@ -1,0 +1,357 @@
+//! Orca, a grid of letters that makes music: every letter does something, in every frame.
+
+import client.{Client}
+import io.{Message}
+import output.{input, output}
+import palette.{Palette}
+import screen.{Tile, scrolled}
+import source.{file_name, patches}
+import view.{Device, Guide, Program, Status, letters}
+
+/// For the frame that the system draws. All that is in the window has the colors of a `Palette`.
+theme Night {
+  look { dark = true }
+}
+
+app Orca {
+  id = "com.example.orca"
+  title = "Orca"
+  theme = Night
+  window Main(width: 780px, height: 462px, min_width: 380px, min_height: 360px) { Main() }
+}
+
+export component Main {
+  consume clock
+  consume random
+  consume storage
+  consume files
+  consume clipboard
+  consume focus
+  consume system
+  consume output
+  consume input
+
+  state client: Client = Client()
+  state is_terminal: bool = system.platform() == "terminal"
+  /// Frames that have begun at the pace of this clock, and not by hand or with another device.
+  state beats: int = 0
+  /// The room for the grid.
+  state room: Size = .zero
+  /// The first cell that is shown.
+  state corner: (int, int) = (0, 0)
+  /// Where the mouse was pressed.
+  state from: (int, int) = (0, 0)
+  /// The cell that the cursor has come to, in words. What changes there while it plays isn't told.
+  state spoken: string = ""
+
+  /// A cell, in whole pixels, so that there is no line between two. In a terminal it is one character, which can't be zoomed.
+  computed cell: Size = if is_terminal {
+    Size(8px, 16px)
+  } else {
+    Size((10px * client.zoom).rounded(), (15px * client.zoom).rounded())
+  }
+
+  /// How many whole cells there is room for.
+  computed shown: (int, int) = ((room.width / cell.width).floor(), (room.height / cell.height).floor())
+
+  computed tiles: List<Tile?> = client.tiles()
+
+  computed messages: string = output.recent.map(message => message.text).join("  ")
+
+  mount {
+    client.orca.seed = int64(random.int(1, 2147483646))
+    if let text = storage.get("theme"), let palette = Palette.read(text) { client.palette = palette }
+    if let speed = int.parse(storage.get("bpm") ?? ""), speed >= 60 { client.clock.set(speed) }
+    if let zoom = float.parse(storage.get("zoom") ?? "") { client.zoom = zoom.clamp(0.5, 4.0) }
+    client.play()
+  }
+
+  /// One frame after the other. The next one is counted from when this one was due, so the beat doesn't drift.
+  watch (client.clock.paused, client.clock.follows, client.clock.value) {
+    storage.set("bpm", "${client.clock.value}")
+    var due = clock.now()
+    while !client.clock.paused && !client.clock.follows {
+      due = due.plus(client.clock.pace)
+      // After a pause of the whole computer, the lost frames aren't made up for.
+      if clock.now().since(due) > 1s { due = clock.now() }
+      await clock.sleep(max(due.since(clock.now()), 0ms))
+      beats += 1
+      client.run()
+      deliver()
+    }
+  }
+
+  /// Six pulses in each frame for other devices, after Command and Space. They begin with the frame, so that
+  /// both stay together.
+  watch beats {
+    if !client.clock.pulses { return }
+    for _ in 0..<6 {
+      output.send(.midi([0xf8]))
+      await clock.sleep(client.clock.pace / 6)
+    }
+  }
+
+  watch input.heard {
+    for what in input.take() { client.hear(what) }
+    deliver()
+  }
+
+  /// Two seconds after its last pulse, the other device is gone. Each pulse starts this anew.
+  watch client.clock.heard {
+    await clock.sleep(2s)
+    client.clock.follows = false
+    client.clock.missed = 0
+  }
+
+  watch (room, cell) {
+    if room.width > 0px && room.height > 0px { client.resize(shown.0, shown.1) }
+  }
+
+  watch client.zoom { storage.set("zoom", "${client.zoom}") }
+
+  // A patch can be larger than the window. Then the grid moves with the cursor.
+  watch (client.cursor, client.orca.width, client.orca.height, shown) {
+    corner = (
+      scrolled(corner.0, client.cursor.x, shown.0, client.orca.width),
+      scrolled(corner.1, client.cursor.y, shown.1, client.orca.height),
+    )
+  }
+
+  watch (client.cursor.x, client.cursor.y) { spoken = client.describe() }
+
+  watch client.prompt {
+    if client.prompt == none { focus.to("grid") }
+  }
+
+  /// Sends what is waiting, and does what commands have asked the window for.
+  func deliver() {
+    let wishes = client.wishes
+    for message in client.io.out { output.send(message) }
+    client.io.out = []
+    client.wishes = []
+    for wish in wishes {
+      match wish {
+        case copy(text) => clipboard.write_text(text)
+        case paste => paste()
+        case open => open()
+        case add_modules => add_modules()
+        case save(text) => save(text)
+        case keep_palette => storage.set("theme", json.encode(client.palette))
+        case device(number) => output.choose(number)
+        case next_device => output.choose_next()
+      }
+    }
+  }
+
+  async func paste() {
+    if let text = await clipboard.read_text() { client.paste(text) }
+  }
+
+  func save(text: string) {
+    let now = clock.now()
+    files.save_as(file_name(now, offset: clock.utc_offset(now)), text.to_bytes())
+  }
+
+  async func open() {
+    for (name, text) in patches(await files.choose(types: ["orca"])) {
+      client.load(text)
+      client.guide = false
+      client.modules[name] = text
+    }
+  }
+
+  async func add_modules() {
+    for (name, text) in patches(await files.choose(types: ["orca"], many: true)) {
+      client.modules[name] = text
+    }
+  }
+
+  func dropped(items: List<DropItem>) {
+    client.take_files(items)
+    deliver()
+  }
+
+  func pressed(k: Key) -> bool {
+    let used = client.press(k)
+    deliver()
+    return used
+  }
+
+  func dragged(d: Drag) {
+    let (x, y) = (d.position.x / cell.width, d.position.y / cell.height)
+    let at = (corner.0 + x.floor(), corner.1 + y.floor())
+    if d.phase is .started {
+      from = at
+      client.select(at.0, at.1, 0, 0)
+    } else if !(d.phase is .cancelled) {
+      client.select(from.0, from.1, at.0 - from.0, at.1 - from.1)
+    }
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    pad: if is_terminal { 0px } else { space.xl },
+    align: .stretch,
+    background: client.palette.background,
+    enter: Transition(opacity: 0%, with_parent: true),
+    on key(k) => pressed(k),
+    on drop(items) => dropped(items),
+  ) {
+    Box(
+      fill: true,
+      clip: true,
+      id: "grid",
+      role: .group,
+      label: "Grid of ${client.orca.width} by ${client.orca.height} letters",
+      focusable: true,
+      autofocus: true,
+      focus_ring: .clear,
+      on resize(size) => room = size,
+      on pointer_down {
+        // What is typed stays in the prompt, while the mouse selects where it will go.
+        if client.prompt != none { focus.to("prompt") }
+      },
+      on drag(d) => dragged(d),
+      on context_menu {
+        client.cut()
+        deliver()
+      },
+    ) {
+      Program(
+        tiles: tiles,
+        columns: client.orca.width,
+        corner: corner,
+        palette: client.palette,
+        cell: cell,
+        size: .fill,
+      )
+      if client.guide {
+        // Without a height of its own, it can't push the lines below out of a low window.
+        Box(height: 0px, offset_x: cell.width * 2, offset_y: cell.height * 2) {
+          Guide(rows: shown.1 - 4, palette: client.palette, cell: cell)
+        }
+      }
+    }
+    Column(role: .group, label: "Status", clip: true) {
+      let (first, second) = client.fields()
+      let columns = client.grid.0
+      Row {
+        Status(fields: first, columns: columns, palette: client.palette, cell: cell)
+        if client.orca.frame < 250 {
+          Device("< ${input.device}", palette: client.palette, cell: cell)
+        }
+      }
+      if let text = client.prompt {
+        TextInput(
+          id: "prompt",
+          value: text,
+          label: "Command",
+          height: cell.height,
+          font: letters(cell),
+          color: client.palette.b_high,
+          caret_color: client.palette.b_high,
+          focus_ring: .clear,
+          autofocus: true,
+          on change(text) => client.set_prompt(text),
+        )
+      } else {
+        Row {
+          Status(fields: second, columns: columns, palette: client.palette, cell: cell)
+          if messages != "" || client.orca.frame < 250 {
+            Device(
+              "> ${if messages == "" { output.device } else { messages }}",
+              palette: client.palette,
+              cell: cell,
+            )
+          }
+        }
+      }
+    }
+    Text(spoken, live: .polite, height: 0px, clip: true)
+  }
+}
+
+service Wire for input {}
+
+/// Remembers all that was sent.
+service Collected for output {
+  func send(message: Message) { recent = recent.concat([message]) }
+}
+
+test "a patch plays, and its notes are sent" {
+  let time = TestClock()
+  let sent = Collected()
+  let view = render Main() at (780, 462) with { clock: time, output: sent }
+  for text in ["D", "1"] {
+    view.type(text)
+    view.press(.right)
+  }
+  view.press(.left)
+  view.press(.down)
+  view.type(":")
+  for text in ["0", "3", "C"] {
+    view.press(.right)
+    view.type(text)
+  }
+  // A frame takes 125 milliseconds at 120 beats in a minute.
+  time.advance(260ms)
+  expect view.text.contains("2f") && view.text.contains("120")
+  expect sent.recent.map(message => message.text).contains("90 3C 77")
+}
+
+test "the space bar stops the clock" {
+  let time = TestClock()
+  let view = render Main() with { clock: time }
+  time.advance(500ms)
+  view.press(.space)
+  let stopped = view.find(.group, "Status").text
+  time.advance(500ms)
+  expect view.find(.group, "Status").text == stopped
+}
+
+test "another device gives the beat for as long as it sends pulses" {
+  let time = TestClock()
+  let device = Wire()
+  let view = render Main() with { clock: time, input: device }
+  device.add(.pulse)
+  expect view.text.contains("midi")
+  time.advance(1s)
+  device.add(.pulse)
+  time.advance(1500ms)
+  expect view.text.contains("midi")
+  time.advance(600ms)
+  expect !view.text.contains("midi")
+}
+
+test "the prompt opens, does something and closes" {
+  let view = render Main() with { clock: TestClock() }
+  view.shortcut("k")
+  view.type("bpm:200")
+  view.press(.enter)
+  expect !view.has(.text_field, "Command")
+  expect view.text.contains("200*")
+}
+
+test "typing goes on in the prompt while the mouse selects" {
+  let view = render Main() at (780, 462) with { clock: TestClock() }
+  view.shortcut("k")
+  view.type("bpm:")
+  view.by_id("grid").click()
+  view.type("90")
+  expect view.find(.text_field, "Command").value == "bpm:90"
+}
+
+test "the lines below the grid stay in a lower window" {
+  let view = render Main() at (780, 800) with { clock: TestClock() }
+  view.resize(780, 360)
+  let status = view.find(.group, "Status")
+  expect status.bounds.bottom <= 360 && status.text.contains("73x18")
+}
+
+test "the guide goes away with the first move" {
+  let view = render Main() with { clock: TestClock() }
+  expect view.has(.list, "Operators") && view.text.contains("Outputs sum of inputs")
+  view.press(.right)
+  expect !view.has(.list, "Operators")
+}

@@ -378,7 +378,8 @@ impl Runtime {
                         }
                         Op::MapAdd { map, at, n: count } => {
                             let mut to = v[map as usize].take();
-                            for pair in v[at as usize..][..2 * count as usize].chunks_exact_mut(2) {
+                            let pairs = &mut v[at as usize..][..2 * count as usize];
+                            for pair in pairs.as_chunks_mut::<2>().0 {
                                 to.map_mut().insert(pair[0].take(), pair[1].take());
                             }
                             v[map as usize] = to;

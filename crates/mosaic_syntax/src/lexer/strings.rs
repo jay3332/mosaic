@@ -787,7 +787,7 @@ impl Lexer<'_> {
             .fix_edits(FixStatus::Certain, "use `\"`", edits),
         );
         self.pos = end;
-        self.push(T::Error, start, end);
+        self.push(T::Str, start, end);
         true
     }
 }

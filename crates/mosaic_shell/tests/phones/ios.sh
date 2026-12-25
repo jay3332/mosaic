@@ -81,6 +81,7 @@ watch > "$out/work.log" 2>&1 &
 watcher=$!
 
 # A phone that starts for the first time is busy with itself for a while. Meanwhile XCTest gives up on programs that are only slow to start.
+# On the machines of GitHub it is never calm in this time (0 to 24 % idle after three minutes, in six jobs), so there it is only a pause.
 calm=0
 for i in $(seq 30); do
   idle=$(top -l 2 -n 0 -s 5 | awk '/^CPU usage/ { idle = int($7) } END { print idle }')

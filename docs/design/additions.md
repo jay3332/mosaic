@@ -1,6 +1,6 @@
 # Additions
 
-What eight real programs asked for ([the report](../work/local/apps.md)), and how it will be built. **Everything here is designed, and nothing is built.**
+What eight real programs asked for ([the report](../work/local/apps.md)), and then five translated ones ([the report](../work/local/ports.md)), and how it will be built. **Everything here is designed, and nothing is built.**
 Until an addition is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit, and the skills too.
 
 Each part was designed, then judged by somebody who wrote programs with it on paper, and by somebody who planned the building. This is what was left after that. No program here went through `mosaic check`, because the syntax doesn't exist yet. "Tried" means: run in Chromium, and in WebKitGTK where it says so. Safari, Firefox, a real phone and a real screen reader weren't there: try them before a part that depends on them counts as built.
@@ -23,6 +23,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | designed, not built | 3 | medium |
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | designed, not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
+| [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | decided, not built | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -615,6 +616,45 @@ In this order, each after two real programs have used what comes before it.
 3. **Video.** `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
 4. **Microphone.** `await microphone.record(at_most: 2min)` gives a `Media`; when it is cancelled, nothing is kept, and a permission that comes later opens nothing. `reason` is required, so [11](#11-contexts-without-a-default) comes first. Tests give `TestMicrophone()`. Data in memory gets an address, `Media.bytes(data)`, and `Bytes` must first be a `Uint8Array` in the web runtime: 40 MB as a list of numbers took 31 s on a busy machine.
 5. **Camera and calls** are packages, over an image that others paint.
+
+## 17 What five translated programs asked for
+
+Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
+
+**Rules that change.** They are built together with the other rules that all runtimes share, before anything else here.
+
+| | Rule | Why |
+| --- | --- | --- |
+| Work of a service (19) | A task belongs to the instance whose function it runs. So a call of an `async` function of a service that nobody awaits belongs to the service, and goes on when the screen that called it is gone. An awaited call is part of the task that awaits it, as before, and ends with it. A function outside of any instance runs for its caller | "Save, then close" is the most common order there is, and today it cancels the saving. Whoever does the work owns it: that is one rule for components and services, and no new word |
+| Functions of a service (20) | One that gives no value has effects, whatever its default does. One that gives a value is pure if its default is, unless it says `needs { … }`: then it has effects, also with `needs {}` | A default that does nothing is what everybody writes first for sounds and notifications. No view calls a function without a value, so nothing is lost |
+| Views that are cut (58) | A view with `clip: true` can be cut short, like a `Scroll`: beside others, it gets smaller than what is in it, in both directions | It is what `clip` says, and what CSS does. A status line must not leave the window because a list above it grew |
+| Order of layers (22) | `z` of a `Layer` compares it with all layers of the window. Without one it is 0, and equal ones lie in the order in which they were made. What lies in front of a modal layer can be used, and a press on it is no press outside. `Toasts` has 1 | "Deleting failed" must be readable when a dialog is open. In browsers, a modal layer is not a `<dialog>` with `showModal`, because that shuts out everything else |
+| Width of layers (65) | A layer that belongs to a view never fills the window because something in it fills. It is as wide as its content asks, at most the window, unless it has a `width` | Everybody who writes a small layer with a `Spacer` in it would get one as wide as the window |
+| Shortcuts (25) | `Key.text` is what the key types with the Shift and Alt that are held. `Key.base` is what it types without any, always in Latin letters if the keyboard has none there. `k.shortcut(">")` is true if one of the two is `>` | Each of the ports asked for keys that only its author's keyboard has |
+| Tokens of libraries (27) | A theme that adds a token gives its value for every theme that doesn't extend it. So two libraries with tokens fit into one program, and `theme.missing_token` is left for a token without any value | The engine does it already, and nothing else would let libraries have tokens |
+| Conditions with the name of a state (2) | `when selected` means the component's own `selected` if it has one, as today. For `hovered`, `pressed` and `focused` this is a warning. If it isn't a `bool`, the message says that it is the state and not whether this view is selected | `property selected: bool` and `when selected` mean the same nearly always |
+
+**Small additions**, which the checker, the library or one runtime can do:
+
+- A lambda with as many parameters as the tuple that it gets has parts takes it apart: `.filter((i, name) => …)` (32).
+- Where a `View` is expected, `{ … }` is a view, for every argument and not only for `children`: `actions: { Button(…) … }` (68).
+- `direction` can be read everywhere, like `dark` (36). `clock.utc_offset(at:)` can too, and views follow it when the person travels (31).
+- `inert: true` takes a view and all in it out of everything but the layout and the picture: no presses, no focus, not in the tree for screen readers. Like `inert` in HTML (24).
+- `Drag.claimed`: the drag has taken the press, so no click will follow (34).
+- `focus.back()`: to where the focus was before this component took it (43).
+- `clock.until(moment)`, for a beat that doesn't come later each time (42).
+- `x.rounded(to: 5)`, and a `float32` prints its own shortest text (44). `int.parse(text, base: 16)` and `n.text(base: 16)` (54). `float.parse` reads `5.` and `.5`, because people type them (53). `text.has("//", at: i)` (46). `list.insert(items, at:)` and `list.remove(from:, to:)` (55). `FileError.message` (47). `Motion.ease` and `Motion.curve(…)` with a `delay` that can be left out (51). The two missing corners of `Anchor` (50).
+- Tests: `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40).
+
+**To be designed**, in this order:
+
+1. **Text for views of one's own** (38): `on text(more)` for what is typed, pasted or finished by an input method, and a property that says where the caret is. Editors, terminals and tables need it, and today a hidden field has to do it.
+2. **A token for a part of the window** (26): `provide color.accent = project.color { … }`. All tokens that are computed from it follow. Colors that people choose are in half of all programs.
+3. **Shortcuts of the whole window** (21): heard after everything else, wherever the focus is, but not behind a modal layer. With [1](#1-keys).
+4. **A motion for each part of a view** (28), and one that goes back and forth with a beginning and an end (30).
+5. **States that are structs** (60): what reads `both.grid` follows only `both.grid`. The compiler can do it without a change of the language. Until then the skill says it.
+
+**Not added.** A type for functions that change their argument (29): `(Grid) -> Grid` does it, and the compiler moves the value in and out. A `computed` with a parameter (33): when should it forget? The guide shows a map that a `computed` fills. `in` for a letter in a text (10): there is `contains`, and the message will propose what works. Arguments without a name after one with a name (9): one message with all names is enough.
 
 ## What is appended to the ABI
 

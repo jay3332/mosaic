@@ -785,12 +785,10 @@ fn right_to_left_mirrors_everything_inside() {
             .collect();
         let mirrored = arena.fresh();
         mirrored.layout(0, window, true);
-        for (id, node) in mirrored.nodes.iter().enumerate() {
-            let (a, b) = (left[id], mirrored.rect(id as u32));
-            let around = node.parent.map_or(window.width, |p| left[p as usize].width);
-            if mirrored.nodes[id].cache.is_hidden() {
-                continue;
-            }
+        for id in mirrored.shown(0) {
+            let (a, b) = (left[id as usize], mirrored.rect(id));
+            let parent = mirrored.nodes[id as usize].parent;
+            let around = parent.map_or(window.width, |p| left[p as usize].width);
             assert_eq!(
                 (a.y, a.width, a.height),
                 (b.y, b.width, b.height),

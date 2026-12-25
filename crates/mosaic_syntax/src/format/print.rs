@@ -382,7 +382,7 @@ fn reach(doc: &Doc<'_>, from: usize) -> u32 {
             Op::Assign { .. } | Op::Lines(..) => return width,
             Op::Comment { before, after, .. } => {
                 if before == Before::Line || after != After::Code {
-                    return width;
+                    return comment.unwrap_or(width);
                 }
                 comment = comment.or(Some(width));
             }

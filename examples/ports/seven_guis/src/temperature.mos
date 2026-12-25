@@ -1,0 +1,49 @@
+//! Task 2: two fields that follow each other. What isn't a number changes nothing in the other one.
+
+export component Temperature {
+  state celsius = "0"
+  state fahrenheit = "32"
+
+  Row(gap: space.md) {
+    TextField(
+      label: "Celsius",
+      value: bind celsius,
+      fill: true,
+      on change(text) => if let c = float.parse(text) { fahrenheit = short(c * 9.0 / 5.0 + 32.0) },
+    )
+    TextField(
+      label: "Fahrenheit",
+      value: bind fahrenheit,
+      fill: true,
+      on change(text) => if let f = float.parse(text) { celsius = short((f - 32.0) * 5.0 / 9.0) },
+    )
+  }
+}
+
+/// At most 5 decimals, without zeros at the end.
+func short(value: float) -> string = "${float.parse(value.fixed(5)) ?? value}"
+
+test "writes few decimals, and none that say nothing" {
+  expect short(32.0) == "32"
+  expect short((100.0 - 32.0) * 5.0 / 9.0) == "37.77778"
+  expect short(1.0 * 9.0 / 5.0 + 32.0) == "33.8"
+  expect short(-40.0) == "-40"
+  expect short(0.1 + 0.2) == "0.3"
+  expect short(-0.000001) == "0"
+  expect short(1.0 / 0.0) == "Infinity"
+}
+
+test "each field follows the other" {
+  let view = render Temperature()
+  view.find(.text_field, "Celsius").type("100")
+  expect view.find(.text_field, "Fahrenheit").value == "212"
+  view.find(.text_field, "Fahrenheit").type("-40")
+  expect view.find(.text_field, "Celsius").value == "-40"
+}
+
+test "what isn't a number changes nothing in the other field" {
+  let view = render Temperature()
+  view.find(.text_field, "Celsius").type("warm")
+  expect view.find(.text_field, "Celsius").value == "warm"
+  expect view.find(.text_field, "Fahrenheit").value == "32"
+}

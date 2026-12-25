@@ -211,7 +211,7 @@ impl<I: Copy + Eq> Layout<I> {
                 let style = tree.style(parent);
                 baseline = baseline
                     .min(bottom_of_scroll(style, cache))
-                    .max(style.border.top);
+                    .max(length(style.border.top));
             }
             cache.baseline.set(baseline);
             cache.set(Flags::BASELINE);
@@ -262,7 +262,7 @@ fn finish_height(style: &LayoutStyle, cache: &NodeCache, mut height: f32) {
 /// Bottom of the part of a scroll that shows content. It is at least as high as its padding, even where that sticks out.
 fn bottom_of_scroll(style: &LayoutStyle, cache: &NodeCache) -> f32 {
     let height = cache.rect.get().height - style.border_y();
-    style.lead_y() - style.pad.top.max(0.0) + height.max(style.inset_y() - style.border_y())
+    length(style.border.top) + height.max(style.inset_y() - style.border_y())
 }
 
 /// The child whose baseline is that of its parent: the first one on the first line that lines up baselines, or else the first one.

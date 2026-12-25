@@ -1,0 +1,79 @@
+//! The time a toast has left. It stands still while somebody looks at the toast.
+
+export struct Countdown {
+  /// What was left when it started last. `none` is for ever.
+  left: Duration?
+  /// When it started. `none` while it stands still.
+  since: Instant? = none
+
+  /// Starts it. If it runs already it begins again with all that was left, so a toast that has changed stays
+  /// as long as a new one.
+  mutating func start(now: Instant) { since = now }
+
+  /// Stops it, and keeps what is left. A second pause takes nothing more away.
+  mutating func pause(now: Instant) {
+    if let start = since {
+      left = left.map(time => time - now.since(start))
+      since = none
+    }
+  }
+
+  /// Gives it another time, whether it runs or not.
+  mutating func set(time: Duration?) { left = time }
+}
+
+const noon = Instant(0.0)
+func after(time: Duration) -> Instant = noon.plus(time)
+
+test "a pause keeps the time that is left" {
+  var countdown = Countdown(4s)
+  countdown.start(noon)
+  countdown.pause(after(1500ms))
+  expect countdown.left == 2500ms
+  countdown.start(after(10s))
+  countdown.pause(after(11s))
+  expect countdown.left == 1500ms
+}
+
+test "a second pause takes nothing away" {
+  var countdown = Countdown(4s)
+  countdown.pause(noon)
+  expect countdown.left == 4s
+  countdown.start(noon)
+  countdown.pause(after(1s))
+  countdown.pause(after(3s))
+  expect countdown.left == 3s
+}
+
+test "a change while it runs gives all the time again" {
+  var countdown = Countdown(4s)
+  countdown.start(noon)
+  countdown.start(after(3s))
+  countdown.pause(after(4s))
+  expect countdown.left == 3s
+}
+
+test "a change after a pause gives only what was left then" {
+  var countdown = Countdown(4s)
+  countdown.start(noon)
+  countdown.pause(after(3s))
+  countdown.start(after(5s))
+  countdown.start(after(5500ms))
+  expect countdown.left == 1s
+}
+
+test "another time counts at once, also while it stands still" {
+  var countdown = Countdown(4s)
+  countdown.start(noon)
+  countdown.pause(after(3s))
+  countdown.set(8s)
+  countdown.start(after(9s))
+  expect countdown.left == 8s
+}
+
+test "for ever stays for ever" {
+  var countdown = Countdown(none)
+  countdown.start(noon)
+  countdown.pause(after(1h))
+  expect countdown.left == none
+}

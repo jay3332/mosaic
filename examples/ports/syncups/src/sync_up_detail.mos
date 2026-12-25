@@ -1,0 +1,287 @@
+//! One sync-up: what it is, when it took place, and who comes.
+
+import dependencies.{settings, speech}
+import fakes.{Counting, FakeSettings, FakeSpeech}
+import models.{Attendee, Id, Meeting, SyncUp}
+import screen.{Screen}
+import sync_up_form.{SyncUpForm}
+import theme_picker.{ThemeTag}
+
+/// What is in front of the screen. There is one at most, so a question and the form can't be open together.
+export enum Destination {
+  case deleting
+  case speech_denied
+  case speech_restricted
+  case editing
+}
+
+export component SyncUpDetail {
+  property sync_up: SyncUp
+  /// What is open from the beginning.
+  property first_destination: Destination? = none
+  event change(sync_up: SyncUp)
+  event start_meeting()
+  event delete()
+  consume settings
+  consume speech
+  state destination: Destination? = first_destination
+
+  func start() {
+    match speech.authorization {
+      case not_determined | authorized => start_meeting()
+      case denied => destination = .speech_denied
+      case restricted => destination = .speech_restricted
+    }
+  }
+
+  func continue_without_recording() {
+    destination = none
+    start_meeting()
+  }
+
+  /// The buttons of the question "Speech recognition denied".
+  func ways_on() -> View {
+    Button(on click => continue_without_recording()) { "Continue without recording" }
+    Button(
+      on click {
+        destination = none
+        settings.open()
+      },
+    ) { "Open settings" }
+  }
+
+  func delete_meeting(id: Id<Meeting>) {
+    change(sync_up.with(meetings: sync_up.meetings.filter(m => m.id != id)))
+  }
+
+  Box(width: .fill, height: .fill) {
+    Screen(
+      title: sync_up.shown_title,
+      parent: "/",
+      parent_title: "Daily Sync-ups",
+      actions: Button(on click => destination = .editing) { "Edit" },
+    ) {
+      Button(use Primary, use Large, icon: .timer, on click => start()) { "Start Meeting" }
+      Section(title: "Sync-up Info") {
+        Column(background: color.surface_raised, border: color.line, radius: radius.lg, clip: true) {
+          ListRow(title: "Length", lead: Icon(.clock, color: color.text_muted)) {
+            Text(sync_up.duration.in_units, font: font.small, color: color.text_muted)
+          }
+          Divider()
+          ListRow(title: "Theme", lead: Icon(.palette, color: color.text_muted)) {
+            ThemeTag(tint: sync_up.theme)
+          }
+        }
+      }
+      if !sync_up.meetings.is_empty {
+        Section(title: "Past meetings") {
+          RowList(
+            items: sync_up.meetings,
+            key: m => m.id.text,
+            row: m => MeetingRow(
+              meeting: m,
+              address: "/sync-ups/${sync_up.id.text}/meetings/${m.id.text}",
+              on delete => delete_meeting(m.id),
+            ),
+          )
+        }
+      }
+      AttendeeList(attendees: sync_up.attendees)
+      Button(align_self: .center, color: color.text_danger, on click => destination = .deleting) { "Delete" }
+    }
+    match destination {
+      case none {}
+      case deleting =>
+        Dialog(
+          title: "Delete?",
+          cancel: "Nevermind",
+          on close => destination = none,
+          actions: Button(
+            use Danger,
+            on click {
+              destination = none
+              delete()
+            },
+          ) { "Yes" },
+        ) { "Are you sure you want to delete this sync-up?" }
+      case speech_denied =>
+        Dialog(title: "Speech recognition denied", on close => destination = none, actions: ways_on()) {
+          "You previously denied speech recognition and so your meeting will not be recorded. You can enable speech recognition in settings, or you can continue without recording."
+        }
+      case speech_restricted =>
+        Dialog(
+          title: "Speech recognition restricted",
+          on close => destination = none,
+          actions: Button(on click => continue_without_recording()) { "Continue without recording" },
+        ) {
+          "Your device does not support speech recognition and so your meeting will not be recorded."
+        }
+      case editing => SyncUpForm(
+        heading: sync_up.shown_title,
+        sync_up: sync_up,
+        cancel: "Cancel",
+        confirm: "Done",
+        on save(s) {
+          change(s)
+          destination = none
+        },
+        on close => destination = none,
+      )
+    }
+  }
+}
+
+component AttendeeList {
+  property attendees: List<Attendee>
+
+  Section(title: "Attendees") {
+    RowList(
+      items: attendees,
+      key: a => a.id.text,
+      row: a => ListRow(title: a.shown_name, lead: Icon(.user, color: color.text_muted)),
+    )
+  }
+}
+
+/// A meeting that took place. It leads to what was said.
+component MeetingRow {
+  property meeting: Meeting
+  property address: string
+  event delete()
+  consume clock
+  /// How far the clocks here were from UTC on that day.
+  state offset = clock.utc_offset(at: meeting.date)
+
+  computed day = Date.at(meeting.date, offset).in_words
+  computed time = Time.at(meeting.date, offset).text_12
+
+  Row(pad_end: space.sm) {
+    ListRow(
+      title: day,
+      text: time,
+      lead: Icon(.calendar, color: color.text_muted),
+      fill: true,
+      href: address,
+      label: "$day, $time",
+      cursor: .pointer,
+      when hovered { set background = color.hover },
+    )
+    IconButton(icon: .trash, label: "Delete the meeting of $day, $time", on click => delete())
+  }
+}
+
+/// What was said in a meeting, and who was there.
+export component MeetingView {
+  property sync_up: SyncUp
+  property meeting: Meeting
+  consume clock
+  state offset = clock.utc_offset(at: meeting.date)
+
+  Screen(
+    title: Date.at(meeting.date, offset).in_words,
+    parent: "/sync-ups/${sync_up.id.text}",
+    parent_title: sync_up.shown_title,
+  ) {
+    AttendeeList(attendees: sync_up.attendees)
+    Section(title: "Transcript") {
+      if meeting.transcript.trim().is_empty {
+        Text("Nothing was recorded.", color: color.text_muted)
+      } else {
+        Text(meeting.transcript, selectable: true)
+      }
+    }
+  }
+}
+
+test "start meeting with restricted speech recognition" {
+  let view =
+    render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0))) with { speech: FakeSpeech(may: .restricted) }
+  view.find(.button, "Start Meeting").click()
+  expect view.has(.dialog, "Speech recognition restricted")
+  expect view.events.is_empty
+}
+
+test "start meeting with denied speech recognition" {
+  let view = render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0))) with { speech: FakeSpeech(may: .denied) }
+  view.find(.button, "Start Meeting").click()
+  expect view.has(.dialog, "Speech recognition denied")
+  expect view.events.is_empty
+}
+
+test "open settings" {
+  let settings = FakeSettings()
+  let view = render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0)), first_destination: .speech_denied) with {
+    speech: FakeSpeech(may: .denied),
+    settings,
+  }
+  view.find(.button, "Open settings").click()
+  expect settings.opened == 1
+  expect !view.has(.dialog)
+}
+
+test "continue meeting without recording" {
+  let view = render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0)), first_destination: .speech_denied) with {
+    speech: FakeSpeech(may: .denied),
+  }
+  view.find(.button, "Continue without recording").click()
+  expect view.events == [.start_meeting]
+}
+
+test "start meeting with authorized speech recognition" {
+  let view =
+    render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0))) with { speech: FakeSpeech(may: .authorized) }
+  view.find(.button, "Start Meeting").click()
+  expect view.events == [.start_meeting]
+}
+
+test "edit the sync up" {
+  let view = render SyncUpDetail(sync_up: SyncUp(id: Id("0"), title: "Engineering")) with {
+    speech: FakeSpeech(),
+    random: Counting(),
+  }
+  view.find(.button, "Edit").click()
+  expect view.find(.text_field, "Title").focused
+  view.find(.radio, "Lavender").click()
+  view.find(.button, "Done").click()
+  expect !view.has(.dialog)
+  let changed =
+    SyncUp(id: Id("0"), attendees: [Attendee(id: Id("0"))], theme: .lavender, title: "Engineering")
+  expect view.events == [.change(changed)]
+}
+
+test "delete the sync up" {
+  let view = render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0))) with { speech: FakeSpeech() }
+  view.find(.button, "Delete").click()
+  expect view.has(.dialog, "Delete?")
+  view.find(.button, "Nevermind").click()
+  expect !view.has(.dialog)
+  expect view.events.is_empty
+  view.find(.button, "Delete").click()
+  view.find(.button, "Yes").click()
+  expect view.events == [.delete]
+}
+
+test "delete a past meeting" {
+  let mock = SyncUp.mock(Instant(1234567890000.0).plus(1h * 24 * 7))
+  let view = render SyncUpDetail(sync_up: mock) with { speech: FakeSpeech() }
+  expect view.has(.link, "February 13, 2009, 11:31 PM")
+  view.find(.button, "Delete the meeting of February 13, 2009, 11:31 PM").click()
+  expect view.events == [.change(mock.with(meetings: []))]
+}
+
+test "cancelling keeps the sync up as it was" {
+  let view = render SyncUpDetail(sync_up: SyncUp.mock(Instant(0.0)), first_destination: .editing) with {
+    speech: FakeSpeech(),
+  }
+  view.find(.text_field, "Title").type("Something else")
+  view.find(.button, "Cancel").click()
+  expect view.events.is_empty
+  expect view.has(.heading, "Design")
+}
+
+test "a past meeting shows who was there and what was said" {
+  let mock = SyncUp.mock(Instant(1234567890000.0))
+  let view = render MeetingView(sync_up: mock, meeting: mock.meetings[0])
+  expect view.has(.heading, "February 6, 2009")
+  expect view.text.contains("Blob Esq") && view.text.contains("Lorem ipsum")
+}

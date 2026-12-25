@@ -104,6 +104,9 @@ mod card {
             self.sizes.insert(name, size);
             Texture(name)
         }
+        fn size(&mut self, _: Texture) -> Option<(u32, u32)> {
+            None
+        }
         fn write_texture(&mut self, _: Texture, _: u32, _: IRect, data: &[u8]) {
             self.bytes += data.len();
         }
