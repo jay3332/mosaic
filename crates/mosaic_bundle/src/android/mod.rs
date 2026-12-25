@@ -152,6 +152,12 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             root.push(one.with("required", false));
         }
     }
+    if app.plays_in_background {
+        for name in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"] {
+            let name = format!("android.permission.{name}");
+            root.push(Element::new("uses-permission").with("name", name));
+        }
+    }
 
     let mut all = Element::new("application")
         .with("label", app.name.as_str())
@@ -223,6 +229,15 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         }
     }
     all.push(activity);
+    if app.plays_in_background {
+        // It keeps the program alive while something plays. `Media.java` starts it.
+        let keeper = Element::new("service")
+            .with("name", "dev.mosaic.Media$Keeper")
+            .with("exported", false)
+            // `mediaPlayback`.
+            .with("foregroundServiceType", Value::Flags(2));
+        all.push(keeper);
+    }
     root.push(all);
     root
 }
@@ -501,6 +516,19 @@ mod tests {
     fn devices_without_a_part_get_the_app_too() {
         let has = in_manifest(|app| app.permissions = vec![(Permission::Camera, String::new())]);
         assert!(has("android.hardware.camera") && has("android.hardware.camera.autofocus"));
+    }
+
+    #[test]
+    fn only_what_plays_in_the_background_has_the_service_for_it() {
+        let texts = [
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+            "dev.mosaic.Media$Keeper",
+        ];
+        let has = in_manifest(|app| app.plays_in_background = true);
+        assert!(texts.iter().all(|text| has(text)));
+        let has = in_manifest(|_| ());
+        assert!(!texts.iter().any(|text| has(text)));
     }
 
     #[test]

@@ -232,7 +232,7 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn limit_width(&self, w: f32) -> f32 {
         if self.has(Flags::PLAIN) {
-            w
+            at_most(w, UNLIMITED)
         } else {
             self.limit_width_by_style(w)
         }
@@ -251,7 +251,7 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn limit_height(&self, h: f32) -> f32 {
         if self.has(Flags::PLAIN) {
-            h
+            at_most(h, UNLIMITED)
         } else {
             self.limit_height_by_style(h)
         }
@@ -275,21 +275,23 @@ impl<'a, T: Tree> Child<'a, T> {
     /// Width that goes with a height, for a node with a ratio.
     pub fn width_for(&self, height: f32) -> f32 {
         let ratio = self.cache.ratio.get();
-        if self.has(Flags::PICTURE) {
+        let width = if self.has(Flags::PICTURE) {
             at_least(height - self.style().inset_y(), 0.0) * ratio + self.style().inset_x()
         } else {
             height * ratio
-        }
+        };
+        at_most(width, UNLIMITED)
     }
 
     /// Height that goes with a width, for a node with a ratio.
     pub fn height_for(&self, width: f32) -> f32 {
         let ratio = self.cache.ratio.get();
-        if self.has(Flags::PICTURE) {
+        let height = if self.has(Flags::PICTURE) {
             at_least(width - self.style().inset_x(), 0.0) / ratio + self.style().inset_y()
         } else {
             width / ratio
-        }
+        };
+        at_most(height, UNLIMITED)
     }
 
     /// Natural and least width of the node's content, border and padding included, before `min_width` and `max_width`.

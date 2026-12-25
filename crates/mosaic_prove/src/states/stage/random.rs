@@ -144,11 +144,12 @@ pub(in crate::states) struct Seen {
 }
 
 /// Events that a person can bring about here.
-const EVENTS: [EventId; 10] = [
+const EVENTS: [EventId; 11] = [
     EventId::Change,
     EventId::Submit,
     EventId::Dismiss,
     EventId::Focus,
+    EventId::Blur,
     EventId::Hover,
     EventId::PointerDown,
     EventId::PointerUp,
@@ -224,7 +225,7 @@ impl Stage {
 impl Run<'_> {
     /// What has happened since the last time.
     fn seen(&mut self, by: By) -> Seen {
-        let now = self.cells();
+        let now = self.state().cells;
         let mut world = self.world.borrow_mut();
         let chance = world.chance.as_mut().expect("it is random");
         let calls = std::mem::take(&mut chance.calls);

@@ -41,6 +41,10 @@ pub(crate) struct Shaper {
     rules: Map<(FontId, Script), Rules>,
 }
 
+/// Most lookups of a feature, and most parts that they have together. Fonts have a few dozen. All of them are asked for
+/// each pair of letters, and a small damaged font could have millions.
+const MANY: usize = 1024;
+
 /// Lookups of some features for a script, in the order they are applied.
 fn lookups(
     scripts: &ScriptList<'_>,
@@ -62,12 +66,23 @@ fn lookups(
         if wanted.iter().any(|w| record.feature_tag() == Tag::new(w))
             && let Ok(feature) = record.feature(features.offset_data())
         {
-            out.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
+            let room = MANY.saturating_sub(out.len());
+            let indices = feature.lookup_list_indices().iter();
+            out.extend(indices.map(|i| i.get()).take(room));
         }
     }
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// Leaves out the last lookups if all of them together have too many parts.
+fn shorten(lookups: &mut Vec<u16>, parts: impl Fn(usize) -> Option<usize>) {
+    let mut sum = 0;
+    lookups.retain(|index| {
+        sum += parts(usize::from(*index)).unwrap_or(1);
+        sum <= MANY
+    });
 }
 
 impl Rules {
@@ -79,11 +94,27 @@ impl Rules {
         {
             out.kern = lookups(&scripts, &features, script, &[b"kern"]);
             out.mark = lookups(&scripts, &features, script, &[b"mark", b"mkmk"]);
+            let list = gpos.lookup_list().map(|l| l.lookups());
+            let parts = |n: usize| match list.as_ref().ok()?.get(n).ok()?.subtables().ok()? {
+                PositionSubtables::Pair(all) => Some(all.len()),
+                PositionSubtables::MarkToBase(all) => Some(all.len()),
+                PositionSubtables::MarkToMark(all) => Some(all.len()),
+                _ => Some(0),
+            };
+            shorten(&mut out.kern, parts);
+            shorten(&mut out.mark, parts);
         }
         if let Ok(gsub) = tables.gsub()
             && let (Ok(scripts), Ok(features)) = (gsub.script_list(), gsub.feature_list())
         {
             out.tabular = lookups(&scripts, &features, script, &[b"tnum"]);
+            let list = gsub.lookup_list().map(|l| l.lookups());
+            shorten(&mut out.tabular, |n| {
+                match list.as_ref().ok()?.get(n).ok()?.subtables().ok()? {
+                    SubstitutionSubtables::Single(all) => Some(all.len()),
+                    _ => Some(0),
+                }
+            });
         }
         out.old_kern = out.kern.is_empty() && tables.kern().is_ok();
         out
@@ -440,7 +471,7 @@ fn kerning(
             return 0.0;
         };
         let mut sum = 0;
-        for subtable in kern.subtables().flatten() {
+        for subtable in kern.subtables().flatten().take(MANY) {
             if !subtable.is_horizontal() || subtable.is_cross_stream() || subtable.is_variable() {
                 continue;
             }

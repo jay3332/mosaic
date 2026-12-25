@@ -778,7 +778,7 @@ fn scroll(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     };
     let mut container = Look::new(container);
     set_edges(&mut container, state, PADDING, PADS);
-    if form.scrolls_itself() {
+    if form == Form::ScrollSelf {
         container.add(scroller);
         // Views stick to the edge itself, not to the padding.
         let sticks = [
@@ -805,7 +805,6 @@ fn scroll(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     let scroller = Look::new(scroller);
     match form {
         Form::Scroll2 | Form::ScrollSelf => vec![view, container],
-        Form::ScrollBoxed => vec![view, container, Look::new(C::COLUMN.with(C::Z))],
         Form::Around3 => vec![view, scroller],
         Form::Around2 => vec![view],
         _ => vec![view, scroller, container],

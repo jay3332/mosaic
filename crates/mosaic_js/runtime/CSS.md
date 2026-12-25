@@ -70,8 +70,8 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 
 | Kind | |
 |---|---|
-| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none` |
-| `Icon` | `<path d>` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
+| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
+| `Icon` | `<path d>` in something of the class `icon` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, which an `<svg>` in the view inherits, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
 | `Column` with `lazy` | `eachLazy` |
 | `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
 | `Layer` | `<div popover=manual>` → `openLayer`, or `<dialog>` with `modal` → `openModal`; `anchor`, `gap`, `dismiss` are its arguments. The runtime sets `--aw` and `--ah` where css-mapping.md wants them. `scrim` → `--scrim`, which `::backdrop` inherits. `hover_only` → `hint`, and `pointer-events: none` |
@@ -157,7 +157,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `expanded` | `aria-expanded`, and `aria-haspopup` with the role of a layer that is attached to it |
 | `disabled` | `disabled` on `<button>`, `<input>`, `<textarea>`, `<fieldset>`; otherwise `aria-disabled=true` |
 | `live` | `aria-live=polite`, `assertive`. A view that appears with it → `announce(el, urgent)` when it is made |
-| `focusable` | `tabindex=0`, unless the element has it anyway |
+| `focusable` | `tabindex=0`, unless the element has it anyway. In Chromium an element that scrolls is a stop for Tab too, if nothing in it can have the focus. In a `Scroll` of several elements that is another one than the view, which then isn't `focused`. Leave it so: keys scroll only there, and with `tabindex=-1` a click would give it the focus instead of the view |
 | `tab_index` | `tabindex` |
 | `autofocus` | `autofocus(el)`. Not the attribute, which works only once |
 | `focus_group` | `el._group = 0`, `1` or `2` |

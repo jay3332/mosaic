@@ -326,3 +326,106 @@ template Round for Button { set radius = radius.full }
 >> call.arguments 4:13 `3`: `Round` takes no arguments, and is given 1
 >> name.unknown 5:17 `Buton`: there is no component `Buton` here
 >>   fix (likely): use `Button`: 5:17 `Buton` -> `Button`
+
+## the size of the component
+component Panel {
+  property title: string
+  property dense: bool = false
+  event close()
+
+  Column(width: .fill, pad: if dense { space.sm } else { space.lg }) {
+    Text(title)
+    Button("Close", on click => close())
+  }
+}
+
+template Narrow(limit: px) for Panel {
+  set pad = space.md
+  when self.width < 400px { set pad = space.sm  set dense = true }
+  when self.width < limit { set opacity = 90% }
+}
+
+component Bar {
+  state open: bool = false
+  state limit: px = 200px
+
+  Column {
+    Panel(title: "One", use Narrow(300px), on close => open = !open)
+    Panel(title: "Two", use Narrow(300px), on close => open = false)
+    Panel(title: "Three", use Narrow(limit), on close => limit += 10px, when open { set opacity = 50% })
+  }
+}
+
+## the size of a component that its content decides
+component Panel {
+  property title: string
+
+  Column { Text(title) }
+}
+
+template Narrow for Panel {
+  when self.width < 400px { set pad = space.sm }
+}
+
+component Bar { Panel(title: "One", use Narrow) }
+>> layout.cyclic 11:41 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
+>>   4:3 `Column`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 4:9 `` -> `(width: .fill)`
+
+## the size of something that is built in
+template Narrow for Column {
+  when self.width < 400px { set gap = space.sm }
+}
+
+template Low for View {
+  when self.height < 400px { set opacity = 50% }
+}
+>> template.property 2:8 `self.width`: only components know their size, and `Column` is a view that is built in
+>>   note: make a component that shows it, which can use its own `self.width`, or use `window.width`
+>> template.property 6:8 `self.height`: only components know their size, and `View` is a view that is built in
+>>   note: make a component that shows it, which can use its own `self.height`, or use `window.height`
+
+## a template that knows the size gives a name too
+component Press {
+  event click()
+  Box(role: .button, width: .fill, focusable: true, on click => click())
+}
+
+template Named(name: string) for Press {
+  set label = name
+  when self.width < 40px { set opacity = 50% }
+}
+
+component Bar {
+  state count: int = 0
+  Column { Press(use Named("Close"), on click => count += 1) }
+}
+
+## the size of a component that its content decides, and that it needs itself
+component Panel {
+  property title: string
+
+  Column(pad: if self.width < 100px { 0px } else { space.md }) { Text(title) }
+}
+
+template Narrow for Panel {
+  when self.width < 400px { set pad = space.sm }
+}
+
+component Bar { Panel(title: "One", use Narrow) }
+>> layout.cyclic 4:18 `self.width`: `self.width` is only known if the width of `Panel` doesn't depend on what it shows
+>>   4:3 `Column`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 4:62 `` -> `, width: .fill`
+
+## a template decides the size with the size
+component Panel {
+  Column(width: .fill) { Text("a") }
+}
+
+template Narrow for Panel {
+  when self.width < 400px { set width = .hug }
+}
+
+component Bar { Column { Panel(use Narrow) Panel(use Narrow, opacity: 50%) } }
+>> layout.cyclic 9:36 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
+>>   6:41 `.hug`: this decides the width, and needs `self.width` itself

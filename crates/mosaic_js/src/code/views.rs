@@ -49,6 +49,11 @@ impl Gen<'_> {
         self.missing(&format!("the event `{name}`"))
     }
 
+    /// `dark`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
+    pub(super) fn setting(&mut self, name: &str, _: js::Expr) -> js::Expr {
+        self.missing(&format!("`{name}` for a test"))
+    }
+
     /// A function of the library about views, canvases, layouts, themes or tests of views.
     pub(super) fn view_intrinsic(&mut self, name: &str, _: Vec<js::Expr>) -> js::Expr {
         self.missing(&format!("`{name}`"))

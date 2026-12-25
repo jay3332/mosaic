@@ -1,0 +1,87 @@
+Positions in lists and texts, which can be any whole number.
+
+## every whole number is a position
+type Small = uint8 where self < 10
+func f(xs: List<string>, a: int8, b: int16, c: int64, d: uint8, e: uint16, g: uint32, h: uint64, i: Small) -> List<string> {
+  return [xs[a], xs[b], xs[c], xs[d], xs[e], xs[g], xs[h], xs[i], xs[g & 0xff], xs[c + 1], xs[h / 2]]
+}
+func g(xs: Bytes, text: string, a: int64, b: uint32) -> List<uint8> {
+  var ys = xs.slice(a)
+  ys[b] = 3
+  ys[a] += 1
+  ys.insert(4, at: b)
+  let last = ys.remove(at: a)
+  print("${ys.get(a) ?? 0} ${ys.slice(b, a).count} ${text.slice(a)} ${text.slice(1, b)} $last")
+  return ys
+}
+struct Table { rows: List<List<int>>, first: Table2? }
+struct Table2 { rows: List<int> }
+func h(table: Table, a: uint32, b: int64?) -> (Table, int) {
+  var t = table
+  t.rows[a][a + 1] *= 2
+  t.first?.rows[a] = 1
+  t.first?.rows[b ?? 0] += 1
+  return (t, t.rows[b ?? 0].count)
+}
+
+## what is no whole number, and what is no position
+func f(xs: List<int>, text: string, a: float, b: int64, c: int64?) -> int {
+  let filled = List.filled(b, 0)
+  let start = text.index_of("a", from: b)
+  let taken = xs.take(b)
+  print("${filled.count} ${start ?? 0} ${taken.count}")
+  return xs[a] + xs["a"] + xs[c] + xs[none] + xs[4294967296] + (xs.get(a) ?? 0)
+}
+func at(xs: List<int>, index: int) -> int = xs[index]
+func g(xs: List<int>, b: int64) -> int = at(xs, index: b)
+>> type.mismatch 2:28 `b`: this is an `int64`, and an `int` is expected
+>>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 2:28 `b` -> `b.to_int() ?? 0`
+>> type.mismatch 3:40 `b`: this is an `int64`, and an `int` is expected
+>>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 3:40 `b` -> `b.to_int() ?? 0`
+>> type.mismatch 4:23 `b`: this is an `int64`, and an `int` is expected
+>>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 4:23 `b` -> `b.to_int() ?? 0`
+>> type.mismatch 6:13 `a`: this is a `float`, and an `int` is expected
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 6:13 `a` -> `a.round()`
+>> type.mismatch 6:21 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> type.mismatch 6:31 `c`: this is an `int64?`, and an `int` is expected
+>> type.mismatch 6:39 `none`: an `int` is always there, so it can't be `none`
+>>   note: `int?` is the type of an `int` or `none`
+>> number.range 6:50 `4294967296`: `4294967296` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `int64` holds larger numbers: `let n: int64 = …`
+>> type.mismatch 6:72 `a`: this is a `float`, and an `int` is expected
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 6:72 `a` -> `a.round()`
+>> type.mismatch 9:56 `b`: this is an `int64`, and an `int` is expected
+>>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 9:56 `b` -> `b.to_int() ?? 0`
+
+## a constant outside of the list
+const a: int64 = 4294967296
+const b = [1, 2][a]
+>> const.stops 2:11 `[1, 2][a]`: the constant `b` can't be computed, because an index isn't in its list
+
+## a negative one
+const a: int8 = -1
+const b = [1, 2][a]
+>> const.stops 2:11 `[1, 2][a]`: the constant `b` can't be computed, because an index isn't in its list
+
+## what comes out
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+const xs = ["a", "b", "c"]
+const big: int64 = 4294967296
+const t1 = eq("${xs[int8(1)]}${xs[int64(2)]}${xs[uint8.from(0) ?? 9]}", "bca")
+const t2 = eq("${xs.get(big) ?? "-"}${xs.get(-big) ?? "-"}${xs.get(big - big) ?? "-"}", "--a")
+const t3 = eq("${xs.slice(-big, big).join()} ${xs.slice(big).count} ${"abc".slice(int64(1), big)} ${"abc".slice(-big, -big)}.", "abc 0 bc .")
+func changed(at: uint32, more: int64) -> string {
+  var ys = xs
+  ys[at] += "!"
+  ys.insert("x", at: more)
+  let gone = ys.remove(at: at)
+  return "${ys.join(",")} $gone"
+}
+const t4 = eq(changed(uint32.from(1) ?? 0, 3), "a,c,x b!")

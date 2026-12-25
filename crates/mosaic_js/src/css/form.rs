@@ -27,8 +27,6 @@ pub enum Form {
     Scroll2,
     /// The view, and what holds the children and scrolls.
     ScrollSelf,
-    /// The same, with an element around the only child, whose height follows from its width.
-    ScrollBoxed,
     /// The view and what scrolls. The only child is a `Column` that stands for what holds the children.
     Around3,
     /// The view, which scrolls. The only child as above.
@@ -40,7 +38,7 @@ impl Form {
     pub const fn count(self) -> usize {
         match self {
             Self::One | Self::Around2 => 1,
-            Self::Scroll3 | Self::ScrollBoxed => 3,
+            Self::Scroll3 => 3,
             _ => 2,
         }
     }
@@ -71,11 +69,6 @@ impl Form {
         self.count() - 1
     }
 
-    /// Whether the children are in the element that scrolls, or in one in it.
-    pub(crate) const fn scrolls_itself(self) -> bool {
-        matches!(self, Self::ScrollSelf | Self::ScrollBoxed)
-    }
-
     pub(crate) const fn is_around(self) -> bool {
         matches!(self, Self::Around2 | Self::Around3)
     }
@@ -84,7 +77,7 @@ impl Form {
     pub const fn scroller(self) -> Option<usize> {
         match self {
             Self::Scroll2 | Self::Around2 => Some(0),
-            Self::Scroll3 | Self::ScrollSelf | Self::ScrollBoxed | Self::Around3 => Some(1),
+            Self::Scroll3 | Self::ScrollSelf | Self::Around3 => Some(1),
             _ => None,
         }
     }

@@ -3,8 +3,7 @@
 use mosaic_paint::IRect;
 
 use super::Screen;
-use super::out::reduce;
-use crate::color::OWN;
+use crate::color::{Depth, OWN};
 use crate::grid::Cell;
 
 /// Rows that moved within an area.
@@ -40,28 +39,24 @@ impl Screen {
         }
     }
 
-    /// How many cells would have to be sent if the terminal moved an area.
+    /// About how many cells would have to be sent if the terminal moved an area. Only a guess, because it has to be quick:
+    /// colors of letters aren't looked at, and no colors at all if there are few, as cells have others then.
     fn different(&self, area: IRect, by: i32) -> i32 {
-        let look = self.look();
-        let mut count = 0;
-        for y in area.top..area.bottom {
+        let has_all = self.capabilities.colors == Depth::True;
+        let is_other = |a: &Cell, b: &Cell| (a.text != b.text) | (has_all & (a.bg != b.bg));
+        let blank = Cell::blank(OWN);
+        let count = |y: i32| {
             let back = self.back.row(y, area.left, area.right);
             let from = y - by;
             if from >= area.top && from < area.bottom {
                 let front = self.front.row(from, area.left, area.right);
                 let all = back.iter().zip(front);
-                count += all
-                    .filter(|(b, f)| b.text != f.text || reduce(b, &look, self.page) != **f)
-                    .count();
+                all.map(|(b, f)| u32::from(is_other(b, f))).sum::<u32>()
             } else {
-                let blank = Cell::blank(OWN);
-                count += back
-                    .iter()
-                    .filter(|b| reduce(b, &look, self.page) != blank)
-                    .count();
+                back.iter().map(|b| u32::from(is_other(b, &blank))).sum()
             }
-        }
-        count as i32
+        };
+        (area.top..area.bottom).map(count).sum::<u32>() as i32
     }
 
     fn send_scroll(&mut self, area: IRect, by: i32) {

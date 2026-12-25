@@ -699,9 +699,9 @@ fn borders_of_one_line() {
     }
 }
 
-/// The frame of what floats covers what is behind it, and the frame of what is in the window shows it.
+/// What fills a box goes up to its edges, and its frame is on that.
 #[test]
-fn frames_that_float() {
+fn frames_that_are_filled() {
     let look = DARK;
     let card = || look.card().size(80.0, 64.0);
     let floating = view(NodeKind::Layer)
@@ -723,8 +723,42 @@ fn frames_that_float() {
     let [inside, floats] = frames[..] else {
         panic!("not two frames in\n{}", screen.text());
     };
-    let bg = |y: usize| screen.cell(0, y).pen.bg;
-    assert_eq!(bg(inside), Color::Rgb(0xc0_2020));
-    assert_ne!(bg(floats), Color::Rgb(0xc0_2020));
-    assert_eq!(bg(floats), screen.cell(2, floats + 1).pen.bg);
+    for y in [inside, floats] {
+        let fill = &screen.cell(2, y + 1).pen.bg;
+        assert_ne!(*fill, Color::Rgb(0xc0_2020));
+        for (x, y) in [(0, y), (9, y), (0, y + 1), (9, y + 3)] {
+            assert_eq!(screen.cell(x, y).pen.bg, *fill, "{x}, {y}");
+        }
+    }
+}
+
+/// Small things that can be moved or chosen are told from what they are on in dark and light.
+#[test]
+fn small_controls() {
+    for look in [DARK, LIGHT] {
+        let page = look.window().width(160.0).with([
+            look.switch("On", true),
+            look.switch("Off", false),
+            look.checkbox("Sure", false),
+            look.slider(0.0),
+            look.slider(0.5),
+            look.slider(1.0),
+        ]);
+        let world = World::show(20, 12, &page);
+        let line = |y: usize| world.terminal.line(y);
+        let (_, on) = world.terminal.find("On").expect("a switch");
+        let (_, off) = world.terminal.find("Off").expect("a switch");
+        assert!(line(on).ends_with("  ▐▌"), "{}", line(on));
+        assert!(line(off).ends_with("▐▌"), "{}", line(off));
+        let (_, sure) = world.terminal.find("Sure").expect("a checkbox");
+        assert!(line(sure).starts_with("[]"), "{}", line(sure));
+        let sliders: Vec<_> = (sure + 1..12)
+            .map(line)
+            .filter(|line| line.contains('━'))
+            .collect();
+        assert_eq!(sliders.len(), 3, "{}", world.terminal.text());
+        for line in sliders {
+            assert!(line.contains("▐▌"), "{line}");
+        }
+    }
 }

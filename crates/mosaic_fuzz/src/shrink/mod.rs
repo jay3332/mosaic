@@ -235,9 +235,8 @@ fn can_be_reached(case: &Case) -> bool {
     let app = &case.program.parts[case.app];
     let mut covers = Covers(false);
     covers.walk_program(&case.program);
-    !covers.0
-        && matches!(
-            app.root.first(),
-            Some(View::Node(Node { name: "Scroll", .. }))
-        )
+    let scrolls = |node: &Node| {
+        node.name == "Scroll" && node.args.iter().any(|(name, _)| *name == Some("axis"))
+    };
+    !covers.0 && matches!(app.root.first(), Some(View::Node(node)) if scrolls(node))
 }
