@@ -23,13 +23,18 @@ pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
 }
 
 /// The kernels for [`lists`].
-pub fn shaders() -> Vec<Shader> {
+pub fn kernels() -> Vec<mosaic_shader::Kernel> {
     let program = compile(lists::SOURCE);
     let kernels = lists::KERNELS.iter().map(|(name, each)| {
         let made = mosaic_shader::Kernel::new(&program, find(&program, name), each);
-        shader_of(&made.unwrap_or_else(|problems| panic!("{problems:#?}")))
+        made.unwrap_or_else(|problems| panic!("{problems:#?}"))
     });
     kernels.collect()
+}
+
+/// What the runtime needs of them.
+pub fn shaders() -> Vec<Shader> {
+    kernels().iter().map(shader_of).collect()
 }
 
 /// Why a card may refuse a kernel.
@@ -122,6 +127,24 @@ impl<'a> Tasks<'a> {
         }
     }
 
+    /// Gives cards something else of each kernel. `make` also gets the name of its function.
+    pub fn change(&mut self, make: impl Fn(&str, &mosaic_shader::Kernel) -> Shader) {
+        for (order, task) in self.orders.iter_mut().zip(&self.tasks) {
+            order.shader = make(&task.case.name, &task.made);
+        }
+    }
+
+    /// Runs all orders on a card, and compares.
+    pub fn run(&self, compute: &mut Compute, judge: &mut Judge) -> usize {
+        let mut outcomes = Vec::new();
+        super::block_on(async {
+            for order in &self.orders {
+                outcomes.push(super::run(compute, order).await);
+            }
+        });
+        self.compare(judge, &outcomes)
+    }
+
     /// Compares what became of the orders. Cards that have room for less, or promise less about rounding, may refuse some: how many that were.
     pub fn compare(&self, judge: &mut Judge, outcomes: &[Outcome]) -> usize {
         assert_eq!(outcomes.len(), self.orders.len());
@@ -176,14 +199,7 @@ pub fn compare<'a>(
     program: &Program,
     cases: impl IntoIterator<Item = &'a Case>,
 ) -> usize {
-    let tasks = Tasks::new(program, cases);
-    let mut outcomes = Vec::new();
-    super::block_on(async {
-        for order in &tasks.orders {
-            outcomes.push(super::run(compute, order).await);
-        }
-    });
-    tasks.compare(judge, &outcomes)
+    Tasks::new(program, cases).run(compute, judge)
 }
 
 /// A way to a graphics card.

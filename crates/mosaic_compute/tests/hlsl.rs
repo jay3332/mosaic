@@ -1,26 +1,49 @@
-//! Runs the text that `mosaic_shader` writes for HLSL on graphics cards, and compares with the interpreter.
+//! Runs what `mosaic_shader` writes for HLSL on graphics cards, and compares with the interpreter.
 //!
 //! `dxc`, the compiler of Direct3D, also makes SPIR-V, so Vulkan runs what it has read. It is part of the SDK of Vulkan, and `DXC` says where it is if
-//! the system doesn't find it. Nothing in Mosaic uses HLSL yet, so every function gets a shader here that calls it for each item.
+//! the system doesn't find it. It has to make DXIL of the same text, too, which only Direct3D can run. Nothing in Mosaic uses HLSL yet.
 
 mod common;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
+use std::rc::Rc;
 
-use common::orders::{Way, cards};
+use common::branches::branches;
+use common::orders::{Tasks, Way, cards, kernels, shader_of};
+use common::shader::entries::{hlsl, results};
 use common::shader::random::{random_cases, seeds};
-use common::shader::{Case, Judge, call, cases, size};
-use common::{Order, Outcome, block_on, run};
+use common::shader::{Case, Judge, cases};
+use common::{Order, Outcome, block_on, lists, run, whole};
 use mosaic_compute::Shader;
 use mosaic_ir::Program;
-use mosaic_shader::{Language, Module, translate};
+use mosaic_shader::{Language, translate};
+
+/// For numbers with a point that follow their standard: without it, products and sums are joined, and comparisons with NaN turned around. It warns
+/// where a type isn't clear, and then often takes another one than C does.
+const ALWAYS: [&str; 6] = ["-Gis", "-WX", "-T", "cs_6_0", "-E", "mo_main"];
+/// The bindings of `mosaic_compute`: `b0`, then `u0` and `u1`, and then `t0` and so on. Vulkan 1.1 can't be asked for NaN without an extension, which
+/// this compiler forgets.
+const FOR_VULKAN: [&str; 8] = [
+    "-spirv",
+    "-fspv-target-env=vulkan1.2",
+    "-fvk-u-shift",
+    "1",
+    "0",
+    "-fvk-t-shift",
+    "3",
+    "0",
+];
 
 /// The compiler, and a folder for what it reads and writes, which goes away with this.
 struct Compiler {
     name: OsString,
     folder: PathBuf,
+    /// What it has made of each text.
+    made: RefCell<HashMap<String, Rc<[u32]>>>,
 }
 
 impl Compiler {
@@ -33,26 +56,47 @@ impl Compiler {
         let folder = format!("mosaic-hlsl-{test}-{}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
         std::fs::create_dir_all(&folder).expect("a folder");
-        Some(Self { name, folder })
+        Some(Self {
+            name,
+            folder,
+            made: RefCell::default(),
+        })
     }
 
-    fn compile(&self, name: &str, text: &str) -> Vec<u32> {
-        let [from, to] = ["kernel.hlsl", "kernel.spv"].map(|name| self.folder.join(name));
+    /// Makes DXIL, which is only looked at by the compiler itself, and SPIR-V.
+    fn compile(&self, name: &str, text: &str) -> Rc<[u32]> {
+        if let Some(words) = self.made.borrow().get(text) {
+            return words.clone();
+        }
+        let from = self.folder.join("kernel.hlsl");
         std::fs::write(&from, text).expect("there is room");
-        let done = Command::new(&self.name)
-            // Numbers with a point follow their standard. Vulkan 1.1 can't be asked for that without an extension, which this compiler forgets.
-            .args(["-spirv", "-fspv-target-env=vulkan1.2", "-Gis"])
-            // It warns where a type isn't clear, and then often takes another one than C does.
-            .arg("-WX")
-            .args(["-T", "cs_6_0", "-E", "mo_main", "-Fo"])
-            .args([&to, &from])
-            .output()
-            .expect("it was there");
-        let problems = String::from_utf8_lossy(&done.stderr);
-        assert!(done.status.success(), "{name}: {problems}\n{text}");
-        let bytes = std::fs::read(&to).expect("it was written");
-        let (words, _) = bytes.as_chunks();
-        words.iter().map(|word| u32::from_le_bytes(*word)).collect()
+        let make = |to: &str, more: &[&str]| {
+            let to = self.folder.join(to);
+            let done = Command::new(&self.name)
+                .args(ALWAYS)
+                .args(more)
+                .arg("-Fo")
+                .args([&to, &from])
+                .output()
+                .expect("it was there");
+            let problems = String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.success(), "{name}: {problems}\n{text}");
+            std::fs::read(&to).expect("it was written")
+        };
+        make("kernel.dxil", &[]);
+        let spirv = make("kernel.spv", &FOR_VULKAN);
+        let words = spirv.as_chunks().0.iter();
+        let words: Rc<[u32]> = words.map(|word| u32::from_le_bytes(*word)).collect();
+        self.made.borrow_mut().insert(text.into(), words.clone());
+        words
+    }
+
+    /// The same kernel, but as the compiler makes it.
+    fn shader(&self, name: &str, kernel: &mosaic_shader::Kernel) -> Shader {
+        Shader {
+            spirv: self.compile(name, &kernel.hlsl).to_vec().into(),
+            ..shader_of(kernel)
+        }
     }
 }
 
@@ -62,36 +106,18 @@ impl Drop for Compiler {
     }
 }
 
-/// A shader that calls the only function of a module for every item. The first word of a result says whether it stopped.
-fn text(module: &Module, columns: usize, results: usize) -> String {
-    let read = |k: usize| format!("mo_l0[row * {columns}u + {k}u]");
-    let write = |k: usize, word: &str| format!("mo_o[row * {results}u + {k}u] = {word};\n");
-    let body = Language::Hlsl.spell(&call(module, 0, &read, &write));
-    let functions = &module.text;
-    format!(
-        "{functions}
-[[vk::binding(0)]] cbuffer mo_numbers {{ uint4 mo_c; }};
-[[vk::binding(2)]] RWStructuredBuffer<uint> mo_o;
-[[vk::binding(3)]] StructuredBuffer<uint> mo_l0;
-[numthreads(64, 1, 1)] void mo_main(uint3 mo_g : SV_DispatchThreadID) {{
-if (mo_g.x >= mo_c.y) {{ return; }}
-uint row = mo_c.x + mo_g.x;
-{body}}}"
-    )
-}
-
-/// Runs all of these functions on every card with Vulkan.
+/// Runs all of these functions on every card with Vulkan, and compares every result and why a run stopped.
 fn compare(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Case]) {
     let made = cases.iter().map(|case| {
         let module = translate(program, &[case.func], Language::Hlsl).expect("it could be");
         // An item without any words is none.
         let columns = case.kinds.len().max(1);
-        let results = 1 + size(&module.functions[0].result);
+        let results = results(&module, 0);
         let mut words = case.inputs.concat();
         words.resize(columns * case.inputs.len(), 0);
-        let spirv = compiler.compile(&case.name, &text(&module, columns, results));
+        let spirv = compiler.compile(&case.name, &hlsl(&module, columns));
         let shader = Shader {
-            spirv: spirv.into(),
+            spirv: spirv.to_vec().into(),
             lists: vec![columns].into(),
             ..Shader::none(results)
         };
@@ -104,11 +130,7 @@ fn compare(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Ca
     });
     let made: Vec<_> = made.collect();
     for way in ways {
-        let mut judge = Judge {
-            language: "HLSL",
-            ..way.judge()
-        };
-        println!("with {:?}", way.compute.card_name());
+        let mut judge = judge(way);
         for (case, module, order) in &made {
             if !way.can_run(case) {
                 continue;
@@ -121,6 +143,25 @@ fn compare(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Ca
             });
         }
         judge.finish();
+    }
+}
+
+/// The same for whole kernels.
+fn compare_kernels(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Case]) {
+    for way in ways {
+        let mut judge = judge(way);
+        let mut tasks = Tasks::new(program, cases.iter().filter(|case| way.can_run(case)));
+        tasks.change(|name, kernel| compiler.shader(name, kernel));
+        tasks.run(&mut way.compute, &mut judge);
+        judge.finish();
+    }
+}
+
+fn judge(way: &Way) -> Judge {
+    println!("with {:?}", way.compute.card_name());
+    Judge {
+        language: "HLSL",
+        ..way.judge()
     }
 }
 
@@ -139,6 +180,14 @@ fn functions_do_the_same_as_in_the_interpreter() {
 }
 
 #[test]
+fn kernels_do_the_same() {
+    if let Some(compiler) = Compiler::new("kernels") {
+        let (program, cases) = cases();
+        compare_kernels(&compiler, &mut with_vulkan(), &program, &cases);
+    }
+}
+
+#[test]
 fn random_functions_do_the_same() {
     if let Some(compiler) = Compiler::new("random") {
         let mut ways = with_vulkan();
@@ -146,6 +195,49 @@ fn random_functions_do_the_same() {
             println!("seed {seed}");
             let (program, cases) = random_cases(seed, 60, true);
             compare(&compiler, &mut ways, &program, &cases);
+            compare_kernels(&compiler, &mut ways, &program, &cases);
+        }
+    }
+}
+
+#[test]
+fn short_branches_do_the_same() {
+    if let Some(compiler) = Compiler::new("branches") {
+        let mut ways = with_vulkan();
+        for seed in seeds() {
+            println!("seed {seed}");
+            let (program, cases) = branches(seed, 120);
+            compare_kernels(&compiler, &mut ways, &program, &cases);
+        }
+    }
+}
+
+#[test]
+fn whole_lists_do_the_same() {
+    if let Some(compiler) = Compiler::new("whole") {
+        whole::every_item_reads_what_it_likes(with_vulkan(), &|name, kernel| {
+            compiler.shader(name, kernel)
+        });
+    }
+}
+
+#[test]
+fn long_lists_do_the_same() {
+    if let Some(compiler) = Compiler::new("lists") {
+        let names = lists::KERNELS.iter().map(|(name, _)| name);
+        let shaders = names
+            .zip(kernels())
+            .map(|(name, k)| compiler.shader(name, &k));
+        let shaders: Vec<_> = shaders.collect();
+        for mut way in with_vulkan() {
+            let (name, is_card, compute) = (way.name, way.is_card, &mut way.compute);
+            block_on(async {
+                lists::long_lists_in_many_pieces(name, is_card, compute, &shaders).await;
+                lists::the_first_item_that_stops(name, is_card, compute, &shaders).await;
+                lists::loops_may_be_long(name, is_card, compute, &shaders).await;
+                lists::structures_go_there_and_back(name, is_card, compute, &shaders).await;
+                lists::the_most_arguments(name, is_card, compute, &shaders).await;
+            });
         }
     }
 }

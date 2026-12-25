@@ -84,3 +84,27 @@ if (row >= {rows}u) {{ return; }}
         body = Language::Wgsl.spell(&body),
     )
 }
+
+/// A compute shader for the only function of a module, whose arguments have so many words. The registers and the numbers for all items are those of a
+/// `mosaic_shader::Kernel`, but no item says that it stopped.
+pub fn hlsl(module: &Module, columns: usize) -> String {
+    let results = results(module, 0);
+    let body = call(
+        module,
+        0,
+        &|k| format!("mo_l0[row * {columns}u + {k}u]"),
+        &|k, word| format!("mo_o[row * {results}u + {k}u] = {word};\n"),
+    );
+    format!(
+        "{}cbuffer mo_Numbers : register(b0) {{ uint4 mo_c; }};
+RWStructuredBuffer<uint> mo_o : register(u1);
+StructuredBuffer<uint> mo_l0 : register(t0);
+[numthreads(64, 1, 1)] void mo_main(uint3 mo_g : SV_DispatchThreadID) {{
+if (mo_g.x >= mo_c.y) {{ return; }}
+uint row = mo_c.x + mo_g.x;
+{body}}}
+",
+        module.text,
+        body = Language::Hlsl.spell(&body),
+    )
+}
