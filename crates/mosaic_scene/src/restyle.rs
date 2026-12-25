@@ -701,11 +701,22 @@ impl Scene {
         }
         // It is as large as a line of text, whatever it shows, but nothing has no size.
         let resized = old.is_some() != new.is_some();
+        // One that is mirrored is turned the other way.
+        let is_turned = node.is_mirrored() != new.as_ref().is_some_and(|new| new.mirrored);
+        if is_turned {
+            self.remember(ix);
+        }
+        let node = &mut self.nodes[ix];
         node.content = new.map_or(Content::None, Content::Icon);
         if resized {
             self.mark_layout(ix, false);
         }
-        self.mark_paint(ix, Flags::REPAINT);
+        let what = if is_turned {
+            Flags::REPAINT.and(Flags::MOVED)
+        } else {
+            Flags::REPAINT
+        };
+        self.mark_paint(ix, what);
     }
 }
 

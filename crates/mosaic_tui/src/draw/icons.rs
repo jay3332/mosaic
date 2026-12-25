@@ -120,7 +120,7 @@ fn find_general(name: &str) -> Option<&'static str> {
     find(general).or_else(|| find_general(general))
 }
 
-/// One or two characters for an icon that is turned by some degrees, and before that shown the other way round if it is
+/// One or two characters for an icon that is turned by some degrees, and then shown the other way round if it is
 /// `mirrored`.
 pub(crate) fn symbol(name: &str, mirrored: bool, turn: f32) -> &'static str {
     if name.starts_with("loader") {
@@ -143,10 +143,10 @@ pub(crate) fn symbol(name: &str, mirrored: bool, turn: f32) -> &'static str {
     };
     for all in [&ARROWS[..], &CHEVRONS[..]] {
         if let Some(at) = all.iter().position(|c| *c == found) {
-            // The first one points up, and stays.
-            let at = if mirrored { all.len() - at } else { at };
             let steps = (turn.rem_euclid(360.0) / 360.0 * all.len() as f32).round() as usize;
-            return all[(at + steps) % all.len()];
+            let at = (at + steps) % all.len();
+            // The first one points up, and stays.
+            return all[if mirrored { all.len() - at } else { at } % all.len()];
         }
     }
     let pair = PAIRS.iter().find(|pair| mirrored && pair.contains(&found));
@@ -194,7 +194,7 @@ mod tests {
             ("arrow-up", 0.0, "↑"),
             ("arrow-down-left", 0.0, "↘"),
             ("chevron-left", 0.0, "▸"),
-            ("chevron-right", 90.0, "▴"),
+            ("chevron-right", 90.0, "▾"),
             ("chevrons-right", 0.0, "«"),
             ("arrow-left-to-line", 0.0, "⇥"),
             ("check", 0.0, "✓"),

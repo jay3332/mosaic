@@ -142,11 +142,14 @@ fn a_part_can_be_raised_and_have_a_small_font() {
 
 #[test]
 fn icons_that_point_sideways_turn_round() {
-    let of = |can_mirror, is_mirrored, more: Option<(PropId, Expr)>| {
+    let data = |is_mirrored| {
         let parts = [string("x"), float(24.0), string("x"), float(2.0), case(0)];
         let mut data = parts.to_vec();
         data.push(boolean(is_mirrored));
-        let mut values = vec![(PropId::Data, structure(data))];
+        structure(data)
+    };
+    let of = |can_mirror, is_mirrored, more: Option<(PropId, Expr)>| {
+        let mut values = vec![(PropId::Data, data(is_mirrored))];
         values.extend(more);
         rules(NodeKind::Icon, can_mirror, values)
     };
@@ -164,6 +167,21 @@ fn icons_that_point_sideways_turn_round() {
     ] {
         assert!(!other.contains("--flip"), "{other}");
     }
+    // It is turned first and mirrored then, which is the same as turning it the other way.
+    let turns = |mirrored: bool, turn: f64| {
+        let values = vec![
+            (PropId::Data, data(mirrored)),
+            (PropId::Rotate, float(turn)),
+        ];
+        rules(NodeKind::Icon, true, values)
+    };
+    let turned = turns(true, 90.0);
+    assert!(
+        turned.contains("rotate:calc(var(--flip,1)*90deg)"),
+        "{turned}"
+    );
+    assert!(turns(false, 90.0).contains("rotate:90deg"));
+    assert!(!turns(true, 0.0).contains("rotate"));
     // It is as large as a line of the text around it.
     assert_eq!(of(false, true, None), ".a{height:1lh;width:1lh;--icon:1lh}");
 }

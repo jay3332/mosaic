@@ -67,7 +67,7 @@ Row {
 }
 ```]
 
-*Direction.* `start` is left when the writing direction is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Texts, pictures and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as that of an arrow to the next page does, and its `mirror` isn't `false`: then it is painted the other way round in its place.
+*Direction.* `start` is left when the writing direction is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Texts, pictures and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as that of an arrow to the next page does, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_right` with `rotate: 90deg` points down in both directions.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.

@@ -784,6 +784,7 @@ impl Scene {
             layer: node
                 .layer()
                 .map_or((Point::default(), true), |l| (l.at, l.open)),
+            mirrored: node.is_mirrored(),
         };
         self.old.insert(ix, old);
     }

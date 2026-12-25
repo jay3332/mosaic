@@ -30,6 +30,8 @@ pub enum Format {
     Whole,
     /// An angle in degrees.
     Degrees,
+    /// Degrees of an icon that may be mirrored: it is turned the other way then.
+    IconDegrees,
     /// A color.
     Color,
     /// The word with the number of an enum's case.
@@ -150,6 +152,10 @@ impl Reading {
                 "0" => "0deg".into(),
                 n => format!("{n}deg"),
             },
+            Format::IconDegrees => match number(float(e)).as_str() {
+                "0" => "0deg".into(),
+                n => icon_degrees(n),
+            },
             Format::Color => color(value::rgba(e)),
             Format::Word(words) => {
                 let case = case(e).map_or(0, |(case, _)| case as usize);
@@ -185,6 +191,7 @@ impl Reading {
             Format::SignedNumber | Format::Whole => v,
             Format::Count => format!("Math.min(Math.max({v},1),1e3)"),
             Format::Degrees => format!("{v}+'deg'"),
+            Format::IconDegrees => format!("'{}'", icon_degrees(&format!("'+{v}+'"))),
             Format::Color => call("hex", ""),
             Format::Word(words) => {
                 let apart = if words.iter().any(|w| w.contains(' ')) {
@@ -210,6 +217,11 @@ impl Reading {
             Format::Motion => call("motionText", ""),
         }
     }
+}
+
+/// An icon is turned first and mirrored then. A browser does it the other way round, so there it is turned the other way.
+pub(crate) fn icon_degrees(degrees: &str) -> String {
+    format!("calc(var(--flip,1)*{degrees}deg)")
 }
 
 /// -1 where the page runs from right to left.

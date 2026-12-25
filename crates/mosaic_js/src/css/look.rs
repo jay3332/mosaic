@@ -179,10 +179,14 @@ pub(crate) fn add(
     if is_picture {
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
     }
+    let degrees = match setting.normal.flips {
+        true => Format::IconDegrees,
+        false => Format::Degrees,
+    };
     for (prop, name, format, usual) in [
         (PropId::Cursor, "cursor", Format::Word(CURSORS), NOTHING),
         (PropId::Scale, "scale", Format::SignedNumber, "1"),
-        (PropId::Rotate, "rotate", Format::Degrees, "0deg"),
+        (PropId::Rotate, "rotate", degrees, "0deg"),
     ] {
         if let Some(text) = state.text(prop, format).filter(|text| text != usual) {
             look.set(name, text);

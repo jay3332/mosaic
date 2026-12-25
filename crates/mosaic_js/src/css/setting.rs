@@ -14,7 +14,7 @@ use super::motion::{Normal, Opacity, Transition};
 use super::slot::Part;
 use super::state::{Hole, State, Val};
 use super::theme::named_token;
-use super::value::{bare, case, float, ligatures, parts, tabular, tracking};
+use super::value::{bare, boolean, case, float, ligatures, parts, tabular, tracking};
 use super::view::{Block, ViewId};
 use super::web::Web;
 use super::when::{Fact, What};
@@ -97,8 +97,28 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
     out
 }
 
+/// Whether this is an icon that is mirrored in some state, on a page that may run from right to left.
+fn flips(css: &Css<'_>, web: &Web<'_, '_>, group: &[ViewId]) -> bool {
+    let values = |prop: PropId| {
+        let blocks = group.iter().flat_map(|view| &web.blocks[view.index()]);
+        blocks.flat_map(move |block| block.values.iter().filter(move |(p, _)| *p == prop))
+    };
+    // What isn't a constant can be both.
+    let can_be = |value: &Option<Val>, is: bool, part: Part| match value {
+        Some(Val::Const(constant)) => boolean(part.of(constant.expr())) == is,
+        Some(_) => true,
+        None => false,
+    };
+    let mut data = values(PropId::Data);
+    let mut mirror = values(PropId::Mirror).peekable();
+    css.options.can_mirror
+        && group.iter().any(|view| web.kind(*view) == NodeKind::Icon)
+        && data.any(|(_, value)| can_be(value, true, Part::IconMirrored))
+        && (mirror.peek().is_none() || mirror.any(|(_, value)| can_be(value, true, Part::Whole)))
+}
+
 /// What the views of one element look like in every state, as far as `enter` and `exit` add to it.
-fn normal(web: &Web<'_, '_>, group: &[ViewId]) -> Normal {
+fn normal(web: &Web<'_, '_>, group: &[ViewId], flips: bool) -> Normal {
     let always = |prop: PropId, usual: f64| {
         let mut own = None;
         for block in group.iter().flat_map(|view| &web.blocks[view.index()]) {
@@ -121,6 +141,7 @@ fn normal(web: &Web<'_, '_>, group: &[ViewId]) -> Normal {
         opacity: opacity.map_or(Opacity::Varies, Opacity::Always),
         scale: always(PropId::Scale, 1.0).unwrap_or(1.0),
         rotate: always(PropId::Rotate, 0.0).unwrap_or(0.0),
+        flips,
     }
 }
 
@@ -195,7 +216,7 @@ pub(super) fn settings(
                 .map(|comp| css.read.mark(Hole::Container(comp.0)));
             names.collect::<Vec<_>>().join(" ")
         });
-        let normal = normal(web, group);
+        let normal = normal(web, group, flips(css, web, group));
         let says_opacity = asks_opacity(css, group, normal.opacity);
         let is_left = group
             .iter()
@@ -282,7 +303,7 @@ fn is_lower(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Option<bool> {
 /// All fonts of the program. `None` is one that it computes.
 fn fonts(css: &Css<'_>) -> Vec<Option<Expr>> {
     let mut out = given(css, PropId::Font);
-    for id in named_token(css.program, "font.body") {
+    if let Some(id) = named_token(css.program, "font.body") {
         out.extend(css.read.themes.values(id).into_iter().map(Some));
     }
     out.retain(|font| font.as_ref().is_none_or(|e| !parts(e).is_empty()));

@@ -2,6 +2,7 @@
 
 use mosaic_ir::Expr;
 
+use super::slot::icon_degrees;
 use super::text::{number, px, seconds};
 use super::value::{boolean, case, float, parts};
 
@@ -138,6 +139,8 @@ pub(crate) struct Normal {
     pub scale: f64,
     /// In degrees.
     pub rotate: f64,
+    /// It is an icon that may be mirrored.
+    pub flips: bool,
 }
 
 impl Default for Normal {
@@ -146,6 +149,7 @@ impl Default for Normal {
             opacity: Opacity::Always(1.0),
             scale: 1.0,
             rotate: 0.0,
+            flips: false,
         }
     }
 }
@@ -270,7 +274,11 @@ impl Transition {
             text.push(format!("scale({})", number(self.scale)));
         }
         if self.rotate != 0.0 {
-            text.push(format!("rotate({}deg)", number(self.rotate)));
+            let angle = number(self.rotate);
+            text.push(match normal.flips {
+                true => format!("rotate({})", icon_degrees(&angle)),
+                false => format!("rotate({angle}deg)"),
+            });
         }
         (!text.is_empty()).then(|| text.join(" "))
     }
