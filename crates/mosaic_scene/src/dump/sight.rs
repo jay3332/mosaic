@@ -268,7 +268,7 @@ impl<'a> Sight<'a> {
     fn write_lines(&mut self, node: &Node) -> Range<usize> {
         let from = self.lines.len();
         let geometry = self.scene.geometry();
-        let [top, right, bottom, left] = geometry.insets(&node.layout);
+        let [top, right, bottom, left] = geometry.insets(node);
         let r = node.rect();
         let width = r.width - left - right;
         let (block, x, y, within) = match &node.content {

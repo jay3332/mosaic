@@ -21,7 +21,7 @@ use mosaic_ir::{
 
 use crate::dialect::indented;
 use crate::shape::{Shape, Shapes, plain};
-use crate::{Function, Input, Language, Site, Source, library};
+use crate::{Function, Input, Language, Site, Source, branches, library};
 use body::Body;
 pub(crate) use expr::known_float;
 
@@ -451,14 +451,18 @@ impl<'a> Lower<'a> {
         for number in 0..self.shapes.buffers.len() {
             types += &format!("uint mo_n{number};\n");
         }
-        let rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
+        let types = types + "};\n";
+        let mut rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
+        if language.can_mix_up() {
+            rest = branches::keep(&rest, &types);
+        }
         let spell = |text: &str| language.spell(&indented(text));
         let sight = match sight {
             Some(sight) => sight(&rest, &self.inputs()),
             None => Default::default(),
         };
         // The last structure is that of `run`, where the rest of its members go before the end.
-        let types = spell(&(types + "};\n"));
+        let types = spell(&types);
         let (types, end) = types.split_at(types.rfind('}').expect("it is there"));
         let buffers = 0..self.shapes.buffers.len();
         let buffers: String = match language {
