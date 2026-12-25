@@ -341,9 +341,16 @@ impl<'a> Checker<'a> {
                 continue;
             }
             // Nearly no component has anything to do with pictures.
-            let mut called = Called(Vec::new());
+            let mut called = Called {
+                at: comp.span,
+                found: Vec::new(),
+            };
             called.component(comp);
-            if !called.0.iter().any(|func| reads.readers.contains(func)) {
+            if !called
+                .found
+                .iter()
+                .any(|(func, _)| reads.readers.contains_key(func))
+            {
                 continue;
             }
             let mut comp = comp.clone();
