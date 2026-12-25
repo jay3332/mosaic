@@ -101,6 +101,10 @@ impl Machine<'_> {
             }
             CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
             CellKind::SelfHeight => Value::Num(self.instance_size(&instance, false)),
+            CellKind::SelfIs(_) => {
+                self.changing.push((home.clone(), id));
+                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
+            }
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
             CellKind::Service(service, index) => self.service_cell(*service, *index),
             CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {

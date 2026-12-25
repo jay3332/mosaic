@@ -42,6 +42,7 @@ impl Group {
             P::Width | P::Height | P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight => {
                 Self::Layout
             }
+            P::MinWidthSize | P::MaxWidthSize | P::MinHeightSize | P::MaxHeightSize => Self::Layout,
             P::Fill | P::Aspect | P::AlignSelf | P::ColumnSpan | P::RowSpan | P::Sticky => {
                 Self::Layout
             }
@@ -146,6 +147,7 @@ pub(crate) struct Asks {
     pub state: u8,
     pub dark: bool,
     pub reduced_motion: bool,
+    pub can_hover: bool,
     pub self_width: bool,
     pub window_width: bool,
 }
@@ -247,6 +249,7 @@ impl Stack {
                     Cond::Interaction(what) => stack.asks.state |= 1 << *what as u8,
                     Cond::Dark => stack.asks.dark = true,
                     Cond::ReducedMotion => stack.asks.reduced_motion = true,
+                    Cond::CanHover => stack.asks.can_hover = true,
                     Cond::SelfWidth(..) => stack.asks.self_width = true,
                     Cond::WindowWidth(..) => stack.asks.window_width = true,
                     Cond::Slot(n) => {

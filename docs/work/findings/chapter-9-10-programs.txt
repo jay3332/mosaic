@@ -1,0 +1,1060 @@
+Programs that chapter-9-10.md names, each below its name. A folder such as c/order/one is a package.
+To unpack them into an empty folder: awk '/^=== /{close(f); f=$2; d=f; sub("[^/]*$","",d); system("mkdir -p " d); next} f{print >f}' chapter-9-10-programs.txt
+c/picture-from-file.mos also needs any picture as c/p.png.
+
+=== c/argument-through-width.mos
+component Wide { property width: px; Box(width: width + 100px, height: 10px) }
+component Any { Wide(width: 1px) }
+export component App { Column(align: .start) { Any(width: 40px) } }
+
+=== c/argument-through.mos
+component Email { property value: string; TextField(label: "Email", value: value, on change => {}) }
+export component App { Email(label: "Your address", value: "") }
+
+=== c/autofocus-rule.mos
+template Auto for TextInput { set autofocus = true }
+theme T { use Auto for TextInput }
+export component App {
+  state open = 0
+  Column {
+    if open == 1 { TextInput(value: "", label: "argument", id: "1", on change {}, autofocus: true) }
+    if open == 2 { TextInput(value: "", label: "rule", id: "2", on change {}, when open == 2 { set autofocus = true }) }
+    if open == 3 { TextInput(value: "", label: "template of the theme", id: "3", on change {}, theme: T) }
+    if open == 4 { TextInput(value: "", label: "template", id: "4", on change {}, use Auto) }
+    Button("next", on click => open += 1)
+  }
+}
+test "x" {
+  let v = render App()
+  for i in 1..4 {
+    v.find(.button, "next").click()
+    print("${v.by_id("$i").label}: ${v.by_id("$i").focused}")
+  }
+  expect false
+}
+
+=== c/block-value.mos
+export component App { Box(pad: { raw 7px }) }
+
+=== c/coming-back.mos
+export component App {
+  state on = true
+  Column {
+    if on { Box(id: "a", size: 40px, enter: Transition(offset_x: 100px, motion: linear(160ms)), exit: Transition(offset_x: -100px, motion: linear(160ms))) }
+    Button("on", on click => on = !on)
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  let a = v.by_id("a")
+  v.find(.button, "on").click()
+  clock.advance(80ms)
+  print("leaving, at ${a.shown.box.x}")
+  v.find(.button, "on").click()
+  print("back, at ${v.by_id("a").shown.box.x}")
+  clock.advance(80ms)
+  print("80ms later, at ${v.by_id("a").shown.box.x}")
+  expect false
+}
+
+=== c/contrast-unused.mos
+theme Pale { color { text = #cccccc } }
+app Demo {
+  id = "org.example.demo"
+  window Main(title: "Demo") { Text("x") }
+}
+
+=== c/contrast-view.mos
+app Demo {
+  id = "org.example.demo"
+  window Main(title: "Demo") { Text("5", color: color.text, background: color.surface.mix(color.text, 70%)) }
+}
+
+=== c/decorative.mos
+component Mark { Icon(.star, label: .decorative) }
+export component App { Mark(label: "Starred") }
+
+=== c/deep-roots.mos
+component Deep { property n: int; if n > 0 { Deep(n - 1, width: 1px * n) } else { Box(size: 10px) } }
+export component App { Column(align: .start) { Deep(255, id: "a"); Deep(256, id: "b") } }
+test "x" {
+  let v = render App()
+  print("255 deep: ${v.by_id("a").bounds.width}")
+  print("256 deep: ${v.by_id("b").bounds.width}")
+  expect false
+}
+
+=== c/default-of-context.mos
+context density: px = 8px
+component Inner {
+  consume density
+  property gap2: px = density
+  Box(width: gap2, height: 10px)
+}
+export component App {
+  property wide: bool = true
+  Column {
+    provide density = 4px { Inner(); Inner(when !wide { set gap2 = 3px }) }
+  }
+}
+
+=== c/every-view.mos
+export component App { Column { Text { Span("a", pad: space.sm) }; Router(id: "pages") } }
+
+=== c/exit-divides.mos
+export component App {
+  state count = 1
+  Column {
+    if count > 0 { Box(size: 10px, exit: Transition(offset_x: 1px * (100 / count))) }
+    Button("less", on click => count -= 1)
+  }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "less").click()
+}
+
+=== c/exit-list.mos
+export component App {
+  state xs = [10px, 20px]
+  Column {
+    for i in 0..<xs.count key i { Box(size: 10px, exit: Transition(offset_x: xs[i])) }
+    Button("one less", on click => xs = [10px])
+  }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "one less").click()
+}
+
+=== c/exit-type.mos
+type Pos = int where self > 0
+func part(n: Pos) -> px { print("part of $n"); return 1px * n }
+export component App {
+  state count = 1
+  Column {
+    if count > 0 { Box(size: 10px, exit: Transition(offset_x: part(count))) }
+    Button("less", on click => count -= 1)
+  }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "less").click()
+  expect false
+}
+
+=== c/focus-by-id.mos
+func made() -> View = Box(id: "made", size: 10px, focusable: true)
+component Field { Box(id: "inner", size: 10px, focusable: true) }
+export component App {
+  consume focus
+  func own() -> View = Box(id: "own", size: 10px, focusable: true)
+  Column {
+    made(); own(); Field()
+    for i in ["made", "own", "inner"] { Button(i, on click => focus.to(i)) }
+  }
+}
+test "x" {
+  let v = render App()
+  for i in ["made", "own", "inner"] { v.find(.button, i).click(); print("$i ${v.by_id(i).focused}") }
+  expect false
+}
+
+=== c/focus-enabled.mos
+export component App {
+  consume focus
+  state editing = false
+  Column {
+    TextInput(value: "Ada", label: "Name", id: "name", on change {}, disabled: !editing)
+    Button("Edit", on click => { editing = true; focus.to("name") })
+  }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "Edit").click()
+  print("focused ${v.by_id("name").focused}, disabled ${v.by_id("name").disabled}")
+  expect false
+}
+
+=== c/forever-delay.mos
+export component App {
+  Column { Box(id: "a", size: 40px, enter: Transition(offset_x: 160px, repeats: .forever, delay: 80ms, motion: linear(160ms))) }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  var s = ""
+  for _ in 0..<12 { s += " ${v.by_id("a").shown.box.x}"; clock.advance(40ms) }
+  print(s)
+  expect false
+}
+
+=== c/hover-only.mos
+export component App {
+  state on = true
+  Column(pad: space.sm, align: .start) {
+    Button("go", on click => on = false)
+    Box(size: 20px, background: raw #0000ff) { Layer(anchor: .after, hover_only: on) { Box(size: 20px, background: raw #ff0000) } }
+  }
+}
+
+=== c/key-argument.mos
+component Memory { property name: string; state n = 0; Text("$name $n", on click => n += 1) }
+component Holder { property children: View; Row { children } }
+func fresh(x: string) -> View = Memory(x)
+export component App {
+  state xs = ["a", "b"]
+  Column {
+    for x in xs { Holder(children: fresh(x)) }
+    Button("remove", on click => xs = ["b"])
+  }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "a 0").click()
+  v.find(.button, "remove").click()
+  print(v.text)
+  expect false
+}
+
+=== c/key-enter-branch.mos
+export component App {
+  state xs = ["a", "b"]
+  property forever: bool = false
+  Column {
+    for x in xs { Box(id: x, size: 20px, enter: Transition(offset_x: 100px, motion: linear(100ms), repeats: if forever { .forever } else { .once })) }
+    Button("add in front", on click => xs = ["new", "a", "b"])
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  clock.advance(200ms)
+  v.find(.button, "add in front").click()
+  for x in ["new", "a", "b"] { print("$x comes in at ${v.by_id(x).shown.box.x}") }
+  expect false
+}
+
+=== c/key-gesture.mos
+gesture Taps { event tap(n: int); state n = 0; when idle { on pointer_down { n += 1; tap(n) } } }
+export component App {
+  state xs = ["a", "b"]
+  Column {
+    for x in xs { Box(id: x, size: 40px, use Taps(on tap(n) => print("$x $n"))) }
+    Button("remove", on click => xs = ["b"])
+  }
+}
+test "x" {
+  let v = render App()
+  v.by_id("a").click()
+  v.by_id("a").click()
+  v.find(.button, "remove").click()
+  v.by_id("b").click()
+  expect false
+}
+
+=== c/key-let-view.mos
+export component App {
+  property xs: List<string> = ["a", "b"]
+  Column {
+    let line = Text("a line")
+    for x in xs { Text(x); line }
+  }
+}
+
+=== c/key-nan.mos
+component Counter { state n = 0; Text("$n", on click => n += 1) }
+export component App {
+  state xs = [0.0 / 0.0]
+  Column { for x in xs key x { Counter() }; Button("again", on click => xs = [0.0 / 0.0]) }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "0").click()
+  v.find(.button, "again").click()
+  print("equal: ${0.0 / 0.0 == 0.0 / 0.0}, and the counter: ${v.find_all(.button)[0].text}")
+  expect false
+}
+
+=== c/key-recursion.mos
+component Counter { state n = 0; Text("$n", on click => n += 1) }
+component A { property n: int; Column { if n > 0 { B(n - 1) }; if n >= 0 { Counter() } } }
+component B { property n: int; if n > 0 { A(n - 1) } }
+export component App {
+  property xs: List<int> = [1, 2]
+  Column {
+    for x in xs { A(x) }
+    for x in xs { B(x) }
+  }
+}
+
+=== c/key-service.mos
+service store { state n = 0; func up() { n += 1 } }
+component Uses { property name: string; consume store; Text("$name ${store.n}", on click => store.up()) }
+export component App {
+  state xs = ["a", "b"]
+  Column {
+    for x in xs { provide store = store() { Uses(x) } }
+    Button("remove", on click => xs = ["b"])
+  }
+}
+test "x" {
+  let v = render App()
+  v.find(.button, "a 0").click()
+  v.find(.button, "remove").click()
+  print(v.text)
+  expect false
+}
+
+=== c/key-theme-template.mos
+template Fades for Box { set enter = .fade }
+theme T { use Fades for Box }
+export component App { Box(theme: T) }
+
+=== c/key-twice-test.mos
+export component App {
+  Column { for x in [1, 1] key x { Text("$x") } }
+}
+test "x" { let v = render App(); print(v.text) }
+
+=== c/key-twice.mos
+export component App {
+  Column { for x in [1, 1] key x { Text("$x") } }
+}
+
+=== c/layer-disabled.mos
+export component App {
+  Column(disabled: true) {
+    Button("below", on click => print("below was clicked"))
+    Layer { Button("in the layer", on click => print("in the layer was clicked")) }
+  }
+}
+test "x" {
+  let v = render App()
+  for b in v.find_all(.button) { print("${b.label}: disabled is ${b.disabled}"); b.click() }
+  expect false
+}
+
+=== c/layer-opacity.mos
+export component App {
+  Box(size: 40px, background: raw #0000ff, opacity: 20%) { Layer(anchor: .after) { Box(size: 40px, background: raw #ff0000) } }
+}
+
+=== c/layer-z.mos
+export component App {
+  Box {
+    Layer(z: 2) {
+      Box(size: 60px, background: raw #ff0000)
+      Layer(z: 0) { Box(size: 30px, background: raw #0000ff) }
+    }
+    Layer(z: 1) { Box(size: 45px, background: raw #00aa00) }
+  }
+}
+
+=== c/lazy-estimate.mos
+export component App {
+  Scroll(height: 300px, id: "s") {
+    Column(lazy: true, id: "c") { for i in 0..<100 { Box(height: if i < 5 { 100px } else { 20px }) } }
+  }
+}
+test "x" {
+  let v = render App()
+  print("at first ${v.by_id("c").bounds.height}")
+  for _ in 0..<3 { v.by_id("s").scroll(by: Point(0px, 1000px)) }
+  print("scrolled down ${v.by_id("c").bounds.height}")
+  expect false
+}
+
+=== c/lazy-height-window.mos
+component Lazy { Column(lazy: true, height: 100px, id: "a") { for i in 0..<20 { Text("$i", height: 30px) } } }
+component Plain { Column(height: 100px, id: "a") { for i in 0..<20 { Text("$i", height: 30px) } } }
+test "x" {
+  print("lazy ${(render Lazy() at (300px, 300px)).by_id("a").bounds.height}, without it ${(render Plain() at (300px, 300px)).by_id("a").bounds.height}")
+  expect false
+}
+
+=== c/lazy-height.mos
+export component App {
+  Scroll(height: 60px) {
+    Column(lazy: true, height: 100px, id: "lazy") { for i in 0..<20 { Text("$i", height: 30px) } }
+  }
+}
+component Plain {
+  Scroll(height: 60px) {
+    Column(height: 100px, id: "plain") { for i in 0..<20 { Text("$i", height: 30px) } }
+  }
+}
+test "x" {
+  print("lazy ${(render App()).by_id("lazy").bounds.height}, without it ${(render Plain()).by_id("plain").bounds.height}")
+  expect false
+}
+
+=== c/lazy-held.mos
+component Item {
+  property i: int
+  mount { defer { if i < 6 { print("item $i is removed") } } }
+  Box(height: 20px, id: "$i", focusable: true, label: "item $i")
+}
+export component App {
+  Column {
+    Scroll(height: 100px, id: "list") { Column(lazy: true) { for i in 0..<1000 { Item(i) } } }
+    Button("other", id: "other", on click {})
+  }
+}
+test "x" {
+  let v = render App()
+  v.by_id("2").focus()
+  v.by_id("list").scroll(by: Point(0px, 5000px))
+  print("scrolled away, with the focus in item 2")
+  v.by_id("other").focus()
+  print("the focus is elsewhere")
+  v.by_id("list").scroll(by: Point(0px, 500px))
+  expect false
+}
+
+=== c/lazy-not.mos
+component One { Scroll(height: 200px) { Column(lazy: true) { for i in 0..<200 { Text("$i") } } } }
+component Two { Scroll(height: 200px) { Column(lazy: true) { for i in 0..<200 { Text("$i"); Divider() } } } }
+component Either { Scroll(height: 200px) { Column(lazy: true) { for i in 0..<200 { if i == 0 { Text("first") } else { Text("$i") } } } } }
+component Function { func line(i: int) -> View = Text("$i"); Scroll(height: 200px) { Column(lazy: true) { for i in 0..<200 { line(i) } } } }
+component List { property children: View; Scroll(height: 200px) { Column(lazy: true) { children } } }
+component Slot { List { for i in 0..<200 { Text("$i") } } }
+test "x" {
+  print("one text ${(render One()).find_all(.text).count}")
+  print("two views ${(render Two()).find_all(.text).count}")
+  print("an if ${(render Either()).find_all(.text).count}")
+  print("a function ${(render Function()).find_all(.text).count}")
+  print("the for in a slot ${(render Slot()).find_all(.text).count}")
+  expect false
+}
+
+=== c/lazy-removed.mos
+component Item {
+  property i: int
+  mount { defer { print("item $i, which ends at ${20 * i + 20}px, is removed") } }
+  Box(height: 20px)
+}
+export component App {
+  Scroll(height: 600px, id: "s") {
+    Column(lazy: true) { for i in 0..<200 { Item(i) } }
+  }
+}
+test "x" {
+  let v = render App()
+  v.by_id("s").scroll(by: Point(0px, 300px))
+  print("scrolled by 300px")
+  v.by_id("s").scroll(by: Point(0px, 50px))
+  print("scrolled by 350px")
+  expect false
+}
+
+=== c/lazy-up.mos
+export component App {
+  Scroll(height: 100px, id: "s") {
+    Column(lazy: true) { for i in 0..<100 { Text("$i", height: if i < 5 { 300px } else { 20px }) } }
+  }
+}
+test "x" {
+  let v = render App()
+  let s = v.by_id("s")
+  let first = () => v.find_all(.text).filter(t => t.bounds.y >= 0px)[0].text
+  for _ in 0..<5 { s.scroll(by: Point(0px, 100000px)) }
+  var seen = "at the end ${first()}, then up by two items each time:"
+  for _ in 0..<12 { s.scroll(by: Point(0px, -40px)); seen += " ${first()}" }
+  print(seen)
+  expect false
+}
+
+=== c/lazy-without-scroll.mos
+export component App {
+  Column(lazy: true) { for i in 0..<200 { Text("$i") } }
+}
+test "x" {
+  print("${(render App() at (200px, 200px)).find_all(.text).count} of 200")
+  expect false
+}
+
+=== c/less-motion.mos
+export component App {
+  state on = true
+  Column {
+    if on { Box(size: 20px, exit: Transition(offset_x: 100px, opacity: 0%, motion: linear(200ms)), id: "a") }
+    Button("go", on click => on = false)
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true, reduced_motion: true }
+  let a = v.by_id("a")
+  v.find(.button, "go").click()
+  clock.advance(100ms)
+  print("x ${a.shown.box.x}, opacity ${a.shown.opacity}")
+  expect false
+}
+
+=== c/let-else.mos
+export component App {
+  property name: string? = none
+  Column { let known = name else { }; known }
+}
+
+=== c/literal.mos
+export component App {
+  Column {
+    Text("a", pad: space.md + 3px)
+    Text("a", font: font.body.with(size: 20px))
+    Box(size: 9px, background: color.accent.faded(50%))
+    Text("a", pad: Insets(top: space.md, end: 3px))
+  }
+}
+
+=== c/m/action.mos
+export component App { Button("a", action: () => print("x")) }
+
+=== c/m/bold.mos
+export component App { Text("a", bold: true) }
+
+=== c/m/css-border.mos
+export component App { Box(size: 20px, border: 1px solid red) }
+
+=== c/m/css-gradient.mos
+export component App { Box(size: 9px, background: linear-gradient(red, blue)) }
+
+=== c/m/css-pad.mos
+export component App { Box(pad: 8px 4px) }
+
+=== c/m/if-hovered.mos
+export component App { Text("a", if hovered { set opacity = 50% }) }
+
+=== c/m/key-as-argument.mos
+component Entry { property t: string; state n = 0; Text("$t $n", on click => n += 1) }
+export component App { state xs = ["a"]; Column { for x in xs { Entry(x, key: x) } } }
+
+=== c/m/offset.mos
+export component App { Box(size: 3px, offset: (3px, 4px)) }
+
+=== c/m/on-hover-set.mos
+export component App { Box(size: 9px, on hover { set width = 4px }) }
+
+=== c/m/on-toggle.mos
+component C { property on: bool; Box(size: 10px) }
+export component App { C(on: true, on toggle => print("x")) }
+
+=== c/m/opacity-50.mos
+export component App { Text("a", opacity: 50) }
+
+=== c/m/pad-left.mos
+export component App {
+  Column { Box(size: 9px, pad_left: 3px); Box(size: 9px, padding_left: 3px); Box(size: 9px, pad_right: 3px) }
+}
+
+=== c/m/raw-default.mos
+export component App {
+  property tint: Color = raw #0000ff
+  Box(size: 10px, background: tint)
+}
+
+=== c/m/rule-else.mos
+export component App { Box(size: 3px, when hovered { set width = 4px } else { set width = 5px }) }
+
+=== c/m/semantics-block.mos
+export component App {
+  semantics { label = "a" }
+  Box(size: 10px)
+}
+
+=== c/m/set-as-argument.mos
+export component App { Box(size: 3px, set width = 4px) }
+
+=== c/m/show-each.mos
+export component App {
+  property vs: List<View>? = none
+  Column { vs ?? [] }
+}
+
+=== c/m/slot-after-block.mos
+component Card { property children: View; property footer: View = Text("default"); Column { children; footer } }
+export component App { Column { Card { "block" } footer: { Text("footer") } } }
+
+=== c/m/template-extends.mos
+template Primary for Button { set radius = radius.lg }
+template Large: Primary for Button { set pad = space.lg }
+export component App { Button("a", on click => print("x"), use Large, use Primary) }
+
+=== c/m/theme-dark.mos
+theme Night { look { dark = true } }
+export component App {
+  state t: Theme = Night
+  Text("${t.dark}")
+}
+
+=== c/m/theme-with-dot.mos
+theme Night { look { dark = true } }
+export component App {
+  Column { Text("a", theme: .Night); Text("a", theme: .dark); Text("a", theme: dark) }
+}
+
+=== c/m/token-names.mos
+export component App {
+  Column {
+    Text("a", color: color.text.muted)
+    Text("a", color: color.text-muted)
+    Text("a", color: color.textMuted)
+  }
+}
+
+=== c/m/true-in-block.mos
+export component App {
+  Column { true }
+}
+
+=== c/m/unused-theme.mos
+theme North { size { a = 7px } }
+export component App { Text("a", height: size.a) }
+
+=== c/m/use-string.mos
+template Primary for Button { set radius = radius.lg }
+export component App { Button("a", on click => print("x"), use "Primary") }
+
+=== c/m/use-theme-in-block.mos
+theme Night { look { dark = true } }
+export component App { Column { use Night; Text("a") } }
+
+=== c/m/when-focus.mos
+export component App { Text("a", when focus { set opacity = 50% }) }
+
+=== c/m/when-in-block.mos
+export component App { Box(size: 9px) { when hovered { Text("x") } } }
+
+=== c/many-rules.mos
+template A(n: int) for Box { when n == 1 { set width = 1px * n }; when n == 2 { set width = 2px * n } }
+template B(n: int) for Box { use A(n); use A(n + 2); use A(n + 4); use A(n + 6) }
+template C(n: int) for Box { use B(n); use B(n + 8); use B(n + 16); use B(n + 24) }
+template D(n: int) for Box { use C(n); use C(n + 32); use C(n + 64); use C(n + 96) }
+export component App {
+  state n = 1
+  Box(height: 10px, use D(n), when n == 0 { set width = 3px * n })
+}
+
+=== c/many-test.mos
+template A(n: int) for Box { when n == 1 { set width = 1px * n }; when n == 2 { set width = 2px * n } }
+template B(n: int) for Box { use A(n); use A(n + 2); use A(n + 4); use A(n + 6) }
+template C(n: int) for Box { use B(n); use B(n + 8); use B(n + 16); use B(n + 24) }
+template D(n: int) for Box { use C(n); use C(n + 32); use C(n + 64); use C(n + 96) }
+export component App {
+  state n = 1
+  Box(height: 10px, use D(n), when n == 0 { set width = 3px * n })
+}
+test "x" { let v = render App(); print(v.text); expect false }
+
+=== c/none-in-rule.mos
+export component App {
+  property open: bool = true
+  Column(width: 80px, align: .start) {
+    Text("some more words than fit", max_lines: 1, when open { set max_lines = none })
+    Text("some more words than fit", max_lines: if open { none } else { 1 })
+  }
+}
+
+=== c/order/one/mosaic.toml
+name = "order"
+version = "0.1.0"
+
+=== c/order/one/src/a_north.mos
+export theme North { size { a = 7px } }
+
+=== c/order/one/src/b_south.mos
+export theme South { size { a = 3px } }
+
+=== c/order/one/src/main.mos
+import a_north.{North}
+import b_south.{South}
+export component App { Column { Text("${size.a}", theme: Base); Text("${size.a}", theme: North); Text("${size.a}", theme: South) } }
+
+=== c/order/two/mosaic.toml
+name = "order"
+version = "0.1.0"
+
+=== c/order/two/src/a_south.mos
+export theme South { size { a = 3px } }
+
+=== c/order/two/src/b_north.mos
+export theme North { size { a = 7px } }
+
+=== c/order/two/src/main.mos
+import b_north.{North}
+import a_south.{South}
+export component App { Column { Text("${size.a}", theme: Base); Text("${size.a}", theme: North); Text("${size.a}", theme: South) } }
+
+=== c/pad-moves.mos
+export component App {
+  state on = false
+  Column {
+    Row(pad: Insets(start: if on { 40px } else { 0px }), animate: linear(200ms)) { Box(size: 10px, id: "in") }
+    Button("go", on click => on = true)
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  v.find(.button, "go").click()
+  clock.advance(100ms)
+  print("half way: ${v.by_id("in").shown.box.x}")
+  clock.advance(200ms)
+  print("at the end: ${v.by_id("in").shown.box.x}")
+  expect false
+}
+
+=== c/picture-from-file.mos
+export component App { Image(asset("p.png"), label: "p", id: "p") }
+test "x" {
+  let v = render App()
+  print("${v.by_id("p").bounds.width}x${v.by_id("p").bounds.height}")
+  expect false
+}
+
+=== c/removal-order.mos
+component Part { mount { defer print("part, its mount") }; Text("p", on disappear => print("part, its text")) }
+export component App {
+  state on = true
+  Column {
+    if on {
+      Row(on disappear => print("row")) {
+        Text("a", on disappear => print("first"))
+        Part()
+        Text("b", on disappear => print("last"))
+      }
+    }
+    Button("go", on click => on = false)
+  }
+}
+test "x" { let v = render App(); v.find(.button, "go").click(); expect false }
+
+=== c/rule-divides.mos
+component Bar {
+  property all: int
+  Box(id: "a", height: 10px, when all != 0 { set width = 1px * (100 / all) })
+}
+export component App { Bar(0) }
+
+=== c/rule-refined.mos
+type Pos = int where self > 0
+func part(n: Pos) -> px = 1px * (100 / n)
+component Bar {
+  property count: int
+  Box(id: "a", height: 10px, when count > 0 { set width = part(count) })
+}
+export component App {
+  state n = 0
+  Column(align: .start) {
+    Bar(n)
+    Button("more", id: "more", on click => n += 1)
+  }
+}
+
+=== c/rule-runs.mos
+export component App {
+  state xs: List<int> = []
+  Column {
+    Box(id: "a", height: 10px, when !xs.is_empty { set width = 1px * xs[0] })
+    Button("add", id: "add", on click => xs.push(20))
+  }
+}
+
+=== c/rule-selected.mos
+export component App {
+  Box(height: 5px, selected: true, when selected { set selected = false; set width = 30px })
+}
+
+=== c/same-shared-name.mos
+component Bar { property n: int; Box(width: 10px * n, height: 20px, shared: "s", on disappear => print("$n is removed")) }
+export component App {
+  state on = false
+  Column(align: .start) {
+    if on { Box(width: 100px, height: 20px, shared: "s", id: "new") } else { Bar(1); Bar(2); Bar(3) }
+    Button("go", on click => on = true)
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  v.find(.button, "go").click()
+  print("the new one begins with a width of ${v.by_id("new").shown.box.width}")
+  expect false
+}
+
+=== c/scroll-clock.mos
+export component App {
+  Scroll(height: 100px, id: "s") { Box(height: 500px) }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  v.by_id("s").scroll(by: Point(0px, 10px))
+  clock.advance(5000ms)
+}
+
+=== c/settle-of-theme.mos
+theme Slow { motion { settle: Motion = linear(1000ms) } }
+export component App {
+  state on = false
+  Column(theme: Slow, align: if on { .end } else { .start }) {
+    if on { Box(size: 20px, shared: "knob", id: "new") } else { Box(size: 20px, shared: "knob") }
+    Button("go", on click => on = true)
+  }
+}
+test "x" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true } at (220px, 100px)
+  v.find(.button, "go").click()
+  clock.advance(100ms)
+  print("after a tenth of the time at ${v.by_id("new").shown.box.x} of 200px")
+  expect false
+}
+
+=== c/shown-opacity.mos
+export component App { Box(size: 20px, opacity: 60%, id: "box") }
+test "x" { let v = render App(); expect v.by_id("box").shown.opacity == 60% }
+
+=== c/sibling-grows.mos
+export component App {
+  state open = false
+  state empty = false
+  Column {
+    Box(height: if open { 60px } else { 20px })
+    if open && empty { Box(height: 0px) }
+    Box(id: "next", height: 10px, animate: raw linear(100ms))
+    Button("open", id: "open", on click => open = true)
+    Button("both", id: "both", on click => { empty = true; open = true })
+  }
+}
+
+test "ways" {
+  let clock = TestClock()
+  let v = render App() with { clock, motion: true }
+  v.by_id("open").click()
+  var s = ""
+  for _ in 0..<5 { s += " ${v.by_id("next").shown.box.y}"; clock.advance(25ms) }
+  print("a sibling grows:$s")
+  let clock2 = TestClock()
+  let w = render App() with { clock: clock2, motion: true }
+  w.by_id("both").click()
+  var t = ""
+  for _ in 0..<5 { t += " ${w.by_id("next").shown.box.y}"; clock2.advance(25ms) }
+  print("and an empty box comes:$t")
+  expect false
+}
+
+=== c/span-rule.mos
+template Wide for Span { set pad = raw 5px }
+export component App {
+  property on: bool = true
+  Text { Span("a", when on { set opacity = 50% }); Span("b", use Wide) }
+}
+
+=== c/sticky-field.mos
+export component App {
+  Scroll(height: 100px, id: "s") {
+    Column {
+      Text("Contacts")
+      TextInput(value: "", label: "Search", on change {}, sticky: .top, z: 1)
+      for i in 0..<50 { Text("Person $i") }
+    }
+  }
+}
+test "x" {
+  let v = render App()
+  let first = () => v.find_all(.text).filter(t => t.bounds.y >= 24px)[0].text
+  v.by_id("s").scroll(by: Point(0px, 300px))
+  print("scrolled: ${first()}, and the field is at ${v.find(.text_field, "Search").bounds.y}")
+  v.find(.text_field, "Search").click()
+  print("a click on the field: ${first()}")
+  expect false
+}
+
+=== c/template-children-alone.mos
+template Empty for Column { set children = Text("nothing") }
+export component App { Column(use Empty) }
+
+=== c/template-children.mos
+component Card { property children: View; Column { children } }
+template Empty for Card { set children = Text("of the template") }
+export component App {
+  Column { Card(use Empty) { "of the call" }; Card(use Empty, children: Text("of the call")) }
+}
+
+=== c/template-for-view.mos
+component Chart { property width: px = 20px; Box(width: width * 2, height: 10px) }
+template Wide for View { set width = 50px }
+export component App { Column(align: .start) { Chart(width: 50px); Chart(use Wide) } }
+
+=== c/template-gesture.mos
+gesture Taps { event tap(count: int); state count = 0; when idle { on pointer_down { count += 1; tap(count) } } }
+template Tapping for Box { use Taps }
+export component App { Box(size: 10px, use Tapping) }
+
+=== c/template-sees.mos
+component Card { property p: px = 45px; Box(width: p, height: 5px) }
+template Seven for Card { set p = 7px }
+template High for Card { set height = p }
+template Both for Card { set p = 7px; set height = p }
+export component App {
+  Column(align: .start) {
+    Card(p: 7px, use High)
+    Card(use Seven, use High)
+    Card(use High, use Seven)
+    Card(use Both)
+    Card(use High, when true { set p = 7px })
+  }
+}
+
+=== c/template-self-none.mos
+component Card { property note: string = ""; Text(note) }
+template Marked(other: string) for Card { set note = "the card's other: ${self.other}" }
+export component App { Card(use Marked("of the template")) }
+
+=== c/template-self.mos
+component Card { property title: string; property note: string = ""; Text("$title: $note") }
+template Marked(title: string) for Card { set note = "parameter $title, property ${self.title}" }
+export component App { Card(title: "of the call", use Marked("of the template")) }
+
+=== c/theme-changes.mos
+theme Night { look { dark = true } }
+export component App {
+  state night = false
+  Column(theme: if night { Night } else { none }) {
+    Text("$dark", id: "a", on click => night = true)
+  }
+}
+test "x" {
+  let v = render App()
+  v.by_id("a").click()
+  print(v.by_id("a").text)
+  expect false
+}
+
+=== c/theme-cycle.mos
+theme A: B { }
+theme B: A { }
+export component App { Text("x") }
+
+=== c/theme-in-handler.mos
+theme Night { look { dark = true } }
+export component App {
+  state seen = ""
+  Column(theme: Night) {
+    Text("shown $dark, clicked $seen", id: "t", on click => seen = "$dark")
+  }
+}
+test "x" {
+  let v = render App()
+  v.by_id("t").click()
+  print(v.text)
+  expect false
+}
+
+=== c/theme-in-lambda.mos
+theme Night { look { dark = true } }
+component Shows { property is_dark: () -> bool; Text("here $dark, the lambda ${is_dark()}") }
+export component App {
+  Column(theme: Night) { Shows(is_dark: () => dark) }
+}
+
+=== c/theme-lazy.mos
+theme Night { look { dark = true } }
+export component App {
+  Column(theme: Night) {
+    Scroll(height: 60px, id: "list") {
+      Column(lazy: true) { for i in 0..<100 { Text("$i $dark", height: 30px) } }
+    }
+  }
+}
+test "x" {
+  let v = render App()
+  print(v.text)
+  v.by_id("list").scroll(Point(x: 0px, y: 900px))
+  print(v.text)
+  expect false
+}
+
+=== c/theme-let.mos
+theme Night { look { dark = true } }
+export component App {
+  state on = true
+  func ask() -> bool = dark
+  Column(theme: Night) {
+    let a = dark
+    Text("a let: $a, without: $dark")
+    if on {
+      let b = ask()
+      Text("a let: $b, without: ${ask()}")
+    }
+  }
+}
+
+=== c/theme-of-call-dark.mos
+theme Night { look { dark = true } }
+component Panel { Row(theme: Night) { Box(size: 10px) } }
+export component App {
+  Column(align: .start) {
+    Panel(when dark { set pad = 5px })
+    Panel(pad: if dark { 5px } else { 0px })
+  }
+}
+
+=== c/theme-of-call.mos
+theme Wide { space { md = 40px } }
+component Panel { Row(theme: Wide) { Box(size: 10px) } }
+export component App {
+  state on = true
+  Column(align: .start) {
+    Panel(pad: space.md)
+    Panel(pad: if on { space.md } else { 0px })
+  }
+}
+
+=== c/theme-of-test.mos
+theme Red { color { accent = #aa0000 } }
+component App { "in the component ${color.accent.hex()}" }
+test "x" with { theme: Red } {
+  print("in the test ${color.accent.hex()}, ${(render App()).text}")
+  expect false
+}
+
+=== c/theme-strings.mos
+template Tall for Text { set height = 50px }
+theme Big { use Tall for Text }
+export component App { Column(theme: Big) { "a string"; Text("a call") } }
+
+=== c/theme-template-value.mos
+theme Night { look { dark = true } }
+template Sized(high: px) for Box { set height = high }
+export component App {
+  Column {
+    Box(theme: Night, use Sized(if dark { 7px } else { 20px }))
+    Box(theme: Night, height: if dark { 7px } else { 20px })
+  }
+}
+
+=== c/theme-two-uses.mos
+template Wide for Box { set width = 40px; set height = 40px }
+template Low for Box { set height = 10px }
+theme Both { use Wide for Box; use Low for Box }
+export component App { Column(theme: Both, align: .start) { Box() } }
+
+=== c/token-in-function.mos
+theme T { brand { main = "token" } }
+struct Brand { main: string = "constant" }
+const brand = Brand()
+func f() -> string = brand.main
+export component App { Column(theme: T) { "in the component: ${brand.main}"; "in the function: ${f()}" } }
+
+=== c/token-types.mos
+theme North { size { a = 7px } }
+theme South { size { a = "large" } }
+export component App { Text("${size.a}", theme: South) }
+
+=== c/view-function.mos
+func lines(n: int) -> View { for i in 0..<n { "line $i" }; "end" }
+export component App { Column { lines(2) } }

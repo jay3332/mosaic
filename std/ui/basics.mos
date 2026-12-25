@@ -299,7 +299,7 @@ export component Avatar {
         Text(
           letters,
           hidden: true,
-          overflow: .clip,
+          overflow: .ellipsis,
           font: font.label.with(
             size: diameter * if diameter < 24px { 0.5 } else { 0.38 },
             line: diameter * 0.5,

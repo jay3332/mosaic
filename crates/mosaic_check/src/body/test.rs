@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Code, Const, Context, ContextId, Expr, ExprKind, ServiceId, Stmt, StmtKind, Test, Ty, TyId,
-    TypeTable,
+    Code, Const, Context, ContextId, Expr, ExprKind, FuncId, ServiceId, Stmt, StmtKind, Test, Ty,
+    TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
 use super::members::Target;
 use super::view::moved;
-use super::{Body, Ret};
+use super::{Body, Ret, VarKind};
 use crate::checker::Checker;
 use crate::comps::{CodeRole, InstanceKind};
 use crate::decl::{Def, FuncInfo, ModuleId, Owner, TypeParams};
@@ -22,7 +22,14 @@ use crate::text::similar;
 use crate::types::Wanted;
 
 /// Names after `with` that stand for settings of the window.
-pub(crate) const SETTINGS: [&str; 5] = ["dark", "reduced_motion", "direction", "theme", "motion"];
+pub(crate) const SETTINGS: [&str; 6] = [
+    "dark",
+    "reduced_motion",
+    "can_hover",
+    "direction",
+    "theme",
+    "motion",
+];
 
 /// Services that have another implementation in tests.
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock()"), ("random", "TestRandom()")];
@@ -85,6 +92,39 @@ impl<'a> Checker<'a> {
         });
     }
 
+    /// Checks what an app does when the program has stopped. Its code asks for services by their names, as a test does.
+    pub fn stop_code(&mut self, module: ModuleId, handler: &'a ast::Handler) -> Option<FuncId> {
+        let ty = self.struct_called("Problem")?;
+        let names = || TypeParams::from([]);
+        let info = FuncInfo::made(module, Owner::Made, names());
+        let func = self.new_func(Symbol::new("stop"), handler.span, info);
+        let mut body = Body::new(self, Env::module(module), names(), None);
+        body.test = Some(Arc::from([]));
+        body.is_last_moment = true;
+        body.func = Some(func);
+        body.enter(Ret::Known(TypeTable::VOID), false);
+        body.frame().params = 1;
+        let nameless = Ident {
+            name: Symbol::EMPTY,
+            span: handler.event.span,
+        };
+        let name = handler.params.first().copied().unwrap_or(nameless);
+        body.declare(name, ty, VarKind::LambdaParam);
+        if let Some(more) = handler.params.get(1) {
+            body.report(Diagnostic::error(
+                "event.parameters",
+                more.span,
+                "`stop` brings one value, the problem",
+            ));
+        }
+        let code = body.steps(&handler.body);
+        body.finish(func, code);
+        let made = &mut self.program.funcs[func];
+        made.params = 1;
+        made.defaults = vec![None];
+        Some(func)
+    }
+
     /// The context by which a test sets something of the window, made when it is first used.
     fn setting(&mut self, name: Symbol) -> Option<ContextId> {
         if let Some(known) = self.settings.get(&name) {
@@ -95,6 +135,7 @@ impl<'a> Checker<'a> {
             "dark" | "reduced_motion" | "motion" => {
                 (TypeTable::BOOL, ExprKind::Const(Const::Bool(false)))
             }
+            "can_hover" => (TypeTable::BOOL, ExprKind::Const(Const::Bool(true))),
             "direction" => {
                 let id = *self.lang.enums.get(&Symbol::new("TextDirection"))?;
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))
@@ -135,7 +176,7 @@ impl<'a> Body<'_, 'a> {
 
     /// `expect e`
     pub(super) fn expect(&mut self, e: &'a ast::Expr, span: Span, out: &mut Vec<Stmt>) {
-        if self.test.is_none() {
+        if self.test.is_none() || self.is_last_moment {
             let word = Span::new(span.file, span.start, span.start + "expect".len() as u32);
             self.outside_test("expect", word);
         }

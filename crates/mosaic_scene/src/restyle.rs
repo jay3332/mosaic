@@ -19,6 +19,7 @@ struct NodeFacts<'a> {
     state: u8,
     dark: bool,
     reduced_motion: bool,
+    can_hover: bool,
     self_width: f32,
     window_width: f32,
     slots: &'a [Value],
@@ -33,6 +34,9 @@ impl Facts for NodeFacts<'_> {
     }
     fn reduced_motion(&self) -> bool {
         self.reduced_motion
+    }
+    fn can_hover(&self) -> bool {
+        self.can_hover
     }
     fn self_width(&self) -> f32 {
         self.self_width
@@ -88,6 +92,7 @@ impl Scene {
             state: node.state,
             dark: self.themes[usize::from(node.theme)].dark,
             reduced_motion: self.reduced_motion,
+            can_hover: self.can_hover,
             self_width: if stack.asks.self_width {
                 self.component_width(ix)
             } else {
@@ -612,10 +617,6 @@ impl Scene {
     /// Start is at the other side of a node than before.
     fn turn_round(&mut self, ix: u32) {
         let node = &mut self.nodes[ix];
-        match node.inherited.rtl {
-            true => node.set(Flags::RTL),
-            false => node.clear(Flags::RTL),
-        }
         if let Some(scroll) = node.scroll_mut() {
             scroll.offset.x = -scroll.offset.x;
         }

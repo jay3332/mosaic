@@ -388,6 +388,14 @@ props! {
     /// Whether an icon that points sideways is shown the other way round where the layout runs from right to left. It is unless
     /// this is false.
     Mirror = "mirror": Bool, Paint;
+    /// A least width that isn't a length: a part of the parent, or as wide as the content. It counts where `MinWidth` is NaN.
+    MinWidthSize = "min_width_size": Extent, Layout;
+    /// A greatest width that isn't a length. It counts where `MaxWidth` is NaN.
+    MaxWidthSize = "max_width_size": Extent, Layout;
+    /// A least height that isn't a length. It counts where `MinHeight` is NaN.
+    MinHeightSize = "min_height_size": Extent, Layout;
+    /// A greatest height that isn't a length. It counts where `MaxHeight` is NaN.
+    MaxHeightSize = "max_height_size": Extent, Layout;
     /// Which way everything in this view runs, whatever the language is: a [`TextDirection`]. Its own `pad_start`, `offset_x` and so on go by
     /// it too, but not where the view itself stands.
     Direction = "direction": Enum, Layout, inherited;

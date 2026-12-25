@@ -491,16 +491,17 @@ impl<'p> Gen<'p> {
                     bits,
                 )
             }
-            Cond::Dark | Cond::ReducedMotion | Cond::WindowWidth(_) => {
+            Cond::Dark | Cond::ReducedMotion | Cond::CanHover | Cond::WindowWidth(_) => {
                 let media = match cond {
                     Cond::Dark => "(prefers-color-scheme:dark)".to_owned(),
                     Cond::ReducedMotion => "(prefers-reduced-motion:reduce)".to_owned(),
+                    Cond::CanHover => "(hover:hover)".to_owned(),
                     Cond::WindowWidth(widths) => {
                         let below = f64::from(widths.below).min(1e9);
                         let from = f64::from(widths.from).max(0.0);
                         format!("({from}px<=width<{below}px)")
                     }
-                    _ => unreachable!("one of the three"),
+                    _ => unreachable!("one of the four"),
                 };
                 // Meaning that depends on the device is read once: it can't be a selector.
                 let query = js::Expr::call(

@@ -48,7 +48,7 @@
 //!
 //! | `do` | Also takes | Gives, besides `ok` |
 //! |---|---|---|
-//! | `show` | `component`: its name or its path, for one of them in place of the app. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `language`. Without `rtl`, the direction is that of the language. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`: its path, or `null` for the app. `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
+//! | `show` | `component`: its name or its path, for one of them in place of the app. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `touch` for a device whose pointer is a finger, `language`. Without `rtl`, the direction is that of the language. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`: its path, or `null` for the app. `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
 //! | `input` | `events`: what a person did, in order | `used`: whether the program had a use for any of it |
 //! | `frame` | `now` | `width` and `height` of the picture in pixels. `areas`: what is different in it, each `[left, top, right, bottom]`. `next`: when to ask again if nothing happens before, or `null`. `printed`: new lines. `stopped`: why the program doesn't go on, `message` and a place |
 //!

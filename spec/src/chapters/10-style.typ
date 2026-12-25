@@ -185,7 +185,21 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
 All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.
 They can be combined with `&&`, `||`, `!` and parentheses, among themselves and with other expressions of the type `bool`, but not used in any other way.
 
-`dark`, `reduced_motion`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction in force (#sec("style-direction")). They can be used in conditions and in every other expression of a component.
+`dark`, `reduced_motion`, `can_hover`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction in force (#sec("style-direction")). `can_hover` is `false` where the main pointer is a finger, and in a terminal; a finger is never over a view, so `hovered` is `false` for it. They can be used in conditions and in every other expression of a component.
+
+`self.hovered`, `self.pressed` and `self.focused` are ordinary values too, of the type `bool`. They say what `hovered`, `pressed` and `focused` are for the root view of the component, so they ask whether the pointer, a press or the focus is somewhere in it. While the component has no root view, they are `false`. A text can change with the card that it stands in:
+
+```mosaic
+component Card {
+  property title: string
+  Column(pad: space.md, background: color.surface) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if self.hovered || self.focused { Text("Open") }
+  }
+}
+```
+
+`self.focus_visible` and the like don't exist. A template has none of them, because there `hovered` asks the same.
 
 *Names.* In a rule in arguments, names mean the same as in the arguments around it: `self` is the component where the rule is written. In a template for $C$, `self` and the names of properties are those of $C$.
 A name is looked up in this order: a parameter, `let` or bound name, then a property or other member, then the names in the table. So a component with a property `selected` uses that one.

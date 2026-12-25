@@ -6,11 +6,11 @@ import { valuesOf } from './styles.js';
 
 const LETTER = 8, LINE = 20;
 /** Boxes by element: `{ x, y, w, h }` in the page, as if nothing were scrolled, and `inside`, the size of what is in it. */
-let boxes = new Map, widths = new Map, version = -1, size = '';
+let boxes = new Map, widths = new Map, leasts = new Map, version = -1, size = '';
 export const boxOf = el => {
   const { innerWidth: width, innerHeight: height } = globalThis;
   if (version !== state.version || size !== width + 'x' + height) {
-    version = state.version, size = width + 'x' + height, boxes = new Map, widths = new Map;
+    version = state.version, size = width + 'x' + height, boxes = new Map, widths = new Map, leasts = new Map;
     const { body, documentElement } = state.window.document;
     boxes.set(documentElement, { x: 0, y: 0, w: width, h: height, inside: [width, height] });
     place(body, 0, 0, width, height);
@@ -65,18 +65,21 @@ const textSize = (el, width) => {
   const lines = text.split('\n').map(l => l.length), fits = Math.max(1, Math.floor(width / LETTER));
   return [Math.min(width, Math.max(...lines) * LETTER), line * sum(lines.map(count => Math.max(1, Math.ceil(count / fits))))];
 };
-/** How wide something is that nobody makes wider or narrower. */
-const ownWidth = el => {
-  if (!widths.has(el)) widths.set(el, widthNow(el));
-  return widths.get(el);
+/** How wide something is that nobody makes wider or narrower, or with `isLeast`, how wide it has to be at least so that nothing comes out of it. */
+const ownWidth = (el, isLeast) => {
+  const known = isLeast ? leasts : widths;
+  if (!known.has(el)) known.set(el, widthNow(el, isLeast));
+  return known.get(el);
 };
-const widthNow = el => {
-  const v = valuesOf(el), given = px(v.width), [left, , right] = pads(v);
+const widthNow = (el, isLeast) => {
+  const v = valuesOf(el), given = px(v.width), [left, , right] = pads(v), low = px(v['min-width']);
   if (v.display === 'none') return 0;
-  if (given !== undefined) return given;
-  const parts = isText(el) ? [textSize(el, Infinity)[0]] : el.children.filter(c => !isOut(valuesOf(c))).map(ownWidth), gap = px(v['column-gap']) || 0;
-  const inside = isRow(v) ? sum(parts) + gap * Math.max(parts.length - 1, 0) : Math.max(0, ...parts);
-  return limited(inside + left + right, px(v['min-width']), px(v['max-width']));
+  if (given !== undefined) return limited(given, low);
+  if (isLeast && !/^(visible)?$/.test(v['overflow-x'] || '')) return low ?? 0;
+  const parts = !isText(el) ? el.children.filter(c => !isOut(valuesOf(c))).map(c => ownWidth(c, isLeast))
+    : [isLeast ? LETTER * Math.max(...el.textContent.split(/\s/).map(word => word.length)) : textSize(el, Infinity)[0]];
+  const inside = isRow(v) ? sum(parts) + (px(v['column-gap']) || 0) * Math.max(parts.length - 1, 0) : Math.max(0, ...parts);
+  return limited(inside + left + right, low, px(v['max-width']));
 };
 
 /** Where something begins that needs `used` of `room`. */
@@ -128,12 +131,26 @@ const outside = (el, v, x, y, width, height) => {
 
 // These give how much of the width and the height is used. `flow` has children with their styles.
 
+/** How wide the children of a row are. Those that grow share what is left, and get at least what they need. */
+const widthsIn = (flow, width, gap) => {
+  const own = new Map, growing = new Set(flow.filter(([, v]) => grows(v)));
+  for (const [c, v] of flow) if (!grows(v)) own.set(c, px(v.width, width) ?? Math.min(width, ownWidth(c)));
+  while (growing.size) {
+    const left = Math.max(0, width - gap * (flow.length - 1) - sum([...own.values()])), parts = sum([...growing].map(([, v]) => grows(v)));
+    const short = [...growing].filter(([c, v]) => (px(v['min-width'], width) ?? ownWidth(c, true)) > left * grows(v) / parts);
+    for (const one of short.length ? short : growing) {
+      const [c, v] = one;
+      own.set(c, short.length ? px(v['min-width'], width) ?? ownWidth(c, true) : left * grows(v) / parts);
+      growing.delete(one);
+    }
+  }
+  return own;
+};
 const inRow = (flow, v, x, y, width, height) => {
-  const gap = px(v['column-gap']) || 0, wraps = v['flex-wrap'] === 'wrap', own = new Map(flow.map(([c, v]) => [c, px(v.width, width) ?? Math.min(width, ownWidth(c))]));
-  const parts = sum(flow.map(([, v]) => grows(v))), left = Math.max(0, width - sum([...own.values()]) - gap * Math.max(flow.length - 1, 0));
+  const gap = px(v['column-gap']) || 0, wraps = v['flex-wrap'] === 'wrap', own = widthsIn(flow, width, gap);
   let at = x, line = y, high = 0, widest = 0;
   for (const [c, v2] of v['flex-direction'] === 'row-reverse' ? flow.toReversed() : flow) {
-    const w = own.get(c) + (parts && !wraps ? left * grows(v2) / parts : 0);
+    const w = own.get(c);
     if (wraps && at > x && at + w > x + width) line += high + gap, at = x, high = 0;
     const box = place(c, at, line, w, v2['align-self'] === 'stretch' && !wraps ? height : undefined);
     at += box.w + gap, high = Math.max(high, box.h), widest = Math.max(widest, at - gap - x);

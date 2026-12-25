@@ -455,3 +455,22 @@ component Page {
 >>   fix (likely): handle it: 5:23 `` -> `, on click { }`
 >> template.unknown 5:19 `look`: there is no template `look` for `Button`
 >>   note: there are `Danger`, `Large`, `Low`, `Outline`, `Primary`, `Quiet`, `Small`
+
+## several templates after one `use`
+template Loud for Text { set opacity = 50% }
+template Sized for Text { set opacity = 50% }
+component Page {
+  Column {
+    Text("a", use Loud, Sized)
+    Text("a", width: 3px, Loud)
+    Text(Loud)
+  }
+}
+>> name.not_a_value 5:25 `Sized`: `Sized` is a template, not a value
+>>   note: `use Sized(…)` in the arguments of a view gives it this look
+>>   fix (certain): write `use Sized`: 5:25 `` -> `use `
+>> name.not_a_value 6:27 `Loud`: `Loud` is a template, not a value
+>>   note: `use Loud(…)` in the arguments of a view gives it this look
+>>   fix (certain): write `use Loud`: 6:27 `` -> `use `
+>> name.not_a_value 7:10 `Loud`: `Loud` is a template, not a value
+>>   note: `use Loud(…)` in the arguments of a view gives it this look

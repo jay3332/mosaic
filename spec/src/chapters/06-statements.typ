@@ -76,7 +76,7 @@ Every name gets a value where it is declared, so there is no variable without on
 
 *`let p = e else { … }`* allows a pattern that doesn't match every value. An optional is opened, as in `if let`: after `let user = session.user else { return }`, `user` is the value inside. If the pattern doesn't match, the block runs, and it must always leave. The names of `p` can't be used in it.
 
-#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. In others, it counts for each declaration without `export` in a module that exports something. Both are only reported when the program has no errors.]
+#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. An arm `case x` for the value in an optional can only have it behind an arm for `none`, because `_` matches `none`, too. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. In others, it counts for each declaration without `export` in a module that exports something. Both are only reported when the program has no errors.]
 #error-rule("statement.else_continues")[The end of the block after `else` of a `let` can be reached.]
 
 == Assignment <statements-assignment>
@@ -297,6 +297,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 
 - A function of a module or of a type must be pure, unless it declares `needs`. `needs { a, b }` allows it to use the services and contexts `a` and `b`, and to have effects. `needs { }` allows effects without a service.
 - A function of a component or a service may have effects.
+- A function of a service without a body has effects if it gives no value, is `async`, or declares `needs`. Otherwise it has none, and may stand in pure code.
 - Whether a function that may have effects has any is found by following its calls. All calls in its text count, also those that would never run.
 - A function of a trait without a body, called on a type parameter, counts as having all effects if it has `needs`, and as pure otherwise. An implementation has the same `needs`.
 - A function that implements one of a service may have effects only if the one of the service has.
