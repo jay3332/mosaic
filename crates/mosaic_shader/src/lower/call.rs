@@ -102,13 +102,13 @@ impl<'a> Body<'a, '_> {
         let Shape::Int(ty) = a.shape else {
             return Val::error();
         };
-        let args = [a.clone(), b.clone()];
-        let of = |text: String| Val::of(text, a.shape, &[a, b]);
-        let symbol = match name.rsplit('_').next() {
-            Some("add") => "+",
-            Some("sub") => "-",
-            _ => "*",
+        let (symbol, b) = match name.rsplit('_').next() {
+            Some("add") => ("+", b.clone()),
+            Some("sub") => ("-", b.clone()),
+            _ => ("*", self.factor(a, b)),
         };
+        let args = [a.clone(), b.clone()];
+        let of = |text: String| Val::of(text, a.shape, &[a, &b]);
         match (ty, name.starts_with("wrapping")) {
             (IntTy::I32, _) => of(call_text(&format!("mo_{name}"), &args)),
             (IntTy::U32, true) => of(format!("({} {symbol} {})", a.text, b.text)),

@@ -96,6 +96,8 @@ pub(crate) struct Lower<'a> {
     pub(crate) has_buffers: bool,
     /// Whether more functions can be those of the card.
     pub(crate) is_cuda: bool,
+    /// Whether a compiler reads it that loses products: see `Body::factor`.
+    pub(crate) hides_factors: bool,
 }
 
 impl<'a> Lower<'a> {
@@ -104,6 +106,7 @@ impl<'a> Lower<'a> {
             has_sight,
             has_buffers: false,
             is_cuda: false,
+            hides_factors: false,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),

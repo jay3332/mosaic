@@ -74,7 +74,8 @@ pub fn wgsl(module: &Module, i: usize, case: &Case) -> String {
     format!(
         "{}@group(0) @binding(0) var<storage, read> arguments: array<u32>;
 @group(0) @binding(1) var<storage, read_write> results: array<u32>;
-fn mo_keep() {{ if (arrayLength(&results) == 0u) {{ results[0] = 0u; }} }}
+fn mo_zero() -> u32 {{ return select(0u, 4294967295u, arrayLength(&results) == 0u); }}
+fn mo_keep() {{ if (mo_zero() != 0u) {{ results[0] = 0u; }} }}
 @compute @workgroup_size(32) fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
 let row = id.x;
 if (row >= {rows}u) {{ return; }}

@@ -135,8 +135,9 @@ pub(crate) struct Site {
 pub struct Module {
     /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
     ///
-    /// In WGSL, functions may call `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their branches right. Who writes the shader around
-    /// them has to give that too. It writes something to a buffer if a number is not 0 that always is, which compilers must not know:
+    /// In WGSL, functions may call `mo_zero()` and `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their products and branches right. Who
+    /// writes the shader around them has to give these too. The first one is a number that is always 0, which compilers must not know, and the
+    /// second one writes something to a buffer if it isn't: `fn mo_zero() -> u32 { return uniforms.zero; }` and
     /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`.
     pub text: String,
     /// The functions that were asked for, in that order.
@@ -313,6 +314,7 @@ fn translate_for(
     let mut lower = lower::Lower::new(program, sight.is_some());
     lower.has_buffers = has_buffers;
     lower.is_cuda = language == Language::Cuda;
+    lower.hides_factors = language.can_mix_up();
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);

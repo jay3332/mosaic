@@ -39,22 +39,9 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | `naga` and `tint` for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
 | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
 | The same, also behind WebGPU | Mixes up old and new values in short branches where one comes from another that changes too: `if (d) { s = s + z; y = s + 5; }` | `y` is `s + z + z + 5` for one such function in 50, without a message | `mo_keep()` in WGSL, a store that never happens, so that the branch stays one: `branches.rs` |
+| The same, also behind WebGPU | Takes products of whole numbers for 0 if both factors are products or sums themselves, mostly with an even constant: `x * x + x` with `x = b * 5 + 65536` | The product is missing, without a message. Of 1,200 random functions that multiply variables, 22 are wrong | `^ mo_zero()` on one factor in WGSL. It is always 0, and compilers can't know that: `factor` in `lower/ops.rs` |
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
-
-One mistake isn't worked around yet: NVIDIA's compiler for Vulkan, driver 580.159.04, can compute wrong numbers around a short `if`, without any message.
-This gives `y` as if `z` had been added twice:
-
-```swift
-if d {
-  s = s.wrapping_add(z)
-  y = s.wrapping_add(5)
-}
-return y.wrapping_mul(4) ^ s
-```
-
-It concerns WebGPU in Chrome, and SPIR-V from naga and from glslang, with whole numbers and with `float`. Of 600 random functions with one such `if`, 15 were
-wrong in WebGPU, and none in WebGL 2. With checked arithmetic (`s + z`) none of 600 was wrong through WGSL, and 1 through glslang.
 
 Dividing by 0 is undefined in most of these languages, even where the result doesn't count. Compilers may then do it before the check that guards it, and drop
 the check. So nothing is ever divided by 0 here: after a check that fails, the divisor is 1.

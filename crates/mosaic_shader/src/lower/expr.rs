@@ -460,6 +460,10 @@ impl<'a> Body<'a, '_> {
                     }
                 };
                 let kind = if ty == IntTy::U32 { "uint" } else { "int" };
+                let b = match op {
+                    BinaryOp::Mul => self.factor(&a, &b),
+                    _ => b,
+                };
                 let site = self.site(None);
                 let text = format!("mo_{name}_{kind}(RUN, {}, {}, {site})", a.text, b.text);
                 let result = self.pin(Val::new(text, a.shape));

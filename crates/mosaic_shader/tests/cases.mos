@@ -546,3 +546,34 @@ export func asked_twice_in_functions(b: int, c: int, e: int, d: bool) -> int {
   let y = after(x, e, d)
   return y ^ x
 }
+
+// The same compiler took products for 0 whose factors are both a sum with an even constant
+
+export func square_and_added(b: int) -> int {
+  let x = b.wrapping_mul(5).wrapping_add(65536)
+  return x.wrapping_mul(x).wrapping_add(x)
+}
+export func square_and_masked(b: int, c: int) -> int {
+  let x = b.wrapping_mul(c).wrapping_add(8)
+  return (x.wrapping_mul(x) & 255).wrapping_add(x)
+}
+export func square_and_checked(b: uint8, c: uint8) -> int {
+  let x = int(b) * (int(c) & 63) + 8
+  return ((x * x) & 255) + x
+}
+export func square_without_sign(b: uint32, c: uint32) -> uint32 {
+  let x = b.wrapping_mul(c).wrapping_add(8)
+  return (x.wrapping_mul(x) & 255).wrapping_add(x)
+}
+// Nothing is masked, and the number that is added is no factor.
+export func products_of_products(b: int, c: int) -> int {
+  var x = b
+  var y = c >> 16
+  var z = b & 255
+  y = y.wrapping_mul(y).wrapping_add(x)
+  y = y.wrapping_mul(z).wrapping_add(65536)
+  x = z.wrapping_mul(y).wrapping_add(x)
+  z = y.wrapping_mul(y).wrapping_add(z)
+  x = y.wrapping_mul(z).wrapping_add(x)
+  return (y.wrapping_mul(4) ^ x).wrapping_add(z)
+}
