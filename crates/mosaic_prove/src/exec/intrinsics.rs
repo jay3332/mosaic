@@ -57,8 +57,10 @@ impl Machine<'_> {
             self.may_call(arg, 0);
         }
         let value = self.any(&what, func.ret);
-        let ty = func.locals[mosaic_ir::LocalId(func.captures)].ty;
-        let changed = func.inout_self.then(|| self.any(&what, ty));
+        let changed = func.inout_self.then(|| {
+            let ty = func.locals[mosaic_ir::LocalId(func.captures)].ty;
+            self.any(&what, ty)
+        });
         (value, changed)
     }
 
