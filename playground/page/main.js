@@ -356,6 +356,8 @@ const goTo = (from, to = from) => {
 /** Puts what the compiler has changed into the editor. @param {{ file: string, changes: Change[] }[]} changed @param {string} words */
 const change = (changed, words) => {
   const [{ changes } = { changes: [] }] = changed.filter(({ file }) => file === FILE);
+  // Nothing changes unseen under a file of the library.
+  closeLibrary();
   editor.change(changes);
   say(words.replaceAll('`', ''));
 };
@@ -822,7 +824,8 @@ showTheme();
 
 get('help-button').onclick = () => get('help').showModal();
 if (isMac) {
-  for (const key of document.querySelectorAll('kbd')) key.textContent = (key.textContent ?? '').replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧');
+  // Command and the space bar are the search of the system.
+  for (const key of document.querySelectorAll('kbd')) key.textContent = (key.textContent ?? '').replace(/^Ctrl Space$/, '⌃ Space').replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧');
   get('format').title = '⌘ S';
 }
 addEventListener('keydown', event => {

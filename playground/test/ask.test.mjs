@@ -184,7 +184,7 @@ test('after a point there are members, with colors, and going on in the middle o
   // Icons are there as what they are.
   await put(page, program.replace('.plus', '|'));
   await page.keyboard.type('.arr', { delay: 20 });
-  await listed(page, '.arrow_up');
+  await listed(page, 'arrow_up');
   await page.waitForFunction(() => [...document.querySelectorAll('#suggestions .entry')].every(entry => entry.querySelector('.drawing path')));
   await page.done();
 });
@@ -517,6 +517,42 @@ test('into the library, which can only be read, and back', real, async () => {
   await gone(page, '#library');
   assert.equal(await textOf(page), text);
   assert.ok(await page.evaluate(() => document.activeElement.id === 'text' && !document.getElementById('editor').inert));
+  await page.done();
+});
+
+test('whoever goes on with the program sees the program', real, async () => {
+  const page = await visit(), into = async () => {
+    const at = await spot(page, 'Button');
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.press('F12');
+    await page.waitForSelector('#library:not([hidden])');
+  };
+  await put(page, program.replace('Text(name', 'Text(nam').replace('gap: ', 'gap:   ').replace('    |\n', ''));
+  await page.waitForSelector('#problems button.message');
+  for (const go of [() => page.click('#problems button.message'), () => page.keyboard.press('F8'), () => page.click('#format')]) {
+    await into();
+    await go();
+    await gone(page, '#library');
+    assert.ok(await page.evaluate(() => !document.getElementById('editor').inert));
+    await page.keyboard.press('Escape');
+  }
+  assert.match(await textOf(page), /gap: space/);
+  await page.done();
+});
+
+test('the list and the signature go with their line', real, async () => {
+  const page = await visit();
+  await put(page, program + '// a\n'.repeat(80));
+  await page.keyboard.type('Text(co', { delay: 20 });
+  await page.waitForSelector('#suggestions:not([hidden])');
+  await page.waitForSelector('#signature:not([hidden])');
+  const before = await boxOf(page, '#suggestions');
+  await page.mouse.move(600, 540);
+  await page.mouse.wheel(0, 40);
+  await page.waitForFunction(y => Math.abs(document.getElementById('suggestions').getBoundingClientRect().y - y + 40) < 1, before.y);
+  await page.mouse.wheel(0, 900);
+  await gone(page, '#suggestions');
+  await gone(page, '#signature');
   await page.done();
 });
 

@@ -89,6 +89,9 @@ export struct Shown {
 export service TestClock for clock {
   /// The moment it starts at.
   property at: Instant = Instant(0.0)
+  /// How long everything takes that runs with `in_background`: it arrives that much later than it was started. With 0, it is done when the
+  /// action returns that has started it.
+  property work: Duration = 0s
   /// Lets time pass, running everything that was waiting for it in order.
   intrinsic func advance(time: Duration)
   /// The time that it shows.
