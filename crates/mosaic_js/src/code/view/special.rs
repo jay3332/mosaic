@@ -448,13 +448,7 @@ impl<'p> Gen<'p> {
     }
 
     /// Makes an owner that has a theme. `set` is what else has to be done whenever it is another one.
-    fn provide_theme(
-        &mut self,
-        bits: u32,
-        mut stmts: Vec<Stmt>,
-        theme: js::Expr,
-        set: Vec<Stmt>,
-    ) {
+    fn provide_theme(&mut self, bits: u32, mut stmts: Vec<Stmt>, theme: js::Expr, set: Vec<Stmt>) {
         self.uses(Of::THEME);
         let _ = self.new_owner();
         let p = self.frame().owner;

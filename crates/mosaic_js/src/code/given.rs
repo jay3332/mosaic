@@ -94,9 +94,9 @@ fn split(program: &mut Program, comp: CompId, at: usize) -> (CellId, CellId, TyI
     let ty = program.comps[comp].cells[old].ty;
     let given_ty = program.types.intern(Ty::Optional(ty));
     let of = &mut program.comps[comp];
-    let (name, span) = (of.cells[old].name.clone(), of.cells[old].span);
+    let (name, span) = (of.cells[old].name, of.cells[old].span);
     let new = of.cells.push(Cell {
-        name: name.clone(),
+        name,
         ty: given_ty,
         kind: CellKind::Prop,
         block: None,
