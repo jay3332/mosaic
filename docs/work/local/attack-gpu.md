@@ -1,9 +1,9 @@
 # An attack on the crates for graphics cards: `mosaic_gpu`
 Status: working
-Updated: 2026-12-25 15:58 UTC
+Updated: 2026-12-25 16:32 UTC
 Paths: `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu/mod.rs`, `crates/mosaic_3d/tests/same.rs`, `crates/mosaic_shell/src/{gpu,shell}.rs`, `crates/mosaic_shell/src/unix/wayland/mod.rs`, and this report
 
-Readers who hadn't written them went through `mosaic_gpu`, `mosaic_3d`, `mosaic_shader` and `mosaic_compute` line by line. This branch has what was found in `mosaic_gpu` and around it: each finding was tried again first, and what is confirmed gets a correction with a test. The numbers are those of the findings, serious ones first.
+Readers who hadn't written them went through `mosaic_gpu`, `mosaic_3d`, `mosaic_shader` and `mosaic_compute` line by line. This branch has what was found in `mosaic_gpu` and around it: each finding was tried again first, and what is confirmed gets a correction with a test. The numbers are those of the findings, serious ones first. Nothing was refuted, but one of them has no effect with the drivers that we know (23).
 
 ## Done
 
@@ -41,11 +41,13 @@ The new tests ran with the sources from before (dd9724077) and with the correcte
 | 4 | A picture comes out as if it were right although the context went away at its fifth call |
 | 7 | A small page with WebGL 2 in Chromium 159: a triangle with the index 65535 is missing with 16 bits and there with 32. The test itself passes with OpenGL either way, so without the correction it can only fail with Metal and in browsers, which nobody has seen |
 | 8 | The process has 258,528 kB before and after 160 MB of vertices are freed. Now it goes from 253,224 to 89,380, and with distances of 144 MB from 370,964 to 230,336. On the card the same calls by hand left 256 MB behind, and nothing with an empty buffer first |
+| 10 | `web.cjs` with the old `gl.js` in Chromium 159: "it is not noticed that everything is gone", and the browser writes "drawArraysInstanced: no valid shader program in use" |
 | 11 | What was in the memory before is shown, or a hole |
 | 12 | On the card, a picture of 32,768 pixels has nothing in its right half |
 | 13 | 6,180,704 bytes more than before the large mask |
 | 14 | Not tried without the correction, because it would have filled 40 GB |
 | 16 | OpenGL 3.3 says 0x8261 (it won't tell about resets) instead of 0x8252 |
+| 21 | The same with the old `gl.js`: "LinkError: WebAssembly.instantiate(): Import #0 "mosaic_gl" "glText": function import requires a callable" |
 | 24 | With every 50th clearing left out, 3 of 100 pictures have something old in them, and 39 with every third. With all clearings, 2,000 pictures on the card were the same to the last bit |
 
 With the corrections everything passes, on the card and with Mesa: 20 unit tests, `device` (16), `frames` (7), `limits` (25), `pictures` (4), `prepared` (1), `programs` (5), `sessions` (5), `torture` (4), and with Mesa also `x11` (3), in a private `Xvfb`.
@@ -67,4 +69,6 @@ Already looked at, without a finding: the 16-bit coordinates of quads, gaps in `
 None.
 
 ## For others
+- `Prepared::new` has a new first argument: whether windows are those of X11 or of Wayland, or `None` where nobody knows. Whoever calls it on another branch gets an error from the compiler.
+- 7 is also corrected on `local/attack-3d`, with the same words, so both can be merged in any order. The test is only here.
 - `.github/workflows/try.yml` has no Mesa, so all tests of `mosaic_gpu`, `mosaic_3d` and `mosaic_compute` that paint say `skipped` there, and count as passed. `libegl1 libgl1-mesa-dri` in its line with `apt-get` would be enough. Our login may not change workflows.
