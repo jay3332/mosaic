@@ -1,6 +1,6 @@
 # What the playground found in styles and proofs
 Status: working
-Updated: 2026-12-25 14:38 UTC
+Updated: 2026-12-25 14:40 UTC
 Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in `mosaic_interp`, `mosaic_scene` and `mosaic_c`, `crates/mosaic_js/src/css`, `spec/model/scenarios`
 
 ## Done
@@ -44,7 +44,6 @@ Container with 4 cores, with ten other builds at the same time, so times are the
 
 - **On the web, a rule in a view that a component gives to another one of its kind is still wrong.** Tried in the browser: `Card` is 600 px wide and shows a second `Card` of 300 px with a view of its own in it. There `when self.width < 500px` applies, and the `if` beside it doesn't. A container query takes the nearest container with the name, which is the inner `Card`. A class that the runtime sets would be right (`What::SelfWidth`). `queries` in `mosaic_js/src/css/setting.rs` would have to leave out components that use themselves, also through others: only there can another one of the same kind be between a view and the component in which it is written. Those files belong to the other half of this task, so it isn't done.
 - **`blocks_of_the_model` of `mosaic_c` fails for `sizes_that_never_settle` and `watch_never_settles`.** The interpreter got new words for `turn.endless` on the shared branch, and the runtime of C has the old ones. All other scenarios pass.
-- `a_rule_can_ask_for_the_widths_of_two_components` in `mosaic_js/tests/css/sheet.rs` failed at 14:32 UTC, because the sheet that it wants was still empty in the test. That is the other half of this task.
 - `docs/design/runtime.md` could say at `Cond::SelfWidth` that it is only for places where the nearest watched node is the root of the component that has the condition, and that a slot is used elsewhere. It is a contract, so it wasn't changed.
 
 ## To go on
