@@ -1,5 +1,8 @@
 //! What a program hears from outside.
 
+use mosaic_paint::Numbers;
+use mosaic_scene::Picture;
+
 use super::*;
 
 fn trap(trap: &Trap) -> Json {
@@ -59,6 +62,14 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
         Outside::Language(language) => one("language", language.as_str().into()),
         Outside::Matches(done) => one("matches", result(done, |same| (*same).into(), trap)),
         Outside::Picture(None) => one("picture", Json::Null),
+        Outside::Picture(Some(Picture {
+            numbers: Some(numbers),
+            ..
+        })) => {
+            let bytes = numbers.values().iter().flat_map(|v| v.to_le_bytes());
+            let bytes = hex(&bytes.collect::<Vec<_>>());
+            one("picture", list([numbers.width().into(), bytes.into()]))
+        }
         Outside::Picture(Some(picture)) => {
             let pixels = picture.image.pixmap();
             let bytes = pixels.pixels().iter().flat_map(|p| p.to_ne_bytes());
@@ -101,6 +112,12 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
                 read_size(size)?,
                 &from_hex(bytes.as_str()?)?,
             )?),
+            Some([width, bytes]) => {
+                let bytes = from_hex(bytes.as_str()?)?;
+                let values = bytes.as_chunks().0.iter().map(|v| f32::from_le_bytes(*v));
+                let numbers = Numbers::new(read_count(width)?, values.collect())?;
+                Some(Picture::of_numbers(numbers))
+            }
             _ => None,
         }),
         "foreign" => Outside::Foreign(read_result(first, read_value, read_trap)?),
