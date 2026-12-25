@@ -98,11 +98,7 @@ pub(super) fn for_page(workspace: &Workspace, checked: &Checked) -> Result<Fonts
 
 /// `@font-face`, with the text in another font until this one is there.
 fn rule(face: &FontFace, file: &str, format: &str) -> String {
-    let family = face
-        .family
-        .replace('\\', "")
-        .replace('"', "")
-        .replace('<', "");
+    let family = face.family.replace(['\\', '"', '<'], "");
     let (least, most) = face.weight;
     let weight = if least == most {
         least.to_string()

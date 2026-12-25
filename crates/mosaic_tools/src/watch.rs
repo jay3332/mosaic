@@ -61,7 +61,11 @@ impl Watcher {
         Self::new(places, |place| {
             let folder = place.parent().and_then(Path::file_name);
             let is_translation = folder.is_some_and(|name| name == LANGUAGES);
-            is_code_at(place) || is_translation && place.extension().is_some_and(|e| e == "toml")
+            // Those that are there are watched as every file of a program is, and this is for new ones.
+            let is_font = folder.is_some_and(|name| name == "fonts");
+            is_code_at(place)
+                || is_font
+                || is_translation && place.extension().is_some_and(|e| e == "toml")
         })
     }
 
