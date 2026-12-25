@@ -117,6 +117,18 @@ static mos_str mos_foreign_utf8(const uint8_t *from, size_t bytes) {
   return s;
 }
 mos_str mos_foreign_string(const char *text) { return mos_foreign_utf8((const uint8_t *)text, strlen(text)); }
+mos_str mos_foreign_counted(const char *text, int64_t bytes) {
+  if ((uint64_t)bytes > MOS_STR_MOST) mos_stop_memory();
+  return mos_foreign_utf8((const uint8_t *)text, (size_t)bytes);
+}
+
+mos_list *mos_foreign_list(const void *items, int64_t count, uint32_t item_size) {
+  mos_list *xs = mos_list_new(count > UINT32_MAX ? UINT32_MAX : (uint32_t)count, item_size); // stops when it is too long
+  if (!count) return xs;
+  memcpy(xs + 1, items, (size_t)count * item_size);
+  xs->count = (uint32_t)count;
+  return xs;
+}
 
 void mos_stop_result(const char *function, const char *value, const char *type, mos_at at) {
   const char *parts[] = {"the foreign function `", function, "` gave ", value, ", which isn't a `", type, "`"};
@@ -242,7 +254,15 @@ const char *mos_foreign_copy(const char *text) {
   if (!copy) abort(); // a program can only stop on its own thread
   return memcpy(copy, text, bytes);
 }
-void mos_foreign_uncopy(const char *copy) { free((void *)(uintptr_t)copy); }
+const void *mos_foreign_copy_counted(const void *items, int64_t count, uint32_t item_size) {
+  if (!items || count < 0) return NULL;
+  if ((uint64_t)count > (SIZE_MAX - 1) / item_size) abort();
+  size_t bytes = (size_t)count * item_size;
+  void *copy = malloc(bytes + 1); // never null, also for no items
+  if (!copy) abort();
+  return memcpy(copy, items, bytes);
+}
+void mos_foreign_uncopy(const void *copy) { free((void *)(uintptr_t)copy); }
 
 // Function values -----------------------------------------------------------------------------------------------------
 

@@ -472,10 +472,8 @@ func use() -> int needs {} {
 }
 >> extern.out 3:14 `out`: `out` is for functions of C, and this one is written in JavaScript
 >>   note: what a function gives is its result; several values are a tuple or a struct
->> extern.out 8:20 `string`: a function of C can't write a `string` to a place that it is given
->>   note: `out` is for a number, a `bool`, a `char`, a handle or a struct of this block
->> extern.out 9:19 `List<int>`: a function of C can't write a `List<int>` to a place that it is given
->>   note: `out` is for a number, a `bool`, a `char`, a handle or a struct of this block
+>> extern.count 9:19 `List<int>`: C gives an address, and nobody knows how many items of this `List<int>` are there
+>>   note: write behind the type where the count is, such as `count: size`
 >> extern.out 10:23 `3`: nobody passes an `out` parameter, so it has no default
 >> extern.out 14:10 `out`: `out` is for functions of C that write to a place, in an `extern c` block
 >>   note: a function gives what it finds out as its result; several values are a tuple
@@ -483,6 +481,72 @@ func use() -> int needs {} {
 >> type.conversion 20:10 `int`: a `float` can't always become an `int` without losing something
 >>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
 >>   fix (likely): round to the nearest whole number: 20:10 `int(n)` -> `n.round()`
+
+## memory from C
+
+extern c "a.h" {
+  type Row = "row *"
+  struct Point { x: int }
+  const LIMIT: int
+  func a(data: Bytes, out size: int) -> Bytes count: size free: "free"
+  func b(row: Row, column: int) -> Bytes? count: size(row, column)
+  func size(row: Row, column: int) -> int
+  func c(all: List<float>, n: int64) -> List<float> count: (all.count + 7) / 8 * LIMIT - n
+  func d(out problem: string? free: "free", out all: List<int> count: 4) -> string count: size
+}
+
+func use(row: Row) -> int needs {} {
+  let (data, size) = a(b(row, 1) ?? [])
+  let (text, problem, all) = d()
+  return data.count + size + text.count + (problem ?? "").count + all.count
+}
+>> extern.count 10:91 `size`: there is no `size` here that a count could use as a parameter or constant
+>>   note: a count is made of parameters, `out` values, whole numbers, `+`, `-`, `*`, `/`, `count` of a list, and functions and constants of this block
+
+## counts that aren't right
+
+extern c "a.h" {
+  type Row = "row *"
+  func a() -> Bytes
+  func b(n: int) -> Row count: n
+  func c(n: float, xs: List<int>, out all: List<int> count: xs) -> Bytes count: n
+  func d(count: int) -> Bytes count: cuont
+  func e(n: int) -> Bytes count: n % 2
+  func f(row: Row) -> Bytes count: later(row)
+  func g(row: Row) -> Bytes count: name(row)
+  func h(row: Row) -> Bytes count: size()
+  func i(row: Row) -> Bytes count: size(3)
+  func j() -> string free: "a b"
+  func size(row: Row) -> int
+  func name(row: Row) -> string
+  async func later(row: Row) -> int
+}
+
+extern js "b" version "1" {
+  func k(n: int) -> Bytes count: n
+}
+>> extern.count 4:15 `Bytes`: C gives an address, and nobody knows how many items of this `Bytes` are there
+>>   note: write behind the type where the count is, such as `count: size`
+>> extern.count 5:25 `count: n`: a `Row` isn't copied from the memory of C
+>>   note: only `Bytes`, lists of numbers and `string` are
+>> extern.count 6:81 `n`: a count is a whole number, and `n` is a `float`
+>> extern.count 6:61 `xs`: a count is a whole number, and `xs` is a `List<int>`
+>>   fix (likely): take how many items it has: 6:61 `xs` -> `xs.count`
+>> extern.count 7:38 `cuont`: there is no `cuont` here that a count could use as a parameter or constant
+>>   fix (likely): use `count`: 7:38 `cuont` -> `count`
+>> extern.count 8:34 `n % 2`: a count can't be worked out like this
+>>   note: a count is made of parameters, `out` values, whole numbers, `+`, `-`, `*`, `/`, `count` of a list, and functions and constants of this block
+>> extern.count 9:36 `later`: `later` is `async`, and the count is needed right after the call
+>>   note: a count is made of parameters, `out` values, whole numbers, `+`, `-`, `*`, `/`, `count` of a list, and functions and constants of this block
+>> extern.count 10:36 `name`: `name` doesn't give a single whole number, as a count is
+>>   note: a count is made of parameters, `out` values, whole numbers, `+`, `-`, `*`, `/`, `count` of a list, and functions and constants of this block
+>> extern.count 11:36 `size()`: `size` gets 0 of the 1 values that it needs
+>>   note: a count is made of parameters, `out` values, whole numbers, `+`, `-`, `*`, `/`, `count` of a list, and functions and constants of this block
+>> extern.count 12:41 `3`: the function wants a `Row` here
+>>   note: in a count, a function gets parameters, constants and whole numbers as they are
+>> extern.free 13:28 `"a b"`: `free:` needs the name of a function in C, which gets the address
+>> extern.count 20:27 `count: n`: only C needs this, and the function is written in JavaScript
+>>   note: a value of another language knows how long it is, and who frees it
 
 ## close
 

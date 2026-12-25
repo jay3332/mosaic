@@ -88,7 +88,7 @@ A foreign function is called like any other. Its arguments are evaluated from le
 - `pure` is a promise of the author: for identical arguments the results are identical, and nothing else can be observed. An implementation may call such a function again, or leave out a call. Proofs use nothing else about it.
 - `out x: T` is a parameter of the foreign function that points to a place for a `T`. In Mosaic it isn't a parameter but a part of the result: with a result type $R$ and `out` parameters of the types $T_1 … T_n$, the call has the type `(R, T1, …, Tn)`, without $R$ if this is `void`. A single part isn't a tuple. The place holds zeros before the call.
 
-#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, `bool`, `char`, a handle, an optional handle, or a struct of the block.]
+#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, `bool`, `char`, a handle, an optional handle, a struct of the block, or one that is copied (#sec("interop-memory")).]
 
 `const` declares a value of the library. It is read once, at its first use, and never changes for the program.
 
@@ -137,7 +137,7 @@ A function can have parameters of function types, except in `c` and `wasm`. In `
   [`void`], [`void`], [nothing; any result is ignored], [`()`],
 )
 
-- In C, `Bytes` and lists can only be arguments, because a result has one part.
+- In C, a result or an `out` value that is `Bytes` or a list needs a count, as #sec("interop-memory") says. `?` works for these too, and is null.
 - A dimension is the number that is stored for it: milliseconds for `Duration`, 0.5 for `50%`.
 - A refinement type crosses like its base.
 - Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers and `bool`; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
@@ -149,10 +149,35 @@ A function can have parameters of function types, except in `c` and `wasm`. In `
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:
 
 - What Mosaic gives as an argument is lent for the length of the call. The foreign code must copy what it wants to keep. A JavaScript array or object is made for the call, so there it can be kept.
-- What the foreign code gives as a result is copied before the caller goes on. A `const char *` from C isn't freed. A function that expects its caller to free it must be declared with a handle, and a second function that reads the text.
+- What the foreign code gives as a result is copied before the caller goes on. Memory from C is only freed where `free:` says so.
 - Handles are the exception, and have their own section.
 
 #stop-rule("extern.argument")[A string with a character U+0000 is given to `c`, or a list has more items than the type of the count in the header can say.]
+
+=== Memory from C <interop-memory>
+
+A `string`, `Bytes` or a list of numbers that C gives, as its result or through an `out` parameter, is an address. What is there is copied right after the call. Behind the type stands what the address doesn't say (#nt("ExternGiven")):
+
+```mosaic
+extern c "pack.h" {
+  type Row = "row *"
+  func pack(data: Bytes, out size: int) -> Bytes count: size free: "pack_free"
+  func column_blob(row: Row, column: int) -> Bytes? count: column_bytes(row, column)
+  func column_bytes(row: Row, column: int) -> int
+  func check(path: string, out problem: string? free: "pack_free") -> int needs { files }
+}
+```
+
+- `count: e` is the number of items, or of bytes in a `string`. It is required for `Bytes` and lists. A `string` without it ends with a zero byte.
+- `free: "f"` names a function in C that takes the address and frees the memory. It is called once, after everything that the call gives has been copied, and not for null.
+
+$e$ is made of whole numbers, parameters and constants with an integer type, `out` values, `xs.count` for a list $"xs"$ among the parameters, `+`, `-`, `*`, `/`, parentheses, and calls of functions in the same block that aren't `async` and give one integer. Such a function gets parameters, constants and whole numbers.
+It is evaluated once, right after the call and on the same thread, before the memory is copied. For a type with `?`, it isn't evaluated if the address is null.
+
+If the count is negative or doesn't fit into 64 bits, or the address is null, the type has no `?` and the count isn't 0, the program stops with #code-ref("extern.result"). A wrong count that is too large can't be noticed.
+
+#error-rule("extern.count")[`Bytes` or a list from C has no `count:`. Or `count:` or `free:` stands behind another type or in another language, or the count isn't one of the expressions above.]
+#error-rule("extern.free")[What stands after `free:` isn't a name in C.]
 
 == Handles <interop-handles>
 

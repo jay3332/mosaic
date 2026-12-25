@@ -9,8 +9,8 @@ use mosaic_base::{SourceMap, Span};
 use mosaic_c::File;
 use mosaic_ir::builder::*;
 use mosaic_ir::{
-    Expr, ExprKind, Extern, ExternFunc, ExternId, FuncBody, FuncId, IntTy, Opaque, Refined, Ty,
-    TyId, TypeTable as T,
+    BinaryOp, Count, Expr, ExprKind, Extern, ExternFunc, ExternId, FuncBody, FuncId, IntTy, Memory,
+    Opaque, Refined, Ty, TyId, TypeTable as T,
 };
 
 const HEADER: &str = r#"
@@ -48,6 +48,18 @@ int halves(other n, other *half, uother *rest);
 void thirds(int64_t n, int64_t *third, int64_t *rest);
 other sum_of(const other *xs, size_t count);
 int64_t last_of(const int64_t *xs, int count);
+/* Memory that C gives, in every form that a header has for it. */
+unsigned char *doubled(const uint8_t *bytes, size_t count, int *size);
+void give_back(void *memory);
+int given_back(void);
+const void *part(int from, int count);
+size_t part_size(int from, int count);
+const char *middle(const char *text, int *size);
+int explain(int n, char **problem);
+void rest_of(const char *text, const char **rest);
+int squares(int n, other **all, int *size);
+const int64_t *cubes(int n);
+int fill(char *buffer);
 "#;
 
 const LIBRARY: &str = r#"
@@ -98,6 +110,41 @@ other sum_of(const other *xs, size_t count) {
   return sum;
 }
 int64_t last_of(const int64_t *xs, int count) { return xs[count - 1]; }
+static int returned;
+unsigned char *doubled(const uint8_t *bytes, size_t count, int *size) {
+  unsigned char *all = malloc(2 * count + 1);
+  for (size_t i = 0; i < count; i++) all[2 * i] = all[2 * i + 1] = bytes[i];
+  *size = (int)(2 * count);
+  return all;
+}
+void give_back(void *memory) { returned++; memset(memory, 'x', 1); free(memory); }
+int given_back(void) { return returned; }
+const void *part(int from, int count) {
+  static const char all[] = "0123456789";
+  return count == 0 || from < 0 ? NULL : all + from;
+}
+size_t part_size(int from, int count) { return from < 0 ? 0 : (size_t)count; }
+const char *middle(const char *text, int *size) { *size = (int)strlen(text) - 2; return text + 1; }
+int explain(int n, char **problem) {
+  if (n > 0) {
+    *problem = malloc(8);
+    strcpy(*problem, "no \xFF!");
+  }
+  return -n;
+}
+void rest_of(const char *text, const char **rest) { *rest = text + 1; }
+int squares(int n, other **all, int *size) {
+  *all = malloc(sizeof **all * (size_t)(n + 1));
+  for (int i = 0; i < n; i++) (*all)[i] = (other)i * i * 5000000000;
+  *size = n;
+  return 0;
+}
+const int64_t *cubes(int n) {
+  static int64_t all[8];
+  for (int i = 0; i < 8; i++) all[i] = i * i * i;
+  return n > 8 ? NULL : all;
+}
+int fill(char *buffer) { buffer[0] = 0; return 1; }
 "#;
 
 /// Name, name in the library, parameters, result, and which parameters are results.
@@ -115,6 +162,7 @@ fn library(b: &mut Builder, all: &[Foreign]) -> Vec<FuncId> {
             func,
             foreign: (name != foreign).then(|| (*foreign).to_owned()),
             outs: outs.to_vec(),
+            memory: Vec::new(),
             is_const: false,
         });
     }
@@ -405,17 +453,22 @@ fn a_library_in_c() {
         });
     }
 
-    for case in &cases {
+    run_cases(b, &cases, "boxes", 4);
+}
+
+/// Runs functions in as many ways, each in the order in which they are here, and compares how they end.
+fn run_cases(mut b: Builder, cases: &[(FuncId, End)], name: &str, count: usize) {
+    for case in cases {
         b.program.funcs[case.0].is_pure = false;
     }
     let program = b.finish();
-    let folder = folder("boxes");
+    let folder = folder(name);
     let library = [File {
         name: "boxes.c".into(),
         text: LIBRARY.into(),
     }];
     let funcs: Vec<FuncId> = cases.iter().map(|c| c.0).collect();
-    for way in ways(4) {
+    for way in ways(count) {
         let ran = run_with(
             &program,
             &SourceMap::default(),
@@ -428,7 +481,7 @@ fn a_library_in_c() {
         let ran = ran
             .unwrap_or_else(|e| panic!("{}: {e}", way.name))
             .remove(0);
-        for (i, (ran, (_, end))) in ran.into_iter().zip(&cases).enumerate() {
+        for (i, (ran, (_, end))) in ran.into_iter().zip(cases).enumerate() {
             let (mut ran, mut right) = (
                 ran,
                 Ran {
@@ -454,6 +507,184 @@ fn a_library_in_c() {
     }
 }
 
+/// Says how much memory C gives and who frees it, for the functions in the order of `library`.
+fn know(b: &mut Builder, func: FuncId, memory: Vec<Memory>) {
+    let funcs = &mut b.program.externs.raw[0].funcs;
+    let known = funcs.iter_mut().find(|f| f.func == func);
+    known.expect("a function of the library").memory = memory;
+}
+
+fn counted(count: Count) -> Memory {
+    Memory {
+        count: Some(count),
+        free: None,
+    }
+}
+
+fn freed(count: Option<Count>) -> Memory {
+    Memory {
+        count,
+        free: Some("give_back".into()),
+    }
+}
+
+/// `count:` and `free:`: what C gives is copied right after the call, and then C gets its memory back.
+#[test]
+fn memory_from_c_is_copied() {
+    let mut b = Builder::new();
+    let [byte, int64] = [IntTy::U8, IntTy::I64].map(|ty| b.ty(Ty::Int(ty)));
+    let [bytes, wide] = [byte, int64].map(|ty| b.list(ty));
+    let [maybe_bytes, maybe_text] = [bytes, T::STR].map(|ty| b.optional(ty));
+    let with_size = b.tuple(&[bytes, T::INT]);
+    let text_size = b.tuple(&[T::STR, T::INT]);
+    let explained = b.tuple(&[T::INT, maybe_text]);
+    let squared = b.tuple(&[T::INT, wide, T::INT]);
+    let two = [T::INT, T::INT];
+    let funcs = library(
+        &mut b,
+        &[
+            ("doubled", "doubled", &[bytes], with_size, &[false, true]),
+            ("same", "doubled", &[bytes], with_size, &[false, true]),
+            ("given_back", "given_back", &[], T::INT, &[]),
+            ("part", "part", &two, maybe_bytes, &[]),
+            ("whole", "part", &two, bytes, &[]),
+            ("part_text", "part", &two, T::STR, &[]),
+            ("middle", "middle", &[T::STR], text_size, &[false, true]),
+            ("explain", "explain", &[T::INT], explained, &[false, true]),
+            ("rest_of", "rest_of", &[T::STR], T::STR, &[false, true]),
+            (
+                "squares",
+                "squares",
+                &[T::INT],
+                squared,
+                &[false, true, true],
+            ),
+            ("cubes", "cubes", &[T::INT], wide, &[]),
+            ("too_many", "cubes", &[T::INT], wide, &[]),
+        ],
+    );
+    let [
+        doubled,
+        same,
+        given_back,
+        part,
+        whole,
+        part_text,
+        middle,
+        explain,
+        rest_of,
+        squares,
+        cubes,
+        too_many,
+    ] = funcs[..]
+    else {
+        unreachable!()
+    };
+    let binary = |op, a, b| Count::Binary(op, Box::new(a), Box::new(b));
+    let size = Count::Call("part_size".into(), vec![Count::Param(0), Count::Param(1)]);
+    let none = Memory::default;
+    know(&mut b, doubled, vec![freed(Some(Count::Param(1))), none()]);
+    let twice = binary(BinaryOp::Mul, Count::Items(0), Count::Number(2));
+    know(&mut b, same, vec![freed(Some(twice)), none()]);
+    for func in [part, whole] {
+        know(&mut b, func, vec![counted(size.clone())]);
+    }
+    know(&mut b, part_text, vec![counted(Count::Param(1))]);
+    know(&mut b, middle, vec![counted(Count::Param(1)), none()]);
+    know(&mut b, explain, vec![none(), freed(None)]);
+    know(
+        &mut b,
+        squares,
+        vec![none(), freed(Some(Count::Param(2))), none()],
+    );
+    know(&mut b, cubes, vec![counted(Count::Param(0))]);
+    let large = binary(BinaryOp::Mul, Count::Param(0), Count::Number(i64::MAX));
+    let large = binary(BinaryOp::Add, large, Count::Number(9));
+    know(&mut b, too_many, vec![counted(large)]);
+
+    let mut cases: Vec<(FuncId, End)> = Vec::new();
+    let mut case = |b: &mut Builder, ret: TyId, end: End, body: &dyn Fn(&mut Body<'_>) -> Expr| {
+        let name = format!("case{}", cases.len());
+        cases.push((b.func(&name, &[], ret, |f| body(f)), end));
+    };
+    let is_no = |what: &str, ty: &str, name: &str| {
+        stop(
+            "extern.result",
+            &format!("the foreign function `{name}` gave {what}, which isn't a `{ty}`"),
+        )
+    };
+    let small = |n: i128| make(ExprKind::Const(mosaic_ir::Const::Int(n)), byte);
+    for func in [doubled, same] {
+        case(&mut b, with_size, value("([7,7,9,9,],4,)"), &|f| {
+            let items = f.list(byte, vec![small(7), small(9)]);
+            f.call(func, vec![items])
+        });
+    }
+    case(&mut b, with_size, value("([],0,)"), &|f| {
+        let items = f.list(byte, vec![]);
+        f.call(doubled, vec![items])
+    });
+    // Each of the three was given back once.
+    case(&mut b, T::INT, value("3"), &|f| f.call(given_back, vec![]));
+    case(&mut b, maybe_bytes, value("![50,51,]"), &|f| {
+        f.call(part, vec![int(2), int(2)])
+    });
+    case(&mut b, maybe_bytes, value("~"), &|f| {
+        f.call(part, vec![int(-1), int(2)])
+    });
+    case(&mut b, bytes, value("[52,]"), &|f| {
+        f.call(whole, vec![int(4), int(1)])
+    });
+    // Nothing can be anywhere, but something can't be nowhere.
+    case(&mut b, bytes, value("[]"), &|f| {
+        f.call(whole, vec![int(4), int(0)])
+    });
+    case(&mut b, T::STR, value("\"345\""), &|f| {
+        f.call(part_text, vec![int(3), int(3)])
+    });
+    case(&mut b, T::STR, is_no("null", "string", "part_text"), &|f| {
+        f.call(part_text, vec![int(-3), int(3)])
+    });
+    case(
+        &mut b,
+        T::STR,
+        is_no("a negative count", "string", "part_text"),
+        &|f| f.call(part_text, vec![int(3), int(-3)]),
+    );
+    case(&mut b, text_size, value("(\"ell\",3,)"), &|f| {
+        f.call(middle, vec![string("Hello")])
+    });
+    case(&mut b, explained, value("(0,~,)"), &|f| {
+        f.call(explain, vec![int(0)])
+    });
+    case(&mut b, explained, value("(-4,!\"no \u{fffd}!\",)"), &|f| {
+        f.call(explain, vec![int(4)])
+    });
+    case(&mut b, T::STR, value("\"ello\""), &|f| {
+        f.call(rest_of, vec![string("Hello")])
+    });
+    case(
+        &mut b,
+        squared,
+        value("(0,[0,5000000000,20000000000,],3,)"),
+        &|f| f.call(squares, vec![int(3)]),
+    );
+    case(&mut b, wide, value("[0,1,8,]"), &|f| {
+        f.call(cubes, vec![int(3)])
+    });
+    // It needs more than 64 bits.
+    let shown = mosaic_ir::print::ty(&b.program, wide).to_string();
+    case(
+        &mut b,
+        wide,
+        is_no("a negative count", &shown, "too_many"),
+        &|f| f.call(too_many, vec![int(7)]),
+    );
+    case(&mut b, T::INT, value("5"), &|f| f.call(given_back, vec![]));
+
+    run_cases(b, &cases, "memory", 1);
+}
+
 /// The header is asked, so a declaration that doesn't agree with it isn't built.
 #[test]
 fn declarations_agree_with_the_header() {
@@ -461,8 +692,9 @@ fn declarations_agree_with_the_header() {
     let mut b = Builder::new();
     let int64 = b.ty(Ty::Int(IntTy::I64));
     let large_rest = b.tuple(&[T::INT, int64]);
+    let with_text = b.tuple(&[T::INT, T::STR]);
     let rest = [false, false, true];
-    let wrong: [(&str, &[TyId], TyId, &[bool]); 6] = [
+    let wrong: [(&str, &[TyId], TyId, &[bool]); 7] = [
         ("add", &[T::INT], T::INT, &[]),
         ("add", &[T::INT, T::STR], T::INT, &[]),
         ("mean", &[T::INT, T::INT], T::FLOAT, &[]),
@@ -470,11 +702,14 @@ fn declarations_agree_with_the_header() {
         ("add", &[int64, int64], T::INT, &[]),
         // It would write 32 bits of 64.
         ("divide", &[T::INT, T::INT], large_rest, &rest),
+        // It fills memory of the caller, and gives no address.
+        ("fill", &[], with_text, &[true]),
     ];
     for (name, params, ret, outs) in wrong {
         let mut b = Builder::new();
         let int64 = b.ty(Ty::Int(IntTy::I64));
         b.tuple(&[T::INT, int64]);
+        b.tuple(&[T::INT, T::STR]);
         let func = library(&mut b, &[("wrong", name, params, ret, outs)])[0];
         let main = b.func("main", &[], ret, |f| {
             let args = params

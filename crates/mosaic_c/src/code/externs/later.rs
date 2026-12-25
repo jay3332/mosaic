@@ -82,6 +82,9 @@ impl Cx<'_> {
             if *is_out {
                 given.push((param, *ty, wire));
                 args.push(format!("&c->{param}"));
+                if foreign.count(param).is_some() {
+                    args.push(format!("&c->{param}_count"));
+                }
                 continue;
             }
             let (head, value) = self.given(&mut needs, *ty, param);
@@ -104,6 +107,9 @@ impl Cx<'_> {
             let is_struct = matches!(wire, Wire::Struct(_));
             args.push(format!("{}c->{param}_c", if is_struct { "&" } else { "" }));
         }
+        if foreign.count("given").is_some() {
+            args.push("&c->given_count".into());
+        }
         let mut call = String::new();
         let (mut before, mut taken, mut unwanted, mut texts) =
             (String::new(), String::new(), String::new(), String::new());
@@ -114,6 +120,10 @@ impl Cx<'_> {
                 _ = writeln!(kept.start, "  memset(&c->{place}, 0, sizeof c->{place});");
             }
             _ = writeln!(before, "  {wire_ty}{place} = c->{place};");
+            if foreign.count(place).is_some() {
+                _ = writeln!(kept.fields, "  int64_t {place}_count;");
+                _ = writeln!(before, "  int64_t {place}_count = c->{place}_count;");
+            }
             let part = if given.len() == 1 {
                 "result".to_owned()
             } else {
@@ -124,9 +134,18 @@ impl Cx<'_> {
             self.inside(wire, place, &mut inside);
             for (wire, place) in inside {
                 match wire {
-                    // The library can change a text as soon as another function of it runs.
-                    Wire::Text { .. } => {
-                        _ = writeln!(call, "  c->{place} = mos_foreign_copy(c->{place});");
+                    // The library can change its memory as soon as another function of it runs.
+                    Wire::Text { .. } | Wire::Copied { .. } => {
+                        let copy = match foreign.count(&place) {
+                            Some(_) => format!(
+                                "mos_foreign_copy_counted(c->{place}, c->{place}_count, sizeof *c->{place})"
+                            ),
+                            None => format!("mos_foreign_copy(c->{place})"),
+                        };
+                        if foreign.is_freed(&place) {
+                            _ = writeln!(call, "  const void *{place} = c->{place};");
+                        }
+                        _ = writeln!(call, "  c->{place} = {copy};");
                         _ = writeln!(texts, "  mos_foreign_uncopy({place});");
                     }
                     Wire::Handle { of, .. } => {
@@ -154,6 +173,7 @@ impl Cx<'_> {
             .result_name(f.ret)
             .map_or(String::new(), |name| format!("  {name} result;\n"));
         let finish = if result.is_empty() { "NULL" } else { "&result" };
+        call += &foreign.frees(str::to_owned);
         // Handles that nobody takes are closed, and nothing is checked.
         let unwanted_texts = texts.replace("  mos_", "    mos_");
         let done = format!(

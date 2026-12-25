@@ -1,15 +1,16 @@
 //! `extern` blocks: types, constants and functions of libraries in other languages.
 //!
 //! What a block declares belongs to the module like everything else, so its names, structs and functions go through the same
-//! code as others. Here is what only foreign ones have: options, `out`, `close:`, and types that must be able to cross the
-//! border, which is in [`border`].
+//! code as others. Here is what only foreign ones have: options, `out`, `close:`, `count:`, `free:`, and types that must be
+//! able to cross the border, which is in [`border`].
 
 mod block;
 pub(crate) mod border;
+mod memory;
 mod options;
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{FuncId, StructId};
+use mosaic_ir::{FuncId, StructId, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
 use crate::decl::{ModuleId, OpaqueDeclId};
@@ -25,6 +26,19 @@ pub(crate) struct ExternInfo<'a> {
     pub structs: Vec<StructId>,
     /// Its functions, and those that read its constants.
     pub funcs: Vec<(FuncId, Declared<'a>)>,
+    /// What stands in the signatures of its functions, without those with type parameters.
+    pub heads: Vec<Head<'a>>,
+}
+
+/// What a foreign function takes and gives.
+pub(crate) struct Head<'a> {
+    pub ast: &'a ast::Func,
+    /// Its place in the library.
+    pub index: u32,
+    /// The types of all parameters, also of `out` ones.
+    pub params: Vec<TyId>,
+    /// The result, if there is one, and the `out` parameters: each type with its place and what stands behind it.
+    pub gives: Vec<(TyId, Span, Option<&'a ast::Given>)>,
 }
 
 /// What a foreign function was declared as.
