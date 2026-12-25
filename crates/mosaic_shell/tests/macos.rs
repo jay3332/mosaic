@@ -847,39 +847,46 @@ impl Center {
         windows.iter().map(|w| w.describe(0)).collect()
     }
 
-    /// Does that with the notification that has this text, as soon as it is there.
+    /// Opens or closes the list: somebody clicks the clock.
+    fn click_the_clock(&self) {
+        let windows = self.element.list("AXWindows");
+        let width = windows.iter().map(|w| w.place().1.x).fold(0.0, f64::max);
+        mac::move_to(width - 60.0, 12.0);
+        mac::press(0, width - 60.0, 12.0);
+        mac::release(0, width - 60.0, 12.0);
+        std::thread::sleep(Duration::from_secs(2));
+    }
+
+    /// What is in the list.
+    fn list(&self) -> String {
+        self.click_the_clock();
+        let text = self.text();
+        if let Some(image) = screenshot(&Folder::new("mac-list")) {
+            image.keep("list");
+        }
+        self.click_the_clock();
+        text
+    }
+
+    /// Does that with the notification that has this text. The system doesn't put each on the screen that comes soon after another one, although its
+    /// log says so. Then it is in the list, at least.
     #[track_caller]
     fn act(&self, text: &str, action: &str) {
         let act = || {
-            self.element
-                .list("AXWindows")
-                .iter()
-                .any(|w| w.act_on(text, action))
+            let windows = self.element.list("AXWindows");
+            windows.iter().any(|w| w.act_on(text, action))
         };
-        until(&format!("{action} is there"), act);
-    }
-
-    /// Shows one of the probe, and waits until it is on the screen. The system sometimes puts one only into its list that comes just after another one
-    /// was there, so this tries it more than once, and tells about it.
-    #[track_caller]
-    fn show(&self, probe: &mut Probe, number: u32, content: &str) {
-        let shown = content.replace('|', ", ");
-        for _ in 0..4 {
-            std::thread::sleep(Duration::from_millis(1500));
-            probe.tell(&format!("renotify {number} {content}"));
-            probe.wait_for(&[&format!("notice Notification(RequestId({number}), Shown)")]);
-            let end = std::time::Instant::now() + Duration::from_secs(5);
-            while std::time::Instant::now() < end {
-                if self.text().contains(&shown) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !act() {
+            if std::time::Instant::now() > end {
+                eprintln!("{text} isn't on the screen");
+                self.click_the_clock();
+                until(&format!("{action} is there"), act);
+                self.click_the_clock();
+                return;
             }
-            eprintln!("{shown} isn't on the screen");
-            let script = "log show --last 8s --style compact --info --predicate 'process == \"usernoted\"' | grep -i probe | cut -c1-330";
-            eprintln!("{}", output(Command::new("sh").args(["-c", script])));
+            std::thread::sleep(Duration::from_millis(50));
         }
-        panic!("{shown} never comes");
     }
 }
 
@@ -923,21 +930,26 @@ fn notifications_have_numbers() {
     }
     center.act("Hello, ", "No");
     probe.wait_for(&["notice Notification(RequestId(1), Action(1))"]);
-    center.show(probe, 2, "Second|text");
+    probe.tell("notify Second|text");
     center.act("Second, ", "AXPress");
     probe.wait_for(&["notice Notification(RequestId(2), Clicked)"]);
-    center.show(probe, 3, "Third|text");
+    probe.tell("notify Third|text");
     center.act("Third, ", "Close");
     probe.wait_for(&["notice Notification(RequestId(3), Closed)"]);
     // The same number, again.
-    center.show(probe, 3, "Fourth|text");
-    center.show(probe, 3, "Fifth|text");
-    until("the other one is gone", || {
-        !center.text().contains("Fourth, ")
-    });
+    probe.tell("renotify 3 Fourth|text");
+    probe.wait_for(&["notice Notification(RequestId(3), Shown)"]);
+    assert!(center.list().contains("Fourth, "));
+    probe.tell("renotify 3 Fifth|text");
+    probe.wait_for(&["notice Notification(RequestId(3), Shown)"]);
+    let list = center.list();
+    let replaced = list.contains("Fifth, ") && !list.contains("Fourth, ");
+    assert!(replaced, "{list}");
     probe.tell("withdraw 3");
-    until("it is gone", || !center.text().contains("Fifth, "));
     probe.wait_for(&["done withdraw"]);
+    std::thread::sleep(Duration::from_secs(1));
+    let list = center.list();
+    assert!(!list.contains("Fifth, "), "{list}");
     let more = probe.wait(&["notice Notification"], Duration::from_secs(1));
     assert_eq!(more, None);
 }
