@@ -28,7 +28,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
 | `mosaic bench [path]` | Budgets, kernels and frame times |
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |
-| `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens |
+| `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens. A folder outside the current one is named once, at the top |
 | `mosaic icons <words>` | Finds icons by meaning |
 | `mosaic languages [language]` | What is missing in each language, or everything that a translator needs for one. `--add de` makes the file or adds what it lacks, `--tidy` takes out what isn't used. [More](languages.md#9-tools-and-tests) |
 | `mosaic explain <code>` | What a diagnostic means, with a wrong and a right example |
