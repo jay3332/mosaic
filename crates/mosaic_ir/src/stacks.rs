@@ -99,7 +99,7 @@ impl Stacks {
             Expr::new(kind, TypeTable::BOOL, Span::default())
         });
         Self {
-            windows: Window::ALL.map(|window| of_window(program, window)),
+            windows: Window::ALL.map(|window| of_window(program, window, dark)),
             dark,
             said,
         }
@@ -186,7 +186,7 @@ fn whole(theme: ThemeId, is_dark: Option<bool>) -> PileId {
     PileId(theme.0 * FORMS + form)
 }
 
-fn of_window(program: &Program, window: Window) -> PileId {
+fn of_window(program: &Program, window: Window, look: Option<TokenId>) -> PileId {
     let named = |name: &str| {
         let mut themes = program.themes.iter_enumerated();
         themes
@@ -209,10 +209,16 @@ fn of_window(program: &Program, window: Window) -> PileId {
             (light, named(&format!("{name}Dark")))
         }
     };
+    let is_dark = || {
+        let value = program.themes.get(light)?.values.get(look?)?;
+        Some(matches!(value.kind, ExprKind::Const(Const::Bool(true))))
+    };
     match dark {
         _ if !window.is_dark => whole(light, None),
-        // An app can name the same theme twice, and then it is as it is written in both.
-        Some(dark) => whole(dark, None),
-        None => whole(light, Some(true)),
+        Some(dark) if dark != light => whole(dark, None),
+        // One for both, and it is dark already.
+        _ if is_dark() == Some(true) => whole(light, None),
+        // One for both is the same theme with `look.dark = true`.
+        _ => whole(light, Some(true)),
     }
 }

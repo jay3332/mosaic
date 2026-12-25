@@ -10,6 +10,7 @@ use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_interp::{Look, Options, Str};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::stacks::{Places, Stacks, Window};
 
 /// The program that a project is, as it is before it is optimized. None if it is a library.
@@ -238,18 +239,35 @@ fn without_an_app() {
     );
 }
 
-/// An app that names one light theme for both has light windows only, as the built programs do.
+/// An app that names one theme for both has it with `look.dark = true` in dark windows, also after the program is optimized.
 #[test]
 fn one_theme_for_both() {
-    let source = "theme Paper: Base { color { accent = #0a5f7a } }\n\
-                  app Main { theme = Paper\n dark_theme = Paper\n window Main { App() } }\n\
-                  component App { Text(if look.dark { \"dark\" } else { \"light\" }) }";
-    let program = program(&Project::single("app.mos", source)).expect("it is right");
-    let stacks = Stacks::of(&program);
-    let windows = Window::ALL.map(|window| stacks.name(&program, stacks.window(window)));
-    assert_eq!(windows[..2], ["Paper", "Paper"]);
-    for is_dark in [false, true] {
-        let shown = start(&program, is_dark).tree();
-        assert!(shown.contains("light"), "dark: {is_dark}, {shown}");
-    }
+    let windows = |theme: &str| {
+        let source = format!(
+            "theme Paper: Base {{ color {{ accent = #0a5f7a }} }}\n\
+             theme Night: Base {{ look {{ dark = true }} }}\n\
+             app Main {{ theme = {theme}\n dark_theme = {theme}\n window Main {{ App() }} }}\n\
+             component App {{ Text(if look.dark {{ \"dark\" }} else {{ \"light\" }}) }}"
+        );
+        let program = program(&Project::single("app.mos", source.as_str())).expect("it is right");
+        let optimized = Rc::new(opt((*program).clone(), &OptOptions::default()));
+        let shown = |program: &Rc<Program>, is_dark| {
+            let tree = start(program, is_dark).tree();
+            let words = ["dark", "light"].into_iter();
+            words
+                .filter(|word| tree.contains(*word))
+                .collect::<String>()
+        };
+        for is_dark in [false, true] {
+            assert_eq!(shown(&program, is_dark), shown(&optimized, is_dark));
+        }
+        let stacks = Stacks::of(&program);
+        [false, true].map(|is_dark| {
+            let pile = stacks.window(Window::new(false, is_dark));
+            let name = stacks.name(&program, pile);
+            format!("{name}: {}", shown(&program, is_dark))
+        })
+    };
+    assert_eq!(windows("Paper"), ["Paper: light", "Paper.dark: dark"]);
+    assert_eq!(windows("Night"), ["Night: dark", "Night: dark"]);
 }
