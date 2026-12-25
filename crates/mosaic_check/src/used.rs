@@ -75,11 +75,10 @@ pub fn check_for(project: &Project, library: &[&str]) -> Checked {
 /// everywhere.
 ///
 /// ```
-/// use mosaic_base::FileId;
-///
 /// let mut project = mosaic_check::Project::new();
-/// let shown = project.add_file("row.mos", "import size.{size}\nexport component Row { Text(\"$size\") }\n");
-/// project.add_file("size.mos", "export const size = 3\nconst other: int = \"4\"\n");
+/// let app = project.add_package("app", "");
+/// let shown = project.add_file(app, "row.mos", "import size.{size}\nexport component Row { Text(\"$size\") }\n");
+/// project.add_file(app, "size.mos", "export const size = 3\nconst other: int = \"4\"\n");
 /// assert!(mosaic_check::check_shown(&project, &[], shown).diagnostics.iter().all(|d| !d.is_error()));
 /// ```
 pub fn check_shown(project: &Project, library: &[&str], shown: FileId) -> Checked {
