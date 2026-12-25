@@ -14,7 +14,7 @@ The compiler for the page, how the page asks it, the page, and **a second module
 - `playground/compiler/`: a class with promises, the thread behind it, and the module by itself. Questions that are out of date get no answer, and those that still wait are never begun. After a stop, or after 10 seconds, it goes on with a new module or thread.
 - [`playground/README.md`](../../../playground/README.md) says all that a page has to know.
 
-**Size:** 5873 kB, with gzip 1894 kB, **with brotli 1383 kB** of the 1.5 MB, with the shared branch as of `8d041192`. It was 871 kB on the evening of 24 December, 1156 in the night, and 1351 two hours before this one: what the checker learns costs about 30 kB in an hour. **At this speed it is over the limit within this day.** What was saved is in [its own section](#where-the-bytes-went), and what would help next is there too.
+**Size:** 5898 kB, with gzip 1902 kB, **with brotli 1389 kB** of the 1.5 MB, with the shared branch of 09:30. It was 871 kB on the evening of 24 December, 1156 in the night, and 1351 two hours before this one: what the checker learns costs about 30 kB in an hour. **At this speed it is over the limit within this day.** What was saved is in [its own section](#where-the-bytes-went), and what would help next is there too.
 
 **Speed:** checking 200 lines takes 21 ms of processor time in Node at best and 27 in the middle, after 116 for the first and 31 for the second check, with a load of 32 on 4 cores. Such a load alone makes it slower, but the way it goes is clear: it was 13, 105 and 21 in the night. So it is under the 50 ms on a computer, and above on a processor that is four times slower, as in a phone: 117 ms in the middle and 900 for the first, measured in the night. See [*Where the time goes*](#where-the-time-goes).
 
@@ -47,7 +47,7 @@ What doesn't become a page, or not one that works:
 - **It works.** Twelve of the thirteen files in `examples/` have something to show. Eleven are painted and look right in Chromium: `album` says that there is no internet, and `files` that the folder can't be read, as they should here. `checkout` stays empty and says that nothing provides its service `payments`, because it has no `app` that does. **`examples/mail` runs as a whole**: an app of several files with routes, a theme of its own and a service that all screens share. Tried by tests: clicks, keys, Tab, typed text with emoji, cutting, timers, another size, another program with the state of the one before, mistakes while it runs, and loops that never end. Also dragging, a finger that scrolls and presses, and letters that take several keys, as in Chinese.
 - **An `app` is shown as an app**, with its themes, its services, its routes and its first window. A program without one shows a component. The theme comes from the program now, and the part that borrowed it from a test of `mosaic_interp` is gone.
 - **It is safe by its nature.** The program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
-- **Size:** 12,783 kB, with gzip 4339 kB, **with brotli 3204 kB**, with the generator, of which 335 kB are fonts and about 130 the tables of all languages. The generator was 242 kB when it couldn't do views. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4. With more than 8 MB, Chromium doesn't start it on the thread of the page any more. `Stage` has a thread for it.
+- **Size:** 12,986 kB, with gzip 4409 kB, **with brotli 3255 kB**, with the generator, of which 335 kB are fonts and about 130 the tables of all languages. The generator was 242 kB when it couldn't do views. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4. With more than 8 MB, Chromium doesn't start it on the thread of the page any more. `Stage` has a thread for it.
 - **Speed**, processor time in Chromium: the first program 300 to 355 ms, a changed one 80 to 90 ms, a step of scrolling 0.4 ms. Four times slower: 2 s, 445 ms and 8.5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
 - **Memory:** 57 MB after 80 changes, and the same after 200. In the night it was 40.3, and 40.7 after 1000.
 
@@ -114,7 +114,8 @@ Each line has everything of the lines before it, except where it says *instead*.
 | **Without the tables of all languages**, which the checker doesn't need, used | 4308 | 1399 | 1034 | 97 | 19.5 | 11.7 |
 | With the shared branch as of `2a2d88f`: shaders, specs, more rules | 4824 | 1570 | 1156 | 105 | 21.2 | 13.1 |
 | With the shared branch as of `6cf404e4`: translations, moments, more rules. The times are with a load of 26 | 5724 | 1850 | 1351 | 108 | 29.5 | 20.8 |
-| With the shared branch as of `8d041192`. **This is it now**. The times are with a load of 32 | 5873 | 1894 | 1383 | 116 | 30.6 | 20.8 |
+| With the shared branch as of `8d041192`. The times are with a load of 32 | 5873 | 1894 | 1383 | 116 | 30.6 | 20.8 |
+| With the shared branch of 09:30 on 25 December. **This is it now** | 5898 | 1902 | 1389 | | | |
 
 `mosaic_syntax` with s is for the stack and not for the time. With z, the deepest programs needed 600 kB of the browser's stack, and with s 350 as before. Chromium has 840 on a thread, and the others aren't known.
 
