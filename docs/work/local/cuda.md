@@ -31,8 +31,8 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 | Option | Without it | What it costs |
 | --- | --- | --- |
 | `-fmad=false`, clang: `-ffp-contract=off` | `a * b + c` is rounded once: 274 of 4,096 results are wrong | A polynomial takes 1.6 times as long. `sin`, `exp` and `pow` lose nothing |
-| `-ftz=false` | Numbers below 1.2e-38 become 0: 196 of 12,996 sums | Nothing |
-| `-prec-div=true` | Quotients are off by one unit: 608 of 12,996 | A quotient takes 1.3 times as long |
+| `-ftz=false`, which clang does by itself | Numbers below 1.2e-38 become 0: 196 of 12,996 sums | Nothing |
+| `-prec-div=true`, which clang does by itself | Quotients are off by one unit: 608 of 12,996 | A quotient takes 1.3 times as long |
 
 - With `-use_fast_math`, six more functions are wrong.
 - Optimization changes nothing: levels 0 to 3 of the driver, `-G`, and PTX for `compute_52` or `compute_120` give the same words for 60 random functions.
@@ -40,14 +40,14 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 - **Warnings:** 177 (`declared but never referenced`), 550 (`set but never used`) and 186 (`pointless comparison of unsigned integer with zero`), because
   a program may have such things. Clang says the same with other words. The test turns these off and fails for any other.
 - **Which compilers:** NVRTC 11.7 (2022), 12.0, 12.8, 13.0 and 13.5 (December 2026), `nvcc` 12.8 and clang 21.1.8. None says anything else. `float32` is
-  the same with all of them. What `float` gives can depend on the compiler: in NVRTC 13.5, `atan2f` and `cbrtf` have other last digits than in 12.8, and in clang
-  `hypotf` has.
+  the same with all of them. What `float` gives can depend on the compiler: in NVRTC 13.5, `atan2f` and `cbrtf` have other last digits than in 12.8, and in
+  clang `hypotf` has.
 - **A driver refuses PTX of a newer compiler**, only because of the version in its first line: `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, 222. With an older version
   there, such as `.version 9.0`, this driver takes what NVRTC 13.5 writes, and the results are right. Programs for `compute_52` load with every version from 4.1 on,
   for `compute_75` from 6.3 on, and for `compute_120` from 8.7 on. If nobody says for which card, NVRTC writes for `compute_52`, from CUDA 13 on for
   `compute_75`. So a program that makes PTX on the computer of somebody else should write the oldest version there. The tests do so if they have to.
-- **Time:** all 169 functions of `cases.mos` together take 1.6 s with NVRTC, 2.1 s with `nvcc` and 2.2 s with clang, and the driver needs 1.5 s to load them. One
-  small kernel takes 17 ms and 5 ms, with `float32.sin` 42 and 22, with `float32.pow` 101 and 80.
+- **Time:** all 169 functions of `cases.mos` together take 1.6 s with NVRTC, 2.1 s with `nvcc` and 2.2 s with clang, and the driver needs 1.5 s to load
+  them. One small kernel takes 17 ms and 5 ms, with `float32.sin` 42 and 22, with `float32.pow` 101 and 80.
 
 ## How far the card's own functions are off
 `float` takes them, and `float32` too except for `sin`, `exp` and `pow`. This is for all 2³² arguments, or 2³² random pairs with `a` from 2⁻⁸ to 2⁸ and `b` the
@@ -92,8 +92,8 @@ nothing else.
   only lost the checks around them 1.1 to 2.2 times.
 
 ## How it was tested
-On the card in [`machine-8.md`](https://github.com/jay3332/mosaic/blob/local/machine-8/docs/work/local/machine-8.md), with CUDA 12.8 and the driver 580.159.04 (CUDA 13.0). NVRTC makes PTX for `compute_52`, which is what it does if
-nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
+On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
+`compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
 | What | What came out |
 | --- | --- |
@@ -119,7 +119,8 @@ None. What I would like somebody to decide is under *For others*.
   as well: `mo_add_int`, `mo_quotient` and `mo_left` in `cuda.txt`. Only measured with CUDA.
 - **The language has no fused multiply-add.** All of `-fmad=false` is a price for that: a polynomial takes 1.6 times as long. A function `float32.multiply_add`
   that rounds once is one instruction on these cards and on processors.
-- `0.1.to_float32()` and other constants of `float` in a sum are rounded to 32 bits first in all languages, so `(0.1 + 0.2).to_float32()` can be one unit off.
+- **Quotients of constants are computed with 32 bits** in all languages: `(1.0 / 3.0 - 0.1).to_float32()` is 0.23333335 in a shader, and 0.23333333 on the
+  processor. `known_float` in `lower/expr.rs` computes such a constant with 64 bits. I use it for the exponent of `float32.pow`; `to_float32` could ask it, too.
 - The quick ways with pairs of 32 bits in `cuda.txt` would work with Metal too, but where they aren't sure they need 64 bits, which Metal doesn't have.
 - `small_near_vectors` and `small_near_mixed` in `tests/cases.mos` failed for every language with `MOSAIC_CASES=20000`, because the test measured in units of the
   result. Where `a + b * t` nearly cancels, `float` with 32 bits is off by a unit of `a`. Corrected on this branch in `tests/common/mod.rs` (`size_of_parts`).
