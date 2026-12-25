@@ -28,9 +28,6 @@ enum Waiting {
     Save(OperationId, Vec<u8>),
 }
 
-/// Languages that are written from right to left.
-const RIGHT_TO_LEFT: [&str; 10] = ["ar", "ckb", "dv", "fa", "he", "iw", "ps", "ug", "ur", "yi"];
-
 /// Shows a program, and each one that comes afterwards in its place.
 pub struct Window {
     /// The program to begin with, until there is a window.
@@ -329,10 +326,9 @@ fn px_rect(r: IRect) -> PxRect {
 
 fn look_of(cx: &Shell) -> Look {
     let now = cx.appearance();
-    let first = now.language.split(['-', '_', '.']).next().unwrap_or("");
     Look {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        rtl: RIGHT_TO_LEFT.contains(&first),
+        rtl: None,
     }
 }

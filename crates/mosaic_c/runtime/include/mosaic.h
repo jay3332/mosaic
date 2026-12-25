@@ -456,6 +456,9 @@ typedef struct mos_app {
   // What the library calls in services by itself, and then mos_settle, all in one turn. Null if the program doesn't use the service.
   void (*push)(mos_str path); // `router.push`: a link leads to a place in the program. The path is lent
   void (*travelled)(void);    // `time_zone.travelled`: this place has other clocks now, as in another time zone
+  // Whether the language of the program that is shown is written from right to left, which is the direction of every window. Null if none is.
+  // It is called when a window opens, after mos_start.
+  bool (*right_to_left)(void);
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

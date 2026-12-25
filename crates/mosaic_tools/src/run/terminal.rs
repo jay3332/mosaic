@@ -13,7 +13,6 @@ use mosaic_base::{SourceMap, obj};
 use mosaic_interp::platform::{self, OperationId, Request};
 use mosaic_interp::{Code, Look, Options, Runtime, Value};
 use mosaic_ir::Program;
-use mosaic_locale::Locale;
 use mosaic_paint::IRect;
 use mosaic_scene::{Ask, Input, NamedKey, Point, Size, Str};
 use mosaic_text::{Cells, FontDb};
@@ -176,7 +175,7 @@ fn look_of(cx: &Shell) -> Look {
     Look {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        rtl: Locale::new("", &now.language).is_right_to_left(),
+        rtl: None,
     }
 }
 

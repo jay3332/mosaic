@@ -735,6 +735,7 @@ pub struct App {
     pub focus_token: u16,
     pub push: Option<unsafe extern "C" fn(TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
+    pub right_to_left: Option<unsafe extern "C" fn() -> bool>,
 }
 
 /// `mos_surroundings`

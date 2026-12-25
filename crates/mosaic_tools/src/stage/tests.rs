@@ -303,8 +303,11 @@ export component A {
         mosaic_scene::Place::At(at, _) => at.x,
         _ => panic!(),
     };
+    let mirrored = open_one(&small, "A", &[("rtl", "")]);
+    assert!(left(&mirrored) > 300.0 && left(&usual) < 100.0);
+    // It has no Arabic, so it is in English for everybody.
     let arabic = open_one(&small, "A", &[("locale", "ar")]);
-    assert!(left(&arabic) > 300.0 && left(&usual) < 100.0);
+    assert_eq!(left(&arabic), left(&usual));
     let later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
     assert_ne!(words(&later), words(&usual));
     let text = refused(&small, "A", &[("theme", "Nothing")]);

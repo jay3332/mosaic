@@ -437,6 +437,7 @@ mod tests {
                 opacity,
                 scale,
                 rotate,
+                flips: false,
             };
             let transform = faint.transform(&normal, true).unwrap_or_default();
             (faint.opacity(&normal).unwrap_or_default(), transform)

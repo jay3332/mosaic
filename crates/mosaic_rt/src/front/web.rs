@@ -226,7 +226,7 @@ fn around() -> (Input, Appearance) {
     let appearance = Appearance {
         dark: dark != 0.0,
         reduced_motion: less_motion != 0.0,
-        right_to_left: with(|rt| turns::is_rtl(&rt.language)),
+        right_to_left: turns::is_rtl(),
     };
     (size, appearance)
 }
