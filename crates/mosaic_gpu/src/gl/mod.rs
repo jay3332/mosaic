@@ -261,7 +261,8 @@ impl Gl {
         let driver = format!("{}, {version}", gl.text(c::VENDOR));
         gl.info = Info {
             software: is_software(&name),
-            max_texture: gl.number(c::MAX_TEXTURE_SIZE).max(2048) as u32,
+            // Some have 32768, but nothing here paints further than this.
+            max_texture: gl.number(c::MAX_TEXTURE_SIZE).clamp(2048, 16384) as u32,
             float_targets: !embedded || gl.has("GL_EXT_color_buffer_float"),
             max_samples: gl.number(c::MAX_SAMPLES).max(1) as u32,
             window: Format::Rgba8,

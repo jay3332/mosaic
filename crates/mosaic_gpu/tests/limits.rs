@@ -892,6 +892,22 @@ fn without_memory_everything_has_to_be_made_again() {
     assert_eq!(gpu.picture(10, 10, |_| ()).err(), Some(Lost));
 }
 
+/// There may be textures of 32768 pixels, but quads have smaller numbers.
+#[test]
+fn a_picture_that_is_wider_than_others_can_be() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let most = gpu.info().max_texture;
+    let width = most + 6;
+    let all = Rect::new(0.0, 0.0, width as f32, 2.0);
+    let is = gpu.picture(width, 2, |p| p.fill_rect(all, WHITE)).unwrap();
+    for (i, pixel) in is.pixels().iter().enumerate() {
+        let right = if i as u32 % width < most { u32::MAX } else { 0 };
+        assert_eq!(*pixel, right, "{most}, {i}");
+    }
+}
+
 #[test]
 fn nothing_is_left_after_thousands_of_frames() {
     let Some((gpu, seen)) = checked(16384) else {
