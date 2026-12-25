@@ -10,6 +10,7 @@ Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/andro
 - Both are built without `--target` when the app names them and the tools are there. Otherwise a line says what was left out, and which command says what is missing.
 - **Files that come with a program** are found on Android, where they stay in the package.
 - **The content of a window lies beside what the system covers.** `todo` had its title under the clock of the iPhone. A browser does the same for pages, so it is the same on all targets now, and it's in the specification ([windows](../../../spec/src/chapters/20-apps.typ)). It follows the keyboard, so that what is at the bottom stays above it.
+- A program for Android is linked as the library that Android loads, with the one name that Java calls and nothing else to be seen from outside.
 - **A job on GitHub** builds `todo` and `album`, starts them in an iPhone simulator and an Android emulator, and keeps a picture of each. Here: `python3 crates/mosaic_cli/tests/examples/phone.py ios`.
 
 ## How it was tested
@@ -23,3 +24,4 @@ Here in the iPhone simulator, without its window. `mosaic_scene` 503 of 503, wit
 
 ## For others
 - `effects-4` has two finds from here: a picture that is written directly in a view isn't shown natively, and an SVG is blurred when it is shown larger than its own size.
+- `rows-first`: its goal is met here, so I leave it alone. The scene needs 3.4 ms from the call to pixels for 1,000 rows with five views each, and 4.5 ms with two pixels in each px (goal: 5 ms). A whole program from `mosaic build` makes 1,000 rows with a circle and two texts, paints them, removes them and paints again in 4.3 ms together, with 69 million instructions.
