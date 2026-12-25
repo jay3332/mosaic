@@ -603,8 +603,8 @@ impl<'a> Body<'_, 'a> {
             ) || !is_inside(d.span, given.span)
         });
         self.c.diagnostics.extend(kept);
-        // The import will cure every other place too.
-        if self.c.reported.insert((from, name)) {
+        let span = given.name;
+        if self.c.reports_import(from, Ident { name, span }) {
             let import = self.c.add_import(from, &path, name.as_str());
             self.report(
                 Diagnostic::error(
