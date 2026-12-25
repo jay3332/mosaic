@@ -318,7 +318,7 @@ export const isApple = () => /Mac|iP/.test(navigator.platform);
 /** The number of a key in the std's `NamedKey`. */
 export const keyNumber = key =>
   'Enter,Tab,Space,Escape,Backspace,Delete,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Home,End,PageUp,PageDown,Insert,ContextMenu,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12'
-    .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || ([...key].length === 1 ? 0 : 29);
+    .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || (/^[A-Z]\w+$/.test(key) ? 29 : 0);
 /** What an American keyboard has where the name of the key doesn't say it. */
 export const SIGNS = {
   Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',
