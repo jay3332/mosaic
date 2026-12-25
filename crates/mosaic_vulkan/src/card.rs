@@ -292,8 +292,17 @@ mod tests {
             &[3 << 16 | 62, 1, BARRIER[0]],
         ];
         let [first, second, third] = OTHERS;
-        let without = [&HEAD, first, second, third].concat();
-        let with = [&HEAD, &BARRIER, first, &BARRIER, second, third, &BARRIER].concat();
+        let without = [&HEAD[..], first, second, third].concat();
+        let with = [
+            &HEAD[..],
+            &BARRIER,
+            first,
+            &BARRIER,
+            second,
+            third,
+            &BARRIER,
+        ]
+        .concat();
         assert_eq!(without_barriers(&with), without);
         assert_eq!(without_barriers(&without), without);
         assert_eq!(without_barriers(&HEAD), HEAD);

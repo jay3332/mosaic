@@ -116,6 +116,10 @@ different, but a card may take numbers below 2^-126 for 0, as this one does. Wit
 kernel that rounds anything also asks for rounding to even. Where a driver doesn't promise that, as SwiftShader, the processor computes it. Kernels with quotients, roots or angles don't ask for it: a division or a tangent
 together with it ends the compiler of this driver with SIGILL. Kernels with more buffers than a card takes go to the processor too: 4 are promised, and the largest have 8.
 
+That compiler also computes wrong numbers in short branches: it gives each instruction the condition instead of jumping over all of them, and mixes up old and new values. Up to 3 % of random functions with such a branch were wrong.
+So `mosaic_spirv` writes a barrier for the subgroup into each branch that changes variables, and behind what may leave a round of a loop, which keeps the jump. Most kernels take as long as before, loops that branch all the time a
+quarter longer, and one that only swaps numbers three times as long. `Card::module` leaves the barriers out for the drivers of others. Choices without a jump (`OpSelect`) and `DontFlatten` don't help, and `DontInline` hangs the card.
+
 **`Device`** changes little. `Shader` gets a field for the packed words. `Depth::Ignore` is only for passes without distances, so the background of a scene takes `Test`, which looks the same because it is painted first.
 `write_buffer` is only called outside of passes, as everybody does already.
 
