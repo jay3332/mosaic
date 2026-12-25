@@ -58,7 +58,7 @@ export struct Regex {
     if reader.at < reader.chars.count {
       return reader.wrong(reader.at, "There is no “(” for this “)”. For the character itself, write “\\)”.")
     }
-    return .ok(Regex(pattern, reader.names, planned(part, reader.sets, reader.names.count * 2)))
+    return .ok(Regex(pattern, reader.names, planned(part, reader.sets, reader.names)))
   }
 
   /// The pattern that fits only this text: `Regex.escape("1+1")` is `"1\\+1"`.
@@ -200,8 +200,8 @@ export struct RegexPlan {
   steps: List<RegexStep>
   /// The step where a pattern starts. The goal is step 0.
   start: int
-  /// How many positions a match keeps: two for each group.
-  slots: int
+  /// The positions that a match keeps before any is known, two for each group: -1.
+  nowhere: List<int>
   /// Characters are divided into kinds, so that all of a kind are the same for the pattern. Kind 0 is what is outside of the text.
   width: int
   /// The kinds of the first 128 characters.
@@ -435,14 +435,14 @@ struct Trail {
 
   /// The positions of the groups of the match that begins at `start`.
   mutating func follow(start: int) -> List<int> {
-    var slots = List.filled(plan.slots, -1)
+    var slots = plan.nowhere
     slots[0] = start
     var at = start
     var step = plan.start
     while true {
       reach(at)
       step = first_way(step, scan.states[entries[top - at] >> 2], at)
-      if plan.slots > 2 {
+      if slots.count > 2 {
         var back = step
         while back >= 0 {
           if let .keeps(slot) = plan.steps[back] { slots[slot] = at }
@@ -1069,7 +1069,7 @@ func as_key(numbers: List<int>) -> string {
 }
 
 /// Prepares everything for looking.
-func planned(part: Part, sets: List<CharSet>, slots: int) -> RegexPlan {
+func planned(part: Part, sets: List<CharSet>, names: List<string>) -> RegexPlan {
   var builder = Builder()
   let first = builder.build(part, 0)
   let start = builder.add(.passes, [first])
@@ -1121,7 +1121,7 @@ func planned(part: Part, sets: List<CharSet>, slots: int) -> RegexPlan {
   let plan = RegexPlan(
     steps,
     start,
-    slots,
+    List.filled(2 * names.count, -1),
     width,
     ascii: ascii,
     borders: borders,
