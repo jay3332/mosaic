@@ -1,5 +1,7 @@
 //! What kernels cost here and there, which is measured while they run.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 /// Bringing words to a card or back costs about this much, in nanoseconds per word. It is a copy in memory on some computers and goes
 /// through a bus on others, which is about as fast.
 const COPY: f64 = 0.4;
@@ -137,9 +139,10 @@ impl Costs {
         all
     }
 
+    /// Without those of kernels that only have a number for now.
     pub fn write(&self) -> String {
         let mut out = String::new();
-        for (key, cost) in &self.0 {
+        for (key, cost) in self.0.iter().filter(|(key, _)| *key < FOR_NOW) {
             out.push_str(&hex(*key));
             for part in [cost.one, cost.many, cost.card] {
                 out.push(' ');
@@ -160,6 +163,15 @@ fn hex(mut value: u64) -> String {
         out.push(char::from_digit((value & 15) as u32, 16).unwrap_or('0'));
     }
     out
+}
+
+/// From here on, numbers stand for kernels only until the program ends.
+const FOR_NOW: u64 = u64::MAX - u32::MAX as u64;
+
+/// A number for a kernel without any text: nothing tells it from others, and nobody will know it again when the program runs the next time.
+pub(crate) fn key_for_now() -> u64 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    FOR_NOW + u64::from(NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// A number that stands for some texts. It is the same in every run.

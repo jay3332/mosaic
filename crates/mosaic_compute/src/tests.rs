@@ -613,6 +613,23 @@ fn the_processor_is_never_busy_for_long() {
     NOW.set(None);
 }
 
+/// Nothing tells kernels without a shader apart but themselves.
+#[test]
+fn kernels_without_a_shader_have_their_own_costs() {
+    NOW.set(Some(1e9));
+    let mut compute = compute(&Rc::new(Fate::default()));
+    compute.threads(1);
+    let [cheap, dear] = [taking(), taking()];
+    longest_poll(&mut compute, &cheap, 1_000_000, 1);
+    longest_poll(&mut compute, &dear, 10, 1_000_000);
+    let costs = [&cheap, &dear].map(|kernel| compute.costs.get(kernel.key).one);
+    assert_eq!(costs, [1.0, 1e6]);
+    // They get other numbers when the program runs again.
+    assert!(compute.card_name().is_some());
+    assert_eq!(compute.memory(), "made up\n");
+    NOW.set(None);
+}
+
 /// How many items the lists have that take half a second of a made-up time on the card.
 const MANY: usize = 200_000;
 const EACH: f64 = 2400.0;

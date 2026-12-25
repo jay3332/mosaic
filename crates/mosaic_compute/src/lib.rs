@@ -161,7 +161,12 @@ impl Kernel {
     }
 
     fn make(shader: Shader, reference: Box<Reference>, nearly: bool) -> Self {
-        let key = costs::key(&[&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels]);
+        let texts = [&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels];
+        let key = if texts.iter().all(|text| text.is_empty()) {
+            costs::key_for_now()
+        } else {
+            costs::key(&texts.map(|text| &**text))
+        };
         Self {
             shader,
             reference,
