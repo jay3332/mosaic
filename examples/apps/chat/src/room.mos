@@ -297,15 +297,10 @@ component Composer {
       hide_label: true,
       placeholder: "Message to $name",
       rows: 1,
+      enter_submits: true,
       value: bind draft,
       fill: true,
-      on key(k) {
-        if k.is(.enter) && !k.modifiers.shift {
-          finish()
-          return true
-        }
-        return false
-      },
+      on submit => finish(),
     )
     Button(use Primary, icon: .send, disabled: !ready, on click => finish()) { "Send" }
   }

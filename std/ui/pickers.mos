@@ -166,6 +166,8 @@ component Entries<T: Equatable> {
   /// In a list that opens: the entry that it begins with. There the arrow keys only move, and Enter chooses. In others they choose at once.
   property start: int? = none
   event choose(item: T)
+  /// Enter or a press, after `choose`. For lists that are always open.
+  event decide?(item: T)
   consume clock, focus
   state at = max(start ?? 0, 0)
   state typed = ""
@@ -195,7 +197,8 @@ component Entries<T: Equatable> {
         go(0)
       } else if k.is(.end) {
         go(items.count - 1)
-      } else if (k.is(.enter) || k.is(.space)) && start != none {
+      } else if k.is(.space) || k.is(.enter) && start != none {
+        // In a list that is always open, Enter is a press. A space isn't, because it can be a part of a name that somebody types.
         if let item = items.get(at) { choose(item) }
       } else if k.is(.character) {
         let now = clock.now()
@@ -223,7 +226,10 @@ component Entries<T: Equatable> {
         when chosen && start == none { set background = color.accent_soft  set color = color.on_accent_soft },
         on focus => at = i,
         on pointer_move => at = i,
-        on click => choose(item),
+        on click {
+          choose(item)
+          decide(item)
+        },
       ) {
         Box(fill: true, min_width: 0px, pad_y: if row == none { 0px } else { space.xs }) {
           if let view = row { view(item) } else { EntryText(name(item)) }
@@ -248,6 +254,7 @@ func jump(names: List<string>, typed: string, at: int) -> int? {
 /// A list to choose one thing from, always open, such as the names beside the details of one of them.
 ///
 /// The arrow keys choose, and letters jump to what begins with them. It scrolls when it has less height than it needs.
+/// In a `Sheet` that closes with a choice: `on change(c) => chapter = c, on choose(_) => open = false`.
 export component ListBox<T: Equatable> {
   /// What is chosen here, for assistive technology.
   property label: string
@@ -258,8 +265,18 @@ export component ListBox<T: Equatable> {
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
   event change(value: T)
+  /// Somebody has decided, with a press or with Enter. `change` comes first, and also with every arrow key.
+  event choose?(item: T)
   Scroll(when disabled { set opacity = 50% }) {
-    Entries(label: label, items: items, name: name, row: row, value: value, on choose(item) => change(item))
+    Entries(
+      label: label,
+      items: items,
+      name: name,
+      row: row,
+      value: value,
+      on choose(item) => change(item),
+      on decide(item) => choose(item),
+    )
   }
 }
 
@@ -725,6 +742,15 @@ test "a list that opens closes with a choice" {
   view.press(.enter)
   expect view.events == [.change("Team")]
   expect !view.has(.option, "Free")
+}
+
+test "an arrow key only changes a list, and Enter decides" {
+  let view = render ListBox(label: "Fruit", items: ["Apple", "Pear"], name: s => s, value: "Apple")
+  view.find(.option, "Apple").focus()
+  view.press(.down)
+  expect view.events == [.change("Pear")]
+  view.press(.enter)
+  expect view.events == [.change("Pear"), .change("Pear"), .choose("Pear")]
 }
 
 test "a whole name counts without Enter" {

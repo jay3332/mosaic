@@ -29,22 +29,29 @@ export component Field {
       )
     }
     children
-    if error != "" {
-      Row(
-        gap: space.xs,
-        align: .start,
-        font: font.caption,
-        color: color.text_danger,
-        live: .polite,
-        enter: .expand,
-        when disabled { set opacity = 50% },
-      ) {
-        Icon(.circle_exclamation_point, size: 14px, offset_y: 1px)
-        Text(error, fill: true)
-      }
-    } else if hint != "" {
-      Text(hint, font: font.caption, color: color.text_muted, when disabled { set opacity = 50% })
+    Below(hint: hint, error: error, when disabled { set opacity = 50% })
+  }
+}
+
+/// Help below a control or its name, or what is wrong in place of it.
+component Below {
+  property hint: string
+  property error: string
+  if error != "" {
+    Row(
+      gap: space.xs,
+      align: .start,
+      font: font.caption,
+      color: color.text_danger,
+      live: .polite,
+      enter: .expand,
+    ) {
+      Icon(.circle_exclamation_point, size: 14px, offset_y: 1px)
+      // A word longer than the line breaks.
+      Text(error, fill: true, min_width: 0px)
     }
+  } else if hint != "" {
+    Text(hint, font: font.caption, color: color.text_muted)
   }
 }
 
@@ -57,6 +64,8 @@ export template Outline(
   opens: bool = false,
   /// What it opens is there.
   open: bool = false,
+  /// False while a small button in it has the keyboard, which shows that itself.
+  typing: bool = true,
 ) for View {
   set background = color.surface_raised
   set border = Border(if wrong { color.text_danger } else { color.line_strong })
@@ -71,7 +80,7 @@ export template Outline(
   }
   when hovered && !disabled && !open && opens { set background = color.surface_raised.covered(color.hover) }
   // Texts show the focus also when it came from the pointer.
-  when open || focus_visible || focused && !opens {
+  when open || focus_visible || focused && typing && !opens {
     set border = Border(if wrong { color.text_danger } else { color.focus })
     set shadow = Shadow([
       ShadowLayer(
@@ -108,6 +117,7 @@ export component TextField {
   consume focus
   /// What is typed into a field for a password can be read.
   state shown = false
+  state typing = false
 
   computed secret = input is .password | .new_password
 
@@ -119,7 +129,7 @@ export component TextField {
     on label_click => focus.to("input"),
   ) {
     Row(
-      use Outline(wrong: error != ""),
+      use Outline(wrong: error != "", typing: typing),
       height: control.height,
       pad_start: space.md,
       pad_end: if secret { space.xs } else { space.md },
@@ -142,6 +152,8 @@ export component TextField {
         // The outline shows it.
         focus_ring: .clear,
         fill: true,
+        on focus => typing = true,
+        on blur => typing = false,
         on change(v) => change(v),
         on submit => submit(),
       )
@@ -151,6 +163,9 @@ export component TextField {
           use Small,
           icon: if shown { .eye_off } else { .eye },
           label: if shown { "Hide the password" } else { "Show the password" },
+          // Outside there is the outline.
+          focus_ring: color.focus_edge,
+          when focus_visible { set shadow = shadow.focus },
           on click => shown = !shown,
         )
       }
@@ -158,7 +173,9 @@ export component TextField {
   }
 }
 
-/// Several lines of text.
+/// Several lines of text. It grows with them.
+///
+/// For a page to write on, without an outline: `TextInput(multiline: true, focus_ring: .clear, label: "Chapter", value: bind text)`.
 export component TextArea {
   property label: string
   property value: string
@@ -166,11 +183,15 @@ export component TextArea {
   property hint: string = ""
   /// What is wrong with the value; empty when it is fine.
   property error: string = ""
-  /// Lines shown at first. It grows with the text.
+  /// Lines shown at first.
   property rows: int = 3
+  /// Enter runs `submit`, and Shift+Enter begins a new line, as in a chat.
+  property enter_submits: bool = false
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   event change(value: string)
+  /// Command+Enter or Control+Enter was pressed, or Enter with `enter_submits`.
+  event submit?()
   consume focus
 
   Field(
@@ -201,6 +222,17 @@ export component TextArea {
         selection_color: color.selection,
         focus_ring: .clear,
         on change(v) => change(v),
+        // With the shortcut key of the system.
+        on submit => submit(),
+        // While an input method composes a word, Enter is a key of its own, which doesn't come here.
+        on key(k) {
+          let is_control = k.modifiers.control && !k.command
+          if k.named != .enter || !is_control && !(enter_submits && k.is(.enter) && !k.modifiers.shift) {
+            return false
+          }
+          submit()
+          return true
+        },
       )
     }
   }
@@ -255,8 +287,11 @@ component Mark {
   /// The pointer is over the control.
   property over: bool
   property round: bool = false
+  property wrong: bool = false
   property children: View
-  computed edge = if on { color.accent } else { color.line_strong }
+  computed fill = if wrong { color.danger } else { color.accent }
+  computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
+  computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
   /// The edge of a circle closes in to a dot.
   computed thickness = if on && round { 5px } else { 1px }
   // As high as a line of the words beside it.
@@ -268,27 +303,28 @@ component Mark {
       // However round a theme is, a square doesn't become a circle, which would be one choice out of many.
       radius: if round { radius.full } else { min(radius.xs, 5px) },
       animate: motion.quick,
-      color: color.on_accent,
-      background: if !on { color.surface_raised } else if round { color.on_accent } else { color.accent },
+      color: if wrong { color.on_danger } else { color.on_accent },
+      background: if !on { color.surface_raised } else if round { color.on_accent } else { fill },
       border: Border(edge, thickness),
-      when over && !disabled && on { set border = Border(color.accent_strong, thickness) },
-      when over && !disabled && on && !round { set background = color.accent_strong },
-      when over && !disabled && !on {
-        set background = color.surface_raised.covered(color.hover)
+      when over && !disabled && on { set border = Border(fill_strong, thickness) },
+      when over && !disabled && on && !round { set background = fill_strong },
+      when over && !disabled && !on { set background = color.surface_raised.covered(color.hover) },
+      when over && !disabled && !on && !wrong {
         set border = Border(color.line_strong.mix(color.text_muted))
       },
     ) { children }
   }
 }
 
-/// The name of a control beside it, and help below.
+/// The name of a control beside it, and help or a problem below.
 component Words {
   property text: string
   property hint: string
+  property error: string = ""
   property face: Font
   Column(gap: space.xxs, text_align: .start) {
     Text(text, font: face)
-    if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
+    Below(hint: hint, error: error)
   }
 }
 
@@ -297,9 +333,11 @@ export component Checkbox {
   property label: string
   property value: bool
   property hint: string = ""
+  /// What is wrong, such as that somebody has to agree; empty when it is fine.
+  property error: string = ""
   /// Shows a dash: some of the things it stands for are on.
   property mixed: bool = false
-  /// Keeps the label for assistive technology only, for where it can be read already, such as in a table.
+  /// Keeps the label, the hint and what is wrong for assistive technology only, for where they can be read already, such as in a table.
   property hide_label: bool = false
   event change(value: bool)
   state over = false
@@ -307,6 +345,7 @@ export component Checkbox {
   Row(
     role: .checkbox,
     label: label,
+    hint: if error == "" { hint } else { error },
     checked: if mixed { .mixed } else { value },
     width: .hug,
     min_width: control.target,
@@ -322,7 +361,7 @@ export component Checkbox {
     on hover(inside) => over = inside,
     on click => change(!value),
   ) {
-    Mark(on: value || mixed, over: over) {
+    Mark(on: value || mixed, over: over, wrong: error != "") {
       if mixed {
         Icon(.minus, size: 14px, stroke_width: 3.0)
       } else if value {
@@ -334,7 +373,7 @@ export component Checkbox {
         )
       }
     }
-    if !hide_label { Words(label, hint: hint, face: font.small) }
+    if !hide_label { Words(label, hint: hint, error: error, face: font.small) }
   }
 }
 
@@ -394,14 +433,21 @@ export component Switch {
 }
 
 /// One choice out of a few, all visible.
+///
+/// `state way: Way? = none` and `value: bind way` make a question that isn't answered yet.
 export component RadioGroup<T: Equatable> {
   property label: string
   property options: List<T>
   /// The words for an option.
   property name: (T) -> string
-  /// Shows an option as something else than its words, such as with a picture or a second line. The words are still said to assistive technology.
+  /// Shows an option as something else than its words, such as with a price or a second line. The circle stands beside its first line. The
+  /// words are still said to assistive technology.
   property row: ((T) -> View)? = none
-  property value: T
+  /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `RadioGroup<Light?>(…)`.
+  property value: T?
+  property hint: string = ""
+  /// What is wrong with the choice, or that there is none; empty when it is fine.
+  property error: string = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   event change(value: T)
@@ -415,11 +461,14 @@ export component RadioGroup<T: Equatable> {
     }
   }
 
-  Field(label: if hide_label { "" } else { label }, named: true) {
+  Field(label: if hide_label { "" } else { label }, hint: hint, error: error, named: true) {
     Column(
       role: .radio_group,
       label: label,
+      hint: if error == "" { hint } else { error },
       gap: if row == none { space.xs } else { space.sm },
+      // So that the words below don't look like one more option.
+      pad_bottom: if hint == "" && error == "" { 0px } else { space.xs },
       focus_group: .vertical,
       on key(k) {
         by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
@@ -430,11 +479,12 @@ export component RadioGroup<T: Equatable> {
         RadioLine(
           label: name(option),
           chosen: option == value,
+          wrong: error != "",
           fills: row != none,
           on focus => follow(option),
           on choose => change(option),
         ) {
-          if let view = row { view(option) } else { Text(name(option), font: font.small) }
+          if let view = row { view(option) } else { Text(name(option)) }
         }
       }
     }
@@ -444,6 +494,7 @@ export component RadioGroup<T: Equatable> {
 component RadioLine {
   property label: string
   property chosen: bool
+  property wrong: bool
   /// It is as wide as the group.
   property fills: bool
   property children: View
@@ -461,14 +512,15 @@ component RadioLine {
     pad_y: space.xxs,
     pad_end: if fills { 0px } else { space.xs },
     radius: radius.xs,
+    font: font.small,
     cursor: .pointer,
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     on hover(inside) => over = inside,
     on click => choose(),
   ) {
-    Mark(on: chosen, over: over, round: true)
+    Mark(on: chosen, over: over, round: true, wrong: wrong)
     if fills {
-      Box(fill: true) { children }
+      Box(fill: true, min_width: 0px) { children }
     } else {
       children
     }
@@ -485,10 +537,16 @@ export component Segments<T: Equatable> {
   property name: (T) -> string
   /// Shows an option as something else than its words, such as with an icon. The words are still said to assistive technology.
   property row: ((T) -> View)? = none
-  property value: T
+  /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `Segments<Light?>(…)`.
+  property value: T?
+  property hint: string = ""
+  /// What is wrong with the choice, or that there is none; empty when it is fine.
+  property error: string = ""
   event change(value: T)
   /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
   state by_arrow = false
+  /// In a terminal the well is one line high, with its edges.
+  computed is_line = control.height <= control.target
 
   func follow(option: T) {
     if by_arrow {
@@ -497,50 +555,54 @@ export component Segments<T: Equatable> {
     }
   }
 
-  Scroll(
-    axis: .horizontal,
-    role: .radio_group,
-    label: label,
-    // Room for the ring of the focus.
-    pad: raw 4px,
-    radius: radius.md,
-    background: color.fill,
-    focus_group: .horizontal,
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
-    on key(k) {
-      by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
-      return false
-    },
-  ) {
-    for (i, option) in options.enumerated() key i {
-      let chosen = option == value
-      Row(
-        fill: true,
-        role: .radio,
-        label: name(option),
-        checked: chosen,
-        // In a terminal the well is one line high, with its edges.
-        height: if control.height > control.target {
-          max(control.height - 8px, control.target)
-        } else {
-          control.height - 8px
-        },
-        pad_x: space.md,
-        gap: space.sm,
-        justify: .center,
-        radius: max(radius.md - 4px, 0px),
-        cursor: .pointer,
-        animate: motion.quick,
-        font: font.label,
-        color: if chosen { color.on_chosen } else { color.text_muted },
-        background: if chosen { color.chosen } else { .clear },
-        shadow: if chosen { shadow.sm } else { .off },
-        when hovered && !disabled && !chosen { set color = color.text },
-        when pressed && !chosen { set background = color.hover },
-        on focus => follow(option),
-        on click => change(option),
-      ) {
-        if let view = row { view(option) } else { Text(name(option), overflow: .clip) }
+  Field(label: "", hint: hint, error: error, named: true) {
+    Scroll(
+      axis: .horizontal,
+      role: .radio_group,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      // Room for the ring of the focus.
+      pad: raw 4px,
+      radius: radius.md,
+      background: color.fill,
+      // An outline that takes none of this room.
+      shadow: if error == "" || is_line {
+        .off
+      } else {
+        Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.text_danger, inset: true)])
+      },
+      focus_group: .horizontal,
+      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      on key(k) {
+        by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
+        return false
+      },
+    ) {
+      for (i, option) in options.enumerated() key i {
+        let chosen = option == value
+        Row(
+          fill: true,
+          role: .radio,
+          label: name(option),
+          checked: chosen,
+          height: if is_line { control.height - 8px } else { max(control.height - 8px, control.target) },
+          pad_x: space.md,
+          gap: space.sm,
+          justify: .center,
+          radius: max(radius.md - 4px, 0px),
+          cursor: .pointer,
+          animate: motion.quick,
+          font: font.label,
+          color: if chosen { color.on_chosen } else { color.text_muted },
+          background: if chosen { color.chosen } else { .clear },
+          shadow: if chosen { shadow.sm } else { .off },
+          when hovered && !disabled && !chosen { set color = color.text },
+          when pressed && !chosen { set background = color.hover },
+          on focus => follow(option),
+          on click => change(option),
+        ) {
+          if let view = row { view(option) } else { Text(name(option), overflow: .clip) }
+        }
       }
     }
   }
@@ -550,6 +612,8 @@ export component Segments<T: Equatable> {
 export trait Steppable {
   func as_float() -> float
   static func from_float(value: float) -> Self
+  /// What a `Slider` without a `name` shows.
+  func slider_text() -> string = "${as_float().round()}"
 }
 extend float: Steppable {
   func as_float() -> float = self
@@ -563,8 +627,16 @@ extend px: Steppable {
   func as_float() -> float = self / 1px
   static func from_float(value: float) -> px = value * 1px
 }
+/// In seconds.
+extend Duration: Steppable {
+  func as_float() -> float = self / 1s
+  static func from_float(value: float) -> Duration = value * 1s
+  func slider_text() -> string = clock_text()
+}
 
-/// A number chosen by position: a `float`, an `int` or a `px`.
+/// A number chosen by position: a `float`, an `int`, a `px`, or a `Duration`, which is counted in seconds.
+///
+/// `Slider(label: "Position", high: 48min, value: bind at)`
 export component Slider<T: Steppable> {
   property label: string
   property value: T
@@ -572,8 +644,8 @@ export component Slider<T: Steppable> {
   property high: T = T.from_float(100.0)
   /// Distance between values; 0 allows any.
   property step: T = T.from_float(1.0)
-  /// The words for a value.
-  property name: (T) -> string = v => "${v.as_float().round()}"
+  /// The words for a value: a whole number, or a time such as `12:04`, unless you say it.
+  property name: (T) -> string = v => v.slider_text()
   /// Shows only the track. The label and the value are still said to assistive technology.
   property hide_label: bool = false
   event change(value: T)
@@ -701,6 +773,7 @@ export component NumberField {
   consume focus
   /// What is being typed. It may be no number yet, or none that is possible.
   state draft: string? = none
+  state typing = false
 
   func read() -> int? = int.parse((draft ?? "$value").replace(" ", with: ""))
   func put(number: int) {
@@ -729,7 +802,7 @@ export component NumberField {
     on label_click => focus.to("input"),
   ) {
     Row(
-      use Outline(wrong: error != ""),
+      use Outline(wrong: error != "", typing: typing),
       height: control.height,
       pad_end: raw 3px,
       on key(k) {
@@ -779,7 +852,11 @@ export component NumberField {
             }
           },
           on submit => finish(),
-          on blur => finish(),
+          on focus => typing = true,
+          on blur {
+            typing = false
+            finish()
+          },
           on increment => move(1),
           on decrement => move(-1),
         )
@@ -850,6 +927,40 @@ test "the choice of a group follows the arrow keys, but not the focus alone" {
   view.press(.down)
   expect view.find(.radio, "Team").focused
   expect view.events == [.change("Team")]
+}
+
+test "a question without an answer can be reached, and says what is wrong" {
+  let way: string? = none
+  let view =
+    render RadioGroup(label: "Way", options: ["Train", "Car"], name: s => s, value: way, error: "Choose one")
+  expect view.text.contains("Choose one")
+  expect !view.find(.radio, "Train").checked && !view.find(.radio, "Car").checked
+  view.press(.tab)
+  expect view.find(.radio, "Train").focused
+  view.press(.down)
+  expect view.events == [.change("Car")]
+}
+
+test "Enter sends a text only where that is asked for" {
+  let chat = render TextArea(label: "Message", value: "Hi", enter_submits: true)
+  chat.find(.text_field, "Message").focus()
+  chat.press(.enter)
+  expect chat.events == [.submit]
+  let page = render TextArea(label: "Notes", value: "Hi")
+  page.find(.text_field, "Notes").focus()
+  page.press(.enter)
+  expect !page.events.contains(.submit)
+  page.press(.enter, modifiers: Modifiers(control: true))
+  expect page.events.contains(.submit)
+}
+
+test "a position in time goes on by a second" {
+  let view = render Slider(label: "Position", high: 48min, value: 12min)
+  let slider = view.find(.slider, "Position")
+  expect slider.value == "12:00"
+  slider.focus()
+  view.press(.right)
+  expect view.events == [.change(12min + 1s)]
 }
 
 test "a number stays between its limits" {
