@@ -94,7 +94,7 @@ mod tests {
         assert!(all.len() > 60, "{}", all.len());
         let mut known = BTreeSet::from(["mo_Run"]);
         for text in all {
-            let header = text.split_once('{').map_or(text, |(header, _)| header);
+            let header = text.split_once('{').unwrap().0;
             known.extend(names(header));
             for name in names(text) {
                 assert!(known.contains(name), "`{name}` comes too late");

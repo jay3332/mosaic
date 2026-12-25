@@ -34,9 +34,8 @@ pub struct Gl {
     info: Info,
     /// Whether it is OpenGL ES, and the version.
     embedded: bool,
-    /// See [`confuses_copies`].
-    #[cfg(not(target_arch = "wasm32"))]
-    confuses_copies: bool,
+    /// What the driver needs before each text.
+    first: &'static str,
     version: (u32, u32),
     lost: bool,
     buffers: Slots<GlBuffer>,
@@ -215,8 +214,7 @@ impl Gl {
             api,
             info: Info::default(),
             embedded: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            confuses_copies: false,
+            first: "",
             version: (0, 0),
             lost: false,
             buffers: Slots::new(),
@@ -254,8 +252,8 @@ impl Gl {
         }
         (gl.embedded, gl.version) = (embedded, number);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            gl.confuses_copies = confuses_copies(&version);
+        if confuses_copies(&version) {
+            gl.first = "#define mo_more 1\n";
         }
         let name = gl.text(c::RENDERER);
         let driver = format!("{}, {version}", gl.text(c::VENDOR));
@@ -325,23 +323,12 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         } else {
             FRAGMENT
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let apart;
-        #[cfg(not(target_arch = "wasm32"))]
-        let text = if self.confuses_copies && kind == c::FRAGMENT_SHADER {
-            // Every other column takes the other way to the same list.
-            apart = String::from("#define mo_apart(x) ((int(gl_FragCoord.x)&1)==0?x:x)\n")
-                + &text.replace(" at[", " at[1+");
-            &apart
-        } else {
-            text
-        };
-        let parts = [version, COMMON, help, text];
+        let parts = [version, self.first, COMMON, help, text];
         let texts = parts.map(|p| p.as_ptr().cast::<c_char>());
         let lengths = parts.map(|p| p.len() as Int);
         let shader = gl!(self.glCreateShader(kind));
-        // Four pointers to texts, with their lengths, which are copied.
-        gl!(self.glShaderSource(shader, 4, texts.as_ptr(), lengths.as_ptr()));
+        // Five pointers to texts, with their lengths, which are copied.
+        gl!(self.glShaderSource(shader, 5, texts.as_ptr(), lengths.as_ptr()));
         gl!(self.glCompileShader(shader));
         let mut ok = 0;
         gl!(self.glGetShaderiv(shader, c::COMPILE_STATUS, &raw mut ok));
@@ -688,8 +675,8 @@ fn owned(text: *const c_char) -> String {
         .into_owned()
 }
 
-/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What helps is written at `mo_apart` in the
-/// library of `mosaic_shader`.
+/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What `mosaic_shader` writes does something
+/// about it if `mo_more` is 1: see `aparts` in its `shape.rs`.
 #[cfg(not(target_arch = "wasm32"))]
 fn confuses_copies(version: &str) -> bool {
     let Some((_, mesa)) = version.split_once("Mesa ") else {

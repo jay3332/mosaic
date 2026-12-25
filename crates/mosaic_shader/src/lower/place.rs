@@ -26,6 +26,7 @@ impl<'a> Body<'a, '_> {
         let Some(shape) = self.shapes[local] else {
             return Val::error();
         };
+        self.cx.lists_change |= self.cx.shapes.has_list(shape);
         let mut at = Val {
             varies: true,
             ..Val::new(self.name(local), shape)

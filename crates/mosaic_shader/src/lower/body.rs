@@ -351,7 +351,7 @@ impl<'a, 'l> Body<'a, 'l> {
     }
 
     /// The text of a value that goes into a variable. `changes` says whether what it is read from can change while the variable is read: then
-    /// `mo_apart` in `library.txt` says why lists are special. What a function gives never does, because that has gone through [`Self::given`].
+    /// `Shapes::aparts` says why lists are special. What a function gives never does, because that has gone through [`Self::given`].
     pub fn copied(&self, value: &Val, changes: bool) -> String {
         if changes && self.cx.shapes.has_list(value.shape) && !value.text.ends_with(')') {
             format!("mo_apart({})", value.text)

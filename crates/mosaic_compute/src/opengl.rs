@@ -140,7 +140,8 @@ pub(crate) struct OpenGl {
     is_lost: bool,
     name: String,
     head: &'static str,
-    confuses_copies: bool,
+    /// What the driver needs after that.
+    first: &'static str,
     /// The most lists that a kernel can have, with its results and stops, and the most bytes in one.
     most: (usize, usize),
     latency: f64,
@@ -150,8 +151,8 @@ pub(crate) struct OpenGl {
     spare: Vec<Name>,
 }
 
-/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What helps is written at `mo_apart` in the
-/// library of `mosaic_shader`.
+/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What `mosaic_shader` writes does something
+/// about it if `mo_more` is 1: see `aparts` in its `shape.rs`.
 fn confuses_copies(version: &str) -> bool {
     let Some((_, mesa)) = version.split_once("Mesa ") else {
         return false;
@@ -232,7 +233,11 @@ impl OpenGl {
             } else {
                 "#version 430\n"
             },
-            confuses_copies: confuses_copies(&version),
+            first: if confuses_copies(&version) {
+                "#define mo_more 1\n"
+            } else {
+                ""
+            },
             most,
             latency: f64::INFINITY,
             programs: Slots::default(),
@@ -438,18 +443,13 @@ impl Card for OpenGl {
             ));
         }
         let gl = &self.gl;
-        let apart = self.confuses_copies.then(|| {
-            // Every other item takes the other way to the same list.
-            String::from("#define mo_apart(x) ((gl_GlobalInvocationID.x&1u)==0u?x:x)\n")
-                + &shader.compute.replace(" at[", " at[1+")
-        });
-        let parts = [self.head, apart.as_ref().unwrap_or(&shader.compute)];
+        let parts = [self.head, self.first, &shader.compute];
         let texts = parts.map(|text| text.as_ptr().cast::<c_char>());
         let lengths = parts.map(|text| text.len() as Int);
-        // SAFETY: both texts have these lengths. Everything else are names that OpenGL gave.
+        // SAFETY: the texts have these lengths. Everything else are names that OpenGL gave.
         unsafe {
             let part = (gl.glCreateShader)(COMPUTE_SHADER);
-            (gl.glShaderSource)(part, 2, texts.as_ptr(), lengths.as_ptr());
+            (gl.glShaderSource)(part, 3, texts.as_ptr(), lengths.as_ptr());
             (gl.glCompileShader)(part);
             let compiled = Self::is_right(
                 part,

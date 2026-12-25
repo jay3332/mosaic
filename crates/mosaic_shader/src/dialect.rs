@@ -12,7 +12,6 @@
 //! - `RUN` as the first parameter and argument passes on `run`, the structure with everything that belongs to one run, such as whether it
 //!   stopped. Metal and CUDA have no variables that each run has for itself, so they pass a reference. The others have one, and `RUN` is
 //!   nothing.
-//! - `mo_apart(x)` is `x`, a variable or a part of one that is or has a list, where it is copied. Only GLSL keeps the word: see `library.txt`.
 //!
 //! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. Where NaN can
 //! be, `mo_less`, `mo_most` and `mo_same` compare numbers with a point: see `mo_compared` in `library.txt`.
@@ -183,8 +182,6 @@ impl Language {
         let (mut depth, mut in_struct, mut in_header) = (0u32, false, false);
         // In WGSL, the type of the result comes after the parameters.
         let mut result = None;
-        // There is no other parenthesis inside of `mo_apart(…)`.
-        let mut apart = false;
         let mut i = 0;
         while i < tokens.len() {
             match tokens[i] {
@@ -206,11 +203,6 @@ impl Language {
                         }
                     }
                 }
-                Token::Word("mo_apart") if self != Self::Glsl => {
-                    apart = true;
-                    i += 1;
-                }
-                Token::Sign(")") if apart => apart = false,
                 Token::Word(word) => {
                     // Two words after each other are a type and a name, but for these.
                     let declared = match next(i) {

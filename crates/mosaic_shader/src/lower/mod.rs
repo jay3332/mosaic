@@ -100,6 +100,8 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
+    /// Whether a variable with a list in it changes.
+    pub(super) lists_change: bool,
     /// Whether loops are counted.
     pub(crate) counts: bool,
     /// How many rounds the loops of anything that is called from outside can take. The greatest number if that isn't known.
@@ -111,6 +113,7 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
+            lists_change: false,
             counts: false,
             most: 0,
             program,
@@ -458,8 +461,12 @@ impl<'a> Lower<'a> {
     pub fn text(&self, language: Language, rounds: u32, sight: Option<Sight>) -> String {
         let buffers = 0..self.shapes.buffers.len();
         let readers: String = buffers.map(|n| self.reader(n, language)).collect();
-        let functions = self.shapes.makers() + &readers + &self.ops + &self.functions;
-        let mut types = self.shapes.types() + "struct mo_Run {\nuint stop;\nuint rounds;\n";
+        let mut functions = self.shapes.makers() + &readers + &self.ops + &self.functions;
+        let apart = language == Language::Glsl && self.lists_change;
+        if !apart {
+            functions = without_apart(&functions);
+        }
+        let mut types = self.shapes.types(apart) + "struct mo_Run {\nuint stop;\nuint rounds;\n";
         for (_, name, shape) in &self.inputs {
             types += &format!("{} {name};\n", self.shapes.name(*shape));
         }
@@ -494,4 +501,11 @@ impl<'a> Lower<'a> {
         ]
         .concat()
     }
+}
+
+/// Takes `mo_apart(…)` away. What was inside has no parentheses.
+fn without_apart(text: &str) -> String {
+    let mut parts = text.split("mo_apart(");
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |out, part| out + &part.replacen(')', "", 1))
 }

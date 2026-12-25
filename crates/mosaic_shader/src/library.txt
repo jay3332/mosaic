@@ -6,15 +6,6 @@ void mo_stop(RUN, uint code) {
   if (run.stop == 0u) { run.stop = code; }
 }
 
-// Around a list where it is copied. After `b = a`, the compiler of Mesa 23.1.0 to 26.1.4 reads `a` in place of `b`, also when `a` has changed since
-// (`nir_opt_copy_prop_vars`, repaired in 26.1.5 and 26.2.0). It doesn't after a branch that wrote `b`. So whoever compiles GLSL with one of these
-// versions defines this as a choice between the same list and itself, by something that the compiler can't know. Where it keeps a list in
-// registers, that takes no time. A loop that copies all items one by one is the same to this compiler, so they also give each list one more,
-// which such a loop never reaches: they write ` at[1+` for each ` at[`. Everybody else has nothing here, and no other language has the word.
-#ifndef mo_apart_glsl
-#define mo_apart(x) x
-#endif
-
 // Counts the rounds of loops, so that none can hang the graphics card.
 bool mo_round(RUN, uint site) {
   if (run.stop != 0u) { return false; }
