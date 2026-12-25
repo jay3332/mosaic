@@ -145,3 +145,14 @@ export const deleteBack = (text, at) => {
     return { from, to: at, text: '', start: from, end: from };
   }
 };
+
+const LETTER = /[\p{L}\p{N}_]/u;
+/** Whether a letter can be in a name. @param {string | undefined} letter */
+export const isLetter = letter => !!letter && LETTER.test(letter);
+/** The name around a place, which is empty if there is none. @param {string} text @param {number} at */
+export const wordAt = (text, at) => {
+  let from = at, to = at;
+  while (isLetter(text[from - 1])) from--;
+  while (isLetter(text[to])) to++;
+  return { from, to };
+};

@@ -11,6 +11,7 @@ import * as edits from './text.js';
 /** @typedef {import('./colors.js').Line} Line */
 /** @typedef {{ from: number, to: number, kind: string }} Mark */
 /** @typedef {{ from: number, to: number, text: string }} Piece */
+/** How the text was changed: by typing, with an input method, by a key that does more, by the page, or because something was undone. @typedef {'type' | 'compose' | 'keys' | 'change' | 'undo'} How */
 
 /** Lines above and below those that can be seen. */
 const AROUND = 40;
@@ -38,22 +39,27 @@ export class Editor {
   #top = 0;
   /** @type {Mark[]} */ #marks = [];
   /** The two brackets that belong together. @type {Mark[]} */ #brackets = [];
+  /** What is shown for a while, such as a name that is a link now. @type {Mark[]} */ #hints = [];
   /** The line with the caret. */ #line = -1;
   /** Where the selection was before the text changed. */ #before = { start: 0, end: 0 };
   #history = new History;
   /** Escape was pressed, so the next Tab leaves. */ #isLeaving = false;
   /** The page changes the text itself. */ #isEditing = false;
   #isLooking = false;
+  #isOnlyRead;
 
   /**
    * @param {HTMLElement} frame With the text field in it.
    * @param {object} heard
-   * @param {(change: Piece, isTyped: boolean) => void} heard.change After each change, with its place in the old text.
-   * @param {() => void} heard.select The caret or the selection is somewhere else.
+   * @param {(change: Piece, how: How) => void} [heard.change] After each change, with its place in the old text.
+   * @param {() => void} [heard.select] The caret or the selection is somewhere else.
+   * @param {(event: KeyboardEvent) => boolean} [heard.key] Hears of keys first, and says whether that was all.
+   * @param {boolean} [isOnlyRead] The caret and the selection are there, and nothing changes the text.
    */
-  constructor(frame, heard) {
+  constructor(frame, heard, isOnlyRead = false) {
     this.#frame = frame;
     this.#heard = heard;
+    this.#isOnlyRead = isOnlyRead;
     this.area = /** @type {HTMLTextAreaElement} */ (frame.querySelector('textarea'));
     const paper = box('paper');
     for (const element of [this.#numbers, this.#copy]) element.ariaHidden = 'true';
@@ -65,7 +71,8 @@ export class Editor {
     area.addEventListener('beforeinput', event => this.#beforeInput(event));
     area.addEventListener('input', event => {
       const { isComposing, inputType } = /** @type {InputEvent} */ (event);
-      if (!this.#isEditing) this.#sync(isComposing || inputType === 'insertCompositionText' ? 'compose' : 'type');
+      if (this.#isOnlyRead) area.value = this.#text;
+      else if (!this.#isEditing) this.#sync(isComposing || inputType === 'insertCompositionText' ? 'compose' : 'type');
     });
     area.addEventListener('keydown', event => this.#key(event));
     area.addEventListener('focus', () => this.#look());
@@ -107,10 +114,11 @@ export class Editor {
   }
 
   /**
-   * Makes changes that one undo takes back. The caret stays where it is in the text.
+   * Makes changes that one undo takes back. The caret stays where it is in the text, if nothing else is said.
    * @param {Piece[]} changes In order, with places in the text as it is.
+   * @param {{ start: number, end: number }} [selection] In the new text.
    */
-  change(changes) {
+  change(changes, selection) {
     if (!changes.length) return;
     const { from } = changes[0], { to } = changes[changes.length - 1], { start, end } = this.selection;
     let text = '', at = from;
@@ -118,7 +126,25 @@ export class Editor {
       text += this.#text.slice(at, change.from) + change.text;
       at = change.to;
     }
-    this.#edit({ from, to, text, start: movePlace(start, changes), end: movePlace(end, changes) }, 'change');
+    this.#edit({ from, to, text, ...selection ?? { start: movePlace(start, changes), end: movePlace(end, changes) } }, 'change');
+  }
+
+  /** Shows these for a while, in place of those before. They move with the text too. @param {Mark[]} hints */
+  hint(hints) {
+    if (!hints.length && !this.#hints.length) return;
+    this.#hints = hints;
+    this.#decorate();
+  }
+
+  /** A place as the protocol of language servers has it: line and letter, both from 0. @param {number} at */
+  positionOf(at) {
+    const line = this.lineAt(at);
+    return { line, character: at - this.#starts[line] };
+  }
+  /** @param {{ line: number, character: number }} position */
+  placeOf({ line, character }) {
+    if (line >= this.#starts.length) return this.#text.length;
+    return this.#starts[line] + Math.min(character, this.#lines[line].length);
   }
 
   /** Shows these places. @param {Mark[]} marks */
@@ -223,6 +249,7 @@ export class Editor {
   /** @param {InputEvent} event */
   #beforeInput(event) {
     if (this.#isEditing) return;
+    if (this.#isOnlyRead) return event.preventDefault();
     const { data, inputType, isComposing, cancelable } = event, { start, end } = this.#before = this.selection, text = this.#text;
     if (isComposing || !cancelable) return;
     if (inputType === 'historyUndo' || inputType === 'historyRedo') {
@@ -239,7 +266,13 @@ export class Editor {
   /** @param {KeyboardEvent} event */
   #key(event) {
     const { shiftKey, altKey, isComposing } = event, key = keyOf(event), command = (event.ctrlKey || event.metaKey) && !altKey;
-    if (isComposing) return;
+    // Safari says so of the key that ends it, when it has ended already.
+    if (isComposing || event.keyCode === 229) return;
+    if (this.#heard.key?.(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (this.#isOnlyRead) return;
     const isLeaving = this.#isLeaving;
     if (key !== 'Shift') this.#isLeaving = key === 'Escape';
     const { start, end } = this.selection, text = this.#text;
@@ -251,7 +284,7 @@ export class Editor {
     event.preventDefault();
   }
 
-  /** Takes over what is in the text field now. @param {'type' | 'compose' | 'keys' | 'change' | 'undo'} how */
+  /** Takes over what is in the text field now. @param {How} how */
   #sync(how) {
     const old = this.#text, text = this.area.value;
     if (text === old) return;
@@ -268,6 +301,7 @@ export class Editor {
     this.#text = text;
     // Until there is an answer about the new text, marks move with the text around them.
     this.#marks = moveMarks(this.#marks, { from, to, text: put });
+    this.#hints = moveMarks(this.#hints, { from, to, text: put });
     this.#brackets = [];
 
     let changed = { from: 0, to: this.#lines.length };
@@ -284,7 +318,7 @@ export class Editor {
     }
     this.#size();
     this.#fit(changed);
-    this.#heard.change({ from, to, text: put }, how !== 'change');
+    this.#heard.change?.({ from, to, text: put }, how);
   }
 
   #size() {
@@ -345,7 +379,7 @@ export class Editor {
   #fill(i) {
     const row = this.#rows[i - this.#top], line = this.#lines[i], colors = this.#colors[i], start = this.#starts[i], end = start + line.length;
     // An empty mark is where something is missing.
-    const marks = [...this.#marks, ...this.#brackets].filter(({ from, to }) => from === to ? from >= start && from <= end : from < end && to > start);
+    const marks = [...this.#marks, ...this.#hints, ...this.#brackets].filter(({ from, to }) => from === to ? from >= start && from <= end : from < end && to > start);
     /** @type {(string | Node)[]} */
     const nodes = [];
     let color = 0;
@@ -374,7 +408,7 @@ export class Editor {
 
   /** Makes the lines again whose marks are different now. */
   #decorate() {
-    const marks = [...this.#marks, ...this.#brackets].sort((a, b) => a.from - b.from), signs = new Map;
+    const marks = [...this.#marks, ...this.#hints, ...this.#brackets].sort((a, b) => a.from - b.from), signs = new Map;
     this.#rows.forEach((row, j) => {
       const i = this.#top + j, start = this.#starts[i], end = start + this.#lines[i].length;
       const here = marks.length ? marks.filter(({ from, to }) => from === to ? from >= start && from <= end : from < end && to > start) : [];
@@ -409,7 +443,7 @@ export class Editor {
         this.#brackets = brackets;
         this.#decorate();
       }
-      this.#heard.select();
+      this.#heard.select?.();
     });
   }
 

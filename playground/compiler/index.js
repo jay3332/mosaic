@@ -168,7 +168,7 @@ const INTERFACE = 1;
  * @property {number} interface
  * @property {boolean} web Whether `compile` can give a page.
  * @property {boolean} show Whether `show` can run a program.
- * @property {string[]} requests
+ * @property {string[]} requests Every `do` that there is. `say` needs `ask`.
  */
 
 /**
@@ -204,7 +204,7 @@ export const start = options => new Compiler(options);
 /** A question that has a newer one of its kind behind it isn't given up before so many milliseconds. */
 const PATIENCE = 2000;
 
-/** @typedef {{ question: object, kind?: string, done: (answer?: any) => void, failed: (error: CompilerError) => void }} Asked */
+/** @typedef {{ question: object, kind?: string, isUrgent?: boolean, done: (answer?: any) => void, failed: (error: CompilerError) => void }} Asked */
 
 export class Compiler {
   /** Not asked yet. @type {Asked[]} */
@@ -219,6 +219,8 @@ export class Compiler {
   /** Why nothing works any more. @type {CompilerError | undefined} */
   #failure;
   #count = 0;
+  /** How many messages the language server got. */
+  #messages = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   #clock;
   #begun = 0;
@@ -336,6 +338,20 @@ export class Compiler {
     return this.#ask({ do: 'explain', code });
   }
 
+  /**
+   * Asks the language server, in the words of its protocol, about files with the address `play:///<path>` and those of the library, `mosaic-std:/…`. It comes
+   * before all other questions that still wait, because somebody waits for it. `undefined` if there is a newer question with the same method, or no answer.
+   * @param {Files} files
+   * @param {string} method Such as `textDocument/hover`.
+   * @param {object} params
+   * @param {{ isLast?: boolean }} [options] `isLast: false` if older questions with this method still count.
+   * @returns {Promise<any>}
+   */
+  async say(files, method, params, { isLast = true } = {}) {
+    const id = ++this.#messages, answer = await this.#ask({ do: 'ask', files: list(files), message: { jsonrpc: '2.0', id, method, params } }, isLast ? method : undefined, true);
+    return answer?.said?.find((/** @type {any} */ message) => message.id === id && !message.method)?.result ?? undefined;
+  }
+
   /** What is loaded, for another `Compiler`. There once `ready` is. */
   get module() {
     return this.#module;
@@ -367,9 +383,10 @@ export class Compiler {
   /**
    * @param {object} question
    * @param {string} [kind] Of those of a kind, only the last one counts.
+   * @param {boolean} [isUrgent] It comes before those that aren't.
    * @returns {Promise<any>}
    */
-  #ask(question, kind) {
+  #ask(question, kind, isUrgent) {
     if (this.#failure) return Promise.reject(this.#failure);
     return new Promise((done, failed) => {
       if (kind) {
@@ -381,7 +398,8 @@ export class Compiler {
           this.#limit(Math.max(PATIENCE, 2 * (this.#slowest.get(kind) ?? Infinity)));
         }
       }
-      this.#waiting.push({ question, kind, done, failed });
+      const after = this.#waiting.findIndex(other => !other.isUrgent);
+      this.#waiting.splice(isUrgent && after >= 0 ? after : this.#waiting.length, 0, { question, kind, isUrgent, done, failed });
       this.#next();
     });
   }

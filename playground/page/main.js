@@ -437,8 +437,8 @@ const select = () => {
   tellAtCaret();
 };
 const editor = new Editor(get('editor'), {
-  change: (change, isTyped) => {
-    typed = isTyped ? performance.now() : -Infinity;
+  change: (change, how) => {
+    typed = how === 'change' ? -Infinity : performance.now();
     list.problems = moveMarks(list.problems, change);
     hideTip();
     if (isOpening) return;
