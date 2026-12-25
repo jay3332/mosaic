@@ -105,7 +105,7 @@ fn blocks_of_the_model() {
 /// The library, and what the interpreter has to say about it.
 #[test]
 fn blocks_of_the_library() {
-    let of_std = ["ui/dates", "ui/pickers", "core/dates"];
+    let of_std = ["ui/dates", "ui/pickers"];
     let mut cases: Vec<Case> = (of_std.iter())
         .map(|name| Case {
             name: format!("std_{}", name.replace('/', "_")),

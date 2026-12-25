@@ -190,11 +190,11 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "TextField",
         "input textbox entry form texteditingcontroller textformfield",
     ),
+    ("TextInput.secure", "password secret"),
     (
         "TileList",
         "gridview gallery photos thumbnails icons multiselect",
     ),
-    ("TextInput.secure", "password secret"),
     ("Time.text", "format"),
     ("TimeField", "timepicker time picker hour minute input"),
     ("Toasts", "snackbar notification"),
