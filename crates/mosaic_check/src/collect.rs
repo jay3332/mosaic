@@ -15,7 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
-use crate::lang::is_known_everywhere;
+use crate::lang::{IMPORTED, is_known_everywhere};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -566,6 +566,11 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
         }
+        if first.as_str() == "std" {
+            let found = find(STD_PACKAGE, &path[1..])?;
+            let path = self.modules[found].path.as_str();
+            return IMPORTED.contains(&path).then_some(found);
+        }
         None
     }
 
@@ -628,6 +633,14 @@ impl<'a> Checker<'a> {
                     crate::text::list_of_names(inside.iter())
                 ));
             }
+        }
+        let first = import.path[0].name;
+        if first.as_str() == "std" && !tree.tops.contains(&(package, first)) {
+            self.report(diagnostic.note(format!(
+                "of the standard library only `std.{}` is imported; everything else is known without an import",
+                IMPORTED.join("`, `std.")
+            )));
+            return;
         }
         let paths = self
             .modules

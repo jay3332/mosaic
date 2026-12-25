@@ -15,9 +15,12 @@ use crate::syms::sym;
 /// The module with the members of the function `asset`.
 const ASSET_MEMBERS: &str = "core.asset";
 
+/// Modules of the library that a program imports with `std.` before them.
+pub(crate) const IMPORTED: [&str; 1] = ["icons.all"];
+
 /// Whether the names of a module of the library are known everywhere. The members of `asset` are found through it.
 pub(crate) fn is_known_everywhere(path: &str) -> bool {
-    path != ASSET_MEMBERS
+    path != ASSET_MEMBERS && !IMPORTED.contains(&path)
 }
 
 /// Declarations of the standard library that the language refers to.
