@@ -96,12 +96,13 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | Linux x86-64, only the processor | 465,648 | 550,024 | 84,376 |
 | Linux x86-64, with the feature `vulkan` | 465,648 | 618,872 | 153,224 |
 
-Pages also need `web/compute.js`: 24,381 bytes, compressed 7,817. A program that doesn't use the crate doesn't have it.
+Pages also need `web/compute.js`: 24,582 bytes, compressed 7,900. A program that doesn't use the crate doesn't have it.
 
 ## Tests
 
 `cargo test -p mosaic_compute` runs every function of `mosaic_shader`'s tests and random ones on the card, and compares with the interpreter. It also goes
-through long lists, chains of kernels and lost cards. All work is short, because the card draws the screen too. Tests print which cards they found, and compare nothing where there is none.
+through long lists, chains of kernels and lost cards, and `context` through contexts of OpenGL that are lost, have no more memory, or belong to several threads.
+All work is short, because the card draws the screen too. Tests print which cards they found, and compare nothing where there is none.
 They try every way that the system has: Metal, or Vulkan on a card, Vulkan on the processor (Mesa's lavapipe) and OpenGL. The validation layer of Vulkan
 looks at everything if it is installed: see [`mosaic_vulkan`](../mosaic_vulkan/README.md#tests).
 
