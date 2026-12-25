@@ -14,7 +14,10 @@ use crate::output::Output;
 
 /// Serves an agent until it is done, or with `--http` everybody on this computer who knows the address.
 pub fn mcp(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
-    let project = Project::new(&call.path())?;
+    let project = match call.paths().first() {
+        Some(folder) => Project::new(folder)?,
+        None => Project::found(Path::new("."), &|name| env::var_os(name))?,
+    };
     // Paths in answers begin where the program works, and those that an agent sends begin in its project.
     env::set_current_dir(project.root())
         .map_err(|error| no_folder(project.root(), &describe(&error)))?;

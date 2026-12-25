@@ -354,7 +354,8 @@ pub const COMMANDS: &[Command] = &[
         about: "Runs the server for coding agents, which they start by themselves",
         details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
                   keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
-                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.\n\n\
+                  It reads nothing outside of the folder. If the agent starts it somewhere else, name the folder after `mcp`. \
+                  Without that, in the folder of a plugin or in your own one, the first whole path that the agent gives decides.\n\n\
                   With `--http` it is for agents on this computer that can only connect to an address. Who has the address can use the \
                   server, so give it to nobody else.",
         arguments: &[Argument {
