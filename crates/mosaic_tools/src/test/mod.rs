@@ -27,10 +27,8 @@ use crate::stage::{OwnFonts, Refusal};
 use crate::style::{Style, printable};
 use crate::workspace::Workspace;
 
-/// Steps after which a test counts as endless. That is some seconds, and doesn't depend on the machine.
+/// Steps after which a test counts as endless. That is some seconds. The time itself doesn't count, because it isn't the same on every machine.
 const STEPS: u64 = 500_000_000;
-/// The same in time, for what isn't counted in steps.
-const TIME: Duration = Duration::from_secs(60);
 /// What every test has in place of `clock` and `random`, whether the program names them or not.
 const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
 /// As many lines of a window as a text shows.
@@ -117,7 +115,7 @@ pub fn run(
     let options = TestOptions {
         filter: filter.map(str::to_owned),
         files,
-        time_limit: TIME,
+        time_limit: Duration::MAX,
         step_limit: Some(STEPS),
         folders,
         own_fonts: OwnFonts::of(workspace).read(),
@@ -211,9 +209,7 @@ impl Tested {
         let trap = &failure.trap;
         let message = match (trap.code(), trap.sides()) {
             (Code::TestExpect, _) | (_, Some(_)) => "this isn't true".to_owned(),
-            (Code::Interrupted, _) if result.time < TIME => {
-                "this doesn't end, or needs far too long".to_owned()
-            }
+            (Code::Interrupted, _) => "this doesn't end, or needs far too long".to_owned(),
             _ => trap.message().to_owned(),
         };
         let span = trap.span().filter(|span| *span != Span::default());

@@ -543,6 +543,25 @@ At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't 
 *`draw`.* A call of a `draw` is a view without children. Its content is 0 by 0, so its size comes from its extents, limits and parent.
 `paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas (#sec("statements-purity")). What it paints isn't cut at the box, unless `clip` says so.
 
+Places on a canvas are relative to the content box. What is painted later covers what was painted before:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[On a canvas][Does],
+  [`fill_rect(rect, paint, radius)` \ `fill_circle(center, radius, paint)`], [fills a rectangle, whose corners are round if there is a `radius`, or a circle],
+  [`stroke_rect(rect, stroke, radius)` \ `stroke_circle(center, radius, stroke)`], [paints a line around it, half of it inside and half outside],
+  [`line(from, to, stroke)`], [paints a straight line],
+  [`arc(center, radius, start, sweep, stroke)`], [paints a part of a circle, from the angle `start` on and as long as the angle `sweep`. 0deg points right, and angles grow clockwise],
+  [`fill_path(path, paint, fill_rule)`], [fills what is inside of a path. Where a path goes around something more than once, `fill_rule` decides, as in SVG],
+  [`stroke_path(path, stroke)`], [paints a line along a path],
+  [`text(text, at, font, color, align)`], [paints a text with its baseline at `at`. It starts, ends or has its middle there],
+  [`measure(text, font)`], [gives the width of a line of text],
+  [`image(source, rect)`], [paints a picture that covers a rectangle, as with `.cover`. What sticks out is cut],
+  [`translate(by)` \ `rotate(by)` \ `scale(by)`], [moves, turns or scales what is painted after this. `Point.zero` stays where it is when something is turned or scaled],
+  [`clip(area, radius, fill_rule)`], [cuts what is painted after this at the edge of a rectangle or a path. `clip_rect(rect, radius)` and `clip_path(path, fill_rule)` do the same for one of them],
+  [`save()` \ `restore()`], [`restore` takes back what the functions in the two rows above have done since the last `save`. Pairs can be inside of each other],
+)
+
 A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives each place of the content box its color: a device pixel gets that for its middle, as a place relative to the content box in `px`. `size` is the size of the content box. With a third parameter of the type `Layer`, the `draw` is a _visual effect_, or an effect for short in this section, and `pixel` also gets what is behind it:
 
 - `behind.at(p)` is the color at the place $p$ of the content box of what was painted before the effect. Between the middles of device pixels it is mixed from the four nearest ones. Outside of the content box it is that at the nearest place on its edge.
