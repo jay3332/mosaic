@@ -14,18 +14,18 @@ int32_t f_squared(Point_2 p) {
 
 #line 15 "lines.c"
 static const mos_type Point_2_type = {sizeof(Point_2), NULL, NULL};
-MOS_LIST(List_Point, Point_2, Point_2_type)
-MOS_OPTIONAL(Opt_Point, Point_2);
+MOS_LIST(List_Point_2, Point_2, Point_2_type)
+MOS_OPTIONAL(Opt_Point_2, Point_2);
 
-Opt_Point f_nearest(List_Point points, int32_t limit) {
+Opt_Point_2 f_nearest(List_Point_2 points, int32_t limit) {
 #line 7 "lines.mos"
-  Opt_Point found = {0};
+  Opt_Point_2 found = {0};
   int32_t least = limit;
   MOS_EACH(Point_2, p, points) {
     int32_t size = f_squared(*p);
     if (size < least) {
       least = size;
-      found = (Opt_Point){.value = *p, .has = true};
+      found = (Opt_Point_2){.value = *p, .has = true};
     }
   }
   return found;
