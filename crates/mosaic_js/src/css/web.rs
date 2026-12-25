@@ -20,6 +20,12 @@ use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
 use super::when::{Beside, Marker, Set, When, choices, sets};
 
+/// For a node and a view that is directly in it, which of its children that is.
+pub(crate) type Places = HashMap<(ViewId, ViewId), usize>;
+
+/// Conditions, and for each the bits that it has in common with those that it matters for.
+type Joined = (Vec<When>, Vec<u128>);
+
 /// A view in another one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
@@ -136,7 +142,7 @@ pub(crate) struct Web<'a, 'p> {
     /// By node.
     pub children: &'a HashMap<ViewId, Vec<Child>>,
     /// Where a view is among those in a node.
-    places: &'a HashMap<(ViewId, ViewId), usize>,
+    places: &'a Places,
     /// Views that are directly in the window.
     pub window: &'a HashSet<ViewId>,
     /// The nodes that can be the root of each component.
@@ -166,7 +172,7 @@ pub(crate) struct Web<'a, 'p> {
     /// Nodes that can have another theme than what is around them.
     themed: HashSet<ViewId>,
     /// What [`Self::sets`] said.
-    sets: RefCell<HashMap<(Vec<When>, Vec<u128>), Rc<[Set]>>>,
+    sets: RefCell<HashMap<Joined, Rc<[Set]>>>,
 }
 
 /// A component whose width the browser can't be asked for.
@@ -176,10 +182,7 @@ impl<'a, 'p> Web<'a, 'p> {
     pub fn new(
         read: &'a Reader<'p>,
         views: &'a IndexVec<ViewId, View>,
-        (children, places): (
-            &'a HashMap<ViewId, Vec<Child>>,
-            &'a HashMap<(ViewId, ViewId), usize>,
-        ),
+        (children, places): (&'a HashMap<ViewId, Vec<Child>>, &'a Places),
         window: &'a HashSet<ViewId>,
         roots: &'a BTreeSet<(CompId, ViewId)>,
         blocks: Vec<Vec<Block>>,

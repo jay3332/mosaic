@@ -223,6 +223,9 @@ const HELPERS: [&str; 16] = [
     "--in", "--line", "--nx", "--xx", "--ny", "--xy",
 ];
 
+/// Everything that can be around a view.
+type Shared = Rc<[Context]>;
+
 pub(crate) struct Cascade<'w, 'a, 'p> {
     pub web: &'w Web<'a, 'p>,
     /// By node.
@@ -242,7 +245,7 @@ pub(crate) struct Cascade<'w, 'a, 'p> {
     /// What [`Self::used`] said.
     used: RefCell<HashMap<ViewId, Rc<[ViewId]>>>,
     /// What [`Self::contexts_in`] said, for all nodes that can have another theme and for all others, where it is the same for each.
-    shared: RefCell<HashMap<(ViewId, bool), Rc<[Context]>>>,
+    shared: RefCell<HashMap<(ViewId, bool), Shared>>,
 }
 
 impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
