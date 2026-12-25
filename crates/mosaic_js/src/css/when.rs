@@ -1,6 +1,10 @@
 //! Conditions in a form that selectors and queries can express: one of several lists of facts, all of which hold.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Deref;
+use std::rc::Rc;
 
 use mosaic_abi::Interaction;
 use mosaic_ir::style::Widths;
@@ -35,9 +39,9 @@ pub(crate) enum Fact {
     /// A class that the program switches on in the view, because this is true for one of its values.
     Switch(Switch),
     /// This view is directly in it, and all of this is true for that one. `true` if it can be there only once.
-    Content(Marker, bool, All),
+    Content(Marker, bool, Nested),
     /// It is directly in this view, for which all of this is true.
-    Parent(Marker, All),
+    Parent(Marker, Nested),
 }
 
 impl Fact {
@@ -72,11 +76,54 @@ pub enum What {
     SelfWidth(Widths),
 }
 
+/// Facts about another view. They are often compared, seldom the same and rarely changed, so their hash is there from the beginning.
+#[derive(Clone, Debug)]
+pub(crate) struct Nested(Rc<(u64, All)>);
+
+impl From<All> for Nested {
+    fn from(all: All) -> Self {
+        let mut hasher = DefaultHasher::new();
+        all.hash(&mut hasher);
+        Self(Rc::new((hasher.finish(), all)))
+    }
+}
+
+impl Deref for Nested {
+    type Target = All;
+
+    fn deref(&self) -> &All {
+        &self.0.1
+    }
+}
+
+impl PartialEq for Nested {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.0.0 == other.0.0 && self.0.1 == other.0.1
+    }
+}
+
+impl Eq for Nested {}
+
+impl Hash for Nested {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.0.hash(state);
+    }
+}
+
 /// A fact, or that it isn't so.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Term {
     pub fact: Fact,
     pub holds: bool,
+}
+
+impl Term {
+    fn not(&self) -> Self {
+        Self {
+            fact: self.fact.clone(),
+            holds: !self.holds,
+        }
+    }
 }
 
 /// Facts that all have to hold.
@@ -149,17 +196,19 @@ impl When {
             if other.len() != all.len() {
                 return None;
             }
-            let rest: All = all.iter().filter(|t| other.contains(t)).cloned().collect();
-            let last = all.iter().find(|t| !other.contains(t))?;
-            let opposite = Term {
-                fact: last.fact.clone(),
-                holds: !last.holds,
+            // Exactly one is different, and that one is the opposite.
+            let mut different = (0..all.len()).filter(|at| !other.contains(&all[*at]));
+            let (at, None) = (different.next()?, different.next()) else {
+                return None;
             };
-            (rest.len() + 1 == all.len() && other.contains(&opposite)).then_some((i, rest))
+            let is_opposite = |t: &Term| t.holds != all[at].holds && t.fact == all[at].fact;
+            other.iter().any(is_opposite).then_some((i, at))
         });
         match merged {
-            Some((i, rest)) => {
+            Some((i, at)) => {
                 self.0.remove(i);
+                let mut rest = all;
+                rest.remove(at);
                 self.add(rest);
             }
             None => self.0.push(all),
@@ -174,15 +223,18 @@ impl When {
             .all(|all| other.0.iter().any(|more| covers(all, more)))
     }
 
+    /// Conditions that all hold exactly when this one doesn't.
+    fn denials(&self) -> Vec<Self> {
+        let deny = |all: &All| Self(all.iter().map(|term| vec![term.not()]).collect());
+        self.0.iter().map(deny).collect()
+    }
+
     pub fn not(&self) -> Self {
         let mut out = Self::always();
         for all in &self.0 {
             let mut none = Self::never();
             for term in all {
-                none = none.or(Self::always().and_term(&Term {
-                    fact: term.fact.clone(),
-                    holds: !term.holds,
-                }));
+                none = none.or(Self::always().and_term(&term.not()));
             }
             out = out.and(&none);
         }
@@ -212,7 +264,7 @@ impl When {
             }
             if count != Count::One || !inside.is_empty() {
                 around.push(Term {
-                    fact: Fact::Content(this, count != Count::Many, inside),
+                    fact: Fact::Content(this, count != Count::Many, inside.into()),
                     holds: true,
                 });
             }
@@ -227,7 +279,7 @@ impl When {
         for all in &self.0 {
             let (mut around, inside) = split(all, has_theme);
             around.push(Term {
-                fact: Fact::Parent(this, inside),
+                fact: Fact::Parent(this, inside.into()),
                 holds: true,
             });
             out.add(around);
@@ -260,44 +312,258 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
     })
 }
 
-/// The part that two ranges have in common.
 /// More sets of conditions than this aren't looked at.
 const MOST_SETS: usize = 1500;
 
-/// Conditions that hold together: their numbers, and when they all do.
-pub(crate) type Together = (Vec<usize>, When);
+/// Conditions that hold together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Set {
+    /// Their numbers, in order.
+    pub on: Vec<usize>,
+    /// Some of them. When these hold, all do.
+    pub from: Vec<usize>,
+}
 
 /// The sets of conditions that can hold together, each with all others that then hold too, the empty one first. What can be true while the program runs is
 /// one of them. `is_next` says whether a condition matters for some that hold. Those for which it doesn't are left out.
-pub(crate) fn together(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) -> Vec<Together> {
-    let mut all: Vec<Together> = vec![(Vec::new(), When::always())];
+///
+/// This looks for one way in which conditions can hold, and never writes down all of them: with a few conditions of fifty alternatives each those are
+/// millions.
+pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) -> Vec<Set> {
+    let nots: Vec<Vec<When>> = whens.iter().map(When::denials).collect();
+    // What two of them say about each other answers most questions about more of them.
+    let about = |ask: &dyn Fn(usize, usize) -> bool| -> Vec<Vec<bool>> {
+        let row = |i: usize| (0..whens.len()).map(|j| i != j && ask(i, j)).collect();
+        (0..whens.len()).map(row).collect()
+    };
+    let excludes = about(&|i, j| !can_meet([&whens[i], &whens[j]]));
+    let implies = about(&|i, j| !can_meet([&whens[i]].into_iter().chain(&nots[j])));
+    let mut all = vec![Set::default()];
+    // One way for each.
+    let mut ways = vec![All::new()];
     let mut seen: HashSet<Vec<usize>> = HashSet::new();
+    // Each set is reached in the order of its conditions and in many others.
+    let mut tried: HashSet<Vec<usize>> = HashSet::new();
     let mut done = 0;
     while done < all.len() {
-        let (on, when) = all[done].clone();
-        for i in (0..whens.len()).filter(|i| !on.contains(i)) {
-            if !on.is_empty() && !is_next(&on, i) {
+        for i in 0..whens.len() {
+            // The rest would only be looked at to be left out, and there are more than a million ways to combine 20 conditions.
+            if all.len() == MOST_SETS {
+                return all;
+            }
+            let Set { on, from } = &all[done];
+            if on.contains(&i) || !on.is_empty() && !is_next(on, i) {
                 continue;
             }
-            let both = when.clone().and(&whens[i]);
-            if both.is_never() {
+            let mut on = on.clone();
+            on.insert(on.partition_point(|j| *j < i), i);
+            if on.iter().any(|j| excludes[i][*j]) || !tried.insert(on.clone()) {
                 continue;
             }
-            let mut next = on.clone();
-            next.push(i);
-            while let Some(more) = (0..whens.len())
-                .find(|j| !next.contains(j) && is_next(&next, *j) && both.is_within(&whens[*j]))
-            {
-                next.push(more);
+            let from: Vec<usize> = from.iter().copied().chain([i]).collect();
+            let hold = || from.iter().map(|i| &whens[*i]);
+            let Some(way) = way_from(&ways[done], [&whens[i]], hold()) else {
+                continue;
+            };
+            let mut open: Vec<usize> = (0..whens.len()).filter(|j| !on.contains(j)).collect();
+            while let Some(at) = open.iter().position(|j| is_next(&on, *j)) {
+                let j = open.remove(at);
+                if on.iter().any(|i| implies[*i][j])
+                    || way_from(&way, &nots[j], hold().chain(&nots[j])).is_none()
+                {
+                    on.push(j);
+                }
             }
-            next.sort_unstable();
-            if all.len() < MOST_SETS && seen.insert(next.clone()) {
-                all.push((next, both));
+            on.sort_unstable();
+            if seen.insert(on.clone()) {
+                all.push(Set { on, from });
+                ways.push(way);
             }
         }
         done += 1;
     }
     all
+}
+
+/// For each choice of these conditions, as bits, whether they can hold together.
+pub(crate) fn choices(whens: &[When]) -> Vec<bool> {
+    let mut ways = vec![Some(All::new())];
+    for (i, when) in whens.iter().enumerate() {
+        // Each has one condition more than an earlier one.
+        for row in 0..ways.len() {
+            let on = (0..i).filter(|j| row >> j & 1 == 1).chain([i]);
+            let hold = on.map(|j| &whens[j]);
+            let way = ways[row].as_ref();
+            ways.push(way.and_then(|way| way_from(way, [when], hold)));
+        }
+    }
+    ways.iter().map(Option::is_some).collect()
+}
+
+/// Whether all of these can be true at once.
+pub(crate) fn can_meet<'a>(whens: impl IntoIterator<Item = &'a When>) -> bool {
+    way(All::new(), whens).is_some()
+}
+
+/// A way in which `all` can hold. Looks first for one that goes on from a known way, to which only `more` is new.
+fn way_from<'a>(
+    known: &All,
+    more: impl IntoIterator<Item = &'a When>,
+    all: impl IntoIterator<Item = &'a When>,
+) -> Option<All> {
+    way(known.clone(), more).or_else(|| way(All::new(), all))
+}
+
+/// After so many steps, a search gives up.
+const MOST_STEPS: usize = 2000;
+
+/// One way in which all of these are true at once, together with what is known already: facts that make each of them true. If it takes too long to find out,
+/// this is what was found until then. Whoever asks then looks at a state that there may never be, which costs a rule and breaks nothing.
+fn way<'a>(known: All, whens: impl IntoIterator<Item = &'a When>) -> Option<All> {
+    let left: Vec<Vec<&All>> = whens.into_iter().map(|w| w.0.iter().collect()).collect();
+    meet(known, left, &mut { MOST_STEPS })
+}
+
+/// A way in which one of the lists in each of `left` is true together with `all`.
+fn meet(mut all: All, mut left: Vec<Vec<&All>>, steps: &mut usize) -> Option<All> {
+    loop {
+        // What is true already asks for nothing more. What can't be true any more isn't tried again further down.
+        left.retain(|ways| {
+            let is_true = |way: &&All| way.iter().all(|term| says(&all, term));
+            !ways.iter().any(is_true)
+        });
+        for ways in &mut left {
+            ways.retain(|way| fits(&all, way));
+        }
+        // Where only one way is left there is nothing to try.
+        let (sure, open): (Vec<_>, Vec<_>) = left.into_iter().partition(|ways| ways.len() < 2);
+        left = open;
+        if sure.is_empty() {
+            break;
+        }
+        let mut lists = vec![all];
+        for ways in sure {
+            let way = ways.first()?;
+            lists = lists.iter().flat_map(|all| with_all(all, way)).collect();
+        }
+        if lists.len() > 1 {
+            return lists
+                .into_iter()
+                .find_map(|all| meet(all, left.clone(), steps));
+        }
+        all = lists.pop()?;
+    }
+    // The fewest ways first, so that a contradiction is found early.
+    let Some(at) = (0..left.len()).min_by_key(|at| left[*at].len()) else {
+        return Some(all);
+    };
+    let ways = left.swap_remove(at);
+    for way in ways {
+        let Some(rest) = steps.checked_sub(1) else {
+            return Some(all);
+        };
+        *steps = rest;
+        for more in with_all(&all, way) {
+            if let Some(found) = meet(more, left.clone(), steps) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Whether these can be true together with those.
+fn fits(all: &All, more: &All) -> bool {
+    match more.as_slice() {
+        [] => true,
+        [term] if is_plain(term) => !is_against(all, term),
+        _ => !with_all(all, more).is_empty(),
+    }
+}
+
+/// All of these and all of those, which is several lists for a range of widths that isn't so, and none if they contradict each other.
+fn with_all(all: &All, more: &All) -> Vec<All> {
+    let mut lists = vec![all.clone()];
+    for term in more {
+        if is_plain(term) {
+            lists.retain(|all| !is_against(all, term));
+            for all in &mut lists {
+                if !all.contains(term) {
+                    all.push(term.clone());
+                }
+            }
+            continue;
+        }
+        let mut next = When::never();
+        for all in lists {
+            if !says(&all, &term.not()) {
+                add_term(all, term, &mut next);
+            }
+        }
+        lists = next.0;
+    }
+    lists
+}
+
+/// Whether a fact can be added to others as it is, instead of being joined with one of them.
+const fn is_plain(term: &Term) -> bool {
+    match term.fact {
+        Fact::Window(_) | Fact::Container(..) => false,
+        Fact::Parent(..) => !term.holds,
+        _ => true,
+    }
+}
+
+thread_local! {
+    /// What [`can_be_one`] has found out.
+    static KNOWN: RefCell<HashMap<Vec<(bool, Nested)>, bool>> = RefCell::default();
+}
+
+/// More answers than this aren't kept.
+const MOST_KNOWN: usize = 20_000;
+
+/// Whether all of this can be true of one view: the facts of some lists, and not all of those of others.
+///
+/// The answer is kept. The same few lists are compared again and again, each time with everything inside of them, so without that the time grows with a power
+/// of how deep the views are in each other.
+fn can_be_one(mut said: Vec<(bool, Nested)>) -> bool {
+    said.sort_unstable_by_key(|(holds, inside)| (*holds, inside.0.0));
+    said.dedup();
+    if let Some(known) = KNOWN.with_borrow(|known| known.get(&said).copied()) {
+        return known;
+    }
+    let one = |(holds, inside): &(bool, Nested)| {
+        if *holds {
+            When(vec![inside.to_vec()])
+        } else {
+            When(inside.iter().map(|term| vec![term.not()]).collect())
+        }
+    };
+    let whens: Vec<When> = said.iter().map(one).collect();
+    let can_be = can_meet(&whens);
+    KNOWN.with_borrow_mut(|known| {
+        if known.len() == MOST_KNOWN {
+            known.clear();
+        }
+        known.insert(said, can_be);
+    });
+    can_be
+}
+
+/// Whether a plain fact can't be true together with these.
+fn is_against(all: &All, term: &Term) -> bool {
+    if let Fact::Content(id, true, inside) = &term.fact {
+        // A view that is there once at most: everything that is said about it is about the same one.
+        let about = |t: &Term| match &t.fact {
+            Fact::Content(other, _, inside) if other == id => Some((t.holds, inside.clone())),
+            _ => None,
+        };
+        let mut said: Vec<(bool, Nested)> = all.iter().filter_map(about).collect();
+        said.push((term.holds, inside.clone()));
+        return said.iter().any(|(holds, _)| *holds) && !can_be_one(said);
+    }
+    let is_not = |t: &Term| t.holds != term.holds && t.fact == term.fact;
+    all.iter().any(is_not) || excluded(all, term)
 }
 
 /// Whether something is true whenever all of this is.
@@ -314,6 +580,7 @@ fn says(all: &All, term: &Term) -> bool {
     })
 }
 
+/// The part that two ranges have in common.
 fn both(a: Widths, b: Widths) -> Widths {
     Widths {
         from: a.from.max(b.from),
@@ -383,11 +650,11 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
             if old_id != *id {
                 return;
             }
-            let both = When(vec![old]).and(&When(vec![more.clone()]));
+            let both = When(vec![old.to_vec()]).and(&When(vec![more.to_vec()]));
             for inside in both.0 {
                 let mut all = all.clone();
                 all.push(Term {
-                    fact: Fact::Parent(*id, inside),
+                    fact: Fact::Parent(*id, inside.into()),
                     holds: true,
                 });
                 out.add(all);
@@ -401,7 +668,7 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
         for inside in both.0 {
             let mut all = all.clone();
             all.push(Term {
-                fact: Fact::Content(id, true, inside),
+                fact: Fact::Content(id, true, inside.into()),
                 holds: true,
             });
             out.add(all);
@@ -431,7 +698,7 @@ fn in_one_child(all: &mut All, id: Marker, term: &Term) -> Option<When> {
     let mut out = When::always();
     for Term { fact, holds } in about.into_iter().chain([term.clone()]) {
         if let Fact::Content(_, _, inside) = fact {
-            let inside = When(vec![inside]);
+            let inside = When(vec![inside.to_vec()]);
             out = out.and(&if holds { inside } else { inside.not() });
         }
     }
@@ -487,6 +754,104 @@ mod tests {
         let neither = hovered.clone().or(pressed.clone()).not();
         assert_eq!(neither, hovered.not().and(&pressed.not()));
         assert_eq!(hovered.clone().and(&pressed).not().0.len(), 2);
+    }
+
+    /// The same as `sets`, with every way written down. This is how it was done before.
+    fn together(
+        whens: &[When],
+        is_next: &dyn Fn(&[usize], usize) -> bool,
+    ) -> Vec<(Vec<usize>, When)> {
+        let mut all: Vec<(Vec<usize>, When)> = vec![(Vec::new(), When::always())];
+        let mut seen: HashSet<Vec<usize>> = HashSet::new();
+        let mut done = 0;
+        while done < all.len() {
+            let (on, when) = all[done].clone();
+            for i in (0..whens.len()).filter(|i| !on.contains(i)) {
+                if !on.is_empty() && !is_next(&on, i) {
+                    continue;
+                }
+                let both = when.clone().and(&whens[i]);
+                if both.is_never() {
+                    continue;
+                }
+                let mut next = on.clone();
+                next.push(i);
+                while let Some(more) = (0..whens.len())
+                    .find(|j| !next.contains(j) && is_next(&next, *j) && both.is_within(&whens[*j]))
+                {
+                    next.push(more);
+                }
+                next.sort_unstable();
+                if seen.insert(next.clone()) {
+                    all.push((next, both));
+                }
+            }
+            done += 1;
+        }
+        all
+    }
+
+    #[test]
+    fn sets_are_found_in_two_ways() {
+        const INF: f32 = f32::INFINITY;
+        let slot = |tag| {
+            let what = What::Slot(0, Test::Tag(tag));
+            When::fact(Fact::Switch(Switch { owner: 1, what }))
+        };
+        let child = |id| When::fact(Fact::Content(id, false, All::new().into()));
+        let hovered = state(Interaction::Hovered);
+        let all = [
+            hovered.clone(),
+            hovered.not().and(&slot(1)),
+            slot(2).or(child(5)),
+            slot(1).or(slot(2)),
+            window(-INF, 600.0),
+            window(500.0, 900.0).or(child(5).and(&hovered)),
+            child(5).not().and(&window(900.0, INF).or(slot(2))),
+            child(6).or(child(5)),
+        ];
+        // Every choice of these.
+        for choice in 0..1 << all.len() {
+            let whens: Vec<When> = (0..all.len())
+                .filter(|i| choice >> i & 1 == 1)
+                .map(|i| all[i].clone())
+                .collect();
+            // All, and only those that are next to each other.
+            let next = |on: &[usize], i: usize| on.iter().any(|j| j.abs_diff(i) < 2);
+            for is_next in [
+                &|_: &[usize], _| true,
+                &next as &dyn Fn(&[usize], usize) -> bool,
+            ] {
+                let found = sets(&whens, is_next).into_iter().map(|set| {
+                    let from = set.from.iter();
+                    let when = from.fold(When::always(), |when, i| when.and(&whens[*i]));
+                    (set.on, when)
+                });
+                let found: Vec<(Vec<usize>, When)> = found.collect();
+                assert_eq!(found, together(&whens, is_next), "{whens:#?}");
+            }
+            for set in 0..1_usize << whens.len() {
+                let on = || (0..whens.len()).filter(|i| set >> i & 1 == 1);
+                let both = on().fold(When::always(), |both, i| both.and(&whens[i]));
+                assert_eq!(can_meet(on().map(|i| &whens[i])), !both.is_never());
+                assert_eq!(choices(&whens)[set], !both.is_never());
+            }
+        }
+    }
+
+    #[test]
+    fn many_ways_are_not_written_down() {
+        // Six conditions with forty ways each, which are four thousand million together.
+        let some = |from: u32| {
+            let children = (from..from + 40).map(|id| Fact::Content(id, false, All::new().into()));
+            children.fold(When::never(), |when, fact| when.or(When::fact(fact)))
+        };
+        let whens: Vec<When> = (0..6).map(|i| some(100 * i)).collect();
+        let start = std::time::Instant::now();
+        assert_eq!(sets(&whens, &|_, _| true).len(), 64);
+        let nothing = whens[0].not();
+        assert!(!can_meet(whens.iter().chain([&nothing])));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 
     #[test]
@@ -566,7 +931,7 @@ mod tests {
                 from: 0.0,
                 below: 600.0,
             }),
-            Fact::Content(7, true, inner),
+            Fact::Content(7, true, inner.into()),
         ];
         assert_eq!(seen, Some(When(vec![expected.map(of).into()])));
         // Something that isn't always there is a condition by itself.
@@ -574,7 +939,7 @@ mod tests {
             When::always().seen_around(7, Count::One, false, &nothing),
             Some(When::always())
         );
-        let there = When::fact(Fact::Content(7, false, vec![]));
+        let there = When::fact(Fact::Content(7, false, vec![].into()));
         assert_eq!(
             When::always().seen_around(7, Count::Many, false, &nothing),
             Some(there)
@@ -599,13 +964,13 @@ mod tests {
     fn what_is_there_once_is_one_thing() {
         let of = |once, state| {
             let inside = When::fact(Fact::State(state)).0.remove(0);
-            When::fact(Fact::Content(7, once, inside))
+            When::fact(Fact::Content(7, once, inside.into()))
         };
         let (hovered, pressed) = (Interaction::Hovered, Interaction::Pressed);
         let both = When::fact(Fact::State(hovered)).and(&When::fact(Fact::State(pressed)));
         let not_pressed =
             When::fact(Fact::State(hovered)).and(&When::fact(Fact::State(pressed)).not());
-        let inside = |all: &When| When::fact(Fact::Content(7, true, all.0[0].clone()));
+        let inside = |all: &When| When::fact(Fact::Content(7, true, all.0[0].clone().into()));
         assert_eq!(of(true, hovered).and(&of(true, pressed)), inside(&both));
         assert_eq!(
             of(true, hovered).and(&of(true, pressed).not()),
