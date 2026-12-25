@@ -3,13 +3,18 @@
 mod answer;
 mod changes;
 mod outside;
+mod refusal;
 mod steps;
 
-use mosaic_base::Span;
-use mosaic_interp::tools::{Action, Turn};
-use mosaic_scene::{NodeId, Place, Size};
+use std::collections::HashSet;
 
-use self::changes::{called, focused};
+use mosaic_base::Span;
+use mosaic_interp::tools::{Action, Session, Turn};
+use mosaic_interp::value::{Differs, Value, differs};
+use mosaic_ir::{CompId, TyId};
+use mosaic_scene::{NodeId, Place, Problem, ProblemKind, Size};
+
+use self::changes::called;
 use super::{Notes, Play, Refusal, Stage, Stop, Subject, Surroundings, Tree};
 use crate::workspace::Workspace;
 
@@ -58,8 +63,10 @@ struct Seen {
     focus: Option<NodeId>,
     windows: Vec<u32>,
     outside: outside::Known,
-    /// What people had trouble with, once for each.
-    problems: Vec<(String, Option<Span>)>,
+    /// What people had trouble with: of which kind, and where that is made.
+    problems: HashSet<(ProblemKind, Option<Span>)>,
+    /// When code of the program goes on by itself.
+    next: Option<f64>,
 }
 
 /// What was tried, and what came of it: the answer of `mosaic try`.
@@ -110,25 +117,29 @@ pub struct Step {
     pub problems: Vec<(String, Option<Span>)>,
     /// Why the program has stopped.
     pub stop: Option<Stop>,
-    /// The program goes on by itself after this many ms. No time passes without `wait`.
+    /// The program goes on by itself after this many ms, which is new since this action. No time passes without `wait`.
     pub goes_on: Option<f64>,
+    /// Why nothing changed, if that is plain.
+    pub why: Option<String>,
 }
 
 /// A state that has another value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StateChange {
-    /// Which one: `App/Row#2.draft`, or `todos.items` for a service.
+    /// Which one: `Row[2].draft`, or `todos.items` for a service.
     pub name: String,
-    /// Its value before, as it would be written in the program.
-    pub from: String,
-    /// Its value now.
-    pub to: String,
+    /// The instance with all that is around it: `App/Page/[2]/Row`.
+    pub path: String,
+    /// What is different about the value.
+    pub parts: Vec<Differs>,
 }
 
 /// An event that a component of the program sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SentEvent {
-    /// The instance: `App/Row#2`
+    /// The component, with the item that it is for if there are several: `Row[2]`.
+    pub name: String,
+    /// The instance with all that is around it: `App/Page/[2]/Row`.
     pub path: String,
     /// `rename("Milk")`
     pub event: String,
@@ -169,10 +180,11 @@ impl Attempt {
             tree: Tree::default(),
             with_tree: false,
         };
-        seen.problems = tried.start_problems.clone();
+        seen.problems = kinds(&tried.notes);
         seen.windows = stage.session().windows();
         seen.tree = all(&mut stage);
-        seen.focus = focused(&seen.tree).map(|view| view.node);
+        seen.focus = stage.session().scene().focused();
+        seen.next = stage.session().next_code();
         Self {
             stage,
             seen,
@@ -188,49 +200,80 @@ impl Attempt {
 
     /// Does something, unless that can't be done, and says what has changed.
     pub fn act(&mut self, told: &Told) -> &Step {
-        let about = self.about(&told.action);
-        let result = self.stage.session().act(&told.action);
+        let action = &told.action;
+        let session = self.stage.session();
+        let mut refused = refusal::before(action, session, &self.seen.tree);
+        let about = About::of(action, session);
+        if refused.is_none()
+            && let Err(trap) = session.act(action)
+            && session.stopped().is_none()
+        {
+            // The first line says what is wrong, and others what is on the screen.
+            let message = trap.message().lines().next().unwrap_or_default();
+            refused = Some(message.trim_end_matches(". On the screen are:").to_owned());
+        }
         if self.fits {
             let size = self.stage.session().scene().window_size();
             grow(&mut self.stage, size.height);
         }
         let turns = self.stage.session().take_turns();
-        let stop = self.stage.stop();
-        let refused = match (&result, &stop) {
-            (Err(trap), None) => Some(trap.message().to_owned()),
-            _ => None,
-        };
         let (states, sent) = self.told(&turns);
         let tree = all(&mut self.stage);
-        let changes = Changes::between(&self.seen.tree, &tree);
-        let view = focused(&tree);
-        let focus = view.map(|view| view.node);
-        let is_new = focus != self.seen.focus && (focus.is_none() || !about.contains(&focus));
-        let focus_name = is_new.then(|| view.map(called).unwrap_or_default());
+        let mut changes = Changes::between(&self.seen.tree, &tree);
+        changes.without_scrolls(&about.around);
+        let focus = self.stage.session().scene().focused();
+        let is_new = focus != self.seen.focus && !focus.is_some_and(|f| about.inside.contains(&f));
         let outside = self.seen.outside.news(&mut self.stage);
         let notes = self.stage.notes();
-        let now = problems(&notes);
-        let new = now.iter().filter(|p| !self.seen.problems.contains(p));
+        let new = notes.problems.iter();
+        let new = new.filter(|(p, span)| !self.seen.problems.contains(&(p.kind, *span)));
+        let problems = new.map(shown).collect();
         let session = self.stage.session();
-        let time = session.now();
-        let step = Step {
+        let (time, next) = (session.now(), session.next_code());
+        // Nobody has to hear about the same moment twice, and whoever waits knows that something comes.
+        let is_told = next == self.seen.next || matches!(action, Action::Wait(_));
+        let mut step = Step {
             action: told.text.clone(),
             refused,
             states,
             sent,
             outside,
             changes,
-            focus: focus_name,
-            problems: new.cloned().collect(),
-            stop,
-            goes_on: session.next_code().map(|next| (next - time).max(0.0)),
+            focus: is_new.then(|| {
+                focus
+                    .map(|node| self.name_of(node, &tree))
+                    .unwrap_or_default()
+            }),
+            problems,
+            stop: self.stage.stop(),
+            goes_on: next.filter(|_| !is_told).map(|next| (next - time).max(0.0)),
+            why: None,
         };
+        if step.is_without_effect() {
+            let scene = self.stage.session().scene();
+            step.why = refusal::without_effect(action, scene, &tree);
+        }
         self.seen.tree = tree;
         self.seen.focus = focus;
-        self.seen.problems = now;
+        self.seen.problems = kinds(&notes);
+        self.seen.next = next;
         self.tried.notes = notes;
         self.tried.steps.push(step);
         self.tried.steps.last().expect("it was added")
+    }
+
+    /// How a tree calls a view, or the one around it that has a line.
+    fn name_of(&mut self, node: NodeId, tree: &Tree) -> String {
+        let scene = self.stage.session().scene();
+        let mut at = Some(node);
+        while let Some(node) = at {
+            let line = tree.lines.iter().find(|line| line.view.node == node);
+            if let Some(line) = line {
+                return called(&line.view);
+            }
+            at = scene.parent(node);
+        }
+        "something that can't be seen".to_owned()
     }
 
     /// Does everything in order. Unless `goes_on`, it ends with the first action that can't be done.
@@ -251,66 +294,66 @@ impl Attempt {
         self.tried
     }
 
-    /// The views that an action is about, so that nobody has to be told that they have the focus.
-    fn about(&mut self, action: &Action) -> Vec<Option<NodeId>> {
-        let target = match action {
-            Action::Click(target)
-            | Action::DoubleClick(target)
-            | Action::Focus(target)
-            | Action::Drag(target, _)
-            | Action::Type(Some(target), _) => target,
-            _ => return Vec::new(),
-        };
-        let session = self.stage.session();
-        let found = session.find(target);
-        let scene = session.scene();
-        let mut all: Vec<Option<NodeId>> = Vec::new();
-        let mut open = found;
-        while let Some(node) = open.pop() {
-            open.extend(scene.children(node));
-            all.push(Some(node));
-        }
-        all
-    }
-
     /// States and events of the program itself, out of all that happened.
     fn told(&mut self, turns: &[Turn]) -> (Vec<StateChange>, Vec<SentEvent>) {
+        struct Changed<'a> {
+            path: &'a str,
+            cell: &'a str,
+            ty: TyId,
+            from: &'a Value,
+            to: &'a Value,
+        }
         let play = self.stage.play();
-        let is_own = |comp| {
-            let span: Span = play.program.comps[comp].span;
-            let path = &play.sources.file(span.file).path;
+        let program = &play.program;
+        let is_own = |comp: CompId| {
+            let path = &play.sources.file(program.comps[comp].span.file).path;
             !path.starts_with("std/")
         };
-        let mut states: Vec<StateChange> = Vec::new();
+        let own = program.comps.iter_enumerated();
+        let own = own.filter(|(id, _)| is_own(*id));
+        let own: HashSet<&str> = own.map(|(_, comp)| comp.name.as_str()).collect();
+        let mut changed: Vec<Changed<'_>> = Vec::new();
         for change in turns.iter().flat_map(|turn| &turn.changes) {
             if !is_own(change.comp) {
                 continue;
             }
-            let name = format!("{}.{}", short(&change.path), change.cell);
-            match states.iter_mut().find(|state| state.name == name) {
-                Some(state) => state.to.clone_from(&change.to),
-                None => states.push(StateChange {
-                    name,
-                    from: change.from.clone(),
-                    to: change.to.clone(),
+            let (path, cell) = (change.path.as_str(), change.cell.as_str());
+            match changed
+                .iter_mut()
+                .find(|c| c.path == path && c.cell == cell)
+            {
+                Some(state) => state.to = &change.values.1,
+                None => changed.push(Changed {
+                    path,
+                    cell,
+                    ty: change.ty,
+                    from: &change.values.0,
+                    to: &change.values.1,
                 }),
             }
         }
-        states.retain(|state| state.from != state.to);
+        let states = changed.into_iter().map(|state| StateChange {
+            name: format!("{}.{}", short(state.path, &own), state.cell),
+            path: state.path.to_owned(),
+            parts: differs(program, state.ty, state.from, state.to),
+        });
+        let states = states.filter(|state| !state.parts.is_empty()).collect();
         let mut sent: Vec<SentEvent> = Vec::new();
         for event in turns.iter().flat_map(|turn| &turn.sent) {
             if !is_own(event.comp) {
                 continue;
             }
             let name = |event: &str| event.split('(').next().unwrap_or_default().to_owned();
-            let path = short(&event.path);
             match sent.last_mut() {
-                Some(last) if last.path == path && name(&last.event) == name(&event.event) => {
+                Some(last)
+                    if last.path == event.path && name(&last.event) == name(&event.event) =>
+                {
                     last.event.clone_from(&event.event);
                     last.before += 1;
                 }
                 _ => sent.push(SentEvent {
-                    path,
+                    name: short(&event.path, &own),
+                    path: event.path.clone(),
                     event: event.event.clone(),
                     before: 0,
                 }),
@@ -320,9 +363,80 @@ impl Attempt {
     }
 }
 
-/// The path of an instance without what is the same for all.
-fn short(path: &str) -> String {
-    path.strip_prefix("service ").unwrap_or(path).to_owned()
+/// What an action is about.
+#[derive(Default)]
+struct About {
+    /// The view and all in it, so that nobody has to be told that they have the focus.
+    inside: HashSet<NodeId>,
+    /// The views around it, which are scrolled to show it.
+    around: Vec<NodeId>,
+}
+
+impl About {
+    fn of(action: &Action, session: &mut Session) -> Self {
+        let mut about = Self::default();
+        let Some(target) = refusal::target_of(action) else {
+            return about;
+        };
+        let mut open = session.find(target);
+        let scene = session.scene();
+        let mut at = open.first().and_then(|node| scene.parent(*node));
+        if matches!(action, Action::Scroll(..)) {
+            at = None;
+        }
+        while let Some(node) = at {
+            about.around.push(node);
+            at = scene.parent(node);
+        }
+        while let Some(node) = open.pop() {
+            open.extend(scene.children(node));
+            about.inside.insert(node);
+        }
+        about
+    }
+}
+
+/// The path of an instance without what the library puts around it: `Row[2]` for `App/Page/Column/[2]/Row`, and only the name for a
+/// service.
+fn short(path: &str, own: &HashSet<&str>) -> String {
+    if let Some(service) = path.strip_prefix("service ") {
+        return service.to_owned();
+    }
+    let mut keys = String::new();
+    let mut name = "";
+    for step in steps_of(path) {
+        if step.starts_with('[') {
+            keys.push_str(step);
+        } else if own.contains(step.split('#').next().unwrap_or_default()) {
+            name = step;
+        }
+    }
+    // What the checker calls `App.Main` is the window of the app.
+    let name = if name.is_empty() { path } else { name };
+    format!("{name}{keys}")
+}
+
+/// The steps of a path. Keys can have anything in them.
+fn steps_of(path: &str) -> Vec<&str> {
+    let mut steps = Vec::new();
+    let (mut start, mut depth, mut is_text, mut is_escaped) = (0, 0usize, false, false);
+    for (at, c) in path.char_indices() {
+        match c {
+            _ if is_escaped => is_escaped = false,
+            '\\' if is_text => is_escaped = true,
+            '"' => is_text = !is_text,
+            _ if is_text => {}
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            '/' if depth == 0 => {
+                steps.push(&path[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    steps.push(&path[start..]);
+    steps
 }
 
 /// Every view on the window, with a line for each.
@@ -331,15 +445,19 @@ fn all(stage: &mut Stage) -> Tree {
     Tree::with_all(stage.session(), &play)
 }
 
-fn problems(notes: &Notes) -> Vec<(String, Option<Span>)> {
+fn kinds(notes: &Notes) -> HashSet<(ProblemKind, Option<Span>)> {
     let all = notes.problems.iter();
-    all.map(|(problem, span)| {
-        let text = format!("{}: {}", problem.kind.name(), problem.message);
-        (text, *span)
-    })
-    .collect()
+    all.map(|(problem, span)| (problem.kind, *span)).collect()
 }
 
+fn shown((problem, span): &(Problem, Option<Span>)) -> (String, Option<Span>) {
+    let text = format!("{}: {}", problem.kind.name(), problem.message);
+    (text, *span)
+}
+
+fn problems(notes: &Notes) -> Vec<(String, Option<Span>)> {
+    notes.problems.iter().map(shown).collect()
+}
 /// Makes the window as high as what is in it, but not lower than this.
 fn grow(stage: &mut Stage, least: f32) {
     let tree = all(stage);

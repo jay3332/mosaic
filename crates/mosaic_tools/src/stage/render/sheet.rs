@@ -162,7 +162,13 @@ impl Sheet<'_> {
                 cells.push((IRect::new(x, top, *width, *height), label, (x, label_top)));
                 x += column + gap;
             }
-            y += above + under + pictures.iter().map(|(_, height)| height).max().unwrap_or(&0);
+            y += above
+                + under
+                + pictures
+                    .iter()
+                    .map(|(_, height)| height)
+                    .max()
+                    .unwrap_or(&0);
         }
         Plan {
             width,
@@ -244,7 +250,9 @@ impl Plan {
 pub(super) fn place(sheet: &mut Pixmap, picture: &Pixmap, at: IRect) {
     let width = sheet.width() as usize;
     let columns = (picture.width() as usize).min(at.width());
-    let rows = picture.pixels().chunks_exact(picture.width().max(1) as usize);
+    let rows = picture
+        .pixels()
+        .chunks_exact(picture.width().max(1) as usize);
     let start = at.top as usize * width + at.left as usize;
     let places = sheet.pixels_mut()[start..].chunks_mut(width);
     for (to, from) in places.zip(rows).take(at.height()) {

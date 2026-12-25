@@ -146,7 +146,11 @@ impl Setting {
         "With dark colors. `both` is once with light ones and once with dark ones",
     );
     /// Another theme.
-    pub const THEME: Self = setting("theme", Some("name"), "A theme in place of that of the app, several with commas");
+    pub const THEME: Self = setting(
+        "theme",
+        Some("name"),
+        "A theme in place of that of the app, several with commas",
+    );
     /// More pixels.
     pub const SCALE: Self = setting("scale", Some("number"), "Pixels for each px, such as 2");
     /// The language.
@@ -162,7 +166,11 @@ impl Setting {
         "From right to left, as it is with the language `ar` too",
     );
     /// The size of text.
-    pub const TEXT_SCALE: Self = setting("text-scale", Some("number"), "Larger text: `1.5`, or `1,1.5` for both");
+    pub const TEXT_SCALE: Self = setting(
+        "text-scale",
+        Some("number"),
+        "Larger text: `1.5`, or `1,1.5` for both",
+    );
     /// Less motion.
     pub const REDUCED_MOTION: Self =
         setting("reduced-motion", None, "As for people who want less motion");
@@ -259,7 +267,9 @@ impl Surroundings {
             props.len(),
             darks.len(),
         ];
-        let count = count.iter().fold(1, |all: usize, one| all.saturating_mul(*one));
+        let count = count
+            .iter()
+            .fold(1, |all: usize, one| all.saturating_mul(*one));
         if count > MANY {
             let failure = Failure::usage(format!("{count} combinations are too many"));
             return Err(failure.hint(format!("There can be {MANY} at once.")));
@@ -379,7 +389,8 @@ fn each<'a, T>(
 
 /// An object, or a list of them. Commands put a comma between objects if the option is there several times.
 fn read_props(value: &str) -> Result<Vec<Vec<(String, Json)>>, Failure> {
-    let hint = "Write a JSON object with the names of properties: '{\"count\": 3}', or a list of them.";
+    let hint =
+        "Write a JSON object with the names of properties: '{\"count\": 3}', or a list of them.";
     let json = Json::parse(value).or_else(|error| {
         let list = format!("[{value}]");
         let failure = |_| Failure::usage(format!("`props` isn't JSON: {error}")).hint(hint);
