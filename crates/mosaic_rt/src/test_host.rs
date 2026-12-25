@@ -150,6 +150,12 @@ fn windows() -> usize {
     with(|rt| rt.windows.len())
 }
 
+/// How many pictures the library has.
+#[unsafe(no_mangle)]
+extern "C" fn fake_pictures() -> u32 {
+    with(|rt| rt.images.count() as u32)
+}
+
 /// A root node for a window.
 #[unsafe(no_mangle)]
 extern "C" fn fake_window() -> Number {

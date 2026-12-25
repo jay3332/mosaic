@@ -1,0 +1,16 @@
+nothing: 0
+two nodes: 2
+both the same: 1
+again the same: 1
+another one: 2
+one that the program has too: 2
+only the program has it: 2
+nobody has it: 1
+no background: 0
+the node is gone: 0
+a drawing: 1
+another drawing: 1
+an empty drawing: 0
+a drawing again: 1
+the drawing is gone: 0
+one that nobody showed: 0

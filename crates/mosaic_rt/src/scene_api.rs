@@ -8,6 +8,7 @@ use crate::convert;
 use crate::core::take;
 use crate::events;
 use crate::host::events_of;
+use crate::images::pictures_of;
 use crate::nodes::{Cx, Listener, Number, Themed};
 use crate::runtime::{Runtime, with};
 use crate::styles::Use;
@@ -103,7 +104,8 @@ pub extern "C" fn mos_node_remove(node: Number) {
             if let Some(number) = rt.nodes.number(window, id) {
                 #[cfg(feature = "test-host")]
                 crate::test_host::note_removed(number);
-                rt.nodes.remove(number);
+                let pictures = rt.nodes.remove(number);
+                rt.let_go(pictures);
             }
         }
     });
@@ -353,6 +355,7 @@ fn set(node: Number, slot: u32, value: Value) {
         {
             more.themed.retain(|(other, _)| *other != slot);
         }
+        rt.hold(node, slot, pictures_of(&value));
         if let Some((scene, id)) = rt.at(node) {
             scene.set(id, (slot >> 8) as u8, slot as u8, value);
         }
@@ -373,6 +376,7 @@ fn set_themed(node: Number, slot: u32, value: impl FnOnce(PropId) -> Option<Them
         more.themed.push((slot, value));
         let at = more.themed.len() - 1;
         rt.has_themed = true;
+        rt.hold(node, slot, Vec::new());
         rt.set_themed(node, at);
     });
 }
@@ -511,7 +515,7 @@ pub unsafe extern "C" fn mos_set_transition(
     }
 }
 
-/// A picture; null is none.
+/// A picture; null is none. The node is another owner of it.
 ///
 /// # Safety
 /// `value` is one of the program.

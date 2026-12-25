@@ -7,6 +7,7 @@
 //! | `MOSAIC_SCRIPT` | reads what a user does from this file, or from the standard input if it is `-`: see `script.rs` |
 //! | `MOSAIC_SIZE` | the size of the window, `800x600`, with `@2` for two pixels in each px |
 //! | `MOSAIC_DARK` | `1` for a dark window |
+//! | `MOSAIC_RENDERER` | `gpu` paints with the graphics processor, and ends the program if there is none |
 //! | `MOSAIC_DATA` | the folder for files and storage. Without it they are gone when the program ends |
 
 use std::ffi::c_int;
@@ -68,6 +69,8 @@ pub(super) struct Headless {
     next: Option<f64>,
     is_closed: bool,
     surface: Surface,
+    #[cfg(feature = "gpu")]
+    gpu: Option<mosaic_gpu::Gpu>,
 }
 
 /// ms from one frame to the next.
@@ -115,6 +118,11 @@ impl Headless {
             next: Some(0.0),
             is_closed: false,
             surface: Surface::new(),
+            #[cfg(feature = "gpu")]
+            gpu: (var("MOSAIC_RENDERER").as_deref() == Some("gpu")).then(|| {
+                mosaic_gpu::Gpu::offscreen()
+                    .unwrap_or_else(|why| crate::stop::stop("test.no_gpu", &why))
+            }),
         };
         this.wishes();
         this
@@ -176,6 +184,11 @@ impl Headless {
             let (size, scale) = (scene.window_size(), scene.scale());
             let pixels = |x: f32| (x * scale).round().max(1.0) as u32;
             let size = (pixels(size.width), pixels(size.height));
+            #[cfg(feature = "gpu")]
+            if let Some(gpu) = &self.gpu {
+                self.surface.pixmap = on_card(gpu, scene, size);
+                return;
+            }
             self.surface.paint(scene, &frame, size, |_| {});
         });
         with(|rt| rt.tidy());
@@ -325,6 +338,27 @@ impl Headless {
     pub fn is_closed(&self) -> bool {
         self.is_closed
     }
+}
+
+/// Paints all of a window with the graphics processor.
+#[cfg(feature = "gpu")]
+fn on_card(
+    gpu: &mosaic_gpu::Gpu,
+    scene: &mut mosaic_scene::Scene,
+    (width, height): (u32, u32),
+) -> mosaic_paint::Pixmap {
+    let watches = crate::pixels::can_stop();
+    let painted = gpu
+        .with_renderer(|renderer| renderer.watch(watches))
+        .and_then(|()| {
+            gpu.picture(width, height, |canvas| {
+                let all = mosaic_paint::IRect::new(0, 0, width as i32, height as i32);
+                scene.paint(canvas, all);
+            })
+        });
+    let stops = gpu.with_renderer(mosaic_gpu::Renderer::stops);
+    crate::pixels::stopped(&stops.unwrap_or_default());
+    painted.unwrap_or_else(|lost| crate::stop::stop("test.no_gpu", &lost.to_string()))
 }
 
 /// A folder for what the program keeps, so that nothing of this run stays. `None` if there is one for it already.

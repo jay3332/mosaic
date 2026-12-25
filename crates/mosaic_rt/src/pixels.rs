@@ -14,6 +14,8 @@ use mosaic_scene::{ImageRef, PixelFunction, Pixels, ShaderTexts};
 use crate::abi::{self, Image, Shader, ShaderStop, Sight, c_text};
 use crate::canvas::{Canvas, on};
 use crate::convert::image;
+#[cfg(feature = "gpu")]
+use crate::runtime::with;
 
 /// What the last three bits of a stop say, as in `mosaic_shader`.
 const REASONS: [&str; 7] = [
@@ -46,6 +48,10 @@ pub unsafe extern "C" fn mos_canvas_pixels(
         let pictures: Rc<[ImageRef]> = pictures.iter().map(|p| image(*p)).collect();
         (shader, numbers, pictures)
     };
+    #[cfg(feature = "gpu")]
+    if !shader.stops.is_null() {
+        with(|rt| rt.shaders.insert(shader.key, shader));
+    }
     let given: Box<[f32]> = numbers.into();
     let told = AtomicU32::new(0);
     let color = move |at: Point, behind: &Backdrop| {
@@ -105,6 +111,22 @@ fn texts(shader: &'static Shader) -> Option<Rc<ShaderTexts>> {
 #[cfg(not(feature = "gpu"))]
 fn texts(_: &'static Shader) -> Option<Rc<ShaderTexts>> {
     None
+}
+
+/// Whether the program has painted with a function that can stop, and says where.
+#[cfg(all(feature = "gpu", any(feature = "desktop", feature = "headless")))]
+pub(crate) fn can_stop() -> bool {
+    with(|rt| !rt.shaders.is_empty())
+}
+
+/// A graphics card has found these stops: the keys of shaders, and what their functions give to `stop`.
+#[cfg(all(feature = "gpu", any(feature = "desktop", feature = "headless")))]
+pub(crate) fn stopped(stops: &[(u64, u32)]) {
+    for (key, stop) in stops {
+        if let Some(shader) = with(|rt| rt.shaders.get(key).copied()) {
+            tell(shader, *stop);
+        }
+    }
 }
 
 /// Says once for each place where a function stops. Finished programs have no such places.
