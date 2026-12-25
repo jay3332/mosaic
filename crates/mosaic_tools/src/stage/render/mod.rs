@@ -234,7 +234,9 @@ impl Shots {
         }
         let empty_below: Vec<Option<f32>> = match fit {
             Fit::Exact(_) => vec![None; self.all.len()],
-            _ => (0..self.all.len()).map(|shot| self.empty_below(shot)).collect(),
+            _ => (0..self.all.len())
+                .map(|shot| self.empty_below(shot))
+                .collect(),
         };
         let pen = self.pen.get_or_insert_with(Pen::new);
         let name = match self.all.first() {
@@ -248,7 +250,7 @@ impl Shots {
         let title = title.map(|(text, is_strong)| Words { text, is_strong });
         let cells = self.all.iter().zip(&empty_below).map(|(shot, empty)| {
             let mut label = shot.label.clone();
-            label.extend(empty.map(|from| format!("empty below {from}")));
+            label.extend(empty.map(|from| format!("empty below {from}px")));
             let height = empty.map_or(shot.size.height, |from| from + EDGE);
             let size = Size::new(shot.size.width, height);
             Cell { size, label }

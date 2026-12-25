@@ -179,8 +179,17 @@ impl Stage {
                 if self.session.stopped().is_some() {
                     break;
                 }
-                let message = format!("`{}` can't be done: {}", told.text, trap.message());
-                return Err(Failure::usage(message));
+                // The first line says what is wrong, and the others what is on the screen.
+                let mut lines = trap.message().lines();
+                let why = lines.next().unwrap_or_default();
+                let failure = Failure::usage(format!("`{}` can't be done: {why}", told.text));
+                return Err(lines.fold(failure, Failure::hint));
+            }
+            if matches!(told.action, Action::Focus(_)) {
+                // Whoever wants to see what has the focus wants to see how it shows that.
+                let scene = self.session.scene();
+                let node = scene.focused();
+                scene.focus(node, true);
             }
         }
         if steps.is_empty() {

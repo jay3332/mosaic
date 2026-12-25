@@ -82,7 +82,10 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
                 let mut path = folder.join(format!("{name}.png"));
                 // Different labels can have the same letters in them, and long ones the same beginning.
                 let mut count = 1;
-                while made.iter().any(|file: &File| file.path.as_ref() == Some(&path)) {
+                while made
+                    .iter()
+                    .any(|file: &File| file.path.as_ref() == Some(&path))
+                {
                     count += 1;
                     path = folder.join(format!("{name}-{count}.png"));
                 }
