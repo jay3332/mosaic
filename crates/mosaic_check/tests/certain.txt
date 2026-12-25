@@ -2,6 +2,7 @@ Every kind of certain fix that a program in `cases` gets, by the code of its mes
 without anybody looking. `certain.rs` says what to ask before a line is added.
 
 app.setting: put it in quotes
+asset.content: add the space
 asset.content: leave the comma out
 assign.mutating: make `…` a `…`
 assign.target: make `…` a `…`
@@ -34,6 +35,7 @@ match.always: write a comma
 match.missing_dot: add the dot
 match.pattern_type: leave out the case
 match.payload: leave out the parentheses, which matches any payload
+name.not_a_value: write `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: leave out `…`
