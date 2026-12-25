@@ -552,7 +552,9 @@ export component Breadcrumbs {
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
       Row(gap: space.xs) {
-        if i > 0 { Icon(.chevron_forward, size: 14px, color: color.line_strong) }
+        if i > 0 {
+          Icon(.chevron_forward, size: 14px, color: color.line_strong)
+        }
         if i == items.count - 1 {
           Text(item.0, color: color.text, overflow: .ellipsis)
         } else {

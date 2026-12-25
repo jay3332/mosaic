@@ -11,7 +11,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 use super::super::control::{Branch, End};
 use super::super::infer::Given;
 use super::super::ops::Test;
-use super::super::pattern::{Lowered, Role};
+use super::super::pattern::Role;
 use super::super::{Body, LocalName, Ret, VarKind};
 use crate::comps::{Loop, no_code};
 use crate::decl::Def;
@@ -172,11 +172,17 @@ impl<'a> Body<'_, 'a> {
                     // Nothing was evaluated to find it.
                     self.leave();
                     self.c.index.types.push((e.span, TypeTable::VIEW));
+                    let marks = self.c.diagnostics.len();
                     self.use_component(id, given, out);
+                    self.is_for_package(id, given, marks);
                     return;
                 }
-                let value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
+                let marks = self.c.diagnostics.len();
+                let mut value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
                 self.c.index.types.push((e.span, value.ty));
+                if self.hides_component(call, value.ty, marks) {
+                    value = self.error(e.span);
+                }
                 self.shown_value(value, e, out);
             }
             _ => {
@@ -382,10 +388,9 @@ impl<'a> Body<'_, 'a> {
         self.enter(Ret::Nothing, false);
         let from = self.names.len();
         let reported = self.c.diagnostics.len();
-        let Lowered { ir, pat } =
-            self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
+        let lowered = self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
         if !has_else {
-            self.must_always_match(pattern, &pat, found, true);
+            self.must_always_match(pattern, &lowered, found, true);
         }
         let is_wrong = has_else || self.c.diagnostics.len() > reported;
         let names: Vec<LocalName> = self.names[from..].iter().map(|(_, n)| *n).collect();
@@ -405,7 +410,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 let whole = Expr::new(ExprKind::Cell(cell), found, pattern.span);
                 let arm = Arm {
-                    pattern: ir.clone(),
+                    pattern: lowered.ir.clone(),
                     guard: None,
                     body: Expr::new(ExprKind::Local(local), ty, span),
                 };
@@ -595,13 +600,14 @@ impl<'a> Body<'_, 'a> {
         let (items, item) = self.apart(|b| b.items(iter));
         let before = self.flow.fork();
         self.scoped(|b| {
-            let Lowered { ir, pat } = b.apart(|b| {
+            let lowered = b.apart(|b| {
                 b.binding = Some(body);
                 b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern))
             });
             b.are_items(body);
             b.name_item(pattern, iter);
-            b.must_always_match(pattern, &pat, item, false);
+            b.must_always_match(pattern, &lowered, item, false);
+            let ir = lowered.ir;
             if let Some(items) = &items {
                 b.going_through(items, &ir);
             }
@@ -619,6 +625,7 @@ impl<'a> Body<'_, 'a> {
                 None => (None, None),
             };
             let is_right = value.is_some();
+            let is_counted = range.is_some() || value.as_ref().is_some_and(|v| b.are_indices(v));
             let value = value.unwrap_or_else(|| b.error(iter.span));
             let value = b.end_code(value);
             let (comp, outer) = b.here();
@@ -629,7 +636,7 @@ impl<'a> Body<'_, 'a> {
             if !is_right {
                 return;
             }
-            if key.is_none() && range.is_none() {
+            if key.is_none() && !is_counted {
                 let of = &b.c.program.comps[comp];
                 let names = of.blocks[body].params.iter().map(|cell| {
                     let cell = &of.cells[*cell];
@@ -653,6 +660,14 @@ impl<'a> Body<'_, 'a> {
             });
         });
         self.flow.back(before);
+    }
+
+    /// Whether a value is `items.indices` of a list: each number is its own position, as in a range.
+    fn are_indices(&self, value: &Expr) -> bool {
+        let ExprKind::Call(func, ..) = value.kind else {
+            return false;
+        };
+        self.c.program.funcs[func].name == "List.indices" && self.c.is_std_func(func)
     }
 
     /// Notes that the names in a block stand for items, which are copies.

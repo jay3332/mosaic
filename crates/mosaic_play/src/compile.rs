@@ -131,6 +131,7 @@ impl Play {
     /// The way to the generator, which is the one that `mosaic build --target web` takes.
     #[cfg(feature = "web")]
     fn page(&self, dev: bool, run: Option<&str>) -> Result<Page, NoPage> {
+        use mosaic_base::Symbol;
         use mosaic_ir::mono::{MonoOptions, mono_with};
         use mosaic_ir::opt::{OptLevel, OptOptions, opt};
         use mosaic_js::{Entry, Options, generate};
@@ -138,7 +139,10 @@ impl Play {
         let mut program = self.workspace.checked().program.clone();
         let is_asked = run.is_some();
         let run = run.or(program.app.is_none().then_some("main"));
-        let mut keep = MonoOptions::app();
+        let mut keep = MonoOptions {
+            target: Some(Symbol::new("web")),
+            ..MonoOptions::app()
+        };
         program.tests.clear();
         if let Some(name) = run {
             match self.function(&program, name)? {

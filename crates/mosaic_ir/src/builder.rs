@@ -119,6 +119,7 @@ impl Builder {
                 .map(|(name, payload)| Case {
                     name: (*name).into(),
                     payload: payload.iter().map(|ty| (None, *ty)).collect(),
+                    defaults: Vec::new(),
                 })
                 .collect(),
             span: Span::default(),

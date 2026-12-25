@@ -229,7 +229,7 @@ const g = first((1, 2))
 >> type.mismatch 3:22 `[3]`: `change` must be a `(int) -> U`, and this is a `List<int>`
 >>   collections.mos `change`: declared here
 >> type.unknown 4:23 `half`: nothing here says which type `.half` belongs to
->>   note: write the type before it: `Direction.half`
+>>   note: no type here has a `.half`
 >> type.unknown 5:22 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
 >> type.mismatch 7:17 `1`: `all` must be a `List<T>`, and this is an `int`
@@ -539,3 +539,9 @@ func main() {
 >> call.arguments 4:26 `0.5, 4.5`: `max` takes 2 arguments, and is given 4
 >>   note: its parameters: `a: T`, `b: T`
 >>   fix (certain): ask a list of them: 4:12 `max(` -> `[`, 4:34 `)` -> `].max()`
+
+## two parameters of a lambda with the same name
+func main() {
+  let add = (a: int, a: int) => a
+  print("${add(1, 2)}")
+}

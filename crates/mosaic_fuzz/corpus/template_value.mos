@@ -1,0 +1,5 @@
+// Chapter 10, "Templates": the value of a `set` doesn't fit its property.
+
+template Wide for Row { set width = "a" }
+
+// error type.mismatch in line 3

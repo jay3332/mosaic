@@ -72,6 +72,11 @@ impl Dom {
         self.node(id).is_written
     }
 
+    /// Makes a node one of those that the program makes itself, as if by `createElement`.
+    pub fn leave_out(&mut self, id: Id) {
+        self.node_mut(id).is_written = false;
+    }
+
     /// The name of an element.
     pub fn name(&self, id: Id) -> Option<&str> {
         match self.what(id) {

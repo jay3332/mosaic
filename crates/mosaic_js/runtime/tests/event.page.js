@@ -327,6 +327,11 @@ test('key: from the inside out until one uses it', async () => {
   same(taken(), ['b x', 'b y', 'a y', 'b 4', 'a 4', 'b 1', 'a 1', 'click']);
   b.blur(), await input('press', 'q'), same(taken(), ['a q']);
 });
+test('Key.base: the key without Shift and Alt, in Latin letters', () => {
+  const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
+  same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),
+    [['s', 's'], ['S', 's'], ['a', 'a'], ['\u0441', 'c'], ['\u0421', 'c'], ['>', '.'], ['\u00df', 's'], ['\u00f6', '\u00f6'], [' ', ' '], ['', ''], ['', '']]);
+});
 test('Space and Enter press what is no button', async () => {
   listen();
   let a;
@@ -443,6 +448,10 @@ test('lists in which several can be chosen', async () => {
   m.setChosen(alone, 'false'), await pause(0);
   same(lists.map(list => list.ariaMultiSelectable), [null, 'true', 'true', null, 'true']);
   same([lists[1].children[1].firstChild.ariaChecked, lists[3].children[0].firstChild.ariaChecked, alone.ariaChecked], ['false', null, 'false']);
+  // The program stops asking for several, and what isn't an entry of this list doesn't count.
+  m.setChosen(lists[1].children[1].firstChild, null), await pause(0), same(lists[1].ariaMultiSelectable, null);
+  lists[1].children[1].innerHTML = '<p role=checkbox aria-checked=true></p><ul role=listbox><li role=option aria-checked=true></ul>';
+  m.setChosen(lists[1].children[0].firstChild, 'true'), await pause(0), same(lists[1].ariaMultiSelectable, null);
 });
 test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));

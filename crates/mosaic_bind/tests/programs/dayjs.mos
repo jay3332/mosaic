@@ -1,12 +1,12 @@
 import dayjs.{ dayjs, dayjs_add, dayjs_diff, dayjs_format, dayjs_is_valid, dayjs_year }
 
-func run_add() -> string = dayjs_format(dayjs_add(dayjs("2024-02-28"), 2.0, "day"), "YYYY-MM-DD")
+func run_add() -> string needs { } = dayjs_format(dayjs_add(dayjs("2024-02-28"), 2.0, "day"), "YYYY-MM-DD")
 
-func run_diff() -> float = dayjs_diff(dayjs("2024-03-01"), dayjs("2024-02-01"), "day")
+func run_diff() -> float needs { } = dayjs_diff(dayjs("2024-03-01"), dayjs("2024-02-01"), "day")
 
-func run_valid() -> bool = dayjs_is_valid(dayjs("nonsense"))
+func run_valid() -> bool needs { } = dayjs_is_valid(dayjs("nonsense"))
 
-func run_year() -> int = dayjs_year(dayjs("2024-03-01"))
+func run_year() -> int needs { } = dayjs_year(dayjs("2024-03-01"))
 
 // run_add: 2024-03-01
 // run_diff: 29

@@ -373,6 +373,17 @@ impl<'a> Body<'_, 'a> {
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }
+        if target == TypeTable::FLOAT
+            && let Some(found) = self.instead_of_from(base, span)
+        {
+            let diagnostic = diagnostic.note("`from` takes a number with a fraction");
+            return match found {
+                Ok((call, new)) => {
+                    diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), call, new)
+                }
+                Err(why) => diagnostic.note(why),
+            };
+        }
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
                 let whole = text.split('.').next().unwrap_or_default().to_string();
@@ -566,6 +577,13 @@ impl<'a> Body<'_, 'a> {
                 "make a set of it".into(),
                 format!("Set.from({text})"),
             ),
+            // `assert accessible`
+            (Ty::Func { ret, params, .. }, _)
+                if self.knows_views() && params == [TypeTable::VIEW_REF] && self.fits(ret, to) =>
+            {
+                let title = "ask it about this component";
+                diagnostic.fix(FixStatus::Likely, title, span.at_end(), "(self)")
+            }
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
                 diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
             }

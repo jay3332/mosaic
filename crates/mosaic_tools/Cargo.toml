@@ -24,5 +24,14 @@ mosaic_tui = { path = "../mosaic_tui" }
 terminal_size = "0.4"
 unicode-width = { version = "0.2", default-features = false }
 
+# `mosaic build` and `mosaic bind` run compilers, so a browser has nothing of them.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mosaic_bind = { path = "../mosaic_bind" }
+mosaic_bundle = { path = "../mosaic_bundle" }
+mosaic_c = { path = "../mosaic_c" }
+mosaic_js = { path = "../mosaic_js" }
+# Only for the notices of what it is made of.
+mosaic_rt = { path = "../mosaic_rt", default-features = false }
+
 [lints]
 workspace = true

@@ -125,6 +125,25 @@ export func clamp_float(a: float, b: float, c: float) -> float = a.clamp(b, c)
 export func constants(a: float32) -> float32 = if a < 0.0 { huge.to_float32() } else if a < 1.0 { -0.0 } else if a < 2.0 { 0.1 } else if a < 3.0 { 1e-20 } else { 3.4e38 }
 export func infinite(a: float) -> bool = a < huge && a > -float.infinity
 
+// Drivers turn comparisons around when they are negated, which is wrong for NaN, or compute them with 16 bits then.
+
+export func negated_less(a: float32, b: float32) -> int = if !(a < b) { 1 } else { 0 }
+export func negated_most(a: float32, b: float32) -> int = if !(a <= b) { 1 } else { 0 }
+export func negated_more(a: float32, b: float32) -> int = if !(a > b) { 1 } else { 0 }
+export func negated_same(a: float32, b: float32) -> int = if !(a == b) { 1 } else { 0 }
+export func negated_other(a: float32, b: float32) -> int = if !(a != b) { 1 } else { 0 }
+export func hardly_other(a: float32) -> int = if !(a != a * 1.0002) { 1 } else { 0 }
+export func negated_later(a: float32, b: float32) -> (int, int) {
+  let is_less = a < b
+  let is_other = !is_less
+  return if is_other { (1, 2) } else { (3, 4) }
+}
+export func guarded(a: float32) -> int {
+  if !(a.abs() < 1000000.0) { return -1 }
+  return float(a).truncate()
+}
+export func negated_all(a: float32, b: float32, c: float32) -> int = if !(a < b && b < c) || !(c != a) { 1 } else { 0 }
+
 export func small_near_sin(a: float) -> float = a.sin()
 export func small_near_cos(a: float) -> float = a.cos()
 export func small_near_tan(a: float) -> float = a.tan()

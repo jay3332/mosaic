@@ -3,6 +3,9 @@
 //
 //   RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p mosaic_gpu --example web --target wasm32-unknown-unknown
 //   node tests/web.cjs <target>/wasm32-unknown-unknown/release/examples/web.wasm [<pictures> [<first>]]
+//
+// `MOSAIC_CHROME` is another Chrome, and `MOSAIC_CHROME_ARGS` has other arguments for it. Without them it paints with software, since computers for
+// tests have no graphics processor, and SwiftShader is exact.
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -107,8 +110,9 @@ async function test({ pictures, first }) {
     response.end(file?.[1]());
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  // Computers for tests have no graphics processor. SwiftShader is software, and exact.
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const software = '--use-angle=swiftshader --enable-unsafe-swiftshader';
+  const args = (process.env.MOSAIC_CHROME_ARGS ?? software).split(' ').filter(Boolean);
+  const browser = await chromium.launch({ args, executablePath: process.env.MOSAIC_CHROME });
   try {
     const page = await browser.newPage();
     const errors = [];

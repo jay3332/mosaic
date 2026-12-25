@@ -142,6 +142,7 @@ The block that C holds for an instance is a `mos_guest` ([library.h](runtime/inc
 | `tests/driver.rs` | The cache, several builds at once, messages |
 | `tests/programs/` | Whole programs against the interpreter: every example, component of `std`, scenario of `spec/model` and program of `ports`. Trees and pictures after random events, with sanitizers, and all `test` blocks. `main.rs` says how to run a part |
 | `tests/library.rs` | A library, used by a program in C |
+| `tests/whole.rs` | One program with every level and for other systems: the same text and the same picture. Nothing in it that isn't used |
 | `runtime/tests/run.py` | The core by itself, on many targets |
 
 `MOSAIC_WAYS="clang checked,gcc -O2"` chooses compilers, `MOSAIC_CASES`, `MOSAIC_PROGRAMS` and `MOSAIC_SEED` make runs longer, and
