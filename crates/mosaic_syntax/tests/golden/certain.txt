@@ -1872,3 +1872,21 @@ component App {
 }
 7:15 error syntax.handler at `@click`: a handler is written `on click => …`
     fix (Likely): write `on click`
+
+=== attributes of tags that are no names
+component App {
+  <Button aria-label="Close" onClick={() => print("x")}>x</Button>
+  <Button data-id="3" disabled>y</Button>
+}
+---
+2:3 error syntax.jsx at `<Button aria-label="Close" onClick={() => print("x")}>x</Button>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Certain): write it as views
+3:3 error syntax.jsx at `<Button data-id="3" disabled>y</Button>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Likely): write it as views
+---
+component App {
+  Button(label: "Close", on click => print("x")) { "x" }
+  <Button data-id="3" disabled>y</Button>
+}
+3:3 error syntax.jsx at `<Button data-id="3" disabled>y</Button>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Likely): write it as views
