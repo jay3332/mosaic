@@ -37,6 +37,7 @@ mod instance;
 mod items;
 mod json;
 mod kernel;
+mod keys;
 mod lambda;
 mod lanes;
 mod looks;
