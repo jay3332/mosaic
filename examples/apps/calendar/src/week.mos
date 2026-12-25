@@ -150,6 +150,7 @@ component DayColumn {
 
   Box(
     width: .fill,
+    min_width: 0px,
     height: hour * (24 - first),
     align: .top_start,
     border_start: color.line,

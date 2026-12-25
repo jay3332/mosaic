@@ -418,7 +418,7 @@ component Save {
     error(
         "layout.cyclic",
         "The size depends on the content, and the content on the size",
-        "`self.width` and `self.height` can be read only if the root view gets its size from outside: with `.fill`, a length, or by being stretched. Otherwise the content would decide the size that decides the content.",
+        "`self.width` and `self.height` can be read only if the root view gets its size from outside: with `.fill`, a length, or by being stretched. Otherwise the content would decide the size that decides the content. A view that fills a `Row` is still at least as wide as its content, so if `self.width` decides how wide that is, the root view needs `min_width: 0px` too.",
         r#"
 component Name {
   Row(width: .hug) { if self.width > 200px { "Ana Lopez" } else { "Ana" } }

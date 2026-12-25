@@ -2,6 +2,7 @@
 //! what its views hold, directly or through other components.
 
 mod endless;
+mod floors;
 mod keys;
 mod labels;
 mod order;
@@ -24,6 +25,7 @@ impl Checker<'_> {
         self.keys();
         self.labels();
         self.sizes();
+        self.floors();
         self.endless_views();
         self.service_circles();
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
