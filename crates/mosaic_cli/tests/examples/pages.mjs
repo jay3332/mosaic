@@ -18,6 +18,13 @@ const serve = folder =>
     else answer.writeHead(404).end();
   });
 
+// A page that never gives its thread back answers nothing, and can't be closed either.
+const inTime = (work, else_) => {
+  let timer;
+  const late = new Promise(done => (timer = setTimeout(() => done(else_()), 20_000)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
+
 const browser = await chromium.launch();
 const open = async name => {
   const server = serve(join(root, name));
@@ -31,8 +38,9 @@ const open = async name => {
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/`).catch(error => wrong.push(error.message));
   await page.waitForTimeout(1000);
-  if (!(await page.evaluate(() => document.querySelectorAll('body *').length).catch(() => 0))) wrong.push('the page is empty');
-  await page.close();
+  const count = page.evaluate(() => document.querySelectorAll('body *').length).catch(() => 0);
+  if (!(await inTime(count, () => wrong.push("the page doesn't answer")))) wrong.push('the page is empty');
+  await inTime(page.close(), () => {});
   server.close();
   server.closeAllConnections();
   console.log(JSON.stringify([name, wrong.slice(0, 3).join(' | ').slice(0, 300)]));
@@ -42,4 +50,5 @@ const work = async () => {
   for (let name; (name = waiting.shift()); ) await open(name);
 };
 await Promise.all([work(), work(), work(), work()]);
-await browser.close();
+await inTime(browser.close(), () => {});
+process.exit();
