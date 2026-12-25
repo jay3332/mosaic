@@ -165,8 +165,12 @@ impl Lexer<'_> {
         match last.kind {
             T::RParen | T::RBracket | T::RBrace | T::Number | T::Char | T::Color => true,
             T::Str | T::StrEnd | T::True | T::False | T::None => true,
-            // `c ? .5 : 1` is far more likely than `x?.0` with a space in it.
-            T::Question | T::Not => touches,
+            // `x? .0`, but `c ? .5 : 1`
+            T::Question => {
+                let start = last.span.start;
+                touches || before.next().is_some_and(|t| t.span.end == start)
+            }
+            T::Not => touches,
             // `raw .5`
             T::Raw | T::Bind | T::Expect | T::Watch | T::When => touches,
             kind if kind.is_name() => true,
