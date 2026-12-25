@@ -144,7 +144,7 @@ export component TextField {
       height: control.height,
       pad_start: space.md,
       // The cross of a `SearchField` ends as far from the outline as the magnifier begins, and not the ground around it.
-      pad_end: if secret { space.xs } else if input is .search { space.sm } else { space.md },
+      pad_end: if secret { space.xs } else if input is .search && value != "" { space.sm } else { space.md },
       gap: space.sm,
       on pointer_down => focus.to("input"),
     ) {
