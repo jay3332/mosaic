@@ -641,3 +641,39 @@ func f() {
   if a { g() }
 }
 2:9 error syntax.unexpected at `:`: `:` doesn't belong here
+
+=== functions with their type in front
+public static List<int> f(int a) { return a; }
+void g() { h() }
+class A {
+  public int f(int a) { return a; }
+  int b;
+}
+---
+1:1 error syntax.keyword at `public`: `public` is written `export`
+    fix (Certain): write `export`
+1:8 error syntax.modifier at `static`: only functions inside a type can be `static`
+    fix (Certain): remove `static`
+1:15 error syntax.keyword at `List<int>`: the type of the result comes last: `func f() -> List<int>`
+    fix (Certain): write a function of Mosaic
+1:27 error syntax.parameter at `int a`: the type follows the name: `a: int`
+    fix (Certain): write `a: int`
+2:1 error syntax.keyword at `void`: a function starts with `func`, not with `void`
+    fix (Certain): write a function of Mosaic
+3:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+4:3 error syntax.visibility at `public`: members have no visibility such as `public`
+    fix (Certain): remove `public`
+4:10 error syntax.keyword at `int`: the type of the result comes last: `func f() -> int`
+    fix (Certain): write a function of Mosaic
+4:16 error syntax.parameter at `int a`: the type follows the name: `a: int`
+    fix (Certain): write `a: int`
+5:3 error syntax.parameter at `int b`: the type follows the name: `b: int`
+    fix (Certain): write `b: int`
+---
+export func f(a: int) -> List<int> { return a; }
+func g() { h() }
+struct A {
+  func f(a: int) -> int { return a; }
+  b: int;
+}
