@@ -11,7 +11,7 @@ use mosaic_ir::{
     Node, Pattern, Provided, ServiceId, View, ViewArm,
 };
 
-use super::reads::{self, Reads};
+use super::reads::Reads;
 use crate::code::Problem;
 use crate::context::Cx;
 
