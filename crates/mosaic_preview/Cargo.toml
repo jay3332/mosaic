@@ -13,6 +13,8 @@ mosaic_base.workspace = true
 mosaic_check.workspace = true
 mosaic_interp = { path = "../mosaic_interp" }
 mosaic_ir.workspace = true
+mosaic_live.workspace = true
+mosaic_package.workspace = true
 mosaic_paint = { workspace = true, features = ["png"] }
 mosaic_scene = { workspace = true, features = ["fonts"] }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, features = ["wayland", "x11"] }
