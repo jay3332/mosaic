@@ -124,14 +124,9 @@ fn is_whole(digits: &str, power: u32) -> bool {
     let exponent = exponent.replace('_', "").parse().unwrap_or(0_i64);
     let places = fraction.bytes().filter(u8::is_ascii_digit).count() as i64;
     // Zeros at the end, before and after the point.
-    let mut zeros = 0;
-    for digit in mantissa.bytes().rev().filter(u8::is_ascii_digit) {
-        if digit != b'0' {
-            return exponent.saturating_add(i64::from(power) + zeros) >= places;
-        }
-        zeros += 1;
-    }
-    true
+    let mut digits = mantissa.bytes().rev().filter(u8::is_ascii_digit);
+    let zeros = digits.position(|digit| digit != b'0');
+    zeros.is_none_or(|zeros| exponent.saturating_add(i64::from(power) + zeros as i64) >= places)
 }
 
 /// The value of a color token as `0xRRGGBBAA`; black when malformed, which the lexer has reported.
