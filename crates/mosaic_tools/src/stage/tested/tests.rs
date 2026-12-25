@@ -259,6 +259,18 @@ fn a_test_is_found_by_its_name() {
     );
 }
 
+#[test]
+fn two_tests_of_one_name_in_a_file_are_a_mistake() {
+    let mut workspace = people();
+    workspace.set_modules(&[("a.mos", "test \"x\" {}\ntest \"x\" {}")]);
+    let subject = Subject::of_test(&workspace, None, None, "x").unwrap();
+    let Err(refusal) = Stage::open(&workspace, &subject, &Surroundings::default()) else {
+        panic!("it runs");
+    };
+    let (text, _) = text(&*refusal.answer(&workspace));
+    has(&text, &["already has a test", "a.mos:2"], &["Name the file"]);
+}
+
 fn text_of(failure: &Failure) -> String {
     text(failure).0
 }

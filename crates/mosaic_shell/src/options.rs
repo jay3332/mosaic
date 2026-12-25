@@ -309,11 +309,6 @@ mod tests {
         assert!(!icon(0, 3, 0).is_valid());
         assert!(!icon(65536, 65536, 0).is_valid());
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn a_window_fits_on_a_smaller_screen() {

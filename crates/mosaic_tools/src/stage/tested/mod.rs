@@ -117,7 +117,12 @@ fn find(workspace: &Workspace, files: &[FileId], test: &str) -> Result<(FileId, 
     let mut found: Vec<_> = all.iter().filter(|(_, name)| *name == test).collect();
     if let [(_, _), _, ..] = found[..] {
         let places = found.iter().map(|(file, _)| format!("`{}`", path(*file)));
-        let places: Vec<_> = places.collect();
+        let mut places: Vec<_> = places.collect();
+        places.dedup();
+        if places.len() == 1 {
+            // Two in one file are a mistake, and the stage tells it.
+            return Ok((found[0].0, test.to_owned()));
+        }
         let failure = Failure::usage(format!("several tests of {of} are called `{test}`"));
         return Err(failure.hint(format!("Name the file too: {}.", places.join(", "))));
     }
