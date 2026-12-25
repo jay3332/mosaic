@@ -575,8 +575,8 @@ impl Lexer<'_> {
             let value = is_escape.then(|| u32::from_str_radix(&self.text[at + 2..at + 6], 16).ok());
             value.flatten().filter(|v| (0xd800..0xe000).contains(v))
         };
-        let (len, better) = match c {
-            'u' if let Some(first) = half(start) => {
+        let (len, better) = match (c, half(start)) {
+            (_, Some(first)) => {
                 let whole = half(start + 6).and_then(|second| {
                     let high = first.checked_sub(0xd800).filter(|v| *v < 0x400)?;
                     let low = second.checked_sub(0xdc00)?;
@@ -585,16 +585,16 @@ impl Lexer<'_> {
                 let better = whole.map(|c| format!("\\u{{{:X}}}", u32::from(c)));
                 (if whole.is_some() { 12 } else { 6 }, better)
             }
-            'u' if hex_run(start + 2, 4) == 4 => (
+            ('u', _) if hex_run(start + 2, 4) == 4 => (
                 6,
                 Some(format!("\\u{{{}}}", &self.text[start + 2..start + 6])),
             ),
-            'x' if hex_run(start + 2, 2) == 2 => (
+            ('x', _) if hex_run(start + 2, 2) == 2 => (
                 4,
                 Some(format!("\\u{{{}}}", &self.text[start + 2..start + 4])),
             ),
-            'e' => (2, Some("\\u{1b}".to_owned())),
-            'b' => (2, Some("\\u{8}".to_owned())),
+            ('e', _) => (2, Some("\\u{1b}".to_owned())),
+            ('b', _) => (2, Some("\\u{8}".to_owned())),
             _ if c.is_alphanumeric() => (1 + c.len_utf8(), Some(format!("\\\\{c}"))),
             _ => (1 + c.len_utf8(), Some(c.to_string())),
         };

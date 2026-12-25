@@ -365,7 +365,9 @@ fn one_sign_less() {
             tried += 1;
         }
         if problems * 10 > most * tried {
-            wrong.push(format!("{problems} problems in {tried} programs without a `{sign}`"));
+            wrong.push(format!(
+                "{problems} problems in {tried} programs without a `{sign}`"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
