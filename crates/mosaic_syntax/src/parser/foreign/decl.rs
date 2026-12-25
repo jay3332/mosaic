@@ -629,11 +629,17 @@ impl Parser<'_> {
             },
         );
         if named {
-            let edit = self.edit(
-                from,
-                self.prev.span.end,
-                format!(" {{\n  {}\n}}", lines.join("\n  ")),
-            );
+            // `struct S(a: T) { … }`: the fields go into the braces that are there.
+            let (end, close) = if !self.at(T::LBrace) {
+                (self.prev.span.end, "\n}")
+            } else if self.nth_token(1).newline_before {
+                (self.tok.span.end, "")
+            } else if self.nth(1) == T::RBrace {
+                (self.tok.span.end, "\n")
+            } else {
+                (self.tok.span.end, "\n ")
+            };
+            let edit = self.edit(from, end, format!(" {{\n  {}{close}", lines.join("\n  ")));
             diagnostic = diagnostic.fix_edits(FixStatus::Certain, "use braces", vec![edit]);
         }
         self.report(diagnostic);

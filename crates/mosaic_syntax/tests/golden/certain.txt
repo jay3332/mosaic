@@ -1596,3 +1596,47 @@ service Fake for http{func get(){}}
 component A{provide a=1 { provide b=2{"x"} }}
 component B{spec{given a in 1..5; given b>1{prove{a>0}}}}
 12:44 error syntax.expected at `{`: expected `given`, `assert`, `budget` or `}`, but found `{`
+
+=== a struct with its fields in parentheses and a body
+class Box(val width: int) {
+  fun twice(): int = width * 2
+}
+struct A(x: int, y: int) { func sum() -> int = self.x + self.y }
+struct B(x: int) {}
+struct C(x: int) /* why */ { func f() {} }
+struct D(x: int)
+---
+1:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+1:10 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+2:3 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+2:14 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+5:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+6:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Likely): use braces
+7:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+---
+struct Box {
+  width: int
+  func twice() -> int = width * 2
+}
+struct A {
+  x: int
+  y: int
+  func sum() -> int = self.x + self.y }
+struct B {
+  x: int
+}
+struct C(x: int) /* why */ { func f() {} }
+struct D {
+  x: int
+}
+12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Likely): use braces
