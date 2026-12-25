@@ -1,18 +1,19 @@
 # the small changes of the language
-Status: working
-Updated: 2026-12-25 01:48 UTC
-Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, and tests of the interpreter, of both generators and of the shaders
+Status: ready
+Updated: 2026-12-25 02:20 UTC
+Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, tests of the interpreter, of both generators and of the shaders, `skills/`, and one file of `examples/ports/ray_weekend`
 
 ## Done
 Three of the eight changes. The other five (109, 77, 76, 110, 75) aren't begun.
 
 - **`?.` in front of a change (108)**, `91ad6395`. `page?.count += 1`, `page?.lines.push(x)` and `pages[id]?.count += 1` change what is there and do nothing without a value. It becomes a test, a copy that is changed and an assignment, without a new part of the IR.
 - **Any whole number as an index (111)**, `da7a0a54`. For lists, `Bytes` and `slice`, and also for `get`, `insert(at:)` and `remove(at:)`.
-- **Angles (120)**, `e02f3347`. `atan2`, `atan`, `asin` and `acos` give a `deg`, `deg.radians(x)` makes one from a number of radians, and `angle.radians()` was there already.
+- **Angles (120)**, `e02f3347`. `atan2`, `atan`, `asin` and `acos` give a `deg`, `deg.radians(x)` makes one from a number of radians, and `angle.radians()` was there already. `ray_weekend` and the skills no longer go around the old rule.
 
 What was decided where the rule left something open:
 
 - 108: positions are worked out once, and the right side or the arguments only if there is a value. If they may have changed the place, the optionals are looked at again after them, and nothing changes if the value is gone by then. An entry of a map is changed and never added. `bind page?.title` is an error. Parentheses end the chain.
+- 108: the new warning `async.old_value` also comes for `page?.count += await f()`, which loses changes the same way.
 - 108: a change works on a copy, so a `push` behind `?.` may copy the list, as `var next = page` does when written by hand. That follows from how it is built. It wasn't measured.
 - 111: an index that no `int` holds becomes the nearest `int`. It is outside of every list, so the program stops as it should, but the message may name that `int` in place of the real number.
 - 111: an `if` directly between the brackets still wants an `int` in its branches.
@@ -20,23 +21,33 @@ What was decided where the rule left something open:
 - 120: where a number is wanted and an angle found, a note names `radians()`. The likely fix still divides by `1deg`.
 
 ## How it was tested
-Compared with the same tests on the commit this branch began from, `d3395840`. The shared branch had nothing new at the merge.
+After taking in the shared branch at `9372352b`, and beside a copy of that commit built from nothing.
 
-- **No test fails that passed there.** These fail on both: `one_file_is_like_all_files`, `views_know_their_arguments`, `every_template_is_right`, `text` of the interpreter's and of the JavaScript library tests, three `parts` of the fuzzer (`the_parser_agrees_with_the_grammar`, `both_forms_of_a_program_do_the_same`, `programs_do_what_is_known_about_them`), and three of `mosaic_c` (`commands_are_asked_what_they_are`, `kernels_of_the_examples`, `only_what_changed_is_compiled_and_linked`).
-- `repeated_pieces` of `mosaic_syntax` measures time. It failed once on `d3395840` and passed here.
-- **The unit tests of `mosaic_js` don't compile**, there or here, so only its other tests ran: 19 passed, 1 failed, 2 ignored.
-- Each change has cases that pass and that fail in the checker's tests, and runs in the interpreter, in JavaScript with Node and in C, with random values. 108 also runs in handlers of components, in the interpreter only.
-- Clippy finds nothing in `mosaic_check`, `mosaic_ir`, `mosaic_interp` and `mosaic_c`. It stops at three problems in `mosaic_js/src`, which this branch doesn't change, so the changed test file there wasn't looked at.
-- The checks of the specification find no problem.
-- Grammars: 84 of 84 texts parse, and 580 of 587 tests of the highlighters pass. The other 7 are about `examples/ports/orca/src/source.mos` and the test with Neovim. The three changes needed nothing in a grammar, and neither the grammars nor that program are changed here. The tests weren't run on `d3395840`.
-- The five programs in `examples/ports` have no problems.
+| Tests | Passed and failed here | At `9372352b` |
+| --- | --- | --- |
+| `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_tools`, `mosaic_lsp` | 476 and 14 | 477 and 13 |
+| `mosaic_interp` with `check` | 256 and 5 | 252 and 5 |
+| `mosaic_shader` | 24 and 0 | 24 and 0 |
+| `mosaic_fuzz` | 34 and 3 | 34 and 3 |
+| `mosaic_js` | 60 and 13 | 60 and 10 |
+| `mosaic_c` | 41 and 2 | 41 and 2 |
+
+- **Four tests fail here and not there.** `repeated_pieces` measures time and passes alone. The others are the new `angles`, `optional` and `positions` of `mosaic_js`. They stop where `collections`, `json` and `text` do on the shared branch: the generator doesn't know the tokens `look.…` yet. With that check switched off for one run, in smaller groups, all values and stops of these three that could be compared were the same in Node and in the interpreter. 3 groups of 200 calls were left out in each run.
+- The other failures are in both. Where one test checks many things, what it prints was compared too, so that nothing new hides in it. With `UPDATE=1`, only `members.txt` of the older cases comes out differently from the shared branch, and that is meant.
+- **`golden` fails on the shared branch**, with about 40 cases whose results aren't written down yet, most of them in `apps.txt` and `kernels.txt`. I left them alone. The cases of these three changes have theirs.
+- Each change has cases that pass and that fail, and runs in the interpreter, in JavaScript with Node and in C, with random values. 108 also runs in handlers of components, in the interpreter only.
+- Clippy finds nothing in the files that are changed here. It does in others: 5 in `mosaic_check`, 3 in `mosaic_js/src` and 4 in its tests, 1 in `mosaic_c`.
+- Grammars: all 84 texts parse, and one test fails, the one with Neovim, there as well. The three changes needed nothing in a grammar.
+- The 23 examples in the skills have no problems. The checks of the specification find one: appendix B is out of date, there as well, because of `href`.
+- Every program in `examples/` has as many errors as on the shared branch, where 12 of the 13 ports have some.
 
 ## Questions
-1. 111: should the message about an index outside of the list name the real number for an `int64` or `uint64` that is too large for an `int`? That needs a change of `list.at` in every generator.
+1. 111: should the message about an index outside of the list name the real number for an `int64` or `uint64` that is too large for an `int`? That needs a change of `list.at` in every generator. Until there is an answer it stays as it is.
 
 ## For others
 - **`messages`**: `x += 0.5` with an `int` gets the certain fix `float(x) += 0.5`, which isn't a place that can be assigned to (`body/operands.rs`).
 - **`messages`**: for `angle + float.pi` the likely fix is `deg(float.pi)`, which takes radians for degrees.
 - **`core-2`**: `std/core/math.mos` and `mosaic_ir/src/math.rs` changed in `asin`, `acos`, `atan` and `atan2`, with new helpers `arc` and `direction` for the radians. `sin`, `cos` and `tan` are as they were.
-- **Ports**: `ray_weekend` can drop its way around radians once both branches are together.
-- **Whoever has appendix C**: it was out of date because of `text.cells` in `additions.md`, and is written anew here.
+- **Whoever has the library tests**: `numbers` and `views` in `crates/mosaic_interp/tests/library.rs` don't compile on the shared branch. The first has an `expect` inside of a `for` on one line, the second a size without `px`.
+- **Whoever has the generator for JavaScript**: `look.tint`, `look.hue`, `look.vividness`, `look.accent_hue` and others have no value there, which stops nearly all tests of the library.
+- **Whoever has `std/ui/dates.mos`**: it isn't formatted.
