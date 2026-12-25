@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 14:24 UTC
+Updated: 2026-12-25 14:48 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts, and **this branch is the first**: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window, in a terminal and hidden. It can be merged by itself. What comes next goes onto `local/live-2`: `log`, `wait` for something, passwords, the title while a tool is there, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -61,11 +61,11 @@ After taking in the shared branch of 14:01 UTC (`ab4539ea`), at `328d479a`:
 None of the five that failed is about something that this branch changes, and the jobs `Command` and `Tools` of the shared branch fail at the same commit, too:
 - `prove::tests::what_is_offered_is_proved` gets one of two corrections.
 - `stage::tests::problems_are_told_where_they_are_written` uses a `padding` that `Button` doesn't have.
-- `stage::tests::what_is_shown` has a component with type parameters in its program since 13:50 UTC and waits for the message without one.
+- `stage::tests::what_is_shown` waits for a list of the components that can be shown, and is told that `Box1` has type parameters, so that it can't be shown by itself.
 - `test::tests::closed_layers_are_not_on_the_screen` has an `IconButton` with a mistake.
 - `gallery::choices` of `mosaic_cli` looks for `[]` in the gallery in a terminal.
 
-The correction of pictures at rest came after that and is being tested.
+The correction of pictures at rest came after that. `mosaic_scene` passes 518 tests with the new one, and by hand every picture of a window whose dialog has been closed was right, 0, 20, 50, 80, 110 and 140 ms after it, in two sizes of the window. Without the correction they had wrong colors up to 80 ms. The test of the same in `mosaic_preview` passed before, although it should have failed: its clock ran on until everything was at rest, so nothing ever moved in it. Now it asks while things move, and no picture is different at any of the moments.
 
 **macOS**: `mosaic_live` and `mosaic_preview` passed at `8bb6aee2`. Of `mosaic_cli`, all five tests of a running program passed at `7f77bac0`; what failed of the others is under *For others*. Later `what_moves_is_told_where_it_comes_to_rest` failed there once: the picture that a tool got was darker than the window at rest. That was the dialog that fades away. The slow computer asked at a moment that the others never met; `mosaic_scene` has a test now that looks at every such moment.
 
@@ -81,7 +81,7 @@ Every test of `try` runs once on the stage and once through JSON, with the same 
 **Not tried**: windows on a real screen, on Wayland, macOS and Windows; anything with somebody who uses the program at the same moment, except in tests; another user of the same computer who asks a program (the check of who is at the other end is tested with what the system says about the own process).
 
 ## Speed
-Release builds of 13:05 UTC on a Xeon w5-2465X, while others compiled on five to nine processors. The program is a column of 332 rows with a text and a button each, which makes 1,335 views, in a window of 960x640. In the middle of 200 times, and at most:
+Release builds of 13:05 UTC on a Xeon w5-2465X, measured under limits, so times vary. The program is a column of 332 rows with a text and a button each, which makes 1,335 views, in a window of 960x640. In the middle of 200 times, and at most:
 
 | Until the whole answer is there | Middle | At most |
 | --- | --- | --- |

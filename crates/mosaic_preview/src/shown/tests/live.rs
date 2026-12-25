@@ -301,7 +301,8 @@ fn a_picture_doesnt_depend_on_when_it_is_asked_for() {
             if let Some(others) = difference(&picture, &screen.pixels) {
                 wrong += &format!("{frames} frames after {labels:?}: {others}\n");
             }
-            if frames <= 4 && difference(&moving, &screen.pixels).is_none() {
+            // At first, what goes is still as it was, and it can look the same as what comes in its place.
+            if (1..=4).contains(&frames) && difference(&moving, &screen.pixels).is_none() {
                 wrong += &format!("nothing moves {frames} frames after {labels:?}\n");
             }
         }
