@@ -463,8 +463,12 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(Expr::new(ExprKind::Cell(*cell), ty, span))
             }
             InstanceKind::Func(func) => {
-                // It has the type parameters of the component.
-                let own = self.env.generics.iter().enumerate();
+                // It has the type parameters of the component. Those of the function around the call are others.
+                let shared = self
+                    .comp()
+                    .map(|comp| self.c.comps[comp].env.generics.len());
+                let own = self.env.generics.iter().take(shared.unwrap_or(0));
+                let own = own.enumerate();
                 let own: Vec<_> = own
                     .map(|(i, name)| mosaic_ir::Ty::Param(i as u32, name.name))
                     .collect();

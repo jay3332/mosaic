@@ -554,8 +554,12 @@ impl<'a> Body<'_, 'a> {
                 self.self_var = Some(var);
             }
             if i >= written {
-                // Its name means the entry in `needs`, which knows whether it is used.
+                // Its name means the entry in `needs`, which knows whether it is used. In its place stands the name of
+                // the function, so nothing is defined there.
                 self.names.pop();
+                let def = std::mem::replace(&mut self.vars[var].def, DefinitionId(u32::MAX));
+                self.c.index.definitions.raw.truncate(def.0 as usize);
+                self.c.index.references.pop();
                 self.contexts.push((contexts[i - written], var));
             }
         }
