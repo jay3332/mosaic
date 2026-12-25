@@ -759,9 +759,16 @@ extend Duration: Steppable {
   func slider_text() -> string = clock_text()
 }
 
-/// How wide the longest word of a text is.
-func longest_word(text: string, font: Font) -> px =
-  text.split(" ").map(word => font.measure(word).width).max()
+/// How wide the longest word of a text is. A line also breaks after a hyphen and a slash that a letter follows, and beside each sign of
+/// Chinese, Japanese and Korean, which begin at U+2E80.
+func longest_word(text: string, font: Font) -> px {
+  let signs = text.chars()
+  let is_end = (i: int) =>
+    signs[i].code >= 0x2e80
+    || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+  let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+  return apart.split(" ").map(word => font.measure(word).width).max()
+}
 
 /// A number chosen by position: a `float`, an `int`, a `px`, or a `Duration`, which is counted in seconds.
 ///
@@ -809,7 +816,7 @@ export component Slider<T: Steppable> {
     if !hide_label {
       Row(hidden: true, gap: space.md, align: .baseline) {
         // Words break only when they are longer than this, so that both have room in a narrow window.
-        Text(label, font: font.label, fill: true, min_width: min(longest_word(label, font.label), 120px))
+        Text(label, font: font.label, fill: true, min_width: min(longest_word(label, font.label), 150px))
         Text(
           name(value),
           font: font.small.numeric,
@@ -1161,4 +1168,17 @@ test "a word that is wider than a phone breaks beside a box and a circle" {
   let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
   circles.resize(width: 320px, height: 200px)
   expect circles.find(.radio, word).bounds.width <= 320px
+}
+
+component NarrowBoxes {
+  Column(width: 150px) {
+    Checkbox(label: "接收关于新产品和特别优惠的电子邮件通知", value: false, on change(_) {}, id: "signs")
+    Checkbox(label: "kubernetes-cluster-production-europe-west", value: false, on change(_) {}, id: "hyphens")
+  }
+}
+
+test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {
+  let view = render NarrowBoxes()
+  expect view.by_id("signs").bounds.width <= 150px
+  expect view.by_id("hyphens").bounds.width <= 150px
 }
