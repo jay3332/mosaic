@@ -1,8 +1,10 @@
 # What a program can ask the system for
 
 Status: handed over
-Updated: 2026-12-25 18:47 UTC
+Updated: 2026-12-25 18:48 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
+
+**For the Mac: run 51831738636 tests the last commit with code, `1f3d5f0a2`, on all systems**, started at 18:48 UTC, and it ends after this machine is off. If it is green, this branch is `ready`. If the iPhone or the iPad is red, what is known about it stands below, and all others were green before.
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
 
