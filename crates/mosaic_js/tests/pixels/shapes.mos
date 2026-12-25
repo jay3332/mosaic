@@ -72,22 +72,22 @@ export component App {
     kind: if step > 0 { .striped } else { .plain },
     wide: 7,
   )
-  Column(align: .start, gap: 10px, pad: 10px, color: raw #ffffff) {
+  Column(align: .start, gap: 10px, pad: 10px, background: raw #ffffff) {
     Row(gap: 10px) {
       Values(parts, shift: 0.1 * float(step), on: step == 0, width: 101px, height: 60px)
       Stopping(by: 3 + step, width: 80px, height: 30px)
       Cut(shift: 2px * step, width: 100px, height: 40px)
     }
-    Box(width: 300px, height: 100px, color: raw #ffe0a0) {
-      Box(width: 100px, height: 100px, offset_x: 100px, color: raw if step == 0 { #3060c0 } else { #c03060 }) {}
-      Box(width: 60px, height: 40px, offset_x: 220px, offset_y: 20px, border: raw Border(#008040, 4px), color: raw #ffffff) {}
+    Box(width: 300px, height: 100px, background: raw #ffe0a0) {
+      Box(width: 100px, height: 100px, offset_x: 100px, background: raw if step == 0 { #3060c0 } else { #c03060 }) {}
+      Box(width: 60px, height: 40px, offset_x: 220px, offset_y: 20px, border: raw Border(#008040, 4px), background: raw #ffffff) {}
       Values(parts, shift: 0.0, on: true, width: 60px, height: 40px, offset_x: 20px, offset_y: 30px)
       Lens(by: 3px * step, tint: raw #ffffff, width: 260px, height: 80px, offset_x: 10px, offset_y: 10px)
       Lens(by: 0px, tint: raw #000000, width: 50px, height: 30px, offset_x: 90px, offset_y: 50px)
     }
-    Box(width: 300px, height: 60px, color: raw #206020) {
-      Box(width: 200px, height: 60px, color: raw #ffffff, opacity: 50%) {
-        Box(width: 100px, height: 60px, color: raw #ff0000) {}
+    Box(width: 300px, height: 60px, background: raw #206020) {
+      Box(width: 200px, height: 60px, background: raw #ffffff, opacity: 50%) {
+        Box(width: 100px, height: 60px, background: raw #ff0000) {}
         Lens(by: 0px, tint: raw #ffff00, width: 200px, height: 60px)
       }
     }

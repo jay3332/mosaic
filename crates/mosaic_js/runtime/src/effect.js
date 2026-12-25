@@ -1,6 +1,6 @@
 // Effects: a `draw` whose `pixel` sees what is behind it. No browser gives that to a page, so it is painted here once more, from what the page says about itself: colors,
-// gradients, borders, shadows, round corners, pictures, drawings, icons, texts, layers, opacity, `blur` and `blend`. What a field has in it, lines under texts and
-// `backdrop_blur` are missing, and pictures from other servers, which nobody may read.
+// gradients, borders, shadows, round corners, pictures, drawings, icons, texts, layers, opacity, `blur`, `backdrop_blur` and `blend`. What a field has in it and lines under
+// texts are missing, and pictures from other servers, which nobody may read.
 import { canvases, drawing, picture } from './canvas.js';
 import { layers } from './layer.js';
 import { paintWith } from './shader.js';
@@ -98,8 +98,8 @@ export const paintView = (c, el, base, around, end, isFirst) => {
     const { width, height } = c.canvas, own = newCanvas(width, height), scale = Math.hypot(base.a, base.b);
     paintView(own, el, base, around, end, true);
     c.save(), c.resetTransform(), c.globalAlpha = s.opacity;
-    if (s.mixBlendMode !== 'normal') c.globalCompositeOperation = s.mixBlendMode;
-    if (s.filter !== 'none') c.filter = s.filter.replace(/([\d.]+)px/g, (_, n) => n * scale + 'px');
+    if (s.mixBlendMode !== 'normal') c.globalCompositeOperation = s.mixBlendMode === 'plus-lighter' ? 'lighter' : s.mixBlendMode;
+    if (s.filter !== 'none') c.filter = scaled(s.filter, scale);
     c.drawImage(own.canvas, 0, 0), c.restore();
     return false;
   }
@@ -126,18 +126,29 @@ export const cornersOf = (s, w, h) => ['TopLeft', 'TopRight', 'BottomRight', 'Bo
 });
 /** `a(1, 2), b` as two texts. */
 export const partsOf = text => text.match(/(?:[^,(]|\((?:[^()]|\([^()]*\))*\))+/g).map(part => part.trim());
+/** A filter in pixels of a canvas. */
+export const scaled = (filter, scale) => filter.replace(/([\d.]+)px/g, (_, n) => n * scale + 'px');
 /** Shadows, background and border. */
 export const paintBox = (c, el, s, w, h) => {
   const corners = cornersOf(s, w, h), shape = (by = 0) => (c.beginPath(), c.roundRect(-by, -by, Math.max(w + 2 * by, 0), Math.max(h + 2 * by, 0), corners.map(r => r && Math.max(r + by, 0))));
-  if (s.boxShadow !== 'none') partsOf(s.boxShadow).reverse().forEach(text => {
-    if (text.includes('inset')) return;
+  const shadows = s.boxShadow === 'none' ? [] : partsOf(s.boxShadow).reverse(), shadow = (text, isInset) => {
+    if (text.endsWith('inset') !== isInset) return;
     const color = /^\S+\([^)]*\)|^\S+/.exec(text)[0], [x, y, blur, spread] = text.slice(color.length).match(/-?[\d.]+/g).map(Number), m = c.getTransform(), far = 1e4;
-    c.save();
-    // Only outside of the box, by a shape that is far away.
-    c.beginPath(), c.rect(-far, -far, 2 * far, 2 * far), c.roundRect(0, 0, w, h, corners), c.clip('evenodd');
+    c.save(), c.beginPath();
+    if (!isInset) c.rect(-far, -far, 2 * far, 2 * far);
+    c.roundRect(0, 0, w, h, corners), c.clip('evenodd');
+    // The shape itself is far away, so that only its shadow is seen.
     c.shadowColor = color, c.shadowBlur = blur * Math.hypot(m.a, m.b), c.shadowOffsetX = m.a * x + m.c * y + far, c.shadowOffsetY = m.b * x + m.d * y;
-    m.e -= far, c.setTransform(m), shape(spread), c.fillStyle = '#000', c.fill(), c.restore();
-  });
+    m.e -= far, c.setTransform(m), shape(isInset ? -spread : spread);
+    if (isInset) c.rect(-w - blur * 3 - Math.abs(x), -h - blur * 3 - Math.abs(y), 3 * w + blur * 6 + 2 * Math.abs(x), 3 * h + blur * 6 + 2 * Math.abs(y));
+    c.fillStyle = '#000', c.fill('evenodd'), c.restore();
+  };
+  shadows.forEach(text => shadow(text, false));
+  if (s.backdropFilter && s.backdropFilter !== 'none') {
+    const { canvas } = c, m = c.getTransform(), seen = newCanvas(canvas.width, canvas.height);
+    seen.filter = scaled(s.backdropFilter, Math.hypot(m.a, m.b)), seen.drawImage(canvas, 0, 0);
+    c.save(), shape(), c.clip(), c.resetTransform(), c.drawImage(seen.canvas, 0, 0), c.restore();
+  }
   shape(), c.fillStyle = s.backgroundColor, c.fill();
   if (s.backgroundImage !== 'none') partsOf(s.backgroundImage).reverse().forEach(text => {
     const address = /^url\("(.*)"\)$/.exec(text)?.[1], gradient = !address && gradientOf(c, text, w, h);
@@ -145,6 +156,7 @@ export const paintBox = (c, el, s, w, h) => {
     const image = address && picture({ canvas: el }, address, true);
     if (image) c.save(), c.clip(), drawFitted(c, image, 'cover', w, h), c.restore();
   });
+  shadows.forEach(text => shadow(text, true));
   const sides = ['Top', 'Right', 'Bottom', 'Left'].map(name => [parseFloat(s[`border${name}Width`]), s[`border${name}Color`]]), [[top, color], [right], [bottom], [left]] = sides;
   if (sides.every(([width, of]) => width === top && of === color)) {
     if (top) shape(-top / 2), c.lineWidth = top, c.strokeStyle = color, c.stroke();

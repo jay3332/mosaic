@@ -69,7 +69,10 @@ export const brush = (c, p, { $x: x, $y: y, $width: w, $height: h }) => {
 /** A picture of numbers, `count` of them for each pixel. If these aren't whole rows, there is nothing to see. */
 export const numbersIn = (data, count, width) => {
   const height = data.length / count / width;
-  return { _width: width, _height: height > 0 && height % 1 === 0 ? height : 0, _data: data, _colors: undefined };
+  const made = { _width: width, _height: height > 0 && height % 1 === 0 ? height : 0, _data: data, _colors: undefined, _address: undefined };
+  // For `src` and `url()`.
+  made.toString = () => pictureAddress(made);
+  return made;
 };
 /** `image.pixels`: red, green, blue and alpha of each pixel. */
 export const pixelsOf = (bytes, width) => numbersIn(new Uint8ClampedArray(bytes), 4, width);

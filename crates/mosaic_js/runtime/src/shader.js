@@ -147,7 +147,7 @@ export const runPixels = (c, pixel, pictures, job) => {
       color = 0xff00ffff;   //?DEV
       if (!pixel._told) console.warn(`\`pixel\` stops here for some pixels, which are magenta: ${error.message}`), pixel._told = true;   //?DEV
     }
-    for (let shift = 24; shift >= 0; shift -= 8) out.data[i++] = color >>> shift;
+    for (let shift = 24; shift >= 0; shift -= 8) out.data[i++] = color >>> shift & 255;
   }
   c.putImageData(out, 0, 0);
 };

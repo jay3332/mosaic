@@ -40,7 +40,7 @@ use mosaic_ir::{
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
-use crate::runtime::Runtime;
+use crate::runtime::{self, Runtime};
 use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
@@ -340,6 +340,9 @@ impl<'p> Gen<'p> {
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
+        if self.options.is_dev {
+            self.runtime.parts.add(runtime::Part::DEV);
+        }
         self.runtime.link(&mut self.script);
         if self.options.is_release() {
             crate::small::make_small(&mut self.script);
