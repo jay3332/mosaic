@@ -13,6 +13,8 @@ const A: u32 = 30;
 // Numbers of requests.
 /// `wl_seat.get_keyboard`
 const KEYBOARD: u16 = 1;
+/// `wl_pointer.set_cursor`
+const CURSOR: u16 = 0;
 /// `wl_data_device.set_selection`
 const SELECTION: u16 = 1;
 /// `xdg_toplevel.set_max_size`
@@ -127,4 +129,33 @@ fn those_who_never_read_a_copy_are_forgotten() {
     let files = std::fs::read_dir(format!("/proc/{}/fd", probe.child.id())).unwrap();
     let count = files.count();
     assert!(count < 100, "{count} files are open");
+}
+
+/// Themes of pointers can inherit from others. Older versions of the system's library follow a circle until the stack is full.
+#[test]
+fn pointers_that_inherit_from_each_other_are_not_used() {
+    let _alone = alone();
+    let folder = Folder::new("rare-themes");
+    let write = |theme: &str, inherits: &str| {
+        std::fs::create_dir(folder.join(theme)).unwrap();
+        let text = format!("[Icon Theme]\nInherits = {inherits}\n");
+        std::fs::write(folder.join(theme).join("index.theme"), text).unwrap();
+    };
+    let point = |theme: &str| {
+        let server = Server::start("rare-pointer");
+        let path = folder.0.to_str().unwrap();
+        let mut probe = server.probe(&[("XCURSOR_PATH", path), ("XCURSOR_THEME", theme)]);
+        server.pointer_enters(server.window(), 50.0, 60.0);
+        probe.wait_for(&["Pointer", "x: 50.0"]);
+        server.pointer_enters(server.window(), 60.0, 70.0);
+        probe.wait_for(&["Pointer", "x: 60.0"]);
+        server
+    };
+    write("one", "two");
+    write("two", "other, one");
+    // The library has a few pictures itself.
+    assert_ne!(point("one").wait_for("wl_pointer", CURSOR).words[1], 0);
+    // It takes this one when another has no pictures.
+    write("default", "default");
+    point("missing");
 }

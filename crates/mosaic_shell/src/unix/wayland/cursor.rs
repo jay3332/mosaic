@@ -1,6 +1,7 @@
 //! The shape of the pointer: named for servers that draw it, and from the user's cursor theme for the others.
 
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, CString, c_void};
+use std::path::{Path, PathBuf};
 
 use super::Globals;
 use super::ffi::{Arg, Connection, Cursors as Library, Proxy, foreign};
@@ -137,10 +138,12 @@ impl Theme {
         let size = get("XCURSOR_SIZE").and_then(|s| s.parse().ok()).or(size);
         let size = size.unwrap_or(24).clamp(8, 256) as i32;
         let name = get("XCURSOR_THEME").or(name.map(str::to_owned));
-        let name = name.and_then(|n| std::ffi::CString::new(n).ok());
-        let name = name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
-        // SAFETY: the name is null or a C string, and the shared memory object belongs to the open connection.
-        let theme = unsafe { (library.wl_cursor_theme_load)(name, size * scale, g.shm.as_ptr()) };
+        let folders = theme_folders();
+        let mut names = name.into_iter().chain(["default".into()]);
+        let name = CString::new(names.find(|n| is_sound(n, &folders))?).ok()?;
+        // SAFETY: the name is a C string, and the shared memory object belongs to the open connection.
+        let theme =
+            unsafe { (library.wl_cursor_theme_load)(name.as_ptr(), size * scale, g.shm.as_ptr()) };
         (!theme.is_null()).then(|| Self {
             library,
             theme,
@@ -182,6 +185,53 @@ impl Theme {
         // SAFETY: nothing uses the theme any more.
         unsafe { (self.library.wl_cursor_theme_destroy)(self.theme) };
     }
+}
+
+/// Where libwayland-cursor looks for themes.
+fn theme_folders() -> Vec<PathBuf> {
+    let path = std::env::var("XCURSOR_PATH").unwrap_or_else(|_| {
+        let data = std::env::var("XDG_DATA_HOME").ok();
+        let data = data.filter(|d| d.starts_with('/'));
+        let data = data.as_deref().unwrap_or("~/.local/share");
+        format!(
+            "{data}/icons:~/.icons:/usr/share/icons:/usr/share/pixmaps:~/.cursors:/usr/share/cursors/xorg-x11"
+        )
+    });
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    let folder = |f: &str| match f.strip_prefix("~/") {
+        Some(rest) => Path::new(&home).join(rest),
+        None => f.into(),
+    };
+    path.split(':').map(folder).collect()
+}
+
+/// Whether libwayland-cursor can load a theme. Before version 1.23 it follows themes that inherit from each other until the stack is full.
+fn is_sound(theme: &str, folders: &[PathBuf]) -> bool {
+    let ends = |theme| ends(theme, folders, &mut Vec::new());
+    let has_pictures = |f: &PathBuf| f.join(theme).join("cursors").is_dir();
+    // It takes the default theme for one without pictures.
+    ends(theme) && (folders.iter().any(has_pictures) || ends("default"))
+}
+
+/// Whether what a theme inherits from comes to an end. `above` are the themes that have led here.
+fn ends(theme: &str, folders: &[PathBuf], above: &mut Vec<String>) -> bool {
+    if above.iter().any(|a| a == theme) {
+        return false;
+    }
+    let inherits = |folder: &PathBuf| {
+        let index = std::fs::read(folder.join(theme).join("index.theme")).ok()?;
+        let index = String::from_utf8_lossy(&index);
+        let line = index.lines().find_map(|l| l.strip_prefix("Inherits"))?;
+        Some(line.trim_start().strip_prefix('=')?.to_owned())
+    };
+    let Some(next) = folders.iter().find_map(inherits) else {
+        return true;
+    };
+    above.push(theme.to_owned());
+    let mut names = next.split([',', ';', ':', ' ', '\t']);
+    let all = names.all(|name| name.is_empty() || ends(name, folders, above));
+    above.pop();
+    all
 }
 
 /// The scale at which a picture is shown. A theme may not have one that is large enough, and the server ends programs whose picture can't be
