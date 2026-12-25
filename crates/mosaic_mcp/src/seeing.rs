@@ -141,6 +141,12 @@ fn pictures(
             about.push('\n');
             about.push_str(&notes.problems_text(Style::default()));
             about.push_str(&notes.rest_text(Style::default()));
+            let mut has_images = false;
+            let scene = stage.session().scene();
+            scene.each_image(&mut |_| has_images = true);
+            if has_images {
+                about.push_str("left empty: pictures from files and addresses\n");
+            }
             blocks.extend(text(&about));
             let data = base64::encode(&stage.session().png());
             blocks.push(obj! { "type" => "image", "mimeType" => "image/png", "data" => data });

@@ -58,12 +58,13 @@ otherwise the call fails and says that a person can choose a wider one. The exce
 Like `mosaic check`, a call can fetch those, and write `mosaic.lock`.
 
 **HTTP** is only for programs on the same computer that know the address. The server listens at 127.0.0.1, and its address ends with a key:
-128 random bits from the system, or the word that somebody has chosen. Without it, every request gets the same 404, and how long that takes
-doesn't tell how much of the key was right. With it, the server also wants its own name in `Host`, and refuses requests from pages in a
-browser (`Origin`). Other people on the computer can often see the command lines of all programs, and so a key that comes with `--key`.
+128 random bits from the system, or the word that somebody has chosen. Without it, a request gets a 404, and neither the answer nor the time
+that it takes tells how much of the key was right. With it, the server also wants its own name in `Host`, and refuses requests from pages in
+a browser (`Origin`). Other people on the computer can often see the command lines of all programs, and so a key that comes with `--key`.
 
 **Pictures** have at most 2000 pixels on a side. A larger window gets fewer pixels for each px, and the answer says so, and that a part of
-it, as a `component` of its own, can be seen better. Before each picture is a text with its name, its problems, and what was made up.
+it, as a `component` of its own, can be seen better. Before each picture is a text with its name, its problems, and what was made up. What
+the program shows from files and addresses isn't loaded, and the text says that its place is left empty.
 
 **Mistakes in calls** are answers and not errors of the protocol, because only answers reach the model, which can then correct them.
 Parameters that don't exist are such a mistake, too: who writes `limits` believes that it does something.

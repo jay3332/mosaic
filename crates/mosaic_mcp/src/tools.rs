@@ -1,4 +1,4 @@
-//! What an agent can do. Every tool is a command of `mosaic` with the same name.
+//! What an agent can do. Every tool but `render` is a command of `mosaic` with the same name.
 //!
 //! The descriptions are in the context of a model from its first word to its last, so each one says only what the model can't
 //! guess. What a tool answers says the rest, when it is needed. `tests/client` measures how long they are.

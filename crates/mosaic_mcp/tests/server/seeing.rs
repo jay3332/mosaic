@@ -17,6 +17,10 @@ export component Low {
   Button(on click {}, height: 10px) { \"Save\" }
 }
 
+export component Photo {
+  Image(image.url(\"https://example.com/a.png\"), label: \"A\", height: 40px)
+}
+
 export component Cells {
   Column {
     for i in 0..<900 { \"cell $i\" }
@@ -158,6 +162,9 @@ fn paints() {
     let blocks = render(obj! { "component" => "Low", "size" => "100" });
     assert_eq!(blocks[1], "100x10");
     assert!(blocks[0].contains("too small"), "{blocks:?}");
+    // A stage doesn't load pictures, and nothing else says so.
+    let blocks = render(obj! { "component" => "Photo", "size" => "100" });
+    assert!(blocks[0].contains("\nleft empty: pictures"), "{blocks:?}");
 }
 
 /// What nobody could look at, or has no room.

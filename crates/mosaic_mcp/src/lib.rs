@@ -1,8 +1,8 @@
 //! The server of Mosaic for coding agents, and the guides that they read.
 //!
 //! [`run`] speaks the Model Context Protocol over the standard input and output, which is what an agent starts `mosaic mcp` for, and
-//! [`serve_http`] does the same over HTTP. What an agent can do there is what a person can do with the commands of the same names: both
-//! come from `mosaic_tools`. [`install`] writes the guides into the folders where agents look for them.
+//! [`serve_http`] does the same over HTTP. What an agent can do there is what a person can do with the commands of the same names, and
+//! `render`: all of it comes from `mosaic_tools`. [`install`] writes the guides into the folders where agents look for them.
 //!
 //! How it works is described in the README of this crate.
 #![forbid(unsafe_code)]
