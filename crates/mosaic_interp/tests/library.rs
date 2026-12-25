@@ -443,13 +443,26 @@ fn contents() {
     check_in(&project, "main.mos", source, "");
 }
 
-/// Folders of texts. Each file stands behind a line with its path.
+/// Folders of texts.
 #[test]
 fn texts() {
     let source = include_str!("library/texts/main.mos");
+    check_texts(source, include_str!("library/texts/files.txt"));
+}
+
+/// The programs of the design that are made of them.
+#[test]
+fn pages() {
+    let source = include_str!("library/pages/main.mos");
+    check_texts(source, include_str!("library/pages/files.txt"));
+}
+
+/// Tests a program with files beside it. Each of them stands behind a line with its path.
+#[track_caller]
+fn check_texts(source: &str, files: &str) {
     let mut project = Project::single("main.mos", source);
     let package = project.root().expect("the program");
-    for file in include_str!("library/texts/files.txt").split("// file: ").skip(1) {
+    for file in files.split("// file: ").skip(1) {
         let (path, text) = file.split_once('\n').expect("a path");
         project.add_asset(package, path, text);
     }

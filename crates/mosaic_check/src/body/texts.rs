@@ -114,7 +114,10 @@ impl<'a> Body<'_, 'a> {
         let mut is_right = true;
         let mut all = Vec::with_capacity(names.len());
         for (file, name) in names {
-            let path = format!("{}/{file}", folder.path);
+            let path = match folder.path {
+                "" => file.to_string(),
+                folder => format!("{folder}/{file}"),
+            };
             let file = Written {
                 path: &path,
                 wanted: Wanted::Text,
