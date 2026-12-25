@@ -1540,6 +1540,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let mut numbers = Vec::new();
         for (name, value) in cases {
             match value {
+                // An older name often stays beside the new one for the same text.
+                Some(Head::IsText(text)) if texts.contains(text) => {}
                 Some(Head::IsText(text)) => texts.push(text.clone()),
                 Some(Head::IsNumber(value)) => numbers.push((name, value)),
                 _ => return Ok(Type::Float.into()),

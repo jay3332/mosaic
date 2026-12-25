@@ -16,7 +16,7 @@ impl Told {
     /// Everything, for when somebody asks the first time, or when something else lies on top than before.
     pub fn all(&mut self, shown: &mut Shown, title: &str) -> Option<TreeUpdate> {
         // After this only what changes is new.
-        shown.is_another();
+        shown.has_another_on_top();
         let update = shown.top()?.scene().accesskit_tree();
         self.title = shown.window(title).title;
         Some(self.name(update))
@@ -24,7 +24,10 @@ impl Told {
 
     /// What the last frame has changed.
     pub fn changes(&mut self, shown: &mut Shown, title: &str) -> Option<TreeUpdate> {
-        if shown.is_another() || self.root.is_none() || self.title != shown.window(title).title {
+        if shown.has_another_on_top()
+            || self.root.is_none()
+            || self.title != shown.window(title).title
+        {
             return self.all(shown, title);
         }
         let update = shown.top()?.scene().accesskit_update()?;

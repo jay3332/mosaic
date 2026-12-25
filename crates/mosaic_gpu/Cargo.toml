@@ -7,10 +7,18 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Graphics cards with Vulkan, if `MOSAIC_RENDERER=vulkan` is in the environment.
+vulkan = ["dep:mosaic_vulkan"]
+
 [dependencies]
 mosaic_paint.workspace = true
 # The common type for window handles.
 raw-window-handle = "0.6"
+
+# Browsers have no Vulkan, and Apple has Metal.
+[target.'cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))'.dependencies]
+mosaic_vulkan = { path = "../mosaic_vulkan", optional = true }
 
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 libc = "0.2"
@@ -62,6 +70,13 @@ mosaic_interp = { path = "../mosaic_interp" }
 mosaic_ir.workspace = true
 mosaic_scene.workspace = true
 mosaic_shader = { path = "../mosaic_shader" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+mosaic_spirv = { path = "../mosaic_spirv" }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))'.dev-dependencies]
+mosaic_gpu = { path = ".", features = ["vulkan"] }
+mosaic_vulkan = { path = "../mosaic_vulkan", features = ["check"] }
 
 # For the test in a browser: see tests/web.cjs.
 [[example]]

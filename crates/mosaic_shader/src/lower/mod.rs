@@ -32,11 +32,20 @@ pub(super) enum What {
     Global(GlobalId),
 }
 
+/// What a translated function depends on: the shapes of its arguments, and whether it is made for calls from outside, where that is something else.
+type Key = (What, Vec<Shape>, bool);
+
 /// What is known about the loops of a function, or of one round of a loop.
 #[derive(Clone, Copy, Default, Debug)]
 pub(super) struct Loops {
-    /// Rounds that aren't counted while running.
-    pub rounds: u32,
+    /// How many rounds they take at most, all together. The greatest number if that isn't known.
+    pub most: u32,
+    /// Rounds that take place every time. All of them are added to the count at the start.
+    pub always: u32,
+    /// What can keep the next statement from being reached: every condition around it, and whatever may have ended all this before.
+    pub doubts: u32,
+    /// How many rounds there can have been since the count was last compared with the limit.
+    pub unseen: u32,
     /// Whether how often one of them runs depends on something that is computed.
     pub vary: bool,
     /// Whether something leaves the loop around it early.
@@ -64,6 +73,7 @@ struct Origin<'a> {
     body: &'a Expr,
     owner: Option<CompId>,
     changes_self: bool,
+    is_constant: bool,
 }
 
 /// For everything that is computed and its inputs: more members of `mo_Run`, and functions such as `mo_behind`, both in the language.
@@ -81,7 +91,7 @@ pub(crate) struct Lower<'a> {
     pub(crate) problems: Vec<Diagnostic>,
     reported: HashSet<(Span, String)>,
     /// Nothing while it is being made, or if it can't be.
-    made: HashMap<(What, Vec<Shape>), Option<Rc<Instance>>>,
+    made: HashMap<Key, Option<Rc<Instance>>>,
     /// Functions around the one being translated, and where each calls the next one.
     pub(super) active: Vec<(What, Span)>,
     functions: String,
@@ -96,6 +106,14 @@ pub(crate) struct Lower<'a> {
     pub(crate) has_buffers: bool,
     /// Whether helpers can be CUDA's own, and more functions those of the card.
     pub(crate) has_own: bool,
+    /// Whether a compiler reads it that loses products: see `Body::factors`.
+    pub(crate) hides_factors: bool,
+    /// Whether a variable with a list in it changes.
+    pub(super) lists_change: bool,
+    /// Whether loops are counted.
+    pub(crate) counts: bool,
+    /// How many rounds the loops of anything that is called from outside can take. The greatest number if that isn't known.
+    pub(crate) most: u32,
 }
 
 impl<'a> Lower<'a> {
@@ -104,6 +122,10 @@ impl<'a> Lower<'a> {
             has_sight,
             has_buffers: false,
             has_own: false,
+            hides_factors: false,
+            lists_change: false,
+            counts: false,
+            most: 0,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -274,6 +296,7 @@ impl<'a> Lower<'a> {
                     body: &global.value.expr,
                     owner: None,
                     changes_self: false,
+                    is_constant: true,
                 })
             }
             What::Func(id) => {
@@ -285,6 +308,7 @@ impl<'a> Lower<'a> {
                         body,
                         owner: func.owner.map(|(comp, _)| comp),
                         changes_self: func.inout_self,
+                        is_constant: false,
                     }),
                     _ => None,
                 }
@@ -312,7 +336,10 @@ impl<'a> Lower<'a> {
             );
             return None;
         }
-        let key = (what, params);
+        // Only what is called from outside gets its arguments as they were read, and only its loops can be too many for the first time.
+        let is_entry = self.active.is_empty();
+        let (gets_data, counts) = (self.hides_factors && is_entry, self.counts && is_entry);
+        let key = (what, params, gets_data || counts);
         if let Some(made) = self.made.get(&key) {
             return made.clone();
         }
@@ -321,7 +348,9 @@ impl<'a> Lower<'a> {
         let params = key.1.clone();
         let number = self.made.len();
         self.made.insert(key.clone(), None);
-        let made = Body::new(self, origin.locals, origin.owner).function(origin, params, number);
+        let mut body = Body::new(self, origin.locals, origin.owner);
+        body.is_entry = counts;
+        let made = body.function(origin, params, number, gets_data);
         self.active.pop();
         let made = made.map(|(instance, text)| {
             self.functions += &text;
@@ -374,6 +403,7 @@ impl<'a> Lower<'a> {
             }
             return None;
         };
+        self.most = self.most.max(instance.loops.most);
         Some(Function {
             name: instance.name.clone(),
             takes_run: instance.uses_run,
@@ -443,8 +473,12 @@ impl<'a> Lower<'a> {
     pub fn text(&self, language: Language, rounds: u32, sight: Option<Sight>) -> String {
         let buffers = 0..self.shapes.buffers.len();
         let readers: String = buffers.map(|n| self.reader(n, language)).collect();
-        let functions = self.shapes.makers() + &readers + &self.ops + &self.functions;
-        let mut types = self.shapes.types() + "struct mo_Run {\nuint stop;\nuint rounds;\n";
+        let mut functions = self.shapes.makers() + &readers + &self.ops + &self.functions;
+        let apart = language == Language::Glsl && self.lists_change;
+        if !apart {
+            functions = without_apart(&functions);
+        }
+        let mut types = self.shapes.types(apart) + "struct mo_Run {\nuint stop;\nuint rounds;\n";
         for (_, name, shape) in &self.inputs {
             types += &format!("{} {name};\n", self.shapes.name(*shape));
         }
@@ -492,4 +526,11 @@ impl<'a> Lower<'a> {
         ]
         .concat()
     }
+}
+
+/// Takes `mo_apart(…)` away. What was inside has no parentheses.
+fn without_apart(text: &str) -> String {
+    let mut parts = text.split("mo_apart(");
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |out, part| out + &part.replacen(')', "", 1))
 }

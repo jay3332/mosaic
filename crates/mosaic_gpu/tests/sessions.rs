@@ -34,6 +34,7 @@ fn start(source: &str, size: Size, scale: f32) -> Session {
     };
     let options = Options {
         shaders: Some(&mosaic_gpu::SHADERS),
+        spirv: Some(mosaic_spirv::pixel),
         ..Options::default()
     };
     let session = Session::start(program, Box::new(Memory::default()), setup, options);

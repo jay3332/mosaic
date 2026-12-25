@@ -5,6 +5,9 @@
 //!
 //! On Linux and BSD this uses EGL, for X11 and for Wayland; on Windows a copy of ANGLE next to the program, or WGL. In
 //! browsers, the page has one canvas, which `web/gl.js` connects to the program. On macOS and iOS it is Metal.
+//!
+//! With the feature `vulkan` and `MOSAIC_RENDERER=vulkan` in the environment, pictures that aren't shown are painted with Vulkan. If that doesn't
+//! work, everything goes on as without it.
 
 #[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
 mod egl;
@@ -87,15 +90,26 @@ pub fn has_processor() -> bool {
 struct Inner {
     /// Always there until the end.
     renderer: Option<Renderer>,
-    context: Context,
+    /// What has to be current while something is painted. Vulkan has nothing of that kind.
+    context: Option<Context>,
     /// By [`Gpu::lose`].
     lost: bool,
+}
+
+impl Inner {
+    /// Makes the context current, for a window or without one. Returns whether that worked.
+    fn enter(&self, surface: Option<&Surface>) -> bool {
+        match &self.context {
+            Some(context) => context.enter(surface),
+            None => surface.is_none(),
+        }
+    }
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
         let renderer = self.renderer.take();
-        if !self.context.enter(None)
+        if !self.enter(None)
             && let Some(renderer) = renderer
         {
             renderer.abandon();
@@ -261,6 +275,15 @@ impl Gpu {
     pub fn offscreen_through(
         wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>,
     ) -> Result<Self, String> {
+        #[cfg(all(
+            feature = "vulkan",
+            not(any(target_arch = "wasm32", target_vendor = "apple"))
+        ))]
+        if std::env::var_os("MOSAIC_RENDERER").is_some_and(|name| name == "vulkan")
+            && let Ok(device) = crate::vulkan::Vulkan::open()
+        {
+            return Self::without_context(device, wrap);
+        }
         let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
         // SAFETY: this handle stands for the only display there is, or for none.
         Self::with(
@@ -293,7 +316,35 @@ impl Gpu {
         let renderer = Renderer::new(wrap(Box::new(device)))?;
         Ok(Self(Rc::new(RefCell::new(Inner {
             renderer: Some(renderer),
-            context,
+            context: Some(context),
+            lost: false,
+        }))))
+    }
+
+    /// Like `offscreen_through` with Vulkan, but without another way if that doesn't work.
+    #[cfg(all(
+        feature = "vulkan",
+        not(any(target_arch = "wasm32", target_vendor = "apple"))
+    ))]
+    #[doc(hidden)]
+    pub fn vulkan_through(
+        wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>,
+    ) -> Result<Self, String> {
+        Self::without_context(crate::vulkan::Vulkan::open()?, wrap)
+    }
+
+    #[cfg(all(
+        feature = "vulkan",
+        not(any(target_arch = "wasm32", target_vendor = "apple"))
+    ))]
+    fn without_context(
+        device: crate::vulkan::Vulkan,
+        wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>,
+    ) -> Result<Self, String> {
+        let renderer = Renderer::new(wrap(Box::new(device)))?;
+        Ok(Self(Rc::new(RefCell::new(Inner {
+            renderer: Some(renderer),
+            context: None,
             lost: false,
         }))))
     }
@@ -310,7 +361,8 @@ impl Gpu {
 
     /// Whether it can be used for windows of this display.
     pub fn is_for(&self, display: &RawDisplayHandle) -> bool {
-        self.0.borrow().context.is_for(display)
+        let context = &self.0.borrow().context;
+        context.as_ref().is_some_and(|it| it.is_for(display))
     }
 
     /// Frees memory that will be needed again only when something is painted.
@@ -333,17 +385,20 @@ impl Gpu {
         self.enter(None, work)
     }
 
-    /// Makes the context of OpenGL current for other code that uses it, such as kernels of `mosaic_compute`, and returns `false` if it is gone.
-    /// Everything that is bound has to be bound again afterwards. This isn't possible while something is painted.
+    /// Makes the context of OpenGL current for other code that uses it, such as kernels of `mosaic_compute`, and returns `false` if it is gone,
+    /// or if this isn't OpenGL. Everything that is bound has to be bound again afterwards. This isn't possible while something is painted.
     #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
     pub fn make_current(&self) -> bool {
-        self.enter(None, |_| ()).is_ok()
+        self.0.borrow().context.is_some() && self.enter(None, |_| ()).is_ok()
     }
 
     /// Finds a function of OpenGL that belongs to the context, or returns null.
     #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
     pub fn find(&self, name: &std::ffi::CStr) -> *const std::ffi::c_void {
-        self.0.borrow().context.find(name)
+        let context = &self.0.borrow().context;
+        context
+            .as_ref()
+            .map_or(std::ptr::null(), |it| it.find(name))
     }
 
     fn enter<T>(
@@ -352,7 +407,7 @@ impl Gpu {
         work: impl FnOnce(&mut Renderer) -> T,
     ) -> Result<T, Lost> {
         let inner = &mut *self.0.borrow_mut();
-        if inner.lost || !inner.context.enter(surface) {
+        if inner.lost || !inner.enter(surface) {
             return Err(Lost);
         }
         let renderer = inner.renderer.as_mut().ok_or(Lost)?;
@@ -430,8 +485,11 @@ impl Window {
         width: u32,
         height: u32,
     ) -> Result<Self, String> {
-        // SAFETY: the caller promises the same.
-        let surface = unsafe { gpu.0.borrow().context.surface(window, (width, height)) }?;
+        let surface = match &gpu.0.borrow().context {
+            // SAFETY: the caller promises the same.
+            Some(context) => unsafe { context.surface(window, (width, height)) }?,
+            None => return Err("windows need another graphics processor".into()),
+        };
         Ok(Self {
             gpu: gpu.clone(),
             surface,

@@ -235,3 +235,89 @@ fn an_extend_changes_nothing_in_the_packages_below() {
         ["call.arguments: `far` takes no arguments, and is given 1"]
     );
 }
+
+/// Something that can't be made is wrong once it is used. Until then, a program that needs all type arguments, such as the one of `sorted` in a
+/// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
+#[test]
+fn what_nobody_uses_may_be_impossible() {
+    let better = "type Stars = int where self >= 0 && self <= 5\n\
+                  trait Steps { mutating func step() }\n\
+                  extend int: Steps { mutating func step() { self += 1 } }\n\
+                  func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }\n\
+                  export component Better { property stars: Stars = 3; Text(\"${twice(stars)}\") }\n\
+                  export component Level { property at: float; Text(\"$at\") }\n";
+    let program = |shown: &str| {
+        format!(
+            "const names = [\"b\", \"a\"].sorted()\n\
+             component Main {{ Column {{ for name in names {{ Text(name) }}; {shown} }} }}\n\
+             app A {{ title = \"a\"  window Main(title: \"Main\") {{ Main() }} }}\n"
+        )
+    };
+    let errors = |own: String| {
+        let mut project = Project::new();
+        let main = project.add_package("main", "main/");
+        let charts = project.add_package("charts", "charts/");
+        project.add_dependency(main, "charts", charts);
+        project.add_file(main, "main.mos", own);
+        project.add_file(charts, "charts.mos", better);
+        let found = check_all(&project).diagnostics;
+        let errors = found.iter().filter(|d| d.is_error());
+        errors
+            .map(|d| format!("{} in {}", d.code, project.sources().file(d.span.file).path))
+            .collect::<Vec<String>>()
+    };
+    let nothing: [&str; 0] = [];
+    let import = "import charts\n";
+    assert_eq!(
+        errors(import.to_owned() + &program("charts.Level(at: 0.5)")),
+        nothing
+    );
+    assert_eq!(
+        errors(better.to_owned() + &program("Level(at: 0.5)")),
+        nothing
+    );
+    assert_eq!(
+        errors(import.to_owned() + &program("charts.Better()")),
+        ["generic.missing in charts/charts.mos"]
+    );
+    assert_eq!(
+        errors(better.to_owned() + &program("Better()")),
+        ["generic.missing in main/main.mos"]
+    );
+}
+
+/// A default of a package is right there, and wrong for who decodes a text into its type outside of `pixel`.
+#[test]
+fn a_default_is_wrong_where_a_text_is_decoded() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main/");
+    let lights = project.add_package("lights", "lights/");
+    project.add_dependency(main, "lights", lights);
+    let own = "import json\nimport lights\n\
+               component Main { property text: string; Text(match json.decode<lights.Seen>(text) { case ok(seen) => seen.name; case error(_) => \"bad\" }) }\n";
+    project.add_file(main, "main.mos", own);
+    let below = "const plain: image = image.pixels([0, 0, 0, 255], width: 1)\n\
+                 export struct Seen { name: string  level: float = float(plain.value(0.5, 0.5)) }\n";
+    project.add_file(lights, "lights.mos", below);
+    let place = |span: mosaic_base::Span| {
+        let file = project.sources().file(span.file);
+        let text = &file.text[span.start as usize..span.end as usize];
+        format!("{}: {text}", file.path)
+    };
+    let found = check_all(&project).diagnostics;
+    let errors = found.iter().filter(|d| d.is_error()).map(|d| {
+        let labels = d.labels.iter().map(|label| place(label.span));
+        (d.code, place(d.span), labels.collect::<Vec<String>>())
+    });
+    assert_eq!(
+        errors.collect::<Vec<_>>(),
+        [(
+            "gpu.unsupported",
+            "main/main.mos: json.decode<lights.Seen>(text)".to_owned(),
+            vec![
+                "lights/lights.mos: level".to_owned(),
+                "lights/lights.mos: plain.value(0.5, 0.5)".to_owned()
+            ]
+        )]
+    );
+}
