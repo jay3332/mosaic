@@ -31,7 +31,7 @@ Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 So the longest piece takes 6.0 ms instead of 10. Before, only the limit of 4 million items kept it at that: with items that are ten times as expensive it would be 100 ms. A program that asks every 16 ms gets 12 ms of work done at each look, and that is why its job takes 1.8 times as long as before.
 
-These runs are of `321865483`. The last state was measured again when other programs used the card as well and made it slower (mostly 3.4 to 4.1 ns for each item instead of 2.4). The longest call then mostly took 12.0 to 12.8 ms, and with the program from before 33 to 40. With both programs, some calls took 52 to 158 ms, also for a kernel that needs 0.03 ms: something else had the card then.
+These runs are of `321865483`. The last state was measured again at another time, when the card was slower (mostly 3.4 to 4.1 ns for each item instead of 2.4). The longest call then mostly took 12.0 to 12.8 ms, and with the program from before 33 to 40. With both programs, some calls took 52 to 158 ms, also for a kernel that needs 0.03 ms: something else had the card then.
 
 **All kernels**: `speed` with the program from before and with `51a43957c`, one right after the other, 6 threads for each alone. New divided by old, in the middle:
 
