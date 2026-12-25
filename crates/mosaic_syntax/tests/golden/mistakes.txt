@@ -3829,3 +3829,33 @@ service s {
   consume t
   watch a { }
 }
+
+=== use with a condition
+component A {
+  state primary = true
+  Column {
+    Button("a", use if primary { Primary } else { Quiet }, on click => primary = false)
+    Button("a", use if !primary { Danger(tone: 1) })
+    Button("a", use primary && a ? Primary : ui.Quiet)
+    Button("a", use if a { Primary } else if primary { Quiet } else { Danger })
+    Button("a", use if let a = b { Primary })
+    Button("a", use primary)
+  }
+}
+template T for Button {
+  use if primary { Primary } else { Quiet }
+  set pad = 1px
+}
+---
+4:17 error syntax.expected at `use if primary { Primary } else { Quiet }`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+5:17 error syntax.expected at `use if !primary { Danger(tone: 1) }`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+6:17 error syntax.expected at `use primary && a ? Primary : ui.Quiet`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
+7:17 error syntax.expected at `use if a { Primary } else if primary { Quiet } else { Danger }`: `use` names one template, and has no condition
+    note: `when c { use A }` uses it while `c` holds
+8:17 error syntax.expected at `use if let a = b { Primary }`: `use` names one template, and has no condition
+    note: `when c { use A }` uses it while `c` holds
+13:3 error syntax.expected at `use if primary { Primary } else { Quiet }`: `use` names one template, and has no condition
+    fix (Likely): write the condition around it, with `when`
