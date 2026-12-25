@@ -1,6 +1,6 @@
 //! Finding what a ray meets first.
 
-use crate::math::{Bounds, Vec3, vec3};
+use crate::math::{Bounds, Matrix, Vec3, vec3};
 
 /// Everything in one direction from a point.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -16,17 +16,17 @@ impl Ray {
     pub fn at(&self, distance: f32) -> Vec3 {
         self.from + self.to * distance
     }
-}
 
-/// Where a ray meets a triangle.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Meeting {
-    /// How far along the ray.
-    pub distance: f32,
-    /// Which triangle.
-    pub triangle: u32,
-    /// The shares of its second and third corner.
-    pub shares: [f32; 2],
+    /// The same ray in the space of something with this matrix, unless that is flat. Its direction may have another length
+    /// there, so that distances stay the same.
+    pub(crate) fn within(&self, world: &Matrix) -> Option<Self> {
+        let back = world.inverse()?;
+        Some(Self {
+            // The difference first, because both can be far away from the origin.
+            from: back.vector(self.from - world.at),
+            to: back.vector(self.to),
+        })
+    }
 }
 
 /// A ray made ready to be compared with many triangles.
@@ -123,48 +123,60 @@ impl Prepared {
     }
 }
 
-/// A box around some triangles, or around two other boxes.
+/// A box around some things, or around two other boxes.
 #[derive(Clone, Copy)]
 struct Node {
     min: Vec3,
-    /// The first of both boxes, or of the triangles.
+    /// The first of both boxes, or of the things.
     first: u32,
     max: Vec3,
-    /// The number of triangles, or 0 if there are two boxes.
+    /// The number of things, or 0 if there are two boxes.
     count: u32,
 }
 
-/// The triangles of a mesh, sorted into boxes within boxes.
+/// Many things, such as the triangles of a mesh, sorted into boxes within boxes.
 pub(crate) struct Tree {
     nodes: Vec<Node>,
-    triangles: Vec<u32>,
+    /// The numbers of the things, in the order of the boxes that they are in.
+    things: Vec<u32>,
+}
+
+/// Something that looks for a few of the things in a [`Tree`].
+pub(crate) trait Search {
+    /// How promising a box is, or nothing if none of what it looks for can be in it.
+    fn wants(&self, min: Vec3, max: Vec3) -> Option<f32>;
+    /// Looks at one of the things.
+    fn look(&mut self, thing: u32);
 }
 
 /// Where a node is cut is tried at the borders of so many equal parts.
 const PARTS: usize = 12;
-/// Boxes with so few triangles aren't cut.
+/// Boxes with so few things aren't cut.
 const FEW: usize = 4;
 /// After so many cuts, boxes are cut in half, whatever that costs, so that the way down stays short.
 const DEEP: usize = 40;
 
 impl Tree {
+    /// For the triangles of a mesh.
     pub fn new(indices: &[u32], position: impl Fn(u32) -> Vec3) -> Self {
-        let count = indices.len() / 3;
-        let bounds: Vec<Bounds> = indices
-            .as_chunks::<3>()
-            .0
+        let (triangles, _) = indices.as_chunks::<3>();
+        let around = triangles
             .iter()
-            .map(|t| Bounds::of(t.iter().map(|&i| position(i))))
-            .collect();
-        let mut triangles: Vec<u32> = (0..count as u32).collect();
+            .map(|t| Bounds::of(t.iter().map(|&i| position(i))));
+        Self::over(&around.collect::<Vec<_>>())
+    }
+
+    /// For things with these boxes.
+    pub fn over(bounds: &[Bounds]) -> Self {
+        let count = bounds.len();
+        let mut things: Vec<u32> = (0..count as u32).collect();
         let around = |list: &[u32]| {
             list.iter()
                 .fold(Bounds::EMPTY, |b, &t| b.union(bounds[t as usize]))
         };
         let mut nodes = Vec::with_capacity(count / 2 + 1);
-        let all = around(&triangles);
-        // Rays along a side of a box, or through a flat one, must not miss it.
-        let pad = Vec3::splat(all.min.abs().max(all.max.abs()).largest() * 1e-6);
+        let all = around(&things);
+        let pad = slack(&all);
         nodes.push(Node {
             min: all.min - pad,
             first: 0,
@@ -178,8 +190,8 @@ impl Tree {
             if count <= FEW {
                 continue;
             }
-            let list = &mut triangles[first..first + count];
-            let left = cut(list, &bounds, depth);
+            let list = &mut things[first..first + count];
+            let left = cut(list, bounds, depth);
             let child = nodes.len() as u32;
             for (start, list) in [(first, &list[..left]), (first + left, &list[left..])] {
                 let b = around(list);
@@ -194,17 +206,58 @@ impl Tree {
             nodes[node].count = 0;
             open.extend([(child as usize, depth + 1), (child as usize + 1, depth + 1)]);
         }
-        Self { nodes, triangles }
+        Self { nodes, things }
     }
 
-    /// The first triangle that the ray meets.
-    pub fn first(
+    /// The same for things that have moved, but are still next to each other, such as the triangles of a mesh that was bent.
+    /// This takes much less time than a new one.
+    pub fn moved(&self, bounds: impl Fn(u32) -> Bounds) -> Self {
+        let mut nodes = self.nodes.clone();
+        if self.things.is_empty() {
+            return Self {
+                nodes,
+                things: Vec::new(),
+            };
+        }
+        // Boxes come after the one that they are in.
+        for i in (0..nodes.len()).rev() {
+            let Node { first, count, .. } = nodes[i];
+            let first = first as usize;
+            let b = if count > 0 {
+                let own = &self.things[first..first + count as usize];
+                own.iter()
+                    .fold(Bounds::EMPTY, |b, &t| b.union(bounds(t)))
+            } else {
+                let [a, b] = [&nodes[first], &nodes[first + 1]];
+                Bounds {
+                    min: a.min.min(b.min),
+                    max: a.max.max(b.max),
+                }
+            };
+            (nodes[i].min, nodes[i].max) = (b.min, b.max);
+        }
+        let pad = slack(&Bounds {
+            min: nodes[0].min,
+            max: nodes[0].max,
+        });
+        for node in &mut nodes {
+            node.min -= pad;
+            node.max += pad;
+        }
+        Self {
+            nodes,
+            things: self.things.clone(),
+        }
+    }
+
+    /// Calls `look` with all things whose box a ray goes through nearer than a distance, roughly in the order in which it gets
+    /// there. `look` gets this distance, and returns it or a smaller one for the rest.
+    pub fn along(
         &self,
         ray: &Prepared,
         mut farthest: f32,
-        corners: impl Fn(u32) -> [Vec3; 3],
-    ) -> Option<Meeting> {
-        let mut best = None;
+        mut look: impl FnMut(u32, f32) -> f32,
+    ) {
         // Each cut leaves one box for later, and after `DEEP` cuts there can be no more than 32.
         let mut later = [(0.0, 0_u32); DEEP + 33];
         let mut left = 0;
@@ -215,7 +268,7 @@ impl Tree {
         loop {
             let Some((near, node)) = next.take() else {
                 if left == 0 {
-                    return best;
+                    return;
                 }
                 left -= 1;
                 next = Some(later[left]);
@@ -226,15 +279,8 @@ impl Tree {
             }
             let Node { first, count, .. } = self.nodes[node as usize];
             if count > 0 {
-                for &triangle in &self.triangles[first as usize..(first + count) as usize] {
-                    if let Some((distance, shares)) = ray.triangle(corners(triangle), farthest) {
-                        farthest = distance;
-                        best = Some(Meeting {
-                            distance,
-                            triangle,
-                            shares,
-                        });
-                    }
+                for &thing in &self.things[first as usize..(first + count) as usize] {
+                    farthest = look(thing, farthest);
                 }
                 continue;
             }
@@ -253,9 +299,44 @@ impl Tree {
             };
         }
     }
+
+    /// Looks for something in the most promising boxes first.
+    pub fn search(&self, by: &mut impl Search) {
+        let mut open = vec![0_u32];
+        while let Some(node) = open.pop() {
+            let Node {
+                min,
+                first,
+                max,
+                count,
+            } = self.nodes[node as usize];
+            // What was found meanwhile can be enough.
+            if by.wants(min, max).is_none() {
+                continue;
+            }
+            if count > 0 {
+                for &thing in &self.things[first as usize..(first + count) as usize] {
+                    by.look(thing);
+                }
+            } else if !self.things.is_empty() {
+                let wants = |n: u32| by.wants(self.nodes[n as usize].min, self.nodes[n as usize].max);
+                let (a, b) = (wants(first), wants(first + 1));
+                open.extend(if a > b {
+                    [first + 1, first]
+                } else {
+                    [first, first + 1]
+                });
+            }
+        }
+    }
 }
 
-/// Sorts triangles into two groups that are cheap to look through, and says how many are in the first one.
+/// How much larger boxes have to be, because rays along a side of one, or through a flat one, must not miss it.
+fn slack(all: &Bounds) -> Vec3 {
+    Vec3::splat(all.min.abs().max(all.max.abs()).largest() * 1e-6)
+}
+
+/// Sorts things into two groups that are cheap to look through, and says how many are in the first one.
 fn cut(list: &mut [u32], bounds: &[Bounds], depth: usize) -> usize {
     let center = |t: u32| bounds[t as usize].min + bounds[t as usize].max;
     let centers = Bounds::of(list.iter().map(|&t| center(t)));
@@ -342,6 +423,18 @@ mod tests {
         std::array::from_fn(|i| mesh.vertices()[mesh.indices()[t as usize * 3 + i] as usize].at)
     }
 
+    fn first(tree: &Tree, mesh: &Mesh, ray: &Prepared, farthest: f32) -> Option<f32> {
+        let mut best = None;
+        tree.along(ray, farthest, |t, farthest| {
+            let Some((distance, _)) = ray.triangle(corners(mesh, t), farthest) else {
+                return farthest;
+            };
+            best = Some(distance);
+            distance
+        });
+        best
+    }
+
     fn slow(mesh: &Mesh, ray: &Prepared) -> Option<f32> {
         (0..mesh.triangles() as u32).fold(None, |best: Option<f32>, t| {
             let farthest = best.unwrap_or(f32::INFINITY);
@@ -375,10 +468,35 @@ mod tests {
                     random.point(8.0) - from
                 };
                 let ray = Prepared::new(&Ray { from, to }, i % 2 == 0);
-                let found = mesh
-                    .tree()
-                    .first(&ray, f32::INFINITY, |t| corners(&mesh, t));
-                assert_eq!(found.map(|m| m.distance), slow(&mesh, &ray));
+                let found = first(mesh.tree(), &mesh, &ray, f32::INFINITY);
+                assert_eq!(found, slow(&mesh, &ray));
+            }
+        }
+    }
+
+    /// A tree whose triangles moved still finds the first one.
+    #[test]
+    fn trees_that_moved() {
+        let mut random = Random(9);
+        for count in [1, 7, 900] {
+            let parts = |random: &mut Random| Parts {
+                positions: (0..count)
+                    .flat_map(|_| {
+                        let center = random.point(10.0);
+                        [0; 3].map(|_| center + random.point(2.0))
+                    })
+                    .collect(),
+                ..Parts::default()
+            };
+            let (old, new) = (parts(&mut random), parts(&mut random));
+            let (old, new) = (Mesh::new(old).unwrap(), Mesh::new(new).unwrap());
+            let tree = old.tree().moved(|t| Bounds::of(corners(&new, t)));
+            for _ in 0..500 {
+                let from = random.point(20.0);
+                let to = random.point(8.0) - from;
+                let ray = Prepared::new(&Ray { from, to }, false);
+                let found = first(&tree, &new, &ray, f32::INFINITY);
+                assert_eq!(found, slow(&new, &ray));
             }
         }
     }
@@ -406,11 +524,10 @@ mod tests {
             };
             let look = |front| {
                 let ray = Prepared::new(&ray, front);
-                mesh.tree()
-                    .first(&ray, f32::INFINITY, |t| corners(&mesh, t))
+                first(mesh.tree(), &mesh, &ray, f32::INFINITY)
             };
-            let hit = look(false).unwrap_or_else(|| panic!("{to:?}"));
-            assert!((hit.distance - 1.0).abs() < 0.01);
+            let distance = look(false).unwrap_or_else(|| panic!("{to:?}"));
+            assert!((distance - 1.0).abs() < 0.01);
             // From inside only backs can be seen.
             assert_eq!(look(true), None);
         }
@@ -429,10 +546,12 @@ mod tests {
             to: vec3(0.0, 0.0, -1.0),
         };
         let ray = Prepared::new(&ray, true);
-        let hit = mesh.tree().first(&ray, 9.0, |t| corners(&mesh, t));
-        assert!(hit.is_some_and(|h| (h.distance - 5.0).abs() < 1e-5));
-        assert_eq!(mesh.tree().first(&ray, 4.0, |t| corners(&mesh, t)), None);
+        let look = |mesh: &Mesh, farthest| first(mesh.tree(), mesh, &ray, farthest);
+        assert!(look(&mesh, 9.0).is_some_and(|d| (d - 5.0).abs() < 1e-5));
+        assert_eq!(look(&mesh, 4.0), None);
         let empty = Mesh::new(Parts::default()).unwrap();
-        assert_eq!(empty.tree().first(&ray, 9.0, |_| one), None);
+        assert_eq!(look(&empty, 9.0), None);
+        let moved = empty.tree().moved(|_| Bounds::of(one));
+        moved.along(&ray, 9.0, |_, _| panic!("there is nothing in it"));
     }
 }

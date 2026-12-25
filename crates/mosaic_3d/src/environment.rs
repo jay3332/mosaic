@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::Error;
 use crate::math::{Vec3, exp2, log2, sin_cos, vec3};
 use crate::mesh::new_id;
-use crate::threads::{share, threads};
+use crate::threads::{Work, threads};
 
 /// Texels per row of the sheet.
 pub(crate) const SHEET_WIDTH: usize = 512;
@@ -80,7 +80,7 @@ impl Square {
     fn new(size: usize, light: impl Fn(Vec3) -> Vec3 + Sync) -> Self {
         let mut texels = vec![Vec3::ZERO; (size + 1) * (size + 1)];
         let rows: Vec<_> = texels.chunks_mut(size + 1).map(Mutex::new).collect();
-        share(rows.len(), threads(), |y| {
+        Work::new(threads(), &|| false).share(rows.len(), |y| {
             let mut row = rows[y].lock().unwrap_or_else(|e| e.into_inner());
             for (x, texel) in row.iter_mut().enumerate() {
                 *texel = light(Self::direction(size, x, y).normalized());

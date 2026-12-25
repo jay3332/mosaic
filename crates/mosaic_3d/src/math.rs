@@ -273,6 +273,23 @@ impl Turn {
         Self::from_axes(right, back.cross(right), back)
     }
 
+    /// The shortest turn after which what pointed up points in a direction.
+    fn rising(direction: Vec3) -> Self {
+        let d = direction.normalized_or(Vec3::Y);
+        // Half of the turn is that to the middle between both, whose parts are these.
+        let aside = d.x * d.x + d.z * d.z;
+        let up = if d.y < 0.0 {
+            // The same without the difference of two nearly equal numbers.
+            aside / (1.0 - d.y)
+        } else {
+            1.0 + d.y
+        };
+        if aside == 0.0 && d.y < 0.0 {
+            return Self([1.0, 0.0, 0.0, 0.0]);
+        }
+        Self([d.z, 0.0, -d.x, up]).normalized()
+    }
+
     /// The turn that takes the axes to these three, which have length 1 and right angles to each other.
     pub fn from_axes(x: Vec3, y: Vec3, z: Vec3) -> Self {
         // Shepperd's method: divides by the largest part, so that the result is exact.
@@ -387,6 +404,17 @@ impl Place {
         Self {
             at: vec3(x, y, z),
             ..Self::ORIGIN
+        }
+    }
+
+    /// That of a [`Mesh::cylinder`](crate::Mesh::cylinder) with a radius of 1 and a height of 1 that goes from one point to
+    /// another with a radius, as a rod.
+    pub fn rod(from: Vec3, to: Vec3, radius: f32) -> Self {
+        let way = to - from;
+        Self {
+            at: from.mix(to, 0.5),
+            turn: Turn::rising(way),
+            scale: vec3(radius, way.length(), radius),
         }
     }
 
@@ -713,6 +741,33 @@ impl Bounds {
     }
 }
 
+/// The largest value in a box of something that changes evenly: how much with X, Y and Z, and what it is at the origin.
+pub(crate) fn most([x, y, z, rest]: [f32; 4], min: Vec3, max: Vec3) -> f32 {
+    let far = |k: f32, min: f32, max: f32| if k > 0.0 { k * max } else { k * min };
+    far(x, min.x, max.x) + far(y, min.y, max.y) + far(z, min.z, max.z) + rest
+}
+
+/// The places of items in the order of their keys, the smallest first, and those with equal keys as they come.
+///
+/// Every type that is sorted takes 5 kB in a program, so this sorts one that is for everything.
+pub(crate) fn order(keys: impl Iterator<Item = f32>) -> Vec<usize> {
+    let mut all: Vec<u64> = keys
+        .enumerate()
+        .map(|(i, key)| {
+            // The bits of floating-point numbers are in order already, only negative ones are the wrong way around.
+            let bits = key.to_bits();
+            let bits = if bits >> 31 == 0 {
+                bits | 1 << 31
+            } else {
+                !bits
+            };
+            u64::from(bits) << 32 | i as u64
+        })
+        .collect();
+    all.sort_unstable();
+    all.into_iter().map(|v| v as u32 as usize).collect()
+}
+
 /// Sine and cosine of an angle in degrees. Exact for multiples of 90.
 pub fn sin_cos(degrees: f64) -> (f64, f64) {
     if !degrees.is_finite() {
@@ -933,6 +988,28 @@ mod tests {
             assert!(close(turn.apply(-Vec3::Z), d.normalized()), "{d:?}");
             assert!(turn.apply(Vec3::Y).y >= -1e-6);
             assert!(turn.apply(Vec3::X).y.abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn rods_go_from_one_point_to_another() {
+        let points = [
+            vec3(0.0, 0.0, 0.0),
+            vec3(0.0, 3.0, 0.0),
+            vec3(0.0, -2.0, 0.0),
+            vec3(1e-4, -2.0, 0.0),
+            vec3(1.0, -4e3, 2.0),
+            vec3(-3.0, 0.0, 0.5),
+        ];
+        for from in points {
+            for to in points {
+                let m = Place::rod(from, to, 0.25).matrix();
+                let near = |a: Vec3, b: Vec3| (a - b).length() <= 1e-6 * (from.length() + to.length());
+                assert!(near(m.point(vec3(0.0, -0.5, 0.0)), from), "{from:?} {to:?}");
+                assert!(near(m.point(vec3(0.0, 0.5, 0.0)), to), "{from:?} {to:?}");
+                assert!((m.x.length() - 0.25).abs() < 1e-6 && (m.z.length() - 0.25).abs() < 1e-6);
+                assert!(m.determinant() >= 0.0);
+            }
         }
     }
 

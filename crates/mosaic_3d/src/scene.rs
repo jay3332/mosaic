@@ -2,13 +2,16 @@
 
 use std::sync::Arc;
 
+use mosaic_paint::Rect;
+
 use crate::environment::Environment;
-use crate::hit::{Prepared, Ray};
+use crate::hit::{Prepared, Ray, Tree};
 use crate::light::Light;
-use crate::material::Material;
-use crate::math::{Bounds, Matrix, Place, Turn, Vec3};
+use crate::material::{Cover, Material};
+use crate::math::{Bounds, Matrix, Place, Turn, Vec3, order};
 use crate::mesh::{Mesh, Vertex, new_id};
 use crate::model::{Model, Playing, Pose};
+use crate::outline::Outline;
 use crate::particles::{Bearing, Particles};
 use crate::view::View;
 
@@ -79,7 +82,7 @@ pub(crate) struct Item {
     pub mesh: Arc<Mesh>,
     pub pose: Option<Arc<Pose>>,
     pub material: Arc<Material>,
-    /// Where it is in the object.
+    /// Where it is in the thing.
     own: Matrix,
     pub world: Matrix,
     /// In the world, around all copies.
@@ -99,33 +102,88 @@ impl Item {
             .map_or(self.mesh.vertices(), |p| &p.vertices)
     }
 
-    /// The positions of a triangle's corners, before they are moved into the world.
-    fn corners(&self, triangle: u32) -> [Vec3; 3] {
-        let (vertices, i) = (self.vertices(), triangle as usize * 3);
-        std::array::from_fn(|k| vertices[self.mesh.indices()[i + k] as usize].at)
+    fn triangle(&self, number: u32) -> [&Vertex; 3] {
+        let (vertices, i) = (self.vertices(), number as usize * 3);
+        std::array::from_fn(|k| &vertices[self.mesh.indices()[i + k] as usize])
+    }
+
+    /// For finding its triangles.
+    fn tree(&self) -> &Tree {
+        match &self.pose {
+            None => self.mesh.tree(),
+            Some(pose) => pose.tree(&self.mesh),
+        }
     }
 }
 
+/// How much of something is there, because of its own opacity and that of everything that it is in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Fade {
+    /// All of these multiplied.
+    pub part: f32,
+    /// The number of the innermost object of these that isn't there completely, or 0 without one.
+    pub layer: u32,
+}
+
+impl Fade {
+    /// All of it is there.
+    pub const NONE: Self = Self {
+        part: 1.0,
+        layer: 0,
+    };
+}
+
+/// Objects one after the other: the first and the last one.
+#[derive(Clone, Copy, Default)]
+struct List {
+    first: Option<u32>,
+    last: Option<u32>,
+}
+
+#[derive(Clone)]
 struct Object {
     thing: Thing,
     place: Place,
+    /// Where the thing is in the object.
+    own_place: Place,
+    opacity: f32,
     visible: bool,
     parent: Option<u32>,
-    children: Vec<u32>,
+    /// The ones before and after it in the same object.
+    previous: Option<u32>,
+    next: Option<u32>,
+    children: List,
     /// Its matrix is out of date, also for its children.
     moved: bool,
     /// What it is has changed.
     new: bool,
     world: Matrix,
+    fade: Fade,
     items: Vec<Item>,
-    /// Lights, and where they are in the object.
+    /// Lights, and where they are in the thing.
     lights: Vec<(Light, Matrix)>,
 }
 
+#[derive(Clone)]
 struct Slot {
     round: u32,
     object: Option<Object>,
 }
+
+/// One of the meshes to paint: the object, which of its items, and which copy of that.
+type Which = (u32, u32, u32);
+
+/// Boxes around everything that rays can meet.
+struct Boxes {
+    tree: Tree,
+    around: Vec<Which>,
+}
+
+/// After so many rays, those that follow are worth a tree. Until then every box is looked at.
+const SEVERAL: u32 = 16;
+/// How far something has to be before a place to hide it, as a part of the distance from the viewer. Numbers aren't exact
+/// enough to say which of two things is in front if they are nearer to each other.
+const BEFORE: f32 = 0.01;
 
 /// Where a ray meets something.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -147,11 +205,15 @@ pub struct Hit {
 }
 
 /// Things in space.
+///
+/// A copy is made quickly, because meshes, materials and models are shared, and another thread can paint it while this one
+/// changes.
+#[derive(Clone)]
 pub struct Scene {
     slots: Vec<Slot>,
     free: Vec<u32>,
     /// Objects that aren't in others.
-    roots: Vec<u32>,
+    roots: List,
     /// Light from all around, if there is any.
     environment: Option<Arc<Environment>>,
     environment_strength: f32,
@@ -159,6 +221,12 @@ pub struct Scene {
     version: u64,
     /// Something changed since `update`.
     changed: bool,
+    /// For each object with an opacity, the number of the one that it is in, or 0 without one. Outer ones come first, and the
+    /// first one of all stands for the whole scene.
+    layers: Vec<u32>,
+    /// How many rays there were since the last change, and what is made for more of them.
+    rays: u32,
+    boxes: Option<Arc<Boxes>>,
 }
 
 impl Default for Scene {
@@ -173,16 +241,19 @@ impl Scene {
         Self {
             slots: Vec::new(),
             free: Vec::new(),
-            roots: Vec::new(),
+            roots: List::default(),
             environment: None,
             environment_strength: 1.0,
             environment_turn: 0.0,
             version: new_id(),
             changed: false,
+            layers: vec![0],
+            rays: 0,
+            boxes: None,
         }
     }
 
-    /// A number that is different after every change, and in every scene.
+    /// A number that is different after every change, and in every scene. A copy has the same one until either is changed.
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -190,6 +261,8 @@ impl Scene {
     fn touch(&mut self) {
         self.version = new_id();
         self.changed = true;
+        self.rays = 0;
+        self.boxes = None;
     }
 
     fn get(&self, id: Id) -> Option<&Object> {
@@ -206,6 +279,11 @@ impl Scene {
     fn at(&self, index: u32) -> &Object {
         let slot = &self.slots[index as usize];
         slot.object.as_ref().expect("listed objects are there")
+    }
+
+    fn at_mut(&mut self, index: u32) -> &mut Object {
+        let slot = &mut self.slots[index as usize];
+        slot.object.as_mut().expect("listed objects are there")
     }
 
     /// Adds something at the origin, or at a place.
@@ -225,15 +303,21 @@ impl Scene {
     }
 
     fn insert(&mut self, parent: Option<u32>, thing: Thing, place: Place) -> Id {
+        let previous = self.list(parent).last;
         let object = Object {
             thing,
             place,
+            own_place: Place::ORIGIN,
+            opacity: 1.0,
             visible: true,
             parent,
-            children: Vec::new(),
+            previous,
+            next: None,
+            children: List::default(),
             moved: true,
             new: true,
             world: Matrix::IDENTITY,
+            fade: Fade::NONE,
             items: Vec::new(),
             lights: Vec::new(),
         };
@@ -247,34 +331,47 @@ impl Scene {
         let slot = &mut self.slots[index as usize];
         slot.object = Some(object);
         let round = slot.round;
-        self.siblings(parent).push(index);
+        self.join(parent, previous, Some(index));
+        self.join(parent, Some(index), None);
         self.touch();
         Id { index, round }
     }
 
-    /// The list that an object with this parent is in.
-    fn siblings(&mut self, parent: Option<u32>) -> &mut Vec<u32> {
+    /// The list that objects with this parent are in.
+    fn list(&mut self, parent: Option<u32>) -> &mut List {
         match parent {
             None => &mut self.roots,
-            Some(p) => {
-                let object = self.slots[p as usize].object.as_mut();
-                &mut object.expect("parents are there").children
-            }
+            Some(p) => &mut self.at_mut(p).children,
         }
     }
 
-    /// Removes an object and everything in it.
+    /// Makes two objects with the same parent neighbors. Without one of them, the other one is the first or the last.
+    fn join(&mut self, parent: Option<u32>, one: Option<u32>, next: Option<u32>) {
+        match one {
+            None => self.list(parent).first = next,
+            Some(i) => self.at_mut(i).next = next,
+        }
+        match next {
+            None => self.list(parent).last = one,
+            Some(i) => self.at_mut(i).previous = one,
+        }
+    }
+
+    /// Removes an object and everything in it. How long that takes doesn't depend on what else is there.
     pub fn remove(&mut self, id: Id) {
         let Some(object) = self.get(id) else { return };
-        let parent = object.parent;
-        self.siblings(parent).retain(|&i| i != id.index);
+        let (parent, previous, next) = (object.parent, object.previous, object.next);
+        self.join(parent, previous, next);
         let mut open = vec![id.index];
         while let Some(i) = open.pop() {
             let slot = &mut self.slots[i as usize];
             if let Some(object) = slot.object.take() {
-                open.extend(object.children);
                 slot.round = slot.round.wrapping_add(1);
                 self.free.push(i);
+                open.extend(object.children.first);
+                if i != id.index {
+                    open.extend(object.next);
+                }
             }
         }
         self.touch();
@@ -326,6 +423,33 @@ impl Scene {
         }
     }
 
+    /// Moves, turns and scales only what the object itself is, and not what is in it: for the size of a shape, or for another
+    /// point around which it turns. One [`Mesh::sphere`] with a radius of 1 is enough for all balls this way, whatever their
+    /// size, and all of them are painted at once.
+    pub fn set_own_place(&mut self, id: Id, place: impl Into<Place>) {
+        let place = place.into();
+        if let Some(object) = self.get_mut(id)
+            && object.own_place != place
+        {
+            object.own_place = place;
+            object.moved = true;
+            self.touch();
+        }
+    }
+
+    /// How much of an object is there, from 0 to 1, with everything in it together: nothing of the inside shows through what
+    /// is around it. Its lights get weaker too, and so does its shadow. Rays meet it all the same.
+    pub fn set_opacity(&mut self, id: Id, opacity: f32) {
+        // Also for what isn't a number.
+        let opacity = if opacity > 0.0 { opacity.min(1.0) } else { 0.0 };
+        if let Some(object) = self.get_mut(id)
+            && object.opacity != opacity
+        {
+            object.opacity = opacity;
+            self.touch();
+        }
+    }
+
     /// Shows or hides an object, and everything in it.
     pub fn set_visible(&mut self, id: Id, visible: bool) {
         if let Some(object) = self.get_mut(id)
@@ -370,13 +494,11 @@ impl Scene {
         if !std::mem::take(&mut self.changed) {
             return;
         }
+        self.layers.truncate(1);
         // Parents before children.
-        let mut open: Vec<(u32, Matrix, bool)> = self
-            .roots
-            .iter()
-            .map(|&i| (i, Matrix::IDENTITY, false))
-            .collect();
-        while let Some((index, parent, moved)) = open.pop() {
+        let mut open = vec![(self.roots.first, Matrix::IDENTITY, false, Fade::NONE)];
+        while let Some((next, parent, moved, fade)) = open.pop() {
+            let Some(index) = next else { continue };
             let slot = &mut self.slots[index as usize];
             let id = Id {
                 index,
@@ -385,6 +507,15 @@ impl Scene {
             let Some(object) = &mut slot.object else {
                 continue;
             };
+            open.push((object.next, parent, moved, fade));
+            object.fade = fade;
+            if object.opacity < 1.0 {
+                object.fade = Fade {
+                    part: fade.part * object.opacity,
+                    layer: self.layers.len() as u32,
+                };
+                self.layers.push(fade.layer);
+            }
             let moved = std::mem::take(&mut object.moved) || moved;
             if moved {
                 object.world = parent * object.place.matrix();
@@ -393,66 +524,153 @@ impl Scene {
             if new {
                 object.refresh(id);
             }
-            let world = object.world;
             if new || moved {
+                let thing = object.world * object.own_place.matrix();
                 for item in &mut object.items {
-                    item.settle(&world);
+                    item.settle(&thing);
                 }
             }
-            open.extend(object.children.iter().map(|&c| (c, world, moved)));
+            open.push((object.children.first, object.world, moved, object.fade));
         }
     }
 
-    /// Everything that isn't hidden, in the order of the scene. Needs `update` before.
-    fn visible(&self) -> impl Iterator<Item = &Object> {
-        let mut open: Vec<u32> = self.roots.iter().rev().copied().collect();
+    /// Everything that isn't hidden, in the order of the scene, or only one object and what is in it. Needs `update` before.
+    fn visible(&self, within: Option<u32>) -> impl Iterator<Item = (u32, &Object)> {
+        let mut next = within.or(self.roots.first);
         std::iter::from_fn(move || {
             loop {
-                let object = self.at(open.pop()?);
+                let index = next?;
+                let object = self.at(index);
+                next = object.children.first.filter(|_| object.visible);
+                // After the last one in something comes what is after that.
+                let mut last = index;
+                while next.is_none() && Some(last) != within {
+                    let object = self.at(last);
+                    next = object.next;
+                    let Some(parent) = object.parent else { break };
+                    last = parent;
+                }
                 if object.visible {
-                    open.extend(object.children.iter().rev());
-                    return Some(object);
+                    return Some((index, object));
                 }
             }
         })
     }
 
-    /// All meshes to paint. Needs `update` before.
-    pub(crate) fn items(&self) -> impl Iterator<Item = &Item> {
-        self.visible().flat_map(|o| &o.items)
+    /// For each object with an opacity that isn't 1, in which of these it is: see [`Fade::layer`]. Needs `update` before.
+    pub(crate) fn layers(&self) -> &[u32] {
+        &self.layers
     }
 
+    /// All meshes to paint, and how much of them is there. Needs `update` before.
+    pub(crate) fn items(&self) -> impl Iterator<Item = (&Item, Fade)> {
+        let all = self.visible(None);
+        all.flat_map(|(_, o)| o.items.iter().map(|item| (item, o.fade)))
+    }
     /// All lights, with their matrices. Needs `update` before.
     pub(crate) fn lights(&self) -> impl Iterator<Item = (Light, Matrix)> {
-        self.visible()
-            .flat_map(|o| o.lights.iter().map(|(light, own)| (*light, o.world * *own)))
+        self.visible(None).flat_map(|(_, o)| {
+            o.lights.iter().map(|(light, own)| {
+                let light = Light {
+                    strength: light.strength * o.fade.part,
+                    ..*light
+                };
+                (light, o.world * o.own_place.matrix() * *own)
+            })
+        })
     }
 
-    /// The box around everything that can be seen.
+    /// Whether something is there, and neither it nor anything that it is in is hidden.
+    fn is_shown(&self, id: Id) -> bool {
+        let mut next = self.get(id);
+        while let Some(object) = next {
+            if !object.visible {
+                return false;
+            }
+            next = object.parent.map(|p| self.at(p));
+        }
+        self.contains(id)
+    }
+
+    /// The box around everything that isn't hidden, apart from what shows only shadows.
     pub fn bounds(&mut self) -> Bounds {
         self.update();
-        self.items()
+        self.around(None)
+    }
+
+    /// The box around an object and everything in it, in the world, as in [`Scene::bounds`].
+    pub fn bounds_of(&mut self, id: Id) -> Bounds {
+        self.update();
+        if self.is_shown(id) {
+            self.around(Some(id.index))
+        } else {
+            Bounds::EMPTY
+        }
+    }
+
+    fn around(&self, within: Option<u32>) -> Bounds {
+        let items = self.visible(within).flat_map(|(_, o)| &o.items);
+        items
+            .filter(|item| item.material.cover != Cover::Shadow)
             .fold(Bounds::EMPTY, |b, item| b.union(item.bounds))
     }
 
-    /// The first thing that a ray meets. Sides that can't be seen, and what has no opacity at all, are left out.
-    pub fn hit(&mut self, ray: &Ray) -> Option<Hit> {
+    /// The smallest upright rectangle around what a picture shows of an object and everything in it, if nothing else is
+    /// before it: in pixels from the upper left corner, and never beyond the edges. Nothing if none of it can be seen there.
+    /// What shows only shadows doesn't count, but holes and what has no opacity do.
+    pub fn area_in(&mut self, id: Id, view: &View) -> Option<Rect> {
         self.update();
+        if !self.is_shown(id) {
+            return None;
+        }
+        let mut outline = Outline::new(view);
+        let toward = view.camera.place.turn.normalized();
+        for item in self.visible(Some(id.index)).flat_map(|(_, o)| &o.items) {
+            if item.material.cover == Cover::Shadow {
+                continue;
+            }
+            for copy in 0..item.copies() {
+                let world = item.matrix(copy, toward);
+                outline.add(item.tree(), &world, item.material.both_sides, |t| {
+                    item.triangle(t).map(|v| v.at)
+                });
+            }
+        }
+        outline.rect()
+    }
+
+    /// Takes places in an object to the world, however it and everything that it is in are placed. Its inverse takes a
+    /// [`Hit`] to the object.
+    pub fn matrix(&mut self, id: Id) -> Option<Matrix> {
+        self.update();
+        self.get(id).map(|o| o.world)
+    }
+
+    /// The first thing that a ray meets, however little opacity it has. A ray goes through sides that can't be seen, holes,
+    /// particles, and what shows only shadows.
+    pub fn hit(&mut self, ray: &Ray) -> Option<Hit> {
+        self.hit_where(ray, &|_| true)
+    }
+
+    /// The same, but the ray also goes through every object that doesn't count, with everything in it.
+    pub fn hit_where(&mut self, ray: &Ray, counts: &dyn Fn(Id) -> bool) -> Option<Hit> {
         let to = ray.to.normalized();
         if to == Vec3::ZERO || !ray.from.is_finite() {
             return None;
         }
         let ray = Ray { to, ..*ray };
-        let world = Prepared::new(&ray, false);
-        let mut best: Option<Hit> = None;
-        for item in self.items() {
-            let farthest = best.map_or(f32::INFINITY, |h| h.distance);
-            let passable = item.passable || item.material.color[3] <= 0.0;
-            if passable || !world.meets(&item.bounds, farthest) {
-                continue;
+        let toward = Turn::looking(to, Vec3::Y);
+        let mut best = None;
+        self.along(&ray, f32::INFINITY, &mut |scene, item, copy, farthest| {
+            if !scene.counts(item.object, counts) {
+                return farthest;
             }
-            best = item.hit(&ray, farthest).or(best);
-        }
+            let Some(hit) = item.hit(copy, &item.matrix(copy, toward), &ray, farthest) else {
+                return farthest;
+            };
+            best = Some(hit);
+            hit.distance
+        });
         best
     }
 
@@ -460,22 +678,116 @@ impl Scene {
     pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
         self.hit(&view.ray(x, y))
     }
+
+    /// Whether the viewer can see a place, because it is ahead and nothing is before it: nothing that is at least 1 % nearer,
+    /// because numbers aren't exact enough to say more. What can be seen through hides nothing, and neither does something
+    /// closed that the place is in. The place may be beside the picture.
+    pub fn is_seen(&mut self, at: Vec3, view: &View) -> bool {
+        let Some(point) = view.point(at) else {
+            return false;
+        };
+        let camera = view.camera.place;
+        // To the viewer, from as far behind the place as something has to be before it.
+        let to = if view.is_wide() {
+            camera.at - at
+        } else {
+            camera.turn.normalized().apply(Vec3::Z) * point.z
+        };
+        let ray = Ray {
+            from: at - to * BEFORE,
+            to,
+        };
+        let toward = Turn::looking(to, Vec3::Y);
+        let mut seen = true;
+        self.along(&ray, 1.0 + BEFORE, &mut |scene, item, copy, farthest| {
+            let covers = matches!(item.material.cover, Cover::Whole | Cover::Cut(_));
+            let whole = scene.at(item.object.index).fade.layer == 0;
+            seen &= !(covers && whole && item.hides(copy, &item.matrix(copy, toward), &ray));
+            // Nothing is nearer than nothing, so this is the end.
+            if seen { farthest } else { 0.0 }
+        });
+        seen
+    }
+
+    /// Whether an object and everything that it is in count.
+    fn counts(&self, id: Id, counts: &dyn Fn(Id) -> bool) -> bool {
+        let mut next = Some(id.index);
+        while let Some(index) = next {
+            let round = self.slots[index as usize].round;
+            if !counts(Id { index, round }) {
+                return false;
+            }
+            next = self.at(index).parent;
+        }
+        true
+    }
+
+    /// Calls `look` with everything whose box a ray goes through nearer than a distance, and with which of its copies that is.
+    /// `look` gets this distance, and returns it or a smaller one for the rest.
+    fn along(
+        &mut self,
+        ray: &Ray,
+        mut farthest: f32,
+        look: &mut dyn FnMut(&Self, &Item, usize, f32) -> f32,
+    ) {
+        self.update();
+        self.rays = self.rays.saturating_add(1);
+        if self.rays == SEVERAL {
+            self.boxes = Some(Arc::new(self.all_boxes()));
+        }
+        let ray = Prepared::new(ray, false);
+        if let Some(boxes) = &self.boxes {
+            boxes.tree.along(&ray, farthest, |i, farthest| {
+                let (object, item, copy) = boxes.around[i as usize];
+                let item = &self.at(object).items[item as usize];
+                look(self, item, copy as usize, farthest)
+            });
+            return;
+        }
+        for item in self.visible(None).flat_map(|(_, o)| &o.items) {
+            if item.is_passed() || !ray.meets(&item.bounds, farthest) {
+                continue;
+            }
+            for copy in 0..item.copies() {
+                if item.stamps.is_none() || ray.meets(&item.bounds_of(copy), farthest) {
+                    farthest = look(self, item, copy, farthest);
+                }
+            }
+        }
+    }
+
+    fn all_boxes(&self) -> Boxes {
+        let (mut around, mut bounds) = (Vec::new(), Vec::new());
+        for (index, object) in self.visible(None) {
+            for (i, item) in object.items.iter().enumerate() {
+                if item.is_passed() {
+                    continue;
+                }
+                for copy in 0..item.copies() {
+                    let b = item.bounds_of(copy);
+                    if !b.is_empty() {
+                        around.push((index, i as u32, copy as u32));
+                        bounds.push(b);
+                    }
+                }
+            }
+        }
+        Boxes {
+            tree: Tree::over(&bounds),
+            around,
+        }
+    }
 }
 
 impl Item {
-    /// Finds its place in the world, where its object has this matrix.
-    fn settle(&mut self, object: &Matrix) {
-        self.world = *object * self.own;
-        let mut own = self.own_bounds();
-        // Those that face the viewer can be turned in any way.
-        if self.facing {
-            let r = Vec3::splat(own.min.length().max(own.max.length()));
-            own = Bounds { min: -r, max: r };
-        }
+    /// Finds its place in the world, where its thing has this matrix.
+    fn settle(&mut self, thing: &Matrix) {
+        self.world = *thing * self.own;
+        let own = self.any_bounds();
         self.bounds = match &self.stamps {
-            None => own.transformed(&self.world),
+            None => placed(&own, &self.world),
             Some(stamps) => stamps.iter().fold(Bounds::EMPTY, |b, (m, _)| {
-                b.union(own.transformed(&(self.world * *m)))
+                b.union(placed(&own, &(self.world * *m)))
             }),
         };
     }
@@ -485,70 +797,91 @@ impl Item {
         self.pose.as_ref().map_or(self.mesh.bounds(), |p| p.bounds)
     }
 
-    /// The first of its copies that a ray meets. Those that face the viewer face the ray.
-    fn hit(&self, ray: &Ray, farthest: f32) -> Option<Hit> {
-        let Some(stamps) = &self.stamps else {
-            return self.hit_at(&self.world, ray, farthest);
-        };
-        let mut best: Option<Hit> = None;
+    /// The same, but large enough for every turn if it faces the viewer.
+    fn any_bounds(&self) -> Bounds {
         let own = self.own_bounds();
-        let prepared = Prepared::new(ray, false);
-        for (index, (matrix, color)) in stamps.iter().enumerate() {
-            let mut world = self.world * *matrix;
-            if self.facing {
-                let toward = Turn::looking(ray.to, Vec3::Y);
-                world = facing(&world, matrix, toward.apply(Vec3::X), toward.apply(Vec3::Y));
-            }
-            let farthest = best.map_or(farthest, |h| h.distance);
-            if color[3] > 0.0 && prepared.meets(&own.transformed(&world), farthest) {
-                let hit = self.hit_at(&world, ray, farthest);
-                best = hit
-                    .map(|h| Hit {
-                        part: index as u32,
-                        ..h
-                    })
-                    .or(best);
-            }
+        if !self.facing {
+            return own;
         }
-        best
+        let r = Vec3::splat(own.min.length().max(own.max.length()));
+        Bounds { min: -r, max: r }
     }
 
-    fn hit_at(&self, world: &Matrix, ray: &Ray, farthest: f32) -> Option<Hit> {
-        // In the space of the mesh, where the direction may have another length, so that distances stay the same.
-        let back = world.inverse()?;
-        let own = Ray {
-            from: back.point(ray.from),
-            to: back.vector(ray.to),
+    /// How many of it there are.
+    fn copies(&self) -> usize {
+        self.stamps.as_ref().map_or(1, |s| s.len())
+    }
+
+    /// Whether rays go through all of it.
+    fn is_passed(&self) -> bool {
+        self.passable || self.material.cover == Cover::Shadow
+    }
+
+    /// Where a copy is in the world. Those that show their front to the viewer are turned like this.
+    fn matrix(&self, copy: usize, toward: Turn) -> Matrix {
+        let Some(stamps) = &self.stamps else {
+            return self.world;
         };
-        let one_side = !self.material.both_sides;
-        let prepared = Prepared::new(&own, one_side);
-        let meeting = if self.pose.is_some() {
-            let mut best = None;
-            let mut farthest = farthest;
-            for triangle in 0..self.mesh.triangles() as u32 {
-                let corners = self.corners(triangle);
-                if let Some((distance, shares)) = prepared.triangle(corners, farthest) {
-                    farthest = distance;
-                    best = Some((distance, triangle, shares));
-                }
-            }
-            best
+        let own = &stamps[copy].0;
+        let world = self.world * *own;
+        if self.facing {
+            facing(
+                &world,
+                own,
+                toward.apply(Vec3::X),
+                toward.apply(Vec3::Y),
+            )
         } else {
-            let tree = self.mesh.tree();
-            tree.first(&prepared, farthest, |t| self.corners(t))
-                .map(|m| (m.distance, m.triangle, m.shares))
+            world
+        }
+    }
+
+    /// The box around a copy in the world.
+    fn bounds_of(&self, copy: usize) -> Bounds {
+        match &self.stamps {
+            None => self.bounds,
+            Some(stamps) => placed(&self.any_bounds(), &(self.world * stamps[copy].0)),
+        }
+    }
+
+    /// Whether a point of a triangle isn't in a hole.
+    fn is_there(&self, triangle: u32, [b, c]: [f32; 2], copy: usize) -> bool {
+        let Cover::Cut(least) = self.material.cover else {
+            return true;
         };
-        let (distance, triangle, [b, c]) = meeting?;
-        let (vertices, i) = (self.vertices(), triangle as usize * 3);
-        let v: [&Vertex; 3] =
-            std::array::from_fn(|k| &vertices[self.mesh.indices()[i + k] as usize]);
+        let color = self.stamps.as_ref().map_or(1.0, |s| s[copy].1[3]);
+        let shares = [1.0 - b - c, b, c];
+        color * self.material.opacity(self.triangle(triangle), shares, 0.0) >= least
+    }
+
+    /// Where a ray meets one of its copies, which has this matrix.
+    fn hit(&self, copy: usize, world: &Matrix, ray: &Ray, farthest: f32) -> Option<Hit> {
+        let one_side = !self.material.both_sides;
+        let near = Near::new(self, world, ray);
+        let prepared = Prepared::new(&near.ray, one_side);
+        let mut first = None;
+        near.along(&prepared, farthest, |t, farthest| {
+            match prepared.triangle(near.corners(t), farthest) {
+                Some((distance, shares)) if self.is_there(t, shares, copy) => {
+                    first = Some((t, distance, shares));
+                    distance
+                }
+                _ => farthest,
+            }
+        });
+        let (triangle, distance, [b, c]) = first?;
+        let v = self.triangle(triangle);
         let shares = [1.0 - b - c, b, c];
         let normal = v[0].normal * shares[0] + v[1].normal * b + v[2].normal * c;
-        let sign = world.determinant().signum();
+        let sign = if world.determinant() < 0.0 { -1.0 } else { 1.0 };
         let normal = (world.normals().vector(normal) * sign).normalized_or(-ray.to);
         Some(Hit {
             object: self.object,
-            part: self.part,
+            part: if self.stamps.is_some() {
+                copy as u32
+            } else {
+                self.part
+            },
             distance,
             at: ray.at(distance),
             // Of the side that was met.
@@ -560,6 +893,99 @@ impl Item {
             uv: [0, 1].map(|k| (0..3).map(|j| v[j].uv[k] * shares[j]).sum()),
             triangle,
         })
+    }
+
+    /// Whether it is before a place, where a ray goes from [`BEFORE`] behind that to the viewer.
+    fn hides(&self, copy: usize, world: &Matrix, ray: &Ray) -> bool {
+        let near = Near::new(self, world, ray);
+        let (any, inner) = (
+            Prepared::new(&near.ray, false),
+            Prepared::new(&near.ray, true),
+        );
+        // Everything that the ray meets, also behind the viewer: how far away that is, and whether it leaves the inside there.
+        // Then the viewer sees an outer side.
+        let mut met: Vec<(f32, bool)> = Vec::new();
+        near.along(&any, f32::INFINITY, |t, farthest| {
+            let corners = near.corners(t);
+            if let Some((distance, shares)) = any.triangle(corners, farthest)
+                && self.is_there(t, shares, copy)
+            {
+                met.push((distance, inner.triangle(corners, farthest).is_none()));
+            }
+            farthest
+        });
+        let both = self.material.both_sides;
+        let before = |&(distance, leaves): &(f32, bool)| {
+            distance > 2.0 * BEFORE && distance < 1.0 + BEFORE && (leaves || both)
+        };
+        if !met.iter().any(before) {
+            return false;
+        }
+        if self.material.cover != Cover::Whole || !self.mesh.is_closed() {
+            return true;
+        }
+        // A place is in something closed if a ray from there leaves it once more than it goes in. That has to be so on both
+        // sides of the place, because one that is on the surface isn't in it. On an edge a ray meets several triangles.
+        let mut met: Vec<_> = order(met.iter().map(|m| m.0))
+            .into_iter()
+            .map(|i| met[i])
+            .collect();
+        met.dedup_by(|b, a| a.1 == b.1 && b.0 - a.0 < 1e-5);
+        let leaves = |from: f32| -> i32 {
+            let after = met.iter().filter(|m| m.0 > from);
+            after.map(|m| if m.1 { 1 } else { -1 }).sum()
+        };
+        leaves(0.0) <= 0 || leaves(2.0 * BEFORE) <= 0
+    }
+}
+
+/// A ray and a mesh in the same space, which is that of the mesh. If that is flat in the world, there is no way back, and it is
+/// the world, but with the origin of the mesh.
+struct Near<'a> {
+    item: &'a Item,
+    ray: Ray,
+    flat: Option<Matrix>,
+}
+
+impl<'a> Near<'a> {
+    fn new(item: &'a Item, world: &Matrix, ray: &Ray) -> Self {
+        let own = ray.within(world);
+        Self {
+            item,
+            flat: own.is_none().then_some(*world),
+            ray: own.unwrap_or(Ray {
+                from: ray.from - world.at,
+                to: ray.to,
+            }),
+        }
+    }
+
+    fn corners(&self, triangle: u32) -> [Vec3; 3] {
+        let corners = self.item.triangle(triangle).map(|v| v.at);
+        match &self.flat {
+            None => corners,
+            Some(world) => corners.map(|c| world.vector(c)),
+        }
+    }
+
+    /// Calls `look` with the triangles that a ray may meet, as [`Tree::along`]. Where a tree is of no use, those are all.
+    fn along(&self, ray: &Prepared, farthest: f32, mut look: impl FnMut(u32, f32) -> f32) {
+        if self.flat.is_none() {
+            self.item.tree().along(ray, farthest, look);
+        } else {
+            let all = 0..self.item.mesh.triangles() as u32;
+            all.fold(farthest, |farthest, t| look(t, farthest));
+        }
+    }
+}
+
+/// The box around another one after it was moved by a matrix. It is empty where numbers end, because nothing is painted there.
+fn placed(own: &Bounds, world: &Matrix) -> Bounds {
+    let b = own.transformed(world);
+    if b.min.is_finite() && b.max.is_finite() {
+        b
+    } else {
+        Bounds::EMPTY
     }
 }
 

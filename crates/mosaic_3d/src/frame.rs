@@ -7,12 +7,12 @@ use std::hash::{DefaultHasher, Hasher};
 
 use crate::environment::Environment;
 use crate::material::{Cover, Material};
-use crate::math::{Bounds, Matrix, Projection, Vec3, exp2, log2, sin_cos, vec3};
+use crate::math::{Bounds, Matrix, Projection, Vec3, exp2, log2, most, order, sin_cos, vec3};
 use crate::mesh::Mesh;
 use crate::model::Pose;
 use crate::scene::{Item, Scene, facing};
 use crate::shade::{Lamp, RECTANGLE, SUN};
-use crate::view::{Lens, View};
+use crate::view::View;
 
 /// The most lights that one picture has.
 pub(crate) const LAMPS: usize = 32;
@@ -34,8 +34,48 @@ pub(crate) struct Draw<'a> {
     pub bounds: Bounds,
     /// Which lights reach it, one bit for each.
     pub lamps: u32,
+    /// How much of it is there.
+    pub fade: f32,
+    /// If it isn't 0, only the nearest surface of everything with the same number is painted, because it belongs to something
+    /// that isn't there completely.
+    pub layer: u32,
     /// How far away its middle is.
     far: f32,
+}
+
+impl Draw<'_> {
+    pub fn is_mirrored(&self) -> bool {
+        self.world.determinant() < 0.0
+    }
+
+    /// Whether some texels of its shadow are left out.
+    pub fn casts_holes(&self) -> bool {
+        self.material.cover != Cover::Whole || self.fade < 1.0
+    }
+
+    /// Which side of its triangles has to be seen by a light to keep it away, as for [`Screen::add`](crate::raster::Screen::add).
+    pub fn casting(&self) -> i32 {
+        let holes = matches!(self.material.cover, Cover::Cut(_));
+        let side = if self.mesh.is_closed() && !holes {
+            // Of something closed only the sides away from the light are needed. Then sides towards it can't get its own
+            // shadow, whatever numbers are rounded.
+            -1
+        } else if self.material.both_sides {
+            0
+        } else {
+            // What can't be seen from behind keeps no light away there either.
+            1
+        };
+        if self.is_mirrored() { -side } else { side }
+    }
+
+    /// Whether nothing of its inside shows through itself, however little of it is there.
+    fn hides_itself(&self) -> bool {
+        self.material.cover == Cover::Whole
+            && !self.material.both_sides
+            && self.mesh.bulges
+            && self.pose.is_none()
+    }
 }
 
 /// What a light sees, on one square of the texture that all shadows share.
@@ -77,6 +117,18 @@ impl Shadow {
     pub fn is_empty(&self) -> bool {
         self.tile[2] == 0.0
     }
+
+    /// How many texels something in a box takes at most that is one unit wide.
+    fn texels(&self, b: &Bounds) -> f32 {
+        let [k, far, near, wide] = self.scale;
+        let size = k * self.tile[2] * 0.5;
+        if wide == 0.0 {
+            return size;
+        }
+        let [x, y, z, own] = self.ahead;
+        // Nothing is on it that is nearer than its own first distance.
+        size / (along(b, vec3(x, y, z)).0 + own).max(-near / far)
+    }
 }
 
 /// Everything that is needed for a picture.
@@ -87,7 +139,7 @@ pub(crate) struct Frame<'a> {
     pub ahead: [f32; 4],
     /// What covers everything behind it.
     pub solid: Vec<Draw<'a>>,
-    /// What doesn't, from the back to the front.
+    /// What doesn't, from the back to the front. What has the same layer is together.
     pub clear: Vec<Draw<'a>>,
     pub lamps: Vec<Lamp>,
     pub shadows: Vec<Shadow>,
@@ -117,12 +169,7 @@ fn planes(p: &Projection) -> [[f32; 4]; 6] {
 
 /// Whether a part of a box may be on the right side of all planes.
 fn meets(planes: &[[f32; 4]], b: &Bounds) -> bool {
-    !b.is_empty()
-        && planes.iter().all(|p| {
-            let far = |k: f32, min: f32, max: f32| if k > 0.0 { k * max } else { k * min };
-            far(p[0], b.min.x, b.max.x) + far(p[1], b.min.y, b.max.y) + far(p[2], b.min.z, b.max.z)
-                >= -p[3]
-        })
+    !b.is_empty() && planes.iter().all(|p| most(*p, b.min, b.max) >= 0.0)
 }
 
 /// The smallest and the largest distance along a direction.
@@ -139,8 +186,14 @@ fn distances(b: &Bounds, p: Vec3) -> (f32, f32) {
 }
 
 impl Item {
-    /// Its copies in the space around the viewer, facing them if they do.
-    fn draws<'a>(&'a self, origin: Vec3, toward: &Matrix, mut add: impl FnMut(Draw<'a>)) {
+    /// Its copies in the space around the viewer, facing them if they do. So much of it is there.
+    fn draws<'a>(
+        &'a self,
+        fade: f32,
+        origin: Vec3,
+        toward: &Matrix,
+        mut add: impl FnMut(Draw<'a>),
+    ) {
         let shifted = |m: Matrix| Matrix {
             at: m.at - origin,
             ..m
@@ -154,6 +207,8 @@ impl Item {
                 color,
                 bounds,
                 lamps: 0,
+                fade,
+                layer: 0,
                 far: 0.0,
             });
         };
@@ -173,27 +228,6 @@ impl Item {
             draw(world, *color, bounds);
         }
     }
-}
-
-/// The places of items in the order of their keys, the smallest first, and those with equal keys as they come.
-///
-/// Every type that is sorted takes 5 kB in a program, so this sorts one that is for everything.
-fn order(keys: impl Iterator<Item = f32>) -> Vec<usize> {
-    let mut all: Vec<u64> = keys
-        .enumerate()
-        .map(|(i, key)| {
-            // The bits of floating-point numbers are in order already, only negative ones are the wrong way around.
-            let bits = key.to_bits();
-            let bits = if bits >> 31 == 0 {
-                bits | 1 << 31
-            } else {
-                !bits
-            };
-            u64::from(bits) << 32 | i as u64
-        })
-        .collect();
-    all.sort_unstable();
-    all.into_iter().map(|v| v as u32 as usize).collect()
 }
 
 /// Counts numbers as parts of what a hash is made of.
@@ -221,15 +255,16 @@ impl<'a> Frame<'a> {
                     count(&mut h, &row);
                 }
                 let m = d.material;
-                if m.cover == Cover::Whole {
+                h.write_i32(d.casting());
+                if !d.casts_holes() {
                     continue;
                 }
-                let least = if let Cover::Cut(least) = m.cover {
-                    least
-                } else {
-                    -1.0
+                let least = match m.cover {
+                    Cover::Whole => 0.0,
+                    Cover::Cut(least) => least,
+                    _ => -1.0,
                 };
-                count(&mut h, &[least, m.color[3] * d.color[3]]);
+                count(&mut h, &[least, m.color[3] * d.color[3], d.fade]);
                 if let Some(t) = &m.textures.color {
                     h.write_u64(t.texture.id());
                     count(&mut h, t.rows.as_flattened());
@@ -241,6 +276,12 @@ impl<'a> Frame<'a> {
         h.finish()
     }
 
+    /// Something that is on a shadow, by its place in `all`, with as many corners as it needs there.
+    pub fn caster(&self, shadow: &Shadow, index: u32) -> Draw<'a> {
+        let draw = self.all[index as usize];
+        draw.sized(shadow.texels(&draw.bounds))
+    }
+
     /// For a scene that is up to date.
     pub fn new(scene: &'a Scene, view: &View) -> Self {
         let view = View {
@@ -249,7 +290,6 @@ impl<'a> Frame<'a> {
             quality: view.quality.checked(),
             ..*view
         };
-        let (width, height) = (view.width as f32, view.height as f32);
         let camera = view.camera;
         let origin = camera.place.at;
         let axis = |v: Vec3| camera.place.turn.normalized().apply(v);
@@ -260,29 +300,39 @@ impl<'a> Frame<'a> {
             at: Vec3::ZERO,
         };
         let ahead = -toward.z;
-        let wide = matches!(camera.lens, Lens::Angle(_));
+        let (wide, zoom) = (view.is_wide(), view.zoom());
+        // How far away the middle of a box is.
+        let middle = |b: &Bounds| {
+            let c = b.center();
+            if wide { c.length() } else { c.dot(ahead) }
+        };
 
         // What is behind the viewer, or beside the picture, can only be known without distances.
-        let sides = camera.centered().projection(width, height, 1.0, 2.0);
-        let sides: Vec<[f32; 4]> = planes(&sides)[..4].to_vec();
+        let sides: Vec<[f32; 4]> = planes(&view.projection(1.0, 2.0))[..4].to_vec();
         let (mut all, mut near, mut far) = (Vec::new(), f32::INFINITY, 0.0_f32);
         let mut visible = Vec::new();
-        for item in scene.items() {
-            item.draws(origin, &toward, |mut draw| {
+        for (item, fade) in scene.items().filter(|(_, fade)| fade.part > 0.0) {
+            item.draws(fade.part, origin, &toward, |draw| {
                 if !draw.bounds.min.is_finite() || !draw.bounds.max.is_finite() {
                     return;
                 }
+                all.push(draw);
                 let (from, to) = along(&draw.bounds, ahead);
                 if to > 0.0 && meets(&sides, &draw.bounds) {
                     (near, far) = (near.min(from), far.max(to));
-                    draw.far = if wide {
-                        draw.bounds.center().length()
-                    } else {
-                        (from + to) * 0.5
-                    };
-                    visible.push(draw);
+                    // Something that begins behind the viewer can be as large as it wants.
+                    let size = zoom / if wide { from.max(0.0) } else { 1.0 };
+                    visible.push(Draw {
+                        layer: fade.layer,
+                        far: if draw.material.cover == Cover::Shadow {
+                            // They are below everything else that can be seen through.
+                            f32::INFINITY
+                        } else {
+                            middle(&draw.bounds)
+                        },
+                        ..draw.sized(size)
+                    });
                 }
-                all.push(draw);
             });
         }
         if visible.is_empty() {
@@ -295,7 +345,7 @@ impl<'a> Frame<'a> {
         } else {
             near.max(0.0) * 0.9999
         };
-        let to_screen = camera.centered().projection(width, height, near, far);
+        let to_screen = view.projection(near, far);
 
         let mut lamps = lamps(scene, origin, &visible);
         for draw in &mut visible {
@@ -304,7 +354,7 @@ impl<'a> Frame<'a> {
             });
         }
         let seen = Seen {
-            to_screen: &to_screen,
+            window: view.window(),
             ahead,
             near,
             far,
@@ -317,16 +367,7 @@ impl<'a> Frame<'a> {
             (Vec::new(), Vec::new())
         };
 
-        let (mut clear, mut solid) = (Vec::new(), Vec::new());
-        for i in order(visible.iter().map(|d| d.far)) {
-            let draw = visible[i];
-            if draw.material.is_transparent() {
-                clear.push(draw);
-            } else {
-                solid.push(draw);
-            }
-        }
-        clear.reverse();
+        let (solid, clear) = in_order(&visible, scene.layers(), middle);
         Self {
             view,
             to_screen,
@@ -344,6 +385,102 @@ impl<'a> Frame<'a> {
             }),
         }
     }
+}
+
+impl Draw<'_> {
+    /// The same with only as many corners as it needs where a unit takes so many pixels.
+    fn sized(self, size: f32) -> Self {
+        let mesh = if self.pose.is_some() {
+            self.mesh
+        } else {
+            self.mesh.sized(&self.world, size)
+        };
+        Self { mesh, ..self }
+    }
+}
+
+/// What is directly in something that isn't there completely, or in the whole scene.
+struct Inside {
+    bounds: Bounds,
+    /// What covers everything behind it, from the front to the back.
+    solid: Vec<usize>,
+    /// What doesn't, also from the front to the back. Those of these that have an inside themselves have numbers that come
+    /// after all others.
+    rest: Vec<usize>,
+}
+
+/// Everything in the order in which it is painted: first what covers everything behind it, and then the rest. `layers` is that
+/// of the scene, and `middle` says how far away the middle of a box is.
+///
+/// Something that isn't there completely is like one thing that can be seen through: first the nearest surfaces of what is
+/// solid in it, and then what can be seen through in it.
+fn in_order<'a>(
+    visible: &[Draw<'a>],
+    layers: &[u32],
+    middle: impl Fn(&Bounds) -> f32,
+) -> (Vec<Draw<'a>>, Vec<Draw<'a>>) {
+    let count = visible.len();
+    let mut all: Vec<Inside> = Vec::with_capacity(layers.len());
+    all.resize_with(layers.len(), || Inside {
+        bounds: Bounds::EMPTY,
+        solid: Vec::new(),
+        rest: Vec::new(),
+    });
+    let mut far: Vec<f32> = visible.iter().map(|d| d.far).collect();
+    for i in order(far.iter().copied()) {
+        let draw = &visible[i];
+        let own = &mut all[draw.layer as usize];
+        own.bounds = own.bounds.union(draw.bounds);
+        if draw.material.is_transparent() {
+            own.rest.push(i);
+        } else {
+            own.solid.push(i);
+        }
+    }
+    far.resize(count + layers.len(), 0.0);
+    // Inner ones have larger numbers, so everything is in them when it is their turn.
+    for i in (0..layers.len()).rev() {
+        let list = &mut all[i].rest;
+        if list.iter().any(|&one| one >= count) {
+            let sorted = order(list.iter().map(|&one| far[one]));
+            *list = sorted.into_iter().map(|k| list[k]).collect();
+        }
+        let bounds = all[i].bounds;
+        if i > 0 && !bounds.is_empty() {
+            far[count + i] = middle(&bounds);
+            let around = &mut all[layers[i] as usize];
+            around.bounds = around.bounds.union(bounds);
+            around.rest.push(count + i);
+        }
+    }
+    let solid = all[0].solid.iter().map(|&i| visible[i]).collect();
+    let mut clear = Vec::with_capacity(all[0].rest.len());
+    // Which of them are open, and how much is left in each.
+    let mut open = vec![(0, all[0].rest.len())];
+    while let Some((i, left)) = open.last_mut() {
+        if *left == 0 {
+            open.pop();
+            continue;
+        }
+        *left -= 1;
+        let one = all[*i].rest[*left];
+        if let Some(&draw) = visible.get(one) {
+            clear.push(Draw { layer: 0, ..draw });
+            continue;
+        }
+        let i = one - count;
+        let own = &all[i];
+        clear.extend(own.solid.iter().map(|&k| {
+            let draw = visible[k];
+            let alone = own.solid.len() == 1 && draw.hides_itself();
+            Draw {
+                layer: if alone { 0 } else { i as u32 },
+                ..draw
+            }
+        }));
+        open.push((i, own.rest.len()));
+    }
+    (solid, clear)
 }
 
 /// The lights that matter most, and whether they cast shadows.
@@ -371,6 +508,8 @@ fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
         let falls = match lamp.kind[0] {
             SUN => 1.0,
             RECTANGLE => 4.0 * area / (near * near + area),
+            // One that doesn't fade.
+            _ if lamp.right[0] != 0.0 => 1.0,
             _ => 1.0 / (near * near).max(area).max(1e-3),
         };
         out.push((lamp, light.shadows));
@@ -400,8 +539,9 @@ fn reaches(lamp: &Lamp, b: &Bounds) -> bool {
 }
 
 /// What can be seen, for shadows.
-struct Seen<'f> {
-    to_screen: &'f Projection,
+struct Seen {
+    /// See [`View::window`].
+    window: [Vec3; 3],
     ahead: Vec3,
     near: f32,
     far: f32,
@@ -415,7 +555,7 @@ fn margin(k: f32, softness: f32, b: f32) -> f32 {
     (k * softness / b.abs()).min(WIDEST)
 }
 
-impl Seen<'_> {
+impl Seen {
     /// Where the pictures of the shadows are, and what is on them.
     fn shadows(
         &self,
@@ -432,7 +572,9 @@ impl Seen<'_> {
         let casters: Vec<(u32, Bounds)> = all
             .iter()
             .enumerate()
-            .filter(|(_, d)| d.material.casts_shadow && d.material.cover != Cover::Add)
+            .filter(|(_, d)| {
+                d.material.casts_shadow && !matches!(d.material.cover, Cover::Add | Cover::Shadow)
+            })
             .map(|(i, d)| (i as u32, d.bounds))
             .collect();
         let (mut shadows, mut on) = (Vec::new(), Vec::new());
@@ -500,18 +642,16 @@ impl Seen<'_> {
 
     /// The corners of what can be seen between two distances.
     fn slice(&self, from: f32, to: f32) -> [Vec3; 8] {
-        // Solves for the point that is at a place of the picture and a distance.
-        let [x, y, _, _] = self.to_screen.0;
-        let axis = |r: [f32; 4]| {
-            let v = vec3(r[0], r[1], r[2]);
-            v * (1.0 / v.dot(v))
-        };
-        let (right, up) = (axis(x), axis(y));
+        let [middle, right, up] = self.window;
         std::array::from_fn(|i| {
             let d = if i & 4 == 0 { from } else { to };
-            let k = if self.wide { d } else { 1.0 };
-            let side = |bit: usize| if i & bit == 0 { -k } else { k };
-            self.ahead * d + right * side(1) + up * side(2)
+            let side = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+            let one_ahead = middle + right * side(1) + up * side(2);
+            if self.wide {
+                one_ahead * d
+            } else {
+                one_ahead + self.ahead * (d - 1.0)
+            }
         })
     }
 

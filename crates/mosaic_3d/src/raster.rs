@@ -30,6 +30,35 @@ pub(crate) struct Area {
 }
 
 impl Area {
+    pub const NONE: Self = Self {
+        x0: i32::MAX,
+        y0: i32::MAX,
+        x1: i32::MIN,
+        y1: i32::MIN,
+    };
+
+    /// What is around both.
+    pub fn or(self, o: Self) -> Self {
+        if o.is_empty() {
+            return self;
+        }
+        Self {
+            x0: self.x0.min(o.x0),
+            y0: self.y0.min(o.y0),
+            x1: self.x1.max(o.x1),
+            y1: self.y1.max(o.y1),
+        }
+    }
+
+    /// How many pixels are in it.
+    pub fn pixels(self) -> usize {
+        if self.is_empty() {
+            0
+        } else {
+            (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize
+        }
+    }
+
     /// What is in both.
     pub fn and(self, o: Self) -> Self {
         Self {

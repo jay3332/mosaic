@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::Error;
 use crate::hit::Tree;
-use crate::math::{Bounds, Vec3, acos, vec3};
+use crate::math::{Bounds, Matrix, Vec3, acos, vec3};
+use crate::shapes::{LEVELS, Recipe};
 
 /// A corner of triangles, with everything that changes along a surface.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -82,6 +83,11 @@ pub struct Mesh {
     pub(crate) forms: Vec<Form>,
     /// How many bones a skeleton has to have for it.
     pub(crate) bones_needed: usize,
+    /// How it was made, if it can be made with fewer corners, and those with fewer and fewer.
+    pub(crate) recipe: Option<Recipe>,
+    levels: OnceLock<Box<[Self; LEVELS]>>,
+    /// No outer side of it is ever behind another one, from wherever one looks at it.
+    pub(crate) bulges: bool,
     bounds: Bounds,
     tree: OnceLock<Tree>,
     closed: OnceLock<bool>,
@@ -400,6 +406,9 @@ impl Mesh {
                 .map_or(0, |b| usize::from(b) + 1),
             bones: parts.bones,
             forms: parts.forms,
+            recipe: None,
+            levels: OnceLock::new(),
+            bulges: false,
             tree: OnceLock::new(),
             closed: OnceLock::new(),
         }
@@ -481,6 +490,23 @@ impl Mesh {
                 .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
                 .all(|same| same.iter().map(|e| e.2).sum::<i32>() == 0)
         })
+    }
+
+    /// The same shape with only as many corners as it needs where it is placed like this and a unit takes so many pixels.
+    pub(crate) fn sized(&self, world: &Matrix, size: f32) -> &Self {
+        let Some(recipe) = &self.recipe else {
+            return self;
+        };
+        let level = recipe.level(world, size);
+        if level == 0 {
+            return self;
+        }
+        let levels = self.levels.get_or_init(|| {
+            let mut all = recipe.smaller();
+            all.iter_mut().for_each(|m| m.bulges = self.bulges);
+            Box::new(all)
+        });
+        &levels[level - 1]
     }
 
     /// For finding triangles, made when it is needed for the first time.

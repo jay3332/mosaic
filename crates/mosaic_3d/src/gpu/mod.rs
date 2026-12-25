@@ -12,13 +12,13 @@ use crate::Error;
 use crate::environment::{SHEET_ROWS, SHEET_WIDTH, TABLE_SIZE, TABLES};
 use crate::frame::{Draw, Frame, Shadow};
 use crate::material::{Cover, Material};
-use crate::math::{Projection, Vec3, to_half};
+use crate::math::{Projection, to_half};
 use crate::mesh::{Mesh, Vertex};
 use crate::model::Pose;
 use crate::scene::Scene;
 use crate::shade::tables;
 use crate::texture::{self, Laid};
-use crate::view::{Background, Lens, View};
+use crate::view::{Background, View};
 
 /// How many frames may be on their way at once without waiting for each other.
 const FRAMES: usize = 3;
@@ -26,6 +26,9 @@ const FRAMES: usize = 3;
 const KEPT: u64 = 120;
 /// Rows of the sheet with the numbers of lights and shadows.
 const NUMBER_ROWS: usize = 8;
+/// How much nearer the surfaces of something that isn't there completely are painted the second time, so that exactly those
+/// are before their own distances: some steps of 24 bits, because the numbers in between are rounded.
+const NEARER: f32 = 1.0 / (1 << 21) as f32;
 
 /// A shader in the language of this system's device. The others are left out. The second one leaves out holes.
 macro_rules! shader {
@@ -53,6 +56,8 @@ const CASTER: Text = shader!("caster");
 const BEHIND: Text = shader!("behind");
 const HOLES: &str = "#define HOLES\n";
 const TINT: &str = "#define TINT\n";
+const SHADOW: &str = "#define SHADOW\n";
+const FADING: &str = "#define FADING\n";
 
 /// Bytes of a vertex: positions, then normals, tangents and colors as short numbers around the places in textures.
 const VERTEX: u32 = 52;
@@ -99,6 +104,11 @@ enum Kind {
     Glass,
     /// How much is left of what is behind glass.
     Tint,
+    /// Those with [`Cover::Shadow`].
+    Shadow,
+    /// Surfaces of something that isn't there completely, and whether they have holes. They are painted twice: first only
+    /// their distances, and then what is nearest.
+    Fading { holes: bool },
     /// What casts shadows, and whether it has holes.
     Caster { holes: bool },
     /// The environment.
@@ -255,12 +265,12 @@ impl Draw<'_> {
         } else {
             0.0
         };
-        put(out, &[m.coat, m.coat_roughness, least, 0.0]);
+        put(out, &[m.coat, m.coat_roughness, least, self.fade]);
         let t = &m.textures;
         let whole = m.cover == Cover::Whole;
         let bits = [
             m.plain,
-            self.world.determinant() < 0.0,
+            self.is_mirrored(),
             t.color.is_some(),
             t.relief.is_some(),
             t.glow.is_some(),
@@ -284,20 +294,48 @@ impl Draw<'_> {
         for row in self.world.rows() {
             put(out, &row);
         }
-        let least = if let Cover::Cut(least) = m.cover {
-            least
-        } else {
-            -1.0
+        // With 0 there are no holes, and with less than that only a part of it is there.
+        let least = match m.cover {
+            Cover::Whole => 0.0,
+            Cover::Cut(least) => least.max(0.0),
+            _ => -1.0,
         };
         let texture = m.textures.color.is_some() && !m.textures.color_has_occlusion;
-        put(
-            out,
-            &[m.color[3] * self.color[3], least, f32::from(texture), 0.0],
-        );
+        let opacity = m.color[3] * self.color[3];
+        put(out, &[opacity, least, f32::from(texture), self.fade]);
     }
 
-    fn is_mirrored(&self) -> bool {
-        self.world.determinant() < 0.0
+    /// How it is painted in a picture.
+    fn how(&self) -> (Kind, Sides) {
+        let holes = matches!(self.material.cover, Cover::Cut(_));
+        let kind = match self.material.cover {
+            Cover::Glass => Kind::Glass,
+            Cover::Shadow => Kind::Shadow,
+            Cover::Partly | Cover::Add => Kind::Clear,
+            _ if self.layer != 0 => Kind::Fading { holes },
+            _ if self.fade < 1.0 => Kind::Clear,
+            _ => Kind::Solid { holes },
+        };
+        let clear = self.material.is_transparent();
+        let sides = match (self.material.both_sides, clear, self.is_mirrored()) {
+            (false, _, false) => Sides::Front,
+            (false, _, true) => Sides::Back,
+            (true, false, _) => Sides::Both,
+            (true, true, false) => Sides::BackThenFront,
+            (true, true, true) => Sides::FrontThenBack,
+        };
+        (kind, sides)
+    }
+
+    /// How it is painted as a light sees it.
+    fn how_casting(&self) -> (Kind, Sides) {
+        let holes = self.casts_holes();
+        let sides = match self.casting() {
+            0 => Sides::Both,
+            1 => Sides::Front,
+            _ => Sides::Back,
+        };
+        (Kind::Caster { holes }, sides)
     }
 }
 
@@ -341,8 +379,8 @@ impl<'a> Group<'a> {
 }
 
 /// Puts what can be painted at once together. The order of the first ones stays, or that of all if it matters.
-fn grouped<'d, 'a: 'd>(
-    draws: impl IntoIterator<Item = &'d Draw<'a>>,
+fn grouped<'a>(
+    draws: impl IntoIterator<Item = Draw<'a>>,
     ordered: bool,
     how: impl Fn(&Draw<'a>) -> (Kind, Sides),
     copy: impl Fn(&Draw<'a>, &mut Vec<u8>),
@@ -352,24 +390,24 @@ fn grouped<'d, 'a: 'd>(
     let mut places: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
     for draw in draws {
         let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id));
-        let how = how(draw);
+        let how = how(&draw);
         let with_textures = !matches!(how.0, Kind::Caster { holes: false });
         let found = if ordered {
             groups.len().checked_sub(1)
         } else {
             let places = places.get(&key).into_iter().flatten();
             let mut places = places.copied();
-            places.find(|&i| groups[i].takes(draw, how, with_textures))
+            places.find(|&i| groups[i].takes(&draw, how, with_textures))
         };
         let index = match found {
-            Some(i) if groups[i].takes(draw, how, with_textures) => i,
+            Some(i) if groups[i].takes(&draw, how, with_textures) => i,
             _ => {
-                groups.push(Group::new(*draw, how));
+                groups.push(Group::new(draw, how));
                 places.entry(key).or_default().push(groups.len() - 1);
                 groups.len() - 1
             }
         };
-        copy(draw, &mut groups[index].bytes);
+        copy(&draw, &mut groups[index].bytes);
         groups[index].count += 1;
     }
     groups
@@ -476,35 +514,36 @@ impl GpuPainter {
         let sheet = self.sheet(device, &frame);
 
         let samples = frame.view.quality.samples;
-        let surface = |clear: bool| {
-            move |d: &Draw| {
-                let kind = match d.material.cover {
-                    Cover::Glass => Kind::Glass,
-                    _ if clear => Kind::Clear,
-                    cover => Kind::Solid {
-                        holes: matches!(cover, Cover::Cut(_)),
-                    },
-                };
-                let sides = match (d.material.both_sides, clear, d.is_mirrored()) {
-                    (false, _, false) => Sides::Front,
-                    (false, _, true) => Sides::Back,
-                    (true, false, _) => Sides::Both,
-                    (true, true, false) => Sides::BackThenFront,
-                    (true, true, true) => Sides::FrontThenBack,
-                };
-                (kind, sides)
+        let looks = frame.view.quality.shadow_samples as f32;
+        let mut groups: Vec<Group> = Vec::new();
+        // What to paint after each other: the group, how, and the numbers for scene.frag and scene.vert.
+        let mut calls: Vec<(usize, How, [f32; 2])> = Vec::new();
+        let clear = frame.clear.chunk_by(|a, b| a.layer == b.layer);
+        for (i, list) in std::iter::once(&frame.solid[..]).chain(clear).enumerate() {
+            let is_fading = list.first().is_some_and(|d| d.layer != 0);
+            let rounds: &[_] = if is_fading {
+                &[[-1.0, 0.0], [looks, NEARER]]
+            } else {
+                &[[looks, 0.0]]
+            };
+            // Where only the nearest surface can be seen, it doesn't matter what comes first.
+            let ordered = i > 0 && !is_fading;
+            let list = grouped(list.iter().copied(), ordered, Draw::how, Draw::copy);
+            for &round in rounds {
+                for (k, g) in list.iter().enumerate() {
+                    let own = g.passes(samples);
+                    calls.extend(own.map(|how| (groups.len() + k, how, round)));
+                }
             }
-        };
-        let solid = grouped(&frame.solid, false, surface(false), Draw::copy);
-        let clear = grouped(&frame.clear, true, surface(true), Draw::copy);
+            groups.extend(list);
+        }
         // Everything has to be there before the pass begins.
-        let groups: Vec<&Group> = solid.iter().chain(&clear).collect();
         let copies = self.stream(device, groups.iter().map(|g| &g.bytes[..]));
         for g in &groups {
             self.prepare(device, &g.first);
-            for how in g.passes(samples) {
-                self.pipeline(device, how)?;
-            }
+        }
+        for &(_, how, _) in &calls {
+            self.pipeline(device, how)?;
         }
         let behind = How {
             kind: Kind::Behind,
@@ -548,13 +587,9 @@ impl GpuPainter {
         uniforms[..4].copy_from_slice(&frame.to_screen.0);
         uniforms[4] = frame.ahead;
         uniforms[5] = around_numbers(&frame);
-        uniforms[6] = [
-            frame.view.quality.shadow_samples as f32,
-            frame.lamps.len() as f32,
-            f32::from(frame.around.is_some()),
-            0.0,
-        ];
-        for (g, offset) in groups.into_iter().zip(copies.1) {
+        let has_around = f32::from(frame.around.is_some());
+        for (i, how, [looks, nearer]) in calls {
+            let g = &groups[i];
             let mut own = [None, None, None, Some(sheet), shadows];
             for (i, laid) in textures(g.first.material).into_iter().enumerate() {
                 if let Some(laid) = laid {
@@ -562,10 +597,10 @@ impl GpuPainter {
                     lay(&mut uniforms[7 + 2 * i..], laid);
                 }
             }
-            for how in g.passes(samples) {
-                self.call(device, g, how, &uniforms, &own, (copies.0, offset), area);
-                self.stats.calls += 1;
-            }
+            uniforms[6] = [looks, frame.lamps.len() as f32, has_around, nearer];
+            let copies = (copies.0, copies.1[i]);
+            self.call(device, g, how, &uniforms, &own, copies, area);
+            self.stats.calls += 1;
         }
         device.end();
         Ok(())
@@ -582,17 +617,20 @@ impl GpuPainter {
         pipeline: Pipeline,
     ) {
         let (w, h) = (area.right as f32, area.bottom as f32);
-        let axis = |v: Vec3| frame.view.camera.place.turn.normalized().apply(v);
-        let [x, y, ..] = frame.to_screen.0;
-        let length = |r: [f32; 4]| Vec3::new(r[0], r[1], r[2]).length();
-        let wide = matches!(frame.view.camera.lens, Lens::Angle(_));
+        let [middle, to_right, to_top] = frame.view.window();
+        let wide = frame.ahead[3];
         device.draw(&Call {
             pipeline,
             uniforms: &[
-                [w, h, f32::from(wide), blur.clamp(0.0, 1.0)],
-                (axis(Vec3::X) * (1.0 / length(x))).with(0.0),
-                (axis(-Vec3::Y) * (1.0 / length(y))).with(0.0),
-                axis(-Vec3::Z).with(0.0),
+                [w, h, wide, blur.clamp(0.0, 1.0)],
+                to_right.with(0.0),
+                (-to_top).with(0.0),
+                // All rays are parallel to the first one, or go through what is one unit ahead.
+                if wide != 0.0 {
+                    middle.with(0.0)
+                } else {
+                    frame.ahead
+                },
                 [0.0; 4],
                 around_numbers(frame),
             ],
@@ -852,24 +890,14 @@ impl GpuPainter {
             });
             self.shadows = Some((depth, size));
         }
-        let how = |d: &Draw| {
-            let holes = d.material.cover != Cover::Whole;
-            // Of something closed only the sides away from the light are needed: see `paint.rs`.
-            let sides = match (d.mesh.is_closed(), d.is_mirrored()) {
-                (false, _) => Sides::Both,
-                (true, false) => Sides::Back,
-                (true, true) => Sides::Front,
-            };
-            (Kind::Caster { holes }, sides)
-        };
         let lists: Vec<(&Shadow, Vec<Group>)> = frame
             .shadows
             .iter()
             .zip(&frame.casters)
             .filter(|(s, _)| !s.is_empty())
             .map(|(s, on)| {
-                let on = on.iter().map(|&i| &frame.all[i as usize]);
-                (s, grouped(on, false, how, Draw::caster_copy))
+                let on = on.iter().map(|&i| frame.caster(s, i));
+                (s, grouped(on, false, Draw::how_casting, Draw::caster_copy))
             })
             .collect();
         let all = || lists.iter().flat_map(|(_, groups)| groups);
@@ -950,21 +978,6 @@ impl GpuPainter {
             return Ok(());
         }
         let (text, layouts): (Text, &[Layout]) = match how.kind {
-            Kind::Solid { .. } | Kind::Clear | Kind::Glass | Kind::Tint => (
-                SCENE,
-                &[
-                    Layout {
-                        stride: VERTEX,
-                        instances: false,
-                        attributes: SCENE_VERTEX,
-                    },
-                    Layout {
-                        stride: COPY,
-                        instances: true,
-                        attributes: COPIES,
-                    },
-                ],
-            ),
             Kind::Caster { .. } => (
                 CASTER,
                 &[
@@ -981,16 +994,39 @@ impl GpuPainter {
                 ],
             ),
             Kind::Behind => (BEHIND, &[]),
+            _ => (
+                SCENE,
+                &[
+                    Layout {
+                        stride: VERTEX,
+                        instances: false,
+                        attributes: SCENE_VERTEX,
+                    },
+                    Layout {
+                        stride: COPY,
+                        instances: true,
+                        attributes: COPIES,
+                    },
+                ],
+            ),
         };
         let ([vertex, fragment], metal) = text;
-        let before = match how.kind {
-            Kind::Solid { holes: true } | Kind::Caster { holes: true } => HOLES,
-            Kind::Tint => TINT,
+        let holes = match how.kind {
+            Kind::Solid { holes: true }
+            | Kind::Fading { holes: true }
+            | Kind::Caster { holes: true } => HOLES,
             _ => "",
         };
-        let fragment = [before, fragment].concat();
+        let more = match how.kind {
+            Kind::Tint => TINT,
+            Kind::Shadow => SHADOW,
+            Kind::Fading { .. } => FADING,
+            _ => "",
+        };
+        let before = [holes, more].concat();
+        let fragment = [&before[..], fragment].concat();
         let mix = match how.kind {
-            Kind::Clear => Mix::Over,
+            Kind::Clear | Kind::Shadow | Kind::Fading { .. } => Mix::Over,
             Kind::Tint => Mix::Times,
             _ => Mix::Replace,
         };
@@ -998,7 +1034,7 @@ impl GpuPainter {
             .pipeline(&PipelineInfo {
                 shader: Shader {
                     glsl: [vertex, &fragment],
-                    metal: &[before, metal],
+                    metal: &[&before, metal],
                 },
                 layouts,
                 primitive: if how.kind == Kind::Behind {
@@ -1009,7 +1045,7 @@ impl GpuPainter {
                 mix,
                 depth: match how.kind {
                     Kind::Behind => Depth::Ignore,
-                    Kind::Clear | Kind::Tint => Depth::Test,
+                    Kind::Clear | Kind::Tint | Kind::Shadow => Depth::Test,
                     _ => Depth::Nearer,
                 },
                 cull: match how.cull {

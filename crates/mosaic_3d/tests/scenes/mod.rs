@@ -14,7 +14,7 @@ pub fn balls() -> (Scene, View) {
     let mut scene = Scene::new();
     scene.set_environment(Some(Environment::studio()), 0.7, 0.0);
     scene.add(
-        mesh(Mesh::disc(9.0), Material::new(0xb0_b0b4)),
+        mesh(Mesh::disc(9.0, 0.0), Material::new(0xb0_b0b4)),
         Place::ORIGIN,
     );
     let ball = Arc::new(Mesh::sphere(0.45));

@@ -14,6 +14,7 @@ mod material;
 pub mod math;
 mod mesh;
 mod model;
+mod outline;
 mod paint;
 mod particles;
 mod raster;

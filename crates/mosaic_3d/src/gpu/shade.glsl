@@ -285,7 +285,7 @@ Shine lamp_light(Lamp lamp) {
         float d2 = max(dot(at, at), 1e-8);
         l = at * inversesqrt(d2);
         float cone = clamp(dot(l, -lamp.to.xyz) * lamp.light.w + lamp.to.w, 0.0, 1.0);
-        light *= window * cone * cone / max(d2, size * size);
+        light *= window * cone * cone / (lamp.right.x != 0.0 ? 1.0 : max(d2, size * size));
         size *= inversesqrt(d2);
     }
     if (largest(light) <= 0.0) {

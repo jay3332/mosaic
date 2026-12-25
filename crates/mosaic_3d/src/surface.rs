@@ -24,7 +24,7 @@ impl Varying {
     pub fn of(v: &Vertex, draw: &Draw) -> Self {
         let m = &draw.world;
         // Normals of mirrored things point outwards too, but what is to the right is on the left then.
-        let sign = m.determinant().signum();
+        let sign = if draw.is_mirrored() { -1.0 } else { 1.0 };
         let t = v.tangent;
         Self {
             at: m.point(v.at),
@@ -123,8 +123,12 @@ impl Spot {
         let base = vec3(color[0], color[1], color[2]);
         let opacity = match m.cover {
             Cover::Whole | Cover::Cut(_) => 1.0,
-            Cover::Partly | Cover::Glass | Cover::Add => color[3].clamp(0.0, 1.0),
+            _ => color[3].clamp(0.0, 1.0),
         };
+        if m.cover == Cover::Shadow {
+            let dark = opacity * self.darkness(m, lamps, frame, sheet, shadows);
+            return [[0.0, 0.0, 0.0, dark], [1.0 - dark; 4]];
+        }
         let glow_texture = m
             .textures
             .glow
@@ -241,12 +245,26 @@ impl Spot {
         sheet: &[Vec3],
         shadows: &Shadows,
     ) -> Shine {
+        let [out, _] = self.lights(s, lamps, frame, sheet, shadows);
+        Shine::default().plus(out, frame.view.exposure)
+    }
+
+    /// The light of everything, and how much that would be if there were no shadows.
+    fn lights(
+        &self,
+        s: Surface,
+        lamps: u32,
+        frame: &Frame,
+        sheet: &[Vec3],
+        shadows: &Shadows,
+    ) -> [Shine; 2] {
         let flat = if self.front { self.flat } else { -self.flat };
         let shader = Shader::new(s);
-        let mut out = match frame.around {
+        let around = match frame.around {
             Some((_, strength, turn)) => shader.around(sheet, strength, turn),
             None => Shine::default(),
         };
+        let (mut out, mut open) = (around, around);
         let noise = noise(self.pixel);
         for (i, lamp) in frame.lamps.iter().enumerate() {
             if lamps >> i & 1 == 0 {
@@ -255,9 +273,39 @@ impl Spot {
             let own = shader.lamp(lamp);
             if own != Shine::default() {
                 out = out.plus(own, shadows.light(lamp, s.at, flat, noise));
+                open = open.plus(own, 1.0);
             }
         }
-        Shine::default().plus(out, frame.view.exposure)
+        [out, open]
+    }
+
+    /// How much darker shadows make white paper here on a screen, from 0 to 1.
+    fn darkness(
+        &self,
+        m: &Material,
+        lamps: u32,
+        frame: &Frame,
+        sheet: &[Vec3],
+        shadows: &Shadows,
+    ) -> f32 {
+        if m.plain {
+            return 0.0;
+        }
+        let paper = Surface {
+            roughness: 1.0,
+            metal: 0.0,
+            reflection: 0.0,
+            coat: 0.0,
+            ..self.surface(m, frame, Vec3::ONE, None, 1.0)
+        };
+        let [lit, open] = self
+            .lights(paper, lamps, frame, sheet, shadows)
+            .map(|s| s.diffuse.dot(vec3(0.2126, 0.7152, 0.0722)));
+        if open > 0.0 {
+            1.0 - to_srgb((lit / open).clamp(0.0, 1.0))
+        } else {
+            0.0
+        }
     }
 }
 

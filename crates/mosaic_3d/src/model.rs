@@ -1,8 +1,9 @@
 //! Models: meshes in a hierarchy, with skeletons and movements.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::Error;
+use crate::hit::Tree;
 use crate::light::Light;
 use crate::material::Material;
 use crate::math::{Bounds, Matrix, Place, Turn, Vec3, vec3};
@@ -144,6 +145,20 @@ pub(crate) struct Pose {
     pub id: u64,
     pub vertices: Vec<Vertex>,
     pub bounds: Bounds,
+    tree: OnceLock<Tree>,
+}
+
+impl Pose {
+    /// For finding triangles of the mesh that was bent, made when it is needed for the first time.
+    pub fn tree(&self, mesh: &Mesh) -> &Tree {
+        self.tree.get_or_init(|| {
+            let (triangles, _) = mesh.indices().as_chunks::<3>();
+            mesh.tree().moved(|t| {
+                let corners = triangles[t as usize];
+                Bounds::of(corners.map(|i| self.vertices[i as usize].at))
+            })
+        })
+    }
 }
 
 impl Clip {
@@ -453,6 +468,7 @@ impl Mesh {
             id: new_id(),
             bounds: Bounds::of(vertices.iter().map(|v| v.at)),
             vertices,
+            tree: OnceLock::new(),
         })
     }
 }

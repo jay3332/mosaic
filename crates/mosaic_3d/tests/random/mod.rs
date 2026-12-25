@@ -1,10 +1,11 @@
 //! Scenes that nobody would make, each from a number: all covers, lights, lenses and qualities, textures of any size, normals
-//! that don't fit, and things that are flat, mirrored, tiny or huge.
+//! that don't fit, things that are flat, mirrored, tiny or huge, and groups in groups that are only partly there.
 
 use std::sync::Arc;
 
 use mosaic_3d::math::sin_cos;
 use mosaic_3d::*;
+use mosaic_paint::Rect;
 
 /// SplitMix64 by Steele and others, "Fast splittable pseudorandom number generators", 2014.
 struct Random(u64);
@@ -152,7 +153,7 @@ impl Random {
             4 => Mesh::cone(0.0, a * 0.5, b),
             5 => Mesh::capsule(a * 0.4, 1.2),
             6 => Mesh::torus(a * 0.7, 0.2),
-            7 => Mesh::disc(a),
+            7 => Mesh::disc(a, if c < 0.6 { 0.0 } else { a * b * 0.9 }),
             8 => Mesh::plane(a * 2.0, b * 2.0),
             9 => Mesh::panel(a * 2.0, b * 2.0),
             _ => self.crumbs(),
@@ -189,6 +190,11 @@ impl Random {
             parts.smooth();
         }
         Mesh::new(parts).unwrap()
+    }
+
+    /// How much of something is there.
+    fn opacity(&mut self) -> f32 {
+        self.of(&[0.0, 0.2, 0.5, 0.5, 0.8, 0.97])
     }
 
     fn light(&mut self, size: f32) -> (Light, Place) {
@@ -239,6 +245,8 @@ impl Random {
 /// The scene with this number.
 pub fn scene(seed: u64) -> (Scene, View) {
     let r = &mut Random(seed);
+    // What came later has numbers of its own, so that it doesn't change what those of the others say.
+    let q = &mut Random(!seed);
     let mut scene = Scene::new();
     // Everything is as large as this, and there.
     let size = r.of(&[1.0, 1.0, 1.0, 1e-3, 1e3, 1e-9, 1e9]);
@@ -256,8 +264,29 @@ pub fn scene(seed: u64) -> (Scene, View) {
     };
     scene.set_environment(around, r.between(0.1, 1.5), r.between(0.0, 360.0));
     if r.is(0.6) {
-        let floor = (Arc::new(Mesh::plane(8.0, 8.0)), Arc::new(r.material()));
+        let mut floor = r.material();
+        if q.is(0.3) {
+            floor.cover = Cover::Shadow;
+            floor.color[3] = 1.0;
+        }
+        let floor = (Arc::new(Mesh::plane(8.0, 8.0)), Arc::new(floor));
         scene.add(floor, place(vec3(0.0, -1.1, 0.0), Turn::NONE, Vec3::ONE));
+    }
+    let mut groups: Vec<Id> = Vec::new();
+    for _ in 0..q.of(&[0, 1, 2, 4]) {
+        // They turn around the middle of everything.
+        let turn = q.turn();
+        let at = middle - turn.apply(middle) + q.vector(0.2) * size;
+        let at = Place { turn, ..at.into() };
+        let around = groups.iter().copied().find(|_| q.is(0.5));
+        let group = match around {
+            Some(id) => scene.add_to(id, Thing::Group, at).unwrap(),
+            None => scene.add(Thing::Group, at),
+        };
+        if q.is(0.7) {
+            scene.set_opacity(group, q.opacity());
+        }
+        groups.push(group);
     }
     for _ in 0..r.of(&[1, 2, 4, 7]) {
         let one = r.between(0.5, 1.5);
@@ -268,8 +297,12 @@ pub fn scene(seed: u64) -> (Scene, View) {
             2 => vec3(one, 0.0, one),
             _ => Vec3::splat(one),
         };
-        let material = Arc::new(r.material());
+        let mut material = r.material();
         let mesh = Arc::new(r.mesh(&material));
+        if q.is(0.05) {
+            material.cover = Cover::Shadow;
+        }
+        let material = Arc::new(material);
         let thing = if r.is(0.1) {
             let count = r.of(&[3, 40]);
             let color = |r: &mut Random| r.color().with(r.share());
@@ -287,10 +320,29 @@ pub fn scene(seed: u64) -> (Scene, View) {
         } else {
             Thing::Mesh(mesh, material)
         };
-        scene.add(thing, place(r.vector(1.0), r.turn(), scale));
+        let at = place(r.vector(1.0), r.turn(), scale);
+        let around = groups.iter().copied().find(|_| q.is(0.4));
+        let id = match around {
+            Some(group) => scene.add_to(group, thing, at).unwrap(),
+            None => scene.add(thing, at),
+        };
+        if q.is(0.15) {
+            scene.set_opacity(id, q.opacity());
+        }
+        if q.is(0.2) {
+            let own = Place {
+                scale: vec3(q.between(0.3, 1.3), q.between(0.3, 1.3), 1.0),
+                ..Place::from(q.vector(0.3)).turned(q.turn())
+            };
+            scene.set_own_place(id, own);
+        }
     }
     for _ in 0..r.of(&[0, 1, 1, 2, 5]) {
-        let (light, at) = r.light(size);
+        let (mut light, at) = r.light(size);
+        if matches!(light.shape, Shape::Point { .. } | Shape::Spot { .. }) && q.is(0.3) {
+            light.fades = false;
+            light.strength /= size * size * 4.0;
+        }
         scene.add(
             light,
             Place {
@@ -317,6 +369,12 @@ pub fn scene(seed: u64) -> (Scene, View) {
     view.quality = r.of(&[Quality::LOW, Quality::MEDIUM, Quality::HIGH]);
     if r.is(0.1) {
         view.quality.samples = 1;
+    }
+    if q.is(0.3) {
+        let (w, h) = (view.width as f32, view.height as f32);
+        let (left, top) = (q.between(-0.2, 0.5) * w, q.between(-0.2, 0.5) * h);
+        let (wide, high) = (q.between(0.3, 0.9) * w, q.between(0.3, 0.9) * h);
+        view.content = Some(Rect::new(left, top, wide, high));
     }
     (scene, view)
 }
