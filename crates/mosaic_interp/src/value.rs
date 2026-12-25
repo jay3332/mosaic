@@ -259,6 +259,12 @@ fn wrong(value: &Value, wanted: &str) -> ! {
     )
 }
 
+#[cold]
+#[track_caller]
+fn no_part(at: usize) -> ! {
+    panic!("no part {at} in a struct")
+}
+
 accessors! {
     /// The value of a `bool`.
     as_bool: Value::Bool(v) => *v, bool;
@@ -351,6 +357,55 @@ impl Value {
             Self::Func(closure) => Some(at(closure)),
             Self::View(view) => Some(at(view)),
             _ => None,
+        }
+    }
+
+    /// A part of a struct or tuple.
+    ///
+    /// # Panics
+    /// When it is something else, or has no such part.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn part(&self, at: usize) -> &Value {
+        match self {
+            Self::Struct(parts) => match parts.part(at) {
+                Some(part) => part,
+                None => no_part(at),
+            },
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// The same for changing it. The parts are copied first if they are shared.
+    ///
+    /// # Panics
+    /// When it is something else, or has no such part.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn part_mut(&mut self, at: usize) -> &mut Value {
+        match self {
+            Self::Struct(parts) => match parts.part_mut(at) {
+                Some(part) => part,
+                None => no_part(at),
+            },
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// Puts another value here. What was here is mostly something that nobody counts, and then there is nothing to let go of.
+    #[inline]
+    pub(crate) fn put(&mut self, value: Self) {
+        let old = std::mem::replace(self, value);
+        match old {
+            Self::Void
+            | Self::None
+            | Self::Bool(_)
+            | Self::Int(_)
+            | Self::UInt64(_)
+            | Self::Float(_)
+            | Self::Char(_)
+            | Self::Color(_) => std::mem::forget(old),
+            _ => drop(old),
         }
     }
 

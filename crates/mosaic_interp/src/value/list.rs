@@ -93,6 +93,24 @@ impl List {
         }
     }
 
+    /// An item where it is, unless items are kept as bytes.
+    #[inline]
+    pub(crate) fn item(&self, index: usize) -> Option<&Value> {
+        match self.0.as_deref()? {
+            Items::Values(items) => items.get(index),
+            Items::Bytes(_) => None,
+        }
+    }
+
+    /// The same for changing it, which makes the list one of its own.
+    #[inline]
+    pub(crate) fn item_mut(&mut self, index: usize) -> Option<&mut Value> {
+        match Rc::make_mut(self.0.as_mut()?) {
+            Items::Values(items) => items.get_mut(index),
+            Items::Bytes(_) => None,
+        }
+    }
+
     /// The items, unless they are kept as bytes.
     #[inline]
     pub fn as_values(&self) -> Option<&[Value]> {

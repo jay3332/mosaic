@@ -13,7 +13,7 @@ use mosaic_ir::{BinaryOp, BlockId, CellId, FuncId, IntTy, ServiceId};
 
 use crate::Value;
 
-pub(crate) use chunk::{Chunk, Expect, Library, Register, Render, Size, Step, Text};
+pub(crate) use chunk::{Chunk, Expect, Library, Path, Register, Render, Size, Step, Text};
 
 /// A register with a number.
 pub(crate) type N = u16;
@@ -64,6 +64,17 @@ impl Class {
             Self::Case => Value::Enum(bits as u32, crate::Fields::default()),
         }
     }
+
+    /// Writes a number over a value. That is nearly always a number of the same kind, and then nothing has to be let go of.
+    #[inline]
+    pub(crate) fn write(self, bits: u64, place: &mut Value) {
+        match (self, &mut *place) {
+            (Self::Float, Value::Float(old)) => *old = f64::from_bits(bits),
+            (Self::Int, Value::Int(old)) => *old = bits as i64,
+            (Self::Bool, Value::Bool(old)) => *old = bits != 0,
+            _ => *place = self.value(bits),
+        }
+    }
 }
 
 /// The bits of a value that fits in a number register.
@@ -97,6 +108,12 @@ pub(crate) enum Op {
     /// One of [`Chunk::numbers`].
     Num {
         d: N,
+        k: u32,
+    },
+    /// So many of [`Chunk::numbers`]: what a loop needs again and again.
+    Nums {
+        d: N,
+        n: u16,
         k: u32,
     },
     /// One of [`Chunk::values`].
@@ -287,6 +304,27 @@ pub(crate) enum Op {
         d: N,
         a: N,
         b: N,
+    },
+    /// `a + b * c`, where both results are rounded.
+    AddMulF {
+        d: N,
+        a: N,
+        b: N,
+        c: N,
+    },
+    /// `a - b * c`
+    SubMulF {
+        d: N,
+        a: N,
+        b: N,
+        c: N,
+    },
+    /// `b * c - a`
+    MulSubF {
+        d: N,
+        a: N,
+        b: N,
+        c: N,
     },
     NegF {
         d: N,
@@ -594,9 +632,27 @@ pub(crate) enum Op {
         list: V,
         i: N,
     },
+    /// A field of an item.
+    ItemField {
+        d: V,
+        list: V,
+        i: N,
+        field: u16,
+    },
+    ItemFieldN {
+        d: N,
+        list: V,
+        i: N,
+        field: u16,
+    },
     Push {
         list: V,
         s: V,
+    },
+    PushN {
+        list: V,
+        s: N,
+        class: Class,
     },
     MapGet {
         d: V,
@@ -642,6 +698,12 @@ pub(crate) enum Op {
         i: u32,
         s: V,
     },
+    SetFieldN {
+        target: V,
+        i: u32,
+        s: N,
+        class: Class,
+    },
     SetItem {
         list: V,
         i: N,
@@ -653,15 +715,39 @@ pub(crate) enum Op {
         s: N,
         class: Class,
     },
+    SetItemField {
+        list: V,
+        i: N,
+        field: u16,
+        s: V,
+    },
+    SetItemFieldN {
+        list: V,
+        i: N,
+        field: u16,
+        s: N,
+        class: Class,
+    },
     /// Along one of [`Chunk::paths`].
     GetPath {
         d: V,
         s: V,
         path: u32,
     },
+    GetPathN {
+        d: N,
+        s: V,
+        path: u32,
+    },
     SetPath {
         target: V,
         s: V,
+        path: u32,
+    },
+    SetPathN {
+        target: V,
+        s: N,
+        class: Class,
         path: u32,
     },
     /// Leaves something empty where the value was.

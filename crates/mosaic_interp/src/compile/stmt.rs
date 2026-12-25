@@ -46,6 +46,11 @@ impl<'p> Compiler<'p> {
             self.span = stmt.span;
         }
         let mark = self.top;
+        let is_loop = matches!(stmt.kind, StmtKind::While(..) | StmtKind::For { .. });
+        let is_outermost = is_loop && self.pinned.is_none();
+        if is_outermost {
+            self.pin();
+        }
         match &stmt.kind {
             StmtKind::Let(local, value) => {
                 let d = self.registers[*local];
@@ -128,6 +133,9 @@ impl<'p> Compiler<'p> {
                 self.defers.push(self.every_defer.len() as u32 - 1);
             }
             StmtKind::Expect(e) => self.expect(e),
+        }
+        if is_outermost {
+            self.unpin();
         }
         self.top = mark;
         self.span = outer;

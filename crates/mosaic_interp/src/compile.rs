@@ -7,6 +7,7 @@ mod branch;
 mod call;
 pub(crate) mod constant;
 mod expr;
+mod fuse;
 mod moves;
 mod place;
 mod stmt;
@@ -140,10 +141,14 @@ struct Compiler<'p> {
     /// The first registers that nothing uses.
     top: Size,
     labels: Vec<Option<Pc>>,
+    /// The last place at which something can arrive from elsewhere.
+    fence: Pc,
     /// `defer`s that would run if the function were left now, the last one last.
     defers: Vec<u32>,
     every_defer: Vec<Deferred<'p>>,
     loops: Vec<Loop>,
+    /// Constants that are in registers while the outermost loop runs.
+    pinned: Option<Pinned>,
     /// Calls, with the first value register above their arguments.
     arguments: Vec<(Pc, V)>,
     /// Waiting instructions with the last `defer` that is active there.
@@ -162,6 +167,15 @@ struct Deferred<'p> {
     next: Option<u32>,
     /// Where it runs when the call is cancelled.
     cleanup: Option<Label>,
+}
+
+/// Numbers that are loaded once in front of a loop.
+struct Pinned {
+    /// The registers for them.
+    first: N,
+    bits: Vec<u64>,
+    /// The instruction that loads them.
+    load: Pc,
 }
 
 struct Loop {
@@ -185,9 +199,11 @@ impl<'p> Compiler<'p> {
             },
             top: Size::default(),
             labels: Vec::new(),
+            fence: 0,
             defers: Vec::new(),
             every_defer: Vec::new(),
             loops: Vec::new(),
+            pinned: None,
             waits: Vec::new(),
             arguments: Vec::new(),
             span: Span::default(),
@@ -216,7 +232,8 @@ impl<'p> Compiler<'p> {
 
     /// The label stands for what comes next.
     fn place(&mut self, label: Label) {
-        self.labels[label.0 as usize] = Some(self.here());
+        self.fence = self.here();
+        self.labels[label.0 as usize] = Some(self.fence);
     }
 
     fn jump(&mut self, to: Label) {
