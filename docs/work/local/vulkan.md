@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 12:36 UTC
+Updated: 2026-12-25 12:57 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -18,6 +18,7 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **HLSL has run on a card for the first time**, and it had a mistake. `crates/mosaic_compute/tests/hlsl.rs` gives the functions that `mosaic_shader` writes for it to `dxc`, which makes SPIR-V of them, and runs that with Vulkan. A number has no type of its own in HLSL and takes that of the other operand. So `(-3) >> n` shifted zeros in from the left, because `n` is unsigned, and `a < (7 >> n)` compared without the sign. As C++ the same text was right, so `processor.rs` couldn't see it. `mosaic_shader` now writes `int(-3) >> n`. The test fails if `dxc` warns about anything.
 - **Tests of kernels don't need a card any more**, on any system: if there is no driver for Vulkan, they take SwiftShader from Chrome, which GitHub's computers have (`check::of_chrome` in `mosaic_vulkan`). So kernels have run on Windows for the first time.
 - **Long lists come back in parts** of 2 MB instead of all at once, and the first piece of memory of each kind has 1 MB instead of 4, because a card gets memory of the computer slowly: for 33 MB that took 62 ms.
+- **Being worked on: this driver can compute wrong numbers around a short `if`, with kernels too**, as `local/nvidia` has found with WebGPU. Of 600 random functions with one such `if` and arithmetic that wraps, 11 are wrong with Vulkan on the card (`MOSAIC_SOURCE` with `functions`), and none on lavapipe or with OpenGL. `DontFlatten` in SPIR-V changes nothing. If the function of the program is marked `DontInline`, none of 3,600 is wrong, instead of 19. Whether that is enough for conditions in conditions, and what it costs, comes next. The programs are in `scratch/vulkan-kernels/arms`: `sets.sh` runs a set of functions as they are and changed.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
