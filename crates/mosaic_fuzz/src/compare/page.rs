@@ -94,7 +94,8 @@ process.exit();
 
 impl Batch for Page {
     fn takes(&self, job: &Job) -> bool {
-        job.main.is_none()
+        // What it runs are tests, which some programs of the corpus don't have.
+        job.main.is_none() && job.source.lines().any(|line| line.starts_with("test "))
     }
 
     fn main(&self, program: &Program, file: FileId, _: &Job) -> Option<FuncId> {
