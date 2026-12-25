@@ -258,3 +258,4 @@ func number_json(a: float, b: int64, c: uint64, d: float32) -> string = json.enc
 func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r  case error(_) => false }
 func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message} ${e.path}" }
+func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": $n}").value ?? [:]; return "${json.encode(read)} ${read["a"] == none} ${(read["a"] ?? 7) == none} ${read == ["a": none, "b": n]}" }
