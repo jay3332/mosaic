@@ -299,12 +299,22 @@ impl Session {
         self.runtime.pass(ms)
     }
 
-    /// Changes a property of the component that is shown.
+    /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
+    /// [`Snapshot`].
     ///
     /// # Errors
-    /// When it has no such property, the value doesn't fit, or the program stops.
+    /// When there is no such property or state, the value doesn't fit, or the program stops.
     pub(super) fn give(&mut self, name: &str, value: &Given) -> Result<(), Trap> {
         let wrong = |message: String| Trap::new(Code::TestNotFound, message);
+        if let Some((path, name)) = name.rsplit_once('.') {
+            let Some((scope, index, ty)) = self.runtime.state_at(path, name) else {
+                return Err(wrong(format!("there is no state `{name}` in `{path}`")));
+            };
+            let value = given(&mut self.runtime, ty, value)
+                .map_err(|Wrong(why)| wrong(format!("this can't be `{name}`: {why}")))?;
+            self.runtime.write_state(&scope, index, value)?;
+            return self.runtime.settle_now();
+        }
         let Some(comp) = self.component() else {
             return Err(wrong("nothing is shown".to_owned()));
         };
@@ -464,6 +474,11 @@ impl Session {
         self.runtime.trace();
     }
 
+    /// Notes nothing any more, which costs time and memory. What nobody has taken is gone.
+    pub fn stop_tracing(&mut self) {
+        self.runtime.stop_tracing();
+    }
+
     /// What has happened since the last call or since [`trace`](Self::trace).
     pub fn take_turns(&mut self) -> Vec<Turn> {
         self.runtime.take_turns()
@@ -567,6 +582,11 @@ impl Session {
         target.all(self.scene())
     }
 
+    /// Every text field that is called this, or says this while it is empty, in the order of the screen.
+    pub fn fields(&mut self, text: &str) -> Vec<NodeId> {
+        super::action::fields(self.scene(), text)
+    }
+
     /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
     pub fn items(&mut self) -> Vec<Item> {
         testing::items(self.scene())
@@ -577,18 +597,24 @@ impl Session {
         self.scene().problems(Checks { touch })
     }
 
-    /// The picture of the window, with [`scale`](Setup::scale) device pixels for each px.
+    /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
+    pub fn place(&self) -> Option<String> {
+        self.runtime.place()
+    }
+
+    /// The picture of the window, with as many device pixels for each px as it has.
     pub fn picture(&mut self) -> Pixmap {
-        let scale = self.setup.scale;
-        paint(self.scene(), scale)
+        let scene = self.scene();
+        let scale = scene.scale();
+        paint(scene, scale)
     }
 
     /// The same down to a height in px, for a window with nothing below it.
     pub fn picture_down_to(&mut self, height: f32) -> Pixmap {
-        let scale = self.setup.scale;
         let scene = self.scene();
         let whole = scene.window_size();
         let size = Size::new(whole.width, height.min(whole.height));
+        let scale = scene.scale();
         paint_part(scene, size, scale)
     }
 

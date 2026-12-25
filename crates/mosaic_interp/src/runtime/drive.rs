@@ -1,13 +1,16 @@
 //! Running a program at a pace that somebody else sets: for tools, which have neither a display nor a clock of their own.
 
+use std::rc::Rc;
+
 use mosaic_base::Symbol;
-use mosaic_ir::{CellId, CompId, CompKind, ServiceId, TokenId};
+use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, ServiceId, TokenId, TyId};
 use mosaic_scene::{Called, Host, Line, Scene, Size};
 
 use super::Runtime;
-use crate::instance::GIVEN;
+use crate::instance::{GIVEN, Scope};
 use crate::platform::Platform;
 use crate::value::{List, Theme};
+use crate::views::scopes_in;
 use crate::{Code, Trap, Value};
 
 /// Gives a better name to a view that is the outermost one of components.
@@ -191,6 +194,66 @@ impl Runtime {
             let before = places.iter().take(places.len() - 1);
             rt.now
                 .write(&router, index, Value::List(before.collect::<List>()));
+            Ok(())
+        });
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Where the `router` of the library is: `/message/1`. Nothing if the program doesn't use it.
+    pub(crate) fn place(&self) -> Option<String> {
+        let program = &self.program;
+        let mut services = program.services.iter_enumerated();
+        let (router, _) = services.find(|(_, service)| service.name.as_str() == "router")?;
+        let is_router = |scope: &&Rc<Scope>| {
+            let implements = program.comps[scope.plan.comp].implements.as_ref();
+            implements.is_some_and(|implements| implements.service == router)
+        };
+        let router = self.services.iter().find(is_router)?;
+        // One that the program has written itself may not have it.
+        program.comps[router.plan.comp].member(Symbol::new("history"))?;
+        let Value::List(places) = self.property(router, "history") else {
+            return None;
+        };
+        match places.iter().next_back()? {
+            Value::Str(place) => Some(place.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Where a state is, by the path of its instance and its name, and what type it has.
+    pub(crate) fn state_at(&self, path: &str, name: &str) -> Option<(Rc<Scope>, u16, TyId)> {
+        let mut work = self.tops();
+        while let Some(scope) = work.pop() {
+            if scope.gone.get() {
+                continue;
+            }
+            if scope.inst.is_none() || self.path_of(&scope) != path {
+                work.extend(scopes_in(&scope));
+                continue;
+            }
+            let comp = scope.plan.comp;
+            let mut cells = self.program.comps[comp].cells.iter_enumerated();
+            let (id, cell) = cells.find(|(id, cell)| {
+                let block = self.facts.places[comp][*id].block;
+                let is_in_block = block.is_some_and(|block| block != BlockId(0));
+                let is_state = matches!(cell.kind, CellKind::State(_));
+                is_state && !is_in_block && cell.name.as_str() == name
+            })?;
+            let index = self.place_of(&scope, id) as u16;
+            return Some((scope, index, cell.ty));
+        }
+        None
+    }
+
+    /// Gives a state another value, as the code of the program would.
+    pub(crate) fn write_state(
+        &mut self,
+        scope: &Rc<Scope>,
+        index: u16,
+        value: Value,
+    ) -> Result<(), Trap> {
+        self.turn("a new value of a state", |rt| {
+            rt.now.write(scope, index, value);
             Ok(())
         });
         self.stopped.clone().map_or(Ok(()), Err)
