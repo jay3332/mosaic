@@ -281,9 +281,11 @@ Two more things can be written after the name. `x.value`, of the type `T?`, is t
 The #term[inputs] of an `async computed` are the cells that its call can read, as far as this can be seen in the program:
 
 + the cells that are named in the arguments;
-+ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions, lambdas and computed values that these name;
++ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions and lambdas that these name;
 + but not the cells that are named in functions of other services;
 + and not a cell that the call can write, in the same sense.
+
+A computed value is an input itself, and what it is made from isn't one. But if the call can write something that it is made from, the cells that the computed value names count in its place.
 
 As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
 
@@ -293,13 +295,13 @@ A value of an input differs from another as in #sec("execution-cells"), except t
 
 === Runs <async-runs>
 
-An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
+An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then. But if the code of an input or of an argument would stop the program now, it is #t[put off] (#sec("execution-turns")).
 
 #algorithm("Start an async computed", takes: [an `async computed` $x$ that is new or due])[
   + Forget that it was asked to reload.
   + If the last run hasn't ended, cancel it. Its `defer`s run now.
   + Set $x$ to `loading`. `x.value` stays.
-  + Remember the values of the inputs.
+  + Remember the values of the inputs. If the code of one would stop the program, remember that in place of a value. It differs from every value, and the program stops only if the call reads this input.
   + Evaluate the arguments, and start the call as a task of the instance, also if the function is one of a service.
   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
 ]
