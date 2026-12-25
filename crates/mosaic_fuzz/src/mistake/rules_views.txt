@@ -178,6 +178,14 @@ component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» 
 === layout.cyclic
 component Alpha { Row(width: .fill) { "${self.width}" } }
 component Bravo { Column(width: ‹.fill¦.hug›) { «Alpha()» } }
+=== layout.no_component
+draw Alpha { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, «‹size¦self›.width» / 4, #ff0000) } }
+component Bravo { Alpha(width: 20px, height: 20px) }
+=== layout.no_component
+layout Alpha { func arrange(children: Children, limits: Limits) -> Size = Size(«‹limits¦self›.width», 10px) }
+component Bravo { Alpha { "a" } }
+=== style.limit view
+Row(min_width: ‹50%¦«.fill»›) { "a" }
 === layout.overflow warning prove
 component Alpha { «Row(width: 100px) { Box(width: ‹60px¦160px›) { "a" } }» }
 === text.children view

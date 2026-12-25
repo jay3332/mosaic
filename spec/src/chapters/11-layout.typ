@@ -28,6 +28,17 @@ In words: a minimum beats a maximum, and no box is smaller than its border and p
 Every length, weight and percentage that a program gives counts as 0 if it is NaN or below 0, and as $10^9$ if it is above that. No $w$ or $h$ in the table is above $10^9$ either.
 `min_width`, `max_width`, `min_height`, `max_height`, `aspect` and `align_self` are unset unless the program sets them; a limit that is NaN is unset too. Setting `min_width: 0px` isn't the same as leaving it out.
 
+A limit is written like an extent (below), but it can't be a share of the free space:
+
+- a length is the limit itself;
+- a percentage is that part of the space that a width or height in percent would be a part of, and unset where such a size counts as `.auto`;
+- `.hug` is as large as the view would be with `.hug` as its width or height, and without this limit;
+- `.auto` is unset.
+
+In a rule, any of them replaces any other.
+
+#error-rule("style.limit")[A limit is `.fill` or a weight.]
+
 An #term[extent] says how large a view wants to be along an axis:
 
 #table(
@@ -483,6 +494,10 @@ Widths, heights, limits, tracks and borders that are more than 0 become at least
 In a component, `self.width` and `self.height` are the size of the box that its root view was given in the last layout. #Sec("execution-size") says what they are before the first one.
 A component whose root statement shows nothing now has the size that it had last.
 
+A `draw`, a `layout` and a `gesture` have neither: `paint` and `pixel` get the size as a parameter, `arrange` gets the limits and gives the size, and a pointer brings the size of its view.
+
+#error-rule("layout.no_component")[`self.width` or `self.height` stands in a `draw`, a `layout` or a `gesture`.]
+
 A component may show something else for each size. So a size that it uses never depends on what it shows:
 
 *Contained views.* If a component uses `self.width` (#sec("execution-size")), its root view is #term[contained] sideways. If it uses `self.height`, its root view is contained upright. If the root view is a call, so is the root view of the component that is called.
@@ -507,6 +522,7 @@ component Total {
 + A call of the component doesn't replace this by `.auto`, by `.hug` or by a `fill` that is 0.
 + If the root view is a call of another component, this must hold for it, with these arguments.
 + What gives the root view its `width`, `min_width`, `max_width` and `fill`, and what decides whether it does, doesn't need `self.width`: neither directly, nor through the other size, a property, a context or a theme. It is likewise for the height.
++ No limit of the root view along that axis, by its own arguments, its rules or those of a call around it, is `.hug`.
 + If the condition or subject of the root statement needs the size, `width`, `min_width`, `max_width` and `fill` are written in the same way for all root views that it can show; likewise for the height, if `self.height` is used. For a call, what its own root views say counts, with the arguments of the call on top.
 
 `fill: true` on the root view counts for both axes, because it is the parent that decides which one it is about. The view fills along the other one because it is contained.

@@ -8,11 +8,8 @@ use mosaic_ir::{
 };
 
 use super::sizes::Axis;
-use super::walk::blocks_of;
+use super::walk::{Steps, blocks_of};
 use crate::hash::Set;
-
-/// The most views that are looked at for one component. Only components with many alternatives inside of each other have more.
-const MOST: usize = 10_000;
 
 /// What is said about a root view in one place: by its own arguments, or by those of a call that shows it.
 #[derive(Clone, Copy)]
@@ -86,7 +83,7 @@ pub(super) fn path_of_node<'p>(program: &'p Program, of: CompId, node: &'p Node)
 struct Walk<'p> {
     path: Path<'p>,
     found: Vec<Path<'p>>,
-    left: usize,
+    steps: Steps,
 }
 
 impl<'p> Walk<'p> {
@@ -100,7 +97,7 @@ impl<'p> Walk<'p> {
                 provided: Vec::new(),
             },
             found: Vec::new(),
-            left: MOST,
+            steps: Steps::new(),
         }
     }
 
@@ -109,10 +106,9 @@ impl<'p> Walk<'p> {
         let of = self.path.comps[self.path.comps.len() - 1];
         let views = program.comps[of].blocks.get(id).map(|block| &block.views);
         for view in views.into_iter().flatten() {
-            if self.left == 0 {
+            if !self.steps.next() {
                 return;
             }
-            self.left -= 1;
             self.view(view);
         }
     }
@@ -212,6 +208,12 @@ impl<'p> Path<'p> {
                     break;
                 }
             }
+        }
+        if let Some(number) = number_of(prop) {
+            // Something stronger may be a length, which takes the place of it.
+            let numbers = self.said(number);
+            let place = |said: &Said<'p>| said.attr.value.expr.span;
+            found.retain(|said| numbers.iter().any(|number| place(number) == place(said)));
         }
         found
     }
@@ -364,4 +366,15 @@ impl<'p> Said<'p> {
         }
         self.cond.is_some_and(asks)
     }
+}
+
+/// The property that has a limit if it is a length. It says that there is none where the limit is something else.
+fn number_of(limit: PropId) -> Option<PropId> {
+    Some(match limit {
+        PropId::MinWidthSize => PropId::MinWidth,
+        PropId::MaxWidthSize => PropId::MaxWidth,
+        PropId::MinHeightSize => PropId::MinHeight,
+        PropId::MaxHeightSize => PropId::MaxHeight,
+        _ => return None,
+    })
 }

@@ -27,10 +27,17 @@ impl Axis {
             Self::Y => [PropId::Height, PropId::MinHeight, PropId::MaxHeight],
         }
     }
+    /// The limits that aren't lengths.
+    fn limits(self) -> [PropId; 2] {
+        match self {
+            Self::X => [PropId::MinWidthSize, PropId::MaxWidthSize],
+            Self::Y => [PropId::MinHeightSize, PropId::MaxHeightSize],
+        }
+    }
     /// Everything that decides the size.
-    fn all_props(self) -> [PropId; 4] {
-        let [size, min, max] = self.props();
-        [size, min, max, PropId::Fill]
+    fn all_props(self) -> [PropId; 6] {
+        let ([size, min, max], [least, most]) = (self.props(), self.limits());
+        [size, min, max, least, most, PropId::Fill]
     }
     pub fn word(self) -> &'static str {
         match self {
@@ -101,6 +108,20 @@ fn is_fixed(program: &Program, e: &Expr) -> bool {
         }
         ExprKind::Global(id) => is_fixed(program, &program.globals[*id].value.expr),
         _ => false,
+    }
+}
+
+/// Whether a limit can be `.hug`.
+fn can_hug(program: &Program, e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Variant(..) => case_of(program, e) == Some("hug"),
+        ExprKind::If(_, then, Some(or_else)) => can_hug(program, then) || can_hug(program, or_else),
+        ExprKind::Match(_, arms) => arms.iter().any(|arm| can_hug(program, &arm.body)),
+        ExprKind::Block(_, Some(e)) | ExprKind::Some(e) | ExprKind::Convert(_, e) => {
+            can_hug(program, e)
+        }
+        ExprKind::Global(id) => can_hug(program, &program.globals[*id].value.expr),
+        _ => true,
     }
 }
 
@@ -222,6 +243,16 @@ impl<'p> Sizes<'p> {
 
     /// Why nothing outside of a root view decides its size, if that is so.
     fn open(&self, path: &Path<'p>) -> Option<Why> {
+        let outermost = path.layers.first()?.span;
+        for limit in self.axis.limits() {
+            let said = path.said(limit).into_iter();
+            let mut asking = said.filter(|said| can_hug(self.program, &said.attr.value.expr));
+            if let Some(said) = asking.next() {
+                let own = said.attr.value.expr.span;
+                let at = if said.at == 0 { own } else { outermost };
+                return Some(self.depends(at, Change::None));
+            }
+        }
         let always = |all: &[Said<'p>]| all.last().is_some_and(|said| said.cond.is_none());
         let fill = path.said(PropId::Fill);
         let is_yes = |said: &Said<'p>| fills(self.program, &said.attr.value.expr) == Some(true);
@@ -231,7 +262,6 @@ impl<'p> Sizes<'p> {
         let until = until.map_or(usize::MAX, |said| said.at);
         let mut size = path.said(self.axis.props()[0]);
         size.retain(|said| said.at < until);
-        let outermost = path.layers.first()?.span;
         let open = size
             .iter()
             .find(|said| !is_fixed(self.program, &said.attr.value.expr));
@@ -352,7 +382,8 @@ impl Checker<'_> {
         // Calls can give it another size.
         let mut wrong: Vec<Why> = Vec::new();
         for call in calls.iter().filter(|call| call.calls(of)) {
-            let props = [axis.props()[0], PropId::Fill];
+            let [least, most] = axis.limits();
+            let props = [axis.props()[0], PropId::Fill, least, most];
             let is_said = |prop: PropId| call.said(prop).iter().any(|said| said.at == 0);
             if let Some(why) = sizes.open(call).filter(|_| props.into_iter().any(is_said))
                 && !wrong.iter().any(|other| other.at == why.at)
