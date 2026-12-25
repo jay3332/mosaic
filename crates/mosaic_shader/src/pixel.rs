@@ -90,7 +90,7 @@ fn size(ty: &Type) -> usize {
         Type::Bool | Type::Float => 1,
         Type::Int(_) | Type::Color | Type::Case => 2,
         // Nobody can give one.
-        Type::Layer => MOST_NUMBERS,
+        Type::Layer | Type::Buffer { .. } => MOST_NUMBERS,
         Type::Struct { fields, .. } => fields.iter().map(|(_, ty)| size(ty)).sum(),
         Type::List { item, count, .. } => size(item).saturating_mul(*count as usize),
     }
@@ -111,7 +111,7 @@ impl Pixel {
         let translated = |language| {
             let behind = behind(language);
             let behind = [&behind[0], &behind[1]].map(String::as_str);
-            translate_for(program, &[func], language, MOST_ROUNDS, Some(behind))
+            translate_for(program, &[func], language, MOST_ROUNDS, Some(behind), false)
         };
         let module = translated(Language::Glsl)?;
         let function = &module.functions[0];
@@ -379,7 +379,7 @@ fn read(
         )
     };
     let value = match ty {
-        Type::Void | Type::Layer => return,
+        Type::Void | Type::Layer | Type::Buffer { .. } => return,
         Type::Struct { fields, .. } => {
             for (name, ty) in fields {
                 read(ty, &format!("{place}.{name}"), number, next, out);
