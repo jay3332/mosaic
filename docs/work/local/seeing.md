@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 10:49 UTC
+Updated: 2026-12-25 11:23 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, the crate `crates/mosaic_preview`, commands in `crates/mosaic_cli/src/commands/`, and what stands under *For others*
 
 ## Done
@@ -30,7 +30,7 @@ Release builds of 25 Dec, 03:27 to 07:03, not measured again since. Others compi
 - For `counter.mos`, half of the instructions are for parsing the library, and for `mail` a third. Most of its text are the drawings of icons, so not to parse these would be the next step.
 
 ## To go on
-Everything is pushed, and nothing is half done.
+Everything is pushed, and nothing is half done. Two tests are red, see *How it was tested*.
 
 | Command | Where |
 |---|---|
@@ -50,30 +50,36 @@ Tried, and didn't work: `kill -INT` for a command that a script has started in t
 ## How it was tested
 On Linux in a container with 4 cores, which others used at the same time. **Not tested: macOS and Windows.** For these, `mosaic_tui` was only compiled (`cargo check --target`).
 
-**All tests of what this task is about, at `dcdfbd0b`**, with the shared branch of 10:24 UTC, `cargo test --no-fail-fast -p mosaic_tools -p mosaic_cli -p mosaic_preview`, load 15 to 22, finished at 10:48. Nothing failed:
+**With the shared branch at `dcc1c2a2`**, until `87a406aed`, each crate with `cargo test --no-fail-fast -p <crate>`, 10:51 to 11:23 UTC, load 13 to 22. The red ones were corrected and then run again, not everything from the start. `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` are clean for these four:
 
-| | Passed | Left out |
-|---|---|---|
-| `mosaic_tools` | 187, and 10 examples in the documentation | |
-| `mosaic_cli`, `program` | 90 | `build::makes_programs`, which needs minutes |
-| `mosaic_cli`, `terminal`, in a pseudo terminal | 32 | `stage::stage`, which needs a script |
-| `mosaic_cli`, the command itself | 5 | |
-| `mosaic_preview` | 14 | |
+| | Passed | Failed | Left out |
+|---|---|---|---|
+| `mosaic_tools` | 190, and 10 examples in the documentation | 0 | |
+| `mosaic_cli`, `program` | 92 | 0 | `build::makes_programs`, which needs minutes |
+| `mosaic_cli`, `terminal`, in a pseudo terminal | 30 | **2** | `stage::stage`, which needs a script |
+| `mosaic_cli`, the command itself | 5 | 0 | |
+| `mosaic_preview` | 15 | 0 | |
+| `mosaic_tui` | 32, 114 and 2 | 0 | |
 
-`mosaic_tui` before that merge, which changed nothing in it: 31, 113 and 2 passed. The tests that were red in the last report (`docs`, `fix`, `gallery::sizes`) are green with the shared branch. `mosaic_check`, `mosaic_interp` and `mosaic_scene` were not run again.
+The two that are red don't come from here, as far as the files say. The shared branch itself was not run:
+- `everything::every_example_runs`: `album`, `checkout` and `invite_row` export components with types that aren't exported, which the checker refuses since the last merge. `local/join` has the correction, and the one for four chapters of the guide.
+- `gallery::choices` expects `◉  Medium`, and the library draws `● Medium`. The test came with "Save unfinished work: the nine engineers at 09:42", and nothing in `std` came with it. Whoever draws the choices has to say which one is right.
+
+`mosaic_check`, `mosaic_interp` and `mosaic_scene` were not run.
 
 **By hand, as three people** (25 Dec, 10:00 to 11:00, development build):
 - *Somebody who begins*: README and chapter 1 of the guide in Xvfb and in tmux: `mosaic new`, `run`, clicks, other words, several mistakes, a stop, a loop, an empty and a missing file, and corrections. All four templates with `check`, `test`, `tree`, `render`, `try` and `run`. The pictures were looked at.
 - *An agent*: a card and a page written from the skill, then `check`, `tree` in two sizes, `render` as a sheet, `try` with three actions.
 - *Somebody with nonsense*: no files, no package, binary files, no rights, a full disk (a small `tmpfs`), pipes that close, a closed standard output, sizes from 0 to 100,000, loops without an end, recursion, a list that grows without an end, 100,000 views, `/dev/zero`, wrong actions, Ctrl+C at ten moments from the start on, `--json` with mistakes. Each had an answer in plain words and the number that `tools.md` gives.
 
-What this found, and what is corrected with a test for each:
+What this found, and what is corrected, with a test for each:
 - With `mosaic run` open, a program without `app` in place of the template, as in chapter 1, gave "hello has no `app`". What nobody has named is looked for again after each change.
 - A file whose only component has a mistake was told to have "no component to show". Now the mistake is shown.
 - Ctrl+C in a terminal did nothing for ten seconds while a program was in a loop.
 - `mosaic try --from /dev/zero` read until the memory was full.
 - `mosaic check --watch` could call a program right while an editor was writing it.
 - The place of a long mistake stood twice in the window.
+- After the last merge, `mosaic run` showed no mistakes and no stops over a program any more: its own sheet, `problems.mos`, exported a component with a type that isn't exported, and was left out in silence. The test `what_shows_mistakes_has_none` says so now at once.
 
 Earlier today: sway at a scale of 1.5, Sixel in xterm, dark and light. Kitty and iTerm2 only by the bytes that they get, in tests.
 
@@ -85,6 +91,7 @@ Earlier today: sway at a scale of 1.5, Sixel in xterm, dark and light. Kitty and
 Changed outside of the paths, each in a commit of its own:
 - **`mosaic_tui`**: `Waker::is_interrupted` tells another thread that Ctrl+C was pressed while the program is busy. On Windows it is always false, so a loop there is stopped only after ten seconds. `Screen` takes several scenes, and `inline.rs` writes pictures.
 - **`mosaic_paint`**: `png::encode` is new inside. It takes between a fourth and a seventh of the time, with files of the same size within 1 %.
+- **`mosaic_tools/src/bind.rs`**: one line, for `clippy`.
 - **`mosaic_tools`**: `run/{terminal,sheet,source}.rs` are gone. What they did is in `crates/mosaic_preview/src/{terminal,shown,source}.rs`, for windows and terminals in one way.
 - **`README.md`, `docs/guide/README.md`, `skills/mosaic/SKILL.md`**: a few sentences about what works. Chapter 1 of the guide still promises `mosaic run --target web`.
 - **`architecture.md`** could have the line: `mosaic_preview` | `mosaic run`: a program in a window or a terminal, which goes on while it is edited | tools, shell, tui |
