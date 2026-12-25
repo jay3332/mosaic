@@ -182,7 +182,10 @@ impl Scene {
         // have something to go by.
         let constant = |prop, value| (prop, crate::StyleValue::Const(Value::F32(value)));
         let style = scene.define_style(StyleDef {
-            base: vec![constant(PropId::Fill, 1.0), constant(PropId::MinHeight, 0.0)],
+            base: vec![
+                constant(PropId::Fill, 1.0),
+                constant(PropId::MinHeight, 0.0),
+            ],
             rules: Vec::new(),
         });
         scene.nodes[root].stack = scene.sheets.on_top(0, style);
