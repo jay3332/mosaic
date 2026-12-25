@@ -88,6 +88,8 @@ pub(crate) struct Setting {
     pub has_tracking: bool,
     /// Some font in the program has digits of equal width.
     pub has_figures: bool,
+    /// Some font in the program draws every letter and sign apart, without ligatures.
+    pub has_apart: bool,
     /// The view has an element for a gradient that goes outward.
     pub has_helper: bool,
     /// The same, and it says how far that one reaches under the border.
@@ -172,6 +174,9 @@ pub(crate) fn add(
     }
     if setting.has_figures {
         copy(PropId::Font, "font-variant-numeric", Format::Figures);
+    }
+    if setting.has_apart {
+        copy(PropId::Font, "font-variant-ligatures", Format::Ligatures);
     }
     if kind == NodeKind::Layer {
         copy(PropId::Scrim, "--scrim", Format::Paint(Longer::Asked));

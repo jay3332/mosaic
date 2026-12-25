@@ -104,8 +104,12 @@ fn stand_in(program: &mut Program, tests: &mut Tests) {
         let Some(id) = named.map(ServiceId::new) else {
             continue;
         };
-        let implements = |comp: &Component| comp.implements.as_ref().is_some_and(|i| i.service == id);
-        let found = program.comps.iter().position(|c| c.name == comp && implements(c));
+        let implements =
+            |comp: &Component| comp.implements.as_ref().is_some_and(|i| i.service == id);
+        let found = program
+            .comps
+            .iter()
+            .position(|c| c.name == comp && implements(c));
         let Some(comp) = found.map(CompId::new) else {
             continue;
         };
@@ -139,10 +143,12 @@ fn event_lists(program: &Program) -> HashMap<OpaqueId, TyId> {
     let asks = program.funcs.iter().filter(|func| {
         matches!(&func.body, FuncBody::Intrinsic(name) if intrinsics::normalized(name.as_str()) == "testview.events")
     });
-    asks.filter_map(|func| match program.types.get(func.locals[LocalId::new(0)].ty) {
-        Ty::Opaque(view) => Some((*view, func.ret)),
-        _ => None,
-    })
+    asks.filter_map(
+        |func| match program.types.get(func.locals[LocalId::new(0)].ty) {
+            Ty::Opaque(view) => Some((*view, func.ret)),
+            _ => None,
+        },
+    )
     .collect()
 }
 
@@ -251,7 +257,13 @@ impl Maker<'_> {
             }
         };
         let owner = Some((new.id, BlockId::new(0)));
-        let make = function(&format!("gives_{name}"), owner, &[], FuncBody::Expr(body), new.span);
+        let make = function(
+            &format!("gives_{name}"),
+            owner,
+            &[],
+            FuncBody::Expr(body),
+            new.span,
+        );
         let make = self.func(Func { ret: ty, ..make });
         self.tests.makers.insert(make, service);
         new.level.gives.push((service, make));
@@ -296,7 +308,11 @@ impl Maker<'_> {
         let contexts = std::mem::take(&mut render.contexts);
         let (contexts, facts) = self.contexts(&mut new, contexts, &mut values);
         render.contexts = facts;
-        let list = self.views.get(&shown).and_then(|view| self.lists.get(view)).copied();
+        let list = self
+            .views
+            .get(&shown)
+            .and_then(|view| self.lists.get(view))
+            .copied();
         let handlers = list.map_or(Vec::new(), |list| self.hear(&mut new, shown, list));
         let usage = CompUse {
             comp: shown,
@@ -403,8 +419,15 @@ impl Maker<'_> {
                 views,
             });
         }
-        blocks[BlockId::new(count)].views.extend(shown.map(|usage| View::Comp(Box::new(usage))));
-        let gives = new.level.gives.iter().map(|(_, make)| (Symbol::EMPTY, *make)).collect();
+        blocks[BlockId::new(count)]
+            .views
+            .extend(shown.map(|usage| View::Comp(Box::new(usage))));
+        let gives = new
+            .level
+            .gives
+            .iter()
+            .map(|(_, make)| (Symbol::EMPTY, *make))
+            .collect();
         let id = self.program.comps.push(Component {
             name: Symbol::new(name),
             path: Symbol::new(&format!("test.{name}{}", self.program.comps.len())),
@@ -421,6 +444,8 @@ impl Maker<'_> {
             blocks,
             implements: None,
             specs: Vec::new(),
+            pixel: None,
+            uses_size: None,
             span: new.span,
         });
         self.tests.levels.insert(id, new.level);
@@ -459,13 +484,20 @@ impl Maker<'_> {
                             };
                             own.push((cell, self.code(code)));
                         }
-                        Expr::new(ExprKind::MakeService(comp, own), code.expr.ty, code.expr.span)
+                        Expr::new(
+                            ExprKind::MakeService(comp, own),
+                            code.expr.ty,
+                            code.expr.span,
+                        )
                     }
                     _ => self.code(code),
                 };
                 self.service(&mut new, service, value, &mut values);
             }
-            let contexts = test.contexts.into_iter().map(|(context, code)| (context, self.code(code)));
+            let contexts = test
+                .contexts
+                .into_iter()
+                .map(|(context, code)| (context, self.code(code)));
             let contexts = contexts.collect();
             let (contexts, facts) = self.contexts(&mut new, contexts, &mut values);
             let comp = self.component(new, "Around", &contexts, None);
@@ -482,8 +514,18 @@ impl Maker<'_> {
                 kind: StmtKind::Expr(render),
                 span: test.span,
             };
-            let body = Expr::new(ExprKind::Block(vec![stmt], None), TypeTable::VOID, test.span);
-            self.func(function("around", None, &[], FuncBody::Expr(body), test.span))
+            let body = Expr::new(
+                ExprKind::Block(vec![stmt], None),
+                TypeTable::VOID,
+                test.span,
+            );
+            self.func(function(
+                "around",
+                None,
+                &[],
+                FuncBody::Expr(body),
+                test.span,
+            ))
         });
         self.tests.all.push(Test {
             name: test.name,

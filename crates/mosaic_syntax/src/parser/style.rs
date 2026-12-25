@@ -1,9 +1,9 @@
 //! Themes, templates and style rules.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{ArgMode, Style, StyleKind, Template, Theme, ThemeEntry, ThemeToken};
 use crate::token::TokenKind as T;
@@ -13,6 +13,7 @@ impl Parser<'_> {
     pub(super) fn template(&mut self) -> Template {
         self.bump();
         let name = self.type_name("`template`", "template");
+        self.no_type_params("a `template`");
         let params = self.optional_params();
         let target = if self.at(T::For) {
             self.bump();
@@ -51,6 +52,10 @@ impl Parser<'_> {
         let next = self.nth_token(1);
         let named = !next.newline_before && next.kind.is_name();
         Some(match self.tok.kind {
+            T::Use if self.at_use_with_choice() => {
+                let (cond, rules) = self.use_with_choice("; ");
+                StyleKind::When { cond, rules }
+            }
             T::Use if named => {
                 self.bump();
                 StyleKind::Use(self.use_rest())
@@ -59,13 +64,21 @@ impl Parser<'_> {
                 self.bump();
                 return Some(self.set_rest(open));
             }
-            T::Set if next.newline_before || next.kind == T::RBrace || next.kind == T::Eof => {
+            T::Set | T::Use => {
+                let what = if self.at(T::Set) {
+                    "a property after `set`"
+                } else {
+                    "a template after `use`"
+                };
                 self.bump();
-                self.expected("a property after `set`");
+                self.expected(what);
                 return None;
             }
-            T::When if !matches!(next.kind, T::Colon | T::Eq) => {
+            T::When => {
                 self.bump();
+                if self.at(T::Colon) && self.same_line() {
+                    self.state_colon();
+                }
                 self.when_rest()
             }
             T::If => {
@@ -87,20 +100,50 @@ impl Parser<'_> {
                 return None;
             }
             kind if kind.is_name() && matches!(next.kind, T::Colon | T::Eq) => {
-                let at = self.tok.span.at_start();
+                let name = self.tok.span;
+                let mut edits = vec![self.edit(name.start, name.start, "set ")];
+                let colon = next.kind == T::Colon && !next.newline_before;
+                if colon {
+                    edits.push(self.equals_for(name.end, next.span, self.nth_token(2).span));
+                }
+                let message = format!("a style sets a property with `set {} = …`", self.word());
                 self.grouped(
                     open,
-                    Diagnostic::error(
-                        "syntax.set",
-                        self.tok.span,
-                        format!("a style sets a property with `set {} = …`", self.word()),
-                    )
-                    .fix(FixStatus::Certain, "add `set`", at, "set "),
+                    Diagnostic::error("syntax.set", name, message).fix_edits(
+                        FixStatus::Certain,
+                        "add `set`",
+                        edits,
+                    ),
                 );
-                return Some(self.set_rest(open));
+                return Some(self.set_value(open, colon));
             }
             _ => return None,
         })
+    }
+
+    /// `when :hover { … }`, after the selectors of CSS.
+    #[cold]
+    fn state_colon(&mut self) {
+        let colon = self.tok.span;
+        self.bump();
+        let state = match self.word() {
+            _ if !self.same_line() || self.nth(1) == T::Minus => "",
+            "hover" => "hovered",
+            "active" => "pressed",
+            "focus" => "focused",
+            _ => "",
+        };
+        let diagnostic = Diagnostic::error(
+            "syntax.unexpected",
+            colon,
+            "a state has no `:` in front of it: `when hovered { … }`",
+        );
+        self.report(if state.is_empty() {
+            diagnostic.fix(FixStatus::Certain, "remove it", colon, "")
+        } else {
+            let whole = colon.to(self.tok.span);
+            diagnostic.fix(FixStatus::Certain, format!("write `{state}`"), whole, state)
+        });
     }
 
     fn when_rest(&mut self) -> StyleKind {
@@ -113,12 +156,19 @@ impl Parser<'_> {
 
     /// `p = raw e`
     fn set_rest(&mut self, open: usize) -> StyleKind {
+        self.set_value(open, false)
+    }
+
+    /// The same. With `colon`, there is a `:` for the `=`, which is reported already.
+    fn set_value(&mut self, open: usize, colon: bool) -> StyleKind {
         let name = if self.tok.kind.is_name() {
             self.ident()
         } else {
             self.reserved_name()
         };
-        if self.at(T::Colon) && self.same_line() {
+        if colon {
+            self.bump();
+        } else if self.at(T::Colon) && self.same_line() {
             self.colon_equals(open, "styles are written `set name = value`");
         } else {
             self.expect(T::Eq);
@@ -141,13 +191,21 @@ impl Parser<'_> {
         }
     }
 
+    /// The change of a `:` between a name that ends at `name` and a value into `=`.
+    fn equals_for(&self, name: u32, colon: Span, value: Span) -> Edit {
+        let text = if value.start == colon.end {
+            " = "
+        } else {
+            " ="
+        };
+        self.edit(name, colon.end, text)
+    }
+
     /// `:` where `=` belongs, repeated in the braces at `open`.
     #[cold]
     pub(super) fn colon_equals(&mut self, open: usize, message: &str) {
         let span = self.tok.span;
-        let glued = self.nth_token(1).span.start == span.end;
-        let text = if glued { " = " } else { " =" };
-        let edit = self.edit(self.prev.span.end, span.end, text);
+        let edit = self.equals_for(self.prev.span.end, span, self.nth_token(1).span);
         self.grouped(
             open,
             Diagnostic::error("syntax.colon_equals", span, message).fix_edits(
@@ -180,9 +238,24 @@ impl Parser<'_> {
 
     fn theme_entry(&mut self, open: usize, outer: bool, out: &mut Vec<ThemeEntry>) {
         let docs = self.docs();
+        let first = self.nth(1);
+        let mut modifiers = Modifiers {
+            hiding: Hiding::Public,
+            ..Modifiers::default()
+        };
+        // A token or a group can be called `static`.
+        if !matches!(first, T::Eq | T::Colon | T::LBrace) {
+            modifiers = self.modifiers(modifiers);
+        }
         let next = self.nth_token(1);
         let same_line = !next.newline_before;
-        if self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon) {
+        let is_token = self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon);
+        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace && same_line;
+        let is_use = self.at(T::Use) && same_line && next.kind.is_name();
+        if modifiers.start.is_some() && (is_token || is_group || is_use) {
+            self.odd_modifiers(false);
+        }
+        if is_token {
             if outer {
                 let diagnostic = Diagnostic::error(
                     "syntax.misplaced",
@@ -194,7 +267,7 @@ impl Parser<'_> {
             out.push(ThemeEntry::Token(self.theme_token(docs, open)));
             return;
         }
-        if self.tok.kind.is_name() && next.kind == T::LBrace && same_line {
+        if is_group {
             if !outer {
                 self.report(Diagnostic::error(
                     "syntax.misplaced",
@@ -211,7 +284,14 @@ impl Parser<'_> {
             out.push(ThemeEntry::Group(name, entries));
             return;
         }
-        if self.at(T::Use) && same_line && next.kind.is_name() {
+        if is_use {
+            if !outer {
+                self.report(Diagnostic::error(
+                    "syntax.misplaced",
+                    self.tok.span,
+                    "the templates of a theme are chosen directly in it, not in a group",
+                ));
+            }
             self.bump();
             let template = self.use_rest();
             let target = if self.expect(T::For) {
@@ -222,8 +302,8 @@ impl Parser<'_> {
             out.push(ThemeEntry::Use(template, target));
             return;
         }
-        self.member_words();
-        let modifiers = self.modifiers(Modifiers::default());
+        self.member_words(Hiding::Public);
+        let modifiers = self.modifiers(modifiers);
         self.foreign_func_word();
         if self.at(T::Func) {
             if !outer {

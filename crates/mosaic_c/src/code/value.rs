@@ -344,8 +344,14 @@ mod tests {
     #[test]
     fn members_of_what_a_pointer_leads_to() {
         assert_eq!(super::member("*self->sizes", "width"), "self->sizes->width");
-        assert_eq!(super::member("*(Size *)&t1", "width"), "((Size *)&t1)->width");
-        assert_eq!(super::member("*((Size *)&t1)", "width"), "((Size *)&t1)->width");
+        assert_eq!(
+            super::member("*(Size *)&t1", "width"),
+            "((Size *)&t1)->width"
+        );
+        assert_eq!(
+            super::member("*((Size *)&t1)", "width"),
+            "((Size *)&t1)->width"
+        );
         assert_eq!(super::member("t1", "width"), "t1.width");
     }
 

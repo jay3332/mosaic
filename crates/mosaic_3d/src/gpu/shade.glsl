@@ -108,10 +108,11 @@ float largest(vec3 v) {
     return max(v.x, max(v.y, v.z));
 }
 
-// A direction with length 1, or another one if there is none.
+// A direction with length 1, or another one if there is none. The largest part first, so that squares neither vanish nor
+// become infinite.
 vec3 unit(vec3 v, vec3 other) {
-    float k = dot(v, v);
-    return k > 1e-30 ? v * inversesqrt(k) : other;
+    float k = largest(abs(v));
+    return k > 0.0 ? normalize(v / k) : other;
 }
 
 Layer layer(vec3 normal, float roughness, vec3 f0) {

@@ -78,7 +78,7 @@ impl<'p> Fun<'_, 'p> {
             ExprKind::CheckRefined(id, of) => self.check_refined(*id, of, e),
             ExprKind::Json(op, of) => match op {
                 JsonOp::Encode => self.encode(of, "false"),
-                JsonOp::Decode => self.decode(of, e.ty),
+                JsonOp::Decode => self.decode(of, None, e.ty),
             },
             ExprKind::CallService(service, method, args) => {
                 self.call_service(*service, *method, args, e)
@@ -592,10 +592,16 @@ impl<'p> Fun<'_, 'p> {
     /// `json.encode(value, pretty)`
     pub(crate) fn encode(&mut self, of: &'p Expr, pretty: &str) -> Val {
         let val = self.expr(of);
-        self.encode_val(val, of.ty, pretty)
+        self.encode_val(val, of.ty, pretty, None)
     }
 
-    pub(crate) fn encode_val(&mut self, val: Val, ty: TyId, pretty: &str) -> Val {
+    pub(crate) fn encode_val(
+        &mut self,
+        val: Val,
+        ty: TyId,
+        pretty: &str,
+        names: Option<&str>,
+    ) -> Val {
         let val = self.placed(val, ty);
         let (name, _) = self.temp();
         let put = self.cx.json_put(&mut self.needs, ty, &val.text);
@@ -606,13 +612,27 @@ impl<'p> Fun<'_, 'p> {
             stops: Stops::Any,
             ..Fx::NONE
         });
-        self.stmt(&format!("mos_json_begin(&{name}, {pretty}), {put}"), fx);
+        let names = names.map_or_else(String::new, |names| format!("{name}.names = {names}, "));
+        self.stmt(
+            &format!("mos_json_begin(&{name}, {pretty}), {names}{put}"),
+            fx,
+        );
         Val::given(format!("mos_json_text(&{name})"), Fx::NONE)
     }
 
-    /// `json.decode(text)`, which gives a `Result`.
-    pub(crate) fn decode(&mut self, of: &'p Expr, ty: TyId) -> Val {
-        let val = self.wanted(of, Want::Lent);
+    /// `json.decode(text, names)`, which gives a `Result`.
+    pub(crate) fn decode(&mut self, of: &'p Expr, names: Option<&'p Expr>, ty: TyId) -> Val {
+        let (val, names) = match names {
+            None => (self.wanted(of, Want::Lent), "MOS_NAMES_SAME".to_owned()),
+            Some(names) => {
+                let vals = self.operands(&[(of, Want::Lent), (names, Want::Lent)]);
+                let mut vals = vals.into_iter();
+                match (vals.next(), vals.next()) {
+                    (Some(val), Some(names)) => (val, names.text),
+                    _ => return Val::constant("MOS_EMPTY", Own::Static),
+                }
+            }
+        };
         let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(ty)) else {
             return val;
         };
@@ -620,7 +640,7 @@ impl<'p> Fun<'_, 'p> {
         _ = id;
         let name = self.cx.op_name(ty, Op::Decode);
         Val::given(
-            format!("{name}({})", val.text),
+            format!("{name}({}, {names})", val.text),
             val.fx.and(Fx {
                 stops: Stops::Any,
                 ..Fx::NONE

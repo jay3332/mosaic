@@ -1,0 +1,21 @@
+import zod.{ array, js_json, js_value, number, object, optional, string_, zod_type_parse, zod_type_safe_parse }
+
+/// What is known about a text that should be a person.
+func shown(json: string) -> string needs { } {
+  let person = object(["name": string_(), "tags": optional(array(string_("no tag")))])
+  let end = zod_type_safe_parse(person, js_value(json))
+  return js_json(end ?? js_value("null")) ?? ""
+}
+
+func run_there() -> string needs { } = shown("""{"name": "a", "more": 1}""")
+
+func run_list() -> string needs { } = shown("""{"name": "a", "tags": ["b"]}""")
+
+func run_number() -> string needs { } = "${zod_type_parse(number(), js_value("1.5")) != none}"
+
+func run_wrong() -> bool needs { } = shown("""{"name": "a", "tags": [1]}""").contains("no tag")
+
+// run_list: {"success":true,"data":{"name":"a","tags":["b"]}}
+// run_number: true
+// run_there: {"success":true,"data":{"name":"a"}}
+// run_wrong: true

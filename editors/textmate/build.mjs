@@ -47,7 +47,7 @@ export const TOP = [
   re`^(?=(?:(?:export|async|pure|intrinsic)[ \t]+)*(?:`,
   [
     re`(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct`,
-    re`template|theme|trait|type|app)[ \t]+[\p{L}_<]`, re`test[ \t]+"`, re`import[ \t]+[\p{L}_])`,
+    re`template|theme|trait|type|app)[ \t]+[\p{L}_<]`, re`test[ \t]+#*"`, re`import[ \t]+[\p{L}_])`,
   ].join('|'),
   ')',
 ].join('');
@@ -126,6 +126,20 @@ const repository = {
 
   strings: {
     patterns: [
+      {
+        name: 'string.quoted.other.raw.mosaic',
+        begin: '(#+)"""',
+        beginCaptures: { 0: { name: 'punctuation.definition.string.begin.mosaic' } },
+        end: re`"""\1`,
+        endCaptures: { 0: { name: 'punctuation.definition.string.end.mosaic' } },
+      },
+      {
+        name: 'string.quoted.other.raw.mosaic',
+        begin: '(#+)"',
+        beginCaptures: { 0: { name: 'punctuation.definition.string.begin.mosaic' } },
+        end: re`"\1|$`,
+        endCaptures: { 0: { name: 'punctuation.definition.string.end.mosaic' } },
+      },
       {
         name: 'string.quoted.triple.mosaic',
         begin: '"""',
@@ -261,7 +275,7 @@ const repository = {
 
       // Structs and enums, whose fields and cases look like something else in other places.
       {
-        begin: re`${START}(struct)[ \t]+(${UPPER})(?=[^{]*\{)`,
+        begin: re`${START}(struct)[ \t]+(${NAME})(?=[^{]*\{)`,
         beginCaptures: captures('storage.type.struct', 'entity.name.type.struct'),
         end: re`(?<=\})|${TOP}`,
         patterns: [
@@ -309,7 +323,8 @@ const repository = {
           ]),
         ],
       },
-      declaration('struct', UPPER, 'entity.name.type.struct'),
+      // The library has some with a small letter: `float3`.
+      declaration('struct', NAME, 'entity.name.type.struct'),
       declaration('enum', UPPER, 'entity.name.type.enum'),
 
       // Themes: groups and values.
@@ -470,6 +485,7 @@ const repository = {
         match: re`${START}(${keyword})${NAME_AHEAD}[ \t]+(${NAME})`,
         captures: captures(`storage.type.${keyword}`, scope),
       })),
+      ...words([re`${START}const(?=[ \t]+func\b)`, 'storage.modifier']),
       declaration('const', NAME, 'variable.other.constant'),
       ...words([re`${START}(?:const|let|var)\b`, 'storage.type.variable']),
       ...[
@@ -538,7 +554,7 @@ const repository = {
         [re`${START}(?:await|spawn)\b`, 'keyword.control.flow.async'],
         [re`${START}(?:in|is)\b`, 'keyword.operator.expression'],
         [re`${START}(?:export|async)\b`, 'storage.modifier'],
-        [re`${START}(?:static|mutating|pure|intrinsic)${NAME_AHEAD}`, 'storage.modifier'],
+        [re`${START}(?:private|static|mutating|pure|intrinsic)${NAME_AHEAD}`, 'storage.modifier'],
         [re`${START}(?:bind|raw)${VALUE_AHEAD}`, 'storage.modifier'],
         [re`${START}when${VALUE_AHEAD}`, 'keyword.control.conditional'],
         [re`${START}expect(?:(?=\()|${VALUE_AHEAD})`, 'keyword.other.expect'],

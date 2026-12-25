@@ -1,18 +1,28 @@
 //! What every front does with the program: opening windows, input, frames, time and results that arrive, always in the same order.
 
 use mosaic_abi::Address;
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+use mosaic_scene::System;
 #[cfg(any(feature = "desktop", target_family = "wasm"))]
 use mosaic_scene::{DropItem, Str};
 use mosaic_scene::{Frame, Input, Scene, Size};
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
-use mosaic_scene::System;
 
 use crate::abi::{self, Surroundings};
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+use crate::core::mos_window_open;
 use crate::core::{
     give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
-use crate::core::mos_window_open;
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival, FrameWait};
 use crate::runtime::{Window, at_work, with};
@@ -32,7 +42,12 @@ pub(crate) fn pass_time(now: f64) {
 }
 
 /// The keys and habits of the system.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 const SYSTEM: System = if cfg!(target_vendor = "apple") {
     System::Apple
 } else if cfg!(windows) {
@@ -63,13 +78,23 @@ pub(crate) struct Appearance {
 }
 
 /// Opens the first window of the app, whose content has this size.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
     open_all([(0, scene, size)], appearance);
 }
 
 /// Opens windows of the app in one turn, each with its number there and the size of its content. Gives their places in the list of windows.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 pub(crate) fn open_all(
     windows: impl IntoIterator<Item = (u16, Scene, Input)>,
     appearance: Appearance,
@@ -80,7 +105,12 @@ pub(crate) fn open_all(
     places
 }
 
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
@@ -257,7 +287,10 @@ pub(crate) fn open_place(window: usize, address: &str) -> bool {
     };
     let (push, frame) = with(|rt| {
         let shown = rt.windows.get(window);
-        (rt.app.push, shown.map_or(std::ptr::null_mut(), |shown| shown.frame))
+        (
+            rt.app.push,
+            shown.map_or(std::ptr::null_mut(), |shown| shown.frame),
+        )
     });
     let Some(push) = push else {
         return false;
@@ -320,7 +353,8 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
     let waiting: Vec<FrameWait> = with(|rt| {
         rt.last_frame = now;
-        let (due, rest) = (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
+        let (due, rest) =
+            (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
         due
     });
@@ -418,7 +452,12 @@ pub(crate) fn end() {
 }
 
 /// The windows of the app.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 pub(crate) fn app_windows(app: &'static abi::App) -> &'static [abi::Window] {
     // SAFETY: the program has as many as it says.
     unsafe { abi::slice(app.windows, usize::from(app.window_count)) }

@@ -1,115 +1,119 @@
-//! Computed values of structs and enums that need themselves. For those of components, see `comps/rules/order.rs`.
-//!
-//! Only uses of `self` count: a tree can have a `computed size` that adds up the sizes of its children.
+//! Computed values of a type that need themselves, directly or through others.
 
 use std::collections::VecDeque;
 
-use mosaic_base::{Diagnostic, Span};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::each_expr;
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, LocalId, Program};
+use mosaic_ir::{ExprKind, FuncBody, FuncId, LocalId, Program};
 
 use crate::checker::Checker;
 use crate::decl::MemberKind;
 use crate::hash::{Map, Set};
 
-/// Calls of members of `self`, by the function that makes them.
-type Uses = Map<FuncId, Vec<(FuncId, Span)>>;
+/// Code with the value in one of its locals: a computed value or a function with `self`, a lambda in it, or a function that
+/// gets the value as an argument.
+type Node = (FuncId, LocalId);
 
-/// Finds the calls of members of `self` in some code, where `self` is this local.
-fn uses_in(program: &Program, code: &Expr, this: LocalId, found: &mut Vec<(FuncId, Span)>) {
-    let is_self = |e: &Expr| matches!(e.kind, ExprKind::Local(local) if local == this);
-    each_expr(code, &mut |e| match &e.kind {
-        ExprKind::Call(func, _, args) if args.first().is_some_and(is_self) => {
-            found.push((*func, e.span));
-        }
-        ExprKind::Closure(func, captures) => {
-            if let Some(place) = captures.iter().position(is_self)
-                && let FuncBody::Expr(body) = &program.funcs[*func].body
-            {
-                uses_in(program, body, LocalId(place as u32), found);
-            }
-        }
-        _ => {}
-    });
+/// A call from one of them to another, with the same value.
+#[derive(Clone, Copy)]
+struct Step {
+    to: Node,
+    span: Span,
 }
 
-/// The shortest way from a function back to itself.
-fn way_back(program: &Program, from: FuncId, uses: &mut Uses) -> Option<Vec<(FuncId, Span)>> {
-    let mut reached: Map<FuncId, (FuncId, Span)> = Map::default();
-    let mut open = VecDeque::from([from]);
-    while let Some(at) = open.pop_front() {
-        let next = uses.entry(at).or_insert_with(|| {
-            let func = &program.funcs[at];
-            let mut found = Vec::new();
-            if let FuncBody::Expr(body) = &func.body
-                && func.params > 0
-            {
-                uses_in(program, body, LocalId(func.captures), &mut found);
-            }
-            found
-        });
-        for (to, span) in next {
-            if reached.contains_key(to) {
+impl Checker<'_> {
+    /// Reports computed values that need themselves for the same value. `next.depth` in `depth` is fine, and so is a function
+    /// that calls itself.
+    pub fn type_circles(&mut self) {
+        let mut steps = Map::default();
+        let mut done = Set::default();
+        let mut found = Vec::new();
+        for member in self.members.iter() {
+            let MemberKind::Computed(func) = member.kind else {
+                continue;
+            };
+            if self.modules[self.funcs[func].module].is_std || done.contains(&func) {
                 continue;
             }
-            reached.insert(*to, (at, *span));
-            if *to != from {
-                open.push_back(*to);
+            if let Some(way) = way_back(&self.program, (func, LocalId(0)), &mut steps) {
+                done.extend(way.iter().map(|step| step.to.0));
+                found.push((member.name, way));
+            }
+        }
+        for (name, way) in found {
+            self.report_type_circle(name, &way);
+        }
+    }
+
+    fn report_type_circle(&mut self, name: Symbol, way: &[Step]) {
+        let diagnostic = Diagnostic::error(
+            "computed.cycle",
+            way[0].span,
+            format!("`{name}` needs its own value"),
+        );
+        let names = way.iter().map(|step| &self.program.funcs[step.to.0]);
+        // Lambdas have no name that somebody knows.
+        let names = names.filter(|func| func.captures == 0);
+        let names = names.map(|func| func.name.as_str().rsplit('.').next().unwrap_or(""));
+        let names: Vec<String> = names.map(|name| format!("uses `{name}`")).collect();
+        let diagnostic = match names.len() {
+            0 | 1 => diagnostic,
+            _ => diagnostic.note(format!("`{name}` {}", names.join(", which "))),
+        };
+        self.report(diagnostic);
+    }
+}
+
+/// The shortest way from a computed value back to itself.
+fn way_back(program: &Program, from: Node, steps: &mut Map<Node, Vec<Step>>) -> Option<Vec<Step>> {
+    let mut came: Map<Node, (Node, Step)> = Map::default();
+    let mut next = VecDeque::from([from]);
+    while let Some(at) = next.pop_front() {
+        let all = steps.entry(at).or_insert_with(|| steps_of(program, at));
+        for step in all.iter() {
+            if step.to != from && came.contains_key(&step.to) {
                 continue;
             }
-            let mut way = Vec::new();
-            let mut at = from;
-            loop {
-                let (before, span) = reached[&at];
-                way.push((at, span));
-                at = before;
-                if at == from {
-                    way.reverse();
-                    return Some(way);
-                }
+            came.insert(step.to, (at, *step));
+            if step.to != from {
+                next.push_back(step.to);
+                continue;
             }
+            let mut way = vec![*step];
+            let mut place = at;
+            while place != from {
+                let (before, step) = came[&place];
+                way.push(step);
+                place = before;
+            }
+            way.reverse();
+            return Some(way);
         }
     }
     None
 }
 
-impl Checker<'_> {
-    pub fn computed_circles(&mut self) {
-        let members = self.members.iter();
-        let mut computed: Vec<FuncId> = members
-            .filter_map(|member| match member.kind {
-                MemberKind::Computed(func) => Some(func),
-                _ => None,
-            })
-            .collect();
-        computed.sort_unstable();
-        computed.dedup();
-        let mut uses = Uses::default();
-        let mut reported: Set<FuncId> = Set::default();
-        for func in computed {
-            if reported.contains(&func) {
-                continue;
-            }
-            let Some(way) = way_back(&self.program, func, &mut uses) else {
-                continue;
-            };
-            let name = |func: FuncId| {
-                let name = self.program.funcs[func].name.as_str();
-                name.rsplit('.').next().unwrap_or(name).to_owned()
-            };
-            let own = name(func);
-            let mut diagnostic = Diagnostic::error(
-                "computed.cycle",
-                way[0].1,
-                format!("`{own}` needs its own value"),
-            );
-            if way.len() > 1 {
-                let steps = way.iter().map(|(to, _)| format!("uses `{}`", name(*to)));
-                let steps: Vec<String> = steps.collect();
-                diagnostic = diagnostic.note(format!("`{own}` {}", steps.join(", which ")));
-            }
-            reported.extend(way.iter().map(|(func, _)| *func));
-            self.report(diagnostic);
-        }
+/// The calls in some code that pass on the value itself. As for components, one that never runs counts, too.
+fn steps_of(program: &Program, (func, local): Node) -> Vec<Step> {
+    let mut found = Vec::new();
+    let of = &program.funcs[func];
+    let FuncBody::Expr(body) = &of.body else {
+        return found;
+    };
+    // A mutating function may have changed it.
+    if of.inout_self {
+        return found;
     }
+    each_expr(body, &mut |e| {
+        let (ExprKind::Call(to, _, values) | ExprKind::Closure(to, values)) = &e.kind else {
+            return;
+        };
+        for (i, value) in values.iter().enumerate() {
+            if matches!(value.kind, ExprKind::Local(l) if l == local) {
+                let to = (*to, LocalId(i as u32));
+                found.push(Step { to, span: e.span });
+            }
+        }
+    });
+    found
 }

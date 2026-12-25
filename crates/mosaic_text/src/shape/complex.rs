@@ -30,6 +30,7 @@ use std::{cell::Cell, ops::Range, str::FromStr};
 const TABULAR: u8 = 1;
 const NO_LIGATURES: u8 = 2;
 const RTL: u8 = 4;
+const NO_CONTEXT: u8 = 8;
 
 /// Stands for characters that aren't drawn. No font has as many glyphs.
 const INVISIBLE: u32 = 0xFF_FFFF;
@@ -188,6 +189,10 @@ impl Shaper {
         // Letters that are spaced out can't be joined, as in CSS.
         if request.tracking() != 0.0 {
             set |= NO_LIGATURES;
+        }
+        // Fonts for code join signs with rules that look at what is around, so these are off too, as in CSS.
+        if !request.style.ligatures {
+            set |= NO_LIGATURES | NO_CONTEXT;
         }
         if request.rtl {
             set |= RTL;
@@ -709,13 +714,17 @@ fn script(request: &Request<'_>) -> Option<harfrust::Script> {
 }
 
 /// The features of a set, and how many there are.
-fn features(set: u8) -> ([Feature; 3], usize) {
-    let mut features = [Feature::new(Tag::new(b"tnum"), 1, ..); 3];
+fn features(set: u8) -> ([Feature; 4], usize) {
+    let mut features = [Feature::new(Tag::new(b"tnum"), 1, ..); 4];
     let mut count = usize::from(set & TABULAR);
     if set & NO_LIGATURES != 0 {
         features[count] = Feature::new(Tag::new(b"liga"), 0, ..);
         features[count + 1] = Feature::new(Tag::new(b"clig"), 0, ..);
         count += 2;
+    }
+    if set & NO_CONTEXT != 0 {
+        features[count] = Feature::new(Tag::new(b"calt"), 0, ..);
+        count += 1;
     }
     (features, count)
 }

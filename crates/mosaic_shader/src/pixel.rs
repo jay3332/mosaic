@@ -27,6 +27,8 @@ pub struct Pixel {
     pub inputs: Vec<Input>,
     /// Whether it is an effect.
     pub is_effect: bool,
+    /// How many pictures it reads: those among the [`inputs`](Self::inputs), in their order. They are in the textures after the first.
+    pub pictures: usize,
     module: Module,
 }
 
@@ -86,11 +88,11 @@ pub enum Number {
 /// example if they mean NaN.
 fn size(ty: &Type) -> usize {
     match ty {
-        Type::Void => 0,
+        Type::Void | Type::Picture => 0,
         Type::Bool | Type::Float => 1,
         Type::Int(_) | Type::Color | Type::Case => 2,
         // Nobody can give one.
-        Type::Layer => MOST_NUMBERS,
+        Type::Layer | Type::Buffer { .. } => MOST_NUMBERS,
         Type::Struct { fields, .. } => fields.iter().map(|(_, ty)| size(ty)).sum(),
         Type::List { item, count, .. } => size(item).saturating_mul(*count as usize),
     }
@@ -108,10 +110,10 @@ impl Pixel {
     /// What [`check`](crate::check) says about the function, or that it isn't one from a position and a size to a color, or that it reads
     /// more than a shader is given.
     pub fn new(program: &Program, func: FuncId, on_stop: OnStop) -> Result<Self, Vec<Diagnostic>> {
+        let is_effect = program.funcs[func].params > 2;
         let translated = |language| {
-            let behind = behind(language);
-            let behind = [&behind[0], &behind[1]].map(String::as_str);
-            translate_for(program, &[func], language, MOST_ROUNDS, Some(behind))
+            let sight = |text: &str, inputs: &[Input]| sight(language, is_effect, text, inputs);
+            translate_for(program, &[func], language, MOST_ROUNDS, Some(&sight), false)
         };
         let module = translated(Language::Glsl)?;
         let function = &module.functions[0];
@@ -120,30 +122,37 @@ impl Pixel {
             let what = format!("`{}` as a shader", decl.name);
             Err(vec![lower::unsupported(decl.span, &what, why)])
         };
-        let is_effect = match &function.params[..] {
-            [at, size] if is_pair(at) && is_pair(size) => false,
-            [at, size, Type::Layer] if is_pair(at) && is_pair(size) => true,
-            _ => return refuse(FORMS),
+        let has_form = match &function.params[..] {
+            [at, size] | [at, size, Type::Layer] => is_pair(at) && is_pair(size),
+            _ => false,
         };
-        if function.result != Type::Color {
+        if !has_form || function.result != Type::Color {
             return refuse(FORMS);
         }
+        let pictures = all_pictures(&module.inputs);
+        if pictures > MOST_PICTURES {
+            return refuse(&format!(
+                "It reads {pictures} pictures, and there is room for {MOST_PICTURES}."
+            ));
+        }
         let numbers: usize = module.inputs.iter().map(|input| size(&input.ty)).sum();
-        let most = MOST_NUMBERS - first_input(is_effect);
+        let most = MOST_NUMBERS - first_input(is_effect) - pictures * PICTURE_NUMBERS;
         if numbers > most {
             return refuse(&format!(
                 "It reads {numbers} numbers besides its arguments, and there is room for {most}. A color or an integer takes two."
             ));
         }
         let metal = translated(Language::Metal)?;
-        let (metal_layer, metal_run) = if metal.text.contains("mo_layer") {
-            (
-                ", texture2d<float> t0 [[texture(0)]]",
-                "  run.mo_u = n.u;\n  run.mo_layer = t0;\n",
-            )
-        } else {
-            ("", "")
-        };
+        let (mut metal_textures, mut metal_run) = (String::new(), String::new());
+        for i in 0..=pictures {
+            if metal.text.contains(&format!(" mo_t{i};")) {
+                metal_textures += &format!(", texture2d<float> t{i} [[texture({i})]]");
+                metal_run += &format!("  run.mo_t{i} = t{i};\n");
+            }
+        }
+        if !metal_run.is_empty() {
+            metal_run += "  run.mo_u = n.u;\n";
+        }
         Ok(Self {
             glsl: [
                 "void main() {\n  gl_Position = place(mix(u[0].xy, u[0].zw, vec2(gl_VertexID & 1, gl_VertexID >> 1)));\n}\n".into(),
@@ -154,12 +163,13 @@ impl Pixel {
                 ),
             ],
             metal: format!(
-                "{}vertex float4 vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {{\n  return n.place(mix(n.u[0].xy, n.u[0].zw, float2(i & 1, i >> 1)));\n}}\nfragment float4 fragment_main(float4 at [[position]], constant Numbers& n [[buffer(0)]]{metal_layer}) {{\n  mo_Run run;\n{metal_run}{}  return float4(red, green, blue, alpha);\n}}\n",
+                "{}vertex float4 vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {{\n  return n.place(mix(n.u[0].xy, n.u[0].zw, float2(i & 1, i >> 1)));\n}}\nfragment float4 fragment_main(float4 at [[position]], constant Numbers& n [[buffer(0)]]{metal_textures}) {{\n  mo_Run run;\n{metal_run}{}  return float4(red, green, blue, alpha);\n}}\n",
                 metal.text,
                 main(&metal, Language::Metal, on_stop)
             ),
             inputs: module.inputs.clone(),
             is_effect,
+            pictures,
             module,
         })
     }
@@ -169,11 +179,13 @@ impl Pixel {
         self.module.stop(number)
     }
 
-    /// The numbers for a draw: those of the frame, and then the [`values`](Self::values), padded to groups of four.
+    /// The numbers for a draw: those of the frame, width and height for each picture, and then the [`values`](Self::values), padded to groups
+    /// of four. The size of a picture that isn't there is 0. The height of a picture with numbers is negative, and each of its texels has four of them.
     ///
     /// # Panics
-    /// If there is a backdrop for something that isn't an effect, or none for an effect.
-    pub fn numbers(&self, frame: &Frame, values: &[f32]) -> Vec<[f32; 4]> {
+    /// If there is a backdrop for something that isn't an effect, or none for an effect, or another number of pictures.
+    pub fn numbers(&self, frame: &Frame, pictures: &[[f32; 2]], values: &[f32]) -> Vec<[f32; 4]> {
+        assert_eq!(pictures.len(), self.pictures);
         assert_eq!(frame.behind.is_some(), self.is_effect);
         let mut all = Vec::with_capacity(MOST_NUMBERS);
         all.extend(frame.pixels);
@@ -185,6 +197,7 @@ impl Pixel {
             all.extend(behind.to_texture);
             all.extend(behind.texels);
         }
+        all.extend(pictures.as_flattened());
         all.extend(values);
         all.resize(all.len().next_multiple_of(4), 0.0);
         let (groups, _) = all.as_chunks();
@@ -214,20 +227,145 @@ fn number(u: &str, i: usize) -> String {
     format!("{u}[{}].{}", i / 4, ["x", "y", "z", "w"][i % 4])
 }
 
-/// What a language needs for `mo_behind`, which gives the color behind a position: more members of `mo_Run`, and the function. It mixes the four nearest
-/// texels itself, because samplers only have 8 bits for where between them it is.
-fn behind(language: Language) -> [String; 2] {
-    let (members, params, u, texel) = match language {
-        Language::Metal => (
-            "  constant float4* mo_u;\n  texture2d<float> mo_layer;\n",
-            "thread mo_Run& run, ",
-            "run.mo_u",
-            "run.mo_layer.read(uint2(p), 0)",
-        ),
-        _ => ("", "", "u", "texelFetch(t0, p, 0)"),
+/// The numbers of a picture: its width, and its height, which is negative if it has numbers and not colors.
+const PICTURE_NUMBERS: usize = 2;
+
+/// Pictures that a shader can read, besides what is behind it.
+const MOST_PICTURES: usize = 4;
+
+/// How many pictures a value has.
+fn pictures(ty: &Type) -> usize {
+    match ty {
+        Type::Picture => 1,
+        Type::Struct { fields, .. } => fields.iter().map(|(_, ty)| pictures(ty)).sum(),
+        Type::List { item, count, .. } => pictures(item).saturating_mul(*count as usize),
+        _ => 0,
+    }
+}
+
+fn all_pictures(inputs: &[Input]) -> usize {
+    let each = inputs.iter().map(|input| pictures(&input.ty));
+    each.fold(0, usize::saturating_add)
+}
+
+/// What a language needs for `mo_behind`, which gives the color behind a position, and for `mo_picture` and `mo_value`, which read a picture: more
+/// members of `mo_Run`, and the functions. They mix the four nearest texels themselves, because samplers only have 8 bits for where between them it
+/// is.
+fn sight(language: Language, is_effect: bool, text: &str, inputs: &[Input]) -> [String; 2] {
+    let sees_behind = text.contains("mo_behind(");
+    let reads = text.contains("mo_picture(") || text.contains("mo_value(");
+    let count = all_pictures(inputs);
+    if !sees_behind && !reads {
+        return Default::default();
+    }
+    let is_metal = language == Language::Metal;
+    let (params, run, u) = if is_metal {
+        ("thread mo_Run& run, ", "run, ", "run.mo_u")
+    } else {
+        ("", "", "u")
     };
+    let texel = |number: usize| {
+        if is_metal {
+            format!("run.mo_t{number}.read(uint2(p), 0)")
+        } else {
+            format!("texelFetch(t{number}, p, 0)")
+        }
+    };
+    let mut members = String::new();
+    if is_metal {
+        members += "  constant float4* mo_u;\n";
+        let all = usize::from(!sees_behind)..=if reads { count } else { 0 };
+        members.extend(all.map(|number| format!("  texture2d<float> mo_t{number};\n")));
+    }
+    let mut text = String::from(
+        "uint mo_straight(vec4 c) {
+  float alpha = floor((c.w * 255.0) + 0.5);
+  if (alpha <= 0.0) { return 0u; }
+  vec4 v = floor((min(c / c.w, vec4(1.0)) * 255.0) + 0.5);
+  return (uint(v.x) << 24u) | (uint(v.y) << 16u) | (uint(v.z) << 8u) | uint(alpha);
+}
+",
+    );
+    if sees_behind {
+        text += &behind(params, run, u, &texel(0));
+    }
+    if reads {
+        let first = first_input(is_effect);
+        let mut sizes = String::new();
+        let mut texels = String::new();
+        for i in 0..count {
+            let [width, height] = [0, 1].map(|k| number(u, first + i * PICTURE_NUMBERS + k));
+            sizes += &format!("  if (n == {i}u) {{ return vec2({width}, {height}); }}\n");
+            texels += &format!("  if (n == {i}u) {{ return {}; }}\n", texel(i + 1));
+        }
+        text += &format!(
+            "vec2 mo_size_of({params}uint n) {{
+{sizes}  return vec2(0.0);
+}}
+vec4 mo_load({params}uint n, ivec2 p) {{
+{texels}  return vec4(0.0);
+}}
+float mo_number({params}uint n, ivec2 p) {{ return mo_load({run}n, ivec2(p.x >> 2, p.y))[p.x & 3]; }}
+{}",
+            PICTURES.replace("PARAMS", params).replace("RUN, ", run)
+        );
+    }
+    if is_metal {
+        text = text.replace("ivec2", "int2").replace("vec", "float");
+    }
+    [members, text]
+}
+
+/// Reads pictures. Four numbers are in one texel.
+const PICTURES: &str = "vec3 mo_around(float v, float size, bool is_smooth) {
+  if (is_smooth == false) {
+    float one = floor(clamp(v * size, 0.0, size - 1.0));
+    return vec3(one, one, 0.0);
+  }
+  float q = floor((clamp((v * size) - 0.5, 0.0, size - 1.0) * 256.0) + 0.5) / 256.0;
+  float first = floor(q);
+  return vec3(first, min(first + 1.0, size - 1.0), q - first);
+}
+float mo_height(PARAMSuint n, vec2 size, float x, float y, bool is_smooth) {
+  vec3 across = mo_around(x, size.x, is_smooth);
+  vec3 down = mo_around(y, size.y, is_smooth);
+  float a = mo_number(RUN, n, ivec2(vec2(across.x, down.x)));
+  float b = mo_number(RUN, n, ivec2(vec2(across.y, down.x)));
+  float c = mo_number(RUN, n, ivec2(vec2(across.x, down.y)));
+  float d = mo_number(RUN, n, ivec2(vec2(across.y, down.y)));
+  float above = a + ((b - a) * across.z);
+  float below = c + ((d - c) * across.z);
+  return above + ((below - above) * down.z);
+}
+uint mo_picture(PARAMSuint n, float x, float y, bool is_smooth) {
+  vec2 size = mo_size_of(RUN, n);
+  if (size.x <= 0.0) { return 0u; }
+  if (size.y < 0.0) {
+    float v = mo_height(RUN, n, vec2(size.x, -size.y), x, y, is_smooth);
+    float light = 0.0;
+    if (v > 0.0) { light = min(v, 1.0); }
+    uint gray = uint(floor((light * 255.0) + 0.5));
+    return (gray << 24u) | (gray << 16u) | (gray << 8u) | 255u;
+  }
+  vec3 across = mo_around(x, size.x, is_smooth);
+  vec3 down = mo_around(y, size.y, is_smooth);
+  vec4 a = mo_load(RUN, n, ivec2(vec2(across.x, down.x)));
+  vec4 b = mo_load(RUN, n, ivec2(vec2(across.y, down.x)));
+  vec4 c = mo_load(RUN, n, ivec2(vec2(across.x, down.y)));
+  vec4 d = mo_load(RUN, n, ivec2(vec2(across.y, down.y)));
+  return mo_straight(mix(mix(a, b, across.z), mix(c, d, across.z), down.z));
+}
+float mo_value(PARAMSuint n, float x, float y, bool is_smooth) {
+  vec2 size = mo_size_of(RUN, n);
+  if (size.x <= 0.0) { return 0.0; }
+  if (size.y < 0.0) { return mo_height(RUN, n, vec2(size.x, -size.y), x, y, is_smooth); }
+  return float(mo_picture(RUN, n, x, y, is_smooth) >> 24u) / 255.0;
+}
+";
+
+/// `mo_behind`.
+fn behind(params: &str, run: &str, u: &str, texel: &str) -> String {
     let n = |i: usize| number(u, FRAME_NUMBERS + i);
-    let run = if params.is_empty() { "" } else { "run, " };
     // The place is rounded a little, so that the middle of a texel gives this texel alone.
     let axis = |x: usize| {
         format!(
@@ -239,7 +377,7 @@ fn behind(language: Language) -> [String; 2] {
             n(x + 8)
         )
     };
-    let mut text = format!(
+    format!(
         "vec4 mo_texel({params}ivec2 p) {{ return {texel}; }}
 uint mo_behind({params}float x, float y) {{
   vec2 q = vec2({}, {});
@@ -248,27 +386,19 @@ uint mo_behind({params}float x, float y) {{
   ivec2 b = min(a + 1, ivec2(vec2({}, {})));
   vec4 above = mix(mo_texel({run}a), mo_texel({run}ivec2(b.x, a.y)), part.x);
   vec4 below = mix(mo_texel({run}ivec2(a.x, b.y)), mo_texel({run}b), part.x);
-  vec4 c = mix(above, below, part.y);
-  float alpha = floor((c.w * 255.0) + 0.5);
-  if (alpha <= 0.0) {{ return 0u; }}
-  vec4 v = floor((min(c / c.w, vec4(1.0)) * 255.0) + 0.5);
-  return (uint(v.x) << 24u) | (uint(v.y) << 16u) | (uint(v.z) << 8u) | uint(alpha);
+  return mo_straight(mix(above, below, part.y));
 }}
 ",
         axis(0),
         axis(1),
         n(8),
         n(9)
-    );
-    if language == Language::Metal {
-        text = text.replace("ivec2", "int2").replace("vec", "float");
-    }
-    [members.into(), text]
+    )
 }
 
 fn put(ty: &Type, values: &mut std::slice::Iter<'_, Number>, all: &mut Vec<f32>) -> Option<()> {
     let bits = match (ty, values.as_slice().first()) {
-        (Type::Void, _) => return Some(()),
+        (Type::Void | Type::Picture, _) => return Some(()),
         (Type::Struct { fields, .. }, _) => {
             return fields.iter().try_for_each(|(_, ty)| put(ty, values, all));
         }
@@ -314,10 +444,17 @@ fn main(module: &Module, language: Language, on_stop: OnStop) -> String {
     let function = &module.functions[0];
     let is_effect = function.params.len() > 2;
     let mut out = String::from("run.stop = 0u;\n");
-    let mut next = first_input(is_effect);
+    let mut next = first_input(is_effect) + all_pictures(&module.inputs) * PICTURE_NUMBERS;
+    let mut picture = 0;
     for input in &module.inputs {
         let place = format!("run.{}", input.name);
-        read(&input.ty, &place, &number, &mut next, &mut out);
+        read(
+            &input.ty,
+            &place,
+            &number,
+            [&mut next, &mut picture],
+            &mut out,
+        );
     }
     out += &format!(
         "int step = int({});\nuint color = 0u;\nfor (int i = 0; i < (step * step); i++) {{\nrun.rounds = 0u;\n",
@@ -367,7 +504,7 @@ fn read(
     ty: &Type,
     place: &str,
     number: &dyn Fn(usize) -> String,
-    next: &mut usize,
+    [next, picture]: [&mut usize; 2],
     out: &mut String,
 ) {
     let first = *next;
@@ -379,18 +516,28 @@ fn read(
         )
     };
     let value = match ty {
-        Type::Void | Type::Layer => return,
+        Type::Void | Type::Layer | Type::Buffer { .. } => return,
         Type::Struct { fields, .. } => {
             for (name, ty) in fields {
-                read(ty, &format!("{place}.{name}"), number, next, out);
+                read(ty, &format!("{place}.{name}"), number, [next, picture], out);
             }
             return;
         }
         Type::List { item, count, .. } => {
             for i in 0..*count {
-                read(item, &format!("{place}.at[{i}]"), number, next, out);
+                read(
+                    item,
+                    &format!("{place}.at[{i}]"),
+                    number,
+                    [next, picture],
+                    out,
+                );
             }
             return;
+        }
+        Type::Picture => {
+            *picture += 1;
+            format!("{}u", *picture - 1)
         }
         Type::Bool => format!("({} != 0.0)", number(first)),
         Type::Float => number(first),

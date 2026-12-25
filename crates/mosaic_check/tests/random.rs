@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use common::dice::{Dice, number};
-use common::{apply, project, sound};
+use common::{apply, project, same_with_less, sound};
 use mosaic_base::Diagnostic;
 use mosaic_check::{Look, Project, check, look};
 
@@ -165,6 +165,9 @@ fn examine(text: &str, whole: bool) -> Option<String> {
         }
     }
     let checked = check(&project);
+    if let Err(problem) = same_with_less(&project, &checked) {
+        return Some(problem);
+    }
     let problem = in_place(&project, text, &checked.diagnostics);
     if problem.is_some() || checked.diagnostics.iter().any(Diagnostic::is_error) {
         return problem;

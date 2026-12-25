@@ -502,3 +502,174 @@ fn opaque_types_of_generic_code() {
     ];
     assert_eq!(types, expected);
 }
+
+/// A drawing with `pixel`, and one with a function that sees what is behind.
+fn drawings() -> Program {
+    let mut b = Builder::new();
+    let fields = |x, y| [(x, T::PX), (y, T::PX)];
+    let point = b.strukt("Point", &[], &fields("x", "y"));
+    let point = b.struct_ty(point);
+    let size = b.strukt("Size", &[], &fields("width", "height"));
+    let size = b.struct_ty(size);
+    let canvas = opaque(&mut b, "Canvas");
+    let layer = opaque(&mut b, "Layer");
+    for (name, behind) in [("Clouds", None), ("Glass", Some(layer))] {
+        let comp = b.component(name);
+        let params = [("canvas", canvas), ("size", size)];
+        let paint = b.method(comp, BlockId(0), "paint", &params, T::VOID, |_| {
+            steps(vec![])
+        });
+        let mut params = vec![("at", point), ("size", size)];
+        params.extend(behind.map(|ty| ("behind", ty)));
+        let pixel = b.method(comp, BlockId(0), "pixel", &params, T::COLOR, |_| {
+            color(0x1020_30ff)
+        });
+        b.program.comps[comp].kind = CompKind::Draw(paint);
+        b.program.comps[comp].pixel = Some(Pixel {
+            func: pixel,
+            behind: behind.is_some(),
+        });
+    }
+    b.finish()
+}
+
+fn opaque(b: &mut Builder, name: &str) -> TyId {
+    let id = b.program.opaques.push(Opaque {
+        name: name.into(),
+        foreign: None,
+        close: None,
+    });
+    b.ty(Ty::Opaque(id))
+}
+
+#[test]
+fn drawings_keep_their_pixels() {
+    let program = drawings();
+    assert_valid(&program, Stage::Checked);
+    let p = mono(program).unwrap();
+    assert_valid(&p, Stage::Mono);
+    let text = print::program(&p);
+    for (name, behind, word) in [("Clouds", false, "pixel"), ("Glass", true, "effect")] {
+        let comp = p.comps.iter().find(|c| c.name.as_str() == name).unwrap();
+        let pixel = comp.pixel.expect("it has one");
+        assert_eq!(pixel.behind, behind);
+        assert_eq!(p.funcs[pixel.func].params, 2 + u32::from(behind));
+        let head = text
+            .lines()
+            .find(|l| l.starts_with(&format!("component {name}")));
+        assert!(head.unwrap().contains(&format!(" {word} ")), "{head:?}");
+    }
+    let optimized = opt::opt(p, &opt::OptOptions::release(Optimize::Speed));
+    assert_valid(&optimized, Stage::Mono);
+    assert!(optimized.comps.iter().all(|comp| comp.pixel.is_some()));
+}
+
+#[test]
+fn pixels_have_the_right_type() {
+    type Damage = fn(&mut Program, CompId);
+    let damages: [(Damage, &str); 4] = [
+        (
+            |p, comp| p.comps[comp].pixel.as_mut().unwrap().behind ^= true,
+            "from a position",
+        ),
+        (
+            |p, comp| {
+                let func = p.comps[comp].pixel.unwrap().func;
+                p.funcs[func].is_async = true;
+            },
+            "from a position",
+        ),
+        (
+            |p, comp| p.comps[comp].kind = CompKind::View,
+            "only a drawing",
+        ),
+        (
+            |p, comp| {
+                let other = p.comps.indices().find(|id| *id != comp).unwrap();
+                p.comps[comp].pixel = p.comps[other].pixel;
+            },
+            "belongs elsewhere",
+        ),
+    ];
+    for (damage, message) in damages {
+        for comp in [CompId(0), CompId(1)] {
+            let mut program = drawings();
+            damage(&mut program, comp);
+            let errors = validate::validate(&program, Stage::Checked);
+            assert!(errors.iter().any(|e| e.contains(message)), "{errors:?}");
+        }
+    }
+}
+
+/// `pressed(1)`, where `pressed` changes a value of a type parameter through a function of a trait. `refined` gives it a
+/// value of a refinement type.
+fn pressed(refined: bool) -> Result<Program, Box<mosaic_base::Diagnostic>> {
+    let mut b = Builder::new();
+    let this = b.ty(Ty::SelfTy);
+    let press = b.declare("Hand.press", &[("self", this), ("n", T::INT)], T::VOID);
+    b.program.funcs[press].inout_self = true;
+    let of = b.program.traits.push(Trait {
+        name: "Hand".into(),
+        generics: vec![],
+        methods: vec![press],
+        span: Span::default(),
+    });
+    let own = b.declare("press", &[("self", T::INT), ("n", T::INT)], T::VOID);
+    b.program.funcs[own].inout_self = true;
+    b.program.funcs[own].locals[LocalId(0)].mutable = true;
+    b.define(own, |f| {
+        steps(vec![assign(LocalId(0), add(f.param(0), f.param(1)))])
+    });
+    b.program.impls.push(Impl {
+        of,
+        args: vec![],
+        generics: vec![],
+        ty: T::INT,
+        methods: vec![own],
+    });
+    let u = b.param(0, "U");
+    let pressed = b.func("pressed", &[("start", u)], u, |f| {
+        let (hand, start) = f.var("hand", f.param(0));
+        let change = f.call_mut(press, hand, vec![int(2)]);
+        let change = Expr {
+            ty: T::VOID,
+            ..change
+        };
+        block(vec![start, discard(change)], f.get(hand))
+    });
+    b.generics(pressed, &["U"]);
+    b.program.funcs[pressed].generics[0].bounds = vec![(of, vec![])];
+    let mut ty = T::INT;
+    if refined {
+        let small = b.func("small", &[("self", T::INT)], T::BOOL, |f| {
+            lt(f.param(0), int(2))
+        });
+        let small = b.program.refined.push(Refined {
+            name: "Small".into(),
+            base: T::INT,
+            condition: small,
+            span: Span::default(),
+        });
+        ty = b.ty(Ty::Refined(small));
+    }
+    let c = b.component("C");
+    let x = b.prop(c, "x", ty, None);
+    let value = b.code(|_| {
+        let kind = ExprKind::Call(pressed, vec![ty], vec![cell(x, ty)]);
+        make(kind, ty)
+    });
+    b.cell(c, "y", ty, CellKind::Computed(value));
+    let p = b.finish();
+    assert_valid(&p, Stage::Checked);
+    mono(p)
+}
+
+#[test]
+fn changes_through_a_type_parameter_stay() {
+    let p = pressed(false).unwrap();
+    assert_valid(&p, Stage::Mono);
+    let text = print::func(&p, find(&p, "pressed<int>")[0]);
+    assert!(text.contains("press#"), "{text}");
+    // `int` knows nothing about the condition of a type that narrows it.
+    assert_eq!(pressed(true).unwrap_err().code, "generic.missing");
+}

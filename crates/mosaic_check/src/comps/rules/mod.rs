@@ -38,13 +38,13 @@ impl Checker<'_> {
     /// Everything of a component that nothing in it uses, and that nobody else can use.
     fn unused_members(&mut self, comp: CompId) {
         let info = &self.comps[comp];
-        if info.sort == Sort::Made {
+        if info.sort == Sort::Made || self.is_known_right(info.module) {
             return;
         }
         let unused = info.consumed.iter().filter(|c| c.is_everywhere && !c.used);
-        // An implementation has what its service consumes for the members that it takes over.
-        let unused = unused.filter(|c| !self.is_taken_over(comp, c.name.span));
-        let unused: Vec<_> = unused.map(|c| c.name).collect();
+        // What the service of an implementation consumes is for the service.
+        let own = unused.filter(|c| !self.is_taken_over(comp, c.name.span));
+        let unused: Vec<_> = own.map(|c| c.name).collect();
         let (of, word) = (info.name, self.comp_word(comp));
         for name in unused {
             let line = self.without_consumed(comp, name.span);

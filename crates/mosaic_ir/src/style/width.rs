@@ -2,10 +2,7 @@
 
 use mosaic_base::{BitSet, Idx};
 
-use crate::{
-    BlockId, CellKind, CompId, Component, Program, StyleCond, View,
-    visit::{Visitor, read},
-};
+use crate::{BlockId, CompId, Component, Program, View};
 
 /// Facts about all components of a program, by [`CompId`].
 #[derive(Debug)]
@@ -28,11 +25,11 @@ impl Facts {
         let mut callers: Vec<Vec<CompId>> = vec![Vec::new(); program.comps.len()];
         let mut work = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            let (width, height) = uses(comp);
-            if width {
+            let sides = comp.uses_size.unwrap_or_default();
+            if sides.width {
                 facts.width.insert(id.index());
             }
-            if height {
+            if sides.height {
                 facts.height.insert(id.index());
             }
             let mut roots = Roots::default();
@@ -43,7 +40,7 @@ impl Facts {
                 callers[called.index()].push(id);
             }
             // The root of a `View` that is given can be anything.
-            if width || height || roots.unknown {
+            if sides.any() || roots.unknown {
                 work.push(id);
             }
         }
@@ -66,24 +63,6 @@ impl Facts {
     pub fn root_uses_size(&self, comp: CompId) -> bool {
         self.root.contains(comp.index())
     }
-}
-
-/// Whether instances use their width, and their height.
-fn uses(comp: &Component) -> (bool, bool) {
-    struct Find(bool);
-    impl Visitor for Find {
-        fn style_cond(&mut self, cond: &StyleCond) {
-            self.0 |= matches!(cond, StyleCond::SelfWidth(..));
-            read::walk_style_cond(self, cond);
-        }
-    }
-    let has = |is_it: fn(&CellKind) -> bool| comp.cells.iter().any(|c| is_it(&c.kind));
-    let width = has(|kind| matches!(kind, CellKind::SelfWidth)) || {
-        let mut find = Find(false);
-        find.component(comp);
-        find.0
-    };
-    (width, has(|kind| matches!(kind, CellKind::SelfHeight)))
 }
 
 /// The components whose instances can be the root view of a component.

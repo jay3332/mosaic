@@ -279,6 +279,32 @@ struct Empty { }
     (struct_body)))
 
 ================================================================================
+Defaults of what a case holds
+================================================================================
+
+enum Block { case heading(words: string, number: string = "", int = 2) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (identifier)
+            (type_identifier))
+          (payload_part
+            (identifier)
+            (type_identifier)
+            (string))
+          (payload_part
+            (type_identifier)
+            (integer)))))))
+
+================================================================================
 Enums
 ================================================================================
 
@@ -525,3 +551,74 @@ test "loads" with { http: FakeHttp(), clock } {
       (call_expression
         (identifier)
         (arguments)))))
+
+================================================================================
+Private members
+================================================================================
+struct Token {
+  private secret: string
+  private static func a() -> int = 1
+  private static const func of() -> int = 1
+  const func c() -> int = 1
+  private const b = 2
+  private: bool
+}
+service session {
+  private state token: string? = none
+  private property a: int
+  private computed b = 1
+  private func c() {}
+}
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (struct_body
+      (field_declaration
+        (identifier)
+        (type_identifier))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))
+      (const_declaration
+        (modifiers)
+        (identifier)
+        (integer))
+      (field_declaration
+        (identifier)
+        (type_identifier))))
+  (service_declaration
+    (identifier)
+    (component_body
+      (state_declaration
+        (identifier)
+        (optional_type
+          (type_identifier))
+        (none))
+      (property_declaration
+        (identifier)
+        (type_identifier))
+      (computed_declaration
+        (modifiers)
+        (identifier)
+        (integer))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters)
+        (block)))))

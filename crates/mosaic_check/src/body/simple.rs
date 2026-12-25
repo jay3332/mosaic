@@ -5,7 +5,9 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::each_expr;
-use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, GenericParam, StructId, Ty, TyId};
+use mosaic_ir::{
+    Code, EnumId, Expr, ExprKind, FuncBody, FuncId, GenericParam, StructId, Ty, TyId, TypeTable,
+};
 use mosaic_syntax::ast;
 
 use super::Body;
@@ -40,6 +42,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Expr {
         match self.c.default_value(of) {
+            // A text keeps its place, by which it gets its translations.
+            Default::Simple(value) if self.c.notes.is_on && value.ty == TypeTable::STR => value,
             Default::Simple(value) => Expr { span, ..value },
             Default::Func(func) => {
                 self.effect(EffectKind::Call(func), span);
@@ -106,6 +110,30 @@ impl<'a> Checker<'a> {
                     names: self.struct_names[id].clone(),
                     generics,
                     this: Some(self.struct_type(id)),
+                    name: Symbol::new(&name),
+                })
+            }
+            DefaultOf::Part(id, case, part) => {
+                let place = self.enums[id];
+                let ast = &place.ast?.cases.get(case as usize)?.payload;
+                let value = ast.get(part as usize)?.default.as_ref()?;
+                let program = &self.program.enums[id];
+                let generics = program.generics.clone();
+                let of = &program.cases[case as usize];
+                let (label, ty) = of.payload[part as usize];
+                let label = label.map_or_else(|| part.to_string(), |label| label.to_string());
+                let name = format!("{}.{}.{label}", program.name, of.name);
+                Some(Written {
+                    value,
+                    ty,
+                    env: Env {
+                        module: place.module,
+                        generics: generics.clone().into(),
+                        this_trait: None,
+                    },
+                    names: self.enum_names[id].clone(),
+                    generics,
+                    this: Some(self.enum_type(id)),
                     name: Symbol::new(&name),
                 })
             }
@@ -227,6 +255,7 @@ impl<'a> Checker<'a> {
             let info = &self.funcs[id];
             if matches!(info.owner, Owner::Made | Owner::Condition(_))
                 || !self.is_looked_at(info.module)
+                || self.func_waits(id)
             {
                 continue;
             }
@@ -253,7 +282,7 @@ impl<'a> Checker<'a> {
         }
         for id in (0..self.structs.len()).map(|i| StructId(i as u32)) {
             let place = self.structs[id];
-            if !self.is_looked_at(place.module) {
+            if !self.is_looked_at(place.module) || self.is_known_right(place.module) {
                 continue;
             }
             let generics = self.program.structs[id].generics.clone();
@@ -264,6 +293,31 @@ impl<'a> Checker<'a> {
                     let code = self.default_as_code(of, &generics, ty, field.name.span);
                     self.program.structs[id].fields[i].default = Some(code);
                 }
+            }
+        }
+        for id in (0..self.enums.len()).map(|i| EnumId(i as u32)) {
+            let place = self.enums[id];
+            let Some(ast) = place.ast else {
+                continue;
+            };
+            if !self.is_looked_at(place.module) || self.is_known_right(place.module) {
+                continue;
+            }
+            let generics = self.program.enums[id].generics.clone();
+            for (case, written) in ast.cases.iter().enumerate() {
+                if written.payload.iter().all(|part| part.default.is_none()) {
+                    continue;
+                }
+                let mut defaults = vec![None; written.payload.len()];
+                for (i, part) in written.payload.iter().enumerate() {
+                    if part.default.is_some() {
+                        let ty = self.program.enums[id].cases[case].payload[i].1;
+                        let of = DefaultOf::Part(id, case as u32, i as u32);
+                        let span = part.name.map_or(part.ty.span, |name| name.span);
+                        defaults[i] = Some(self.default_as_code(of, &generics, ty, span));
+                    }
+                }
+                self.program.enums[id].cases[case].defaults = defaults;
             }
         }
     }

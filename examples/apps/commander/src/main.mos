@@ -183,13 +183,15 @@ export component Main {
     }
     Row(height: 16px, pad_x: space.sm, live: .polite) {
       match mode {
-        case filter => Row(fill: true) {
-          Text("Show only: ")
+        case filter => Row(fill: true, gap: space.sm) {
+          Text("Show only:")
           TextInput(
             label: "Show only names with",
             value: here.filter,
             autofocus: true,
             fill: true,
+            // It would lie over the lines above and below. The cursor shows where one types.
+            focus_ring: .clear,
             on change(v) => places[active].filter = v,
             on submit => mode = .browse,
           )
@@ -220,9 +222,10 @@ export component Main {
         ) {
           TextField(label: "Name", value: bind new_name, autofocus: true, on submit => await make())
         }
-      case preview(title, text) => Dialog(title: title, cancel: "Close", on close => mode = .browse) {
-        Scroll(height: 320px, width: 560px) { Text(text, font: font.code, selectable: true) }
-      }
+      case preview(title, text) =>
+        Dialog(title: title, cancel: "Close", width: 640px, on close => mode = .browse) {
+          Text(text, font: font.code, selectable: true)
+        }
       case _ {}
     }
   }
@@ -230,7 +233,8 @@ export component Main {
 
 /// The keys, at the bottom as in every program of this kind.
 component Keyboard {
-  Row(height: 16px, gap: space.sm, pad_x: space.sm, background: color.surface_sunken) {
+  // In a narrow window they need a second line.
+  Flow(gap: space.sm, line_gap: 0px, pad_x: space.sm, background: color.surface_sunken) {
     for (key, what) in [
       ("F2", "Sort"),
       ("F5", "Copy"),

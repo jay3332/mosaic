@@ -5,7 +5,7 @@ use mosaic_base::obj;
 use mosaic_tools::style::{prose, table};
 use mosaic_tools::{Answer, Style};
 
-use crate::arguments::{Argument, COMMON, Command, Opt};
+use crate::arguments::{Argument, COMMON, Command, Opt, Value};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -124,8 +124,10 @@ fn option_form(option: &Opt) -> String {
         out.push_str(&format!("-{letter}, "));
     }
     out.push_str(&format!("--{}", option.name));
-    if let Some(value) = &option.value {
-        out.push_str(&format!(" <{}>", value.describe()));
+    match &option.value {
+        Some(Value::Maybe(word)) => out.push_str(&format!(" [{word}]")),
+        Some(value) => out.push_str(&format!(" <{}>", value.describe())),
+        None => {}
     }
     out
 }

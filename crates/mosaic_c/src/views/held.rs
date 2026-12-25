@@ -4,8 +4,8 @@ use mosaic_ir::{CellId, CellKind, TyId};
 
 use super::flag_of;
 use super::frame::Writer;
-use super::plan::{FrameKind, How, LinkTo, Provides};
 use super::inst::provides;
+use super::plan::{FrameKind, How, LinkTo, Provides};
 use super::text::Text;
 
 /// A value in a frame.
@@ -75,7 +75,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let var = frame.var();
         for spot in plan.spots.iter().filter(|spot| spot.frame == self.at) {
             let field = &spot.field;
-            t.line(&format!("mos_around_leave(&{var}->{field}, &{var}->link_{field});"));
+            t.line(&format!(
+                "mos_around_leave(&{var}->{field}, &{var}->link_{field});"
+            ));
         }
         for Held { ty, place, flag } in self.held() {
             let drop = match flag {

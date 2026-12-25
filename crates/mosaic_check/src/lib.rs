@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod again;
+mod ahead;
 mod apps;
 mod assets;
 mod body;
@@ -18,16 +19,17 @@ mod effects;
 mod expansion;
 mod exports;
 mod externs;
-mod finite;
 mod finish;
+mod finite;
 mod functions;
 mod hash;
+mod heard;
 mod idle;
 mod index;
 mod kept;
 mod kernels;
 mod lang;
-mod languages;
+mod language;
 mod look;
 mod lost;
 mod member_hints;
@@ -39,6 +41,8 @@ pub mod package;
 mod painters;
 pub mod patterns;
 mod primitives;
+mod private;
+mod problems;
 mod project;
 pub mod refine;
 pub mod services;
@@ -52,6 +56,9 @@ mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unheard;
+mod unused;
+mod used;
 
 pub use apps::{Exports, exports, start};
 pub use assets::Asset;
@@ -64,3 +71,4 @@ pub use look::{
 pub use package::load;
 pub use project::{PackageId, Project};
 pub use themes::list::{TokenEntry, TokenValue, token_values};
+pub use used::{check_for, diagnose};

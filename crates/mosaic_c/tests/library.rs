@@ -31,10 +31,16 @@ fn checked(name: &str, text: &str) -> (Project, Checked, Exports) {
 }
 
 fn run(command: &mut Command) -> String {
-    let done = command.output().unwrap_or_else(|e| panic!("{command:?}: {e}"));
+    let done = command
+        .output()
+        .unwrap_or_else(|e| panic!("{command:?}: {e}"));
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     let (out, err) = (text(&done.stdout), text(&done.stderr));
-    assert!(done.status.success(), "{command:?}: {}\n{out}\n{err}", done.status);
+    assert!(
+        done.status.success(),
+        "{command:?}: {}\n{out}\n{err}",
+        done.status
+    );
     out
 }
 
@@ -46,7 +52,8 @@ fn build(linked: Linked, sanitize: bool) -> PathBuf {
         library: Some(linked),
         ..Options::release(Target::host(), Optimize::Balanced)
     };
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("library_{linked:?}_{sanitize}"));
+    let folder =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("library_{linked:?}_{sanitize}"));
     let file = folder.join(match linked {
         Linked::Static => "libmusic.a",
         Linked::Shared => "libmusic.so",
@@ -57,14 +64,17 @@ fn build(linked: Linked, sanitize: bool) -> PathBuf {
         options: &options,
         component: None,
         fronts: &[Front::Hidden],
-        library: given.as_deref().map_or(Library::Source(&root), Library::File),
+        library: given
+            .as_deref()
+            .map_or(Library::Source(&root), Library::File),
         extra: &[],
         link: &[],
         links: &Links::default(),
         cache: &Path::new(env!("CARGO_TARGET_TMPDIR")).join("library_cache"),
         program: &file,
     };
-    whole::build_library(checked.program, project.sources(), &whole, &exports).expect("it is built");
+    whole::build_library(checked.program, project.sources(), &whole, &exports)
+        .expect("it is built");
     file
 }
 
@@ -74,12 +84,17 @@ fn use_it(linked: Linked, sanitize: bool) {
     let folder = library.parent().unwrap();
     let program = folder.join("use");
     let mut command = Command::new("clang");
-    command.args(["-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I"]).arg(folder);
+    command
+        .args(["-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-I"])
+        .arg(folder);
     if sanitize {
         command.args(["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]);
     }
     command.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/library/use.c"));
-    run(command.arg(&library).args(["-lm", "-lpthread", "-ldl", "-o"]).arg(&program));
+    run(command
+        .arg(&library)
+        .args(["-lm", "-lpthread", "-ldl", "-o"])
+        .arg(&program));
     let said = run(Command::new(&program).env("LD_LIBRARY_PATH", folder));
     assert_eq!(said, LOG, "{linked:?}");
 }
@@ -96,18 +111,30 @@ fn a_program_in_c() {
 fn only_the_header_is_seen() {
     let library = build(Linked::Shared, false);
     let header = std::fs::read_to_string(library.with_file_name("music.h")).unwrap();
-    let names = run(Command::new("nm").args(["-D", "--defined-only"]).arg(&library));
-    let names: Vec<&str> = names.lines().filter_map(|line| line.rsplit(' ').next()).collect();
+    let names = run(Command::new("nm")
+        .args(["-D", "--defined-only"])
+        .arg(&library));
+    let names: Vec<&str> = names
+        .lines()
+        .filter_map(|line| line.rsplit(' ').next())
+        .collect();
     assert!(names.contains(&"track_row_set_is_new") && names.contains(&"mosaic_pixels"));
     for name in names {
-        assert!(header.contains(&format!("{name}(")), "{name} isn't in the header");
+        assert!(
+            header.contains(&format!("{name}(")),
+            "{name} isn't in the header"
+        );
     }
     // A program in C++ can use it too.
     let program = "#include \"music.h\"\nint main() { return music_half(4) - 2; }\n";
     let source = library.with_file_name("use.cpp");
     std::fs::write(&source, program).unwrap();
     let to = library.with_file_name("use_cpp");
-    run(Command::new("clang++").args(["-Wall", "-Wextra", "-Werror"]).args([&source, &library]).arg("-o").arg(&to));
+    run(Command::new("clang++")
+        .args(["-Wall", "-Wextra", "-Werror"])
+        .args([&source, &library])
+        .arg("-o")
+        .arg(&to));
     run(Command::new(&to).env("LD_LIBRARY_PATH", library.parent().unwrap()));
 }
 
@@ -127,15 +154,21 @@ fn wrong(text: &str) -> String {
 #[test]
 fn what_c_has_nothing_like() {
     assert_eq!(
-        wrong("export component Names {\n  property names: List<string>\n  Text(\"${names.count}\")\n}\n"),
+        wrong(
+            "export component Names {\n  property names: List<string>\n  Text(\"${names.count}\")\n}\n"
+        ),
         "export.type: the property `names` of `Names` has the type `List<string>`, which C has nothing like"
     );
     assert_eq!(
-        wrong("export component Card {\n  property header: View\n  property children: View\n  Column {\n    header\n    children\n  }\n}\n"),
+        wrong(
+            "export component Card {\n  property header: View\n  property children: View\n  Column {\n    header\n    children\n  }\n}\n"
+        ),
         "export.type: the property `header` of `Card` has the type `View`, which C has nothing like"
     );
     assert_eq!(
-        wrong("export component UrlField { Text(\"a\") }\nexport component URLField { Text(\"b\") }\n"),
+        wrong(
+            "export component UrlField { Text(\"a\") }\nexport component URLField { Text(\"b\") }\n"
+        ),
         "export.name: two exports of the library are called `url_field_new` in C"
     );
 }
@@ -151,7 +184,8 @@ fn the_header_of_a_small_library() {
         library: Some(Linked::Shared),
         ..Options::release(Target::host(), Optimize::Balanced)
     };
-    let output = whole::translate_library(checked.program, project.sources(), &options, &exports).unwrap();
+    let output =
+        whole::translate_library(checked.program, project.sources(), &options, &exports).unwrap();
     let header = output.header.unwrap().text;
     let own = &header[header.find("#ifndef SMALL_H").unwrap()..];
     assert_eq!(

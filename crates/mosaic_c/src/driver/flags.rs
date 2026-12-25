@@ -98,7 +98,11 @@ impl Compiler {
                 flags.push("-flto".into());
             }
             if matches!(self.target.system, System::Linux { .. } | System::Android) {
-                let code = if options.library.is_some() { "-fPIC" } else { "-fPIE" };
+                let code = if options.library.is_some() {
+                    "-fPIC"
+                } else {
+                    "-fPIE"
+                };
                 flags.push(code.into());
             }
         }
@@ -226,7 +230,9 @@ impl Compiler {
         }
         if self.kind == Kind::Zig {
             // It takes no file with options. The stack is first there already.
-            let list = std::fs::read_to_string(list).unwrap_or_default().replace("-z\n", "-z,");
+            let list = std::fs::read_to_string(list)
+                .unwrap_or_default()
+                .replace("-z\n", "-z,");
             let options = list.lines().filter(|option| *option != "--stack-first");
             flags.extend(options.map(|option| format!("-Wl,{option}")));
         } else {
@@ -285,7 +291,9 @@ impl Compiler {
                     flags.push("-Wl,--icf=all".into());
                 }
                 let is_program = options.library.is_none();
-                if is_program && matches!(self.target.system, System::Linux { .. } | System::Android) {
+                if is_program
+                    && matches!(self.target.system, System::Linux { .. } | System::Android)
+                {
                     flags.push("-pie".into());
                 }
                 if self.target.system == (System::Windows { gnu: true }) {

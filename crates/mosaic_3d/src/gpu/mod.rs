@@ -172,7 +172,8 @@ pub struct Stats {
 
 /// Paints scenes with a device. One of these is enough for all scenes that are painted with the same one.
 ///
-/// What it made goes away with the device. After the device was lost, a new one of these is needed.
+/// What it made goes away with the device, or with [`GpuPainter::trim`]: one that is dropped leaves everything on the device.
+/// After the device was lost, a new one of these is needed.
 #[derive(Default)]
 pub struct GpuPainter {
     frame: u64,
@@ -340,22 +341,23 @@ impl<'a> Group<'a> {
 }
 
 /// Puts what can be painted at once together. The order of the first ones stays, or that of all if it matters.
-fn grouped<'a>(
-    draws: &[Draw<'a>],
+fn grouped<'d, 'a: 'd>(
+    draws: impl IntoIterator<Item = &'d Draw<'a>>,
     ordered: bool,
     how: impl Fn(&Draw<'a>) -> (Kind, Sides),
     copy: impl Fn(&Draw<'a>, &mut Vec<u8>),
 ) -> Vec<Group<'a>> {
     let mut groups: Vec<Group> = Vec::new();
-    // Where groups with a mesh are.
-    let mut places: HashMap<u64, Vec<usize>> = HashMap::new();
+    // Where groups with a mesh are. Those that are bent are different ones: there can be as many as things.
+    let mut places: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
     for draw in draws {
+        let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id));
         let how = how(draw);
         let with_textures = !matches!(how.0, Kind::Caster { holes: false });
         let found = if ordered {
             groups.len().checked_sub(1)
         } else {
-            let places = places.get(&draw.mesh.id()).into_iter().flatten();
+            let places = places.get(&key).into_iter().flatten();
             let mut places = places.copied();
             places.find(|&i| groups[i].takes(draw, how, with_textures))
         };
@@ -363,10 +365,7 @@ fn grouped<'a>(
             Some(i) if groups[i].takes(draw, how, with_textures) => i,
             _ => {
                 groups.push(Group::new(*draw, how));
-                places
-                    .entry(draw.mesh.id())
-                    .or_default()
-                    .push(groups.len() - 1);
+                places.entry(key).or_default().push(groups.len() - 1);
                 groups.len() - 1
             }
         };
@@ -868,7 +867,10 @@ impl GpuPainter {
             .iter()
             .zip(&frame.casters)
             .filter(|(s, _)| !s.is_empty())
-            .map(|(s, on)| (s, grouped(on, false, how, Draw::caster_copy)))
+            .map(|(s, on)| {
+                let on = on.iter().map(|&i| &frame.all[i as usize]);
+                (s, grouped(on, false, how, Draw::caster_copy))
+            })
             .collect();
         let all = || lists.iter().flat_map(|(_, groups)| groups);
         let copies = self.stream(device, all().map(|g| &g.bytes[..]));

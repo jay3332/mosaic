@@ -4,11 +4,9 @@ use std::fmt::Write;
 
 use mosaic_ir::{CellId, CellKind, CompKind};
 
-use super::frame::Writer;
-use super::plan::{
-    How, LinkTo, Piece, Plan, Provides, Source,
-};
 use super::build::BITS;
+use super::frame::Writer;
+use super::plan::{How, LinkTo, Piece, Plan, Provides, Source};
 use super::site::Site;
 use super::structs::DRESS;
 use super::text::Text;
@@ -102,9 +100,7 @@ impl<'p> Plan<'p> {
                     }
                     found
                 }),
-                Piece::Provide(provide) => {
-                    provide.pos == pos || find(&provide.views, pos, out)
-                }
+                Piece::Provide(provide) => provide.pos == pos || find(&provide.views, pos, out),
                 _ => false,
             })
         }
@@ -226,7 +222,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let gives = plan.gives.values().fold(0, |all, bit| all | bit);
         if gives != 0 {
-            t.line(&format!("f->dirty &= ~(uint32_t){};", plan.bit_names(gives)));
+            t.line(&format!(
+                "f->dirty &= ~(uint32_t){};",
+                plan.bit_names(gives)
+            ));
         }
         t.line("return self;");
         t.without_unused_frame();
@@ -310,7 +309,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let (dirty, stale) = plan.follow_of(Source::Service(service));
                 map[last] = (map[last].0 | dirty, map[last].1 | stale);
                 (
-                    format!("mos_frame_keep(&{}(up, pos)->inst.frame)", views.use_name(service)),
+                    format!(
+                        "mos_frame_keep(&{}(up, pos)->inst.frame)",
+                        views.use_name(service)
+                    ),
                     format!("self->{field}->source"),
                     map,
                 )
@@ -372,7 +374,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let head = "void *of, mos_frame *up, uint32_t pos, mos_node parent, mos_node before";
         let unused = self.unused(&t.out, &format!("({head})"));
-        self.add(&format!("static mos_frame *{name}_make({head})"), &unused, t);
+        self.add(
+            &format!("static mos_frame *{name}_make({head})"),
+            &unused,
+            t,
+        );
     }
 
     // What the core calls ------------------------------------------------------------------------------------------------
@@ -409,7 +415,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if start.is_empty() {
                 start = "  MOS_UNUSED(i);\n".into();
             }
-            this.add(&format!("static {ret} {name}(mos_inst *i{params})"), &start, t);
+            this.add(
+                &format!("static {ret} {name}(mos_inst *i{params})"),
+                &start,
+                t,
+            );
             entries.push((part.to_owned(), name));
         };
         let t = self.watch();
@@ -464,7 +474,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     }
                     t.need(Item::Computed(plan.id, *cell));
                     let get = &plan.cells[*cell].get;
-                    t.line(&format!("if (f->stale & {}) {get}(self);", plan.bit_names(*bit)));
+                    t.line(&format!(
+                        "if (f->stale & {}) {get}(self);",
+                        plan.bit_names(*bit)
+                    ));
                 }
             });
             t.braces("if (self->source.links)", &body);

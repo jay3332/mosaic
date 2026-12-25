@@ -4,8 +4,11 @@
 //! belong to a declaration together with a set of parameters, and there are never more of them than uses in the program, also
 //! for a type that contains itself with ever larger arguments.
 
+use std::collections::hash_map::Entry;
+
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{EnumId, Program, StructId, Ty, TyId};
+use mosaic_syntax::ast::Ident;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
@@ -161,39 +164,51 @@ impl Checker<'_> {
                     None => continue,
                 },
             };
-            if reported.contains(&ty) || finite.has_values(&self.program, ty) {
-                continue;
+            if !reported.contains(&ty) {
+                reported.extend(self.report_endless(ty, name, &mut finite));
             }
-            // Only types on the circle are reported, and once for all of them. A type that contains itself with larger
-            // arguments needs infinitely many copies, which is another mistake.
-            let Some(path) = self.circle(ty, &mut finite) else {
-                continue;
-            };
-            reported.extend(path.iter().map(|(step, _)| *step));
-            let through: Vec<String> = path.iter().map(|(ty, _)| self.show(*ty)).collect();
-            let what = match &through[1..] {
-                [] => "without end".to_owned(),
-                through if through.len() > 6 => {
-                    let names = through[..5].join("`, `");
-                    format!("through `{names}` and {} more", through.len() - 5)
-                }
-                through => format!("through {}", list_of_names(through.iter())),
-            };
-            let message = format!("every `{}` would contain another one, {what}", name.name);
-            let mut diagnostic = Diagnostic::error("type.infinite", name.span, message);
-            if let Some((_, Some(span))) = path.first() {
-                diagnostic = diagnostic
-                    .label(*span, "this part")
-                    .note("an optional or a list can be empty, which ends it")
-                    .fix(
-                        FixStatus::Likely,
-                        "make this part optional",
-                        span.at_end(),
-                        "?",
-                    );
-            }
-            self.report(diagnostic);
         }
+    }
+
+    /// Reports a type of which there is no value, for one that is made after the others.
+    pub(crate) fn has_end(&mut self, ty: TyId, name: Ident) {
+        self.report_endless(ty, name, &mut Finite::default());
+    }
+
+    /// Reports a type that contains itself. Gives all types on the way back to it, so that this is said once.
+    fn report_endless(&mut self, ty: TyId, name: Ident, finite: &mut Finite) -> Vec<TyId> {
+        if finite.has_values(&self.program, ty) {
+            return Vec::new();
+        }
+        // Only types on the circle are reported. A type that contains itself with larger arguments needs infinitely many
+        // copies, which is another mistake.
+        let Some(path) = self.circle(ty, finite) else {
+            return Vec::new();
+        };
+        let through: Vec<String> = path.iter().map(|(ty, _)| self.show(*ty)).collect();
+        let what = match &through[1..] {
+            [] => "without end".to_owned(),
+            through if through.len() > 6 => {
+                let names = through[..5].join("`, `");
+                format!("through `{names}` and {} more", through.len() - 5)
+            }
+            through => format!("through {}", list_of_names(through.iter())),
+        };
+        let message = format!("every `{}` would contain another one, {what}", name.name);
+        let mut diagnostic = Diagnostic::error("type.infinite", name.span, message);
+        if let Some((_, Some(span))) = path.first() {
+            diagnostic = diagnostic
+                .label(*span, "this part")
+                .note("an optional or a list can be empty, which ends it")
+                .fix(
+                    FixStatus::Likely,
+                    "make this part optional",
+                    span.at_end(),
+                    "?",
+                );
+        }
+        self.report(diagnostic);
+        path.iter().map(|(step, _)| *step).collect()
     }
 
     /// The parts of every value of a type that have no values themselves, with the places where they are written.
@@ -209,7 +224,7 @@ impl Checker<'_> {
                 let mut parts = Vec::new();
                 for (i, case) in self.program.enums[id].cases.iter().enumerate() {
                     let written = ast.map_or(&[][..], |ast| &ast.cases[i].payload);
-                    let spans = (0..).map(|i| written.get(i).map(|(_, ty)| ty.span));
+                    let spans = (0..).map(|i| written.get(i).map(|part| part.ty.span));
                     parts.extend(case.payload.iter().map(|(_, ty)| *ty).zip(spans));
                 }
                 (parts, args)
@@ -247,8 +262,8 @@ impl Checker<'_> {
                     path.reverse();
                     return Some(path);
                 }
-                if !before.contains_key(&part) {
-                    before.insert(part, (at, span));
+                if let Entry::Vacant(place) = before.entry(part) {
+                    place.insert((at, span));
                     open.push(part);
                 }
             }

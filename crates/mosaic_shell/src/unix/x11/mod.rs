@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
-use super::{Canvas, Common, Desktop};
+use super::{Canvas, Common, Desktop, Settings};
 use crate::event::{Appearance, Event, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
 use crate::options::{
@@ -65,7 +65,7 @@ impl X11 {
             }
         }
         Ok(Self {
-            common: Common::new(options)?,
+            common: Common::new(options, Settings::new(true))?,
             windows: Vec::new(),
             im: im::InputMethod::new(),
             data: data::Data::new(&c),
@@ -541,6 +541,7 @@ impl Desktop for X11 {
         if self.c.is_broken() {
             return Err(Error::new("the X server has closed the connection"));
         }
+        self.common.retrieve(&mut self.data.keyed);
         for w in &mut self.windows {
             w.clock.pump();
         }

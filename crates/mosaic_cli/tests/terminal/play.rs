@@ -1,15 +1,13 @@
 //! A program that `mosaic run` shows, and what somebody does with it.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::common::{Folder, MOSAIC};
 use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
-use super::session::Session;
-
-/// What is there before a program starts.
-const PROMPT: &str = "$ ls\na  b  c\n$ program";
+use super::session::{PROMPT, Session};
 
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,8 +258,9 @@ impl Play {
     fn finish(mut self) -> (String, Folder) {
         for keys in [b"\x03".as_slice(), b"\x03\x03"] {
             if !self.has_ended() {
-                self.session.type_in(keys);
-                self.rest(50);
+                // It may have ended since. How it did is looked at below.
+                let _ = self.session.master.write_all(keys);
+                self.rest(150);
             }
         }
         let status = self.session.end();

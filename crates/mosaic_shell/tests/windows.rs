@@ -478,13 +478,13 @@ fn keys_and_text() {
     d.probe.forget();
     press(VK_A);
     d.probe
-        .wait_for(&[r#"pressed: true, named: Character, character: "a", text: "a", physical: KeyA, repeat: false"#]);
+        .wait_for(&[r#"pressed: true, named: Character, character: "a", base: "a", text: "a", physical: KeyA, repeat: false"#]);
     d.probe.wait_for(&["pressed: false", "physical: KeyA"]);
     with(VK_SHIFT, VK_A);
     d.probe.wait_for(&["Modifiers", "shift: true"]);
     d.probe.wait_for(&["named: Shift"]);
     d.probe.wait_for(&[
-        r#"character: "A", text: "A", physical: KeyA"#,
+        r#"character: "A", base: "a", text: "A", physical: KeyA"#,
         "shift: true",
     ]);
     // What no key types comes as text, also in two halves.
@@ -495,7 +495,8 @@ fn keys_and_text() {
     with(VK_CONTROL, VK_C);
     let line = d.probe.wait_for(&["pressed: true", "physical: KeyC"]);
     assert!(
-        line.contains(r#"character: "c", text: "", "#) && line.contains("shortcut: true"),
+        line.contains(r#"character: "c", base: "c", text: "", "#)
+            && line.contains("shortcut: true"),
         "{line}"
     );
     for k in [VK_RETURN, VK_LEFT, VK_F5, VK_F10, VK_BACK] {
@@ -528,7 +529,8 @@ fn keys_and_text() {
     d.probe.wait_for(&["pressed: true", "physical: KeyI"]);
     d.probe.forget();
     type_text("ü");
-    d.probe.wait_for(&["Key", r#"character: "ü", text: "ü""#]);
+    d.probe
+        .wait_for(&["Key", r#"character: "ü", base: "ü", text: "ü""#]);
 }
 
 /// Types Japanese with the input method of Windows, if the user has it: `Add-WindowsCapability -Online -Name Language.Basic~~~ja-JP~0.0.1.0`.
@@ -1032,6 +1034,77 @@ impl Drop for DisplaySettings {
         // All windows hear of it. Until then the next one may start with what was.
         std::thread::sleep(Duration::from_secs(3));
     }
+}
+
+/// A number among the settings of the user, which is again what it was before at the end.
+struct Setting {
+    key: &'static str,
+    name: &'static str,
+    before: Option<u32>,
+}
+
+impl Setting {
+    fn new(key: &'static str, name: &'static str, value: u32) -> Self {
+        let output = Command::new("reg")
+            .args(["query", key, "/v", name])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let before = text.split_whitespace().find_map(|word| {
+            let digits = word.strip_prefix("0x")?;
+            u32::from_str_radix(digits, 16).ok()
+        });
+        let this = Self { key, name, before };
+        this.set(value);
+        this
+    }
+
+    fn set(&self, value: u32) {
+        let value = value.to_string();
+        let status = Command::new("reg")
+            .args(["add", self.key, "/v", self.name, "/t", "REG_DWORD"])
+            .args(["/d", &value, "/f"])
+            .status();
+        assert!(status.is_ok_and(|s| s.success()), "{} isn't set", self.name);
+    }
+}
+
+impl Drop for Setting {
+    fn drop(&mut self) {
+        match self.before {
+            Some(value) => self.set(value),
+            None => {
+                let _ = Command::new("reg")
+                    .args(["delete", self.key, "/v", self.name, "/f"])
+                    .status();
+            }
+        }
+    }
+}
+
+#[test]
+fn the_accent_and_the_size_of_text_change() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    // The settings write this and tell all windows.
+    let accent = Setting::new(
+        r"HKCU\Software\Microsoft\Windows\DWM",
+        "AccentColor",
+        0xff_c3_b2_a1,
+    );
+    // SAFETY: the window exists, and there is no pointer.
+    unsafe { PostMessageW(d.window, WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0) };
+    d.probe
+        .wait_for(&["appearance", "accent: Some([161, 178, 195])"]);
+    let size = Setting::new(
+        r"HKCU\Software\Microsoft\Accessibility",
+        "TextScaleFactor",
+        150,
+    );
+    // SAFETY: as above. It can't be posted, because there could be a pointer.
+    unsafe { SendMessageW(d.window, WM_SETTINGCHANGE, 0, 0) };
+    d.probe.wait_for(&["appearance", "text_scale: 1.5"]);
+    drop((accent, size));
 }
 
 #[test]

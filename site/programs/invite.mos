@@ -1,0 +1,15 @@
+export component InviteRow {
+  property name: string
+  event invite()
+
+  Row(pad: space.lg, gap: space.md) {
+    Avatar(name: name)
+    Text(name, fill: true, overflow: .ellipsis)
+    Button(use Primary, on click => invite()) { "Invite" }
+  }
+
+  spec {
+    given self.width in 320px..7680px
+    assert forall v in self.children { v.right <= self.right }
+  }
+}

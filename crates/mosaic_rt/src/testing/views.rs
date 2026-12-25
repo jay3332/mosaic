@@ -55,11 +55,7 @@ struct Rendered(usize);
 
 impl Rendered {
     /// Uses the hands of a person.
-    fn hands(
-        window: usize,
-        at: At,
-        f: impl FnOnce(&mut Hands<'_>) -> Result<(), Trap>,
-    ) {
+    fn hands(window: usize, at: At, f: impl FnOnce(&mut Hands<'_>) -> Result<(), Trap>) {
         f(&mut Hands::new(&mut Self(window))).unwrap_or_else(|trap| trap.stop(at));
     }
 }
@@ -82,9 +78,18 @@ impl Window for Rendered {
     fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
         leave_test()?;
         let time = time::of_window(self.0);
-        busy(|| turns::act(self.0, |scene, host| act(scene, host as &mut dyn Host, time)));
+        busy(|| {
+            turns::act(self.0, |scene, host| {
+                act(scene, host as &mut dyn Host, time)
+            })
+        });
         state(|state| state.windows[self.0].is_stale = true);
         do_what_is_left().map(drop)
+    }
+
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        leave_test()?;
+        time::pass_in(self.0, by)
     }
 }
 
@@ -230,21 +235,33 @@ pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at:
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mos_test_find(view: u32, case: u32, label: TextRef, at: At) -> u32 {
     // SAFETY: the caller promises it.
-    let (role, label) = (role(case), unsafe { borrow(label) });
+    find(view, None, role(case), unsafe { borrow(label) }, at)
+}
+
+/// The one view with a role and a label, in the whole window or inside of one view.
+fn find(window: u32, inside: Option<NodeId>, role: Role, label: &str, at: At) -> u32 {
     let name = role.name();
     let what = if label.is_empty() {
         name.to_owned()
     } else {
         format!("{name} {label:?}")
     };
-    number(view, see(view, at, |scene| tree::find(scene, role, label).only(&what)))
+    let found = see(window, at, |scene| {
+        tree::find(scene, inside, role, label).only(&what)
+    });
+    number(window, found)
 }
 
 /// `view.find_all(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_find_all(view: u32, case: u32, at: At) -> *mut List<u32> {
-    let all = see(view, at, |scene| Ok(tree::find_all(scene, role(case))));
-    give_list(all.into_iter().map(|node| number(view, node)))
+    find_all(view, None, role(case), at)
+}
+
+/// Every view with a role, in the whole window or inside of one view.
+fn find_all(window: u32, inside: Option<NodeId>, role: Role, at: At) -> *mut List<u32> {
+    let all = see(window, at, |scene| Ok(tree::find_all(scene, inside, role)));
+    give_list(all.into_iter().map(|node| number(window, node)))
 }
 
 /// `view.by_id(…)`
@@ -267,7 +284,8 @@ pub(crate) unsafe extern "C" fn mos_test_has(view: u32, case: u32, label: TextRe
     // SAFETY: the caller promises it.
     let label = unsafe { borrow(label) };
     see(view, at, |scene| {
-        Ok(!tree::find(scene, role(case), label).found.is_empty())
+        let found = tree::find(scene, None, role(case), label).found;
+        Ok(!found.is_empty())
     })
 }
 
@@ -303,7 +321,9 @@ pub(crate) extern "C" fn mos_test_press(
         meta,
     };
     let text = if named == NamedKey::Space { " " } else { "" };
-    Rendered::hands(view as usize, at, |hands| hands.press(named, text, modifiers));
+    Rendered::hands(view as usize, at, |hands| {
+        hands.press(named, text, modifiers)
+    });
 }
 
 /// `view.shortcut(…)`
@@ -432,14 +452,33 @@ pub(crate) unsafe extern "C" fn mos_found_type(of: u32, text: TextRef, at: At) {
 
 /// `found.drag(…)`
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, at: At) {
-    touch(of, at, |hands, node| hands.drag(node, point(x, y)));
+pub(crate) extern "C" fn mos_found_drag(of: u32, x: f64, y: f64, over: f64, at: At) {
+    touch(of, at, |hands, node| hands.drag(node, point(x, y), over));
 }
 
 /// `found.scroll(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_found_scroll(of: u32, x: f64, y: f64, at: At) {
     touch(of, at, |hands, node| hands.scroll(node, point(x, y)));
+}
+
+/// `found.find(…)`
+///
+/// # Safety
+/// `label` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_found_find(of: u32, case: u32, label: TextRef, at: At) -> u32 {
+    let (window, node) = found(of, at);
+    // SAFETY: the caller promises it.
+    let label = unsafe { borrow(label) };
+    find(window as u32, Some(node), role(case), label, at)
+}
+
+/// `found.find_all(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_find_all(of: u32, case: u32, at: At) -> *mut List<u32> {
+    let (window, node) = found(of, at);
+    find_all(window as u32, Some(node), role(case), at)
 }
 
 /// `found.text`
@@ -463,7 +502,9 @@ pub(crate) extern "C" fn mos_found_value(of: u32, at: At) -> TextRef {
 /// `found.checked`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_found_checked(of: u32, at: At) -> bool {
-    look(of, at, |scene, node| describe(scene, node).checked == Tristate::On)
+    look(of, at, |scene, node| {
+        describe(scene, node).checked == Tristate::On
+    })
 }
 
 /// `found.selected`

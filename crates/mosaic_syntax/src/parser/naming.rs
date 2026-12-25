@@ -93,7 +93,9 @@ impl Parser<'_> {
     #[inline]
     pub(super) fn declare(&mut self, name: Ident, case: Case, what: &'static str) {
         let text = self.slice(name.span);
-        if !fits(text, case) && !self.naming.off {
+        // Types of the library that are written like `float`. The checker keeps their names for them.
+        let is_vector = case == Case::Upper && matches!(text, "float2" | "float3" | "float4");
+        if !fits(text, case) && !self.naming.off && !is_vector {
             self.naming.wrong.push((name, case, what));
         }
     }
@@ -155,7 +157,7 @@ impl Parser<'_> {
                     edits,
                 );
             }
-            self.diagnostics.push(diagnostic);
+            self.report(diagnostic);
         }
     }
 
@@ -176,7 +178,7 @@ impl Parser<'_> {
                 continue;
             }
             let text = self.slice(brace.span);
-            self.diagnostics.push(
+            self.report(
                 Diagnostic::warning(
                     "syntax.interpolation",
                     brace.span,
@@ -200,7 +202,7 @@ impl Parser<'_> {
         let marker = |at: u32| self.edit(at, at + 3, "///");
         let mut edits = vec![marker(comment.span.start)];
         edits.extend(late.map(|c| marker(c.span.start)));
-        self.diagnostics.push(
+        self.report(
             Diagnostic::error(
                 "syntax.module_doc",
                 comment.span,

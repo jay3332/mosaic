@@ -1,0 +1,9 @@
+import fuse_js.{ fuse_search, js_value, new_fuse, FuseSearchOptions, IFuseOptions }
+
+func run_search() -> string needs { } {
+  let people = [js_value("""{"name": "Ada"}"""), js_value("""{"name": "Grace"}""")]
+  let fuse = new_fuse(people, IFuseOptions(keys: ["name"], includeScore: true))
+  return fuse_search(fuse, "grce").map(found => "${found.refIndex} ${found.score != none}").join(", ")
+}
+
+// run_search: 1 true

@@ -34,6 +34,10 @@ pub fn member_word(project: &Project, name: Span) -> Option<&'static str> {
             true => "async computed",
             false => "computed",
         },
+        MemberKind::Open { is_computed, .. } => match is_computed {
+            true => "computed",
+            false => "state",
+        },
         MemberKind::Func(_) => "func",
         _ => return None,
     })

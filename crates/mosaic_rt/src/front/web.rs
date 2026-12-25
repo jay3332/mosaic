@@ -14,7 +14,7 @@ use mosaic_scene::{
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
-use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Ticket, arrive, finish};
+use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
 use crate::services::{self, Wish};
@@ -29,6 +29,7 @@ unsafe extern "C" {
     fn stored(key: *const u8, key_length: usize) -> isize;
     fn read(to: *mut u8);
     fn store(key: *const u8, key_length: usize, text: *const u8, length: usize);
+    fn wait_stored(request: u32, key: *const u8, length: usize);
     fn forget(key: *const u8, key_length: usize);
     fn random_bits() -> u32;
     fn now() -> f64;
@@ -103,6 +104,8 @@ enum Waiting {
     Paste,
     Files(Ticket),
     Done(Ticket),
+    Shared(Ticket),
+    Changed(Ticket),
     Http(Ticket),
 }
 
@@ -167,6 +170,15 @@ pub(crate) fn storage_set(key: &str, text: &str) {
 
 pub(crate) fn storage_remove(key: &str) {
     page!(forget(key.as_ptr(), key.len()));
+}
+
+pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
+    let ticket = crate::runtime::with(|rt| rt.ops.add(op));
+    page!(wait_stored(
+        wait_for(Waiting::Changed(ticket)),
+        key.as_ptr(),
+        key.len()
+    ));
 }
 
 /// Words with a 0 behind each.
@@ -345,7 +357,7 @@ fn fulfill(wish: Wish) {
             url,
         } => {
             let parts = words([title.as_str(), &text, &url]);
-            let request = wait_for(Waiting::Done(ticket));
+            let request = wait_for(Waiting::Shared(ticket));
             page!(share(request, parts.as_ptr(), parts.len()));
         }
     }
@@ -642,12 +654,30 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
     });
 }
 
-/// A message was shown, or something was shared; or not.
+/// Something was shared (0), copied (1), or not (2).
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_shared(request: u32, how: u32) {
+    event(|| {
+        if let Some(Waiting::Shared(ticket)) = answered(request) {
+            let how = match how {
+                0 => Sharing::Shared,
+                1 => Sharing::Copied,
+                _ => Sharing::Cancelled,
+            };
+            finish(ticket, &Answer::Shared(how));
+        }
+        true
+    });
+}
+
+/// A message was shown, or not; or a text of the storage has changed.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_done(request: u32, yes: bool) {
     event(|| {
-        if let Some(Waiting::Done(ticket)) = answered(request) {
-            finish(ticket, &Answer::Done(yes));
+        match answered(request) {
+            Some(Waiting::Done(ticket)) => finish(ticket, &Answer::Done(yes)),
+            Some(Waiting::Changed(ticket)) => finish(ticket, &Answer::Changed),
+            _ => {}
         }
         true
     });

@@ -200,6 +200,19 @@ component Pad {
 >> gesture.go 17:3 `go`: `go` changes the phase of a gesture, and this isn't in one
 >> gesture.go 21:43 `go`: `go` changes the phase of a gesture, and this isn't in one
 
+## a gesture's words in other places say one thing
+trait Held { func hold() -> int }
+extend int: Held { func hold() -> int { claim(); return 1 } }
+func a() { go idle; print("a") }
+func b() { if true { break; print("b") }; print("c") }
+component C { "c"; mount { claim(); print("d") } }
+>> gesture.claim 2:41 `claim`: `claim` takes a press for a gesture, and this isn't in one
+>>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+>> gesture.go 3:12 `go`: `go` changes the phase of a gesture, and this isn't in one
+>> statement.no_loop 4:22 `break`: there is no loop here for `break`
+>> gesture.claim 5:28 `claim`: `claim` takes a press for a gesture, and this isn't in one
+>>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+
 ## claim in other places
 
 func helper() needs {} = claim()
@@ -274,7 +287,7 @@ template Held for Box { use Hold(least: 3px) }
 >> component.unknown_argument 14:53 `width`: the gesture `Hold` has no parameter `width`
 >>   note: views have `width`: it stands next to `use Hold`, not in it
 >> template.unknown 15:27 `Nothing`: there is no template `Nothing` for `Box`
->>   note: there are `Held`
+>>   note: there are `Held`, `Outline`
 >> call.not_callable 16:5 `Hold`: `Hold` is a gesture, so it can't be called
 >>   note: `use Hold` among the arguments of a view attaches it
 >> call.not_callable 22:14 `Hold`: `Hold` is a gesture, so it can't be called
@@ -331,3 +344,7 @@ component Row1 {
   state n = 0
   Card(use Tap(on tap => n += 1)) { Text("$n") }
 }
+>> warning name.unused 14:11 `Row1`: nothing in this module uses the component `Row1`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 14:1 `component Row1 {…` -> ``
+>>   fix (likely): export it: 14:1 `` -> `export `

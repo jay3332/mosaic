@@ -135,7 +135,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The pattern of an arm, or one of its alternatives.
-    pub(super) fn opened(&mut self, p: &'a ast::Pattern, ty: TyId, names: &mut Names) -> (Pattern, PatKind) {
+    pub(super) fn opened(
+        &mut self,
+        p: &'a ast::Pattern,
+        ty: TyId,
+        names: &mut Names,
+    ) -> (Pattern, PatKind) {
         let Ty::Optional(inner) = *self.c.kind(ty) else {
             return self.one(p, ty, true, names);
         };
@@ -146,6 +151,9 @@ impl<'a> Body<'_, 'a> {
             }
             PatternKind::Or(all) => {
                 self.alternatives(all, ty, true, names, |s, p, names| s.opened(p, ty, names))
+            }
+            PatternKind::Name(name) if self.foreign_none(*name, p.span, ty, names) => {
+                (Pattern::None, PatKind::None)
             }
             _ => {
                 let (ir, kind) = self.one(p, inner, true, names);
@@ -257,6 +265,12 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return (Pattern::Any, PatKind::Any);
         }
+        if self.foreign_none(name.name, name.span, ty, names) {
+            return match self.c.kind(self.c.underlying(ty)) {
+                Ty::Optional(_) => (Pattern::None, PatKind::None),
+                _ => (Pattern::Any, PatKind::Any),
+            };
+        }
         let is_case_place = names.is_case_place(top);
         // Elsewhere a case has its dot.
         if is_case_place {
@@ -292,6 +306,35 @@ impl<'a> Body<'_, 'a> {
             }
             None => (Pattern::Any, PatKind::Any),
         }
+    }
+
+    /// Whether a word means `none` in another language and no case here. That is reported.
+    fn foreign_none(&mut self, name: Symbol, span: Span, ty: TyId, names: &Names) -> bool {
+        let word = name.as_str();
+        if !matches!(word, "null" | "nil" | "undefined" | "None")
+            || matches!(names.role, Role::Bind(_))
+            || self.enum_case(ty, name).is_some()
+        {
+            return false;
+        }
+        let is_optional = matches!(self.c.kind(self.c.underlying(ty)), Ty::Optional(_));
+        let diagnostic = if is_optional || self.c.has_error(ty) {
+            Diagnostic::error("syntax.none", span, format!("`{word}` is written `none`")).fix(
+                FixStatus::Certain,
+                "write `none`",
+                span,
+                "none",
+            )
+        } else {
+            let shown = self.show(ty);
+            Diagnostic::error(
+                "match.pattern_type",
+                span,
+                format!("`{word}` is written `none`, and a `{shown}` is never `none`"),
+            )
+        };
+        self.report(diagnostic);
+        true
     }
 
     /// A case that is written as a single word.

@@ -2,16 +2,42 @@ import data.{Letter, mail}
 
 export component Inbox {
   property folder: string
-  consume mail, router
+  consume mail, router, toasts
   state query = ""
+  state picked: Set<string> = []
   computed letters = mail.letters.filter(
     l =>
       l.folder == folder
       && (l.subject.lower().contains(query.lower()) || l.from.lower().contains(query.lower())),
   )
+  /// The chosen ones that are still shown.
+  computed chosen = letters.filter(l => picked.contains(l.id))
+
+  func move(to: string, done: string) {
+    let ids = chosen.map(l => l.id)
+    let from = folder
+    for id in ids { mail.move(id, to: to) }
+    picked = []
+    toasts.show(done, action: "Undo", run: () => {
+      for id in ids { mail.move(id, to: from) }
+    })
+  }
 
   Page(title: folder.capitalized()) {
-    SearchField(label: "Search mail", value: bind query)
+    if chosen.is_empty {
+      SearchField(label: "Search mail", value: bind query)
+    } else {
+      SelectionBar(chosen: bind picked, all: letters.map(l => l.id)) {
+        if folder != "archive" {
+          Button(icon: .archive, on click => move("archive", done: "Moved to the archive")) { "Archive" }
+        } else {
+          Button(icon: .inbox, on click => move("inbox", done: "Moved to the inbox")) { "Move to inbox" }
+        }
+        if chosen.any(l => !l.read) {
+          Button(icon: .mail_open, on click => for l in chosen { mail.mark_read(l.id) }) { "Mark as read" }
+        }
+      }
+    }
     RowList(
       items: letters,
       key: l => l.id,
@@ -20,23 +46,20 @@ export component Inbox {
         text: if query == "" { "New messages show up here." } else { "Nothing matches “$query”." },
         icon: .mail_open,
       ),
-      row: letter => LetterRow(letter: letter, on open => router.push("/message/${letter.id}")),
+      row: letter => LetterRow(letter: letter),
+      name: l => l.subject,
+      selectable: true,
+      chosen: bind picked,
+      on select(letter) => router.push("/message/${letter.id}"),
     )
   }
+
+  watch folder { picked = [] }
 }
 
 component LetterRow {
   property letter: Letter
-  event open()
-  Row(
-    pad_x: space.lg,
-    pad_y: space.md,
-    gap: space.md,
-    cursor: .pointer,
-    label: "${letter.from}: ${letter.subject}",
-    when hovered { set background = color.hover },
-    on click => open(),
-  ) {
+  Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
     Avatar(name: letter.from)
     Column(fill: true, gap: space.xxs) {
       Text(letter.from, font: if letter.read { font.small } else { font.label.semibold }, overflow: .ellipsis)
@@ -47,6 +70,7 @@ component LetterRow {
         overflow: .ellipsis,
       )
     }
+    Text(letter.sent.text(.day_short), font: font.caption, color: color.text_muted)
     if !letter.read { Dot(tone: .accent) }
   }
 }

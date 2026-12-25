@@ -1,8 +1,10 @@
-//! Charts. Each has a `label` that says what it shows, and describes its values to assistive technology.
+//! Charts. Each says what it shows, and the values in it, to assistive technology too.
 
 /// Values that belong together.
 export struct Series {
-  name: string
+  /// What they are, in the legend.
+  name: Words
+  /// One for each place along the bottom.
   values: List<float>
 }
 
@@ -17,116 +19,123 @@ export func nice_step(span: float, count: int = 4) -> float {
   return power * if part <= 1.0 { 1.0 } else if part <= 2.0 { 2.0 } else if part <= 5.0 { 5.0 } else { 10.0 }
 }
 
-/// The range a chart covers, ending on round values.
+/// A number in a few characters: `1.2K`, `1,2 Tsd.`.
+func short_number(value: float) -> string = if value.abs() >= 1000.0 { value.compact() } else { value.text() }
+
+/// The range that a chart covers, and the values that are written beside it.
 struct ChartScale {
   low: float
   high: float
-  step: float
+  /// From the bottom up.
+  marks: List<float>
 
-  static func covering(values: List<float>, from_zero: bool) -> ChartScale {
-    let least = if values.is_empty { 0.0 } else { values.min() }
-    let most = if values.is_empty { 1.0 } else { values.max() }
-    let low = if from_zero { min(least, 0.0) } else { least }
-    let high = if from_zero { max(most, 0.0) } else { most }
-    let step = nice_step(if high > low { high - low } else { 1.0 })
-    let bottom = (low / step).floored() * step
-    var top = bottom
-    while top < high { top += step }
-    return ChartScale(low: bottom, high: if top > bottom { top } else { bottom + step }, step: step)
+  /// About `count` steps for these values. Amounts start at zero. Changes do so when zero isn't far.
+  static func covering(values: List<float>, amounts: bool, count: int) -> ChartScale {
+    if values.is_empty { return ChartScale(0.0, high: 1.0, marks: []) }
+    var low = values.min()
+    var high = values.max()
+    // With nothing to compare, the one value stands in the middle.
+    if low == high && !amounts {
+      low = min(low * 2.0, 0.0)
+      high = max(high * 2.0, 0.0)
+    }
+    if amounts || low <= high * 0.4 { low = min(low, 0.0) }
+    if amounts || high >= low * 0.4 { high = max(high, 0.0) }
+    if low == high { return ChartScale(low, high: low + 1.0, marks: [low]) }
+    // Two lines say too little.
+    let rough = nice_step(high - low, count: count)
+    let step = if high - low < rough * 2.0 { nice_step(high - low, count: count * 2) } else { rough }
+    let first = (low / step).floored()
+    let last = -(-high / step).floored()
+    // Where the next line is far above the values, the chart ends with them.
+    let top = if last * step - high <= step * 0.4 { last } else { last - 1.0 }
+    let bottom = if low >= 0.0 || low - first * step <= step * 0.4 { first } else { first + 1.0 }
+    // Dividing by a whole number keeps steps such as 0.1 exact.
+    let parts = (1.0 / step).round()
+    return ChartScale(
+      min(low, bottom * step),
+      high: max(high, top * step),
+      marks: (0..(top - bottom).round()).map(i => {
+        let steps = bottom + float(i)
+        return if step < 1.0 { steps / float(parts) } else { steps * step }
+      }),
+    )
   }
-  /// Values to write beside the chart, from the bottom up.
-  computed marks: List<float> = (0..((high - low) / step).round()).map(i => low + step * float(i))
   /// 0 at the bottom and 1 at the top.
   func part(value: float) -> float = (value - low) / (high - low)
 }
 
-/// The colors of series, in order.
-func series_color(index: int, colors: List<Color>) -> Color = colors[index % colors.count]
+/// The color of the series at `index`. There are six, and those after them share a quiet one.
+func series_color(index: int) -> Color =
+  [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6].get(index)
+  ?? color.line_strong
 
-/// A tiny line without axes, for use beside a number.
-export draw Sparkline(values: List<float>, tint: Color = color.accent) {
+/// The color of a series, beside its name.
+component SeriesMark {
+  property index: int
+  Box(size: 8px, radius: radius.xs, background: series_color(index))
+}
+
+/// Straight lines from point to point, for a `Stroke` with round ends. Where they turn sharply, a new line begins, because only its ends are
+/// round and corners are pointed.
+func joined(points: List<Point>) -> Path {
+  var path = Path()
+  for (i, point) in points.enumerated() {
+    if i == 0 {
+      path.move_to(point)
+    } else {
+      path.line_to(point)
+      if i < points.count - 1 && turns_sharply(points[i - 1], point, points[i + 1]) { path.move_to(point) }
+    }
+  }
+  return path
+}
+/// By more than about 25 degrees.
+func turns_sharply(from: Point, at: Point, to: Point) -> bool {
+  let a = at.minus(from)
+  let b = to.minus(at)
+  let along = (a.x / 1px) * (b.x / 1px) + (a.y / 1px) * (b.y / 1px)
+  return along < 0.9 * (from.distance(at) / 1px) * (at.distance(to) / 1px)
+}
+
+/// A small line without axes, for use beside a number.
+export component Sparkline {
+  /// From left to right.
+  property values: List<float>
+  /// The color of the line.
+  property tint: Color = color.data_1
+  /// What it shows, such as "Visitors this week". Without it, assistive technology skips the line.
+  property label: Words = ""
+  Box(
+    height: control.small,
+    role: .image,
+    label: label,
+    hidden: label == "",
+    value_text: if values.is_empty {
+      "No values yet"
+    } else {
+      "From ${short_number(values.min())} to ${short_number(values.max())}, last ${short_number(values[values.count - 1])}"
+    },
+  ) { SparkPath(values: values, tint: tint, min_width: 48px) }
+}
+
+draw SparkPath(values: List<float>, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
-    if values.count < 2 { return }
+    if values.is_empty { return }
     let low = values.min()
-    let span = max(values.max() - low, 0.000001)
-    let inner = size.height - 4px
-    var line = Path()
-    for (i, v) in values.enumerated() {
-      let p = Point(size.width * i / (values.count - 1), 2px + inner * (1.0 - (v - low) / span))
-      if i == 0 { line.move_to(p) } else { line.line_to(p) }
-    }
-    var area = line
-    area.line_to(Point(size.width, size.height))
-    area.line_to(Point(0px, size.height))
-    area.close()
-    canvas.fill_path(area, gradient([tint.faded(22%), tint.faded(0%)]))
-    canvas.stroke_path(line, Stroke(2px, tint, cap: .round))
-  }
-}
-
-draw ChartLines(series: List<Series>, scale: ChartScale, colors: List<Color>, grid: Color, marked: int?) {
-  func paint(canvas: Canvas, size: Size) {
-    for mark in scale.marks {
-      let y = (size.height * (1.0 - scale.part(mark))).rounded()
-      canvas.line(Point(0px, y), Point(size.width, y), Stroke(1px, grid))
-    }
-    for (index, one) in series.enumerated() {
-      let tint = series_color(index, colors)
-      var line = Path()
-      for (i, v) in one.values.enumerated() {
-        let p = Point(size.width * i / max(one.values.count - 1, 1), size.height * (1.0 - scale.part(v)))
-        if i == 0 { line.move_to(p) } else { line.line_to(p) }
-      }
-      canvas.stroke_path(line, Stroke(2px, tint, cap: .round))
-    }
-    if let i = marked {
-      let count = series.map(s => s.values.count).fold(0, (a, b) => max(a, b))
-      let x = size.width * i / max(count - 1, 1)
-      canvas.line(Point(x, 0px), Point(x, size.height), Stroke(1px, grid.covered(colors[0].faded(40%))))
-      for (index, one) in series.enumerated() {
-        if let v = one.values.get(i) {
-          canvas.fill_circle(Point(x, size.height * (1.0 - scale.part(v))), 4px, series_color(index, colors))
-        }
-      }
-    }
-  }
-}
-
-draw ChartBars(
-  series: List<Series>,
-  scale: ChartScale,
-  colors: List<Color>,
-  grid: Color,
-  marked: int?,
-  highlight: Color,
-) {
-  func paint(canvas: Canvas, size: Size) {
-    for mark in scale.marks {
-      let y = (size.height * (1.0 - scale.part(mark))).rounded()
-      canvas.line(Point(0px, y), Point(size.width, y), Stroke(1px, grid))
-    }
-    let count = series.map(s => s.values.count).fold(0, (a, b) => max(a, b))
-    if count == 0 { return }
-    let slot = size.width / count
-    let bar = min(slot * 0.72 / series.count, 40px)
-    let zero = size.height * (1.0 - scale.part(0.0.clamp(scale.low, scale.high)))
-    for i in 0..<count {
-      if marked == i {
-        canvas.fill_rect(Rect(slot * i, 0px, slot, size.height), highlight)
-      }
-      let left = slot * i + (slot - bar * series.count) / 2
-      for (index, one) in series.enumerated() {
-        if let v = one.values.get(i) {
-          let y = size.height * (1.0 - scale.part(v))
-          let gap = if series.count > 1 { 1px } else { 0px }
-          canvas.fill_rect(
-            Rect(left + bar * index + gap, min(y, zero), bar - gap * 2, (y - zero).abs()),
-            series_color(index, colors),
-            radius: min(4px, bar / 4),
-          )
-        }
-      }
-    }
+    let span = values.max() - low
+    // The dot at the end has a radius of 3px.
+    let points = values
+      .enumerated()
+      .map(
+        v => Point(
+          1px
+            + (size.width - 4px) * if values.count > 1 { float(v.0) / float(values.count - 1) } else { 1.0 },
+          3px + (size.height - 6px) * if span > 0.0 { 1.0 - (v.1 - low) / span } else { 0.5 },
+        ),
+      )
+    canvas.stroke_path(joined(points), Stroke(2px, tint, cap: .round))
+    canvas.fill_circle(points[points.count - 1], 3px, tint)
   }
 }
 
@@ -138,145 +147,363 @@ export enum ChartKind {
   case bars
 }
 
+/// Where things are in a chart. Each value stands in the middle of a part of the width, and its name below it.
+struct ChartPlace {
+  size: Size
+  count: int
+  named: bool
+
+  /// So much is free at both sides, for the dot on the last value.
+  const side: px = 4px
+  /// Half of a number stands above the highest line.
+  const above: px = 8px
+  computed below: px = if named { 24px } else { 8px }
+  computed bottom: px = size.height - below
+  computed slot: px = (size.width - ChartPlace.side * 2) / max(count, 1)
+  func x(index: int) -> px = ChartPlace.side + slot * (float(index) + 0.5)
+  func y(part: float) -> px = ChartPlace.above + (bottom - ChartPlace.above) * (1.0 - part)
+}
+
+draw ChartPlot(
+  series: List<Series>,
+  kind: ChartKind,
+  scale: ChartScale,
+  names: List<string>,
+  count: int,
+  marked: int?,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    let place = ChartPlace(size, count: count, named: !names.is_empty)
+    if let i = marked {
+      if kind is .bars {
+        canvas.fill_rect(
+          Rect(place.x(i) - place.slot / 2, ChartPlace.above, place.slot, place.bottom - ChartPlace.above),
+          color.hover,
+          radius: radius.xs,
+        )
+      } else {
+        let x = place.x(i).rounded() + 0.5px
+        canvas.line(
+          Point(x, ChartPlace.above),
+          Point(x, place.bottom),
+          Stroke(1px, color.line_strong.faded(70%)),
+        )
+      }
+    }
+    for mark in scale.marks { rule(canvas, place, mark, color.line) }
+    match kind {
+      case lines => lines(canvas, place)
+      case bars => bars(canvas, place)
+    }
+    if kind is .bars || scale.low < 0.0 { rule(canvas, place, 0.0, color.line_strong.faded(70%)) }
+    write_names(canvas, place)
+  }
+
+  /// A hairline at a value, on whole pixels.
+  func rule(canvas: Canvas, place: ChartPlace, value: float, tint: Color) {
+    let y = place.y(scale.part(value)).rounded() + 0.5px
+    canvas.line(Point(0px, y), Point(place.size.width, y), Stroke(1px, tint))
+  }
+
+  func lines(canvas: Canvas, place: ChartPlace) {
+    for (index, one) in series.enumerated() {
+      let points = one.values.enumerated().map(v => Point(place.x(v.0), place.y(scale.part(v.1))))
+      canvas.stroke_path(joined(points), Stroke(2px, series_color(index), cap: .round))
+    }
+    // Dots stand in front of all lines.
+    for (index, one) in series.enumerated() {
+      let at = marked ?? one.values.count - 1
+      if let v = one.values.get(at) {
+        let point = Point(place.x(at), place.y(scale.part(v)))
+        if marked != none { canvas.fill_circle(point, 6px, color.surface_raised) }
+        canvas.fill_circle(point, 4px, series_color(index))
+      }
+    }
+  }
+
+  func bars(canvas: Canvas, place: ChartPlace) {
+    let gap = if place.slot > 24px { 2px } else { 1px }
+    let width = min((place.slot * 0.7 - gap * (series.count - 1)) / series.count, 32px)
+    let zero = place.y(scale.part(0.0))
+    for (index, one) in series.enumerated() {
+      for (i, v) in one.values.enumerated() {
+        let left = place.x(i) + (width + gap) * index - (width * series.count + gap * (series.count - 1)) / 2
+        let high = place.y(scale.part(v)) - zero
+        if v != 0.0 {
+          canvas.fill_path(bar(left, zero, width, high), series_color(index))
+        }
+      }
+    }
+  }
+
+  /// A bar from the zero line up or down, with round corners at its end only.
+  func bar(left: px, zero: px, width: px, high: px) -> Path {
+    let round = min(radius.xs, min(width / 2, high.abs()))
+    let way = if high < 0px { round } else { -round }
+    let end = zero + high
+    var path = Path()
+    path.move_to(Point(left, zero))
+    path.line_to(Point(left, end + way))
+    path.quad_to(Point(left, end), Point(left + round, end))
+    path.line_to(Point(left + width - round, end))
+    path.quad_to(Point(left + width, end), Point(left + width, end + way))
+    path.line_to(Point(left + width, zero))
+    path.close()
+    return path
+  }
+
+  /// As many names as there is room for, each in the middle below its value.
+  func write_names(canvas: Canvas, place: ChartPlace) {
+    // Where fewer than three would stay, or a bar out of a few would have none, all are cut instead.
+    let each = one_of(canvas, place, names)
+    let is_cut = each > 1 && (each * 2 >= names.count || kind is .bars && names.count <= 4)
+    let shown = if is_cut {
+      names.map(name => fitting(canvas, name, max(place.slot - 8px, 40px)))
+    } else {
+      names
+    }
+    let every = one_of(canvas, place, shown)
+    var i = first_of(every)
+    while i < shown.count {
+      canvas.text(
+        shown[i],
+        at: Point(place.x(i), place.bottom + 20px),
+        font: font.caption,
+        color: color.text_muted,
+        align: .center,
+      )
+      i += every
+    }
+  }
+  /// Every how many of these names there is room for one.
+  func one_of(canvas: Canvas, place: ChartPlace, names: List<string>) -> int {
+    let widths = names.map(name => canvas.measure(name, font.caption))
+    var every = 1
+    while every < names.count && !has_room(place, widths, every) { every += 1 }
+    return every
+  }
+  /// The first name when some are left out, so that as many are missing at the end as at the start.
+  func first_of(every: int) -> int = (names.count - 1) % every / 2
+  /// Whether every so many names fit between the sides without touching each other. Where some are left out, the others get more room.
+  func has_room(place: ChartPlace, widths: List<px>, every: int) -> bool {
+    let gap = if every == 1 { 8px } else { 20px }
+    var free = 0px
+    var i = first_of(every)
+    while i < widths.count {
+      if place.x(i) - widths[i] / 2 < free { return false }
+      free = place.x(i) + widths[i] / 2 + gap
+      i += every
+    }
+    return free - gap <= place.size.width
+  }
+  func fitting(canvas: Canvas, name: string, width: px) -> string {
+    if canvas.measure(name, font.caption) <= width { return name }
+    var end = name.count - 1
+    while end > 1 && canvas.measure("${name.slice(0, end)}…", font.caption) > width { end -= 1 }
+    return "${name.slice(0, end).trim()}…"
+  }
+}
+
+/// Numbers beside a chart, each with its middle at its value.
+layout ChartNumbers(parts: List<float>, named: bool) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b))
+    let place = ChartPlace(Size(width, limits.height), count: 1, named: named)
+    for (i, child) in children.enumerated() {
+      child.place(x: width - child.natural_width, y: place.y(parts[i]).rounded() - 8px)
+    }
+    return Size(width, limits.height)
+  }
+}
+
+/// Puts what is in it beside a value of a chart, on the side with more room.
+layout BesideValue(index: int, count: int, kind: ChartKind) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let place = ChartPlace(Size(limits.width, 0px), count: count, named: false)
+    let x = place.x(index)
+    let away = if kind is .bars { place.slot / 2 + 4px } else { 12px }
+    for child in children {
+      let width = min(child.natural_width, limits.width)
+      let at = if x * 2 <= limits.width { x + away } else { x - away - width }
+      child.place(x: at.clamp(0px, limits.width - width), y: ChartPlace.above, width: width)
+    }
+    return Size(limits.width, 0px)
+  }
+}
+
 /// Lines or bars with axes, a legend, and the values under the pointer.
 export component Chart {
-  /// What it shows, such as "Visitors per day".
-  property label: string
+  /// What it shows, such as "Visitors per day". It is said and not shown, so put a `Heading` above.
+  property label: Words
+  /// Each has a color of its own.
   property series: List<Series>
-  /// Words along the bottom, one per value.
-  property names: List<string>
+  /// Words along the bottom, one per value. Where there is no room for all of them, some are left out.
+  property names: List<Words>
+  /// Lines for what changes over time, bars for amounts.
   property kind: ChartKind = .lines
   /// The words for a value.
-  property format: (float) -> string = v => if v.abs() >= 1000.0 { v.compact() } else { v.text() }
+  property format: (float) -> Words = short_number
+  /// From the lowest line to the highest.
   property plot_height: px = 220px
   state marked: int? = none
 
-  computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
-  computed scale = ChartScale.covering(series.flat_map(s => s.values), from_zero: kind is .bars)
-  computed every = max((names.count + 7) / 8, 1)
-  /// There is room for at least two words beside it.
-  computed tall = max(plot_height, 40px)
+  computed count = series.map(s => s.values.count).fold(names.count, (a, b) => max(a, b))
+  computed scale = ChartScale.covering(
+    series.flat_map(s => s.values),
+    amounts: kind is .bars,
+    count: (plot_height / 52px).round().clamp(3, 8),
+  )
+  computed is_empty = scale.marks.is_empty
 
-  func index_at(x: Ratio) -> int? {
-    let last = names.count - 1
-    if last < 0 { return none }
-    return match kind {
-      case lines => (float(last) * x).round().clamp(0, last)
-      case bars => (float(names.count) * x).floor().clamp(0, last)
-    }
+  func index_at(x: px, width: px) -> int? = if is_empty {
+    none
+  } else {
+    (float(count) * (x / max(width, 1px))).floor().clamp(0, count - 1)
   }
 
-  Column(gap: space.md, role: .image, label: label, value_text: describe()) {
+  Column(
+    gap: space.md,
+    role: .image,
+    label: label,
+    value_text: if let i = marked { "${name_of(i)}: ${describe_at(i)}" } else { describe() },
+    focusable: !is_empty,
+    radius: radius.xs,
+    on blur => marked = none,
+    on key(k) {
+      if k.is(.left) {
+        marked = max((marked ?? count) - 1, 0)
+      } else if k.is(.right) {
+        marked = min((marked ?? -1) + 1, count - 1)
+      } else if k.is(.home) {
+        marked = 0
+      } else if k.is(.end) {
+        marked = count - 1
+      } else if k.is(.escape) && marked != none {
+        marked = none
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
     if series.count > 1 {
-      Flow(gap: space.lg, font: font.caption, color: color.text_muted, hidden: true) {
+      Flow(gap: space.lg, line_gap: space.xs, font: font.caption, color: color.text_muted, hidden: true) {
         for (i, one) in series.enumerated() {
-          Row(gap: space.xs, min_width: 0px) {
-            Box(size: 8px, radius: raw 2px, background: series_color(i, colors))
-            Text(one.name, min_width: 0px)
+          Row(gap: raw 6px) {
+            SeriesMark(index: i)
+            one.name
           }
         }
       }
     }
-    // Half of a word above the plot and half of one below it. In a terminal words are lines, so they stay beside it.
-    let over = if control.height < 20px { 0px } else { 8px }
-    Row(gap: space.sm, align: .stretch, hidden: true) {
-      Box(max_width: 96px, height: tall + over * 2, font: font.caption.numeric, color: color.text_muted) {
-        for mark in scale.marks {
-          // In the middle of its line.
-          let y = tall * (1.0 - scale.part(mark)) - 8px + over
-          Text(
-            format(mark),
-            overflow: .ellipsis,
-            align_self: .top_end,
-            offset_y: max(min(y, tall + over * 2 - 16px), 0px),
-          )
-        }
+    Row(
+      gap: space.sm,
+      align: .stretch,
+      hidden: true,
+      height: plot_height + if names.is_empty { 16px } else { 32px },
+    ) {
+      ChartNumbers(
+        parts: scale.marks.map(m => scale.part(m)),
+        named: !names.is_empty,
+        font: font.caption.numeric,
+        color: color.text_muted,
+      ) {
+        for mark in scale.marks { Text(format(mark), overflow: .clip) }
       }
-      Column(fill: true, min_width: 0px, gap: space.sm, pad_top: over) {
-        Box(
-          height: tall,
-          on pointer_move(p) =>
-            marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
-          on hover(inside) => if !inside { marked = none },
-        ) {
-          match kind {
-            case lines =>
-              ChartLines(series: series, scale: scale, colors: colors, grid: color.line, marked: marked)
-            case bars => ChartBars(
-              series: series,
-              scale: scale,
-              colors: colors,
-              grid: color.line,
-              marked: marked,
-              highlight: color.hover,
-            )
-          }
-          if let i = marked {
-            Scroll(
-              align_self: if i * 2 < names.count { .top_end } else { .top_start },
-              max_height: tall,
-              min_width: 0px,
-              background: color.surface_raised,
-              border: color.line,
-              radius: radius.sm,
-              shadow: shadow.md,
-              font: font.caption,
-            ) {
-              Column(pad: space.sm, gap: space.xxs) {
-                Text(names[i], overflow: .ellipsis, font: font.caption.semibold)
-                for (index, one) in series.enumerated() {
-                  if let v = one.values.get(i) {
-                    Row(gap: space.xs, min_width: 0px) {
-                      Box(size: 8px, radius: raw 2px, background: series_color(index, colors))
-                      if series.count > 1 {
-                        Text(one.name, overflow: .ellipsis, color: color.text_muted)
-                      }
-                      Text(format(v), font: font.caption.numeric, overflow: .ellipsis)
-                    }
-                  }
-                }
-              }
-            }
-          }
+      Box(
+        fill: true,
+        on pointer_move(p) => marked = index_at(p.position.x, p.view_size.width),
+        on hover(inside) => if !inside { marked = none },
+      ) {
+        ChartPlot(series: series, kind: kind, scale: scale, names: names, count: count, marked: marked)
+        if is_empty {
+          Text("No values yet", align_self: .center, font: font.small, color: color.text_muted)
         }
-        Row(
-          justify: if kind is .bars { .around } else { .between },
-          font: font.caption,
-          color: color.text_muted,
-        ) {
-          for (i, name) in names.enumerated() {
-            if i % every == 0 { Text(name, overflow: .ellipsis) }
+        if let i = marked {
+          BesideValue(index: i, count: count, kind: kind) {
+            ChartPanel(name: name_of(i), series: series, index: i, format: format)
           }
         }
       }
     }
   }
 
-  func describe() -> string = series
-    .map(s => {
-      if s.values.is_empty { return "${s.name}: no values" }
-      return "${s.name}: from ${format(s.values.min())} to ${format(s.values.max())}, last ${format(s.values[s.values.count - 1])}"
-    })
-    .join(". ")
+  func name_of(index: int) -> string = names.get(index) ?? "${index + 1}"
+  func describe_at(index: int) -> string = series
+    .compact_map(
+      s => s.values.get(index).map(v => if series.count > 1 { "${s.name} ${format(v)}" } else { format(v) }),
+    )
+    .join(", ")
+  func describe() -> string {
+    if is_empty { return "No values yet" }
+    return series
+      .map(s => {
+        if s.values.is_empty { return "${s.name}: no values" }
+        return "${s.name}: from ${format(s.values.min())} to ${format(s.values.max())}, last ${format(s.values[s.values.count - 1])}"
+      })
+      .join(". ")
+  }
 }
 
-draw DonutRing(parts: List<float>, colors: List<Color>, thickness: px) {
+/// All values with one name.
+component ChartPanel {
+  property name: Words
+  property series: List<Series>
+  property index: int
+  property format: (float) -> Words = short_number
+  Column(
+    pad_x: space.md,
+    pad_y: space.sm,
+    gap: space.xs,
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.md,
+    shadow: shadow.md,
+    font: font.caption,
+    color: color.text,
+    text_align: .start,
+    enter: Transition(opacity: 0%, motion: motion.quick),
+  ) {
+    Text(name, color: color.text_muted, overflow: .ellipsis)
+    for (i, one) in series.enumerated() {
+      if let v = one.values.get(index) {
+        Row(gap: raw 6px) {
+          if series.count > 1 {
+            SeriesMark(index: i)
+            Text(one.name, fill: true, overflow: .ellipsis, pad_end: space.md)
+          }
+          Text(format(v), font: font.caption.numeric.semibold)
+        }
+      }
+    }
+  }
+}
+
+draw DonutRing(parts: List<float>) {
   func paint(canvas: Canvas, size: Size) {
+    let thickness = 18px
+    let round = size.shortest / 2 - thickness / 2
     let total = parts.sum()
-    if total <= 0.0 { return }
-    let radius = size.shortest / 2 - thickness / 2
+    if total <= 0.0 {
+      canvas.stroke_circle(size.center, round, Stroke(thickness, color.fill))
+      return
+    }
     // A gap of 2px between parts, as an angle.
-    let gap = if parts.count > 1 { 1deg * (2px / radius * 57.29577951308232) } else { 0deg }
+    let gap =
+      if parts.count_where(p => p > 0.0) > 1 { 1deg * (2px / round * 57.29577951308232) } else { 0deg }
+    // However small a part is, it can be seen.
+    let turns = parts.map(p => if p > 0.0 { max(360deg * (p / total), gap * 2.0) } else { 0deg })
+    let all = turns.fold(0deg, (a, b) => a + b)
     var start = -90deg
-    for (i, part) in parts.enumerated() {
-      let sweep = 360deg * (part / total)
+    for (i, turn) in turns.enumerated() {
+      let sweep = turn * (360deg / all)
       if sweep > gap {
         canvas.arc(
           size.center,
-          radius,
+          round,
           start: start + gap / 2,
           sweep: sweep - gap,
-          stroke: Stroke(thickness, series_color(i, colors)),
+          stroke: Stroke(thickness, series_color(i)),
         )
       }
       start += sweep
@@ -284,31 +511,51 @@ draw DonutRing(parts: List<float>, colors: List<Color>, thickness: px) {
   }
 }
 
+/// The list beside the ring, or below it where its names would have to break into many lines.
+layout RingAndList(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (ring, list) = (children[0], children[1])
+    let side = ring.natural_width
+    let room = limits.width - side - gap
+    if room < list.natural_width * 0.8 {
+      ring.place(x: 0px, y: 0px)
+      list.place(x: 0px, y: ring.height + gap, width: min(list.natural_width, limits.width))
+      return Size(max(side, list.width), ring.height + gap + list.height)
+    }
+    let width = min(list.natural_width, room)
+    let height = max(ring.measure().height, list.measure(width: width).height)
+    ring.place(x: 0px, y: (height - ring.measure().height) / 2)
+    list.place(x: side + gap, y: (height - list.measure(width: width).height) / 2, width: width)
+    return Size(side + gap + width, height)
+  }
+}
+
 /// Parts of a whole, with a legend. Best for two to five parts.
 export component Donut {
-  property label: string
-  property parts: List<(string, float)>
+  /// What it shows, such as "Costs by team". It is said and not shown.
+  property label: Words
+  /// Names and amounts. What part of the whole each is follows from them.
+  property parts: List<(Words, float)>
   /// The words for a value.
-  property format: (float) -> string = v => "$v"
+  property format: (float) -> Words = short_number
   /// In the middle, such as the total.
   property children: View
-  computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
-  Flow(
+  RingAndList(
     gap: space.xl,
     role: .image,
     label: label,
     value_text: parts.map(p => "${p.0}: ${format(p.1)}").join(", "),
   ) {
     Box(size: 148px, align: .center) {
-      DonutRing(parts: parts.map(p => p.1), colors: colors, thickness: 18px, size: 148px)
+      DonutRing(parts: parts.map(p => p.1), size: 148px)
       children
     }
-    Column(gap: space.sm, hidden: true, min_width: 140px) {
+    Column(gap: space.sm, hidden: true, font: font.small) {
       for (i, part) in parts.enumerated() {
-        Row(gap: space.sm, font: font.small) {
-          Box(size: 10px, radius: raw 3px, background: series_color(i, colors))
-          Text(part.0, fill: true, min_width: 0px)
-          Text(format(part.1), font: font.small.numeric, color: color.text_muted, overflow: .ellipsis)
+        Row(gap: space.sm) {
+          SeriesMark(index: i)
+          Text(part.0, fill: true, color: color.text_muted)
+          Text(format(part.1), font: font.small.numeric, pad_start: space.sm)
         }
       }
     }

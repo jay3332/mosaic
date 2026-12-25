@@ -232,7 +232,7 @@ fn method(func: &Func) -> Symbol {
 
 fn type_member(member: &TypeMember) -> Symbol {
     match member {
-        TypeMember::Const(_, it) => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
+        TypeMember::Const { decl: it, .. } => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
         TypeMember::Computed {
             name, ty, value, ..
         } => Symbol::new(
@@ -250,6 +250,12 @@ fn member(member: &Member) -> Option<Symbol> {
         MemberKind::Event { name, .. } => (name, kind::EVENT),
         MemberKind::State(it) => (&it.name, kind::VARIABLE),
         MemberKind::Computed { decl, .. } => (&decl.name, kind::PROPERTY),
+        MemberKind::Open {
+            is_computed, name, ..
+        } => match is_computed {
+            true => (name, kind::PROPERTY),
+            false => (name, kind::VARIABLE),
+        },
         MemberKind::Func(func) => (&func.name, kind::METHOD),
         _ => return None,
     };
@@ -351,7 +357,7 @@ fn symbols_in(package: &Package, query: &str) -> Vec<(i32, Symbol, String)> {
 
 fn members_of(item: &Item, found: &mut dyn FnMut(Ident)) {
     let type_member = |member: &TypeMember| match member {
-        TypeMember::Const(_, it) => it.name,
+        TypeMember::Const { decl: it, .. } => it.name,
         TypeMember::Computed { name, .. } => *name,
         TypeMember::Func(func) => func.name,
     };
@@ -386,6 +392,7 @@ fn components(members: &[Member], found: &mut dyn FnMut(Ident)) {
             MemberKind::Event { name, .. } => found(*name),
             MemberKind::State(it) => found(it.name),
             MemberKind::Computed { decl, .. } => found(decl.name),
+            MemberKind::Open { name, .. } => found(*name),
             MemberKind::Func(func) => found(func.name),
             _ => {}
         }

@@ -17,16 +17,30 @@ use mosaic_ir::{
 };
 
 /// What can be true while the program runs, each a bit of a number.
-const FACTS: [&str; 5] = ["hovered", "pressed", "focused", "window.width >= 600px", "dark"];
+const FACTS: [&str; 5] = [
+    "hovered",
+    "pressed",
+    "focused",
+    "window.width >= 600px",
+    "dark",
+];
 /// How many of them are only known of the view at the end of a rule.
 const OF_VIEWS: usize = 3;
 
 /// Properties, and which names give them a value, the most specific one first.
 const PROPS: [(&str, PropId, &[&str]); 8] = [
-    ("pad_start", PropId::PadStart, &["pad_start", "pad_x", "pad"]),
+    (
+        "pad_start",
+        PropId::PadStart,
+        &["pad_start", "pad_x", "pad"],
+    ),
     ("pad_end", PropId::PadEnd, &["pad_end", "pad_x", "pad"]),
     ("pad_top", PropId::PadTop, &["pad_top", "pad_y", "pad"]),
-    ("pad_bottom", PropId::PadBottom, &["pad_bottom", "pad_y", "pad"]),
+    (
+        "pad_bottom",
+        PropId::PadBottom,
+        &["pad_bottom", "pad_y", "pad"],
+    ),
     ("width", PropId::Width, &["width", "size"]),
     ("height", PropId::Height, &["height", "size"]),
     ("min_width", PropId::MinWidth, &["min_width"]),
@@ -255,7 +269,8 @@ impl World {
     ) -> Vec<Item> {
         let mut items = first.unwrap_or_default();
         let taken = |items: &[Item], name: &str| {
-            let is_it = |item: &Item| matches!(item, Item::Set(n, _) | Item::Pass(n, _) if *n == name);
+            let is_it =
+                |item: &Item| matches!(item, Item::Set(n, _) | Item::Pass(n, _) if *n == name);
             items.iter().any(is_it)
         };
         let mut can_set = NAMES.to_vec();
@@ -285,7 +300,9 @@ impl World {
                 }
                 1 | 2 => {
                     if let Some(template) = self.fitting(dice, target)
-                        && !items.iter().any(|item| matches!(item, Item::Use(t) if *t == template))
+                        && !items
+                            .iter()
+                            .any(|item| matches!(item, Item::Use(t) if *t == template))
                     {
                         items.push(Item::Use(template));
                     }
@@ -349,8 +366,17 @@ impl World {
             }
             writeln!(out, "\n  {}({})\n}}", name(i), args.join(", ")).unwrap();
         }
-        let theme = if self.themes.is_empty() { "" } else { "theme = L0" };
-        writeln!(out, "app Main {{\n  {theme}\n  window Main {{ C{}() }}\n}}", self.comps.len()).unwrap();
+        let theme = if self.themes.is_empty() {
+            ""
+        } else {
+            "theme = L0"
+        };
+        writeln!(
+            out,
+            "app Main {{\n  {theme}\n  window Main {{ C{}() }}\n}}",
+            self.comps.len()
+        )
+        .unwrap();
         out
     }
 
@@ -467,7 +493,12 @@ impl Made<'_> {
     }
 
     /// What the root view of a component has, from inside out.
-    fn inside(&self, comp: &mosaic_ir::Component, theme: usize, cells: &Values) -> HashMap<PropId, f64> {
+    fn inside(
+        &self,
+        comp: &mosaic_ir::Component,
+        theme: usize,
+        cells: &Values,
+    ) -> HashMap<PropId, f64> {
         assert!(matches!(comp.kind, CompKind::View));
         let mut cells = cells.clone();
         for (id, cell) in comp.cells.iter_enumerated() {
@@ -530,7 +561,12 @@ impl Made<'_> {
     }
 
     /// The properties that the parent leaves out have their own values.
-    fn with_defaults(&self, comp: &mosaic_ir::Component, mut given: Values, theme: usize) -> Values {
+    fn with_defaults(
+        &self,
+        comp: &mosaic_ir::Component,
+        mut given: Values,
+        theme: usize,
+    ) -> Values {
         for prop in &comp.props {
             if let (false, Some(default)) = (given.contains_key(&prop.cell), &prop.default) {
                 let value = self.number(&default.expr, theme, &Values::new());
@@ -623,7 +659,10 @@ fn compare(world: &World) -> bool {
             assert!(
                 wanted == found,
                 "`{name}` is {found:?} instead of {wanted:?} while {:?} hold in\n{text}\n{}",
-                (0..FACTS.len()).filter(|i| facts >> i & 1 == 1).map(|i| FACTS[i]).collect::<Vec<_>>(),
+                (0..FACTS.len())
+                    .filter(|i| facts >> i & 1 == 1)
+                    .map(|i| FACTS[i])
+                    .collect::<Vec<_>>(),
                 ours(&mosaic_ir::print::program(&checked.program)),
             );
         }
@@ -639,5 +678,8 @@ fn the_value_that_the_specification_says() {
         let mut dice = Dice::new(seed + round);
         compared += u64::from(compare(&World::make(&mut dice)));
     }
-    assert!(compared * 2 > rounds, "only {compared} of {rounds} could be compared");
+    assert!(
+        compared * 2 > rounds,
+        "only {compared} of {rounds} could be compared"
+    );
 }

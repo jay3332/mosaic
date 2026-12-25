@@ -9,9 +9,7 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(not(feature = "desktop"))]
 use std::time::Instant;
 
-use mosaic_scene::{
-    Ask, Button, Input, Modifiers, Point, PointerAction, PointerKind, Size, Str,
-};
+use mosaic_scene::{Ask, Button, Input, Modifiers, Point, PointerAction, PointerKind, Size, Str};
 
 use crate::abi::{App, Frame, Surroundings};
 use crate::front::surface::Surface;
@@ -591,7 +589,9 @@ extern "C" fn mosaic_frame(item: *mut Item) -> bool {
             let pixels = |x: f32| (x * scene.scale()).round().max(1.0) as u32;
             let size = scene.window_size();
             let size = (pixels(size.width), pixels(size.height));
-            shown.surface.paint(scene, &frame, size, |_| is_other = true);
+            shown
+                .surface
+                .paint(scene, &frame, size, |_| is_other = true);
         });
         is_other
     });
@@ -613,20 +613,29 @@ extern "C" fn mosaic_next_frame(item: *mut Item) -> f64 {
         if shown.turns.are_passed() || is_waiting {
             return 0.0;
         }
-        shown.next.map_or(f64::INFINITY, |next| (next - now).max(0.0))
+        shown
+            .next
+            .map_or(f64::INFINITY, |next| (next - now).max(0.0))
     })
 }
 
 /// # Safety
 /// There is room for both numbers, or they are null.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mosaic_pixels(item: *mut Item, width: *mut u32, height: *mut u32) -> *const u8 {
+unsafe extern "C" fn mosaic_pixels(
+    item: *mut Item,
+    width: *mut u32,
+    height: *mut u32,
+) -> *const u8 {
     let (at, size) = state(|state| {
         let shown = state.shown.iter().find(|shown| shown.item == item);
         let pixmap = shown.map(|shown| &shown.surface.pixmap);
         let pixmap = pixmap.filter(|pixmap| !pixmap.pixels().is_empty());
         pixmap.map_or((std::ptr::null(), (0, 0)), |pixmap| {
-            (pixmap.pixels().as_ptr().cast(), (pixmap.width(), pixmap.height()))
+            (
+                pixmap.pixels().as_ptr().cast(),
+                (pixmap.width(), pixmap.height()),
+            )
         })
     });
     for (to, value) in [(width, size.0), (height, size.1)] {

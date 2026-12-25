@@ -68,7 +68,15 @@ def main():
         # The one of GCC is for the other C library of Linux, and doesn't fit together with musl.
         folder = Path(said("rustc", "--print", "sysroot").strip(), "lib/rustlib", target, "lib/self-contained")
         command += ["--", "-L", f"native={folder}", "-l", "static:+bundle=unwind"]
-    env["RUSTFLAGS"] = " ".join([env.get("RUSTFLAGS", ""), *flags]).strip()
+    # Messages about mistakes have paths, and where somebody builds is nobody's business. The last one that fits counts.
+    cargo_home = env.get("CARGO_HOME") or Path.home() / ".cargo"
+    sysroot = said("rustc", "--print", "sysroot").strip()
+    places = [(Path.home(), "~"), (cargo_home, "cargo"), (sysroot, "rust"), (ROOT, "mosaic")]
+    flags += [f"--remap-path-prefix={place}={name}" for place, name in places]
+    # Its parts are kept apart by a character that no path has. Paths can have spaces.
+    encoded = env.get("CARGO_ENCODED_RUSTFLAGS")
+    own = encoded.split("\x1f") if encoded else env.get("RUSTFLAGS", "").split()
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*own, *flags])
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     folder = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target", target, "release")
     built = next(path for path in (folder / "libmosaic_rt.a", folder / "mosaic_rt.lib") if path.exists())

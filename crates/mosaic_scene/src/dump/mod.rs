@@ -16,7 +16,8 @@ mod controls;
 mod problems;
 mod sight;
 
-use std::fmt::Write;
+use std::fmt::{self, Write};
+use std::ops::Range;
 
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Tristate};
 
@@ -24,7 +25,7 @@ pub use problems::{Checks, Problem, ProblemKind};
 
 use crate::access::is_named_by_texts;
 use crate::geometry::When;
-use crate::node::{Content, Flags, Node};
+use crate::node::{Content, Flags};
 use crate::{AccessTree, NodeId, Point, Scene, Size, Str};
 
 /// Letters and spaces of a text that a dump shows.
@@ -67,100 +68,99 @@ impl Scene {
         name: &mut dyn FnMut(NodeId) -> Option<Called>,
     ) -> String {
         let mut out = String::new();
+        for line in self.dump_lines(node, name) {
+            let _ = writeln!(out, "{line}");
+        }
+        out
+    }
+
+    /// The same as values, to leave out some lines or to give them another form.
+    pub fn dump_lines(
+        &self,
+        node: NodeId,
+        name: &mut dyn FnMut(NodeId) -> Option<Called>,
+    ) -> Vec<Line> {
+        let mut lines = Vec::new();
         let Some(from) = self.nodes.find(node) else {
-            return out;
+            return lines;
         };
         let tree = self.access_tree();
         let mut work = vec![(from, 0)];
         while let Some((ix, depth)) = work.pop() {
             let called = name(self.nodes.id(ix));
             let closed = called.as_ref().is_some_and(|called| called.closed);
-            let name = called.as_ref().map(|called| &*called.name);
-            let _ = write!(out, "{:1$}", "", depth * 2);
-            self.dump_line(&mut out, ix, name, closed, depth == 0, &tree);
-            out.push('\n');
+            lines.push(self.dump_line(ix, depth, called, &tree));
             if closed || !self.geometry().is_shown(ix, When::Now) {
                 continue;
             }
             let children = self.nodes.children(ix).iter().rev();
             work.extend(children.map(|&child| (child, depth + 1)));
         }
-        out
+        lines
     }
 
-    fn dump_line(
-        &self,
-        out: &mut String,
-        ix: u32,
-        name: Option<&str>,
-        closed: bool,
-        first: bool,
-        tree: &AccessTree,
-    ) {
+    fn dump_line(&self, ix: u32, depth: usize, called: Option<Called>, tree: &AccessTree) -> Line {
         let node = &self.nodes[ix];
         let item = tree.get(self.nodes.id(ix));
-        out.push_str(name.unwrap_or(node.kind.name()));
+        let closed = called.as_ref().is_some_and(|called| called.closed);
         let role = item.map_or(Role::None, |item| item.role);
         let is_plain = match role {
-            Role::None => true,
             Role::Text => node.kind == NodeKind::Text,
             Role::TextField => node.kind == NodeKind::TextInput,
             _ => ix == self.root,
         };
-        if !is_plain {
-            let _ = write!(out, " {}", role.name());
-        }
-        let id = self.value(ix, PropId::Id);
-        if let crate::Value::Str(id) = &id
-            && !id.is_empty()
-        {
-            let _ = write!(out, " #{id}");
-        }
-        self.dump_words(out, node, item, closed);
-        self.dump_box(out, ix, first);
-        self.dump_states(out, ix, item);
-        self.dump_events(out, node);
-    }
-
-    fn dump_words(
-        &self,
-        out: &mut String,
-        node: &Node,
-        item: Option<&crate::AccessNode>,
-        closed: bool,
-    ) {
-        let own = crate::access::paragraph(self, node);
-        let label = match item {
-            // What is written inside comes in the next lines.
-            Some(item) if !closed && is_named_by_texts(item.role) && !self.has_label(item.node) => {
-                None
-            }
-            Some(item) => Some(&item.label),
-            None => None,
+        let id = match self.value(ix, PropId::Id) {
+            crate::Value::Str(id) => id,
+            _ => Str::default(),
         };
-        match label {
-            Some(label) if !label.is_empty() => {
-                quote(out, " ", label);
-                if !own.is_empty() && own != *label {
-                    quote(out, " text ", &own);
-                }
-            }
-            _ if !own.is_empty() => quote(out, " ", &own),
-            _ => {}
-        }
+        let [mut value, mut placeholder, mut hint] = [const { String::new() }; 3];
         if let Some(item) = item {
-            if !item.value.is_empty() {
-                quote(out, " value ", &item.value);
-            } else if !item.placeholder.is_empty() {
-                quote(out, " placeholder ", &item.placeholder);
-            }
-            if !item.hint.is_empty() {
-                quote(out, " hint ", &item.hint);
-            }
-        } else if let Content::Input(field) = &node.content
-            && !field.text().is_empty()
-        {
-            quote(out, " value ", &crate::access::shown_text(field));
+            value.push_str(&item.value);
+            placeholder.push_str(&item.placeholder);
+            hint.push_str(&item.hint);
+        } else if let Content::Input(field) = &node.content {
+            value.push_str(&crate::access::shown_text(field));
+        }
+        // What is written inside comes in the next lines.
+        let is_inside = |item: &crate::AccessNode| {
+            !closed && is_named_by_texts(item.role) && !self.has_label(item.node)
+        };
+        let pad = &node.layout.pad;
+        let is_shown = self.geometry().is_shown(ix, When::Now);
+        let scroll = self
+            .scroll_state(self.nodes.id(ix))
+            .filter(|_| is_shown)
+            .map(|(at, size, inside)| Scrolled {
+                at,
+                most: Point::new(
+                    short(inside.width - size.width).max(0.0),
+                    short(inside.height - size.height).max(0.0),
+                ),
+            });
+        Line {
+            node: self.nodes.id(ix),
+            depth,
+            name: called.map_or_else(|| Str::new(node.kind.name()), |called| called.name),
+            role: if is_plain { Role::None } else { role },
+            id,
+            label: item.map_or(String::new(), |item| item.label.to_string()),
+            label_is_inside: item.is_some_and(is_inside),
+            text: crate::access::paragraph(self, node).to_string(),
+            value,
+            placeholder,
+            hint,
+            place: self.dump_place(ix),
+            pad: [pad.top, pad.end, pad.bottom, pad.start],
+            gap: node.layout.gap,
+            states: self.dump_states(ix, item),
+            opacity: self.geometry().pose(ix, When::Now).opacity,
+            scroll: scroll.filter(|scroll| scroll.most != Point::default()),
+            items: node.lazy().map(|lazy| (lazy.ranges(), lazy.count())),
+            events: {
+                let events = EventId::ALL.iter().copied();
+                let events = events.filter(|&event| node.listens(event));
+                events.filter(|event| !QUIET.contains(event)).collect()
+            },
         }
     }
 
@@ -168,55 +168,26 @@ impl Scene {
         matches!(self.prop(node, PropId::Label), crate::Value::Str(label) if !label.is_empty())
     }
 
-    fn dump_box(&self, out: &mut String, ix: u32, first: bool) {
+    fn dump_place(&self, ix: u32) -> Place {
         let node = &self.nodes[ix];
         if node.kind == NodeKind::Span {
-            return;
-        }
-        if !node.has(Flags::ATTACHED) {
-            out.push_str(" not in the window");
-            return;
-        }
-        if !self.geometry().is_shown(ix, When::Now) {
-            out.push_str(if node.is_layer() {
-                " closed"
-            } else {
-                " not placed"
-            });
-            return;
-        }
-        let r = self.geometry().window_rect(ix, When::Now);
-        if !first || short(r.x) != 0.0 || short(r.y) != 0.0 {
-            let _ = write!(out, " {},{}", short(r.x), short(r.y));
-        }
-        let _ = write!(out, " {}x{}", short(r.width), short(r.height));
-        let pad = &node.layout.pad;
-        let sides = [pad.top, pad.end, pad.bottom, pad.start].map(short);
-        match sides {
-            [0.0, 0.0, 0.0, 0.0] => {}
-            [t, e, b, s] if t == b && e == s && t == e => {
-                let _ = write!(out, " pad {t}");
-            }
-            [t, e, b, s] if t == b && e == s => {
-                let _ = write!(out, " pad {t} {e}");
-            }
-            [t, e, b, s] => {
-                let _ = write!(out, " pad {t} {e} {b} {s}");
-            }
-        }
-        if node.layout.gap > 0.0 {
-            let _ = write!(out, " gap {}", short(node.layout.gap));
+            Place::Inline
+        } else if !node.has(Flags::ATTACHED) {
+            Place::Away
+        } else if self.geometry().is_shown(ix, When::Now) {
+            let r = self.geometry().window_rect(ix, When::Now);
+            Place::At(Point::new(r.x, r.y), Size::new(r.width, r.height))
+        } else if node.is_layer() {
+            Place::Closed
+        } else {
+            Place::None
         }
     }
 
-    fn dump_states(&self, out: &mut String, ix: u32, item: Option<&crate::AccessNode>) {
+    fn dump_states(&self, ix: u32, item: Option<&crate::AccessNode>) -> Vec<&'static str> {
         let node = &self.nodes[ix];
-        let mut say = |yes: bool, what: &str| {
-            if yes {
-                out.push(' ');
-                out.push_str(what);
-            }
-        };
+        let mut states = Vec::new();
+        let mut say = |yes: bool, what: &'static str| states.extend(yes.then_some(what));
         if let Some(item) = item {
             say(item.checked == Tristate::On, "checked");
             say(item.checked == Tristate::Off, "unchecked");
@@ -235,55 +206,173 @@ impl Scene {
         say(crate::look::yes(&self.value(ix, PropId::Hidden)), "hidden");
         say(node.is_inert(), "inert");
         say(node.has(Flags::LEAVING), "leaving");
-        let opacity = self.geometry().pose(ix, When::Now).opacity;
-        if opacity != 1.0 {
-            let _ = write!(out, " opacity {}", (opacity * 100.0).round() / 100.0);
+        states
+    }
+}
+
+/// One view of a dump. As text, it is a line without an end.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Line {
+    /// The view.
+    pub node: NodeId,
+    /// How many views are around it, up to the one that the dump is of.
+    pub depth: usize,
+    /// Its name, or that of its kind.
+    pub name: Str,
+    /// What it is for people who can't see it. [`Role::None`] if there is nothing to say, or its kind says the same.
+    pub role: Role,
+    /// Its `id`, or nothing.
+    pub id: Str,
+    /// What it is called for people who can't see it.
+    pub label: String,
+    /// The label is only what the texts inside say. They have lines of their own, so this one leaves it out.
+    pub label_is_inside: bool,
+    /// The text that it shows itself.
+    pub text: String,
+    /// What is typed or chosen.
+    pub value: String,
+    /// What is shown while nothing is typed.
+    pub placeholder: String,
+    /// More about what it does.
+    pub hint: String,
+    /// Where it is.
+    pub place: Place,
+    /// Space inside: at the top, at the end, at the bottom, at the start.
+    pub pad: [f32; 4],
+    /// Space between what is inside.
+    pub gap: f32,
+    /// Words such as `checked`, `disabled` and `clip`.
+    pub states: Vec<&'static str>,
+    /// 1 for all that isn't see-through.
+    pub opacity: f32,
+    /// How far it is scrolled, if there is more than what is on the screen.
+    pub scroll: Option<Scrolled>,
+    /// For a list that only makes the items on the screen: which ones, in ranges that don't touch, and how many there are.
+    pub items: Option<(Vec<Range<u32>>, u32)>,
+    /// Events that the program listens to.
+    pub events: Vec<EventId>,
+}
+
+/// Where a view of a [`Line`] is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Place {
+    /// The place of its top left corner in the window, and its size.
+    At(Point, Size),
+    /// Somewhere in the text around it.
+    Inline,
+    /// Not in the window.
+    Away,
+    /// A layer that isn't open.
+    Closed,
+    /// Its container leaves it out.
+    None,
+}
+
+/// How far something is scrolled.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Scrolled {
+    /// From the start.
+    pub at: Point,
+    /// How far it can go.
+    pub most: Point,
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = String::new();
+        let _ = write!(out, "{:1$}{2}", "", self.depth * 2, self.name);
+        if self.role != Role::None {
+            let _ = write!(out, " {}", self.role.name());
         }
-        if let Some((at, size, inside)) = self.scroll_state(self.nodes.id(ix))
-            && self.geometry().is_shown(ix, When::Now)
-        {
-            dump_scroll(out, at, inside, size);
+        if !self.id.is_empty() {
+            let _ = write!(out, " #{}", self.id);
         }
-        if let Some(lazy) = node.lazy() {
-            out.push_str(" items ");
-            for (n, range) in lazy.ranges().iter().enumerate() {
+        if self.label.is_empty() || self.label_is_inside {
+            quote(&mut out, " ", &self.text);
+        } else {
+            quote(&mut out, " ", &self.label);
+            if self.text != self.label {
+                quote(&mut out, " text ", &self.text);
+            }
+        }
+        quote(&mut out, " value ", &self.value);
+        if self.value.is_empty() {
+            quote(&mut out, " placeholder ", &self.placeholder);
+        }
+        quote(&mut out, " hint ", &self.hint);
+        self.write_box(&mut out);
+        for state in &self.states {
+            let _ = write!(out, " {state}");
+        }
+        if self.opacity != 1.0 {
+            let _ = write!(out, " opacity {}", (self.opacity * 100.0).round() / 100.0);
+        }
+        if let Some(scroll) = self.scroll {
+            scroll.write(&mut out);
+        }
+        if let Some((here, count)) = &self.items {
+            let _ = write!(out, " items ");
+            for (n, range) in here.iter().enumerate() {
                 let comma = if n == 0 { "" } else { ", " };
                 let _ = write!(out, "{comma}{}..{}", range.start, range.end);
             }
-            let _ = write!(out, " of {}", lazy.count());
+            let _ = write!(out, " of {count}");
         }
-    }
-
-    fn dump_events(&self, out: &mut String, node: &Node) {
-        let events = EventId::ALL.iter().copied();
-        let events = events.filter(|&event| node.listens(event) && !QUIET.contains(&event));
-        for (n, event) in events.enumerate() {
+        for (n, event) in self.events.iter().enumerate() {
             out.push_str(if n == 0 { "  on " } else { ", " });
             out.push_str(event.name());
+        }
+        f.write_str(&out)
+    }
+}
+
+impl Line {
+    fn write_box(&self, out: &mut String) {
+        let (at, size) = match self.place {
+            Place::At(at, size) => (at, size),
+            Place::Inline => return,
+            Place::Away => return out.push_str(" not in the window"),
+            Place::Closed => return out.push_str(" closed"),
+            Place::None => return out.push_str(" not placed"),
+        };
+        if self.depth > 0 || short(at.x) != 0.0 || short(at.y) != 0.0 {
+            let _ = write!(out, " {},{}", short(at.x), short(at.y));
+        }
+        let _ = write!(out, " {}x{}", short(size.width), short(size.height));
+        match self.pad.map(short) {
+            [0.0, 0.0, 0.0, 0.0] => {}
+            [t, e, b, s] if t == b && e == s && t == e => {
+                let _ = write!(out, " pad {t}");
+            }
+            [t, e, b, s] if t == b && e == s => {
+                let _ = write!(out, " pad {t} {e}");
+            }
+            [t, e, b, s] => {
+                let _ = write!(out, " pad {t} {e} {b} {s}");
+            }
+        }
+        if self.gap > 0.0 {
+            let _ = write!(out, " gap {}", short(self.gap));
         }
     }
 }
 
-/// How far a scroll is, if there is more to see than what is on the screen.
-fn dump_scroll(out: &mut String, at: Point, content: Size, size: Size) {
-    let more_x = short(content.width - size.width).max(0.0);
-    let more_y = short(content.height - size.height).max(0.0);
-    match (more_x > 0.0, more_y > 0.0) {
-        (false, false) => {}
-        (false, true) => {
-            let _ = write!(out, " scrolled {} of {more_y}", short(at.y));
-        }
-        (true, false) => {
-            let _ = write!(out, " scrolled {} of {more_x}", short(at.x));
-        }
-        (true, true) => {
-            let _ = write!(
+impl Scrolled {
+    fn write(self, out: &mut String) {
+        let (at, most) = (self.at, self.most);
+        let _ = match (most.x > 0.0, most.y > 0.0) {
+            (false, false) => Ok(()),
+            (false, true) => write!(out, " scrolled {} of {}", short(at.y), most.y),
+            (true, false) => write!(out, " scrolled {} of {}", short(at.x), most.x),
+            (true, true) => write!(
                 out,
-                " scrolled {},{} of {more_x},{more_y}",
+                " scrolled {},{} of {},{}",
                 short(at.x),
-                short(at.y)
-            );
-        }
+                short(at.y),
+                most.x,
+                most.y
+            ),
+        };
     }
 }
 
@@ -294,8 +383,11 @@ fn short(v: f32) -> f32 {
     if v == 0.0 { 0.0 } else { v }
 }
 
-/// Writes a text in quotes, in one line and without the end of long ones.
+/// Writes a text in quotes, in one line and without the end of long ones. Nothing for an empty one.
 fn quote(out: &mut String, before: &str, text: &str) {
+    if text.is_empty() {
+        return;
+    }
     out.push_str(before);
     out.push('"');
     for (n, c) in text.chars().enumerate() {

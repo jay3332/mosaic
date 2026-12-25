@@ -284,6 +284,8 @@ impl List<'_> {
                 // Behind variables of the function that fit, before those of the component.
                 (true, _) => -21,
                 (_, true) => i as i32,
+                // Looks are chosen more often than what they set, so they come before what can be left out.
+                _ if word.text == "use" && self.has_templates() => -21,
                 // It is what the property is for, and where that isn't so, it is a mistake.
                 _ if word.text == "bind" => match is_bindable {
                     Some(true) => -40,

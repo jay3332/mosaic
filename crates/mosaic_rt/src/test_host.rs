@@ -14,7 +14,7 @@ use crate::core::{mos_settle, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
 use crate::nodes::Number;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, FrameWait};
 use crate::runtime::{self, Main, Runtime, Window, at_work, with};
 use crate::services;
 use crate::services::clock::Fake;
@@ -379,7 +379,7 @@ unsafe extern "C" fn fake_send_all(node: Number, event: u32, data: *const c_void
     }
 }
 
-/// How long after the call of `clock.frame()` the next frame comes, in ms.
+/// From one frame to the next, as in `fake_scene.c`.
 const FRAME_TIME: f64 = 16.0;
 
 /// Lets time pass.
@@ -399,21 +399,29 @@ extern "C" fn fake_wait(ms: f64) {
         turns::arrivals();
         // SAFETY: only one thread.
         let now = unsafe { fake_time };
-        let due = with(|rt| {
-            let waits = std::mem::take(&mut rt.ops.frames).into_iter();
-            let (due, rest) = waits.partition::<Vec<_>, _>(|wait| wait.since + FRAME_TIME <= now);
+        let frames = with(|rt| {
+            let (due, rest) = std::mem::take(&mut rt.ops.frames)
+                .into_iter()
+                .partition(|wait| wait.since + FRAME_TIME <= now);
             rt.ops.frames = rest;
+            let due: Vec<FrameWait> = due;
             due
         });
-        for wait in due {
+        let some_came = !frames.is_empty();
+        for wait in frames {
             ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
         }
-        let frames = with(|rt| {
-            let times = rt.ops.frames.iter().map(|wait| wait.since + FRAME_TIME);
-            times.fold(f64::INFINITY, f64::min)
+        if some_came {
+            fake_layout();
+            continue;
+        }
+        let frame = with(|rt| {
+            let waits = rt.ops.frames.iter();
+            waits.map(|wait| wait.since + FRAME_TIME).reduce(f64::min)
         });
         // SAFETY: only looks.
-        let next = unsafe { mos_wake_at() }.min(frames);
+        let next = unsafe { mos_wake_at() };
+        let next = frame.map_or(next, |frame| frame.min(next));
         if next > until || next.is_nan() {
             break;
         }
@@ -442,7 +450,10 @@ unsafe extern "C" fn fake_ranges(node: Number, ranges: *const abi::Items, count:
     let ranges = unsafe { abi::slice(ranges, count as usize) };
     let mut wanted = WANTED.borrow_mut();
     wanted.retain(|(other, ..)| *other != node);
-    wanted.push((node, ranges.iter().map(|range| range.from..range.to).collect()));
+    wanted.push((
+        node,
+        ranges.iter().map(|range| range.from..range.to).collect(),
+    ));
 }
 
 /// How many items a lazy column has.
@@ -453,4 +464,18 @@ extern "C" fn fake_total(node: Number) -> u32 {
         .iter()
         .find(|(other, _)| *other == node)
         .map_or(0, |(_, total)| *total)
+}
+
+/// What a program brings along. The unit tests of this crate have none and never begin one, but they have to be linked.
+#[cfg(test)]
+mod without_program {
+    use std::ptr;
+    use std::sync::atomic::{AtomicI64, AtomicPtr};
+
+    use crate::abi::App;
+
+    #[unsafe(no_mangle)]
+    static mos_program: AtomicPtr<App> = AtomicPtr::new(ptr::null_mut());
+    #[unsafe(no_mangle)]
+    static mos_blocks: AtomicI64 = AtomicI64::new(0);
 }

@@ -1,0 +1,25 @@
+//! Pieces of your own, with properties and events.
+
+component Rating {
+  property title: string
+  property stars: int = 0
+  event change(stars: int)
+
+  Row(gap: space.xs) {
+    Text(title, fill: true)
+    for n in 1..5 {
+      IconButton(icon: .star, label: "$n of 5", active: n <= stars, on click => change(n))
+    }
+  }
+}
+
+export component App {
+  state food = 4
+  state service = 0
+
+  Column(pad: space.xl, gap: space.sm, max_width: 420px) {
+    Rating(title: "Food", stars: food, on change(stars) => food = stars)
+    // `bind` is short for a property together with its event.
+    Rating(title: "Service", stars: bind service)
+  }
+}

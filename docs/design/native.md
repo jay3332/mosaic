@@ -12,9 +12,9 @@ program.mos ─▶ IR ─▶ one C file ─┐
 
 Every platform has a C compiler that produces excellent code, C libraries are called without glue, and people who embed Mosaic in an existing app get a header and a library. The C file is readable, has `#line` marks so that debuggers and profilers show Mosaic source, and compiles without warnings.
 
-### Later: without C
+### Later without C
 
-C is the first way to machine code, and stays the way for targets that have nothing else, for libraries (`--lib`), and for people who want to read or keep the C file. When everything else is done, two generators follow that write machine code themselves:
+C is the first way to machine code, and stays the way for targets that have nothing else, for libraries (`--lib`), and for people who want to read or keep the C file. Two generators are built beside everything else, with less weight, that write machine code themselves:
 
 - **Cranelift**, for programs in development. It needs no C compiler on the computer and takes milliseconds. For x86-64 and arm64 on Linux, macOS and Windows.
 - **LLVM**, for programs to ship. The core comes as LLVM's own code instead of C, so that it can still be inlined. LLVM is large, so it is fetched when it is first needed and isn't a part of `mosaic`.

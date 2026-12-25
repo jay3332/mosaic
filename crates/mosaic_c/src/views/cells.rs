@@ -172,11 +172,16 @@ impl<'c, 'p> Views<'c, 'p> {
                 let value = t.value(&site, code, "value");
                 self.store_computed(t, value, &place, &flag, tells, plan);
             });
-            t.line(&format!("if (self->inst.frame.stale & {bit_name}{given}) {{"));
+            t.line(&format!(
+                "if (self->inst.frame.stale & {bit_name}{given}) {{"
+            ));
             t.out.push_str(&body);
             t.line("}");
             let by_pointer = cx.layouts.get(plan.comp.cells[cell].ty).by_pointer();
-            t.line(&format!("return {}{place};", if by_pointer { "&" } else { "" }));
+            t.line(&format!(
+                "return {}{place};",
+                if by_pointer { "&" } else { "" }
+            ));
         }
         let start = plan.frames_around(&mut t.needs, of.frame, &t.out);
         let var = plan.frames[of.frame].var();
@@ -225,12 +230,21 @@ impl<'c, 'p> Views<'c, 'p> {
         let drop = cx.drop(&mut t.needs, value.ty, "now");
         let body = t.aside(1, |t| {
             t.line(&format!("{set};"));
-            t.line(&format!("self->inst.frame.dirty |= {};", plan.bit_names(bits)));
+            t.line(&format!(
+                "self->inst.frame.dirty |= {};",
+                plan.bit_names(bits)
+            ));
         });
         // Nothing and `none` look the same.
-        let is_opt = matches!(layout.repr, Repr::Opt(_) | Repr::OptPointer(_) | Repr::OptBox(_));
+        let is_opt = matches!(
+            layout.repr,
+            Repr::Opt(_) | Repr::OptPointer(_) | Repr::OptBox(_)
+        );
         let is_there = if is_opt { String::new() } else { is_there };
-        t.braces(&format!("if ({})", not(&format!("{is_there}{same}"))), &body);
+        t.braces(
+            &format!("if ({})", not(&format!("{is_there}{same}"))),
+            &body,
+        );
         if let Some(drop) = drop {
             t.line(&format!("else {drop};"));
         }

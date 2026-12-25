@@ -68,7 +68,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let cond = self.changed(bits);
         body.braces(
-            &format!("if ({})", if bits == 0 { "dirty == UINT32_MAX".into() } else { cond }),
+            &format!(
+                "if ({})",
+                if bits == 0 {
+                    "dirty == UINT32_MAX".into()
+                } else {
+                    cond
+                }
+            ),
             &decide,
         );
         if !arms.is_empty() {
@@ -145,7 +152,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let field = format!("{var}->{}", choice.name);
         t.line(&format!("mos_walk(f, {});", choice.pos));
         let stand_in = choice.branches.len() + 1;
-        let waiting = if choice.stand_in.is_some() { stand_in } else { 0 };
+        let waiting = if choice.stand_in.is_some() {
+            stand_in
+        } else {
+            0
+        };
         let site = self.site();
         let bound = self.bound_cells(choice);
         // Values that patterns give wait here until the old branch is gone.
@@ -213,8 +224,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                             let ty = self.plan.comp.cells[*cell].ty;
                             let place = site.place(*cell);
                             let flag = site.flag(*cell);
-                            let set =
-                                self.views.set_new(&mut t.needs, ty, &place, &flag, from);
+                            let set = self.views.set_new(&mut t.needs, ty, &place, &flag, from);
                             t.line(&format!("{set};"));
                         }
                     }
@@ -285,9 +295,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t.indent,
             &mut |f| {
                 let ty = cond.expr.ty;
-                found = Some(f.complete(ty, |f| {
-                    f.wanted(&cond.expr, crate::code::args::Want::Lent)
-                }));
+                found =
+                    Some(f.complete(ty, |f| f.wanted(&cond.expr, crate::code::args::Want::Lent)));
             },
         );
         if !piece.aside.is_empty() || piece.aside.is_dead {
@@ -351,8 +360,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         (self.plan.comp.cells.iter_enumerated())
             .filter(|(_, c)| {
-                matches!(c.kind, CellKind::Bound)
-                    && c.block.is_some_and(|b| blocks.contains(&b))
+                matches!(c.kind, CellKind::Bound) && c.block.is_some_and(|b| blocks.contains(&b))
             })
             .map(|(cell, c)| {
                 let name = crate::names::local(c.name.as_str());
@@ -416,7 +424,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Makes the nodes of a branch.
-    pub(super) fn make_branch(&mut self, t: &mut Text<'v, 'c, 'p>, views: &'v [Piece<'p>], place: &Place) {
+    pub(super) fn make_branch(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        views: &'v [Piece<'p>],
+        place: &Place,
+    ) {
         self.make_list(t, views, &place.parent, &place.end, place.is_root);
         if place.is_root && matches!(root_piece(views), Some(Piece::Node(_))) {
             self.new_root(t);
@@ -441,7 +454,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         ));
         self.new_root(t);
         if self.tells_root() {
-            t.line(&format!("if (self->dress) self->dress(self->cx, f, {ROOT});"));
+            t.line(&format!(
+                "if (self->dress) self->dress(self->cx, f, {ROOT});"
+            ));
         }
     }
 

@@ -9,6 +9,7 @@ library! {
     /// libxkbcommon.
     Library [c"libxkbcommon.so.0", c"libxkbcommon.so"] {
         fn xkb_context_new(c_int) -> *mut c_void;
+        fn xkb_context_unref(*mut c_void);
         fn xkb_context_set_log_level(*mut c_void, c_int);
         fn xkb_keymap_new_from_buffer(*mut c_void, *const c_char, usize, c_int, c_int) -> *mut c_void;
         fn xkb_keymap_unref(*mut c_void);
@@ -22,7 +23,9 @@ library! {
         fn xkb_state_mod_name_is_active(*mut c_void, *const c_char, c_int) -> c_int;
         fn xkb_keysym_to_utf32(u32) -> u32;
         fn xkb_compose_table_new_from_locale(*mut c_void, *const c_char, c_int) -> *mut c_void;
+        fn xkb_compose_table_unref(*mut c_void);
         fn xkb_compose_state_new(*mut c_void, c_int) -> *mut c_void;
+        fn xkb_compose_state_unref(*mut c_void);
         fn xkb_compose_state_feed(*mut c_void, u32) -> c_int;
         fn xkb_compose_state_get_status(*mut c_void) -> c_int;
         fn xkb_compose_state_get_utf8(*mut c_void, *mut c_char, usize) -> c_int;
@@ -237,16 +240,31 @@ impl Keyboard {
             let Ok(locale) = std::ffi::CString::new(locale) else {
                 continue;
             };
-            // SAFETY: the context is valid and the locale a C string. The table stays alive: the state needs it as long as the program runs.
+            // SAFETY: the context is valid and the locale a C string. The state keeps the table.
             unsafe {
                 let table =
                     (self.x.xkb_compose_table_new_from_locale)(self.context, locale.as_ptr(), 0);
                 if !table.is_null() {
-                    return (self.x.xkb_compose_state_new)(table, 0);
+                    let state = (self.x.xkb_compose_state_new)(table, 0);
+                    (self.x.xkb_compose_table_unref)(table);
+                    return state;
                 }
             }
         }
         std::ptr::null_mut()
+    }
+}
+
+impl Drop for Keyboard {
+    fn drop(&mut self) {
+        self.free();
+        // SAFETY: both are valid, or the state is null, and nobody uses them after this.
+        unsafe {
+            if let Some(state) = self.compose {
+                (self.x.xkb_compose_state_unref)(state);
+            }
+            (self.x.xkb_context_unref)(self.context);
+        }
     }
 }
 
@@ -271,5 +289,29 @@ mod tests {
         assert_eq!(k.compose(0xfe51), Composed::Pending);
         assert_eq!(k.compose(0x71), Composed::Cancelled);
         assert_eq!(k.compose(0x71), Composed::No);
+    }
+
+    /// A seat that goes, as with a remote desktop, takes its keyboard with it.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn keyboards_leave_nothing_behind() {
+        let used = || {
+            let sizes = std::fs::read_to_string("/proc/self/statm").unwrap();
+            let pages: usize = sizes.split(' ').nth(1).unwrap().parse().unwrap();
+            pages * 4096
+        };
+        let mut before = 0;
+        for i in 0..300 {
+            let Some(mut k) = Keyboard::load() else {
+                eprintln!("skipped: libxkbcommon is not installed");
+                return;
+            };
+            k.compose(0xfe51);
+            if i == 10 {
+                before = used();
+            }
+        }
+        let grown = used().saturating_sub(before);
+        assert!(grown < 10_000_000, "{grown} bytes");
     }
 }

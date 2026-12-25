@@ -85,8 +85,10 @@ impl Job {
         card: bool,
         trash: &Trash,
     ) -> Self {
+        // No card has a buffer of nothing.
+        let is_empty = |arg: &Arg| matches!(arg, Arg::Whole(data) if data.is_empty());
         Self {
-            card,
+            card: card && !args.iter().any(is_empty),
             kernel,
             args,
             items,
@@ -105,7 +107,7 @@ impl Job {
 
     fn lists(&self) -> impl Iterator<Item = &Data> {
         self.args.iter().filter_map(|arg| match arg {
-            Arg::Each(data) => Some(data),
+            Arg::Each(data) | Arg::Whole(data) => Some(data),
             Arg::Same(_) => None,
         })
     }
@@ -168,7 +170,7 @@ impl Job {
                     if let Phase::Done = self.phase {
                         return Ok(self.args.pop().and_then(|arg| match arg {
                             Arg::Each(data) => Some(data),
-                            Arg::Same(_) => None,
+                            Arg::Same(_) | Arg::Whole(_) => None,
                         }));
                     }
                 }
@@ -184,20 +186,15 @@ impl Job {
                         let mut out = vec![0; self.kernel.shader.result];
                         (self.kernel.reference)(at..at + 1, columns, &mut out)
                     });
+                    let Err((at, code)) = stop else {
+                        // The card has 32 bits for numbers with a point, and rounds in another way. What the processor gives is right.
+                        all.report(format!("only the card stopped: item {at}, reason {why}"));
+                        self.kernel.is_unfit.set(true);
+                        self.fall_back();
+                        continue;
+                    };
                     self.phase = Phase::Done;
-                    return Err(match stop {
-                        Err((at, code)) => Error::Stopped {
-                            at,
-                            code,
-                            place: Place::Processor,
-                        },
-                        // Floating-point numbers that are rounded in another way.
-                        Ok(()) => Error::Stopped {
-                            at,
-                            code: why,
-                            place: Place::Card,
-                        },
-                    });
+                    return Err(Error::Stopped { at, code });
                 }
                 Phase::Bring(data) => {
                     let data = data.clone();
@@ -325,11 +322,7 @@ impl Job {
         let time = clock() - before;
         if let Err((at, code)) = done {
             self.phase = Phase::Done;
-            return Err(Error::Stopped {
-                at,
-                code,
-                place: Place::Processor,
-            });
+            return Err(Error::Stopped { at, code });
         }
         let each = time / count as f64;
         if threads > 1 {
@@ -372,7 +365,7 @@ impl Job {
                 let why = answer.words.first().copied().unwrap_or(0);
                 if why & 7 == TOO_LONG {
                     // Of the items on the processor, the first one that stops is the right one, too.
-                    self.kernel.is_long.set(true);
+                    self.kernel.is_unfit.set(true);
                     self.fall_back();
                 } else {
                     self.phase = Phase::Stopped(at, why);
@@ -443,6 +436,10 @@ impl Job {
             match arg {
                 Arg::Each(data) => lists.push(all.send(data.node())?),
                 Arg::Same(words) => numbers.extend_from_slice(words),
+                Arg::Whole(data) => {
+                    lists.push(all.send(data.node())?);
+                    numbers.push(data.len() as u32);
+                }
             }
         }
         numbers.resize(numbers.len().next_multiple_of(4), 0);
@@ -470,6 +467,7 @@ fn with_columns<T>(args: &[Arg], work: impl FnOnce(&[Column]) -> T) -> T {
         .map(|arg| match arg {
             Arg::Each(data) => (data.here().unwrap_or_default(), true),
             Arg::Same(words) => (words.clone(), false),
+            Arg::Whole(data) => (data.here().unwrap_or_default(), false),
         })
         .collect();
     let columns: Vec<_> = here

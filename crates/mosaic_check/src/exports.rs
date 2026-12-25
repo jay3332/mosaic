@@ -33,15 +33,15 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Struct(s) => {
                 self.no_private_bounds(&s.generics, &scope);
-                for field in &s.fields {
+                for field in s.fields.iter().filter(|f| !f.is_private) {
                     self.no_private(&field.ty, &scope, &s.generics);
                 }
                 self.no_private_in_members(&s.members, &scope, &s.generics);
             }
             ItemKind::Enum(e) => {
                 self.no_private_bounds(&e.generics, &scope);
-                for (_, ty) in e.cases.iter().flat_map(|c| &c.payload) {
-                    self.no_private(ty, &scope, &e.generics);
+                for part in e.cases.iter().flat_map(|c| &c.payload) {
+                    self.no_private(&part.ty, &scope, &e.generics);
                 }
                 self.no_private_in_members(&e.members, &scope, &e.generics);
             }
@@ -62,7 +62,7 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Context(c) => self.no_private(&c.ty, &scope, &[]),
             ItemKind::Service(s) if s.implements.is_none() => {
-                for member in &s.members {
+                for member in s.members.iter().filter(|m| !m.is_private) {
                     match &member.kind {
                         MemberKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
                         MemberKind::State(d) | MemberKind::Computed { decl: d, .. } => {
@@ -70,6 +70,7 @@ impl<'a> Checker<'a> {
                                 self.no_private(ty, &scope, &[]);
                             }
                         }
+                        ast::MemberKind::Open { ty, .. } => self.no_private(ty, &scope, &[]),
                         _ => {}
                     }
                 }
@@ -128,10 +129,10 @@ impl<'a> Checker<'a> {
         scope: &TypeScope,
         generics: &[ast::Generic],
     ) {
-        for member in members {
+        for member in members.iter().filter(|m| !m.is_private()) {
             match member {
                 TypeMember::Func(f) => self.no_private_in_func(f, scope, generics),
-                TypeMember::Const(_, c) => {
+                TypeMember::Const { decl: c, .. } => {
                     if let Some(ty) = &c.ty {
                         self.no_private(ty, scope, generics);
                     }

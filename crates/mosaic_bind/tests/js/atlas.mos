@@ -1,0 +1,261 @@
+//! A map for the tests, with the shapes of those that people use.
+
+export extern js "atlas" version "5" {
+  /// A place on the globe.
+  type LngLat = "LngLat"
+
+  struct GeoJSONSourceSpecification {
+    data: string
+    cluster: bool? = none
+  }
+
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+
+  /// The map.
+  type AtlasMap = "Map"
+
+  /// Where the data of a map comes from.
+  ///
+  /// What extends it is one too: `GeoJSONSource`.
+  type Source = "Source"
+
+  /// What a map can be told when it is made.
+  struct MapOptions {
+    /// The element for the map, or its `id`.
+    container: string
+    center: LngLat? = none
+    /// The zoom at the beginning.
+    zoom: float? = none
+    /// Where the map can go, from the southwest to the northeast.
+    maxBounds: (LngLat, LngLat)? = none
+    /// The style, or its address.
+    style: string? = none
+    /// Texts of the user interface.
+    locale: Map<string, string>? = none
+    interactive: bool? = none
+    workerCount: int? = none
+  }
+
+  struct NavigationControlOptions {
+    showZoom: bool? = none
+  }
+
+  /// A thing in front of the map.
+  ///
+  /// What extends it is one too: `NavigationControl`.
+  type Control = "Control"
+
+  struct SupportedOptions {
+    failIfMajorPerformanceCaveat: bool? = none
+  }
+
+  type ScrollZoomHandler = "ScrollZoomHandler"
+
+  struct MapEaseToOptions {
+    center: LngLat? = none
+    zoom: float? = none
+    /// In milliseconds.
+    duration: float? = none
+    essential: bool? = none
+  }
+
+  struct AtlasPoint {
+    x: float
+    y: float
+  }
+
+  struct StyleSpecification {
+    name: string? = none
+    sources: Map<string, JsValue>
+    layers: List<JsValue>
+  }
+
+  struct MapLoadImageResult {
+    data: Bytes
+    width: float
+    height: float
+  }
+
+  struct MapEvent {
+    type: string
+    target: AtlasMap
+  }
+
+  type Subscription = "Subscription"
+  type MapMouseEvent = "MapMouseEvent"
+
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+
+  /// Whether a browser can show maps.
+  func supported(options: SupportedOptions? = none) -> bool
+
+  /// How many workers there are.
+  func getWorkerCount() -> int
+
+  func setWorkerCount(count: int)
+
+  /// Length of a line, in meters.
+  func lengthOf(line: JsValue) -> float
+
+  // `LngLat`
+  func new_lng_lat(lng: float, lat: float) -> LngLat = "(lng, lat) => new module.LngLat(lng, lat)"
+
+  /// Makes a place of something like one.
+  func lng_lat_convert(input: (float, float)) -> LngLat = "(input) => module.LngLat.convert(input)"
+
+  func lng_lat_lng(lng_lat: LngLat) -> float = "(lng_lat) => lng_lat.lng"
+  func lng_lat_set_lng(lng_lat: LngLat, lng: float) = "(lng_lat, lng) => { lng_lat.lng = lng }"
+  func lng_lat_lat(lng_lat: LngLat) -> float = "(lng_lat) => lng_lat.lat"
+  func lng_lat_set_lat(lng_lat: LngLat, lat: float) = "(lng_lat, lat) => { lng_lat.lat = lat }"
+
+  /// How far it is to another place.
+  func lng_lat_distance_to(lng_lat: LngLat, other: LngLat) -> float =
+    "(lng_lat, other) => lng_lat.distanceTo(other)"
+
+  func lng_lat_to_array(lng_lat: LngLat) -> (float, float) = "(lng_lat) => lng_lat.toArray()"
+  func lng_lat_to_string(lng_lat: LngLat) -> string = "(lng_lat) => lng_lat.toString()"
+
+  // `GeoJSONSource`
+  func new_geo_json_source(id: string, options: GeoJSONSourceSpecification, map: AtlasMap) -> Source =
+    "(id, options, map) => new module.GeoJSONSource(id, { ...options, type: 'geojson' }, map)"
+
+  /// Shows other data.
+  func geo_json_source_set_data(geo_json_source: Source, data: string) -> Source =
+    "(geo_json_source, data) => geo_json_source.setData(data)"
+
+  func geo_json_source_on(
+    geo_json_source: Source,
+    type: string,
+    listener: (JsValue) -> void,
+  ) -> Subscription = "(geo_json_source, type, listener) => geo_json_source.on(type, listener)"
+  func geo_json_source_once(geo_json_source: Source, type: string, listener: (JsValue) -> void) -> Source =
+    "(geo_json_source, type, listener) => geo_json_source.once(type, listener)"
+  func geo_json_source_fire(geo_json_source: Source, event: string, properties: JsValue? = none) -> Source =
+    "(geo_json_source, event, properties) => geo_json_source.fire(event, properties)"
+  func geo_json_source_listens(geo_json_source: Source, type: string) -> bool =
+    "(geo_json_source, type) => geo_json_source.listens(type)"
+
+  // `Map`
+  func new_map(options: MapOptions) -> AtlasMap =
+    "(options) => new module.Map({ ...options, ...(options.locale && { locale: Object.fromEntries(options.locale) }) })"
+  func map_scroll_zoom(map: AtlasMap) -> ScrollZoomHandler = "(map) => map.scrollZoom"
+  func map_show_tile_boundaries(map: AtlasMap) -> bool = "(map) => map.showTileBoundaries"
+  func map_set_show_tile_boundaries(map: AtlasMap, show_tile_boundaries: bool) =
+    "(map, show_tile_boundaries) => { map.showTileBoundaries = show_tile_boundaries }"
+  func map_version(map: AtlasMap) -> string = "(map) => map.version"
+  func map_get_zoom(map: AtlasMap) -> float = "(map) => map.getZoom()"
+
+  /// Zooms at once.
+  func map_set_zoom(map: AtlasMap, zoom: float) -> AtlasMap = "(map, zoom) => map.setZoom(zoom)"
+
+  func map_get_center(map: AtlasMap) -> LngLat = "(map) => map.getCenter()"
+  func map_set_center(map: AtlasMap, center: LngLat) -> AtlasMap = "(map, center) => map.setCenter(center)"
+
+  /// Moves, and zooms on the way.
+  func map_ease_to(map: AtlasMap, options: MapEaseToOptions) -> AtlasMap =
+    "(map, options) => map.easeTo(options)"
+
+  func map_project(map: AtlasMap, lng_lat: LngLat) -> AtlasPoint = "(map, lng_lat) => map.project(lng_lat)"
+
+  /// `position` is `top-left` or `top-right`.
+  func map_add_control(map: AtlasMap, control: Control, position: string? = none) -> AtlasMap =
+    "(map, control, position) => map.addControl(control, position)"
+
+  /// `source` is the package's `SourceSpecification`, as JSON.
+  func map_add_source(map: AtlasMap, id: string, source: JsValue) -> AtlasMap =
+    "(map, id, source) => map.addSource(id, source)"
+
+  func map_get_source(map: AtlasMap, id: string) -> Source? = "(map, id) => map.getSource(id)"
+  func map_remove_source(map: AtlasMap, id: string) -> AtlasMap = "(map, id) => map.removeSource(id)"
+
+  /// `layer` is the package's `LayerSpecification`, as JSON.
+  func map_add_layer(map: AtlasMap, layer: JsValue, before_id: string? = none) -> AtlasMap =
+    "(map, layer, before_id) => map.addLayer(layer, before_id)"
+
+  func map_get_style(map: AtlasMap) -> StyleSpecification =
+    "(map) => ((it) => ({ name: it.name, sources: new Map(Object.entries(it.sources)), layers: it.layers }))(map.getStyle())"
+  async func map_load_image(map: AtlasMap, url: string) -> Result<MapLoadImageResult, string> =
+    "(map, url) => map.loadImage(url)"
+  func map_update_image(map: AtlasMap, id: string, image_: Bytes) -> Result<void, string> =
+    "(map, id, image_) => map.updateImage(id, image_)"
+  func map_on_load(map: AtlasMap, listener: (MapEvent) -> void) -> Subscription =
+    "(map, listener) => map.on('load', listener)"
+  func map_on_load_for_layer(map: AtlasMap, layer: string, listener: (MapEvent) -> void) -> Subscription =
+    "(map, layer, listener) => map.on('load', layer, listener)"
+  func map_on_click(map: AtlasMap, listener: (MapMouseEvent) -> void) -> Subscription =
+    "(map, listener) => map.on('click', listener)"
+  func map_on_click_for_layer(
+    map: AtlasMap,
+    layer: string,
+    listener: (MapMouseEvent) -> void,
+  ) -> Subscription = "(map, layer, listener) => map.on('click', layer, listener)"
+  func map_on_move(map: AtlasMap, listener: (MapEvent) -> void) -> Subscription =
+    "(map, listener) => map.on('move', listener)"
+  func map_on_move_for_layer(map: AtlasMap, layer: string, listener: (MapEvent) -> void) -> Subscription =
+    "(map, layer, listener) => map.on('move', layer, listener)"
+  func map_on(map: AtlasMap, type: string, listener: (JsValue) -> void) -> Subscription =
+    "(map, type, listener) => map.on(type, listener)"
+  func map_loaded(map: AtlasMap) -> bool = "(map) => map.loaded()"
+
+  /// Takes the map out of the page.
+  func map_remove(map: AtlasMap) = "(map) => map.remove()"
+
+  func map_resize(map: AtlasMap) -> AtlasMap = "(map) => map.resize()"
+  func map_fire(map: AtlasMap, event: string, properties: JsValue? = none) -> AtlasMap =
+    "(map, event, properties) => map.fire(event, properties)"
+  func map_listens(map: AtlasMap, type: string) -> bool = "(map, type) => map.listens(type)"
+
+  // `NavigationControl`
+  func new_navigation_control(options: NavigationControlOptions? = none) -> Control =
+    "(options) => new module.NavigationControl(options)"
+
+  // `ScrollZoomHandler`
+  func scroll_zoom_handler_enable(scroll_zoom_handler: ScrollZoomHandler) =
+    "(scroll_zoom_handler) => scroll_zoom_handler.enable()"
+  func scroll_zoom_handler_disable(scroll_zoom_handler: ScrollZoomHandler) =
+    "(scroll_zoom_handler) => scroll_zoom_handler.disable()"
+  func scroll_zoom_handler_is_enabled(scroll_zoom_handler: ScrollZoomHandler) -> bool =
+    "(scroll_zoom_handler) => scroll_zoom_handler.isEnabled()"
+
+  // `Control`
+  func control_on_add(control: Control, map: AtlasMap) = "(control, map) => { control.onAdd(map) }"
+  func control_on_remove(control: Control, map: AtlasMap) = "(control, map) => control.onRemove(map)"
+
+  // `Source`
+  func source_type(source: Source) -> string = "(source) => source.type"
+  func source_id(source: Source) -> string = "(source) => source.id"
+  func source_loaded(source: Source) -> bool = "(source) => source.loaded()"
+
+  // `Subscription`
+  func subscription_unsubscribe(subscription: Subscription) = "(subscription) => subscription.unsubscribe()"
+
+  // `MapMouseEvent`
+
+  /// Where the mouse is on the map.
+  func map_mouse_event_lng_lat(map_mouse_event: MapMouseEvent) -> LngLat =
+    "(map_mouse_event) => map_mouse_event.lngLat"
+
+  func map_mouse_event_point(map_mouse_event: MapMouseEvent) -> AtlasPoint =
+    "(map_mouse_event) => map_mouse_event.point"
+  func map_mouse_event_prevent_default(map_mouse_event: MapMouseEvent) =
+    "(map_mouse_event) => map_mouse_event.preventDefault()"
+  func map_mouse_event_type(map_mouse_event: MapMouseEvent) -> string =
+    "(map_mouse_event) => map_mouse_event.type"
+  func map_mouse_event_target(map_mouse_event: MapMouseEvent) -> AtlasMap =
+    "(map_mouse_event) => map_mouse_event.target"
+}
+
+// Left out:
+// - keeps a function that gives a result, which can only be called during the call it is given to: `new
+//   Map(transformRequest)`, `Map.easeTo(easing)`
+// - takes a listener away by its function, which is another one for JavaScript each time: `Map.off`,
+//   `GeoJSONSource.off`
+// - takes or gives functions inside of something else: `MapOptions.transformRequest`,
+//   `MapEaseToOptions.easing`
+// - hears an event once or first, for which there is a function without that: `Map.once`
+// - is deprecated: `Map.fit`
+// - needs something that nothing here gives: `Evented`
+// - gives something that nothing here takes: `MapMouseEvent.originalEvent`
+// - takes or gives an object of the browser or of Node: `MapOptions.canvasContextAttributes`

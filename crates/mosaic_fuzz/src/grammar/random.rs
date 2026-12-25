@@ -45,7 +45,7 @@ const LOWER: [&str; 34] = [
     "component",
 ];
 const UPPER: [&str; 5] = ["A", "Row", "Text", "É", "T2"];
-const NUMBERS: [&str; 14] = [
+const NUMBERS: [&str; 16] = [
     "0",
     "1",
     "42",
@@ -60,8 +60,10 @@ const NUMBERS: [&str; 14] = [
     "1.5x",
     "18446744073709551615",
     "4kb",
+    "0b",
+    "2gb",
 ];
-const STRINGS: [&str; 8] = [
+const STRINGS: [&str; 11] = [
     "\"\"",
     "\"a b\"",
     "\"\\n\\u{1f600}\"",
@@ -70,6 +72,9 @@ const STRINGS: [&str; 8] = [
     "\"// no\"",
     "\"é名\"",
     "\"\\$a\"",
+    "#\"\\d \"${a}\" $b\"#",
+    "##\"\"#\"##",
+    "#\"\"\"\n  \\ \"\n    a\"\"\"#",
 ];
 const CHARS: [&str; 5] = ["'a'", "'\\''", "' '", "'名'", "'\\u{0}'"];
 const COLORS: [&str; 2] = ["#ff00aa", "#11223344"];

@@ -184,7 +184,11 @@ impl<'a> Body<'_, 'a> {
     fn duplicate_keys(&mut self, entries: &[(ast::Expr, ast::Expr)]) {
         let mut seen: Map<String, Span> = Map::default();
         for (key, _) in entries {
-            let text = match &key.kind {
+            let mut written = key;
+            while let ast::ExprKind::Raw(inner) = &written.kind {
+                written = inner;
+            }
+            let text = match &written.kind {
                 ast::ExprKind::Str(parts) => match &parts[..] {
                     [] => String::from("\""),
                     [ast::StrPart::Text(text)] => format!("\"{text}"),

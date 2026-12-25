@@ -478,11 +478,7 @@ impl<'p> Plan<'p> {
                 }),
                 View::Comp(usage) => out.push(Item {
                     what: What::Use(self.use_at(usage)),
-                    count: if usage
-                        .props
-                        .iter()
-                        .any(|(_, code)| self.needs_size(comp, code))
-                    {
+                    count: if usage.props.iter().any(|(_, code)| code.needs_size) {
                         count.maybe()
                     } else {
                         count
@@ -502,15 +498,12 @@ impl<'p> Plan<'p> {
                     self.add_items(comp, block(*body), Count::Many, seen, out);
                 }
                 View::ProvideContext { value, body, .. } => {
-                    let waits = self.needs_size(comp, value);
+                    let waits = value.needs_size;
                     let count = if waits { count.maybe() } else { count };
                     self.add_items(comp, block(*body), count, seen, out);
                 }
                 View::ProvideService { value, body, .. } => {
-                    let waits = value
-                        .props
-                        .iter()
-                        .any(|(_, code)| self.needs_size(comp, code));
+                    let waits = value.props.iter().any(|(_, code)| code.needs_size);
                     let count = if waits { count.maybe() } else { count };
                     self.add_items(comp, block(*body), count, seen, out);
                 }
@@ -519,11 +512,6 @@ impl<'p> Plan<'p> {
                 }
             }
         }
-    }
-
-    /// Whether nothing is there until the size of the component is known.
-    fn needs_size(&self, comp: CompId, code: &mosaic_ir::Code) -> bool {
-        mosaic_ir::text::needs_size(self.program, comp, &code.expr).is_some()
     }
 
     /// What a view value can be.

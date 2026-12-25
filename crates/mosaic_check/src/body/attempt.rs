@@ -69,11 +69,7 @@ pub(super) struct Start {
 impl<'a> Body<'_, 'a> {
     /// Checks the expression at `span` in one way after the other, until there is no mistake in it. If there is one each time,
     /// what the last way has found stays.
-    pub(super) fn first_right(
-        &mut self,
-        span: Span,
-        ways: &[&dyn Fn(&mut Self) -> Expr],
-    ) -> Expr {
+    pub(super) fn first_right(&mut self, span: Span, ways: &[&dyn Fn(&mut Self) -> Expr]) -> Expr {
         let (last, others) = ways.split_last().expect("there is a way");
         self.attempts.enter(span);
         let mut right = None;

@@ -53,8 +53,23 @@ fn every_template_is_right() {
 fn a_name_is_never_in_the_way() {
     let folder = TestFolder::new(&[]);
     let names = [
-        "app", "glass", "page", "button", "row", "text", "main", "article", "home", "3d view",
-        "my app", "庭", "it's \"$100\" {now} \\", "import", "none", "list", "color",
+        "app",
+        "glass",
+        "page",
+        "button",
+        "row",
+        "text",
+        "main",
+        "article",
+        "home",
+        "3d view",
+        "my app",
+        "庭",
+        "it's \"$100\" {now} \\",
+        "import",
+        "none",
+        "list",
+        "color",
     ];
     for template in NAMES {
         for name in names {

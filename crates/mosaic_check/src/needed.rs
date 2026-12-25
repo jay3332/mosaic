@@ -272,7 +272,7 @@ fn default(param: &Param) -> Option<Span> {
 fn type_members(members: &[TypeMember], out: &mut Vec<Span>) {
     for member in members {
         match member {
-            TypeMember::Const(_, of) => constant(of, out),
+            TypeMember::Const { decl: of, .. } => constant(of, out),
             TypeMember::Computed { value, .. } => out.extend(value.iter().map(|v| v.span)),
             TypeMember::Func(of) => func(of, out),
         }
@@ -288,6 +288,7 @@ fn members(members: &[Member], is_service: bool, out: &mut Vec<Span>) {
             MemberKind::State(of) | MemberKind::Computed { decl: of, .. } if is_service => {
                 constant(of, out);
             }
+            MemberKind::Open { .. } => {}
             MemberKind::Func(of) if is_service => func(of, out),
             _ => out.push(member.span),
         }

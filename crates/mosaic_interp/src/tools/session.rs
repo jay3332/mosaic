@@ -6,7 +6,7 @@ use std::rc::Rc;
 use mosaic_base::json::Json;
 use mosaic_ir::{CellId, CompId, Program, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
-use mosaic_scene::{Checks, Host, Input, NodeId, Problem, Scene, Size};
+use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
 
 use super::action::Action;
 use super::outside::{Player, Recorder};
@@ -476,6 +476,14 @@ impl Session {
         platform.downcast_mut()
     }
 
+    /// The value of a token such as `font.body` in the theme of the window. Nothing if there is no such token, or its value stops.
+    pub fn token(&mut self, name: &str) -> Option<Data> {
+        let mut tokens = self.program.tokens.iter_enumerated();
+        let (id, token) = tokens.find(|(_, token)| token.name.as_str() == name)?;
+        let value = self.runtime.token_at(None, id).ok()?;
+        Data::of(&self.program, token.ty, &value)
+    }
+
     /// The time of the program, in ms since its start.
     pub fn now(&self) -> f64 {
         self.runtime.time_now()
@@ -494,6 +502,11 @@ impl Session {
     /// The numbers of the open windows.
     pub fn windows(&self) -> Vec<u32> {
         self.runtime.windows().collect()
+    }
+
+    /// The window that everything is about.
+    pub fn window(&self) -> u32 {
+        self.window
     }
 
     /// The window that everything is about from now on. False if it isn't open.
@@ -523,6 +536,12 @@ impl Session {
     /// What is on the screen as a tree with places, sizes and words, where components have their names.
     pub fn tree(&self) -> String {
         self.runtime.tree_of(self.window)
+    }
+
+    /// The same as values, to give it another form. `name` gets the components whose outermost view something is, from the
+    /// outermost to the innermost.
+    pub fn lines(&self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
+        self.runtime.lines_of(self.window, name)
     }
 
     /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
@@ -572,6 +591,10 @@ impl testing::Window for Session {
             },
         );
         self.runtime.settle_now()
+    }
+
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.runtime.pass(by)
     }
 }
 
@@ -737,7 +760,7 @@ fn given(runtime: &mut Runtime, ty: TyId, value: &Given) -> Result<Value, Wrong>
                 func: mosaic_ir::FuncId(0),
                 span: Default::default(),
             };
-            let read = crate::json::decode(&mut cx, ty, &json.to_string());
+            let read = crate::json::decode(&mut cx, ty, &json.to_string(), Default::default());
             match read.map_err(|trap| Wrong(trap.message().to_owned()))? {
                 Value::Enum(0, parts) => Ok(parts.as_slice()[0].clone()),
                 Value::Enum(_, parts) => Err(Wrong(json_error(parts.as_slice()))),

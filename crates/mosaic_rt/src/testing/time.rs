@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::ptr;
 
 use super::random::Random;
-use super::{At, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state};
+use super::{
+    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
+};
 use crate::abi::Op;
 use crate::core::mos_finished;
 use crate::ops::Ticket;
@@ -90,22 +92,36 @@ pub(super) fn of_window(window: usize) -> f64 {
 fn next_moment(clock: *const Inst) -> Option<f64> {
     let (timer, windows) = state(|state| {
         state.time.forget_dropped();
-        let own = state.time.timers.iter().filter(|timer| timer.clock == clock);
-        let timer = own.map(|timer| timer.due).filter(|due| *due < f64::INFINITY);
+        let own = state
+            .time
+            .timers
+            .iter()
+            .filter(|timer| timer.clock == clock);
+        let timer = own
+            .map(|timer| timer.due)
+            .filter(|due| *due < f64::INFINITY);
         let windows: Vec<_> = state.windows.iter().map(|shown| shown.next).collect();
         (timer.reduce(f64::min), windows)
     });
     let frames = windows.into_iter().enumerate();
     let frames = frames.filter(|(window, next)| next.is_some() && clock_of(*window) == clock);
-    frames.filter_map(|(_, next)| next).chain(timer).reduce(f64::min)
+    frames
+        .filter_map(|(_, next)| next)
+        .chain(timer)
+        .reduce(f64::min)
 }
 
 /// Lets the timers go on that are due by the clock. Each is a turn. Those that these turns add wait.
 fn fire(clock: *const Inst) {
     let now = time_of(clock);
     let mut due: Vec<(f64, Ticket, bool)> = state(|state| {
-        let own = state.time.timers.iter().filter(|timer| timer.clock == clock && timer.due <= now);
-        own.map(|timer| (timer.due, timer.ticket, timer.is_frame)).collect()
+        let own = state
+            .time
+            .timers
+            .iter()
+            .filter(|timer| timer.clock == clock && timer.due <= now);
+        own.map(|timer| (timer.due, timer.ticket, timer.is_frame))
+            .collect()
     });
     // Those that are due at the same time go on in the order in which they were started.
     due.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -158,6 +174,18 @@ fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
     }
     set(target);
     do_what_is_left().map(drop)
+}
+
+/// Lets time pass for a window, in ms.
+pub(super) fn pass_in(window: usize, by: f64) -> Result<(), Trap> {
+    let clock = clock_of(window);
+    if clock.is_null() {
+        return Err(Trap::new(
+            Code::TestWaits,
+            "no time can pass: the clock of this view isn't a `TestClock`",
+        ));
+    }
+    advance(clock, by)
 }
 
 // The functions of `mosaic/test.h`. `clock` and `random` are instances of `TestClock` and `TestRandom`.

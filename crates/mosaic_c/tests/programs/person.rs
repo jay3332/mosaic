@@ -5,7 +5,9 @@ use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::rc::Rc;
 
-use mosaic_interp::platform::{Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request};
+use mosaic_interp::platform::{
+    Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request,
+};
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
 use mosaic_ir::Program;
 use mosaic_paint::{Pixmap, Renderer};
@@ -49,8 +51,9 @@ impl World {
             Request::ListFolder(path) if path.starts_with('/') => {
                 let names = std::fs::read_dir(path.as_str()).map(|all| {
                     let names = all.flatten().map(|entry| entry.file_name());
-                    let mut names: Vec<_> =
-                        names.map(|name| name.to_string_lossy().into_owned()).collect();
+                    let mut names: Vec<_> = names
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .collect();
                     names.sort();
                     names.iter().map(|name| Str::new(name)).collect()
                 });

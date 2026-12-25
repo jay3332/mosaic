@@ -263,7 +263,7 @@ component App { Text(if dark { "night" } else { "day" }) }
         ("terminal", 0xe0ff_e0ff, 0x0020_00ff),
     ] {
         let mut shown = Shown::on(name, source, common::options());
-        assert_eq!(shown.rt.window_scene(0).backdrop(), light, "{name}");
+        assert_eq!(shown.rt.window_scene(0).backdrop(), Some(light), "{name}");
         assert_eq!(shown.labels(0), "day");
         shown.rt.set_look(Look {
             dark: true,
@@ -271,7 +271,7 @@ component App { Text(if dark { "night" } else { "day" }) }
             rtl: false,
         });
         shown.frame(16.0);
-        assert_eq!(shown.rt.window_scene(0).backdrop(), dark, "{name}");
+        assert_eq!(shown.rt.window_scene(0).backdrop(), Some(dark), "{name}");
         assert_eq!(shown.labels(0), "night");
     }
 }

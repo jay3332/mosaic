@@ -61,6 +61,7 @@ impl<'a> Body<'_, 'a> {
             locals: value.locals.clone(),
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         let mut set = |rank: usize, prop: PropId, expr: Expr| {
             let value = with(expr);
@@ -116,19 +117,28 @@ impl<'a> Body<'_, 'a> {
                     set(0, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
             }
-            "border_top" | "border_end" | "border_bottom" | "border_start" => {
+            "border_x" | "border_y" | "border_top" | "border_end" | "border_bottom"
+            | "border_start" => {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                let edge = match name.as_str() {
-                    "border_top" => 0,
-                    "border_end" => 1,
-                    "border_bottom" => 2,
-                    _ => 3,
+                let (rank, edges): (_, &[usize]) = match name.as_str() {
+                    "border_x" => (1, &[1, 3]),
+                    "border_y" => (1, &[0, 2]),
+                    "border_top" => (2, &[0]),
+                    "border_end" => (2, &[1]),
+                    "border_bottom" => (2, &[2]),
+                    _ => (2, &[3]),
                 };
-                set(1, P::BORDER_WIDTHS[edge], px(1));
-                set(1, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
-                set(1, P::BORDER_STYLES[edge], part(whole, 2, style));
+                for &edge in edges {
+                    set(rank, P::BORDER_WIDTHS[edge], px(1));
+                    set(
+                        rank,
+                        P::BORDER_COLORS[edge],
+                        part(whole, 0, TypeTable::COLOR),
+                    );
+                    set(rank, P::BORDER_STYLES[edge], part(whole, 2, style));
+                }
             }
             "label" => {
                 for (prop, value) in self.label(&value) {
@@ -151,6 +161,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         let yes = Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, span);
         match &whole.kind {
@@ -270,6 +281,7 @@ impl<'a> Body<'_, 'a> {
         ranked: &mut Ranked,
         own: &mut Vec<Own>,
     ) {
+        self.raw_in_branches(value);
         if name.name == Symbol::EMPTY {
             self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
             return;
@@ -327,7 +339,9 @@ impl<'a> Body<'_, 'a> {
         if self.is_template() {
             self.c.unfit_value(value, reported, "template.property");
         }
-        if !raw {
+        if raw {
+            self.c.notes.raw(value);
+        } else {
             self.written_out(name, value, &code.expr);
         }
         code

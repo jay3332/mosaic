@@ -1,0 +1,11 @@
+import nanoid.{ customAlphabet, custom_alphabet_function_call, nanoid }
+
+func run_long() -> int needs { } = nanoid().count
+
+func run_short() -> int needs { } = nanoid(10.0).count
+
+func run_alphabet() -> string needs { } = custom_alphabet_function_call(customAlphabet("a", 5.0))
+
+// run_alphabet: aaaaa
+// run_long: 21
+// run_short: 10

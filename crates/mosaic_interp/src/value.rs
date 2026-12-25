@@ -29,6 +29,9 @@ use mosaic_ir::ThemeId;
 use mosaic_scene::{NodeId, Str};
 
 pub use compare::{compare, equal, hash, identical, same_key, unchanged};
+pub(crate) use compare::{
+    equal_or_shared, float_bits, identical_at_a_look, identical_in, same_image,
+};
 pub use fields::Fields;
 pub use func::{Block, Callee, Closure, View};
 pub use list::{List, ListIter, MOST_BYTES, MOST_ITEMS, room_for};
@@ -96,6 +99,8 @@ pub enum Handle {
     Canvas,
     /// A `Child` of the `layout` that runs, by position; see [`crate::Cx::children`].
     Child(ChildHandle),
+    /// `Layer`: what is behind the effect whose `pixel` runs; see [`crate::Cx::behind`].
+    Behind,
     /// `TestView`: the number of the window.
     TestView(u32),
     /// `Found`: a node of the window of a test.
@@ -139,8 +144,26 @@ pub enum Image {
     Url(Str),
     /// `image.bytes`
     Bytes(List),
+    /// `image.pixels`: how many are in a row, and their colors.
+    Pixels(i32, List),
+    /// `image.values`: how many are in a row, and all of them.
+    Values(i32, List),
     /// `asset`: a file of the program.
     Asset(Str),
+}
+
+/// What is shared, for changing it. The same as [`Rc::make_mut`], but nothing here has weak references, and copying is out of the way.
+#[inline]
+fn own<T: Clone>(shared: &mut Rc<T>) -> &mut T {
+    #[cold]
+    #[inline(never)]
+    fn copy<T: Clone>(shared: &mut Rc<T>) {
+        *shared = Rc::new(T::clone(shared));
+    }
+    if Rc::get_mut(shared).is_none() {
+        copy(shared);
+    }
+    Rc::get_mut(shared).expect("a copy belongs to nobody else")
 }
 
 impl Value {
@@ -259,6 +282,12 @@ fn wrong(value: &Value, wanted: &str) -> ! {
     )
 }
 
+#[cold]
+#[track_caller]
+fn no_part(at: usize) -> ! {
+    panic!("no part {at} in a struct")
+}
+
 accessors! {
     /// The value of a `bool`.
     as_bool: Value::Bool(v) => *v, bool;
@@ -354,6 +383,80 @@ impl Value {
         }
     }
 
+    /// A part of a struct or tuple.
+    ///
+    /// # Panics
+    /// When it is something else, or has no such part.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn part(&self, at: usize) -> &Value {
+        match self {
+            Self::Struct(parts) => match parts.part(at) {
+                Some(part) => part,
+                None => no_part(at),
+            },
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// The same for changing it. The parts are copied first if they are shared.
+    ///
+    /// # Panics
+    /// When it is something else, or has no such part.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn part_mut(&mut self, at: usize) -> &mut Value {
+        match self {
+            Self::Struct(parts) => match parts.part_mut(at) {
+                Some(part) => part,
+                None => no_part(at),
+            },
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// The parts of a struct or tuple, with perhaps [`Value::Void`] after the last one.
+    ///
+    /// # Panics
+    /// When it is something else.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn places(&self) -> &[Self] {
+        match self {
+            Self::Struct(parts) => parts.places(),
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// The same for changing them. They are copied first if they are shared.
+    ///
+    /// # Panics
+    /// When it is something else.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn places_mut(&mut self) -> &mut [Self] {
+        match self {
+            Self::Struct(parts) => parts.places_mut(),
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// Puts another value here. What was here is mostly something that nobody counts, and then there is nothing to let go of.
+    #[inline]
+    pub(crate) fn put(&mut self, value: Self) {
+        match self {
+            Self::Void
+            | Self::None
+            | Self::Bool(_)
+            | Self::Int(_)
+            | Self::UInt64(_)
+            | Self::Float(_)
+            | Self::Char(_)
+            | Self::Color(_) => std::mem::forget(std::mem::replace(self, value)),
+            _ => *self = value,
+        }
+    }
+
     /// Takes the value, leaving [`Value::Void`].
     #[inline]
     pub fn take(&mut self) -> Self {
@@ -421,6 +524,12 @@ impl fmt::Debug for Value {
             Self::Image(image) => match &**image {
                 Image::Url(url) => write!(f, "image.url({url:?})"),
                 Image::Bytes(bytes) => write!(f, "image.bytes({} bytes)", bytes.len()),
+                Image::Pixels(width, colors) => {
+                    write!(f, "image.pixels({} bytes, width: {width})", colors.len())
+                }
+                Image::Values(width, values) => {
+                    write!(f, "image.values({} numbers, width: {width})", values.len())
+                }
                 Image::Asset(path) => write!(f, "asset({path:?})"),
             },
             Self::Theme(theme) => theme.fmt(f),

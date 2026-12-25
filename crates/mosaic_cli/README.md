@@ -24,6 +24,7 @@ cargo run -p mosaic_cli -- check garden --watch
 1. Write what it does in `mosaic_tools`, as a function that gives a value with the trait `Answer` or a `Failure`.
 2. Add an entry to `COMMANDS`, and a function that takes the `Call` and gives that value to `Output::answer`. Help, completion, suggestions for
    misspelled words, `--json`, colors and the number that the program ends with follow from that.
+   A command that shows a program takes its options from `commands/seeing.rs`, where those for what is around it are defined once.
 3. Test it in `tests/program/`, which runs the real program in folders of its own.
 
 A command that waits for something else to exist isn't in the table until it does. `MISSING` in `src/arguments.rs` says what helps until then; a test fails

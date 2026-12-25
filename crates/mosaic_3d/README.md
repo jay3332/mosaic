@@ -30,7 +30,8 @@ Lengths have no unit, though those of lights and of glTF are meant as meters. Y 
 - **Materials** as in glTF: color, roughness, metal, reflection, varnish, light of their own, and textures for color, relief, roughness, metal, occlusion and
   light. They cover all, are cut out, cover partly, are glass, or add light. `plain` ones ignore light, for labels and data.
 - **Lights**: sun, point, spot and rectangle. Each has a size, which makes shadows soft and reflections large. At most 32 count for one picture, the
-  strongest ones. A sun has up to four shadows for different distances, and a point six.
+  strongest ones. A sun has up to four shadows for different distances, and a point six. All shadows of a picture together can show 4 million things; lights
+  beyond that cast none.
 - **Environments**: a studio, a sky, one color, or a panorama in Radiance's format (`.hdr`).
 - **Particles** are computed from the time and a number alone. Any moment can be shown, also backwards, and tests see the same ones each time.
 - **Movement**: bones and forms, clips that are mixed and faded, steps, lines and curves.
@@ -58,6 +59,13 @@ What isn't there, and what happens instead:
 
 Files may come from strangers. Whatever is in them, the result is a model or an error, and at most 1 GB is used. `file` is asked for names that the file
 chose, so check them.
+
+- The 1 GB is counted before memory is taken. It includes the text itself, every place in which a mesh is, and the copy that each place with bones or forms
+  bends for itself, so a model that is read can also be painted.
+- An object of the text may have 256 names. `extras` and unknown extensions may have more.
+- How long a picture takes isn't limited. A file of less than 1 kB can ask for 30,000 see-through triangles over each other. On a processor they took 25
+  seconds for a picture of 160 by 120 pixels, so paint models of strangers where this can be stopped.
+- Panoramas may have 67 million pixels, and fewer if they are very narrow.
 
 ## How it paints
 
@@ -104,12 +112,12 @@ processor:
 | 1,024 boxes, each a thing of its own | 1 | 127 kB | 0.20 ms | 0.26 ms |
 | 10,000 boxes, each a thing of its own | 1 | 1.2 MB | 3.7 ms | 4.1 ms |
 
-What moves casts a shadow only among the boxes. Nobody has measured a real graphics card yet.
+What moves casts a shadow only among the boxes.
 
 A picture of 1920 by 1080 pixels with `MEDIUM` takes 84 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, and 1 MB
 for what is around.
 
-`speed` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
+`speed` without an argument measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
 
 | Scene | `LOW` | `MEDIUM` | `HIGH` |
 | --- | ---: | ---: | ---: |
@@ -117,6 +125,21 @@ for what is around.
 | A point, a spot and a rectangle of light | 296, 71 | 675, 166 | 1056, 296 |
 | Glass, holes, reliefs | 410, 94 | 542, 132 | 650, 158 |
 | Particles and an arm | 440, 115 | 594, 152 | 770, 217 |
+
+`speed driver` paints with a real card and with `Painter` in turns. 1920 by 1080 pixels, in milliseconds, on an RTX PRO 6000 Blackwell Max-Q (OpenGL, driver
+580.159.04) and with eight threads of a Xeon w5-2465X, 25 December 2026. The middle of 60 frames by the clock of the card, when nothing changes, and when
+something small moves, so that shadows are painted again; and of 10 pictures of `Painter`. The program had 12 threads with low priority and at most a third of
+the card, which stayed at 180 of 2,280 MHz all the time:
+
+| Scene | The card: `LOW` | `MEDIUM` | `HIGH` | `Painter`: `LOW` | `MEDIUM` | `HIGH` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 14 balls in the sun | 0.23, 0.24 | 0.41, 0.44 | 0.56, 0.61 | 204 | 268 | 402 |
+| A point, a spot and a rectangle of light | 0.32, 0.33 | 0.48, 0.50 | 0.99, 1.03 | 154 | 365 | 651 |
+| Glass, holes, reliefs | 0.37, 0.40 | 0.43, 0.45 | 0.52, 0.56 | 203 | 272 | 382 |
+| Particles and an arm | 0.28, 0.29 | 0.32, 0.34 | 0.38, 0.41 | 239 | 344 | 419 |
+
+So even a sleeping card has time for each of them in `HIGH`, and is 460 to 1,030 times faster than `Painter`, which is for single pictures. The commands take
+0.03 to 0.3 ms of the processor. Smaller pictures, one thread and the spreads are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
 
 Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread, the same machine). A million vertices of 24 bytes take
 about 40 ms.
@@ -132,6 +155,7 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
 | `same` | Paints scenes with both painters and compares them |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
+| `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |
 
 - `PICTURES=<folder>` saves what `same` paints.

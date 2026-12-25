@@ -113,13 +113,20 @@ MOS_LOCAL void {name}_leave({name} *c) {{
 
     pub(super) fn use_head(&self, needs: &mut Needs, service: ServiceId) -> String {
         let ty = self.service_ty(needs, service);
-        format!("{ty} *{}(mos_frame *up, uint32_t pos)", self.use_name(service))
+        format!(
+            "{ty} *{}(mos_frame *up, uint32_t pos)",
+            self.use_name(service)
+        )
     }
 
     /// The name of a cell or function in the table of a service.
     pub(super) fn service_member(&self, service: ServiceId, n: u32, is_cell: bool) -> &str {
         let (cells, methods) = &self.members[service];
-        if is_cell { &cells[n as usize] } else { &methods[n as usize] }
+        if is_cell {
+            &cells[n as usize]
+        } else {
+            &methods[n as usize]
+        }
     }
 
     /// The instance of a service that the whole program uses, for code that is in no component.
@@ -163,7 +170,11 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         needs.add(Item::Func(func));
         needs.add(Item::Inst(plan.id));
         let f = &cx.program.funcs[func];
-        let mut all: Vec<String> = cx.has_instance(func).then(|| pointer.to_owned()).into_iter().collect();
+        let mut all: Vec<String> = cx
+            .has_instance(func)
+            .then(|| pointer.to_owned())
+            .into_iter()
+            .collect();
         for (p, (param, arg)) in cx.params(func).iter().zip(args).enumerate() {
             let ty = f.locals[LocalId(f.captures + p as u32)].ty;
             all.push(if *param == crate::context::Param::Given {
@@ -185,7 +196,9 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         let name = &self.service_names[service];
         let ty = self.service_ty(&mut t.needs, service);
         if let Some(number) = self.number(LinkTo::Service(service)) {
-            t.line(&format!("const void *found = mos_provided(up, pos, {number});"));
+            t.line(&format!(
+                "const void *found = mos_provided(up, pos, {number});"
+            ));
             t.line(&format!("if (found) return ({ty} *)(uintptr_t)found;"));
         } else {
             t.line("MOS_UNUSED(up), MOS_UNUSED(pos);");
@@ -197,11 +210,9 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         let provided = (app.iter().flat_map(|app| &app.provides)).find(|(s, _)| *s == service);
         let comp = provided.map(|(_, p)| p.comp).or(of.default);
         let Some(plan) = comp.and_then(|comp| self.plan_of(comp)) else {
-            let what = format!("nothing provides the service `{}`", of.name);
+            // Only what views provide counts, and the checker saw that there is always one.
             t.line(&format!(
-                "mos_stop(\"program.unsupported\", {}, {}, {});",
-                crate::code::quoted(&what),
-                what.len(),
+                "mos_stop(\"service.none\", \"\", 0, {});",
                 cx.at(of.span)
             ));
             out.need_all(cx, &t.needs);
@@ -234,7 +245,12 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         args.extend(plan.arguments(self, &mut t, |cell| {
             (values.iter().find(|(c, _)| *c == cell)).map(|(_, value)| value.text.clone())
         }));
-        t.line(&format!("{} *self = {}({});", plan.name, plan.new, args.join(", ")));
+        t.line(&format!(
+            "{} *self = {}({});",
+            plan.name,
+            plan.new,
+            args.join(", ")
+        ));
         t.line("starts = false;");
         t.line(&format!("mos_global_add(&self->inst, &{name}_made);"));
         t.line(&format!("{name}_made = self;"));
@@ -326,7 +342,11 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         let mut lines = String::new();
         for n in 0..of.cells.len() as u32 {
             let member = format!("(*{})", self.service_member(service, n, true));
-            _ = writeln!(lines, "  {};", self.cell_head(&mut needs, service, n, &member));
+            _ = writeln!(
+                lines,
+                "  {};",
+                self.cell_head(&mut needs, service, n, &member)
+            );
         }
         let first = self.implementations[service].first().copied();
         let implements = first.and_then(|c| cx.program.comps[c].implements.as_ref());
@@ -483,13 +503,7 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         self.sheet.define_style(&self.stand_in(plan.id), &style)
     }
 
-    fn root_sizes(
-        &self,
-        plan: &Plan<'p>,
-        views: &[Piece<'p>],
-        found: &mut Vec<Sizes>,
-        depth: u32,
-    ) {
+    fn root_sizes(&self, plan: &Plan<'p>, views: &[Piece<'p>], found: &mut Vec<Sizes>, depth: u32) {
         for piece in views {
             match piece {
                 Piece::Node(node) => found.push(self.sizes_of(node.layer.made.style)),
@@ -527,9 +541,7 @@ MOS_LOCAL void {name}_leave({name} *c) {{
     fn sizes_of(&self, style: mosaic_ir::style::StyleId) -> Sizes {
         use mosaic_ir::style::StyleValue;
         (self.styles.list()[style].base.iter())
-            .filter(|(prop, value)| {
-                SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_))
-            })
+            .filter(|(prop, value)| SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_)))
             .cloned()
             .collect()
     }

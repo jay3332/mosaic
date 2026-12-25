@@ -1,0 +1,115 @@
+//! Places and movements on the board. The board has its own measure, which is a pixel at a zoom of 100%.
+
+/// A place, or the way from one place to another.
+export struct Vec {
+  x: float
+  y: float
+
+  const zero: Vec = Vec(0.0, 0.0)
+
+  /// How far it is from the origin.
+  computed length: float = (x * x + y * y).sqrt()
+
+  func plus(other: Vec) -> Vec = Vec(x + other.x, y + other.y)
+  func minus(other: Vec) -> Vec = Vec(x - other.x, y - other.y)
+  func times(by: float) -> Vec = Vec(x * by, y * by)
+  func distance(other: Vec) -> float = minus(other).length
+  func distance_squared(other: Vec) -> float = (x - other.x) * (x - other.x) + (y - other.y) * (y - other.y)
+  func dot(other: Vec) -> float = x * other.x + y * other.y
+  func cross(other: Vec) -> float = x * other.y - y * other.x
+  /// The angle from this direction to another one, between -π and π.
+  func angle(to: Vec) -> float = cross(to).atan2(dot(to)).radians()
+  /// A quarter turn to the left, as y goes down.
+  computed left: Vec = Vec(y, -x)
+  computed right: Vec = Vec(-y, x)
+  func middle(other: Vec) -> Vec = Vec((x + other.x) / 2.0, (y + other.y) / 2.0)
+  /// The place `t` of the way to `other`.
+  func toward(other: Vec, t: float) -> Vec = Vec(x + (other.x - x) * t, y + (other.y - y) * t)
+  /// The same direction, one long. The origin stays where it is.
+  func unit() -> Vec = if length == 0.0 { self } else { Vec(x / length, y / length) }
+  /// Turned clockwise around `center`, by an angle in radians.
+  func turned(center: Vec, angle: float) -> Vec {
+    // Most elements aren't turned, and sines are slow.
+    if angle == 0.0 { return self }
+    let (sin, cos) = (angle.sin(), angle.cos())
+    return Vec(
+      (x - center.x) * cos - (y - center.y) * sin + center.x,
+      (x - center.x) * sin + (y - center.y) * cos + center.y,
+    )
+  }
+}
+
+/// The part of a line between two places.
+export struct Segment {
+  from: Vec
+  to: Vec
+
+  /// How far a place is from it.
+  func distance(place: Vec) -> float {
+    let way = to.minus(from)
+    let squared = way.dot(way)
+    if squared == 0.0 { return place.distance(from) }
+    let t = (place.minus(from).dot(way) / squared).clamp(0.0, 1.0)
+    return place.distance(from.plus(way.times(t)))
+  }
+
+  /// Where another one crosses it.
+  func crossing(other: Segment) -> Vec? {
+    let (a, b) = (to.minus(from), other.to.minus(other.from))
+    let across = a.cross(b)
+    if across == 0.0 { return none }
+    let start = other.from.minus(from)
+    let (t, u) = (start.cross(b) / across, start.cross(a) / across)
+    return if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 { from.plus(a.times(t)) } else { none }
+  }
+
+  /// How far another one is from it, where they are closest.
+  func gap(other: Segment) -> float = if crossing(other) != none {
+    0.0
+  } else {
+    [distance(other.from), distance(other.to), other.distance(from), other.distance(to)].min()
+  }
+}
+
+/// A box without a turn, from its left top corner to its right bottom corner.
+export struct Bounds {
+  left: float
+  top: float
+  right: float
+  bottom: float
+
+  computed width: float = right - left
+  computed height: float = bottom - top
+  computed center: Vec = Vec((left + right) / 2.0, (top + bottom) / 2.0)
+  computed corners: List<Vec> = [Vec(left, top), Vec(right, top), Vec(right, bottom), Vec(left, bottom)]
+  computed sides: List<Segment> = run(() => {
+    let all = corners
+    return [
+      Segment(all[0], all[1]),
+      Segment(all[1], all[2]),
+      Segment(all[2], all[3]),
+      Segment(all[3], all[0]),
+    ]
+  })
+
+  /// The smallest box around some places.
+  static func around(places: List<Vec>) -> Bounds {
+    var out = Bounds(float.infinity, float.infinity, -float.infinity, -float.infinity)
+    for p in places {
+      out = Bounds(min(out.left, p.x), min(out.top, p.y), max(out.right, p.x), max(out.bottom, p.y))
+    }
+    return if out.left > out.right { Bounds(0.0, 0.0, 0.0, 0.0) } else { out }
+  }
+  /// The smallest box around some boxes.
+  static func around_all(boxes: List<Bounds>) -> Bounds =
+    Bounds.around(boxes.flat_map(b => [Vec(b.left, b.top), Vec(b.right, b.bottom)]))
+
+  func grown(by: float) -> Bounds = Bounds(left - by, top - by, right + by, bottom + by)
+  func moved(by: Vec) -> Bounds = Bounds(left + by.x, top + by.y, right + by.x, bottom + by.y)
+  /// True inside, and on the edge.
+  func contains(place: Vec) -> bool =
+    place.x >= left && place.x <= right && place.y >= top && place.y <= bottom
+  func contains_all(other: Bounds) -> bool = other.corners.all(p => contains(p))
+  func overlaps(other: Bounds) -> bool =
+    left < other.right && right > other.left && top < other.bottom && bottom > other.top
+}

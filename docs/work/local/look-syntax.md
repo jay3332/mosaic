@@ -1,0 +1,154 @@
+# A second look at the syntax
+
+Status: working
+Updated: @NOW@ UTC
+Paths: `crates/mosaic_syntax`, and this report
+
+Three people read the lexer, the parser and the formatter without having written them: (A) as somebody who gives Mosaic a source to do harm with, in the playground or in a package, (B) as somebody whose code is formatted, (C) as somebody who types, makes mistakes and comes from another language. They had 47 findings. Each was seen again with a program that goes wrong, and then corrected in a commit of its own with its test. More came up on the way; they are here too.
+
+All commits are on `local/look-syntax`. A1, B2 and so on are the places in the three lists. The syntax of the language wasn't changed, and there are no new codes for messages.
+
+## Done
+
+### A source could stop the program, or need all memory or time
+
+- **593 bytes used up all memory** (A1, `7d04c9f0`). `x ??= 1`, which Mosaic doesn't have, was read as `x = x ?? 1`, with the target twice in the tree. In a lambda in the target it doubled with each level: 20 levels, 403 bytes, needed 1.8 GB. The target is there once now. `||=`, `&&=`, `|=`, `&=`, `^=` and `<<=` were the same.
+- **Three sources made the parser panic** (A2, A14, `67736f47`; `52e3090e`). `Text(café` without its `)` and with `{ size: 1 }` in the next line cut a letter in half. A closure that isn't closed gave an edit that ends before it starts, and `mosaic fix` applied it. The third wasn't in the lists: a tag such as `<a>` in parameters took messages away that weren't its own. With ASCII letters only, the certain fix wrote into the middle of the name.
+- **`provide a = 1, b = 2, …`** made a tree with one level for each comma, past the limit of 256 (A3, `675be7a0`): 3,000 names, 32 kB, ended the module of the playground. Each counts as a level now, so there is the message about nesting.
+- **Fixes and messages could be hundreds of times larger than the source** (A4, `82796ccc`; A6, A7, `0365c676`): a tag on a line with much white space gave a fix of 256 MB for 64 kB. 4 MB of `,` gave 4,000,000 messages and needed 1.2 GB. A file has 10,000 messages at most now, and the last says that there are more; fixes together write no more than four times the text of the file, and after that messages have none.
+- **At least fifteen forms took time that grew with the square of the length** (A5, `d39bdf51`): `#[] ` many times on one line took 40 s for 512 kB, and for 8 MB it would have been hours. Each place looks only a little ahead now, or remembers what it found. About 100 forms take twice the time for twice the length, up to 8 MB. `long_lines_and_lists` in `tests/nesting.rs` has the forms that were slow.
+
+### A program could look like another one
+
+All in `6584bf9f`, with `src/lexer/hidden.rs`. These are warnings with the code `syntax.character`, because the specification allows the characters there. Whether they should be errors is question 1.
+
+- **Characters that turn the direction of text** in comments and strings (A8, "Trojan Source"): the usual example said nothing. There is a warning if the text isn't turned back before the comment or string ends. Arabic and Hebrew text with characters that belong together has none.
+- **A carriage return alone, U+2028 or U+0085 in a `//` comment** (A9): some editors show a new line there, but for Mosaic it is still the comment. A file with only carriage returns was one comment: "no problems", and nothing in it was read.
+- **Names with parts that nobody sees** (A10): `a` and `a` with U+200D were two names. The joiners that Persian and the languages of India need are allowed.
+- Messages name such a character by its number (`U+2066`), and don't hold it themselves (A11).
+
+### The formatter
+
+- **It panicked** for `import ui.{ // Text }`, an import whose names are all commented out (B2, `f63fb839`), and got lost in `if var x = a`, which the shared branch had corrected already (C5).
+- **It changed what a program means**, or made one that can't be read:
+  - `100 .0`, the first part of a number, became `100.0` (A13, `ae443365`).
+  - `item.parent?` with `.id ?? 0: …` in the next line was joined, and then read as `a ? b : c` (B5, the same commit). `? .` is read as the formatter writes it now.
+  - A carriage return at the end of a piece of a `"""` string was lost (B11, `6f31a9f8`).
+  - `/// …` that belonged to nothing became the documentation of the next declaration (B7, `6369c0bb`).
+- **Formatting a selection** moved a broken import and left the rest of its line, and glued the next item to it or into a comment (A12, B9, `a60c4b84`).
+- **Comments went to something else**: one before a `,` or `;` to the next parameter (B4, `ae443365`), the license below the imports (B6, `6369c0bb`), one at the end of the braces of an import between the names (B8, `f63fb839`), one before `else` too far right, and `=>` was lost before a comment (B12, `f85c9745`).
+- **A second run changed more**, and moved the text of `"""` strings far to the right, when a value in it has a line break (B10, `6f31a9f8`).
+
+### `mosaic fix` made programs worse
+
+A fix that is certain is made without asking. These were certain and wrong:
+
+- `(() -> void) | null` lost its `)` (C1, `676b3dbf`).
+- `g(b as int, a)` became `g(b, as, int, a)` (C2, C11, `8810b235`). A comma is certain only if the next word can't be anything but another element. `as`, `instanceof`, `typeof`, `inout`, `some`, `List[int]` and `8 px` have messages of their own.
+- **One missing `}` made all functions after it local values** (C3, `541bb320`). The function ends now where the indentation says so, and a fix between a bracket that isn't closed and the place where that was noticed asks first.
+- `when :hover { … }` became `set when = hover(…)`, which the checker accepts (C4, `2e778280`). It becomes `when hovered { … }`.
+- `a &&= b || c` became `a = a && b || c`, and `a |= b == c` became `a = a | b == c` (new, `fbe130f6`). There are parentheses now.
+- `E::a` in a pattern (C12, `58e09adc`), `f"{x:.2f}"` (`b9354640`), `if (a := b())` (`a9f02f8d`) and `int f(int a) { … }` (`3a180c32`), all C13.
+- `1e308em` became `infpx`, and `"\uD83D\uDE00"`, as JSON writes 😀, became two halves (A15, `362505f3`). It is `\u{1F600}` now, and a number that isn't a character has a message that says why.
+- `xs.map { it * 2 }` became `xs.Map { … }` (C10, `3a55df67`). It becomes `xs.map(it => it * 2)`. Without `it` the fix asks.
+
+### While somebody types
+
+- `a =` at the end of a line took the declaration below as its value (C9, `2e778280`).
+- A name alone in a struct took the field after it (C7, `c67202e5`), and `a: (` all that followed (C8, `3f2d8ef1`). `event choose(` ends before the next member (C18, `62f4daf5`).
+- **One missing bracket gives few messages** (C14, `2a776b70`, `4a188f56`). If only the `{` is missing, what follows is read by its indentation, or up to the `}` in the same line, and the fix is `{`. A method that isn't closed ends before the next one. In a list without its `[`, one comma speaks for all. The mean number of errors when one sign is taken out of a file of `examples/` or `std/`, for 118 to 150 such files each:
+
+  | Sign | before | now |
+  |---|---|---|
+  | `(` | 1.9 | 1.9 |
+  | `[` | 2.2 | 1.4 |
+  | `{` | 3.7 | 1.4 |
+  | `)` | 1.2 | 1.2 |
+  | `]` | 2.0 | 1.4 |
+  | `}` | 2.5 | 1.6 |
+  | `"` | 4.6 | 4.4 |
+
+  Five errors or more came in 33 of 150 programs without a `{` before, and in 4 now. `one_sign_less` in `tests/mutations.rs` keeps it so.
+- If the first line of a declaration is broken, one message speaks for all members below it (C18, `62f4daf5`). They are still missing from the tree.
+
+### What the grammar says, and the parser didn't
+
+- `kernel k -> int`, and `async`, `static` or `use` in a group of a theme, were accepted, and the formatter got lost there (C6, `1d93b8e5`).
+- `needs` before the result or twice (`8e5b190d`), and `at (1px)`, were accepted (C15, `c50ca451`). In the merge of the shared branch, two `with` and two `at` are refused as well.
+- `for x in exists key x.id` was refused (C16, `3ea05dfc`).
+
+### Habits from other languages (C17)
+
+`a ?: b` and `a if c else b` (`7579e8a6`); `where T: Show` and `async` after the parameters (`8e5b190d`); `when (a) { 1 -> … }`, `case 1, 2`, `do { } while c` (`705ae0ee`); `a >>= 1` (`fbe130f6`). `case 1, 2` wasn't in the lists; it became `case 1 case 2`.
+
+### What it costs
+
+Instructions of `valgrind --tool=callgrind` for all files of `std/` and `examples/` (399 files, 3.07 MB), the release build before all changes and after them:
+
+@COST@
+
+About half of what the lexer needs more is the look for characters that nobody sees, which has to go over the whole text. `cargo run --release -p mosaic_syntax --example bench`, on a machine where much else was running (load 18 to 24 on 4 cores), so that only instructions count:
+
+@BENCH@
+
+## Not corrected, and why
+
+- **C14, a missing quote.** Without one quote of a `"""` string, its text is read as code: 215 messages for the longest text of `examples/ports/conduit`. Proposal: if the file has an odd number of `"""`, `""` at the end of a line is taken for one.
+- **C15, what is accepted though the grammar refuses it:** `import a.b.{}`; a line break after a modifier, and after `provide`; `test "a" with { x: a⏎ - b }`; a block comment with a line break within `${…}` of a string on one line; a lone carriage return in `"""`, which becomes a line break. None of them does harm, and the formatter writes them right. Proposal: allow them in chapter 3 rather than refuse them. `out` outside of `extern` and `bind a + b` are read on purpose: the checker says what is wrong (`no_out` in `mosaic_check/src/functions.rs`).
+- **C16, what is refused though the grammar accepts it:** `self.Card { }`, a `<` at the start of a line that looks like a tag, and `99999999999999999999px`, which the text of chapter 2 allows and `spec/check_grammar.py` doesn't. These are questions 3 and 4.
+- **C17, the rest:** `{name}` as a child, `a, b = b, a`, `xs[1:3]`, `assert a == b`, `print "a"`, `println!(…)`, `#comment`, `font-size: 16px`, lifetimes, `#if DEBUG`. Each gets a message that is right but general, and no fix that is made without asking.
+- **C18:** the members below a broken first line are missing from the outline of an editor. They could be put into a declaration without a name, but then everything that uses the tree would have to know that one.
+- **B13:** the later lines of a block comment stay where they were when the code moves. The golden test says so on purpose. Proposal: if each of them begins with `*`, put it one place right of the `/*`. This is question 5.
+- **B14:** a wide letter counts as one column, so a line with Japanese text gets up to 200 columns wide. Proposal: count two for wide letters and none for joiners in `columns` of `format/doc.rs`. This needs a table of widths, about 1 kB. This is question 6.
+- **When the formatter gets lost** in a tree that it doesn't expect, a release build gives back the text as it was, and nobody hears of it (C5). No program is known that does this now. Proposal: `format_parsed` returns an error, and `mosaic fmt` names the file.
+
+## How it was tested
+
+@TESTS@
+
+**What was tried and held:**
+
+- Nesting: 90 ways, 672 mixes and 800,000 random forms. The parser needs at most 1.17 MB of stack, a copy of the tree 1.28 MB. The 4 MB of the playground are enough, and 512 kB aren't.
+- 1.8 million random texts with odd Unicode, 370,000 broken programs and 300,000 random byte sequences through lexer, parser, formatter and fixes: only the panics above.
+- Pasted Python, Rust, C, Go, Swift, TypeScript, SQL, CSS, Markdown and diffs of 512 kB: under 0.2 s. 4 MB of ordinary code: 0.38 s and 282 MB at the peak.
+- The parser against `spec/check_grammar.py` with about 350,000 programs: only what is in C15 and C16. The indentation of `"""` with 20,000 texts against another implementation.
+- The formatter with 280,000 random programs: the same tree, and all comments there. Lines of 110 columns stay, and those of 111 break. `format_range` on 20,000 programs. Windows line breaks, a mark at the start of the file, tabs and emoji.
+- 327 mistakes from other languages: most have one true message with a fix that means the same. Making the certain fixes again and again always ends.
+
+**What nobody tried:**
+
+- Files just below 4 GB. Collisions of names in the hash tables of the module in WebAssembly, where the keys are fixed.
+- `mosaic_lsp` in a real editor, and with these sources; the checker with the deepest trees; the playground in a real browser.
+- `mosaic fix` and `mosaic fmt` as programs for all of this: the functions behind them were used.
+- How editors and web pages for reviews show the characters that turn text.
+- What `1e308min` gives when a program runs.
+
+## Questions
+
+1. **Should characters that turn text or that nobody sees be errors?** rustc refuses the first in comments and strings, and warns about names. They are warnings here, because an error would change what chapter 2 allows. Proposal: an error for text that isn't turned back and for a lone carriage return in a comment, a warning for names. The sentence for chapter 2: "Text in a comment or string that turns the direction of what is shown must turn it back before it ends." Meanwhile they are warnings.
+2. **Should names be compared after normalizing (NFC)?** `é` and `e` with an accent are two names now, and look the same. Rust, Python and Swift compare them as one. The same goes for Cyrillic `а`, which rustc warns about. Meanwhile nothing is said.
+3. **May `self.Card { }` take children?** The grammar says yes, the parser no. Proposal: the grammar says no, as a component is named by its path.
+4. **Is `99999999999999999999px` a number?** Proposal: no, as with whole numbers without a unit, and chapter 2 says so.
+5. **Should the stars of a block comment move with it?** See B13. Meanwhile they stay.
+6. **Should wide letters count as two columns?** See B14. Meanwhile they count as one.
+
+## For others
+
+**`mosaic_lsp`:**
+
+- `src/formatting.rs:55`, `on_type`: **typing `}` can delete or repeat code** (B1). Of the changes for the whole item only those between the opening line and this one are sent, but a change can only be right together with the others. To see: `func total(⏎  items: List<Item>) -> float {⏎  items.map(item => item.price * item.count).sum() * tax_of(country) }` with `}` typed last: the parameter, the result and the `{` are gone. What should happen: apply the changes that are kept to the old text, and send them only if its tokens and comments are the same as before, otherwise nothing. A test with random programs finds it at once.
+- `src/formatting.rs:17`, `whole`, `range` and `on_type`: **files with Windows line breaks get `\n`** (B3): a tidy file gets an edit for each line, and a selection leaves both kinds in one file. `with_breaks(new, line_break(old))` of `mosaic_tools/src/files.rs` in `edits` does it.
+
+**`mosaic_check`:** `set when = hover(…)` in a template has no problems (C4). No property is called `when`, so there should be one.
+
+**`mosaic_base`:** `src/render.rs:75` writes the line of a source to the terminal as it is. With a character that turns text, the message that warns about it is shown wrong as well. It should write such characters as `<U+202E>`.
+
+**`mosaic_play`:** `units()` in `src/places.rs` counts from the start of the text for both ends of each change, which could be slow for a large file with many changes. This was only read, not measured.
+
+**Whoever merges:** `examples/` and `std/` had files that the formatter changes, so `standard_library` in `tests/format/corpus.rs` failed on the shared branch. They were formatted in `627fd3a9` and `f94dfb09`, without another change.
+
+## To go on
+
+- **Finished**: everything under *Done*, each with a test.
+- **Next**: take in the shared branch (the last merge collided in `crates/mosaic_syntax/src/parser/foreign/stmt.rs` only); run all tests of `mosaic_syntax`, `mosaic_check`, `mosaic_tools` and `mosaic_play`; then somebody who hasn't written this should read `src/parser/` and `src/format/` once more, because about fifty corrections have touched them.
+- **Waits for an answer**: the questions above. What is built does what stands behind "Meanwhile" or "Proposal".

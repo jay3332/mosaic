@@ -86,9 +86,6 @@ impl Writer<'_> {
 
     /// Something with parts.
     fn nested(&mut self, ty: TyId, value: &Value) -> Done {
-        if self.depth == self.deepest {
-            return Err(Failure::TooDeep);
-        }
         let program = self.program;
         match (program.types.get(ty), value) {
             (Ty::Tuple(types), Value::Parts(parts)) => {
@@ -142,6 +139,9 @@ impl Writer<'_> {
         items: impl Iterator<Item = T>,
         mut write: impl FnMut(&mut Self, T) -> Done,
     ) -> Done {
+        if self.depth == self.deepest {
+            return Err(Failure::TooDeep);
+        }
         self.out.push(open);
         self.depth += 1;
         let mut empty = true;

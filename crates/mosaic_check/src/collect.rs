@@ -90,6 +90,7 @@ impl<'a> Checker<'a> {
             ("Ratio", TypeTable::RATIO),
             ("ByteSize", TypeTable::BYTES),
             ("View", TypeTable::VIEW),
+            (crate::language::NAME, TypeTable::STR),
             ("ViewFacts", TypeTable::VIEW_REF),
         ] {
             add(name, TypeDef::Plain(ty));
@@ -129,7 +130,11 @@ impl<'a> Checker<'a> {
         let name = path.replace('/', ".");
         let is_std = entry.package == STD_PACKAGE;
         let start = Span::new(file, 0, 0);
-        for part in path.split('/') {
+        // Nobody imports a file that is alone, such as `1.mos` for trying something.
+        let same_package = |f: &&crate::project::File| f.package == entry.package;
+        let is_alone =
+            !path.contains('/') && self.project.files.iter().filter(same_package).count() == 1;
+        for part in path.split('/').filter(|_| !is_alone) {
             let good = part.starts_with(|c: char| c.is_ascii_lowercase())
                 && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && TokenKind::of_word(part).is_name();
@@ -369,7 +374,13 @@ impl<'a> Checker<'a> {
             return;
         }
         if !self.modules[module].is_std {
-            self.check_reserved(name);
+            let reported = self.diagnostics.len();
+            if self.check_reserved(name) && matches!(def, Def::Type(_)) {
+                // It would be the name of a value.
+                for diagnostic in &mut self.diagnostics[reported..] {
+                    diagnostic.fixes.clear();
+                }
+            }
         }
         let entry = Entry {
             def,
@@ -717,6 +728,9 @@ impl<'a> Checker<'a> {
                 item.span,
                 format!("import {inner}"),
             );
+        } else if let Some(moved) = self.imported_elsewhere(diagnostic.clone(), module, item, name)
+        {
+            diagnostic = moved;
         } else {
             let names = self.modules[target].names.iter();
             let names = names.filter(|(_, e)| e.exported && e.import.is_none());
@@ -917,7 +931,9 @@ impl<'a> Checker<'a> {
 /// Whether a name always means a built-in type.
 pub(crate) fn is_reserved(name: Symbol) -> bool {
     static NAMES: LazyLock<Set<Symbol>> = LazyLock::new(|| {
-        let others = ["image", "int8", "int16", "uint16", "uint32", "uint64"];
+        let others = [
+            "float2", "float3", "float4", "image", "int8", "int16", "uint16", "uint32", "uint64",
+        ];
         let names = RESERVED.iter().map(|(name, _)| *name).chain(others);
         let lower = names.filter(|n| n.starts_with(|c: char| c.is_ascii_lowercase()));
         lower.map(Symbol::new).collect()

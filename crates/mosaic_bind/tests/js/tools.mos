@@ -1,0 +1,157 @@
+//! Shapes of packages with many small functions.
+
+export extern js "@people/tools" version "2" {
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+
+  struct CleanSettings {
+    /// Names of elements that stay.
+    tags: List<string>? = none
+    /// Which addresses stay.
+    ///
+    /// `addresses` is a regular expression.
+    addresses: string? = none
+  }
+
+  struct ToolsLimits {
+    length: float
+    pieces: int
+  }
+
+  /// Others can import it, because this file never says `export { … }`.
+  struct Part {
+    size: float
+  }
+
+  struct DebounceSettings {
+    /// Calls at the beginning too.
+    leading: bool? = none
+    maxWait: float? = none
+  }
+
+  type Debounced = "Debounced"
+  type SchemaError = "SchemaError"
+
+  /// What extends it is one too: `ObjectSchema`, `TextSchema`.
+  type Schema = "Schema"
+
+  struct Issue {
+    message: string
+  }
+
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+
+  const LIMITS: ToolsLimits
+  const urlAlphabet: string
+
+  /// The parts that `keep` says yes to.
+  func filter(values: List<JsValue>?, keep: (JsValue, int) -> bool) -> List<JsValue>
+
+  func sum(values: List<float>) -> float
+
+  /// Each value once.
+  func uniq(values: List<JsValue>) -> List<JsValue>
+
+  func sortBy(values: List<JsValue>) -> List<JsValue>
+  func zip(a: List<JsValue>, b: List<JsValue>) -> List<(JsValue, JsValue)>
+  func groupBy(values: List<JsValue>, by: (JsValue) -> string) -> Map<string, List<JsValue>> =
+    "(values, by) => new Map(Object.entries(module.groupBy(values, by)))"
+  func range(start: float, end: float? = none, step: float? = none) -> List<float>
+  func pick(from: JsValue, keys: List<string>) -> JsValue? = "(from, keys) => module.pick(from, ...keys)"
+  func get(from: JsValue, path: string, other: JsValue? = none) -> JsValue?
+  func isEmpty(value: JsValue? = none) -> bool
+  func first(values: List<JsValue>) -> Result<JsValue?, string>
+  func parse(text: string, both: bool? = none) -> float
+
+  /// An identifier with `size` signs.
+  func identifier(size: float? = none) -> string
+
+  func random(bytes: float) -> Bytes
+  func fill(text: string, buffer: Bytes, offset: float? = none) -> Bytes
+  func clean(text: string, settings: CleanSettings? = none) -> string =
+    "(text, settings) => module.clean(text, { ...settings, ...(settings?.addresses != null && { addresses: new RegExp(settings?.addresses) }) })"
+  func grown(it: Part, by: float) -> Part
+
+  /// Waits until nobody has called for `wait` milliseconds.
+  func debounce(call: () -> void, wait: float? = none, settings: DebounceSettings? = none) -> Debounced
+
+  /// Lists of `size` values.
+  func chunk(values: List<JsValue>, size: float? = none) -> List<List<JsValue>>
+
+  /// Half of a number.
+  func halved(value: float) -> float
+
+  func part(size: float) -> Part
+  func text(message: string? = none) -> Schema
+  func object(shape: Map<string, Schema>) -> Schema = "(shape) => module.object(Object.fromEntries(shape))"
+  func texts_pad(text: string, length: float, sign: string? = none) -> string =
+    "(text, length, sign) => module.texts.pad(text, length, sign)"
+
+  /// `pattern` is a regular expression.
+  func texts_match(text: string, pattern: string) -> List<string>? =
+    "(text, pattern) => module.texts.match(text, new RegExp(pattern))"
+
+  // `SchemaError`
+
+  /// Each one in `issues` is the package's `Issue`, as JSON.
+  func new_schema_error(issues: List<JsValue>) -> SchemaError = "(issues) => new module.SchemaError(issues)"
+
+  func schema_error_message(schema_error: SchemaError) -> string = "(schema_error) => schema_error.message"
+  func schema_error_issues(schema_error: SchemaError) -> List<Issue> = "(schema_error) => schema_error.issues"
+
+  /// Each one in `issues` is the package's `Issue`, as JSON.
+  func schema_error_set_issues(schema_error: SchemaError, issues: List<JsValue>) =
+    "(schema_error, issues) => { schema_error.issues = issues }"
+
+  // `TextSchema`
+  func new_text_schema() -> Schema = "() => new module.TextSchema()"
+
+  /// At least `length` signs.
+  func text_schema_min(text_schema: Schema, length: float, message: string? = none) -> Schema =
+    "(text_schema, length, message) => text_schema.min(length, message)"
+
+  /// `pattern` is a regular expression.
+  func text_schema_regex(text_schema: Schema, pattern: string) -> Schema =
+    "(text_schema, pattern) => text_schema.regex(new RegExp(pattern))"
+
+  // `ObjectSchema`
+  func new_object_schema(shape: Map<string, Schema>) -> Schema =
+    "(shape) => new module.ObjectSchema(Object.fromEntries(shape))"
+  func object_schema_shape(object_schema: Schema) -> Map<string, Schema> =
+    "(object_schema) => new Map(Object.entries(object_schema.shape))"
+  func object_schema_set_shape(object_schema: Schema, shape: Map<string, Schema>) =
+    "(object_schema, shape) => { object_schema.shape = Object.fromEntries(shape) }"
+
+  /// TypeScript computes the type of `keys`, which is given as JSON here.
+  func object_schema_pick(object_schema: Schema, keys: JsValue) -> Schema =
+    "(object_schema, keys) => object_schema.pick(keys)"
+
+  // `Debounced`
+  func debounced_call(debounced: Debounced) -> JsValue? = "(debounced) => debounced()"
+  func debounced_cancel(debounced: Debounced) = "(debounced) => debounced.cancel()"
+  func debounced_flush(debounced: Debounced) -> JsValue? = "(debounced) => debounced.flush()"
+
+  // `Schema`
+  func schema_parse(schema: Schema, value: JsValue) -> JsValue? = "(schema, value) => schema.parse(value)"
+  func schema_safe_parse(schema: Schema, value: JsValue) -> JsValue? =
+    "(schema, value) => schema.safeParse(value)"
+  func schema_optional(schema: Schema) -> Schema = "(schema) => schema.optional()"
+
+  /// Another word for `optional`.
+  func schema_maybe(schema: Schema) -> Schema = "(schema) => schema.maybe()"
+
+  func schema_refine(schema: Schema, check: (JsValue) -> bool, message: string? = none) -> Schema =
+    "(schema, check, message) => schema.refine(check, message)"
+}
+
+// Left out:
+// - takes or gives functions inside of something else: `sortBy(by)`, `CleanSettings.hooks`
+// - keeps a function that gives a result, which can only be called during the call it is given to: `memoize`,
+//   `once`
+// - takes or gives a value that Mosaic has no type for: `transact`, `EMPTY`
+// - is another name for something that is here: `inPieces`, `total`
+// - is for the package itself, as its documentation says: `secret`
+// - is in the declarations, and not in the code of the package: `missing`
+// - works with values of any type: `Debounced(args)`
+// - takes or gives one of several types: `Issue.path`

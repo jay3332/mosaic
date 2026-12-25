@@ -23,6 +23,21 @@ pub struct Native {
     test_library: Option<PathBuf>,
 }
 
+/// What is built.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// A program that is being written.
+    Develop,
+    /// A finished one.
+    Release,
+    /// The same, which looks after its memory.
+    Checked,
+    /// Its `test` blocks.
+    Tests,
+    /// The same, looking after their memory.
+    CheckedTests,
+}
+
 /// A program that was built.
 pub struct Made {
     folder: PathBuf,
@@ -40,26 +55,35 @@ impl Native {
 
     /// Builds a program that looks after its memory.
     pub fn build(&self, source: &Source) -> Result<Made, String> {
-        self.build_with(source, true, false)
+        self.build_with(source, Kind::Checked)
     }
 
     /// Builds the `test` blocks of a program.
     pub fn build_tests(&self, source: &Source, sanitize: bool) -> Result<Made, String> {
-        self.build_with(source, sanitize, true)
+        let kind = if sanitize {
+            Kind::CheckedTests
+        } else {
+            Kind::Tests
+        };
+        self.build_with(source, kind)
     }
 
-    fn build_with(&self, source: &Source, sanitize: bool, tests: bool) -> Result<Made, String> {
+    pub fn build_with(&self, source: &Source, kind: Kind) -> Result<Made, String> {
+        let is_checked = matches!(kind, Kind::Checked | Kind::CheckedTests);
+        let tests = matches!(kind, Kind::Tests | Kind::CheckedTests);
         let options = Options {
-            sanitize,
-            check_core: sanitize,
+            sanitize: is_checked,
+            check_core: is_checked,
             tests,
-            ..Options::release(Target::host(), mosaic_ir::Optimize::Balanced)
+            ..match kind {
+                Kind::Develop => Options::develop(Target::host()),
+                _ => Options::release(Target::host(), mosaic_ir::Optimize::Balanced),
+            }
         };
         let folder = self.folder.join(&source.name);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        let translate = |program| {
-            mosaic_c::whole::translate(program, &source.sources, &options, None)
-        };
+        let translate =
+            |program| mosaic_c::whole::translate(program, &source.sources, &options, None);
         let output = translate(source.program.clone()).map_err(|error| error.to_string())?;
         for file in &output.files {
             std::fs::write(folder.join(&file.name), &file.text).map_err(|e| e.to_string())?;
@@ -68,7 +92,11 @@ impl Native {
             options: &options,
             component: None,
             fronts: &[Front::Hidden],
-            library: match if tests { &self.test_library } else { &self.library } {
+            library: match if tests {
+                &self.test_library
+            } else {
+                &self.library
+            } {
                 Some(file) => Library::File(file),
                 None => Library::Source(&self.root),
             },
@@ -115,7 +143,10 @@ impl Made {
         let mut command = Command::new(self.folder.join("app"));
         command
             .env("UBSAN_OPTIONS", "print_stacktrace=1")
-            .envs(["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"].map(|name| (name, NOWHERE)))
+            .envs(
+                ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]
+                    .map(|name| (name, NOWHERE)),
+            )
             .env_remove("NO_PROXY")
             .env_remove("no_proxy");
         command
@@ -147,7 +178,8 @@ impl Made {
         let done = Self::output(self.command().args(["--run", &test.to_string()]))?;
         let errors = String::from_utf8_lossy(&done.stderr).into_owned();
         let stop = errors.strip_prefix("stopped: ");
-        let is_only_stop = stop.is_some_and(|stop| stop.trim_end().ends_with(|c: char| c.is_ascii_digit()));
+        let is_only_stop =
+            stop.is_some_and(|stop| stop.trim_end().ends_with(|c: char| c.is_ascii_digit()));
         Ok(Ended {
             printed: String::from_utf8_lossy(&done.stdout).into_owned(),
             stop: stop.map(|stop| without_place(stop.trim_end()).to_owned()),
@@ -225,7 +257,9 @@ impl Made {
                 ..Step::default()
             }));
         }
-        let stop = errors.lines().find_map(|line| line.strip_prefix("stopped: "));
+        let stop = errors
+            .lines()
+            .find_map(|line| line.strip_prefix("stopped: "));
         if let (Some(stop), Some(last)) = (stop, found.last_mut()) {
             last.stopped = Some(without_place(stop).to_owned());
             last.tree.clear();

@@ -4,7 +4,7 @@
 //! `cover <file>`, `quit`. Media keys do too.
 
 use std::io::BufRead;
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
 use mosaic_media::{Controls, How, Output, Program, Shown, Sound, Source, Track, Wish};
@@ -14,6 +14,41 @@ enum News {
     Wish(Wish),
     /// Something about the player is new.
     State,
+}
+
+/// Waits for news, but not longer than a second.
+#[cfg(not(target_os = "macos"))]
+fn next(inbox: &Receiver<News>) -> Result<News, RecvTimeoutError> {
+    inbox.recv_timeout(Duration::from_secs(1))
+}
+
+/// Waits for news, but not longer than a second. On a Mac, Control Center speaks only to a program whose first thread runs
+/// this loop, as every program with a window does.
+#[cfg(target_os = "macos")]
+fn next(inbox: &Receiver<News>) -> Result<News, RecvTimeoutError> {
+    use std::ffi::c_void;
+    use std::sync::mpsc::TryRecvError;
+    use std::time::Instant;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFRunLoopDefaultMode: *const c_void;
+        fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, is_one_enough: u8) -> i32;
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        match inbox.try_recv() {
+            Ok(news) => return Ok(news),
+            Err(TryRecvError::Disconnected) => return Err(RecvTimeoutError::Disconnected),
+            Err(TryRecvError::Empty) => {}
+        }
+        // Without anything to wait for, the loop returns at once.
+        let turn = Instant::now() + Duration::from_millis(20);
+        // SAFETY: this is the documented type, and the mode lives as long as the program.
+        unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, 0) };
+        std::thread::sleep(turn.saturating_duration_since(Instant::now()));
+    }
+    Err(RecvTimeoutError::Timeout)
 }
 
 fn main() {
@@ -76,7 +111,7 @@ fn main() {
                 ..Shown::default()
             }));
         }
-        let line = match inbox.recv_timeout(Duration::from_secs(1)) {
+        let line = match next(&inbox) {
             Ok(News::Wish(wish)) => {
                 println!("{wish:?}");
                 let position = state.position.as_secs_f64();
@@ -110,7 +145,9 @@ fn main() {
                 player.set_speed(to);
             }
             ("volume", Ok(volume)) => player.set_volume(volume as f32),
-            ("clip", _) => sound.play(&Source::file(rest), How::default()),
+            ("clip", _) => {
+                sound.play(&Source::file(rest), How::default());
+            }
             ("cover", _) => cover = std::fs::read(rest).ok().map(Into::into),
             ("quit", _) => return,
             _ => {}

@@ -8,6 +8,8 @@
 
 pub mod arithmetic;
 pub mod color;
+pub mod json;
+pub mod moment;
 pub mod number;
 pub mod text;
 
@@ -17,6 +19,10 @@ pub use arithmetic::{
 pub use color::{
     chroma, color_from_channels, color_hex, contrast, covered, hue, lightness, mix, oklch,
     parse_color,
+};
+pub use json::{JsonNames, json_name};
+pub use moment::{
+    date_iso, instant_iso, parse_date, parse_day, parse_instant, parse_time, time_iso,
 };
 pub use number::{
     ceil, dimension_to_string, fixed, float_to_string, float32_to_string, floor, int_from_float,

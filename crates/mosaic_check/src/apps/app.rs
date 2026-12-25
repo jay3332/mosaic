@@ -83,6 +83,7 @@ impl<'a> Checker<'a> {
             name,
             id: usual_id(&package.name),
             title: name.to_string(),
+            titles: Vec::new(),
             version: package.version.clone(),
             icon: None,
             targets: Vec::new(),
@@ -127,6 +128,7 @@ impl<'a> Checker<'a> {
                 name,
                 comp,
                 args: Vec::new(),
+                titles: Vec::new(),
             });
         }
     }
@@ -160,11 +162,19 @@ impl<'a> Checker<'a> {
                 if !text.contains('.') || !parts.all(is_word) {
                     return None;
                 }
-                ("the `id` is a text", "put it in quotes", format!("\"{text}\""))
+                (
+                    "the `id` is a text",
+                    "put it in quotes",
+                    format!("\"{text}\""),
+                )
             }
             "icon" => {
                 let path = text.strip_prefix("asset(")?.strip_suffix(')')?;
-                ("the icon is given by its path", "write the path alone", path.into())
+                (
+                    "the icon is given by its path",
+                    "write the path alone",
+                    path.into(),
+                )
             }
             _ => return None,
         };
@@ -243,6 +253,9 @@ impl<'a> Checker<'a> {
                     goal: Goal::Nowhere,
                 });
             } else if is_known && !crate::body::has_errors(&code.expr) {
+                if text == "title" {
+                    self.notes.title(&code, None);
+                }
                 self.apps.constants.push(Constant {
                     effects,
                     what: "a setting",

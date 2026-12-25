@@ -193,6 +193,7 @@ impl Small {
                         name: f.name.name,
                         ty: self.ty_or(&f.ty, quietly),
                         default: None,
+                        is_private: f.is_private,
                     });
                     let fields = fields.collect();
                     self.b.program.structs[id].fields = fields;
@@ -208,8 +209,9 @@ impl Small {
                         payload: c
                             .payload
                             .iter()
-                            .map(|(name, ty)| (name.map(|n| n.name), self.ty_or(ty, quietly)))
+                            .map(|p| (p.name.map(|n| n.name), self.ty_or(&p.ty, quietly)))
                             .collect(),
+                        defaults: Vec::new(),
                     });
                     let cases = cases.collect();
                     self.b.program.enums[id].cases = cases;
@@ -258,7 +260,7 @@ impl Small {
                     ("bool", _) => T::BOOL,
                     ("int", _) => T::INT,
                     ("float", _) => T::FLOAT,
-                    ("string", _) => T::STR,
+                    ("string" | "Words", _) => T::STR,
                     ("char", _) => T::CHAR,
                     ("void", _) => T::VOID,
                     ("Color", _) => T::COLOR,

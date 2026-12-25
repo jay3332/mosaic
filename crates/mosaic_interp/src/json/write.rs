@@ -2,7 +2,11 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::const_intrinsics::{color_hex, float_to_string, float32_to_string};
+use mosaic_ir::const_intrinsics::{
+    JsonNames, color_hex, date_iso, float_to_string, float32_to_string, instant_iso, json_name,
+    time_iso,
+};
+use mosaic_ir::json::{JsonForm, JsonForms};
 use mosaic_ir::{Program, Ty, TyId};
 
 use super::DEEPEST;
@@ -14,12 +18,15 @@ pub(super) fn encode(
     ty: TyId,
     value: &Value,
     pretty: bool,
+    names: JsonNames,
 ) -> Result<String, Trap> {
     let mut writer = Writer {
         program,
         out: String::new(),
         depth: 0,
         pretty,
+        names,
+        forms: JsonForms::of(program),
     };
     writer.value(ty, value)?;
     room_for(writer.out.len(), 1)?;
@@ -31,6 +38,8 @@ struct Writer<'p> {
     out: String,
     depth: usize,
     pretty: bool,
+    names: JsonNames,
+    forms: JsonForms,
 }
 
 type Done = Result<(), Trap>;
@@ -63,9 +72,6 @@ impl Writer<'_> {
             (Ty::Char, Value::Char(value)) => self.string(value.encode_utf8(&mut [0; 4])),
             (Ty::Str, Value::Str(value)) => self.string(value),
             (Ty::Color, Value::Color(value)) => self.string(&color_hex(*value)),
-            (Ty::Enum(id, _), Value::Enum(case, parts)) if parts.is_empty() => {
-                self.string(self.program.enums[*id].cases[*case as usize].name.as_str())
-            }
             _ => return self.nested(ty, value),
         }
         Ok(())
@@ -73,12 +79,6 @@ impl Writer<'_> {
 
     /// Something with parts.
     fn nested(&mut self, ty: TyId, value: &Value) -> Done {
-        if self.depth == DEEPEST {
-            return Err(Trap::new(
-                Code::TooDeep,
-                format!("a value nested more than {DEEPEST} deep can't be written as JSON"),
-            ));
-        }
         let program = self.program;
         match (program.types.get(ty), value) {
             (Ty::Tuple(types), Value::Struct(parts)) => {
@@ -91,29 +91,54 @@ impl Writer<'_> {
             (Ty::Set(item), Value::Set(set)) => self.array(set.iter().map(|value| (*item, value))),
             (Ty::Map(key, item), Value::Map(map)) => {
                 self.entries('{', '}', map.iter(), |this, (name, value)| {
-                    this.key(&key_text(program, *key, name)?);
+                    this.key(&key_text(program, *key, name, this.names)?);
                     this.value(*item, value)
                 })
+            }
+            (of @ Ty::Struct(..), Value::Struct(parts))
+                if self.forms.form(of) != JsonForm::Parts =>
+            {
+                let int = |i: usize| parts[i].as_int() as i32;
+                let text = match self.forms.form(of) {
+                    JsonForm::Instant => instant_iso(parts[0].as_float()),
+                    JsonForm::Date => date_iso(int(0), int(1), int(2)),
+                    _ => time_iso(int(0), int(1), int(2)),
+                };
+                self.string(&text);
+                Ok(())
             }
             (Ty::Struct(id, _), Value::Struct(parts)) => {
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
                 let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
                 self.entries('{', '}', fields, |this, (field, value)| {
-                    this.key(field.name.as_str());
+                    this.name(field.name.as_str());
                     this.value(field.ty, value)
                 })
             }
-            (Ty::Enum(id, _), Value::Enum(case, payload)) => {
+            (of @ Ty::Enum(id, _), Value::Enum(case, payload)) => {
                 let case = &program.enums[*id].cases[*case as usize];
+                if self.forms.form(of) == JsonForm::Any {
+                    return match (&*case.payload, payload.as_slice()) {
+                        ([(_, ty)], [value]) => self.value(*ty, value),
+                        _ => {
+                            self.out.push_str("null");
+                            Ok(())
+                        }
+                    };
+                }
+                if case.payload.is_empty() {
+                    self.string(&json_name(case.name.as_str(), self.names));
+                    return Ok(());
+                }
                 self.entries('{', '}', [()].into_iter(), |this, ()| {
-                    this.key(case.name.as_str());
+                    this.name(case.name.as_str());
                     if let ([(None, ty)], [value]) = (&*case.payload, payload.as_slice()) {
                         return this.value(*ty, value);
                     }
                     let parts = case.payload.iter().zip(payload.iter()).enumerate();
                     this.entries('{', '}', parts, |this, (i, ((name, ty), value))| {
                         match name {
-                            Some(name) => this.key(name.as_str()),
+                            Some(name) => this.name(name.as_str()),
                             None => this.key(&i.to_string()),
                         }
                         this.value(*ty, value)
@@ -145,6 +170,12 @@ impl Writer<'_> {
         items: impl Iterator<Item = T>,
         mut write: impl FnMut(&mut Self, T) -> Done,
     ) -> Done {
+        if self.depth == DEEPEST {
+            return Err(Trap::new(
+                Code::TooDeep,
+                format!("a value nested more than {DEEPEST} deep can't be written as JSON"),
+            ));
+        }
         self.out.push(open);
         self.depth += 1;
         let mut empty = true;
@@ -169,6 +200,11 @@ impl Writer<'_> {
             self.out.push('\n');
             self.out.extend(std::iter::repeat_n("  ", self.depth));
         }
+    }
+
+    /// The name of a field or a case.
+    fn name(&mut self, name: &str) {
+        self.key(&json_name(name, self.names));
     }
 
     fn key(&mut self, name: &str) {
@@ -206,16 +242,16 @@ impl Writer<'_> {
 }
 
 /// A key of a map as text.
-fn key_text(program: &Program, ty: TyId, key: &Value) -> Result<String, Trap> {
+fn key_text(program: &Program, ty: TyId, key: &Value, names: JsonNames) -> Result<String, Trap> {
     Ok(match (program.types.get(ty), key) {
-        (Ty::Refined(id), _) => return key_text(program, program.refined[*id].base, key),
+        (Ty::Refined(id), _) => return key_text(program, program.refined[*id].base, key, names),
         (_, Value::Str(text)) => text.as_str().to_owned(),
         (_, Value::Int(number)) => number.to_string(),
         (_, Value::UInt64(number)) => number.to_string(),
-        (Ty::Enum(id, _), Value::Enum(case, _)) => program.enums[*id].cases[*case as usize]
-            .name
-            .as_str()
-            .to_owned(),
+        (Ty::Enum(id, _), Value::Enum(case, _)) => {
+            let case = &program.enums[*id].cases[*case as usize];
+            json_name(case.name.as_str(), names).into_owned()
+        }
         (_, other) => {
             return Err(Trap::new(
                 Code::Unsupported,

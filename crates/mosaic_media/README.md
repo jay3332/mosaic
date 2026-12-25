@@ -7,6 +7,9 @@ use mosaic_media::{Controls, How, Output, Program, Shown, Sound, Source, Track};
 
 let sound = Sound::new("Needle", Output::System);                 // Opens nothing yet.
 sound.play(&Source::bytes("coin", COIN), How::default());         // A short one, at once, also over others.
+let at = Some(Instant::now() + Duration::from_millis(100));
+let beat = sound.play(&Source::bytes("beat", BEAT), How { at, ..How::default() });  // One in time, as music needs it.
+sound.stop(beat, Duration::from_millis(20));                      // Any of them can be ended, with a fade.
 
 let mut player = sound.player(move || wake());                    // `wake` is called when `state` has news.
 player.play(Track { id: 1, source: Source::file("a.mp3") }, Duration::ZERO);
@@ -49,10 +52,10 @@ Not supported by them: layers 1 and 2 of MPEG, MP3 with a free bit rate, Vorbis 
 | --- | --- | --- |
 | Linux | PulseAudio, then PipeWire, then ALSA, all loaded when they are needed | MPRIS over D-Bus |
 | Windows | WASAPI | `SystemMediaTransportControls`, which need the program's window |
-| macOS, iOS | CoreAudio | `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, and `AVAudioSession` on phones |
+| macOS, iOS | CoreAudio | `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, and `AVAudioSession` on phones. They work only while the first thread runs its loop, as it does in every program with a window |
 | Android | AAudio, from Android 8 on | `MediaSession` with a notification, in `android/java/dev/mosaic/Media.java` |
 
-When a device goes or the person chooses another, the sound goes on there from the same frame. Without a device the time runs in silence, and one is looked for every three seconds.
+When a device goes or the person chooses another, the sound goes on there from the same frame. So a computer plays on over its loudspeakers when headphones are pulled out, as its other programs do, and a phone pauses. Without a device the time runs in silence, and one is looked for every three seconds.
 
 On phones, a player with `Controls` takes the sound from other programs, and gives it back. A player that shall be heard together with others has none.
 
@@ -63,7 +66,8 @@ On phones, a player with `Controls` takes the sound from other programs, and giv
 - `play/mix.rs` runs in the thread that sounds. It never waits, asks for memory or gives any back. What it no longer needs goes back through a queue.
 - `play/feed.rs` is the thread of a player. It decodes into a ring that is about a second long, and remembers what was heard last, so that a small jump back, another speed or another device needs no decoding.
 - `play/resample.rs` changes the rate, `play/stretch.rs` the speed without the pitch.
-- `play/engine.rs` opens and closes devices and loads short sounds.
+- `play/engine.rs` opens and closes devices, loads short sounds, and keeps those whose moment is more than a second away.
+- `play/clock.rs` says which frame a moment is. Devices ask for more a bit early or late, but a rhythm mustn't hear of it.
 - `threads.rs` has channels of our own: those of the standard library make a program 25 kB larger.
 
 `play/mix.rs` has no `clamp` with limits that aren't constant, because its panic brings in all that is needed to print a number: 14 kB.

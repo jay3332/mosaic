@@ -1,0 +1,88 @@
+//! Where values are in a lane, and which of them the pointer is on.
+
+import axes.{TimeAxis}
+import lanes.{LaneItem, LanePoint}
+
+/// Half of the thickness of the line, and room for it at both edges.
+const edge: float = 2.0
+export const dot_radius: px = 4px
+
+/// A value as it is seen.
+export struct LaneDot {
+  id: int
+  at: Point
+}
+
+export struct LaneSpace {
+  time: TimeAxis
+  highest: float
+  height: float
+
+  func x(tick: float) -> px = 1px * time.x_of(tick).round()
+  func y(value: float) -> px = 1px * ((1.0 - value / highest) * (height - edge * 2.0) + edge).round()
+
+  /// The whole tick and the whole value at a point. Outside of the lane it is the nearest value.
+  func point_at(point: Point) -> LanePoint {
+    let part = 1.0 - (point.y / 1px - edge) / max(height - edge * 2.0, 1.0)
+    return LanePoint(
+      tick: float(time.tick_at(point.x / 1px).floor()),
+      value: float((part * highest).floor()).clamp(0.0, highest),
+    )
+  }
+
+  func dots(items: List<LaneItem>) -> List<LaneDot> =
+    items.map(i => LaneDot(id: i.id, at: Point(x(float(i.tick)), y(i.value))))
+}
+
+/// The dot under the pointer. A finger needs more room.
+export func dot_at(dots: List<LaneDot>, point: Point, is_touch: bool) -> LaneDot? {
+  let reach = if is_touch { 12px } else { dot_radius + 1px }
+  return dots.filter(d => (d.at.x - point.x).abs() <= reach && (d.at.y - point.y).abs() <= reach).last
+}
+
+/// The dot whose line is at `x`.
+export func dot_before(dots: List<LaneDot>, x: px) -> LaneDot? = dots.filter(d => d.at.x <= x).last
+
+/// Where velocities are: bars from the lower edge.
+export func velocity_at(y: px, height: px) -> int =
+  max(((1.0 - y / max(height, 1px)).clamp(0.0, 1.0) * 127.0).round(), 1)
+
+const lane: LaneSpace = LaneSpace(time: TimeAxis(end: 48000), highest: 127.0, height: 104.0)
+
+test "values go from the lower to the upper edge" {
+  expect lane.y(0.0) == 102px
+  expect lane.y(127.0) == 2px
+  expect lane.x(480.0) == 48px
+}
+
+test "a point has a whole tick and a whole value" {
+  let at = lane.point_at(Point(48.06px, 52px))
+  expect at == LanePoint(tick: 480.0, value: 63.0)
+}
+
+test "outside of the lane is the nearest value" {
+  expect lane.point_at(Point(0px, -50px)).value == 127.0
+  expect lane.point_at(Point(0px, 500px)).value == 0.0
+}
+
+test "a value and its place are the same again" {
+  for value in [0.0, 1.0, 64.0, 100.0, 127.0] {
+    let tall = lane.with(height: 260.0)
+    expect (tall.point_at(Point(0px, tall.y(value))).value - value).abs() <= 1.0
+  }
+}
+
+test "the dot in front is taken" {
+  let dots = lane.dots([LaneItem(id: 1, tick: 100, value: 64.0), LaneItem(id: 2, tick: 120, value: 64.0)])
+  expect dot_at(dots, Point(11px, 52px), is_touch: false)?.id == 2
+  expect dot_at(dots, Point(30px, 52px), is_touch: false) == none
+  expect dot_at(dots, Point(23px, 52px), is_touch: true)?.id == 2
+  expect dot_before(dots, 11px)?.id == 1
+}
+
+test "a velocity is at least 1" {
+  expect velocity_at(0px, 100px) == 127
+  expect velocity_at(100px, 100px) == 1
+  expect velocity_at(500px, 100px) == 1
+  expect velocity_at(50px, 100px) == 64
+}

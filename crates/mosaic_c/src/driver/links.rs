@@ -50,7 +50,9 @@ impl Links {
         let paths = |all: &[String]| -> Vec<PathBuf> {
             let paths = all.iter().map(|path| package.join(path));
             // Compilers run in other folders.
-            paths.map(|path| std::path::absolute(&path).unwrap_or(path)).collect()
+            paths
+                .map(|path| std::path::absolute(&path).unwrap_or(path))
+                .collect()
         };
         self.include.extend(paths(link.include));
         self.folders.extend(paths(link.folders));

@@ -15,8 +15,8 @@ Constants are evaluated while compiling, also those that nothing uses, with two 
 - A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
 - An implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use too.
 
-#error-rule("const.stops")[A constant expression that is evaluated while compiling stops, for example by an overflow or by `panic`.]
-#error-rule("const.not_pure")[A constant expression has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
+#error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
+#error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
 
 ```mosaic-part
@@ -27,6 +27,28 @@ const b: int = a - 1
 ```
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
+
+=== Calls that are computed while compiling <expressions-const-calls>
+
+A function with the modifier `const` asks for its calls to be constant expressions wherever they can. This holds for a call that names it directly, outside of a constant, if
+
+- every argument, also the value in front of the dot, is made only of literals, constants, operators, lambdas and calls without effects, and none of them needs something from around the call: a variable, a parameter, a property, a state, a context, a service, a token, or `await`, `?` or `return`;
+- no type in it depends on a type parameter of the code around it.
+
+Such a call is evaluated while compiling and only once, as if a constant with it stood in its place. If it stops, that is an error where the call stands, also in code that would never run. A call that isn't like this runs when the program gets there, and so does one that takes more work than a constant may, or whose value is too large to be written into the program.
+The value is the same in all cases.
+
+A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
+
+```mosaic-part
+const func share(of: int) -> int = 100 / of
+
+func a() -> int = share(3)         // 33 is in the program
+func b() -> int = share(0)         // error const.stops: divides by zero
+func c(n: int) -> int = share(n)   // runs, and stops for 0
+```
+
+#choice[How large a value may be to be written into the program.]
 
 == Order of evaluation <expressions-order>
 
@@ -197,11 +219,11 @@ A function whose result is `never` doesn't return. What follows it in the same b
 === Arithmetic <expressions-arithmetic>
 
 `+`, `-`, `*`, `/` and `%` work on two values of the same number type, and on dimensions as #sec("types-dimensions") says.
-`-e` works on numbers and dimensions, but not on the types without a sign, `uint8` to `uint64`: only 0 would have a result there.
+`-e` works on dimensions and on the number types that have negative numbers, so not on a `uint8`.
 
 #rules(
   infer(inline: true, name: "T-Arith", $N "is a number type"$, $Gamma tack a => N$, $Gamma tack b => N$, $Gamma tack a plus.o b => N$),
-  infer(inline: true, name: "T-Neg", $N "is a number type with a sign, or a dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
+  infer(inline: true, name: "T-Neg", $N "is a number type with negative numbers, or a dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
 )
 
 Here $plus.o$ is any of the five operators, and a refinement type counts as its base.
@@ -250,7 +272,29 @@ The rules for `float32` and dimensions are in #sec("types-numbers") and #sec("ty
 
 #error-rule("type.operator")[An operator is used with types that it doesn't work on. For a text next to something else the message suggests an interpolation, for two lists `concat`, and for an `int` next to a `float` `float(…)`.]
 
-Operators can't be declared for other types.
+*Several numbers.* `Point`, `float2`, `float3` and `float4` (#sec("types-vectors")) have operators that work on their fields one by one. $V$ is one of these types, and $n$ an expression that fits `float`, as for dimensions.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [$v #code("+") v'$ #h(0.6em) $v #code("-") v'$ #h(0.6em) $#code("-") v$], [$V$], [each field is the operation on this field of the operands],
+  [$v #code("*") n$ #h(0.6em) $n #code("*") v$ #h(0.6em) $v #code("/") n$], [$V$], [each field is the operation on this field of $v$ and $n$],
+  [$v #code("*") v'$], [$V$], [as for `+`, if $V$ isn't `Point`],
+)
+
+Both operands are evaluated once, the left one first. An integer literal beside a $v$ is a `float`.
+
+#example[
+```mosaic
+func middle(a: Point, b: Point) -> Point = (a + b) * 0.5
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+```
+```mosaic-part
+func area(a: Point, b: Point) -> Point = a * b             // error type.operator
+func moved(a: Point) -> Point = a + 4px                    // error type.operator
+```]
+
+No other struct has operators, and none can be declared.
 
 === Bits and shifts <expressions-bits>
 
@@ -282,7 +326,7 @@ In words: the two sides must have a common type, and its values must be comparab
   [enums], [the cases are the same, and all parts of the payload are equal],
   [`List`], [the counts are the same, and the items at each position are equal],
   [`Set`, `Map`], [they have the same keys, and for a map equal values for each. The order doesn't matter],
-  [`image`], [both come from the same address, or from equal bytes],
+  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels or identical numbers in rows of the same width],
 )
 
 `e == none` and `e != none` work for every optional, also if the values below can't be compared.

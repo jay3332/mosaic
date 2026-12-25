@@ -1,0 +1,48 @@
+//! The look of the program: cool grays, green for everything that is well, and the colors of beats.
+
+export theme Harbor {
+  look {
+    hue = 250.0
+    accent_hue = 155.0
+    vividness = 0.78
+    tint = 0.9
+    roundness = 1.15
+  }
+  color {
+    // Beats are many small marks, so they are brighter than anything that holds words. They differ in lightness too, for people who can't tell the hues.
+    up: Color = if look.dark { oklch(0.76, 0.16, 154.0) } else { oklch(0.77, 0.17, 154.0) }
+    down: Color = if look.dark { oklch(0.60, 0.21, 22.0) } else { oklch(0.57, 0.22, 24.0) }
+    pending: Color = if look.dark { oklch(0.83, 0.15, 82.0) } else { oklch(0.82, 0.16, 80.0) }
+    maintained: Color = if look.dark { oklch(0.60, 0.18, 264.0) } else { oklch(0.52, 0.22, 264.0) }
+    /// A beat that hasn't been yet, and a monitor that is paused.
+    nothing: Color = if look.dark { neutral(0.33, 0.012) } else { neutral(0.89, 0.008) }
+    on_up: Color = color.up.readable()
+    on_down: Color = color.down.readable()
+    on_pending: Color = color.pending.readable()
+    on_maintained: Color = color.maintained.readable()
+    on_nothing: Color = color.nothing.readable()
+    /// Beside `warning_soft` and `danger_soft`, for news that are neither.
+    info_soft: Color = soft(264.0)
+    on_info_soft: Color = on_soft(264.0)
+    /// The lines of the fastest and the slowest answers.
+    fastest: Color = if look.dark { oklch(0.72, 0.11, 215.0) } else { oklch(0.58, 0.11, 225.0) }
+    slowest: Color = if look.dark { oklch(0.80, 0.13, 110.0) } else { oklch(0.66, 0.14, 105.0) }
+    text_down: Color = color.text_danger
+    text_maintained: Color = if look.dark { oklch(0.76, 0.12, 264.0) } else { oklch(0.48, 0.20, 264.0) }
+  }
+  font {
+    /// Numbers at a glance.
+    number: Font = Font(look.title_font, size: 30px, line: 36px, weight: 650, tracking: -0.6px)
+    /// In one line with a small bar.
+    pill: Font = Font(look.font, size: 12px, line: 16px, weight: 600, tracking: 0.1px)
+  }
+  space {
+    /// Between the content and the sides of the window.
+    gutter: px = 20px
+  }
+}
+
+/// For those who chose the dark look while their system is light.
+export theme HarborDark: Harbor {
+  look { dark = true }
+}

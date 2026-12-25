@@ -1,0 +1,156 @@
+//! Shapes of packages that draw: options that nest, scales that are functions, values that can be computed.
+
+export extern js "graphs" version "4" {
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+
+  /// A graph on a canvas.
+  type Graph = "Graph"
+
+  struct GraphDefaults {
+    responsive: bool
+  }
+
+  /// A part that graphs can use.
+  type GraphComponent = "GraphComponent"
+
+  /// From numbers to places.
+  type Scale = "Scale"
+
+  type Selection = "Selection"
+
+  struct GraphOptions {
+    responsive: bool? = none
+    /// No animation with `false`.
+    animation: AnimationOptions? = none
+    font: FontSpec? = none
+    devicePixelRatio: float? = none
+    /// Which events of the browser count.
+    ///
+    /// Each one in `events` is `click` or `mousemove`.
+    events: List<string?>? = none
+    scales: Map<string, ScaleOptions>? = none
+    plugins: GraphOptionsPlugins? = none
+  }
+
+  struct AnimationOptions {
+    /// In milliseconds.
+    duration: float? = none
+    /// `easing` is `linear`, `easeInQuad` or `easeOutQuad`.
+    easing: string? = none
+    loop: bool? = none
+  }
+
+  struct FontSpec {
+    family: string? = none
+    size: float? = none
+    lineHeight: string? = none
+  }
+
+  struct ScaleOptions {
+    /// `type` is `linear` or `time`.
+    type: string? = none
+    min: float? = none
+    grid: ScaleOptionsGrid? = none
+  }
+
+  struct ScaleOptionsGrid {
+    color: string? = none
+    display: bool? = none
+  }
+
+  struct GraphOptionsPlugins {
+    legend: GraphOptionsPluginsLegend? = none
+  }
+
+  struct GraphOptionsPluginsLegend {
+    display: bool? = none
+  }
+
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+
+  const LineController: GraphComponent
+  const BarController: GraphComponent
+
+  /// A scale that goes evenly.
+  func scaleLinear(range: List<float>? = none) -> Scale
+
+  func easings_linear(t: float) -> float = "(t) => module.easings.linear(t)"
+  func easings_ease_in_quad(t: float) -> float = "(t) => module.easings.easeInQuad(t)"
+  func easings_ease_out_quad(t: float) -> float = "(t) => module.easings.easeOutQuad(t)"
+  func max(values: List<float>) -> float?
+  func select(selector: string) -> Selection
+
+  // `Graph`
+
+  /// `config` is the package's `GraphConfiguration`, as JSON.
+  func new_graph(item: string, config: JsValue) -> Graph = "(item, config) => new module.Graph(item, config)"
+
+  func graph_version() -> string = "() => module.Graph.version"
+  func graph_defaults() -> GraphDefaults = "() => module.Graph.defaults"
+  func graph_get_graph(key: string) -> Graph? = "(key) => module.Graph.getGraph(key)"
+  func graph_register(items: List<GraphComponent>) = "(items) => module.Graph.register(...items)"
+  func graph_id(graph: Graph) -> string = "(graph) => graph.id"
+  func graph_width(graph: Graph) -> float = "(graph) => graph.width"
+
+  /// Whether it follows the size of its element.
+  func graph_set_options(graph: Graph, options: GraphOptions) =
+    "(graph, options) => { graph.options = { ...options, ...(options.scales && { scales: Object.fromEntries(options.scales) }) } }"
+
+  func graph_data(graph: Graph) -> JsValue? = "(graph) => graph.data"
+
+  /// `data` is the package's `GraphData`, as JSON.
+  func graph_set_data(graph: Graph, data: JsValue) = "(graph, data) => { graph.data = data }"
+
+  /// `mode` is `none` or `resize`.
+  func graph_update(graph: Graph, mode: string? = none) = "(graph, mode) => graph.update(mode)"
+
+  func graph_resize(graph: Graph, width: float? = none, height: float? = none) -> Graph =
+    "(graph, width, height) => graph.resize(width, height)"
+  func graph_to_base64_image(graph: Graph, type: string? = none, quality: JsValue? = none) -> string =
+    "(graph, type, quality) => graph.toBase64Image(type, quality)"
+  func graph_is_plugin_enabled(graph: Graph, id: string) -> bool = "(graph, id) => graph.isPluginEnabled(id)"
+
+  /// Clears the canvas and forgets the graph.
+  func graph_destroy(graph: Graph) = "(graph) => graph.destroy()"
+
+  // `GraphComponent`
+  func graph_component_id(graph_component: GraphComponent) -> string =
+    "(graph_component) => graph_component.id"
+  func graph_component_after_register(graph_component: GraphComponent) =
+    "(graph_component) => graph_component.afterRegister?.()"
+
+  // `Scale`
+  func scale_call(scale: Scale, value: float) -> float = "(scale, value) => scale(value)"
+  func scale_domain(scale: Scale) -> List<float> = "(scale) => scale.domain()"
+  func scale_set_domain(scale: Scale, domain: List<float>) -> Scale =
+    "(scale, domain) => scale.domain(domain)"
+  func scale_range(scale: Scale) -> List<float> = "(scale) => scale.range()"
+  func scale_set_range(scale: Scale, range: List<float>) -> Scale = "(scale, range) => scale.range(range)"
+  func scale_invert(scale: Scale, value: float) -> float = "(scale, value) => scale.invert(value)"
+  func scale_ticks(scale: Scale, count: int? = none) -> List<float> = "(scale, count) => scale.ticks(count)"
+  func scale_copy(scale: Scale) -> Scale = "(scale) => scale.copy()"
+
+  // `Selection`
+
+  /// The attribute of the first element.
+  func selection_attr(selection: Selection, name: string) -> string =
+    "(selection, name) => selection.attr(name)"
+
+  /// The attribute of the first element.
+  func selection_set_attr(selection: Selection, name: string, value: string? = none) -> Selection =
+    "(selection, name, value) => selection.attr(name, value ?? null)"
+
+  func selection_text(selection: Selection) -> string = "(selection) => selection.text()"
+  func selection_set_text(selection: Selection, value: string) -> Selection =
+    "(selection, value) => selection.text(value)"
+  func selection_on(selection: Selection, kind: string, listener: (JsValue) -> void) -> Selection =
+    "(selection, kind, listener) => selection.on(kind, listener)"
+  func selection_size(selection: Selection) -> float = "(selection) => selection.size()"
+}
+
+// Left out:
+// - takes or gives functions inside of something else: `GraphOptions.onResize`,
+//   `GraphOptionsPluginsLegend.labels`
+// - gives options that can only be given here, because some of their fields can't be read: `Graph.options`

@@ -98,6 +98,7 @@ impl Builder {
                     name: (*name).into(),
                     ty: *ty,
                     default: None,
+                    is_private: false,
                 })
                 .collect(),
             span: Span::default(),
@@ -118,6 +119,7 @@ impl Builder {
                 .map(|(name, payload)| Case {
                     name: (*name).into(),
                     payload: payload.iter().map(|ty| (None, *ty)).collect(),
+                    defaults: Vec::new(),
                 })
                 .collect(),
             span: Span::default(),
@@ -203,6 +205,7 @@ impl Builder {
             name: name.into(),
             path: name.into(),
             kind: CompKind::View,
+            pixel: None,
             exported: true,
             generics: Vec::new(),
             cells: IndexVec::new(),
@@ -222,6 +225,7 @@ impl Builder {
             .collect(),
             implements: None,
             specs: Vec::new(),
+            uses_size: None,
             span: Span::default(),
         })
     }
@@ -306,6 +310,7 @@ impl Builder {
             locals: b.locals,
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 }

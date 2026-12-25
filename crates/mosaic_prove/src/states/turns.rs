@@ -207,7 +207,7 @@ impl<'p> Turns<'p> {
             for (id, cell) in loads.into_iter().chain(others) {
                 let value = match &cell.kind {
                     CellKind::State(code) => {
-                        if t.needs_size(&code.expr) {
+                        if code.needs_size {
                             let what =
                                 "a `state` whose first value needs the size of the component";
                             t.outside_if(Formula::TRUE, what);

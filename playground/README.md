@@ -1,0 +1,216 @@
+# The playground
+
+A page where anybody tries Mosaic without installing it. Everything is computed in the browser: the compiler is a WebAssembly module, and no program is ever sent anywhere.
+
+```sh
+rustup target add wasm32-unknown-unknown
+node playground/build.mjs                    # makes playground/mosaic.wasm and playground/made, in about a minute
+node playground/build.mjs --show             # makes playground/show.wasm, in which programs run, in some minutes
+node playground/serve.mjs                    # http://127.0.0.1:8080
+node --test playground/test/*.test.mjs       # tests all of it
+node playground/page.mjs --out site          # puts what a server needs into the folder site
+```
+
+| Place | What it is |
+|---|---|
+| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--parts` says where the bytes are |
+| `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
+| `serve.mjs` | A small server for trying it |
+| `index.html`, `style.css`, `page/` | [The page](#the-page) |
+| `programs/` | The small programs to begin with, one idea each. The number in the name is their place in the list, and the first line says what they show |
+| `parts.mjs` | Says where the bytes are, for any module with names |
+| `mosaic.wasm` | The module. It isn't in the repository |
+| `show.wasm` | The same with the interpreter, the engine and two fonts, for [programs that run](#programs-that-run). It isn't in the repository either |
+| `compiler/index.js` | **What the page uses**: a class whose functions give promises. All types are in it, as JSDoc |
+| `compiler/worker.js` | The thread that the compiler runs on |
+| `compiler/stage.js` | **What the page uses to show a program**: a class with a canvas |
+| `compiler/player.js` | The thread on which a program runs |
+| `compiler/module.js` | The module without a thread: `open(module).ask({ do: 'check', … })`. For tests, and for Node |
+| `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
+| `typing.mjs` | Says how long a key takes until it is painted, in Chromium |
+| `test/` | Tests of the module, of `compiler/` and of the page, in Node and in Chromium |
+
+Everything here is served as it is, from any folder: there are no packages. The server should send `mosaic.wasm` as `application/wasm`, because Chromium keeps the optimized code for the next visit only then, which makes the first check take 50 ms instead of 250. And it should compress it with brotli. It works without both.
+
+The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Playwright](https://playwright.dev) with a Chromium, wherever it is: `NODE_PATH=<folder> node --test …`. Without it they are skipped, and the output says so.
+
+## The page
+
+| File in `page/` | What it does |
+|---|---|
+| `main.js` | Puts everything together, and has what doesn't fit anywhere else |
+| `editor.js` | The editor: a text field with invisible letters over a colored copy. The copy only has the lines that can be seen, and some around them |
+| `text.js` | What keys do to a text: indentation, comments, brackets, moving lines. Functions without a page |
+| `history.js` | Undo. That of the browser forgets everything when a fix changes the text |
+| `colors.js` | Colors with the grammar for Prism. After a change it only looks at the lines that can be different |
+| `problems.js`, `fixes.js` | The list of problems, and what a fix changes, in one line |
+| `preview.js`, `stage.html` | The program that runs, and [the frame around it](#programs-in-their-frame) |
+| `result.js` | Outline, formatted text, and what the generator makes |
+| `programs.js`, `keep.js` | The menu of programs, and what stays in this browser |
+| `address.js` | Programs in the address |
+| `split.js`, `dom.js`, `theme.js` | Borders that can be moved, small helpers, light and dark |
+
+**When there is a generator**, nothing has to be done here: `node page.mjs` asks the module whether `compile` can make pages (`web`), and then the page begins with the preview and has the tab *Output*. The tests already do this with programs that were written by hand, in [`test/program.mjs`](test/program.mjs).
+
+**Typing** never waits for the compiler. The program is checked with every key, and the list and the lines under mistakes change 0.4 s after the last one, because half a word is always a mistake. Until then the marks move with the text. After a fix they change at once.
+
+**What stays in this browser** are the programs that somebody has changed, each with a name of its own in `localStorage`, at most 50, and the theme and the sizes of the panes. Opening an example or an address never replaces something that somebody wrote. Where the browser forbids `localStorage`, the page says so.
+
+**Rules for the page** are in its `Content-Security-Policy`: only files of its own folder, no scripts in the HTML, no addresses anywhere else. A server can send the same as a header, but has to leave out `page/stage.html`, which has other rules.
+
+### Programs in the address
+
+`#1.` and then the program, packed with zlib and written in the letters of base64url. `#0.` is the same without packing, for browsers that can't. `#todo` opens the example with this name. The number is the version, and a page that doesn't know it says so. Addresses are only made when somebody presses *Copy link*. Browsers don't send what is after `#`, so no server ever sees a program.
+
+Packed programs can have 64,000 characters, and unpacked ones 300,000. Unpacking stops there, so a small address can't fill the memory. zlib has a checksum, so an address that lost its end is noticed.
+
+**A program from an address is shown and checked, but it only runs after a press on *Run*.** It can't reach anything, but it could be a loop that never ends, and in some browsers the page would stop with it before anybody could read what it is. It could also look like something that it isn't, on a page that people trust. The visitor's own programs and the examples run by themselves.
+
+### Programs in their frame
+
+`preview.js` opens `stage.html` in a frame with `sandbox="allow-scripts"` and nothing else. So the frame has no origin: no storage, no cookies, no way to the page, no windows, no forms, and it can't lead the page to another address. `stage.html` has its own rules, which allow scripts and styles in the HTML and nothing from the network. The rules of the page can't do for both, because they forbid such scripts, and a frame with `srcdoc` would inherit them.
+
+The program is in a second frame inside, with the same `sandbox`. The outer one stays when a program begins again. It passes on what the program says, at most 100 messages at a time. The page takes only messages from this frame, looks at the type of each value, and only ever shows them as text.
+
+**Loops that never end.** The page asks the frame every second whether it is there, and after 4 seconds without an answer takes it away.
+
+- Chromium on a desktop gives such a frame a process of its own. The page goes on as if nothing had happened.
+- Without that, page and program share a thread, and both stop. The small Chromium of Playwright is like this, and the tests use it for that. Firefox, Safari and Chromium on phones with little memory probably are too, but nobody has tried it yet. There only the browser can help, by offering to stop the script, or by closing the tab. What was written is kept before each run, and the page notices the next time that it had stopped, and starts nothing by itself.
+- What would help everywhere is the generator: with `dev`, a loop could look at the clock every few thousand rounds, and stop the program with its place.
+
+## The compiler in the page
+
+```js
+import { start } from './compiler/index.js';
+
+const mosaic = start();                               // loads the module on a thread of its own
+const files = { 'main.mos': 'const a: int = b\n' };   // a program: paths and texts
+
+const found = await mosaic.check(files);
+if (found) for (const { message, line, from, to, fixes } of found.diagnostics) { /* … */ }
+```
+
+`start` returns at once, and questions can be asked at once: they wait until the module is there. Each question has the whole program with it. The compiler parses only the files that are different from the last time.
+
+| Function | Gives |
+|---|---|
+| `ready` | A promise for what the module is: `{ version, interface, web, requests }`. `web` says whether `compile` can make pages. Rejects if there is no module |
+| `check(files, { limit, first })` | `{ ok, errors, warnings, fixable, diagnostics, omitted }`, at most `limit` problems, or 50 |
+| `fix(files, { likely })` | Makes every fix that is certain, or with `likely` also guesses: `{ fixed, changed }`, and what `check` gives for the new texts |
+| `apply(files, fix)` | Makes one fix out of `diagnostics[…].fixes`: `{ ok, changed }` |
+| `format(files, { file })` | `{ ok, changed }`, and what `check` gives if there are syntax errors. Files that have some stay as they are |
+| `outline(files, { file })` | What the program declares: `{ name, files: [{ file, declarations: [{ kind, name, signature, line, from, to, parts }] }] }` |
+| `compile(files, { dev, run })` | The page that the program becomes: see [below](#compile) |
+| `explain(code)` | What a code such as `type.mismatch` means: `{ title, text, wrong, right }` |
+| `interrupt()` | Ends whatever the thread does, and starts another one |
+| `close()` | Ends the thread |
+| `stop()` | Lets the compiler stop as if it had a mistake, to try what the page does then |
+
+`start({ progress: bytes => … })` hears how much of the module is there while it is loading, counted without compression.
+
+### Problems
+
+```js
+{ file: 'main.mos', line: 1, column: 16, end_line: 1, end_column: 17,   // for people: from 1, in characters
+  from: 15, to: 16,                                                     // for JavaScript: text.slice(from, to)
+  code: 'name.unknown', severity: 'error',                              // or 'warning', 'info'
+  message: 'there is no name `b` here',                                 // code is between ` and `
+  notes: ['…'],                                                         // more to know, if there is any
+  related: [{ file, line, column, end_line, end_column, from, to, message }],   // other places, if there are any
+  fixes: [{ title: '…', certain: true, edits: [{ file, from, to, text }] }] }   // the best one first, if there are any
+```
+
+- This is the form of [`mosaic check --json`](../docs/design/tools.md#diagnostics-as-data) with `from` and `to` added to every place. Edits also have `start` and `end`, which count bytes and are of no use here.
+- The most basic problems come first, so they are not in the order of their places.
+- An empty place (`from === to`) is possible, also at the end of the text.
+- A `related` place can be in the library, `std/…`, which the page doesn't have.
+- Some problems have more fields, such as the values with which a proof fails.
+
+### `changed`
+
+`fix`, `apply` and `format` give the files that are different now:
+
+```js
+{ file: 'main.mos', text: 'the whole new text', changes: [{ from: 6, to: 7, text: '' }] }
+```
+
+`changes` are the small pieces that make the new text out of the old one, in order, with places in the old one. A page that puts them into its editor from the last to the first keeps the cursor, the selection and the history of what can be undone.
+
+If somebody has typed while the answer was on its way, it is about a text that isn't there any more: compare, and leave it.
+
+### What is out of date
+
+`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked.
+
+### When there is no answer
+
+Then the promise rejects with a `CompilerError`, whose `kind` says why:
+
+| `kind` | Why | After that |
+|---|---|---|
+| `start` | The module can't be loaded, or doesn't fit to the page | Nothing works, and `start()` has to be called again |
+| `question` | The question makes no sense, such as a file that is called `main.txt`. `hints` has what to do about it | Goes on |
+| `stopped` | The compiler has a mistake, and `message` says where, or the program is nested too deeply for the browser | Goes on, with a new module |
+| `time` | It took longer than 10 seconds, or than `start({ longest })` says | Goes on, with a new thread |
+| `closed` | `close()` was called | |
+
+What is wrong with a program never rejects: that is what the answer is about.
+
+The module is stopped by WebAssembly itself when something goes wrong in it, and what is in it then is of no use. Nothing is lost with it, because each question has everything that is needed. The compiled module is kept, so a new start takes about as long as the first check.
+
+### `compile`
+
+The generator is in `show.wasm`: ask the `Stage`. It can't make views yet. Until it can, only programs that are a function get a page, and all others the last of these answers, as every program does from `mosaic.wasm`. Their form stays:
+
+```js
+{ ok: true, html, css, js, page, packages: [], sizes: { html, css, js } }        // it is there
+{ ok: false, errors, warnings, fixable, diagnostics }                            // the program has errors, as from `check`
+{ ok: false, reason: '…', missing: [{ what, file, line, column, from, to }] }    // this can't be made yet
+```
+
+- `missing` can be empty, and what is about the whole program has no place, only `what`.
+- `html` is what is in the `<body>` before the script runs, `css` the style sheet, and `js` an ES module. They are for showing.
+- `page` is all of it in one document, for the `srcdoc` of a frame with `sandbox="allow-scripts"`.
+- `packages` are the names and addresses that the script imports, which a page would have to get from somewhere.
+- `sizes` are bytes, without compression.
+
+**Functions run already**, without `app` and without views. `run` is the name of one that has no parameters and gives nothing, and without it that is `main`. The answer then has `run`, and `page` calls it. What it prints goes to `console.log`.
+
+## Programs that run
+
+**Nothing of this is in the page yet.** `made/about.js` has `show`, the size of `show.wasm`, or 0 if it wasn't built, so the page can say how much it is about to load, or leave the preview as it is.
+
+```js
+import { Stage } from './compiler/stage.js';
+
+const stage = new Stage(element, { heard: ({ printed, stopped, stuck }) => { /* … */ } });
+const answer = await stage.show(files, { dark: true });
+```
+
+`show` runs the `app` of the program, or one of its components, inside of `element`, painted into a canvas that is always as large as it. The interpreter runs it and the engine paints it, the same as in tests and in windows of a desktop, so every view and every component of the library works today, without the generator for the web. `show.wasm` is only loaded when somebody makes a `Stage`.
+
+| `show(files, { component, dark })` gives | When |
+|---|---|
+| `{ ok: true, component, components, lost }` | It runs. `component` is the one that is shown, or `null` for the app, and `components` are all that can be, by their paths, such as `cards.row.Row`. `lost` are states that had to begin again: `[{ name, why }]` |
+| what `check` gives | It has errors. What was shown before goes on |
+| `{ ok: false, reason, missing: [] }` | There is nothing to see, because it has no `app` and no component |
+| `undefined` | `show` was called again meanwhile, as with [`check`](#what-is-out-of-date) |
+
+- **Without `component`** it is the `app`, with its themes, its services and its first window. A program without an `app` shows the component from before, or else the last one that is exported, or else the last one. Properties that need a value get one that fits their type.
+- **A changed program goes on** where it was: call `show` again with the new texts after every change, and everything that a component remembers stays, as long as the state has the same name and type. What it loads is loaded again, and each `mount` runs again. With another `dark` it begins anew.
+- **`heard`** gets what the program says, whenever there is something: `printed`, a list of lines; `stopped`, the reason why it doesn't go on, `{ message, file, line, column, from, to }`; `stuck`, if it was ended because it didn't answer for 4 seconds; `open`, an address that it wants to open, which the page can show or leave; `title`, the name of its window. After `stopped` and `stuck` the last picture stays or is gone, and the next `show` begins anew.
+- **It can reach nothing.** The program is data for the interpreter and not code of the page: no network, no files, no storage, no cookies, no DOM, whatever it tries. So it needs no frame, and a program out of an address can do no more than paint and print. A copy to the clipboard only happens within a second after a key or a click in it.
+- **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
+- **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
+- **`compile(files, { dev, run })`** makes HTML, CSS and JavaScript of a program: see [below](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`.
+- `close()` takes everything away.
+
+What it can't do: assistive technology sees only one field with a name in it, and not the program. The pictures of addresses aren't loaded. And a browser without `OffscreenCanvas` (Safari before 16.4) can't show anything: then `new Stage` throws.
+
+## The module by itself
+
+`crates/mosaic_play` has the documentation of its requests, which are the functions above in JSON, and of its exports. It imports nothing, has no thread, no clock and no files, and works in every browser with WebAssembly of 2022 or later.
+
+`mosaic.wasm` can be started anywhere. `show.wasm` has more than 8 MB, and Chromium starts such a module on the thread of the page only with `WebAssembly.instantiate`, which `open` in `compiler/module.js` doesn't use. `Stage` has a thread for it.
+
+New requests and new fields can come at any time, and `ready` lists the requests that there are. `interface` only grows when something that is there changes, and then `compiler/index.js` says that page and module don't fit.

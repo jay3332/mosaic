@@ -188,7 +188,7 @@ impl<'a> Body<'_, 'a> {
             let unit = match ty {
                 TypeTable::DURATION => "1ms",
                 TypeTable::RATIO => "1x",
-                _ => "1kb",
+                _ => "1b",
             };
             self.report(
                 Diagnostic::error(

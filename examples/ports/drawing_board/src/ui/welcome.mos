@@ -1,0 +1,109 @@
+//! What an empty board shows: where things are, with arrows from the same hand as everything else.
+
+import editor.camera.{Camera}
+import elements.element.{Element, Look}
+import elements.marks.{marks_of}
+import ui.desk.{desk}
+import ui.picture.{Strokes}
+import vec.{Bounds, Vec}
+
+const hand = Look(stroke: "#000000", width: 1.5, roughness: 1.0)
+
+/// An arrow through some places of the window.
+component Guide {
+  property through: List<Vec>
+  property tint: Color
+  let element = Element(
+    id: "",
+    kind: .arrow,
+    x: 0.0,
+    y: 0.0,
+    width: Bounds.around(through).width,
+    height: Bounds.around(through).height,
+    look: hand,
+    roundness: .proportional,
+    seed: 11,
+    points: through.map(p => p.minus(through[0])),
+    end_head: .arrow,
+  )
+  Strokes(
+    offset_x: 1px * through[0].x,
+    offset_y: 1px * through[0].y,
+    width: 1px,
+    height: 1px,
+    marks: marks_of(element),
+    corner: .zero,
+    pivot: .zero,
+    angle: 0.0,
+    stroke: tint,
+    background: tint,
+    paper: .clear,
+    hole: none,
+  )
+}
+
+/// Words at a place of the window. They are centered there, or begin or end there.
+component Words {
+  property text: string
+  property at: Vec
+  property across: TextAlign = .center
+  let width = 340px
+  Text(
+    text,
+    offset_x: 1px * at.x - width * match across { case start => 0.0  case end => 1.0  case _ => 0.5 },
+    offset_y: 1px * at.y,
+    width: width,
+    text_align: across,
+    font: raw Font(family: "system_rounded", size: 17px, line: 23.8px),
+  )
+}
+
+export component Welcome {
+  consume desk
+  /// The tools are at the bottom.
+  property is_narrow: bool
+  computed camera: Camera = desk.camera
+  computed size: Vec = camera.size
+
+  if desk.board.all.is_empty && desk.tool == .selection && desk.editor.writing == none {
+    Box(width: .fill, height: .fill, align: .top_start, color: color.text_muted, enter: .fade, exit: .fade) {
+      Words(
+        text: "Your drawing is kept on this device.\nSave it to a file now and then.",
+        at: Vec(size.x / 2.0, size.y / 2.0 - 40.0),
+      )
+      if is_narrow {
+        let low = size.y - 150.0
+        Words(text: "Pick a tool &\nstart drawing!", at: Vec(size.x / 2.0, low - 60.0))
+        Guide(
+          through: [
+            Vec(size.x / 2.0 + 62.0, low - 28.0),
+            Vec(size.x / 2.0 + 88.0, low + 10.0),
+            Vec(size.x / 2.0 + 60.0, low + 60.0),
+          ],
+          tint: color.text_muted,
+        )
+      } else {
+        Words(text: "Open, save, preferences,\nand more...", at: Vec(112.0, 112.0), across: .start)
+        Guide(through: [Vec(104.0, 126.0), Vec(58.0, 112.0), Vec(38.0, 70.0)], tint: color.text_muted)
+        Words(text: "Pick a tool &\nstart drawing!", at: Vec(size.x / 2.0, 150.0))
+        Guide(
+          through: [
+            Vec(size.x / 2.0 - 66.0, 172.0),
+            Vec(size.x / 2.0 - 104.0, 146.0),
+            Vec(size.x / 2.0 - 92.0, 104.0),
+          ],
+          tint: color.text_muted,
+        )
+        Words(text: "Shortcuts & help", at: Vec(size.x - 116.0, size.y - 104.0), across: .end)
+        Guide(
+          through: [
+            Vec(size.x - 108.0, size.y - 92.0),
+            Vec(size.x - 62.0, size.y - 92.0),
+            Vec(size.x - 38.0, size.y - 64.0),
+          ],
+          tint: color.text_muted,
+        )
+      }
+    }
+  }
+}

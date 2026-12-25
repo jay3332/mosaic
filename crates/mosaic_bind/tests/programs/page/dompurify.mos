@@ -1,0 +1,8 @@
+import dompurify.{ Config, sanitize }
+
+func run_text() -> string needs { } = sanitize("<b onclick=\"alert()\">a</b><script>alert()</script>")
+
+func run_options() -> string needs { } = sanitize("<b>a</b> <i>b</i>", Config(ALLOWED_TAGS: ["i"]))
+
+// run_options: a <i>b</i>
+// run_text: <b>a</b>

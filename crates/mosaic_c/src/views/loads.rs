@@ -69,7 +69,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The call of an async function without parameters or result.
-    pub(super) fn start_plain(&mut self, t: &mut Text<'v, 'c, 'p>, func: mosaic_ir::FuncId) -> String {
+    pub(super) fn start_plain(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        func: mosaic_ir::FuncId,
+    ) -> String {
         let call = self.call_with(t, func, &[]);
         (call.strip_prefix("mos_task_own(&self->inst, "))
             .and_then(|rest| rest.strip_suffix(')'))
@@ -310,7 +314,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t.line("}");
             let ty = code.expr.ty;
             let by_pointer = views.cx.layouts.get(ty).by_pointer();
-            t.line(&format!("return {}{place};", if by_pointer { "&" } else { "" }));
+            t.line(&format!(
+                "return {}{place};",
+                if by_pointer { "&" } else { "" }
+            ));
             let ret = views.cx.param_ty(&mut t.needs, ty);
             let head = format!("static {ret}{}(mos_inst *i)", views.get_context(plan, pos));
             let start = self.start(&mut t, "(void *)i", &[]);

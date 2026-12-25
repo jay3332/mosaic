@@ -1,0 +1,20 @@
+//! paint 354 fit
+
+export struct Dish { name: string, text: string, photo: image }
+
+export component Preview {
+  property dish: Load<Dish, string> = .loading
+  Card {
+    match dish {
+      case loading {
+        Skeleton(row_height: 140px, hidden: true)
+        Skeleton(rows: 3)
+      }
+      case ready(d) {
+        Image(d.photo, label: d.name, height: 140px)
+        Text(d.text)
+      }
+      case failed(message) => ErrorNote(message: message, can_retry: false)
+    }
+  }
+}

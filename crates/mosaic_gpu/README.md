@@ -93,6 +93,45 @@ program runs, compiling the shaders adds about 170 ms, and 270 ms at the first b
 
 With a part of a frame's name as an argument, the example paints that frame a thousand times without a driver, for profilers.
 
+With OpenGL on an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. Middle values of 60 frames, 60 in a second,
+in milliseconds: the processor until the driver has everything (commands), the card by its own clock (`GL_TIME_ELAPSED`), and `mosaic_paint` with one
+thread, in turns. The program had 12 threads with low priority and at most a third of the card, which stayed at a low clock: 345 of 2,280 MHz in the
+middle for the small window and 1,102 for the large one.
+
+| Frame | 1920 x 1080: commands | The card | `mosaic_paint` | 3840 x 2160: commands | The card | `mosaic_paint` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| The same again | 0.38 | 0.013 | 3.86 | 1.11 | 0.058 | 16.9 |
+| A list scrolls | 0.17 | 0.0033 | 0.29 | 0.41 | 0.0033 | 0.48 |
+| One card changes | 0.17 | 0.0035 | 0.16 | 0.40 | 0.0035 | 0.35 |
+| A box moves | 0.17 | 0.0033 | 0.44 | 0.42 | 0.0039 | 0.43 |
+| All at half opacity | 0.52 | 0.030 | 4.95 | 1.30 | 0.12 | 21.7 |
+| All blurred by 6 pixels | 0.76 | 0.074 | 13.2 | 1.25 | 0.24 | 84.4 |
+| All blurred by 30 pixels | 0.72 | 0.072 | 12.2 | 1.28 | 0.32 | 64.0 |
+| A bar that blurs what is behind it | 0.76 | 0.041 | 4.32 | 1.28 | 0.14 | 19.0 |
+
+So small changes cost the processor about the same with both, and whole windows, layers and blurs cost it 6 to 70 times less with a card. The spreads, frames
+without a pause and starts at 3840 by 2160 are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
+
+Ten starts there with a window of 1920 by 1080 (`--example bench start`). Times in milliseconds, memory in MB after the first blur:
+
+|  | Another thread | Connecting | First frame | First blur | Memory in MB, its own part | On the card |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| The card, and its driver has kept nothing |  | 285 | 3.45 | 233 | 130, 129 | 53 |
+| The card, and its driver has kept the shaders |  | 80.2 | 3.65 | 3.96 | 52, 52 | 53 |
+| The same, prepared by a thread: nothing was kept | 536 | 42.2 | 3.53 | 5.76 | 119, 118 | 53 |
+| Prepared by a thread, and the shaders were kept | 102 | 36.8 | 3.42 | 3.97 | 55, 54 | 53 |
+| `mosaic_paint` |  |  | 6.93 | 14.5 | 20, 19 |  |
+
+`--example effect` paints `examples/glass.mos` at 1920 by 1080, where functions of the program compute most pixels. In milliseconds, on the same machine:
+
+|  | Least | Middle | By the clock of the card |
+| --- | ---: | ---: | ---: |
+| The processor, everything | 3,752 | 4,013 |  |
+| The processor, the round glass | 48.2 | 49.4 |  |
+| The card, the first frame with its shaders | 2,192 | 2,192 | 186 |
+| The card, everything, until it is painted | 0.12 | 0.12 | 0.079 |
+| The card, the round glass, until it is painted | 0.032 | 0.032 | 0.0092 |
+
 What it adds to a program with the software renderer, at `opt-level = "z"`, with fat LTO, one codegen unit, `panic = "abort"`, stripped, with everything of
 `Painter` in use, but without `mosaic_shell`:
 
@@ -101,6 +140,17 @@ What it adds to a program with the software renderer, at `opt-level = "z"`, with
 | Linux x86-64 | 407,792 | 534,248 | 126,456 |
 | macOS arm64 | 402,608 | 520,448 | 117,840 |
 | WebAssembly | 93,922 | 222,529 | 128,607, compressed 57,679 |
+
+## Card or processor
+
+Today `mosaic_shell` changes every window to the card as soon as that is ready. By these numbers it should do this instead:
+
+- **Begin with `mosaic_paint`**, as it does. Its first frame takes 7 ms, and connecting to a card 80 to 285 ms.
+- **Get the card ready when a window needs it**: when frames of `mosaic_paint` took more than a quarter of the time between two pictures (4 ms at 60 Hz) several
+  times, or when there is an effect, a 3D view or a blur. Every other window saves 35 MB of memory (100 if the driver had to compile), 53 to 125 MB on the card,
+  and 0.1 to 0.5 s of another thread at each start, and isn't slower.
+- **Change while nothing moves.** The thread that paints still needs about 40 ms to connect, which is two or three pictures.
+- **Never take an emulated card**, as it does.
 
 ## Tests
 
@@ -145,6 +195,6 @@ The mean difference over the random pictures is 0.006 of 255 with Mesa, and 0.02
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
 - Blurs differ by up to 4 of 255: both renderers approximate it.
 
-The only real graphics processor that has run this is that of an M1 Max. The others were llvmpipe, SwiftShader and the simulator of iOS. Look at one from every
-vendor first: gaps between neighboring shapes, text while it
+The real graphics processors that have run this are that of an M1 Max and an RTX PRO 6000 of NVIDIA, the second one without a window. The others were llvmpipe,
+SwiftShader and the simulator of iOS. Look at one from every vendor first: gaps between neighboring shapes, text while it
 moves, resizing, sleep and wake (the context may be lost), two displays, and the energy it takes.

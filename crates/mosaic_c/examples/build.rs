@@ -30,11 +30,15 @@ fn main() {
     let mut linked = None;
     let mut cache = std::env::temp_dir().join("mosaic-cache");
     while let Some(arg) = args.next() {
-        let mut value = || args.next().unwrap_or_else(|| fail(format!("{arg} needs a value")));
+        let mut value = || {
+            args.next()
+                .unwrap_or_else(|| fail(format!("{arg} needs a value")))
+        };
         match arg.as_str() {
             "--target" => {
                 let name = value();
-                target = Target::parse(&name).unwrap_or_else(|| fail(format!("{name} isn't a target")));
+                target =
+                    Target::parse(&name).unwrap_or_else(|| fail(format!("{name} isn't a target")));
             }
             "--front" => fronts.push(match value().as_str() {
                 "window" => Front::Window,
@@ -88,7 +92,9 @@ fn main() {
         checked.program.app = None;
         let mut comps = checked.program.comps.iter();
         let found = comps.find(|c| c.name == name.as_str());
-        found.unwrap_or_else(|| fail(format!("there is no component {name}"))).path
+        found
+            .unwrap_or_else(|| fail(format!("there is no component {name}")))
+            .path
     });
     if component.is_none()
         && !tests
@@ -101,12 +107,20 @@ fn main() {
         sanitize,
         tests,
         library: linked,
-        ..level.map_or_else(|| Options::develop(target), |level| Options::release(target, level))
+        ..level.map_or_else(
+            || Options::develop(target),
+            |level| Options::release(target, level),
+        )
     };
     let exports = linked.map(|_| {
         let found = mosaic_check::exports(&loaded.project, &checked);
         // `out/libmusic.so` is called `music`.
-        let of = paths.get(1).unwrap_or(path).file_stem().unwrap_or_default().to_string_lossy();
+        let of = paths
+            .get(1)
+            .unwrap_or(path)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
         Exports {
             name: of.strip_prefix("lib").unwrap_or(&of).to_owned(),
             comps: found.components,
@@ -117,8 +131,14 @@ fn main() {
     if let (None, Some(exports)) = (paths.get(1), &exports) {
         match whole::translate_library(checked.program, sources, &options, exports) {
             Ok(output) => {
-                output.files.iter().for_each(|file| println!("{}", file.text));
-                output.header.iter().for_each(|header| println!("{}", header.text));
+                output
+                    .files
+                    .iter()
+                    .for_each(|file| println!("{}", file.text));
+                output
+                    .header
+                    .iter()
+                    .for_each(|header| println!("{}", header.text));
             }
             Err(error) => fail(error),
         }
@@ -126,7 +146,10 @@ fn main() {
     }
     let Some(program) = paths.get(1) else {
         match whole::translate(checked.program, sources, &options, component) {
-            Ok(output) => output.files.iter().for_each(|file| println!("{}", file.text)),
+            Ok(output) => output
+                .files
+                .iter()
+                .for_each(|file| println!("{}", file.text)),
             Err(error) => fail(error),
         }
         return;
@@ -151,8 +174,14 @@ fn main() {
     let whole = Whole {
         options: &options,
         component,
-        fronts: if fronts.is_empty() { &[Front::Window] } else { &fronts },
-        library: library.as_deref().map_or(Library::Source(&root), Library::File),
+        fronts: if fronts.is_empty() {
+            &[Front::Window]
+        } else {
+            &fronts
+        },
+        library: library
+            .as_deref()
+            .map_or(Library::Source(&root), Library::File),
         extra: &[],
         link: &link,
         links: &links,

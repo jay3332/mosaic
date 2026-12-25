@@ -24,6 +24,8 @@ pub fn folder(name: &str) -> PathBuf {
 pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
     let output = Command::new("node")
         .current_dir(folder)
+        // The world of the interpreter's tests has no other time zone.
+        .env("TZ", "UTC")
         .arg(script)
         .args(args)
         .output()

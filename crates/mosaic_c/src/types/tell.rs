@@ -117,15 +117,21 @@ impl Cx<'_> {
                 let is_there = self.is_some(ty, "*x").unwrap_or_default();
                 let value = self.tell_place(needs, of, place);
                 let none = put("none");
-                let is_none = matches!(self.program.types.get(self.layouts.base(of)), Ty::Optional(_))
-                    .then(|| self.is_some(of, place))
-                    .flatten();
+                let is_none = matches!(
+                    self.program.types.get(self.layouts.base(of)),
+                    Ty::Optional(_)
+                )
+                .then(|| self.is_some(of, place))
+                .flatten();
                 let value = match is_none {
                     // `some(none)`
                     Some(inner) => format!("if (!({inner})) {}; else {value}", put("some(none)")),
                     None => value,
                 };
-                _ = writeln!(text, "  if (!({is_there})) {none};\n  else {{\n    {value};\n  }}");
+                _ = writeln!(
+                    text,
+                    "  if (!({is_there})) {none};\n  else {{\n    {value};\n  }}"
+                );
             }
             Repr::Case { .. } if !matches!(self.program.types.get(ty), Ty::Enum(..)) => {
                 text.push_str("  MOS_UNUSED(x);\n");
@@ -143,7 +149,12 @@ impl Cx<'_> {
                     names.join(", ")
                 );
             }
-            Repr::Fn { .. } | Repr::Handle(_) | Repr::Image | Repr::Foreign(_) | Repr::View | Repr::Lanes(_) => {
+            Repr::Fn { .. }
+            | Repr::Handle(_)
+            | Repr::Image
+            | Repr::Foreign(_)
+            | Repr::View
+            | Repr::Lanes(_) => {
                 text.push_str("  MOS_UNUSED(x);\n");
                 line(&mut text, &self.type_name(ty));
             }
@@ -158,7 +169,11 @@ impl Cx<'_> {
                         let parts = parts.into_iter().map(|part| {
                             let boxed = part.boxed.is_some();
                             let place = part.place;
-                            let place = if boxed { format!("{place}->value") } else { place };
+                            let place = if boxed {
+                                format!("{place}->value")
+                            } else {
+                                place
+                            };
                             (String::new(), part.ty, place)
                         });
                         self.tell_parts(needs, &mut text, "      ", parts);

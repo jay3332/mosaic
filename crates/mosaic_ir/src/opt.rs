@@ -7,7 +7,8 @@
 //!   their calls, and takes out what isn't used: locals, functions, cells, properties and views.
 //!
 //! What stays the same: every value down to the bits of a `float`, whether, where and in which order something stops the program, has
-//! an effect or prints, and what the tests of a program see. Pure code may be evaluated less often, and pure code whose result is never used not
+//! an effect or prints, and what the tests of a program see. What waits for the size of its instance, what an instance is told about it, and
+//! when an `async computed` runs again also stay, because [`text`] has written them down before. Pure code may be evaluated less often, and pure code whose result is never used not
 //! at all when it can't stop the program. Properties and cells that nothing reads are taken out with what computes them, since a cell is
 //! only computed when it is read.
 //!
@@ -27,11 +28,10 @@ mod simplify;
 mod tail;
 mod value;
 mod views;
-mod waits;
 
 use std::cell::Cell;
 
-use mosaic_base::{BitSet, Idx, IndexVec};
+use mosaic_base::{BitSet, Idx, IndexVec, Span};
 
 use crate::{
     Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Optimize, Program,
@@ -103,7 +103,6 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     }
     // For programs that don't come from `mono`.
     text::record(&mut program);
-    waits::mark(&mut program);
     // Evaluating parts of code all over a program can't take longer than this.
     let left = Cell::new(options.steps.saturating_mul(200));
     if options.level == OptLevel::Dev {
@@ -134,7 +133,6 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
             before = after;
         }
     }
-    waits::settle(&mut program);
     if options.level == OptLevel::Release {
         effects::compute(&mut program);
     }
@@ -305,7 +303,7 @@ impl Round<'_> {
         let result = func.inout_self.then_some(LocalId(func.captures));
         let comp = func.owner.map(|(comp, _)| comp);
         let cells = comp.map_or(&[][..], |comp| &cells[comp]);
-        let had_defer = shape::defers(&body);
+        let own = is_mount.then(|| direct_defers(&body));
         run_body(
             &self.cx(program, comp, cells),
             &mut locals,
@@ -313,8 +311,9 @@ impl Round<'_> {
             result,
             &mut body,
         );
-        // A `defer` that stands directly in a `mount` waits for the end of the instance, and one of a block in it doesn't.
-        if is_mount && !had_defer && shape::defers(&body) {
+        // What stands directly in a `mount` waits until the instance is removed. The `defer` of a function that became part of it
+        // doesn't, so it keeps a block of its own.
+        if own.is_some_and(|own| direct_defers(&body).iter().any(|span| !own.contains(span))) {
             let (ty, span) = (body.ty, body.span);
             let inner = Stmt {
                 kind: StmtKind::Expr(body),
@@ -327,6 +326,18 @@ impl Round<'_> {
         func.locals = locals;
         func.body = FuncBody::Expr(body);
     }
+}
+
+/// Where the `defer`s stand that belong to this block itself.
+fn direct_defers(e: &Expr) -> Vec<Span> {
+    let stmts = match &e.kind {
+        ExprKind::Block(stmts, _) => &stmts[..],
+        _ => &[],
+    };
+    let defers = stmts
+        .iter()
+        .filter(|s| matches!(s.kind, StmtKind::Defer(_)));
+    defers.map(|s| s.span).collect()
 }
 
 fn run_body(

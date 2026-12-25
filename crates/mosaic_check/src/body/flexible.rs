@@ -43,6 +43,17 @@ pub(super) fn is_int_arithmetic(e: &ast::Expr) -> bool {
     }
 }
 
+/// `1.5`, `-1.5`, `(1.5)`: a `float32` where everything else is one
+pub(super) fn is_float_literal(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Number(n) => {
+            n.unit.is_none() && matches!(n.value, ast::NumberValue::Float(_))
+        }
+        ast::ExprKind::Paren(e) | ast::ExprKind::Unary(ast::UnaryOp::Neg, e) => is_float_literal(e),
+        _ => false,
+    }
+}
+
 /// `.a`, `.a.b`, `.a(x).b`
 fn is_chain_flexible(e: &ast::Expr) -> bool {
     use ast::ExprKind as K;
@@ -58,5 +69,48 @@ fn is_block_flexible(block: &ast::Block) -> bool {
     match block.stmts.last().map(|s| &s.kind) {
         Some(ast::StmtKind::Expr(e)) => is_flexible(e),
         _ => false,
+    }
+}
+
+/// Whether the type of an expression depends on something in it that has none: `[]`, `run(() => none)`, but not `[1, 2]`.
+pub(super) fn needs_type(e: &ast::Expr) -> bool {
+    use ast::ExprKind as K;
+    match &e.kind {
+        K::Paren(a) => needs_type(a),
+        K::List(items) => items.iter().all(needs_type),
+        K::Map(entries) => entries.iter().all(|(k, v)| needs_type(k) || needs_type(v)),
+        K::Tuple(parts) => parts.iter().any(needs_type),
+        K::Call(call) if !is_flexible(e) => call.args.iter().flatten().any(|arg| {
+            let ast::ArgKind::Value { value, .. } = &arg.kind else {
+                return false;
+            };
+            match &value.kind {
+                K::Lambda(lambda) => match &lambda.body.kind {
+                    K::Block(block) => value_of(block).is_some_and(is_flexible),
+                    _ => is_flexible(&lambda.body),
+                },
+                _ => needs_type(value),
+            }
+        }),
+        K::If(i) => {
+            let other = i.or_else.as_ref();
+            other.is_some_and(|other| block_needs_type(other) && block_needs_type(&i.then))
+        }
+        K::Match(m) => m.arms.iter().all(|a| block_needs_type(&a.body)),
+        K::Block(block) => block_needs_type(block),
+        K::Number(_) | K::Unary(..) | K::Binary(..) => false,
+        _ => is_flexible(e),
+    }
+}
+
+fn block_needs_type(block: &ast::Block) -> bool {
+    value_of(block).is_some_and(needs_type)
+}
+
+/// The value of a block, or what it returns in the end.
+fn value_of(block: &ast::Block) -> Option<&ast::Expr> {
+    match &block.stmts.last()?.kind {
+        ast::StmtKind::Expr(e) | ast::StmtKind::Return(Some(e)) => Some(e),
+        _ => None,
     }
 }

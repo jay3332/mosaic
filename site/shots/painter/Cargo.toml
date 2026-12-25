@@ -1,0 +1,22 @@
+[package]
+name = "painter"
+version = "0.1.0"
+edition = "2024"
+description = "Takes pictures of Mosaic programs, without a screen or a browser"
+
+# Not a part of the workspace of the compiler: it is only built to make the pictures of the site.
+[workspace]
+
+[dependencies]
+mosaic_abi = { path = "../../../crates/mosaic_abi" }
+mosaic_base = { path = "../../../crates/mosaic_base" }
+mosaic_check = { path = "../../../crates/mosaic_check" }
+# With pictures that are drawn: what an app shows is often an SVG.
+mosaic_image = { path = "../../../crates/mosaic_image", features = ["svg"] }
+mosaic_interp = { path = "../../../crates/mosaic_interp" }
+mosaic_ir = { path = "../../../crates/mosaic_ir" }
+mosaic_paint = { path = "../../../crates/mosaic_paint" }
+mosaic_scene = { path = "../../../crates/mosaic_scene" }
+mosaic_syntax = { path = "../../../crates/mosaic_syntax" }
+mosaic_text = { path = "../../../crates/mosaic_text" }
+mosaic_tui = { path = "../../../crates/mosaic_tui" }

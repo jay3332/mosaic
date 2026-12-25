@@ -235,3 +235,294 @@ const a = 1
 export const b = 1
 >> import.unknown_module 1:8 `cards`: there is no module `cards`
 >>   note: `cards` is a folder with the modules `cards.row`
+
+## a member hides a function that is imported
+// file: main.mos
+import requests.{login}
+import requests.{logout as leave, area}
+service session {
+  state token = ""
+  async func login(name: string) -> Result<void, string> {
+    let question = login(name)
+    token = question
+    return .ok()
+  }
+  func leave() { token = leave("abc") }
+}
+struct Room {
+  func area() -> int = area(2)
+}
+// file: requests.mos
+export func login(name: string) -> string = name
+export func logout(name: string) -> string = name
+export func area(size: int) -> int = size * size
+>> async.task_value 6:20 `login(name)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: here, `login` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.login`, with `import requests`: 1:16 `.{login}` -> ``, 6:20 `login` -> `requests.login`
+>> type.void 10:26 `leave("abc")`: `leave` doesn't give a value
+>> call.arguments 10:32 `"abc"`: `leave` takes no arguments, and is given 1
+>>   note: here, `leave` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.logout`, with `import requests`: 2:1 `` -> `import requests\n`, 10:26 `leave` -> `requests.logout`
+>> call.arguments 13:29 `2`: `area` takes no arguments, and is given 1
+>>   note: here, `area` is the function of `Room`, which hides the one from `requests`
+>>   fix (likely): call `requests.area`, with `import requests`: 2:1 `` -> `import requests\n`, 13:24 `area` -> `requests.area`
+
+## names that have moved to another module
+// file: main.mos
+import tracks.{Track}
+import tracks.{one, two as second, three, Playing, secret}
+import tracks.{Shown as Seen}
+import tracks.{five}
+const a = second("a")
+const b = one("b")
+func c(p: Playing) -> Track = p.track
+struct D {}
+extend D: Seen {}
+// file: tracks.mos
+export struct Track { title: string }
+export func one(title: string) -> Track = Track(title)
+// file: more.mos
+import tracks.{Track}
+export func two(title: string) -> Track = Track(title)
+export struct Playing { track: Track }
+export trait Shown {}
+func secret() -> int = 3
+export const five = 5
+// file: least.mos
+export func three() -> int = 3
+export const five = 5
+>> import.unknown_item 2:21 `two`: the module `tracks` has no item `two`
+>>   note: the module `more` exports it
+>>   fix (certain): import it from `more`: 2:21 `two as second, ` -> ``, 4:21 `` -> `\nimport more.{two as second}`
+>> import.unknown_item 2:36 `three`: the module `tracks` has no item `three`
+>>   note: the module `least` exports it
+>>   fix (certain): import it from `least`: 2:36 `three, ` -> ``, 4:21 `` -> `\nimport least.{three}`
+>> import.unknown_item 2:43 `Playing`: the module `tracks` has no item `Playing`
+>>   note: the module `more` exports it
+>>   fix (certain): import it from `more`: 2:43 `Playing, ` -> ``, 4:21 `` -> `\nimport more.{Playing}`
+>> import.unknown_item 2:52 `secret`: the module `tracks` has no item `secret`
+>>   more.mos:5:6 `secret`: declared here
+>>   note: the module `more` has it, but doesn't `export` it
+>> import.unknown_item 3:16 `Shown`: the module `tracks` has no item `Shown`
+>>   note: the module `more` exports it
+>>   fix (certain): import it from `more`: 3:8 `tracks` -> `more`
+>> import.unknown_item 4:16 `five`: the module `tracks` has no item `five`
+>>   note: the modules `least` and `more` export something with this name
+>>   fix (likely): import it from `least`: 4:8 `tracks` -> `least`
+
+## what a program doesn't use
+// file: main.mos
+import parts.{Part, Tree, twice}
+import looks.{Look}
+
+app Demo {
+  theme = Look
+  window Main {
+    Column {
+      Part()
+      Tree()
+      Text("${twice(2)}")
+    }
+  }
+}
+// file: parts.mos
+export component Part {
+  property side: px = 80px
+  property text: string = "part"
+  Column {
+    Own(text: text)
+    Box(size: side) { text }
+  }
+}
+
+component Own {
+  property side: px = 80px
+  property text: string = "own"
+  Box(size: side) { text }
+}
+
+export component Tree {
+  property depth: int = 0
+  if depth < 3 { Tree(depth: depth + 1) }
+}
+
+/// Says three.
+/// Always.
+export func unasked() -> int = 3
+
+export func twice(n: int) -> int = if n == 0 { 0 } else { 2 + twice(n - 1) }
+func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }
+
+struct Pair { a: int; b: int }
+
+export component Never {
+  property a: int = 0
+  Text("$a")
+}
+
+test "part" {
+  let view = render Part(text: "a")
+  expect view.text == "a"
+}
+// file: looks.mos
+export theme Look: Base {
+  color {
+    accent = #336699
+    extra: Color = #aabbcc
+    other: Color = #aabbcc
+    third: Color = color.other
+  }
+}
+>> warning name.unused parts.mos:11:12 `side`: nothing in this program gives the property `side` of `Own`, so it always has its default
+>> warning name.unused parts.mos:23:13 `unasked`: nothing in this program uses the function `unasked`
+>>   fix (likely): remove it: parts.mos:21:1 `/// Says three.…` -> ``
+>> warning name.unused parts.mos:26:6 `again`: nothing in this program uses the function `again`
+>>   fix (likely): remove it: parts.mos:26:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
+>> warning name.unused parts.mos:28:8 `Pair`: nothing in this program uses the type `Pair`
+>>   fix (likely): remove it: parts.mos:28:1 `struct Pair { a: int; b: int }…` -> ``
+>> warning name.unused parts.mos:30:18 `Never`: nothing in this program uses the component `Never`
+>>   fix (likely): remove it: parts.mos:30:1 `export component Never {…` -> ``
+>> warning name.unused looks.mos:4:5 `extra`: nothing in this program uses the token `color.extra`
+>> warning name.unused looks.mos:6:5 `third`: nothing in this program uses the token `color.third`
+
+## another implementation of what a program asks for
+// file: main.mos
+import kept.{notes, ShortNotes}
+
+app Demo {
+  provide notes = ShortNotes()
+  window Main { Page() }
+}
+
+component Page {
+  consume notes
+  Box(on click => print(notes.first()), label: "Read")
+}
+// file: kept.mos
+export service notes {
+  func first() -> string
+}
+
+export service ShortNotes for notes {
+  func first() -> string = "a"
+}
+
+export service LongNotes for notes {
+  func first() -> string = "a long note"
+}
+
+/// Nothing names it, but it could stand in the place of `ShortNotes`.
+export service LoudNotes for notes {
+  func first() -> string = "A!"
+}
+
+/// Nothing consumes this one.
+export service clock {
+  func hour() -> int
+}
+
+export service SlowClock for clock {
+  func hour() -> int = 3
+}
+
+/// The page with the other notes.
+export component WithLongNotes {
+  provide notes = LongNotes() { Text("long") }
+}
+
+export component WithSlowClock {
+  provide clock = SlowClock() { Text("slow") }
+}
+
+component Hidden {
+  provide notes = LongNotes() { Text("hidden") }
+}
+>> warning name.unused kept.mos:32:18 `WithSlowClock`: nothing in this program uses the component `WithSlowClock`
+>>   fix (likely): remove it: kept.mos:32:1 `export component WithSlowClock {…` -> ``
+>> warning name.unused kept.mos:36:11 `Hidden`: nothing in this program uses the component `Hidden`
+>>   fix (likely): remove it: kept.mos:36:1 `component Hidden {…` -> ``
+
+## what a library doesn't use
+// file: main.mos
+export component Part {
+  property side: px = 80px
+  Box(size: side) { "part" }
+}
+
+export func unasked() -> int = 3
+
+## what an extend of another file gives needs self.
+// file: main.mos
+func half(n: int) -> int = n / 2
+extend int { func quarter() -> int = half(half(self)) }
+extend int { func far() -> int = distance() + self.distance() }
+export struct Track {
+  title: string
+  func shown() -> string = describe() + self.describe()
+  func heard() -> string = twice()
+}
+// file: other.mos
+trait Halved { func half() -> float  func distance() -> int }
+extend int: Halved { func half() -> float = 0.5  func distance() -> int = self }
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+extend Track: Told { func describe() -> string = title }
+import main.{Track}
+>> name.unknown 3:34 `distance`: `distance` comes from an `extend` of another module, so it needs `self.`
+>>   other.mos:2:55 `distance`: it is here
+>>   fix (certain): write `self.distance`: 3:34 `` -> `self.`
+>> name.unknown 6:28 `describe`: `describe` comes from an `extend` of another module, so it needs `self.`
+>>   other.mos:4:27 `describe`: it is here
+>>   fix (certain): write `self.describe`: 6:28 `` -> `self.`
+>> name.unknown 7:28 `twice`: `twice` comes from an `extend` of another module, so it needs `self.`
+>>   fix (certain): write `self.twice`: 7:28 `` -> `self.`
+
+## what an exported extend gives needs no self.
+// file: main.mos
+export struct Track {
+  title: string
+  func shown() -> string = describe() + twice() + long()
+}
+extend int { func quarter() -> int = half() / 2 }
+// file: other.mos
+import main.{Track}
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+export extend Track: Told { func describe() -> string = title }
+export extend Track { func long() -> string = twice() + shown() }
+export extend int { func half() -> int = self / 2 }
+
+## an extend finds what its own module adds without self.
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+struct Track { title: string  func shown() -> string = describe() + twice() }
+extend Track: Told { func describe() -> string = title + long() }
+extend Track { func long() -> string = twice() + shown() }
+extend int: Told { func describe() -> string = "$self" + twice() }
+
+## a file alone may have any name
+// file: 1.mos
+export const a = 1
+
+## a file with others needs a name for imports
+// file: 1.mos
+export const a = 1
+// file: other.mos
+export const b = 1
+>> module.name 1.mos:1:1 ``: `1.mos` can't be imported, because `1` can't be the name of a module
+>>   note: names of modules start with a lower-case letter and have only letters, digits and `_`
+
+## `assert` in a function, and the unused value that it isn't
+func half(n: int) -> int {
+  assert n > 1
+  return n / 2
+}
+test "half" {
+  assert half(4) == 2
+  assert(half(4) == 2)
+}
+>> syntax.keyword 2:3 `assert`: `assert` belongs in a `spec`, where it is proved for every size and value
+>>   note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+>> syntax.keyword 6:3 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 6:3 `assert` -> `expect`
+>> syntax.keyword 7:3 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 7:3 `assert` -> `expect`
+>> warning syntax.parens 7:9 `(`: the value of `expect` needs no parentheses
+>>   fix (certain): remove them: 7:9 `(` -> ` `, 7:22 `)` -> ``

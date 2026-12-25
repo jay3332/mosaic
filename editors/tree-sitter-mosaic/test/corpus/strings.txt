@@ -201,3 +201,122 @@ Text("if $x")
         (string_content)
         (interpolation
           (identifier))))))
+
+================================================================================
+Raw strings
+================================================================================
+
+const a = #"\d+ "quoted" $5 ${b}"#
+const b = f(##"a "# \"##, #""#)
+const c = #"""
+  a "b"
+  """#
+const d = "${#"}"#} ${f(#"\"#)}"
+const e = #2bc0de
+test #"a "b""# {
+  raw #"a"#
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (string))
+  (const_declaration
+    (identifier)
+    (call_expression
+      (identifier)
+      (arguments
+        (string)
+        (string))))
+  (const_declaration
+    (identifier)
+    (multiline_string))
+  (const_declaration
+    (identifier)
+    (string
+      (interpolation
+        (string))
+      (string_content)
+      (interpolation
+        (call_expression
+          (identifier)
+          (arguments
+            (string))))))
+  (const_declaration
+    (identifier)
+    (color))
+  (test_declaration
+    (string)
+    (block
+      (raw_expression
+        (string)))))
+
+================================================================================
+A word after a dollar sign is a name, whatever the text says next
+================================================================================
+
+"Expected length for $event event is $state, $self or $Unit"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (string
+    (string_content)
+    (interpolation
+      (identifier))
+    (string_content)
+    (interpolation
+      (identifier))
+    (string_content)
+    (interpolation
+      (self))
+    (string_content)
+    (interpolation
+      (type_identifier))))
+
+================================================================================
+Words of the language in an interpolation
+================================================================================
+
+let a = "$event on $day, $state in $view"
+let b = "$self is $mount $Self"
+let c = "$selfish and $eventual"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier))))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (self))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (type_identifier))))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier)))))

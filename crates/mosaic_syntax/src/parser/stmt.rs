@@ -15,8 +15,14 @@ impl Parser<'_> {
             if self.at(T::Colon) && self.same_line() {
                 return self.colon_block();
             }
-            self.expected("`{`");
-            return self.missing_block();
+            let before = self.missing();
+            let first = self.pool::<Stmt>().len();
+            self.no_brace("`{`", Self::stmt_line);
+            let stmts = self.take_from(first);
+            return Block {
+                span: before.to(self.prev.span),
+                stmts,
+            };
         }
         let start = self.tok.span.start;
         let open = self.pos;
@@ -173,6 +179,9 @@ impl Parser<'_> {
         if starts && !percent {
             return self.crowded_line();
         }
+        if self.at(T::Comma) && self.nth_token(1).newline_before && self.comma_again() {
+            return self.skip_line();
+        }
         self.structural(|p| {
             if percent {
                 let percent = p.prev.span;
@@ -200,6 +209,15 @@ impl Parser<'_> {
         if !starts {
             self.skip_line();
         }
+    }
+
+    /// At the `,` at the end of a line: true when the line before it ended with one, too. They are the rest of one list
+    /// whose bracket is missing.
+    #[cold]
+    fn comma_again(&mut self) -> bool {
+        let last = self.recovery.comma.replace(self.pos);
+        let between = last.and_then(|last| self.tokens.get(last + 1..=self.pos));
+        between.is_some_and(|line| line.iter().filter(|t| t.newline_before).count() == 1)
     }
 
     /// Two statements with nothing in between. The first such place in a line speaks for all of them.
@@ -386,10 +404,19 @@ impl Parser<'_> {
                 StmtKind::Expect(p.expr_here())
             }),
             T::Expect if next == T::LParen && next_same_line => self.add_kind(Self::expect_call),
+            T::Assert if self.at_prefix() => self.add_kind(Self::assert),
+            T::Assert if self.in_test && next == T::LParen && next_same_line => {
+                self.read_as(T::Expect);
+                self.add_kind(Self::expect_call)
+            }
             T::Go if next.is_name() && next_same_line => self.add_kind(|p| {
                 p.bump();
                 StmtKind::Go(p.ident())
             }),
+            T::Const if self.at_const_func() => self.add_some(Self::local_function),
+            T::Raw if self.at_prefix() && !self.at_raw_text() => {
+                self.add_kind(|p| StmtKind::Expr(p.raw_branch()))
+            }
             T::Const => self.add(Self::const_in_block),
             T::Func if next.is_word() => self.add_some(Self::local_function),
             T::Async if next == T::Func => self.add_some(Self::local_function),
@@ -427,7 +454,7 @@ impl Parser<'_> {
                 | T::Defer
                 | T::Go
                 | T::Expect
-        );
+        ) || self.at(T::Raw) && self.at_prefix();
         if statement
             && self.stmt()
             && let Some(stmt) = self.pool().pop()
@@ -442,6 +469,17 @@ impl Parser<'_> {
         Stmt {
             span: expr.span,
             kind: StmtKind::Expr(expr),
+        }
+    }
+
+    /// `raw e`, the value of a branch. Whether the branch belongs to an argument is for the checker to say.
+    fn raw_branch(&mut self) -> Expr {
+        let start = self.tok.span.start;
+        self.bump();
+        let value = self.expr_here();
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Raw(Box::new(value)),
         }
     }
 
@@ -464,6 +502,7 @@ impl Parser<'_> {
             | T::Amp
             | T::Caret
             | T::Shl
+            | T::Gt
             | T::Plus
             | T::Minus
                 if self.same_line() =>
@@ -714,7 +753,13 @@ impl Parser<'_> {
         let comma = self.tok.span;
         let mut provided = Vec::new();
         let mut edits = Vec::new();
+        let depth = self.depth;
         while self.at(T::Comma) && self.same_line_name(1) {
+            if self.depth >= super::MAX_DEPTH {
+                self.too_deep();
+                break;
+            }
+            self.depth += 1;
             let start = self.tok.span;
             edits.push(self.edit(start.start, start.end, " { provide"));
             self.bump();
@@ -722,6 +767,8 @@ impl Parser<'_> {
             provided.push((start.start, name, value));
         }
         let mut block = self.beside(Self::block);
+        self.height += self.depth - depth;
+        self.depth = depth;
         let end = self.prev.span.end;
         edits.push(self.edit(end, end, " }".repeat(provided.len())));
         self.report(
@@ -794,6 +841,11 @@ impl Parser<'_> {
         {
             return;
         }
+        // What is wrong inside could mean something else without them.
+        let mut found = self.diagnostics.iter().rev().take(16);
+        if found.any(|d| d.is_error() && d.span.start >= first.end && d.span.end <= last.start) {
+            return;
+        }
         let glued = open > 0 && self.tokens[open - 1].span.end == first.start;
         let edits = vec![
             self.edit(first.start, first.end, if glued { " " } else { "" }),
@@ -822,5 +874,6 @@ fn assignable(expr: &Expr) -> bool {
             | ExprKind::Quantifier(_)
             | ExprKind::Await(_)
             | ExprKind::Spawn(_)
+            | ExprKind::Raw(_)
     )
 }

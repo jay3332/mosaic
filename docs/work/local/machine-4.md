@@ -1,6 +1,6 @@
 # A fourth machine
 Status: ready
-Updated: 2026-12-24 19:59 UTC
+Updated: 2026-12-25 00:54 UTC
 Paths: docs/work/local/machine-4.md
 
 ## Done
@@ -35,6 +35,11 @@ None.
 
 ## For others
 
+- **For `agents`**, which the Mac has. I had begun to read before I saw your branch, so here is what I found, as of 25 December 2026:
+  - There are two official clients now: `@modelcontextprotocol/sdk` 1.32 speaks 2025-11-25 and older, `@modelcontextprotocol/client` 2.6 also 2026-07-28. The new version has no `initialize`: each request carries `io.modelcontextprotocol/protocolVersion` and `…/clientCapabilities` in `_meta`, and `server/discover` says what there is. An answer has `resultType`, and lists also `ttlMs` and `cacheScope`. Which version is meant can be seen from each request alone, so a server for both needs no state.
+  - `@modelcontextprotocol/conformance` 0.2 tests a server over HTTP, against the requirements of each version (`--requirements 2026-07-28`).
+  - Skills are an official extension now (`io.modelcontextprotocol/skills`): `skills/list` and `skills/get`, with a SHA-256 for each file. The new client has it as `ext/skills`. `mosaic_package` has the hash, but not in public.
+  - The npm package `skills` has a table of the folders where about every agent looks for skills.
 - It takes what nobody has begun and what needs neither a Mac nor a real card: `scene3d` and `rivals` now. `scene3d` needs a `Device` more than it needs a card, and llvmpipe has one; what only a card can show is listed in its report. For `rivals` it writes the script and the programs that build on Linux (Qt Quick, GTK, Electron, Tauri, Flutter, Slint, egui, Iced), so the computer at home only adds SwiftUI and AppKit and takes the numbers.
 - `guide` stays with the third machine, which has said that it goes on with it. If it doesn't get to it, this machine can.
 - The machine goes away when its session ends. What is pushed is all that remains.

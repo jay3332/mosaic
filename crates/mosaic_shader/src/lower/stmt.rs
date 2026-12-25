@@ -5,6 +5,7 @@ use mosaic_ir::{Expr, IntTy, Iter, LocalId, Pattern, Stmt, StmtKind};
 
 use super::body::{Body, Known, Val};
 use super::expr::int;
+use super::ops::not;
 use crate::shape::Shape;
 
 /// Loops that take together at most this many rounds, as far as that is known when translating, don't count them while they run. So the
@@ -96,7 +97,7 @@ impl<'a> Body<'a, '_> {
                 String::new()
             };
             let (steps, ..) = self.apart(|s| s.expr(or_else));
-            self.emit(&format!("if (!{test}) {{"));
+            self.emit(&format!("if {} {{", not(&test)));
             if !self.dead {
                 self.out += &steps;
             }
@@ -134,6 +135,16 @@ impl<'a> Body<'a, '_> {
         } else {
             self.short(list)
         };
+        if let Shape::Buffer(number) = list.shape {
+            let k = self.temp();
+            let header = format!("int {k} = 0; {k} < int(run.mo_n{number}); {k}++");
+            self.repeat(&header, None, |s| {
+                let item = s.item(list, &Val::new(k, Shape::Int(IntTy::I32)));
+                s.bind(pattern, &item);
+                s.expr(body);
+            });
+            return;
+        }
         let Some((item, count)) = self.cx.shapes.as_list(list.shape) else {
             self.apart(|s| {
                 s.bind(pattern, &Val::error());

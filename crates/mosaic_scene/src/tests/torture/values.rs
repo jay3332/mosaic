@@ -270,6 +270,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
                 tracking: pick(r, &[0.0, 0.0, 1.5]),
                 italic: one_in(r, 4),
                 tabular: one_in(r, 4),
+                ligatures: !one_in(r, 4),
             }))
         }
         P::Text if texts => text(r),

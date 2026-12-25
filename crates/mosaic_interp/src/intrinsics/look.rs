@@ -59,6 +59,36 @@ pub(super) const TABLE: &Table = &[
         Now(|_, a| Ok(Value::Image(Rc::new(Image::Bytes(a[0].as_list().clone()))))),
     ),
     (
+        "image.pixels",
+        Now(|_, a| {
+            let (colors, width) = (a[0].as_list().clone(), a[1].as_int() as i32);
+            Ok(Value::Image(Rc::new(Image::Pixels(width, colors))))
+        }),
+    ),
+    (
+        "image.values",
+        Now(|_, a| {
+            let (values, width) = (a[0].as_list().clone(), a[1].as_int() as i32);
+            Ok(Value::Image(Rc::new(Image::Values(width, values))))
+        }),
+    ),
+    (
+        "image.at",
+        Now(|cx, a| {
+            let (x, y, smooth) = place(a);
+            let color = cx.picture(&a[0])?.at(x, y, smooth);
+            let parts = [color.r, color.g, color.b, color.a];
+            Ok(Value::Color(u32::from_be_bytes(parts)))
+        }),
+    ),
+    (
+        "image.value",
+        Now(|cx, a| {
+            let (x, y, smooth) = place(a);
+            Ok(Value::Float(cx.picture(&a[0])?.value(x, y, smooth).into()))
+        }),
+    ),
+    (
         "image.url",
         Now(|_, a| Ok(Value::Image(Rc::new(Image::Url(a[0].as_str().clone()))))),
     ),
@@ -69,6 +99,15 @@ pub(super) const TABLE: &Table = &[
         Now(|_, a| Ok(seen_as(a[0].as_theme(), false))),
     ),
 ];
+
+/// Where in a picture something is read, and whether it is mixed.
+fn place(a: &[Value]) -> (f32, f32, bool) {
+    (
+        a[1].as_float() as f32,
+        a[2].as_float() as f32,
+        a[3].as_bool(),
+    )
+}
 
 fn channel(color: &Value, shift: u32) -> Value {
     Value::Int((color.as_color() >> shift & 0xff).into())

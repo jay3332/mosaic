@@ -1,6 +1,6 @@
 //! Lambdas, and functions that are used as values.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
 use mosaic_ir::{
     BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable,
@@ -10,7 +10,7 @@ use mosaic_syntax::ast;
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
-use crate::decl::{FuncInfo, Owner};
+use crate::decl::{Def, FuncInfo, Owner, TypeDef};
 use crate::effects::{EffectKind, Passed};
 use crate::hash::Set;
 use crate::text::count_of;
@@ -222,7 +222,7 @@ impl<'a> Body<'_, 'a> {
                                 format!("this parameter is a `{shown}` here"),
                             )
                             .fix(
-                                FixStatus::Certain,
+                                FixStatus::Likely,
                                 format!("write `{shown}`"),
                                 written.span,
                                 shown,
@@ -236,7 +236,7 @@ impl<'a> Body<'_, 'a> {
                 (None, Some(closed)) => closed,
                 (None, None) => {
                     if !shape.is_wrong {
-                        self.unknown_param(param, wanted.is_some());
+                        self.unknown_param(l, param, wanted.is_some());
                     }
                     shape.is_wrong = true;
                     TypeTable::ERROR
@@ -247,19 +247,88 @@ impl<'a> Body<'_, 'a> {
         shape
     }
 
-    fn unknown_param(&mut self, param: &ast::Param, in_call: bool) {
+    fn unknown_param(&mut self, l: &ast::Lambda, param: &ast::Param, in_call: bool) {
         let name = param.name.name;
         let mut diagnostic = Diagnostic::error(
             "type.unknown",
             param.name.span,
             format!("nothing here says which type `{name}` has"),
         );
+        if let Some(meant) = self.type_with_what_is_read(l, name) {
+            let mut edits = Vec::new();
+            for param in l.params.iter().filter(|param| param.ty.is_none()) {
+                let name = param.name.name;
+                let Some(meant) = self.type_with_what_is_read(l, name) else {
+                    edits.clear();
+                    break;
+                };
+                let after = &self.c.project.sources.file(param.name.span.file).text
+                    [param.name.span.end as usize..];
+                edits.push(Edit {
+                    span: param.name.span,
+                    // `p => …` has no parentheses.
+                    text: match after.trim_start().starts_with("=>") {
+                        true => format!("({name}: {meant})"),
+                        false => format!("{name}: {meant}"),
+                    },
+                });
+            }
+            diagnostic = diagnostic.note(format!(
+                "`{meant}` has everything that is read from it here"
+            ));
+            if !edits.is_empty() {
+                let new: Vec<&str> = edits.iter().map(|edit| &edit.text[..]).collect();
+                let title = format!("write `{}`", new.join(", "));
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+            }
+            self.report(diagnostic);
+            return;
+        }
         diagnostic = diagnostic.note(if in_call {
             format!("nothing else in this call says it, so write it: `({name}: int) => …`")
         } else {
             format!("write it: `({name}: int) => …`")
         });
         self.report(diagnostic);
+    }
+
+    /// The only struct that the module knows and that has all fields that a lambda reads from its parameter.
+    fn type_with_what_is_read(&mut self, l: &ast::Lambda, param: Symbol) -> Option<Symbol> {
+        let text = self.c.text(l.body.span);
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut read = Vec::new();
+        for (at, found) in text.match_indices(param.as_str()) {
+            let after = text[at + found.len()..].strip_prefix('.');
+            let Some(after) = after.filter(|_| !text[..at].ends_with(|c| is_word(c) || c == '.'))
+            else {
+                continue;
+            };
+            let end = after.find(|c| !is_word(c)).unwrap_or(after.len());
+            // What a function gives isn't looked up.
+            if end > 0 && !after[end..].starts_with('(') {
+                read.push(Symbol::new(&after[..end]));
+            }
+        }
+        if read.is_empty() {
+            return None;
+        }
+        let names = self.c.modules[self.env.module].names.iter();
+        let structs = names.filter_map(|(name, entry)| match entry.def {
+            Def::Type(TypeDef::Struct(id)) => Some((*name, id)),
+            _ => None,
+        });
+        let structs: Vec<_> = structs.collect();
+        let mut fits = structs.into_iter().filter(|(_, id)| {
+            let sig = self.c.struct_sig(*id);
+            sig.generics.is_empty()
+                && read
+                    .iter()
+                    .all(|name| sig.params.iter().any(|field| field.name == *name))
+        });
+        match (fits.next(), fits.next()) {
+            (Some((name, _)), None) => Some(name),
+            _ => None,
+        }
     }
 
     fn not_async(&mut self, span: Span) {
@@ -325,8 +394,14 @@ impl<'a> Body<'_, 'a> {
                 _ => format!("({})", names.join(", ")),
             };
             let place = Span::new(span.file, self.start_of(l, span), head.end - 2);
+            // Of several, another one may be meant than the first.
+            let status = if given == 0 {
+                FixStatus::Certain
+            } else {
+                FixStatus::Likely
+            };
             diagnostic = diagnostic.fix(
-                FixStatus::Certain,
+                status,
                 "add `_` for what isn't used",
                 place,
                 format!("{new} "),
@@ -435,11 +510,14 @@ impl<'a> Body<'_, 'a> {
 
     /// The type of what is returned, and whether the code has to be checked again now that it is known.
     fn result_of(&mut self, returned: &[Returned], returns_none: bool) -> (TyId, bool) {
-        let fixed: Vec<Part> = returned
-            .iter()
-            .filter(|r| r.has_type && !r.is_flexible)
-            .map(|r| r.part)
-            .collect();
+        let parts = |is_wanted: fn(&Returned) -> bool| -> Vec<Part> {
+            let fixed = returned.iter().filter(|r| r.has_type && !r.is_flexible);
+            fixed.filter(|r| is_wanted(r)).map(|r| r.part).collect()
+        };
+        let mut fixed = parts(|r| !r.is_float_literal);
+        if !self.is_all_float32(&fixed) {
+            fixed = parts(|_| true);
+        }
         let void = fixed.iter().find(|p| p.ty == TypeTable::VOID).copied();
         let value = fixed.iter().find(|p| p.ty != TypeTable::VOID).copied();
         if let (Some(void), Some(value)) = (void, value)
@@ -502,7 +580,9 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let params = frame.params as usize;
         let captures = frame.captures.len();
+        // Without parameters a block is a view, and no function that gives one.
         if captures == 0
+            && params > 0
             && ret == TypeTable::VIEW
             && !shape.is_async
             && let Some(block) = self.only_views(&frame, &code)

@@ -34,7 +34,7 @@ export theme Nibble {
     brand: Color = if look.dark { shadow_1 } else { shadow_5 }
     on_brand: Color = if look.dark { #000000de } else { #ffffff }
     /// What is not chosen in the bar at the bottom.
-    brand_quiet: Color = if look.dark { #00000099 } else { #ffffffbd }
+    quiet_on_brand: Color = if look.dark { #00000099 } else { #ffffffbd }
     /// Filters that are on.
     brand_secondary: Color = if look.dark { ocean_2 } else { ocean_3 }
     on_brand_secondary: Color = #000000
@@ -50,7 +50,7 @@ export theme Nibble {
     accent = color.brand
     on_accent = color.on_brand
     line = if look.dark { #ffffff1f } else { #0000001f }
-    line_strong = if look.dark { #8c8c8c } else { #858585 }
+    line_strong = if look.dark { #808080 } else { #8a8a8a }
     focus = if look.dark { ocean_3 } else { shadow_4 }
     scrim = #00000080
   }

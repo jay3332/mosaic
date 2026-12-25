@@ -64,8 +64,8 @@ pub struct Scene {
     pub(crate) reduced_motion: bool,
     pub(crate) rtl: bool,
     pub(crate) system: System,
-    /// Fills the window behind everything, as `0xRRGGBBAA`.
-    pub(crate) backdrop: u32,
+    /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
+    pub(crate) backdrop: Option<u32>,
     /// In a cell because text is measured while layout reads the tree.
     pub(crate) fonts: RefCell<FontDb>,
     pub(crate) pictures: Pictures,
@@ -94,6 +94,8 @@ pub struct Scene {
     pub(crate) repaint: Vec<u32>,
     pub(crate) redraw: Vec<u32>,
     pub(crate) resized: Vec<u32>,
+    /// Nodes with someone who was told a size in this frame, which happens once in each.
+    pub(crate) told: Vec<u32>,
     /// Layers have to be placed again even if nothing moved.
     pub(crate) layers_stale: bool,
     /// Something was scrolled, so views that stick and items of lazy containers may have to change.
@@ -145,7 +147,7 @@ impl Scene {
             reduced_motion: false,
             rtl: false,
             system: System::default(),
-            backdrop: 0xffff_ffff,
+            backdrop: Some(0xffff_ffff),
             fonts: RefCell::new(fonts),
             pictures: Pictures::default(),
             glyphs: Glyphs::default(),
@@ -165,6 +167,7 @@ impl Scene {
             repaint: Vec::new(),
             redraw: Vec::new(),
             resized: Vec::new(),
+            told: Vec::new(),
             layers_stale: false,
             scroll_moved: false,
             lazies_stale: false,
@@ -182,12 +185,13 @@ impl Scene {
             moved: Vec::new(),
             values: Vec::new(),
         };
-        // It is always as large as the window, so that views that fill have something to fill, and no larger if there is more in it.
-        let number = |value| crate::StyleValue::Const(Value::F32(value));
+        // It is always as large as the window, also when its content isn't, so that views that fill or take a percentage
+        // have something to go by.
+        let constant = |prop, value| (prop, crate::StyleValue::Const(Value::F32(value)));
         let style = scene.define_style(StyleDef {
             base: vec![
-                (PropId::Fill, number(1.0)),
-                (PropId::MinHeight, number(0.0)),
+                constant(PropId::Fill, 1.0),
+                constant(PropId::MinHeight, 0.0),
             ],
             rules: Vec::new(),
         });
@@ -248,16 +252,23 @@ impl Scene {
         }
     }
 
-    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, whoever calls
-    /// [`paint`](Self::paint) has to clear the area before.
+    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, it is painted over white, or
+    /// over black in a dark theme.
     pub fn set_backdrop(&mut self, color: u32) {
-        if std::mem::replace(&mut self.backdrop, color) != color {
+        if self.backdrop.replace(color) != Some(color) {
             self.damage.all();
         }
     }
 
-    /// The color behind everything: see [`set_backdrop`](Self::set_backdrop).
-    pub fn backdrop(&self) -> u32 {
+    /// Paints nothing behind the views. Whoever calls [`paint`](Self::paint) has to clear the area before.
+    pub fn remove_backdrop(&mut self) {
+        if self.backdrop.take().is_some() {
+            self.damage.all();
+        }
+    }
+
+    /// The color behind everything, if there is one: see [`set_backdrop`](Self::set_backdrop).
+    pub fn backdrop(&self) -> Option<u32> {
         self.backdrop
     }
 
@@ -329,11 +340,31 @@ impl Scene {
     ///
     /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
     pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
+        self.watch(node, Watcher::new(width, height));
+    }
+
+    /// [`watch_size`](Self::watch_size) for an instance that knows a size already, because its root was another node before. The size of
+    /// this one is no first size for it then. If it was `told` of one in this frame, it hears of this one in the next.
+    pub fn watch_size_after(
+        &mut self,
+        node: NodeId,
+        width: bool,
+        height: bool,
+        knows: Size,
+        told: bool,
+    ) {
+        let mut watcher = Watcher::new(width, height);
+        (watcher.knows, watcher.told) = (Some(knows), told && self.in_frame);
+        if let Some(ix) = self.nodes.find(node).filter(|_| watcher.told) {
+            self.told.push(ix);
+        }
+        self.watch(node, watcher);
+    }
+
+    fn watch(&mut self, node: NodeId, watcher: Watcher) {
         if let Some(ix) = self.nodes.find(node) {
-            self.nodes[ix]
-                .own()
-                .watchers
-                .push(Watcher::new(width, height));
+            let width = watcher.width;
+            self.nodes[ix].own().watchers.push(watcher);
             if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
@@ -831,6 +862,20 @@ impl Scene {
             if own || drawn || fill::shows(&look.background, image) {
                 self.mark_paint(ix, Flags::REPAINT);
             }
+        }
+    }
+
+    /// Calls a function with every picture that a view shows, or was given for one of its states. Those that are written in styles and
+    /// themes aren't among them. A host that has no other way to know asks this before it forgets a picture.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        for ix in self.nodes.alive() {
+            let node = &self.nodes[ix];
+            match &node.content {
+                Content::Image(own) => f(own.source),
+                Content::Canvas(drawn) => drawn.each_image(f),
+                _ => {}
+            }
+            node.slots().iter().for_each(|value| value.each_image(f));
         }
     }
 

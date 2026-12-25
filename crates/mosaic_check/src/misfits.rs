@@ -3,10 +3,12 @@
 //! Either the type or the value is wrong. If it is the type, all uses of the name are right, and each of them would get an
 //! error too. So nothing is said about the uses before it is decided.
 
-use mosaic_base::{Diagnostic, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{Ty, TyId};
 use mosaic_syntax::ast::{self, ExprKind, FuncBody, ItemKind, MemberKind, StmtKind, TypeMember};
 
 use crate::checker::Checker;
+use crate::decl::ModuleId;
 use crate::hash::Set;
 use crate::index::DefinitionId;
 use crate::text::is_inside;
@@ -17,11 +19,13 @@ const NEAR: u32 = 100;
 /// A name with a written type, and the values that need to have it.
 struct Typed<'a> {
     name: Span,
+    ty: Span,
     values: Vec<&'a ast::Expr>,
 }
 
 impl<'a> Checker<'a> {
-    /// Leaves out errors that only follow from a declaration whose type and value don't fit each other.
+    /// Leaves out errors that only follow from a declaration whose type and value don't fit each other: those that would not
+    /// be there if it had the type of its value.
     pub(crate) fn leave_out_uses_of_misfits(&mut self) {
         let mismatches = self
             .diagnostics
@@ -31,64 +35,130 @@ impl<'a> Checker<'a> {
         if wrong.is_empty() || self.diagnostics.len() < 2 {
             return;
         }
-        let files: Set<_> = wrong.iter().map(|span| span.file).collect();
-        let mut typed = Vec::new();
-        for module in &self.modules {
-            if files.contains(&module.file) {
-                let items = module.ast.items.iter();
-                items.for_each(|item| declared_in(item, &mut typed));
+        let mut typed = std::mem::take(&mut self.typed_lets);
+        let mut found: Vec<(ModuleId, Typed<'a>)> = Vec::new();
+        for (id, module) in self.modules.iter_enumerated() {
+            if !wrong.iter().any(|span| span.file == module.file) {
+                continue;
+            }
+            let mut here = Vec::new();
+            let items = module.ast.items.iter();
+            items.for_each(|item| declared_in(item, &mut here));
+            for (name, ty, value) in typed.extract_if(.., |(name, ..)| name.file == module.file) {
+                let values = vec![value];
+                here.push(Typed { name, ty, values });
+            }
+            found.extend(here.into_iter().map(|t| (id, t)));
+        }
+        for (module, typed) in found {
+            let is_misfit = !typed.values.is_empty()
+                && typed.values.iter().all(|value| fits_nowhere(value, &wrong));
+            if is_misfit && let Some(ty) = self.type_that_is_there(typed.values[0], &wrong) {
+                self.leave_out_uses(module, &typed, ty);
             }
         }
-        for (name, value) in &self.typed_lets {
-            typed.push(Typed {
-                name: *name,
-                values: vec![value],
-            });
+    }
+
+    /// The type that a value has where it doesn't fit.
+    fn type_that_is_there(&mut self, value: &ast::Expr, wrong: &Set<Span>) -> Option<TyId> {
+        if wrong.contains(&value.span) {
+            let ty = self.index.type_of(value.span)?;
+            return (!self.has_error(ty)).then_some(ty);
         }
-        typed.retain(|t| {
-            !t.values.is_empty() && t.values.iter().all(|value| fits_nowhere(value, &wrong))
-        });
-        if typed.is_empty() {
-            return;
+        let last = |block: &'a ast::Block| match block.stmts.last().map(|stmt| &stmt.kind) {
+            Some(StmtKind::Expr(e)) => Some(e),
+            _ => None,
+        };
+        match &value.kind {
+            ExprKind::Paren(e) => self.type_that_is_there(e, wrong),
+            ExprKind::If(i) => self.type_that_is_there(last(&i.then)?, wrong),
+            ExprKind::Match(m) => self.type_that_is_there(last(&m.arms.first()?.body)?, wrong),
+            ExprKind::Block(block) => self.type_that_is_there(last(block)?, wrong),
+            ExprKind::List(items) => {
+                let item = items.iter().find(|e| fits_nowhere(e, wrong))?;
+                let item = self.type_that_is_there(item, wrong)?;
+                Some(self.ty(Ty::List(item)))
+            }
+            _ => None,
         }
-        let names: Set<Span> = typed.iter().map(|t| t.name).collect();
-        let declared = |id: DefinitionId| names.contains(&self.index.definitions[id].span);
-        let references = self.index.references.iter();
-        let mut uses: Vec<Span> = references
-            .filter(|(span, id)| declared(*id) && !names.contains(span))
+    }
+
+    /// Leaves out what is wrong with the uses of a name, and would not be if it had the type `ty`.
+    fn leave_out_uses(&mut self, module: ModuleId, typed: &Typed<'a>, ty: TyId) {
+        let declared = |id: DefinitionId| self.index.definitions[id].span == typed.name;
+        let references = self.index.references.iter().chain(&self.index.arguments);
+        let uses: Vec<Span> = references
+            .filter(|(span, id)| declared(*id) && *span != typed.name)
             .map(|(span, _)| *span)
             .collect();
-        // Arguments that are given for it.
-        let arguments = self.index.arguments.iter();
-        uses.extend(
-            arguments
-                .filter(|(_, id)| declared(*id))
-                .map(|(span, _)| *span),
+        let shown = self.show(ty);
+        let quoted = format!("`{shown}`");
+        let is_number = matches!(
+            self.kind(ty),
+            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_)
         );
-        let own: Vec<Span> = typed
-            .iter()
-            .flat_map(|t| &t.values)
-            .map(|value| value.span)
-            .collect();
+        let head = self.head(ty);
         let sources = self.project.sources();
-        let follows = |d: &Diagnostic| {
-            let is_about_types = d.code.starts_with("type.") || d.code == "bind.type";
-            is_about_types
-                && !own.iter().any(|value| is_inside(d.span, *value))
-                && uses.iter().any(|used| {
-                    // `step: 1`, `left = 25min` and `left.clock_text()`, where the name stands before what is wrong.
-                    let is_before = || {
-                        used.file == d.span.file
-                            && (used.end..used.end + NEAR).contains(&d.span.start)
-                            && {
-                                let between = Span::new(used.file, used.end, d.span.start);
-                                matches!(sources.slice(between).trim(), ":" | "=" | "." | "?.")
-                            }
-                    };
-                    is_inside(*used, d.span) || is_before()
-                })
+        let fits = |d: &Diagnostic| match d.code {
+            "type.unknown_member" => {
+                let name = Symbol::new(sources.slice(d.span));
+                head.is_some_and(|head| self.by_name.contains_key(&(head, name)))
+            }
+            "type.operator" if is_number && d.message.contains("has no negative") => true,
+            _ => d.message.contains(&quoted),
         };
-        self.diagnostics.retain(|d| !follows(d));
+        let is_about = |d: &Diagnostic, used: &Span| {
+            // `step: 1`, `left = 25min` and `left.clock_text()`, where the name stands before what is wrong.
+            let is_near =
+                used.file == d.span.file && (used.end..used.end + NEAR).contains(&d.span.start);
+            let is_before = || {
+                let between = sources.slice(Span::new(used.file, used.end, d.span.start));
+                matches!(between.trim(), ":" | "=" | "." | "?.")
+            };
+            is_inside(*used, d.span) || is_near && is_before()
+        };
+        let follows = |d: &Diagnostic| {
+            (d.code.starts_with("type.") || d.code == "bind.type")
+                && !typed
+                    .values
+                    .iter()
+                    .any(|value| is_inside(d.span, value.span))
+                && uses.iter().any(|used| is_about(d, used))
+                && fits(d)
+        };
+        let (left_out, mut kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.diagnostics)
+            .into_iter()
+            .partition(follows);
+        // The uses agree with the value, so it is the type that is wrong.
+        if !left_out.is_empty() && self.can_be_written(module, &shown) {
+            let of_values = kept.iter_mut().filter(|d| {
+                d.code == "type.mismatch"
+                    && typed
+                        .values
+                        .iter()
+                        .any(|value| is_inside(d.span, value.span))
+            });
+            for diagnostic in of_values {
+                diagnostic.fixes.clear();
+                diagnostic.notes.clear();
+                let title = format!("write the type {quoted}");
+                *diagnostic = diagnostic
+                    .clone()
+                    .fix(FixStatus::Likely, title, typed.ty, &shown);
+            }
+        }
+        self.diagnostics = kept;
+    }
+
+    /// Whether a module knows all names in a type.
+    fn can_be_written(&self, module: ModuleId, ty: &str) -> bool {
+        let mut names = ty
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|n| !n.is_empty());
+        names.all(|name| {
+            let name = Symbol::new(name);
+            self.modules[module].names.contains_key(&name) || self.prelude.contains_key(&name)
+        })
     }
 }
 
@@ -99,7 +169,7 @@ fn declared_in<'a>(item: &'a ast::Item, out: &mut Vec<Typed<'a>>) {
         ItemKind::Func(func) => function(func, out),
         ItemKind::Struct(of) => {
             for field in &of.fields {
-                one(field.name.span, field.default.as_ref(), out);
+                one(field.name.span, &field.ty, field.default.as_ref(), out);
             }
             type_members(&of.members, out);
         }
@@ -121,40 +191,47 @@ fn declared_in<'a>(item: &'a ast::Item, out: &mut Vec<Typed<'a>>) {
     }
 }
 
-fn one<'a>(name: Span, value: Option<&'a ast::Expr>, out: &mut Vec<Typed<'a>>) {
+fn one<'a>(name: Span, ty: &ast::Type, value: Option<&'a ast::Expr>, out: &mut Vec<Typed<'a>>) {
     let values = value.into_iter().collect();
-    out.push(Typed { name, values });
+    let ty = ty.span;
+    out.push(Typed { name, ty, values });
 }
 
 fn constant<'a>(of: &'a ast::Const, out: &mut Vec<Typed<'a>>) {
-    if of.ty.is_some() {
-        one(of.name.span, Some(&of.value), out);
+    if let Some(ty) = &of.ty {
+        one(of.name.span, ty, Some(&of.value), out);
     }
 }
 
 fn params<'a>(params: &'a [ast::Param], out: &mut Vec<Typed<'a>>) {
-    for param in params.iter().filter(|p| p.ty.is_some()) {
-        one(param.name.span, param.default.as_ref(), out);
+    for param in params {
+        if let Some(ty) = &param.ty {
+            one(param.name.span, ty, param.default.as_ref(), out);
+        }
     }
 }
 
 fn function<'a>(func: &'a ast::Func, out: &mut Vec<Typed<'a>>) {
     params(&func.params, out);
+    let (Some(ret), Some(body)) = (&func.ret, &func.body) else {
+        return;
+    };
     let mut values = Vec::new();
-    match &func.body {
-        Some(FuncBody::Expr(value)) if func.ret.is_some() => values.push(value),
-        Some(FuncBody::Block(block)) if func.ret.is_some() => returned(block, &mut values),
-        _ => return,
+    match body {
+        FuncBody::Expr(value) => values.push(value),
+        FuncBody::Block(block) => returned(block, &mut values),
     }
-    let name = func.name.span;
-    out.push(Typed { name, values });
+    let (name, ty) = (func.name.span, ret.span);
+    out.push(Typed { name, ty, values });
 }
 
 fn type_members<'a>(members: &'a [TypeMember], out: &mut Vec<Typed<'a>>) {
     for member in members {
         match member {
             TypeMember::Const(_, of) => constant(of, out),
-            TypeMember::Computed { name, value, .. } => one(name.span, value.as_ref(), out),
+            TypeMember::Computed {
+                name, ty, value, ..
+            } => one(name.span, ty, value.as_ref(), out),
             TypeMember::Func(func) => function(func, out),
         }
     }

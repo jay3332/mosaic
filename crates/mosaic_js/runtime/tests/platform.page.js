@@ -113,20 +113,35 @@ test('draw: paths, gradients, layers, clips', async () => {
     m.fillRect(c, box(50, 0, 50, 50), { _tag: 1, _0: 90, _1: stops }, 0);
     m.fillRect(c, box(0, 50, 50, 50), { _tag: 4, _0: [{ _tag: 1, _0: 180, _1: [{ $color: 0, $at: 0 }, { $color: 0, $at: 1 }] }, solid('#00ff00')] }, 0);
     c.save(), m.clipTo(c, box(50, 50, 20, 50), 0), m.fillRect(c, box(50, 50, 50, 50), { _tag: 3, _0: .5, _1: .5, _2: 0, _3: stops }, 0), c.restore();
+    const ring = { $commands: [[72, 72, 26], [80, 80, 10]].flatMap(([x, y, w]) => [{ _tag: 0, _0: p(x, y) }, { _tag: 1, _0: p(x + w, y) }, { _tag: 1, _0: p(x + w, y + w) }, { _tag: 1, _0: p(x, y + w) }, { _tag: 4 }]) };
+    c.save(), m.clipPath(c, ring, 1), m.fillRect(c, box(70, 70, 30, 30), solid('#0000ff'), 0), c.restore(), m.fillPath(c, { $commands: ring.$commands.slice(5).concat({ _tag: 0, _0: p(82, 82) }, { _tag: 1, _0: p(88, 82) }, { _tag: 1, _0: p(88, 88) }, { _tag: 1, _0: p(82, 88) }, { _tag: 4 }) }, solid('#ff00ff'), 1);
   });
-  same([at(10, 10), at(30, 30), at(25, 75), at(90, 90)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000']);
+  same([at(10, 10), at(30, 30), at(25, 75), at(98, 60), at(75, 75), at(81, 81), at(85, 85), at(99, 99)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000', '#0000ffff', '#ff00ffff', '#00000000', '#00000000']);
   const grey = x => parseInt(at(x, 25).slice(1, 3), 16);
   if (!(grey(52) < 20 && grey(98) > 235 && Math.abs(grey(75) - 128) < 8)) throw Error('gradient ' + [grey(52), grey(75), grey(98)]);
 });
 test('draw: text, and pictures that load later', async () => {
   const picture = document.createElement('canvas');
   picture.width = picture.height = 4, picture.getContext('2d').fillStyle = '#ff00ff', picture.getContext('2d').fillRect(0, 0, 4, 4);
-  const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $line_height: 1.4 };
+  const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
   let width, times = 0;
   const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.drawImage(c, address, box(50, 50, 40, 40)) });
   await until(() => at(70, 70) === '#ff00ffff'), same(width > 20 && width < 50, true);
   const n = times;
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
+});
+test('draw: text without ligatures', () => {
+  const drawn = (text, align, ligatures, direction = 'ltr') => {
+    const out = [], c = { direction, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
+    m.drawText(c, text, p(100, 20), font, color('#000000'), align);
+    return [out, m.measureText(c, text, font)];
+  };
+  same(drawn('a != b', 0, true), [['a != b', 100], 60]);
+  same(drawn('a != b', 0, false), [['a !', 100, '= b', 130], 60]);
+  same(drawn('a != b', 1, false), [['a !', 70, '= b', 100], 60]);
+  same(drawn('a != b', 2, false), [['a !', 40, '= b', 70], 60]);
+  same(drawn('fine -->', 0, false), [['f', 100, 'ine -', 110, '-', 160, '>', 170], 80]);
+  same([drawn('plain', 1, false), drawn('א != ב', 0, false)[0], drawn('a != b', 0, false, 'rtl')[0]], [[['plain', 100], 50], ['א != ב', 100], ['a != b', 100]]);
 });
 test('draw: the picture fills what is inside of the padding and the border', async () => {
   let size;
@@ -236,10 +251,43 @@ test('random numbers that are the same everywhere', () => {
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
-  await result(() => m.writeFile('dir/a.txt', 'häßlich')), await result(() => m.writeFile('dir/b', [255, 0]));
+  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', [255, 0], true));
+  // Three at the same time: one of them makes the file.
+  const made = await new Promise(done => {
+    let o;
+    const all = [];
+    program(up => { o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => ['one', 'two', 'three'].forEach(text => start(o, function* () { all.push(yield* m.writeFile('dir/new', text, false)), all.length === 3 && done(all) }())));
+  });
+  same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
   same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
+});
+test('files and values that other pages change', async () => {
+  const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
+  const wait = name => { go(function* () { yield* name.includes('/') ? m.fileChanged(name) : m.keptChanged(name), seen.push(name) }) };
+  // As another page writes: the file, and then the word about it.
+  const write = async (name, text) => {
+    const file = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('w', { create: true })).getFileHandle(name, { create: true })).createWritable();
+    await file.write(text), await file.close(), told.postMessage('w/' + name);
+  };
+  await go(() => m.writeFile('w/a', 'mine', true)), wait('w/a'), await pause(100), await go(() => m.writeFile('/w/./a', 'mine again', true)), await go(() => m.readText('w/a')), await pause(100), same(seen, []);
+  await write('b', 'x'), await pause(100), same(seen, []), await write('a', 'others'), await pause(200), same(seen, ['w/a']);
+  // Between two calls, with and without a look at it.
+  await write('a', 'more'), await pause(100), wait('w/a'), await pause(200), same(seen, ['w/a', 'w/a']);
+  await write('a', 'most'), await pause(100), await go(() => m.readText('w/a')), wait('w/a'), await pause(200), same(seen.length, 2);
+  told.postMessage('w'), await pause(200), same(seen.length, 3);
+  m.setKept('k', 'mine'), wait('k'), await pause(50), m.setKept('k', 'mine again'), await pause(100), same(seen.length, 3);
+  other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
+  other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
+  wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
+  // It wasn't there when it was read.
+  await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
+  told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
 });
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
 test('the theme of a part, for code', async () => {
@@ -270,8 +318,40 @@ test('the theme of a part, for code', async () => {
   choose(night), same(reader._n.textContent, 'true night-accent'), turn(() => innermost(light)), same(reader._n.textContent, 'false light-accent');
 });
 test('small things of the system', () => {
-  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
+  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
+});
+test('pictures from numbers', async () => {
+  const colors = [255, 0, 0, 255, 0, 0, 255, 128, 9, 9, 9, 0, 0, 255, 0, 255], make = (width = 2, bytes = colors) => m.pixelsOf(bytes, width), p = make();
+  same([m.samePicture(p, make()), m.samePicture(p, make(1)), m.samePicture(p, make(2, [...colors.slice(1), 1])), m.samePicture(p, 'a.png'), m.samePicture('a.png', p), m.samePicture('a.png', 'a.png')], [true, false, false, false, false, true]);
+  same([m.keyOfPicture(p) === m.keyOfPicture(make()), new Set([p, make(1), make(2, [1]), make(2, []), '2,16', '16:'].map(m.keyOfPicture)).size], [true, 6]);
+  // What a browser shows: a color without opacity has none.
+  const seen = c => [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data], right = [...colors.slice(0, 8), 0, 0, 0, 0, ...colors.slice(12)];
+  const img = document.body.appendChild(document.createElement('img'));
+  img.className = 'pic', img.style.width = '30px';
+  const canvas = m.showPicture(img, p, 'Four pixels');
+  same([canvas.localName, canvas.isConnected, img.isConnected, canvas.className, canvas.offsetWidth, canvas.offsetHeight, canvas.role, canvas.ariaLabel], ['canvas', true, false, 'pic', 30, 30, 'img', 'Four pixels']);
+  same([seen(canvas), m.showPicture(canvas, make(1), '') === canvas, canvas.width, canvas.height, canvas.role, canvas.ariaLabel, seen(canvas)], [right, true, 1, 4, null, null, right]);
+  // Not whole rows: it takes no place, as a file that is broken.
+  same([make(3), make(0), make(-1), make(2, []), make(2, colors.slice(1))].map(p => { m.showPicture(canvas, p, ''); return [canvas.width, canvas.height] }), Array(5).fill([0, 0]));
+  const back = m.showPicture(canvas, m.imageFrom([137, 80]), 'A file');
+  same([back.localName, back.alt, back.src, back.className, canvas.isConnected], ['img', 'A file', 'data:image/png;base64,iVA=', 'pic', false]), back.remove();
+  // In a `draw` it is there at once, and in CSS it has an address.
+  const c = document.createElement('canvas').getContext('2d'), box = { $x: 0, $y: 0, $width: 2, $height: 2 };
+  c.canvas.width = c.canvas.height = 2, m.drawImage(c, p, box), same(seen(c.canvas), right);
+  c.reset(), m.fillWith(c, { _tag: 5, _0: p }, box), m.boxPath(c, box, 0), m.fillWith(c, { _tag: 5, _0: p }, box), same(seen(c.canvas), right);
+  c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
+  const file = new Image;
+  file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
+});
+test('pictures from one number for each pixel', () => {
+  const make = (...values) => m.valuesOf(values, 3), p = make(0, .5, 1, -1, 2, NaN), grays = [0, 128, 255, 0, 255, 0].flatMap(x => [x, x, x, 255]);
+  same([...m.canvasOf(p).getContext('2d').getImageData(0, 0, 3, 2).data], grays), same([p._width, p._height, make(1, 2)._height], [3, 2, 0]);
+  // Not a number is the same as itself, and the two zeros are two values.
+  same([m.samePicture(p, make(0, .5, 1, -1, 2, NaN)), m.samePicture(make(0, 0, 0), make(0, -0, 0)), m.samePicture(m.valuesOf([0, 0, 0, 0], 1), m.pixelsOf([0, 0, 0, 0], 1))], [true, false, false]);
+  same(new Set([p, make(0, 0, 0), make(0, -0, 0), make(0, .5, 1), m.pixelsOf([0, 0, 0], 3)].map(m.keyOfPicture)).size, 5);
+  // Where a text is wanted it is an address.
+  same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
 });
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;
@@ -297,9 +377,9 @@ test('choosing files', async () => {
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {
   const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });
-  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [true, 'text\nhttps://a.b/']);
-  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [true, [{ title: 'title', text: 'text', url: undefined }]]);
-  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), false), as(real);
+  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [1, 'text\nhttps://a.b/']);
+  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [0, [{ title: 'title', text: 'text', url: undefined }]]);
+  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), 2), as(real);
 });
 test('notifications: without permission, or where the system has none', async () => {
   const real = globalThis.Notification;

@@ -81,7 +81,9 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
     let has_result = !cx.is_unit(shape.ret);
     fun.task = Some(Task {
         frame: frame.clone(),
-        lasting: shape.func.map_or(Vec::new(), |func| lasting(cx.program, func)),
+        lasting: shape
+            .func
+            .map_or(Vec::new(), |func| lasting(cx.program, func)),
         ..Task::default()
     });
     loop {
@@ -356,7 +358,9 @@ impl<'p> Fun<'_, 'p> {
             go = format!("mos_task_of({}, {go})", owner_named(&of.name));
         }
         if has_result {
-            text.push_str(&format!("  mos_task *call = {go};\n  if (!call) *out = f.result;\n  return call;\n}}\n"));
+            text.push_str(&format!(
+                "  mos_task *call = {go};\n  if (!call) *out = f.result;\n  return call;\n}}\n"
+            ));
         } else {
             if shape.value.is_some() {
                 text.push_str("  MOS_UNUSED(out);\n");
@@ -388,7 +392,11 @@ impl<'p> Fun<'_, 'p> {
             super::End::Defer(body) => lasting.iter().any(|of| std::ptr::eq(*of, *body)),
             _ => false,
         };
-        let Some(last) = self.scopes.iter().rposition(|scope| scope.ends.iter().any(stays)) else {
+        let Some(last) = self
+            .scopes
+            .iter()
+            .rposition(|scope| scope.ends.iter().any(stays))
+        else {
             return false;
         };
         self.end_until(last + 1);

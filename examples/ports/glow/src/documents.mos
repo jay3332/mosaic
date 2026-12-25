@@ -62,6 +62,9 @@ export func title_of(text: string) -> string {
   return headings.concat(paragraphs).find(text => text != "") ?? ""
 }
 
+const months: List<string> =
+  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
 /// `just now`, `3 minutes ago`, and from one week on the day and the time.
 export func relative_time(then: Instant, now: Instant, offset: Duration = 0s) -> string {
   let ago = now.since(then)
@@ -72,7 +75,7 @@ export func relative_time(then: Instant, now: Instant, offset: Duration = 0s) ->
   let date = Date.at(then, offset: offset)
   let time = Time.at(then, offset: offset)
   let two = (n: int) => "$n".pad_start(2, with: '0')
-  return "${two(date.day)} ${Date.month_name(date.month).slice(0, 3)} ${date.year} ${two(time.hour)}:${two(time.minute)}"
+  return "${two(date.day)} ${months[date.month - 1]} ${date.year} ${two(time.hour)}:${two(time.minute)}"
 }
 
 func counted(n: int, unit: string) -> string = "$n $unit${if n == 1 { "" } else { "s" }} ago"

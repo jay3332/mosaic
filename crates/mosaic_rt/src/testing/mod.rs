@@ -326,9 +326,9 @@ fn answer_wishes() {
             }
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
             Wish::Choose { ticket, .. } => (ticket, Answer::Files(Vec::new())),
-            Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } | Wish::Share { ticket, .. } => {
-                (ticket, Answer::Done(false))
-            }
+            Wish::SaveAs { ticket, .. }
+            | Wish::Notify { ticket, .. }
+            | Wish::Share { ticket, .. } => (ticket, Answer::Done(false)),
         };
         state(|state| state.arrived.push(Arrival::Answer(ticket, answer)));
     }
@@ -417,11 +417,14 @@ pub(crate) unsafe extern "C" fn mos_test_main(
         let args = slice(argv, argc as usize).iter().skip(1);
         (
             slice(tests.all, tests.count as usize),
-            args.map(|arg| crate::abi::c_text(*arg)).collect::<Vec<&str>>(),
+            args.map(|arg| crate::abi::c_text(*arg))
+                .collect::<Vec<&str>>(),
         )
     };
     // SAFETY: the names are texts of the program.
-    let names: Vec<&str> = (all.iter()).map(|test| unsafe { crate::abi::c_text(test.name) }).collect();
+    let names: Vec<&str> = (all.iter())
+        .map(|test| unsafe { crate::abi::c_text(test.name) })
+        .collect();
     match args[..] {
         ["--run", number] => match number.parse().ok().and_then(|at: usize| all.get(at)) {
             Some(test) => run(app, tests, test),
@@ -432,8 +435,11 @@ pub(crate) unsafe extern "C" fn mos_test_main(
         },
         ["--list"] => names.iter().for_each(|name| println!("{name}")),
         _ => {
-            let is_wanted = |name: &str| args.is_empty() || args.iter().any(|arg| name.contains(arg));
-            let wanted: Vec<_> = (0..names.len()).filter(|at| is_wanted(names[*at])).collect();
+            let is_wanted =
+                |name: &str| args.is_empty() || args.iter().any(|arg| name.contains(arg));
+            let wanted: Vec<_> = (0..names.len())
+                .filter(|at| is_wanted(names[*at]))
+                .collect();
             return run_all(&names, &wanted);
         }
     }
@@ -491,7 +497,8 @@ fn run_all(names: &[&str], wanted: &[usize]) -> c_int {
                 let mut out = std::io::stdout().lock();
                 let _ = writeln!(out, "{} {name}", if is_good { "ok    " } else { "FAILED" });
                 if !is_good {
-                    text.lines().for_each(|line| _ = writeln!(out, "    {line}"));
+                    text.lines()
+                        .for_each(|line| _ = writeln!(out, "    {line}"));
                 }
             }
         }

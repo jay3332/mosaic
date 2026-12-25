@@ -374,7 +374,10 @@ impl<'p> Prover<'p> {
         // What each string could be instead.
         let mut others: Vec<(String, Vec<String>)> = Vec::new();
         for (text, font, visible) in decisive {
-            let Some((path, _)) = leaves.iter().find(|(_, known)| *known == text) else {
+            let is_it = |(path, known): &&(&String, &String)| {
+                *known == text && !replay.machine.is_tag(path)
+            };
+            let Some((path, _)) = leaves.iter().find(is_it) else {
                 continue;
             };
             if others.iter().any(|(known, _)| known == text) || text.contains(char::is_control) {
@@ -494,6 +497,9 @@ impl Replay<'_> {
             let other = match later.value.get()? {
                 Value::Bool(_) => Leaf::Truth(true),
                 Value::Num(_) => Leaf::Number(Rational::ONE),
+                Value::Str(_) if self.machine.is_tag(&path) => {
+                    Leaf::Text(self.machine.other_tag()?)
+                }
                 Value::Str(_) => Leaf::Text("a".into()),
                 Value::Cases(_) => Leaf::Case(1),
                 Value::List(_) => Leaf::Count(1),

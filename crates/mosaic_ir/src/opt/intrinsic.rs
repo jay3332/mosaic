@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::eval::{Eval, Result, Stop};
 use super::evaluate::Why;
 use super::value::Value;
-use crate::{IntTy, const_intrinsics as c, intrinsics::normalized};
+use crate::{IntTy, Ty, const_intrinsics as c, intrinsics::normalized};
 
 /// Longest text and list made while compiling. Whoever has less time stops before that, because every item is work.
 pub(super) const LONGEST: usize = 10_000_000;
@@ -36,8 +36,8 @@ fn channel(color: u32, shift: u32) -> Value {
     Value::Int(i128::from(color >> shift & 0xff))
 }
 
-/// Calls an intrinsic that doesn't change its arguments.
-pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result {
+/// Calls an intrinsic that doesn't change its arguments. `ret` is the type of its result.
+pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) -> Result {
     use Value::{Char, Color, Float, Int, List, Map, Set, Str};
     let name = normalized(name);
     let int = |i: usize| Ok(Int(i as i128));
@@ -60,17 +60,25 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
             Err(Stop::Trap)
         }
 
-        ("wrapping_add", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a + b))),
-        ("wrapping_sub", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a - b))),
-        ("wrapping_mul", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a * b))),
-        ("saturating_add" | "saturating_sub", [Int(a), Int(b)]) => {
-            let (least, greatest) = IntTy::I32.range();
-            let value = if name == "saturating_add" {
-                a + b
-            } else {
-                a - b
+        (
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add" | "saturating_sub",
+            [Int(a), Int(b)],
+        ) => {
+            let Ty::Int(ty) = ret else {
+                return Err(Stop::Unknown);
             };
-            Ok(Int(value.clamp(least, greatest)))
+            // The product of two `uint64` has at most 128 bits, and the upper ones don't count.
+            let exact = match &*name {
+                "wrapping_mul" => a.wrapping_mul(*b),
+                "wrapping_sub" | "saturating_sub" => a - b,
+                _ => a + b,
+            };
+            let (least, greatest) = ty.range();
+            Ok(Int(if name.starts_with("wrapping") {
+                c::arithmetic::wrap(*ty, exact)
+            } else {
+                exact.clamp(least, greatest)
+            }))
         }
         ("uint8.clamped", [Int(a)]) => Ok(Int((*a).clamp(0, 255))),
         ("int.from", [Float(f)]) => {

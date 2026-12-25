@@ -125,7 +125,9 @@ pub fn lower(source: &str) -> Program {
     }
     lower.module(&library);
     lower.module(&parse(source));
-    let program = lower.b.finish();
+    let mut program = lower.b.finish();
+    // It doesn't go through `mono`.
+    mosaic_ir::text::record(&mut program);
     let errors = validate(&program, Stage::Mono);
     let shown = std::env::var("SHOW").map_or_else(
         |_| "SHOW=1 shows the program".to_owned(),
@@ -148,6 +150,7 @@ impl Lower {
         let named = [
             ("float", Ty::Float),
             ("string", Ty::Str),
+            ("Words", Ty::Str),
             ("char", Ty::Char),
             ("bool", Ty::Bool),
             ("void", Ty::Void),
@@ -398,6 +401,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                is_private: field.is_private,
             });
             if let Some(default) = &field.default {
                 self.defaults.insert((name, i), default.clone());
@@ -426,11 +430,12 @@ impl Lower {
             let payload = case
                 .payload
                 .iter()
-                .map(|(name, ty)| (name.map(|name| name.name), self.ty(ty)))
+                .map(|part| (part.name.map(|name| name.name), self.ty(&part.ty)))
                 .collect();
             self.b.program.enums[id].cases.push(Case {
                 name: case.name.name,
                 payload,
+                defaults: Vec::new(),
             });
         }
     }
@@ -633,10 +638,21 @@ impl Lower {
                 }
                 let cell = self.infos[id].cells[&decl.name.name];
                 // What is loaded can depend on what else is loaded.
-                if let (1, ast::ExprKind::Call(call)) = (kind, &decl.value.kind)
-                    && let ast::ExprKind::Name(name) = call.callee.kind
-                {
-                    let result = self.b.program.funcs[self.infos[id].funcs[&name]].ret;
+                if let (1, ast::ExprKind::Call(call)) = (kind, &decl.value.kind) {
+                    let result = match &call.callee.kind {
+                        ast::ExprKind::Name(name) => {
+                            self.b.program.funcs[self.infos[id].funcs[name]].ret
+                        }
+                        // From a service
+                        _ => {
+                            let called =
+                                self.expr(&mut Env::new(Some(id), T::VOID), &decl.value, None);
+                            let Ty::Task(ret) = self.kind(called.ty) else {
+                                panic!("nothing to wait for")
+                            };
+                            ret
+                        }
+                    };
                     let ty = self.load(result, T::NEVER);
                     self.comp(id).cells[cell].ty = ty;
                     continue;
@@ -840,6 +856,7 @@ impl Lower {
             locals: inner.locals,
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 

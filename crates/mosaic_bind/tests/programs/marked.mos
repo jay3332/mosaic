@@ -1,0 +1,14 @@
+import marked.{ parse, MarkedOptions }
+
+func run_parse() -> string needs { } = parse("*a* **b**").trim()
+
+func run_with_options() -> string needs { } = parse("a\nb", MarkedOptions(breaks: true)).trim()
+
+func run_with_function() -> string needs { } = parse("*a*", walk_tokens: token => print("a token")).trim()
+
+// a token
+// a token
+// a token
+// run_parse: <p><em>a</em> <strong>b</strong></p>
+// run_with_function: <p><em>a</em></p>
+// run_with_options: <p>a<br>b</p>

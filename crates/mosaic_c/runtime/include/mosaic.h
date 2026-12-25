@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 6 // changes whenever something here changes
+#define MOS_INTERFACE 12 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -44,7 +44,7 @@ typedef struct mos_font {
   double size, line;
   int32_t weight;
   double tracking;
-  bool italic, tabular;
+  bool italic, tabular, ligatures;
 } mos_font;
 
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
@@ -63,7 +63,7 @@ MOS_INLINE void mos_image_set(mos_image *slot, mos_image value) {
 }
 MOS_SOME(mos_image)
 bool mos_image_eq(mos_image a, mos_image b); // from the same file or address, or the same bytes
-uint32_t mos_image_hash(mos_image image);
+uint32_t mos_image_hash(mos_image image); // never 0, which is a gap in a map
 
 typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
 typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)
@@ -98,7 +98,7 @@ MOS_OPTIONAL(mos_opt_motion, mos_motion);
 typedef struct mos_transition {
   double opacity, offset_x, offset_y, scale, rotate;
   bool collapse;
-  mos_opt_motion motion; // without one it is that of the theme
+  mos_opt_motion motion; // without one, it has that of the theme
   double delay;
   uint8_t repeats; // MOS_REPEAT_…
   bool with_parent;
@@ -288,17 +288,37 @@ void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, cons
 void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *stroke);
 void mos_canvas_line(mos_canvas *c, mos_point from, mos_point to, const mos_stroke *stroke);
 void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *stroke);
-void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint);
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint, uint32_t fill_rule);
 void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *stroke);
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *rect);
+// `pixel`: all of a drawing, or of an effect, is what a function says. A graphics card runs the shader, and otherwise the library calls `color`,
+// also after `paint` and on several threads at once.
+typedef struct mos_sight mos_sight; // what is behind the drawing, and the pictures that it reads
+typedef struct mos_shader_stop { const char *file, *message; uint32_t line; } mos_shader_stop; // `message` is that of a `panic`, or null
+typedef struct mos_shader {
+  mos_str vertex, fragment; // GLSL, null where only Metal is
+  mos_str metal;            // null elsewhere
+  // `stop` becomes 0, or the number of a place in `stops` times 8 and the reason, as in `mosaic_shader`. The color counts even then.
+  mos_color (*color)(const float *numbers, const mos_sight *sight, mos_point at, mos_size size, uint32_t *stop);
+  const mos_shader_stop *stops; // null in a finished program, which says nothing about them
+  uint64_t key;                 // another one for every other shader
+  uint32_t stop_count, numbers, pictures;
+  bool is_effect;
+} mos_shader;
+void mos_canvas_pixels(mos_canvas *c, const mos_shader *shader, mos_size size, const float *numbers, const mos_image *pictures);
+// `layer.at`, `image.at` and `image.value` in such a function. `picture` is a place in `pictures`.
+mos_color mos_sight_behind(const mos_sight *sight, float x, float y);
+mos_color mos_sight_picture(const mos_sight *sight, uint32_t picture, float x, float y, bool is_smooth);
+float mos_sight_value(const mos_sight *sight, uint32_t picture, float x, float y, bool is_smooth);
 void mos_canvas_save(mos_canvas *c);
 void mos_canvas_restore(mos_canvas *c);
 void mos_canvas_translate(mos_canvas *c, mos_point by);
 void mos_canvas_rotate(mos_canvas *c, double degrees);
 void mos_canvas_scale(mos_canvas *c, double by);
-void mos_canvas_clip(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_canvas_clip_rect(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_canvas_clip_path(mos_canvas *c, mos_path_commands path, uint32_t fill_rule);
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height);
 mos_size mos_child_measure(mos_child child, mos_opt_f64 width);
 mos_size mos_child_size(mos_child child);
@@ -319,6 +339,7 @@ double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
+void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
@@ -364,6 +385,8 @@ mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_
 
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
+mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
+mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;
@@ -375,21 +398,22 @@ typedef struct mos_http_error {
 typedef struct mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
 void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
 
-typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed
+typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
 typedef struct mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;
 typedef struct mos_file_names { uint8_t tag; union { mos_strs ok; mos_file_error error; } as; } mos_file_names;
 typedef struct mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
 void mos_files_read(mos_op *op, mos_str path);        // mos_file_text
 void mos_files_read_bytes(mos_op *op, mos_str path);  // mos_file_bytes
-void mos_files_write(mos_op *op, mos_str path, mos_str text);
-void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data);
+void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite);        // mos_file_done
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite); // mos_file_done
 void mos_files_remove(mos_op *op, mos_str path);
 void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
+void mos_files_changed(mos_op *op, mos_str path);     // nothing: by somebody else, since the program last read or wrote it
 void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
-void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // bool
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
 // Something that runs on another thread, for functions of foreign libraries. Part of a larger block.
 typedef struct mos_work {
@@ -407,6 +431,7 @@ void mos_work_post(mos_work *work); // from every thread: only calls `done` here
 mos_str mos_unicode_upper(mos_str s);
 mos_str mos_unicode_lower(mos_str s);
 mos_strs mos_unicode_graphemes(mos_str s);
+int32_t mos_unicode_cells(mos_str s);
 bool mos_unicode_is_letter(mos_char c);
 
 // Colors as people see them --------------------------------------------------------------------------------------------
@@ -448,7 +473,7 @@ typedef struct mos_app {
   uint8_t fidelity; // native, balanced, exact
   uint8_t optimize; // balanced, speed, size, memory
   uint8_t renderer; // auto, cpu, gpu
-  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move that don't say it.
+  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move that have no motion.
   uint16_t enter_motion, exit_motion;
   // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
   uint16_t surface_token, settle_token;

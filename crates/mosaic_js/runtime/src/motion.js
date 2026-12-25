@@ -191,7 +191,12 @@ export const playNow = () => {
   const starts = moves();                                       //?PLACES
   links.forEach(playLink);                                      //?SHARED
   starts.forEach(start => start());                             //?PLACES
-  goes.forEach(([el, over, plays]) => plays[0] && el.isConnected ? Promise.all(plays.map(args => play(...args).finished)).then(over, over) : over());   //?EXIT
+  goes.forEach(([el, over, plays]) => {                         //?EXIT
+    if (!plays[0] || !el.isConnected) return over();            //?EXIT
+    // Tests don't wait for the promise.                        //?EXIT
+    el._over = over;                                            //?EXIT
+    Promise.all(plays.map(args => play(...args).finished)).then(over, over);   //?EXIT
+  });                                                           //?EXIT
   stages.forEach((_, parent) => stages.set(parent, 0));         //?STAGE
   seen.clear();                                                 //?STAGE
   placeLayers();                                                //?LAYER

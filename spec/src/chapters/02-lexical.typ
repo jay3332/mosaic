@@ -102,7 +102,7 @@ Where a word could be read as a keyword and as a name, the productions in #sec("
   table.header[Where][Contextual keywords],
   [Items], words("component", "service", "context", "template", "theme", "layout", "draw", "gesture", "platform", "extern", "kernel", "test", "explore", "app", "type"),
   [Members], words("property", "event", "state", "computed", "consume", "watch", "mount", "semantics", "spec", "given", "assert", "budget"),
-  [Functions], words("static", "mutating", "pure", "intrinsic", "needs"),
+  [Members and functions], words("private", "static", "mutating", "pure", "intrinsic", "needs"),
   [Statements], words("provide", "expect", "go", "key"),
   [Expressions], words("forall", "exists", "where", "render", "with", "at"),
   [Arguments and style], words("on", "use", "when", "set", "bind", "raw"),
@@ -126,13 +126,13 @@ component Player {
 number        = hexadecimal !xid-continue | binary !xid-continue
               | decimal (unit | !xid-continue)
 index         = [0-9]+
-decimal       = !("0" [xb]) digits ("." digits)? ([eE] [+\-]? digits)?
+decimal       = !("0x" | "0b" xid-continue) digits ("." digits)? ([eE] [+\-]? digits)?
 digits        = [0-9] ("_"? [0-9])*
 hexadecimal   = "0x" hex-digit ("_"? hex-digit)*
 hex-digit     = [0-9a-fA-F]
 binary        = "0b" [01] ("_"? [01])*
 unit          = "%"
-              | ("px" | "fr" | "deg" | "ms" | "min" | "s" | "h" | "x" | "kb" | "mb")
+              | ("px" | "fr" | "deg" | "ms" | "min" | "s" | "h" | "x" | "b" | "kb" | "mb" | "gb")
                   !xid-continue
 ```
 
@@ -140,7 +140,7 @@ A number starts with a digit; `.5` isn't one. A `.` belongs to a number only if 
 `_` can stand between two digits and nowhere else, and doesn't change the value.
 A sign is not part of a number.
 
-#error-rule("syntax.number")[A number has a `_` that isn't between two digits, `0x` or `0b` without a digit of its base after it, a unit after a number in base 16 or 2, or a value that is too large; or a number with `kb` or `mb` doesn't give a whole number of bytes.]
+#error-rule("syntax.number")[A number has a `_` that isn't between two digits, `0x` without a digit of its base after it, `0b` in front of another letter or digit than `0` and `1`, a unit after a number in base 16 or 2, or a value that is too large; or a number with `b`, `kb`, `mb` or `gb` doesn't give a whole number of bytes.]
 #error-rule("syntax.unit")[A word that isn't a unit touches the end of a number, as in `1.5em`.]
 
 *Integers.* A number without fraction, exponent and unit is an integer literal. Its value is exact.
@@ -150,7 +150,7 @@ A `-` directly before an integer literal takes part in that check, so `-21474836
 *Other numbers.* A number with a fraction or an exponent and without a unit is a `float`. Its value is the binary64 number closest to what is written; if two are equally close, the one whose last bit is 0. It must be finite.
 
 *Units.* A unit makes the number a value of another type.
-The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value.
+The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value. Bytes are counted exactly.
 
 #table(
   columns: (auto, auto, 1fr, auto),
@@ -160,10 +160,13 @@ The number is first read as a `float`, also if it is written as an integer. Then
   [`s` `min` `h`], [`Duration`], [the number × 1000, × 60 000, × 3 600 000], [`1.5s` is `1500ms`],
   [`%`], [`Ratio`], [the number ÷ 100], [`50%` is 0.5],
   [`x`], [`Ratio`], [the number], [`1.2x` is 1.2],
-  [`kb` `mb`], [`ByteSize`], [the number × 1000, × 1 000 000, in bytes; it must be whole], [`4kb` is 4000 bytes],
+  [`b`], [`ByteSize`], [the number, in bytes; it must be whole], [`1b`],
+  [`kb` `mb` `gb`], [`ByteSize`], [the number × 1000, × 1 000 000, × 1 000 000 000, in bytes; it must be whole], [`4kb` is 4000 bytes],
 )
 
-A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`.
+A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`. One outside the range of `int64` is `number.range`.
+
+*`0b`.* In front of a letter, a digit or `_` it begins a number in base 2. In front of anything else it is zero bytes.
 
 *The sign `%`.* Directly after a decimal number `%` is always the unit. Everywhere else it is the operator.
 
@@ -206,7 +209,7 @@ A character literal holds exactly one character or one escape, and has the type 
 == Strings <lexical-strings>
 
 ```lexical
-string        = "\"\"\"" long-text? "\"\"\"" | !"\"\"\"" "\"" short-text? "\""
+string        = raw-string | "\"\"\"" long-text? "\"\"\"" | !"\"\"\"" "\"" short-text? "\""
 interpolated  = "\"\"\"" (long-text | string-name | "${" inside* "}")* "\"\"\""
               | "\"" (short-text | string-name | "${" inside* "}")* "\""
 inside        = "{" inside* "}" | space | !"}" token
@@ -217,12 +220,37 @@ string-name   = "$" !(hard-keyword !xid-continue) word
 long-text     = (escape | plain-dollar | !("\"\"\"" | [\\$]) any-character)+
 short-text    = (escape | plain-dollar | ![\"\\$\n\r] any-character)+
 plain-dollar  = "$" !(xid-start | "_" | "{")
+raw-string    = ? marks, text and the same marks, as described below ?
 ```
 
 A string literal stands between `"` and `"` on one line, or between `"""` and `"""` on any number of lines.
 A literal between `"` and `"` that contains no interpolation is one token, #nt("string"). One with interpolation is several: #nt("string-start"), then for each part a #nt("string-text"), a #nt("string-name"), or `${` with the tokens inside and `}`, then #nt("string-end").
 
-#error-rule("syntax.unclosed_string")[A string isn't closed: a literal that starts with `"` before the end of its line, one that starts with `"""` before the end of the file, or the `${` of an interpolation before the end of its string.]
+#error-rule("syntax.unclosed_string")[A string isn't closed: a literal that starts with `"` before the end of its line, one that starts with `"""` before the end of the file, one with `#` before its closing marks, or the `${` of an interpolation before the end of its string.]
+
+=== Raw strings <lexical-raw>
+
+In a #term("raw string")[raw string] nothing is special: a backslash and a `$` stand for themselves, and it has no interpolations.
+A #nt("raw-string") is
+
++ one or more `#`, and right after them `"""` or, if that isn't there, `"`;
++ the text: as few characters as possible, without a line feed or carriage return if it started with `"`;
++ the same quotes, and right after them as many `#`.
+
+So the text can hold any `"` that isn't followed by that many `#`, and one more `#` on both sides lets it hold everything.
+It is a string literal wherever one can stand.
+
+#example[Four strings: `\d+ "quoted" $5`, `a "# b`, the empty text, and `{` and `}` on lines of their own with a line between them.
+```mosaic
+let a = #"\d+ "quoted" $5"#
+let b = ##"a "# b"##
+let c = #""#
+let d = #"""
+  {
+    "path": "C:\new"
+  }"""#
+```
+]
 
 === Interpolation <lexical-interpolation>
 
@@ -246,7 +274,7 @@ A `"` inside `${…}` starts a string of its own and doesn't end the outer one.
 
 === Strings on several lines <lexical-multiline>
 
-The text of a `"""` literal that contains a line break is changed before escapes are read, so that it can be indented like the code around it.
+The text of a `"""` literal that contains a line break, also of a raw one, is changed before escapes are read, so that it can be indented like the code around it.
 A literal without a line break is taken as it is.
 
 #algorithm("Removing indentation", takes: [what is between the quotes], gives: [it, moved to the left])[
@@ -279,6 +307,7 @@ let b = """
 
 The value is made after indentation is removed: escapes are replaced by the characters they stand for, and interpolations by the text that #sec("expressions-interpolation") gives.
 White space that an escape stands for is never removed.
+A raw string has neither escapes nor interpolations, so its value is its text.
 A line break in a literal is always the one character U+000A, whatever the file uses.
 
 == Colors <lexical-colors>

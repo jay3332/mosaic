@@ -1,0 +1,372 @@
+//! A running program that is replaced when it is saved, without anything of the window around it.
+
+use std::rc::Rc;
+
+use mosaic_base::SourceMap;
+use mosaic_interp::platform::{Answer, OperationId};
+use mosaic_interp::tools::{Session, Setup, Wrong};
+use mosaic_interp::{Look, Options, Value};
+use mosaic_paint::{IRect, Painter, Pixmap, Renderer};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Size, Str};
+use mosaic_shell::{Drop, Event, WindowOptions};
+use mosaic_text::FontDb;
+
+use crate::say;
+use crate::source::{self, Loaded};
+use crate::world::{Wish, World};
+use crate::{fonts, keys};
+
+/// What is around a program when it starts.
+#[derive(Clone)]
+pub struct Around {
+    pub look: Look,
+    /// The language of the person.
+    pub language: String,
+    /// Of the window, instead of what the program says.
+    pub size: Option<Size>,
+    /// Motion takes no time.
+    pub still: bool,
+}
+
+/// A program with its window's content. All times are those of the caller's clock, in ms.
+pub struct Preview {
+    session: Session,
+    sources: SourceMap,
+    /// What is shown: see [`Loaded::component`].
+    component: Option<String>,
+    has_samples: bool,
+    around: Around,
+    /// Makes the world for a program that starts anew.
+    world: Rc<dyn Fn() -> World>,
+    /// When the program started.
+    start: f64,
+    /// How large the window is, once somebody has said it.
+    resize: Option<Input>,
+    /// The next frame has nothing in common with the last one.
+    is_new: bool,
+    /// Why the program has stopped was printed.
+    is_told: bool,
+    /// When the scene wants its next frame.
+    next: Option<f64>,
+    /// The text of the field that has the focus, as input methods were told.
+    field: String,
+}
+
+impl Preview {
+    /// Starts a program at the time `now`.
+    pub fn start(
+        loaded: Loaded,
+        around: Around,
+        world: Rc<dyn Fn() -> World>,
+        now: f64,
+    ) -> Result<Self, Wrong> {
+        let mut here = world();
+        (here.assets, here.folder) = (loaded.assets, loaded.folder);
+        let setup = Setup {
+            // Without values, the app opens it.
+            component: loaded.component.clone().filter(|_| loaded.has_samples),
+            samples: loaded.has_samples,
+            size: around.size.unwrap_or(usual_size()),
+            look: around.look,
+            still: around.still,
+            ..Setup::default()
+        };
+        let language = around.language.clone();
+        let options = Options {
+            fonts: Rc::new(move || {
+                let mut fonts = FontDb::system();
+                fonts.set_loader(fonts::load);
+                fonts.set_locale(&language);
+                fonts
+            }),
+            ..Options::default()
+        };
+        let session = Session::start(Rc::new(loaded.program), Box::new(here), setup, options)?;
+        let mut preview = Self {
+            session,
+            sources: loaded.sources,
+            component: loaded.component,
+            has_samples: loaded.has_samples,
+            around,
+            world,
+            start: now,
+            resize: None,
+            is_new: true,
+            is_told: false,
+            next: None,
+            field: String::new(),
+        };
+        if preview.around.size.is_none() {
+            let size = preview.window().size;
+            preview.session.resize(Size::new(size.width, size.height));
+        }
+        preview.settle();
+        Ok(preview)
+    }
+
+    /// Goes on with a changed program, with the state that still has a place. A program that has stopped starts anew.
+    pub fn load(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
+        let is_same = self.component == loaded.component && self.has_samples == loaded.has_samples;
+        if !is_same || self.session.stopped().is_some() {
+            self.session.runtime().end();
+            let resize = self.resize.take();
+            *self = Self::start(loaded, self.around.clone(), self.world.clone(), now)?;
+            say("Started anew\n");
+            if let Some(resize) = resize {
+                self.input(resize);
+            }
+            return Ok(());
+        }
+        if let Some(Input::Resize { size, .. }) = &self.resize {
+            // The changed program is laid out for this size from the start.
+            self.session.resize(*size);
+        }
+        let world = self.world();
+        (world.assets, world.folder) = (loaded.assets, loaded.folder);
+        let restored = self.session.reload(Rc::new(loaded.program))?;
+        say(&source::kept_text(restored.kept, restored.lost.len()));
+        self.sources = loaded.sources;
+        self.is_new = true;
+        match self.resize.clone() {
+            Some(resize) => drop(self.input(resize)),
+            None => self.settle(),
+        }
+        Ok(())
+    }
+
+    /// Ends the program, as when its window is closed.
+    pub fn end(&mut self) {
+        self.session.runtime().end();
+        self.settle();
+    }
+
+    /// The window that the program wants.
+    pub fn window(&mut self) -> WindowOptions {
+        let app = self.session.program().app.as_ref();
+        let title = app.map(|app| app.title.clone());
+        let mut options = WindowOptions::default();
+        let Ok(info) = self.session.runtime().window_info(0) else {
+            return options;
+        };
+        options.title = title.unwrap_or_else(|| info.name.to_string());
+        let mut least = mosaic_shell::Size::new(1.0, 1.0);
+        for (name, value) in &info.args {
+            match (name.as_str(), value) {
+                ("title", Value::Str(title)) => options.title = title.to_string(),
+                ("width", Value::Float(width)) => options.size.width = *width as f32,
+                ("height", Value::Float(height)) => options.size.height = *height as f32,
+                ("min_width", Value::Float(width)) => least.width = *width as f32,
+                ("min_height", Value::Float(height)) => least.height = *height as f32,
+                _ => {}
+            }
+        }
+        options.min_size = Some(least);
+        if let Some(size) = self.around.size {
+            options.size = mosaic_shell::Size::new(size.width, size.height);
+        }
+        options
+    }
+
+    /// Something happened to the window. Gives whether that was something for the program.
+    pub fn event(&mut self, event: Event) -> bool {
+        let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);
+        let inputs = match event {
+            Event::Resized(metrics) => vec![keys::resize(&metrics)],
+            Event::Focus(on) => vec![Input::WindowFocus(on)],
+            Event::Pointer(pointer) => keys::pointer(&pointer).into_iter().collect(),
+            Event::Wheel(wheel) => vec![keys::wheel(&wheel)],
+            Event::Key(key) => {
+                let Some((input, typed)) = keys::key(&key) else {
+                    return false;
+                };
+                // What a key types counts only if nothing has a use for the key itself.
+                if self.input(input) {
+                    return true;
+                }
+                typed.into_iter().collect()
+            }
+            Event::Ime(event) => keys::ime(&event, &self.field),
+            Event::Drop(Drop::Over(position)) => vec![Input::DragOver(Some(point(position)))],
+            Event::Drop(Drop::Left) => vec![Input::DragOver(None)],
+            Event::Drop(Drop::Dropped {
+                position,
+                files,
+                text,
+            }) => {
+                let files = World::read_all(&files).into_iter();
+                let mut items: Vec<_> = files
+                    .map(|(name, _, data)| DropItem::File {
+                        name,
+                        data: data.into(),
+                    })
+                    .collect();
+                items.extend(text.map(|text| DropItem::Text(Str::new(&text))));
+                let position = point(position);
+                vec![Input::Drop { position, items }]
+            }
+            _ => Vec::new(),
+        };
+        let is_something = !inputs.is_empty();
+        for input in inputs {
+            self.input(input);
+        }
+        is_something
+    }
+
+    /// The same in the words of the scene. Gives whether something had a use for it.
+    pub fn input(&mut self, mut input: Input) -> bool {
+        match &mut input {
+            Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } => {
+                *time -= self.start;
+            }
+            Input::Resize { .. } => self.resize = Some(input.clone()),
+            _ => {}
+        }
+        let is_used = self.session.runtime().input(0, input);
+        self.settle();
+        is_used
+    }
+
+    /// The person prefers something else now.
+    pub fn set_look(&mut self, look: Look) {
+        self.around.look = look;
+        self.session.set_look(look);
+        // The session has made a frame that nobody has painted.
+        self.is_new = true;
+        self.settle();
+    }
+
+    /// What the program has asked for is there.
+    pub fn answer(&mut self, id: OperationId, answer: Answer) {
+        self.session.runtime().finished(id, answer);
+        self.settle();
+    }
+
+    /// Lets the program go on that has waited until now.
+    pub fn pass(&mut self, now: f64) {
+        let now = now - self.start;
+        self.session.runtime().wake(now);
+        self.settle();
+    }
+
+    /// Gives the program what is there already, and says why it has stopped, if it has.
+    fn settle(&mut self) {
+        let runtime = self.session.runtime();
+        while let Some((id, answer)) = runtime.platform().finished() {
+            runtime.finished(id, answer);
+        }
+        for (image, picture) in std::mem::take(&mut self.world().pictures) {
+            self.session.runtime().set_picture(image, Some(picture));
+        }
+        if let Some(trap) = self.session.stopped()
+            && !self.is_told
+        {
+            say(&source::stop_text(&self.sources, trap));
+            self.is_told = true;
+        }
+    }
+
+    fn world(&mut self) -> &mut World {
+        self.session.platform().expect("it was started with one")
+    }
+
+    /// What the program wants from the window since the last call.
+    pub fn wishes(&mut self) -> Vec<Wish> {
+        std::mem::take(&mut self.world().wishes)
+    }
+
+    /// What its scene wants from the window since the last call.
+    pub fn asks(&mut self) -> Vec<Ask> {
+        let asks = self.session.scene().take_asks();
+        for ask in &asks {
+            if let Ask::TextInput(state) = ask {
+                self.field = state.as_ref().map_or(String::new(), |s| s.text.to_string());
+            }
+        }
+        asks
+    }
+
+    /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
+    pub fn next(&mut self) -> Option<f64> {
+        let code = self.session.runtime().wake_at();
+        let code = code.filter(|_| self.session.stopped().is_none());
+        let next = [self.next, code].into_iter().flatten().reduce(f64::min);
+        // The time of the last frame is when it is seen, which may be later than now.
+        let last = self.session.now();
+        next.map(|next| match next <= last {
+            true => f64::MIN,
+            false => next + self.start,
+        })
+    }
+
+    /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it.
+    pub fn frame(&mut self, time: f64) -> Frame {
+        self.pass(time);
+        let mut frame = self.session.runtime().frame(0, time - self.start);
+        self.settle();
+        self.next = frame.next;
+        if std::mem::take(&mut self.is_new) {
+            let (width, height) = self.pixels();
+            frame.moves.clear();
+            frame.damage = vec![IRect::new(0, 0, width as i32, height as i32)];
+        }
+        frame
+    }
+
+    /// Paints a part of the last frame.
+    pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
+        self.session.scene().paint(painter, area);
+    }
+
+    /// The size of the picture in device pixels.
+    fn pixels(&mut self) -> (u32, u32) {
+        let scale = match self.resize {
+            Some(Input::Resize { scale, .. }) => scale,
+            _ => self.session.setup().scale,
+        };
+        let Size { width, height } = self.session.scene().window_size();
+        let side = |side: f32| (side * scale).round().max(0.0) as u32;
+        (side(width), side(height))
+    }
+
+    /// Lets `ms` pass at once, without a window, and waits for what is still on its way from elsewhere.
+    pub fn advance(&mut self, ms: f64) {
+        const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+        // Pictures and answers from the network come within ten seconds, or they aren't in the picture.
+        for _ in 0..1000 {
+            let _ = self.session.advance(0.0);
+            self.settle();
+            if self.world().at_work == 0 {
+                break;
+            }
+            std::thread::sleep(PAUSE);
+        }
+        let _ = self.session.advance(ms);
+        self.settle();
+    }
+
+    /// What is in the window now.
+    pub fn picture(&mut self) -> Pixmap {
+        self.is_new = true;
+        let now = self.start + self.session.now();
+        self.frame(now);
+        let (width, height) = self.pixels();
+        let mut picture = Pixmap::new(width, height);
+        let all = picture.bounds();
+        self.paint(&mut Renderer::new().paint(&mut picture, all), all);
+        picture
+    }
+
+    /// Whether the program has stopped by a mistake.
+    pub fn has_stopped(&self) -> bool {
+        self.session.stopped().is_some()
+    }
+}
+
+fn usual_size() -> Size {
+    let size = WindowOptions::default().size;
+    Size::new(size.width, size.height)
+}
+
+#[cfg(test)]
+mod tests;

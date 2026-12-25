@@ -64,7 +64,14 @@ tell! {
 /// There is a string of the program at `to`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mos_tell_dimension(to: *mut TextRef, dimension: u32, value: f64) {
-    const ALL: [Dim; 6] = [Dim::Px, Dim::Fr, Dim::Deg, Dim::Duration, Dim::Bytes, Dim::Ratio];
+    const ALL: [Dim; 6] = [
+        Dim::Px,
+        Dim::Fr,
+        Dim::Deg,
+        Dim::Duration,
+        Dim::Bytes,
+        Dim::Ratio,
+    ];
     let text = c::dimension_to_string(ALL[dimension as usize], value);
     // SAFETY: the caller promises it.
     unsafe { add(to, &text) }

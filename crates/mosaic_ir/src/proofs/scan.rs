@@ -146,6 +146,9 @@ impl<'p> Scan<'p> {
                 .filter_map(|f| f.default.as_ref())
                 .for_each(|code| self.code(code));
         }
+        for case in program.enums.iter().flat_map(|e| &e.cases) {
+            (case.defaults.iter().flatten()).for_each(|code| self.code(code));
+        }
         program.contexts.iter().for_each(|c| self.code(&c.default));
         program.globals.iter().for_each(|g| self.code(&g.value));
         for (_, provided) in program.app.iter().flat_map(|app| &app.provides) {
@@ -248,6 +251,9 @@ impl<'p> Scan<'p> {
             match &comp.kind {
                 CompKind::Layout(func) | CompKind::Draw(func) => {
                     open.extend(params(&program.funcs[*func]));
+                    if let Some(pixel) = &comp.pixel {
+                        open.extend(params(&program.funcs[pixel.func]));
+                    }
                 }
                 CompKind::Platform(_) => {
                     let events = comp.events.iter().flat_map(|event| &event.params);

@@ -278,7 +278,7 @@ theme Wide {
     error(
         "theme.missing_token",
         "A theme lacks a token that is used",
-        "The library's themes know the tokens of the library. A token of your own needs a value in every theme that the program uses. Extend the theme that has it, or name that theme in the `app`.",
+        "The library's themes know the tokens of the library. A token of your own needs a value in each of your themes that the program uses. Extend the theme that has it, or name that theme in the `app`.",
         r#"
 theme Sea {
   color { brand = #0a5f7a }

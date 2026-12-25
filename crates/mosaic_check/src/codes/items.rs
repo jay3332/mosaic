@@ -4,6 +4,36 @@ use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
+        "export.private_member",
+        "Only the module of this member knows it",
+        "`private` keeps a member to its module, which can change it without breaking others. Use what the module offers instead, or add a function there.",
+        r#"
+// file: main.mos
+import counter.{Counter}
+
+export func seen(counter: Counter) -> int = counter.count
+// file: counter.mos
+export struct Counter {
+  private count: int = 0
+
+  mutating func add() { count += 1 }
+}
+"#,
+        r#"
+// file: main.mos
+import counter.{Counter}
+
+export func seen(counter: Counter) -> int = counter.total()
+// file: counter.mos
+export struct Counter {
+  private count: int = 0
+
+  mutating func add() { count += 1 }
+  func total() -> int = count
+}
+"#,
+    ),
+    error(
         "export.private_type",
         "Something exported shows a type that isn't",
         "Whoever uses an exported item also meets the types in its signature, so these are exported too. Write `export` in front of the type, or keep the item to yourself.",
@@ -218,7 +248,7 @@ func double(number: int) -> int = number * 2
     warning(
         "name.unused",
         "Nothing uses the name",
-        "A value was given a name, and nobody asks for it. Either something was forgotten, or the name isn't needed: then write `_` in its place, or remove the line.",
+        "A value was given a name, and nobody asks for it. Either something was forgotten, or the name isn't needed: then write `_` in its place, or remove the line. In a package with an `app`, which no other package uses, this is also said of declarations, of properties that no call gives, and of tokens. In others, it is said of declarations without `export` in a module that exports something.",
         r#"
 func area(width: int, height: int) -> int {
   let size = width * height

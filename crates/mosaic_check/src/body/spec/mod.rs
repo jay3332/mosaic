@@ -12,8 +12,8 @@ use std::rc::Rc;
 use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Const, Expr, ExprKind, FuncId, LocalId, Spec, Ty,
-    TyId, TypeTable,
+    CellId, CellKind, Code, CompId, Const, Expr, ExprKind, FuncId, LocalId, Spec, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident, SpecClauseKind};
 
@@ -629,7 +629,6 @@ impl<'a> Body<'_, 'a> {
         );
         false
     }
-
 }
 
 /// The names that something can be asked about something else with.
@@ -663,4 +662,3 @@ fn asks(name: Symbol, param: &str, ty: TyId) -> Callee {
         direct: Direct::No,
     }
 }
-

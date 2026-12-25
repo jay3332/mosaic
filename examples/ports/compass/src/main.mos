@@ -1,5 +1,5 @@
 //! Fernweh, an app for booking trips. This one needs no server: places and activities lie in the app, and somebody is signed in.
-//! The package `compass_online` is the same app with a server.
+//! `server.mos` has the same with a server.
 
 import frame.{Frame}
 import local_trips.{LocalTrips}

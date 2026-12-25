@@ -294,9 +294,10 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             generics(of, v);
             for case in cases {
                 v(Node::Ident(&case.name));
-                for (name, ty) in &case.payload {
-                    name.iter().for_each(|name| v(Node::Ident(name)));
-                    v(Node::Type(ty));
+                for part in &case.payload {
+                    part.name.iter().for_each(|name| v(Node::Ident(name)));
+                    v(Node::Type(&part.ty));
+                    part.default.iter().for_each(|e| v(Node::Expr(e)));
                 }
             }
             members.iter().for_each(|m| v(Node::TypeMember(m)));
@@ -537,6 +538,10 @@ fn member<'a>(member: &'a Member, v: Visitor<'_, 'a>) {
             params(of, v);
         }
         MemberKind::State(decl) | MemberKind::Computed { decl, .. } => v(Node::Const(decl)),
+        MemberKind::Open { name, ty, .. } => {
+            v(Node::Ident(name));
+            v(Node::Type(ty));
+        }
         MemberKind::Consume(names) => idents(names, v),
         MemberKind::Watch { value, needs, body } => {
             v(Node::Expr(value));
@@ -556,7 +561,7 @@ fn member<'a>(member: &'a Member, v: Visitor<'_, 'a>) {
 
 fn type_member<'a>(member: &'a TypeMember, v: Visitor<'_, 'a>) {
     match member {
-        TypeMember::Const(_, decl) => v(Node::Const(decl)),
+        TypeMember::Const { decl, .. } => v(Node::Const(decl)),
         TypeMember::Computed {
             name, ty, value, ..
         } => {
@@ -681,6 +686,7 @@ fn expr<'a>(expr: &'a Expr, v: Visitor<'_, 'a>) {
             }
         }
         ExprKind::Paren(e)
+        | ExprKind::Raw(e)
         | ExprKind::Unary(_, e)
         | ExprKind::Try(e)
         | ExprKind::Await(e)

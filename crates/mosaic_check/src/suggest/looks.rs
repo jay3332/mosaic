@@ -169,13 +169,12 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("duration", &["motion"]),
 ];
 
-fn find(
-    all: &'static [Look],
-    name: &str,
-    known: impl Fn(&str) -> bool,
-) -> Option<&'static str> {
+fn find(all: &'static [Look], name: &str, known: impl Fn(&str) -> bool) -> Option<&'static str> {
     let (_, meant) = all.iter().find(|(other, _)| same_words(other, name))?;
-    meant.iter().copied().find(|meant| *meant != name && known(meant))
+    meant
+        .iter()
+        .copied()
+        .find(|meant| *meant != name && known(meant))
 }
 
 /// What a value of an enum or a constant of a type is called here, if the type has it.

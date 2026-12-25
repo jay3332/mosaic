@@ -38,8 +38,8 @@ one codegen unit, `panic = "abort"`, stripped.
 
 | Size in bytes | empty Rust program | winit 0.30 + softbuffer 0.4 | mosaic_shell without accessibility | with accessibility |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 639,016 | 818,288 |
-| Linux x86-64, only X11 / only Wayland | | | 509,048 / 544,888 | |
+| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 713,536 | 891,760 |
+| Linux x86-64, only X11 / only Wayland | | | 549,896 / 620,936 | |
 | Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |
 | iOS arm64 | | | 387,648 | 556,164 |
@@ -57,8 +57,8 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 | iOS, arm64 | | 403,992 | 556,168 | | | |
 | Android, arm64 (`.so`) | | 438,184 | 578,568 | | | |
 
-The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
-system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
+The sizes for Ubuntu there are older than what GNOME and KDE needed, which is 75 kB for both systems together. The start is the median of 20, with
+accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
 An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.1 to 1.9
 s (Android 15) from the launcher's intent to the first frame, and 36 and 27 MB of memory (PSS). Ten seconds of waiting cost 0.00 ms of processor time
@@ -80,7 +80,9 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 - **Linux, FreeBSD**: one thread that waits in `poll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
   starts everywhere, and falls back from Wayland to X11. Pixels go through shared memory, on X11 with Present for the rhythm. D-Bus for preferences,
   dialogs (portal, else zenity or kdialog) and accessibility is a small client of our own in `src/unix/bus.rs`, and `src/unix/access` is an adapter from
-  accesskit_consumer to AT-SPI.
+  accesskit_consumer to AT-SPI. Preferences come from the portal, and without one from `gsettings` in GNOME and `kdeglobals` in KDE, and change while
+  a program runs in both cases. Title bars are KDE's own there. In GNOME they are ours, with the buttons, their order and the clicks that the user has
+  set. `MOSAIC_TITLE_BAR=own` shows ours everywhere, and `MOSAIC_DISPLAY=x11` or `wayland` chooses the system.
 - **Windows** 10 and later: GDI bitmaps, and a layered window when it is transparent; UI Automation through accesskit_windows.
 - **macOS** 11 and later: up to three IOSurfaces that take turns in a layer, of which only the shown one keeps its memory while nothing moves, CADisplayLink from macOS 14 and a timer before; accesskit_macos.
 - **iOS** 14 and later: the same surfaces and CADisplayLink; accesskit_ios.
@@ -88,11 +90,14 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 ## What was tested where
 
-`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub.
+`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. They have
+GNOME 50.1 and KWin 6.6.4. GNOME 46.0 and KWin 5.27.11 ran in a container with Ubuntu 24.04, and other versions came from NixOS.
 
 | | |
 | --- | --- |
-| X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens, or in GNOME or KDE. |
+| X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens. |
+| GNOME 46 and 50 | Its real shell without a display, with the tests of everything that this list names. Pictures are exact at scales 1, 1.25, 1.5 and 2, and at 3 by hand, also for odd sizes, while a window lies on two displays with different scales, and after its display was turned off and on. Our title bar: buttons, their order, clicks, menu, dragging by mouse and finger, all edges and corners with their pointers, maximized, half of the screen, full screen, minimized, displays smaller than the window. Pointers have the size of the desktop. Clipboard, files, links and text dragged from GTK programs, ibus, the places that a screen reader gets, links that raise the browser, preferences with and without a portal, programs of X11 at scale 1. By hand only in 46: high contrast in pictures, another workspace, file dialogs, Qt programs, Chinese and Japanese input, what Orca would say, the magnifier, ibus in programs of X11. 47 to 49 and 51 have only run the first three tests. |
+| KDE's KWin 5.27 and 6.6 | The same without a display, with KWin's title bar and with ours, Chinese input with fcitx5, keyboard layouts, colors that change while a program runs, and programs of X11 at scale 1.5. KWin 6.6 runs as a window in sway there, which can't turn off a display, and the klipper of Plasma 5, which keeps the text of programs that end, does nothing with it. By hand only in 5.27: windows without a title bar, another desktop, file dialogs, Qt programs, what Orca would say, fcitx5 in programs of X11. 6.5 has only run the first three tests. Never with Plasma's panel, and never in KWin 6.7 or later. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
 | iOS 26 simulators, an iPhone and an iPad | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on real ones. |
@@ -100,8 +105,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 | Linux on arm64, riscv64, 32-bit x86, musl; FreeBSD | Type-checked. |
 
 The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
-waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus on X11, the Wayland protocol
-on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
+waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus and fcitx5 on X11, the Wayland
+protocol on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
 animate, dialogs and preferences, light and dark, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
 Windows also has fingers and pens that the system plays and a display whose scale changes, macOS a second one with 2
 pixels in a point, and the iPad a window that the user makes smaller.
@@ -114,7 +119,9 @@ lines list the environment variables that make it run by itself, and its keys.
 - **Everywhere**: a real display with 120 Hz or more, because the second one of the Mac says that it has 120 and shows 60, and the emulator of Android
   gets to 70; a computer that sleeps and wakes, displays that are plugged in and out, dragging files in, and listening to the screen reader: the tests
   only read what it would.
-- **Linux**: GNOME and KDE, touch and pens, more than one display, fractional scales on X11 that change while a window moves between displays, kdialog.
+- **Linux**: GNOME and KDE with a graphics card and real displays, KWin 6.7 and later, fingers, pens, wheels with fine steps and trackpads of real
+  devices (the end of a movement on a trackpad in GNOME can't be played), Plasma's panel, fractional scales on X11 that change while a window moves
+  between displays, locking the screen, logging out.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
 - **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with several windows, a mouse and
@@ -123,10 +130,16 @@ lines list the environment variables that make it run by itself, and its keys.
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass. They start their own display servers and message buses and leave the
-desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
+`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
+display servers and message buses and leave the desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
 permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
 `MOSAIC_SCREEN=folder` they leave pictures there.
+
+The tests of GNOME and KDE run the real `gnome-shell` and `kwin_wayland`, each with its own message buses, settings and folders, and without systemd.
+`MOSAIC_GNOME_SHELL=/path/to/gnome-shell` and `MOSAIC_KWIN=/path/to/kwin_wayland` name other versions. `KEEP=1` leaves their folders in `/tmp`, with what
+each program said in a file `.log`. `tests/support/desk.py` plays the user and takes the pictures. KWin 6 can't take any without a graphics device, so
+KWin 6.4 to 6.7 run as a window in sway, and others say `skipped`. Desktops from NixOS also need its Mesa: `LIBGL_DRIVERS_PATH`,
+`GBM_BACKENDS_PATH` and `__EGL_VENDOR_LIBRARY_FILENAMES` have to point to it.
 
 Phones need a simulator or emulator, and what builds apps for them. These build the probe as an app, play its user (`tests/phones/ios` with XCUITest,
 `tests/phones/android` with UiAutomation), and leave pictures and logs in the folder:
@@ -148,8 +161,12 @@ On Debian or Ubuntu everything is there after
 
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
-    dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n
+    dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
+    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland breeze \
+    gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace
 ```
+
+The last two lines are for GNOME and KDE. `plasma-workspace` is only there for Klipper, KDE's clipboard manager.
 
 In Wine, with an X server of its own:
 
@@ -198,10 +215,12 @@ go back to: then the program closes its window.
 | --- | --- |
 | Wayland | No position of windows, neither to ask nor to set, and no icon. Only the first seat is used. Where the desktop leaves title bars to programs (GNOME), one is drawn, and `App::title` draws its text. |
 | X11 | Transparency needs a compositor. |
+| Linux | `run` returns an error when the display server ends, also when the user logs out. A copied text stays after the program ends if the desktop has a clipboard manager (KDE) or keeps it itself (GNOME). For that the program waits up to half a second at its end. |
 | macOS | Control and a click is a secondary click. The title bar becomes light and dark with the system. A hidden or covered window gets no frames. A click that starts a move, a dialog or a menu goes on after the call. |
 | Phones | One window. Its size, limits, maximizing, focus and moving do nothing. `Suspended` means that the surface goes away, `Resumed` that it is back. |
 | iOS | Keys that type arrive as text and as `Process` keys without a character, because the system's keyboards decide what they mean. Files that are dropped are copies. `quit` ends the process, which users take for a crash. |
 | Android | Files that are chosen, dropped or opened are copies in the cache; a saved file is copied to its place when the program closes it. No folders can be chosen, the answer is empty. |
+| Snap | Files that are dropped into a strict one may arrive with paths that it can't open. It is not taken for a sandbox as Flatpak is, where the portal gives other paths. Nobody has tried it. |
 | AT-SPI | Text, value, selection, actions and components, but not the interfaces for documents, links and pictures. |
 
 ## Maintenance

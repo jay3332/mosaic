@@ -77,7 +77,7 @@ func clock_time(text: string) -> Duration? {
 /// A moment as the server writes it, to the second.
 export func write_time(moment: Instant) -> string {
   let time = Time.at(moment)
-  return "${Date.at(moment).iso}T${time.iso}:${time.second.padded(2)}.000Z"
+  return "${Date.at(moment).iso}T${time.iso}.000Z"
 }
 
 /// `February 14, 2018`, where clocks are `offset` from UTC.
@@ -142,12 +142,7 @@ test "reads times" {
   expect read_time("2018-02-14T09:30:00+01:30") == day.plus(8h)
   expect read_time("2018-02-14T23:30:00-01:00") == day.plus(24h + 30min)
   for bad in [
-    "",
-    "yesterday",
-    "2018-02-30",
-    "2018-02-14 09:30:00Z",
-    "2018-02-14T",
-    "2018-02-14Tab:cdZ",
+    "", "yesterday", "2018-02-30", "2018-02-14 09:30:00Z", "2018-02-14T", "2018-02-14Tab:cdZ",
     "2018-02-14T-9:30",
   ] {
     expect read_time(bad) == none

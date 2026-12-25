@@ -18,7 +18,7 @@ mod pattern;
 mod pools;
 mod postfix;
 mod primary;
-mod recover;
+pub(crate) mod recover;
 mod stmt;
 mod style;
 mod system;
@@ -93,6 +93,10 @@ struct Ctx {
     free: bool,
     /// In the guard of a match arm, where `=>` starts the arm's body and never a lambda's.
     guard: bool,
+    /// Where a `:` ends the key of a map.
+    key: bool,
+    /// In the pattern of `s.reaches(.failed(_))`, which is read like the arguments of any other call.
+    pattern: bool,
 }
 
 impl Ctx {
@@ -100,6 +104,8 @@ impl Ctx {
         head: false,
         free: false,
         guard: false,
+        key: false,
+        pattern: false,
     };
     const PAREN: Self = Self {
         free: true,
@@ -123,6 +129,8 @@ struct Parser<'a> {
     /// The first comment not yet passed.
     comment: usize,
     ctx: Ctx,
+    /// In the block of a `test`.
+    in_test: bool,
     /// Levels of nesting around the current position.
     depth: u32,
     /// Levels of nesting inside what the current function has parsed so far.
@@ -157,6 +165,7 @@ impl<'a> Parser<'a> {
             diagnostics,
             braces_in_strings,
             comment: 0,
+            in_test: false,
             ctx: Ctx::BLOCK,
             depth: 0,
             height: 0,
@@ -165,6 +174,7 @@ impl<'a> Parser<'a> {
             names: NameCache::new(),
             pools: pools::Pools::default(),
         };
+        parser.expect_lexed();
         parser.pass_errors();
         parser
     }
@@ -176,7 +186,8 @@ impl<'a> Parser<'a> {
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
-        self.diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+        self.doubt_fixes();
+        self.sort_diagnostics();
         Parsed {
             module,
             tokens: self.tokens,
@@ -333,6 +344,7 @@ impl<'a> Parser<'a> {
         let ctx = Ctx {
             head: true,
             guard: false,
+            key: false,
             ..self.ctx
         };
         self.within(ctx, f)

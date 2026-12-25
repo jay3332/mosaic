@@ -32,6 +32,7 @@ impl Runtime {
             most_calls: self.most_calls,
             stack_limit: self.stack_limit,
             look: self.look,
+            shaders: self.shader_runner,
         };
         let mut next = Self::new(program, self.take_platform(), options);
         next.usual = std::mem::take(&mut self.usual);

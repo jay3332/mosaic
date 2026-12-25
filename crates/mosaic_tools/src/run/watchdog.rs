@@ -37,7 +37,9 @@ impl Watchdog {
                 let now = begun.elapsed().as_millis() as u64;
                 if since > 0 && now.saturating_sub(since) > patience.as_millis() as u64 {
                     let cancel = of_thread.cancel.lock();
-                    cancel.unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Relaxed);
+                    cancel
+                        .unwrap_or_else(|e| e.into_inner())
+                        .store(true, Ordering::Relaxed);
                 }
             }
         };

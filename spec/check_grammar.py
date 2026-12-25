@@ -23,7 +23,7 @@ HARD = set(
     "let var func return if else match case for in while break continue import export struct enum trait extend "
     "const true false none async await defer is spawn".split()
 )
-UNITS = {"px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb"}
+UNITS = {"px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "gb"}
 SYMBOLS = [
     "..<",
     "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "&&", "||",
@@ -72,6 +72,7 @@ NUMBER = re.compile(
     r"|[0-9](?:_?[0-9])*(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?"
 )
 ESCAPE = re.compile(r"\\(?:[nrt\\\"'0$]|u\{([0-9a-fA-F]{1,6})\})")
+RAW = re.compile(r'(#+)(?:"""[\s\S]*?"""|"(?!"")[^\n\r]*?")\1')
 
 
 class Lexer:
@@ -124,6 +125,12 @@ class Lexer:
                 self.string()
             elif c == "'":
                 self.char()
+            elif raw := RAW.match(text, at):
+                if string == '"' and "\n" in raw.group():
+                    raise Wrong("syntax.unclosed_string", at, "a line break in a one-line string")
+                self.push("string", at, raw.end())
+            elif c == "#" and re.match(r'#+"', text[at:]):
+                raise Wrong("syntax.unclosed_string", at, "a raw string is not closed")
             elif c == "#":
                 end = at + 1
                 while end < len(text) and xid_continue(text[end]):
@@ -168,7 +175,9 @@ class Lexer:
         stop = end
         while stop < len(self.text) and xid_continue(self.text[stop]):
             stop += 1
-        decimal = digits[:2] not in ("0x", "0b") and not (digits == "0" and self.text[end:end + 1] in ("x", "b"))
+        # `0b` with nothing after it is zero bytes.
+        cut = digits == "0" and (self.text[end:end + 1] == "x" or self.text[end:end + 1] == "b" and stop > end + 1)
+        decimal = digits[:2] not in ("0x", "0b") and not cut
         if stop == end and self.text[end:end + 1] == "%":
             stop += 1
         suffix = self.text[end:stop]
@@ -589,6 +598,8 @@ class Letters(Grammar):
         return super().compile(node)
 
     def rule(self, name):
+        if name == "raw-string":
+            return lambda at, _mode: m.end() if (m := RAW.match(self.tokens, at)) else -1
         if name in self.PROSE and self.rules[name][0][0] == "prose":
             test = self.PROSE[name]
             return lambda at, _mode: at + 1 if at < len(self.tokens) and test(self.tokens[at]) else -1
@@ -644,6 +655,8 @@ WRONG = [
     ("syntax.number", "const a = 0x"),
     ("syntax.number", "const a = 0xffpx"),
     ("syntax.number", "const a = 0b12"),
+    ("syntax.number", "const a = 0b2"),
+    ("syntax.number", "const a = 0b_"),
     ("syntax.number", "const a = 18446744073709551616"),
     ("syntax.number", "const a = 1e999"),
     ("syntax.color", "const a = #fff"),
@@ -659,6 +672,12 @@ WRONG = [
     ("syntax.unclosed_string", 'const a = "abc\n"'),
     ("syntax.unclosed_string", 'const a = "${b\n}"'),
     ("syntax.unclosed_string", 'const a = """abc'),
+    ("syntax.unclosed_string", 'const a = #"abc"'),
+    ("syntax.unclosed_string", 'const a = ##"abc"#'),
+    ("syntax.unclosed_string", 'const a = #"a\nb"#'),
+    ("syntax.unclosed_string", 'const a = #"""abc"#'),
+    ("syntax.unclosed_string", 'const a = "${#"""b\n"""#}"'),
+    (None, 'const a = #"abc"##'),
     ("syntax.unclosed_comment", "/* a /* b */ const a = 1"),
     ("syntax.interpolation", 'const a = "$if"'),
     # Numbers and `%`
@@ -695,7 +714,8 @@ WRONG = [
     (None, "func f() { g() b() }"),
     (None, "component A { Text(\"a\") state b = 1 }"),
     (None, "func f() { let a = raw 1px }"),
-    (None, "component A { B(c: if d { raw 1px } else { 2px }) }"),
+    (None, "component A { B(c: 1px + raw 2px) }"),
+    (None, "component A { B(c: if d { bind e } else { f }) }"),
     (None, "component A { B(c: raw raw 1px) }"),
     (None, "func f() { g(1) 2 }"),
     (None, "func f() { a b }"),
@@ -755,6 +775,13 @@ WRONG = [
     (None, "type A = ()"),
     (None, "type A = int | none"),
     (None, "type A = (a: int) -> int"),
+    # Private members
+    (None, "struct A { static private func f() {} }"),
+    (None, "enum A { private case b }"),
+    (None, "trait A { private func f() }"),
+    (None, "component A { private state b = 1 }"),
+    (None, "service a { private consume b }"),
+    (None, "private func f() {}"),
 ]
 
 # Right programs that are easy to get wrong.
@@ -783,6 +810,7 @@ RIGHT = [
     "const a = -b is .c | .d && !e",
     "const a = b * if c { 1 } else { 2 } + 3",
     "const a = 0xff_00 + 0b10_1 + 1_000px + 2e-3 + 1.2x + 50%",
+    "const a = 0b + 1b - 2gb",
     "const component = state + key + on + raw + expect",
     "const a = raw - 1 + raw(2) + raw.b",
     "component A { B(raw -1px, c: raw (d + e), on: 1, use: 2, when: 3, use, on, when) }",
@@ -795,10 +823,13 @@ RIGHT = [
     "func f() { if a { } else { }\n  .b }",
     "func f() { expect (a || b) && c\n  expect(a)\n  expect .a == b\n  expect = 1\n  expect.a() }",
     "struct A { b: int, c: int }",
+    "enum A { case b(c: int = 1, d: int? = none)  case e(int = 2,)  case f }",
     "func f() { g() let b = 2; g() return }",
     "func f() { g() go b }",
     "component A { B(c: raw if d { 1px } else { 2px }, raw d ?? e) }",
     "template A for B { set c = raw 1px }",
+    "component A { B(c: if d { raw 1px } else { match e { case f => raw -2px  case _ { raw .g } } }) }",
+    "func f() { raw = 1; raw(2)\n  raw - 1\n  raw.a() }",
     "func f() { go = 1\n  go tracking\n  go(1) }",
     "component A { provide b = () => c() { d } }",
     "component A { for x in xs.filter(x => x) key key(x) { x } }",

@@ -120,7 +120,11 @@ impl Sheet {
     fn make(&mut self, root: NodeId, troubles: &[Trouble]) -> NodeId {
         let colors = self.colors;
         // Above what still runs, and otherwise where people begin to read.
-        let place = if self.hint == Hint::Nothing { Justify::Start } else { Justify::End };
+        let place = if self.hint == Hint::Nothing {
+            Justify::Start
+        } else {
+            Justify::End
+        };
         let page = self.add(
             root,
             NodeKind::Column,
@@ -133,26 +137,29 @@ impl Sheet {
         let edge = |prop: PropId| (prop, Value::F32(1.0));
         let corner = |prop: PropId| (prop, Value::F32(8.0));
         let mut frame = vec![
-                (PropId::Role, Value::Enum(Role::Alert as u8)),
-                (PropId::Width, ALL_OF_IT),
-                (PropId::Background, Value::Color(colors.surface)),
-                (PropId::Color, Value::Color(colors.text)),
-                edge(PropId::BorderTop),
-                edge(PropId::BorderEnd),
-                edge(PropId::BorderBottom),
-                edge(PropId::BorderStart),
-                corner(PropId::RadiusTopStart),
-                corner(PropId::RadiusTopEnd),
-                corner(PropId::RadiusBottomEnd),
-                corner(PropId::RadiusBottomStart),
-                (PropId::Clip, Value::Bool(true)),
-            ];
+            (PropId::Role, Value::Enum(Role::Alert as u8)),
+            (PropId::Width, ALL_OF_IT),
+            (PropId::Background, Value::Color(colors.surface)),
+            (PropId::Color, Value::Color(colors.text)),
+            edge(PropId::BorderTop),
+            edge(PropId::BorderEnd),
+            edge(PropId::BorderBottom),
+            edge(PropId::BorderStart),
+            corner(PropId::RadiusTopStart),
+            corner(PropId::RadiusTopEnd),
+            corner(PropId::RadiusBottomEnd),
+            corner(PropId::RadiusBottomStart),
+            (PropId::Clip, Value::Bool(true)),
+        ];
         frame.extend(PropId::BORDER_COLORS.map(|prop| (prop, Value::Color(colors.wrong))));
         let panel = self.add(page, NodeKind::Column, frame);
         let scroll = self.add(
             panel,
             NodeKind::Scroll,
-            vec![(PropId::PadStart, Value::F32(8.0)), (PropId::PadEnd, Value::F32(8.0))],
+            vec![
+                (PropId::PadStart, Value::F32(8.0)),
+                (PropId::PadEnd, Value::F32(8.0)),
+            ],
         );
         let list = self.add(
             scroll,
@@ -201,7 +208,11 @@ impl Sheet {
             self.excerpt(block, place, number == 0);
         }
         for note in &trouble.notes {
-            let color = if note.starts_with("Fix: ") { colors.help } else { colors.muted };
+            let color = if note.starts_with("Fix: ") {
+                colors.help
+            } else {
+                colors.muted
+            };
             self.indented(block, &sentence(note), color);
         }
     }
@@ -220,7 +231,10 @@ impl Sheet {
             (empty, mark.trim_end(), color),
         ];
         for (number, text, color) in lines {
-            let row = vec![(PropId::PadStart, Value::F32(16.0)), (PropId::Gap, Value::F32(8.0))];
+            let row = vec![
+                (PropId::PadStart, Value::F32(16.0)),
+                (PropId::Gap, Value::F32(8.0)),
+            ];
             let row = self.add(block, NodeKind::Row, row);
             self.code(row, &format!("{number} │"), colors.muted);
             self.code(row, text, color);
@@ -229,7 +243,9 @@ impl Sheet {
 
     fn add(&mut self, parent: NodeId, kind: NodeKind, mut props: Vec<(PropId, Value)>) -> NodeId {
         props.sort_by_key(|(prop, _)| *prop);
-        let base = props.into_iter().map(|(prop, value)| (prop, StyleValue::Const(value)));
+        let base = props
+            .into_iter()
+            .map(|(prop, value)| (prop, StyleValue::Const(value)));
         let style = self.scene.define_style(StyleDef {
             base: base.collect(),
             rules: Vec::new(),
@@ -255,7 +271,11 @@ impl Sheet {
     }
 
     fn indented(&mut self, parent: NodeId, text: &str, color: u32) {
-        let row = self.add(parent, NodeKind::Row, vec![(PropId::PadStart, Value::F32(16.0))]);
+        let row = self.add(
+            parent,
+            NodeKind::Row,
+            vec![(PropId::PadStart, Value::F32(16.0))],
+        );
         self.text(row, text, color, 400);
     }
 
@@ -285,7 +305,8 @@ impl Sheet {
         let Some((from, size)) = self.scene.rect(self.panel) else {
             return false;
         };
-        (from.x..from.x + size.width).contains(&at.x) && (from.y..from.y + size.height).contains(&at.y)
+        (from.x..from.x + size.width).contains(&at.x)
+            && (from.y..from.y + size.height).contains(&at.y)
     }
 
     /// Brings it up to date, and says what to paint: all of it, whatever has changed, because the program behind it paints there too.

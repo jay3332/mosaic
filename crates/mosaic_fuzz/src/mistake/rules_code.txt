@@ -34,7 +34,7 @@ for alpha in 0..<2 { let bravo = [1].first else «{ ‹continue¦print("$alpha")
 func alpha(a: int) -> int { ‹var b = a; b¦a› = 2; return a }
 === assign.target stmt
 var alpha = "abc"
-‹alpha¦alpha[0]› = "b"
+‹alpha¦«alpha[0]»› = "b"
 === assign.map_entry stmt
 var alpha = [1: 2]
 ‹alpha[1] = (alpha[1] ?? 0) + 1¦alpha[1] += 1›
@@ -70,7 +70,7 @@ for alpha in 0..<2 { defer { ‹print("a")¦break› }; print("$alpha") }
 func alpha(a: int, ‹b¦a›: int) -> int = a
 === function.duplicate_parameter
 func alpha<T, ‹U¦T›>(a: T) -> T = a
-=== function.modifier
+=== syntax.modifier
 ‹¦mutating ›func alpha() -> int = 1
 === function.modifier
 struct Alpha { a: int; ‹mutating¦static mutating› func b() { } }
@@ -128,6 +128,23 @@ import bravo
 const seventeen = «bravo.eighteen»
 --- bravo.mos
 ‹export ¦›const eighteen = 1
+=== export.private_member package
+--- main.mos
+import bravo.{Bravo}
+func four(bravo: Bravo) -> int = bravo.«eighteen»
+--- bravo.mos
+export struct Bravo {
+  ‹¦private ›eighteen: int = 3
+}
+=== export.private_member package
+--- main.mos
+import bravo.{Bravo}
+func four() -> Bravo = «Bravo»(nineteen: 3)
+--- bravo.mos
+export struct Bravo {
+  nineteen: int
+  ‹¦private ›eighteen: int‹ = 3¦›
+}
 === import.unused warning package
 --- main.mos
 import bravo.{«eighteen»}

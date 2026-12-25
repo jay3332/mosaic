@@ -1,7 +1,7 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
 use super::testing::{RENDER, TIME};
-use super::{Foreign, gone, near, same};
+use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
 const DERIVED: &str = "Declare it with `computed total = …`. It is always up to date, and only computed when something in it changed.";
@@ -37,18 +37,19 @@ const PAGES: &str = "`router.path` is the current page, `router.push(\"/path\")`
 const SETTLED: &str = "`await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list.";
 const THEME: &str = "Colors come from the theme: `color.text`, `color.accent`, `color.surface`. Others are written `#3366ff` or `oklch(0.6, 0.2, 260)`.";
 const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
-const EXPECT: &str = "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
+const EXPECT: &str =
+    "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
 
 pub(super) const VALUES: &[Foreign] = &[
     // Printing
     same("println", "print"),
-    same("printf", "print"),
+    like("printf", "print"),
     same("puts", "print"),
-    same("echo", "print"),
-    same("dump", "print"),
+    like("echo", "print"),
+    like("dump", "print"),
     same("debugPrint", "print"),
-    same("NSLog", "print"),
+    like("NSLog", "print"),
     near(
         "console",
         "print(\"…\")",
@@ -82,9 +83,21 @@ pub(super) const VALUES: &[Foreign] = &[
     near("derived", "computed", DERIVED),
     near("derivedStateOf", "computed", DERIVED),
     near("hsl", "oklch(0.6, 0.15, 250.0)", OKLCH),
-    near("linearGradient", "gradient([color.accent, color.danger])", GRADIENT),
-    near("radialGradient", "gradient([color.accent, color.danger])", GRADIENT),
-    near("conicGradient", "gradient([color.accent, color.danger])", GRADIENT),
+    near(
+        "linearGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "radialGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "conicGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
     gone("vec3", CHANNELS),
     gone("vec4", CHANNELS),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
@@ -162,6 +175,31 @@ pub(super) const VALUES: &[Foreign] = &[
     gone(
         "styled",
         "Declare a look with `template Quiet for Button { set … }`, and use it by `Button(use Quiet)`.",
+    ),
+    near(
+        "wrapping_add",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_add(b)`.",
+    ),
+    near(
+        "wrapping_sub",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_sub(b)`.",
+    ),
+    near(
+        "wrapping_mul",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_mul(b)`.",
+    ),
+    near(
+        "saturating_add",
+        "",
+        "Whole numbers have it as a member: `a.saturating_add(b)`.",
+    ),
+    near(
+        "saturating_sub",
+        "",
+        "Whole numbers have it as a member: `a.saturating_sub(b)`.",
     ),
     // Globals of browsers
     near("Math", "", MATH),
@@ -270,8 +308,8 @@ pub(super) const VALUES: &[Foreign] = &[
     ),
     // Failing
     same("fatalError", "panic"),
-    same("unreachable", "panic"),
-    same("abort", "panic"),
+    like("unreachable", "panic"),
+    like("abort", "panic"),
     near("todo", "panic(\"not written yet\")", ""),
     near("assert", "expect x == 1", CHECK),
     near("assertEq", "expect x == 1", EXPECT),
@@ -363,8 +401,8 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "last",
         "`last` is written without parentheses, and `none` if there is nothing.",
     ),
-    same("at", "get"),
-    same("elementAt", "get"),
+    like("at", "get"),
+    like("elementAt", "get"),
     same("nth", "get"),
     same("getOrNull", "get"),
     near("get", "map[key]", KEYED),
@@ -391,7 +429,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("pushAll", "append"),
     same("pop_back", "pop"),
     same("popLast", "pop"),
-    same("removeLast", "pop"),
+    like("removeLast", "pop"),
     near("shift", "remove(at: 0)", ""),
     near("removeFirst", "remove(at: 0)", ""),
     near("removeAt", "remove(at: index)", ""),
@@ -426,7 +464,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("some", "any"),
     same("every", "all"),
     same("allSatisfy", "all"),
-    same("firstIndex", "find_index"),
+    like("firstIndex", "find_index"),
     same("indexWhere", "find_index"),
     same("firstWhere", "find"),
     same("detect", "find"),
@@ -442,12 +480,12 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     near("inject", "fold(0, (sum, x) => sum + x)", ""),
     same("where", "filter"),
-    same("select", "filter"),
-    same("collect_map", "map"),
+    like("select", "filter"),
+    like("collect_map", "map"),
     same("mapNotNull", "compact_map"),
     same("filterMap", "compact_map"),
     same("concatMap", "flat_map"),
-    same("expand", "flat_map"),
+    like("expand", "flat_map"),
     same("groupBy", "grouped"),
     same("chunks", "chunked"),
     same("chunk", "chunked"),
@@ -523,13 +561,13 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("hasSuffix", "ends_with"),
     same("strip", "trim"),
     same("trimmed", "trim"),
-    same("trimmingCharacters", "trim"),
+    like("trimmingCharacters", "trim"),
     same("removePrefix", "trim_prefix"),
-    same("strip_prefix", "trim_prefix"),
+    like("strip_prefix", "trim_prefix"),
     same("removeSuffix", "trim_suffix"),
-    same("strip_suffix", "trim_suffix"),
+    like("strip_suffix", "trim_suffix"),
     same("replaceAll", "replace"),
-    same("replacingOccurrences", "replace"),
+    like("replacingOccurrences", "replace"),
     same("substring", "slice"),
     near(
         "substr",
@@ -551,18 +589,18 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("isAlphabetic", "is_letter"),
     same("isWhitespace", "is_space"),
     same("compareTo", "compare"),
-    same("localeCompare", "compare"),
+    like("localeCompare", "compare"),
     same("cmp", "compare"),
     near("equals", "a == b", "Values are compared with `==`."),
     near("eq", "a == b", "Values are compared with `==`."),
     // Numbers
     same("toFixed", "fixed"),
     same("toStringAsFixed", "fixed"),
-    same("rounded_to", "fixed"),
+    like("rounded_to", "fixed"),
     same("ceiling", "ceil"),
     same("trunc", "truncate"),
     same("squareRoot", "sqrt"),
-    same("log", "ln"),
+    like("log", "ln"),
     same("powi", "pow"),
     same("powf", "pow"),
     same("signum", "sign"),
@@ -602,7 +640,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "time / 1s",
         "A length of time divided by another gives a number: `time / 1s`.",
     ),
-    same("elapsed", "since"),
+    like("elapsed", "since"),
     same("difference", "since"),
     near("getTime", "ms", ""),
     near("addDays", "plus_days(1)", ""),
@@ -610,7 +648,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("unwrap", "x ?? panic(\"…\")", UNWRAP),
     near("expect", "x ?? panic(\"…\")", UNWRAP),
     same("unwrapOr", "or"),
-    same("getOrElse", "or"),
+    like("getOrElse", "or"),
     near("unwrap_or_default", "x ?? 0", UNWRAP),
     near("isSome", "x != none", UNWRAP),
     near("isPresent", "x != none", UNWRAP),
@@ -664,12 +702,12 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     near("allCases", "cases", ""),
     near("entries", "cases", ""),
-    same("with_alpha", "faded"),
-    same("withOpacity", "faded"),
-    same("opacity", "faded"),
-    same("withValues", "faded"),
-    same("lighten", "lighter"),
-    same("darken", "darker"),
+    like("with_alpha", "faded"),
+    like("withOpacity", "faded"),
+    like("opacity", "faded"),
+    like("withValues", "faded"),
+    like("lighten", "lighter"),
+    like("darken", "darker"),
     // Drawing
     gone("beginPath", PATH),
     gone("moveTo", PATH),
@@ -680,8 +718,16 @@ pub(super) const MEMBERS: &[Foreign] = &[
     gone("fillStyle", PAINT),
     gone("strokeStyle", PAINT),
     gone("lineWidth", PAINT),
-    near("fillText", "text(\"…\", at: p, font: font.body, color: color.text)", ""),
-    near("drawText", "text(\"…\", at: p, font: font.body, color: color.text)", ""),
+    near(
+        "fillText",
+        "text(\"…\", at: p, font: font.body, color: color.text)",
+        "",
+    ),
+    near(
+        "drawText",
+        "text(\"…\", at: p, font: font.body, color: color.text)",
+        "",
+    ),
     near(
         "fillRect",
         "fill_rect(rect, paint)",
@@ -735,4 +781,17 @@ pub(super) const MEMBERS: &[Foreign] = &[
     gone("clickable", MODIFIER),
     gone("fillMaxWidth", MODIFIER),
     gone("animation", MODIFIER),
+];
+
+pub(super) const CONSTANTS: &[Foreign] = &[
+    same("max", "greatest"),
+    same("max_value", "greatest"),
+    like("largest", "greatest"),
+    like("highest", "greatest"),
+    same("min", "least"),
+    same("min_value", "least"),
+    like("smallest", "least"),
+    like("lowest", "least"),
+    like("inf", "infinity"),
+    same("positive_infinity", "infinity"),
 ];

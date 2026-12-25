@@ -7,7 +7,7 @@ gesture Alpha { event end(); when idle { on pointer_down => go held } when held 
 === gesture.unreachable warning
 gesture Alpha { event end(); when idle { on pointer_down => ‹go held¦end()› } «when held { on pointer_up => end() }» }
 === gesture.handler
-gesture Alpha { event end(); when idle { on ‹pointer_down¦press› => end() } }
+gesture Alpha { event end(); when idle { on ‹pointer_down¦click› => end() } }
 === gesture.handler
 gesture Alpha { event end(); when idle { on pointer_down => end()‹¦; on pointer_down => end()› } }
 === gesture.handler
@@ -21,7 +21,7 @@ async func alpha() -> int { return 1 }
 ‹async ¦›func bravo() -> int needs { } { let a = «await alpha()»; return a }
 === async.no_wait
 async func alpha() -> int { return 1 }
-component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; "$n" }
+component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; Button("$n", on click => { ‹spawn ¦›go_on() }) }
 === async.forgotten
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
@@ -45,16 +45,16 @@ service alpha { func up() -> int; func down() -> int = 1 }
 service «Bravo» for alpha { ‹func up() -> int = 1¦func down() -> int = 2› }
 === service.signature
 service alpha { func up() -> int }
-service Bravo for alpha { func «up() -> ‹int = 1¦string = "a"›» }
+service Bravo for alpha { func «up»() -> ‹int = 1¦string = "a"› }
 === service.signature
 service alpha { func up(a: int) -> int }
-service Bravo for alpha { func «up(a: ‹int¦bool›)» -> int = 1 }
+service Bravo for alpha { func «up»(a: ‹int¦bool›) -> int = 1 }
 === service.not_a_service
 service alpha { func up() -> int = 1 }
 struct Charlie { a: int }
 service Bravo for ‹alpha¦Charlie› { func up() -> int = 2 }
 === service.cycle
-service alpha { ‹¦consume bravo; ›state n = 1; func up() -> int = ‹n¦bravo.up()› }
+service alpha { ‹¦consume bravo; ›state n = 1; func up() -> int = ‹n¦n + bravo.up()› }
 service bravo { consume alpha; state m = alpha.n; func up() -> int = m }
 === spec.given
 component Alpha { property a: int; state n = 0; Button("$a $n", on click => { n += 1 }); spec { given ‹a¦n› > 0 } }
@@ -66,8 +66,20 @@ component Alpha { state n = 0; "$n ${«‹n¦self.children.count›»}" }
 component Alpha { state a: int? = none; Button(if a is none { "a" } else { "b" }, on click => { a = 1 }); spec { assert exists s in self.states { «s is ‹none¦.nothing›» } } }
 === spec.fact
 component Alpha { "alpha"; spec { assert self.«‹texts¦words›».count == 1 } }
-=== access.small_target view prove
+=== access.small_target view
 Button("alpha", «‹min_width¦width›: 20px», on click => {})
+=== access.small_view warning view
+Box(label: "alpha", role: .button, height: 30px, «‹min_width¦width›: 20px», on click => {})
+=== access.in_picture warning view
+Box(label: "alpha", role: ‹.group¦.image›) { «Button("bravo", on click => {})» }
+=== layout.no_size warning view
+‹Column¦Row› { "alpha"; «Divider()» }
+=== access.focus_ring warning view
+Box(label: "alpha", width: 40px, height: 40px, focus_ring: «‹color.focus¦.clear›», on click => {})
+=== access.contrast warning view
+Text("alpha", color: raw «‹#000000¦#eeeeee›», background: raw #ffffff)
+=== access.no_effect warning view
+Button(on click => {}) { Row(‹id¦label›: «"alpha"») { "bravo" } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 === budget.form
@@ -80,18 +92,23 @@ kernel alpha(n: int) -> int { reference = if n > 0 { ‹n¦alpha(n - 1)› } els
 kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 === kernel.nothing_to_verify warning
 kernel alpha(n: bool) -> bool { reference = !n; ‹impl portable = !n; ¦›verify exhaustive }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = if n > 0 { «‹n¦alpha(n - 1)›» } else { 0 } }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = «‹n¦bravo(n)›» }
+func bravo(n: int) -> int = alpha(n)
 === kernel.over
 kernel alpha(n: int) -> int { reference = n }
-const seventeen = «alpha.over(‹[1, 2]¦1›)»
+const seventeen = alpha.«over»(‹[1, 2]¦1›)
 === kernel.over
 kernel alpha(n: int) -> int { reference = n }
 const seventeen = ‹alpha.over([1, 2]).count¦alpha.over›
 === kernel.target
 kernel alpha(n: bool) -> bool { reference = !n; impl ‹portable¦fast› = !n; verify exhaustive }
 === kernel.lanes
-kernel alpha(n: ‹int¦int64›) -> int { reference = 1; «impl simd = .all(1)»; verify sampled(4) }
+kernel alpha(n: ‹int¦int64›) -> int { reference = 1; impl «simd» = .all(1); verify sampled(4) }
 === kernel.unverified
-kernel alpha(n: bool) -> bool { reference = !n; «impl portable = !n»‹; verify exhaustive¦› }
+kernel alpha(n: bool) -> bool { reference = !n; impl «portable» = !n‹; verify exhaustive¦› }
 === kernel.verify
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify ‹exhaustive¦quickly› }
 === kernel.verify
@@ -129,6 +146,9 @@ platform Alpha { property a: int; event ‹b¦a›(); impl web "./alpha.js" }
 === test.duplicate
 test "alpha" { expect true }
 test ‹"bravo"¦"alpha"› { expect true }
+=== test.motion
+component Alpha { "alpha" }
+test "alpha" { let view = render Alpha() with { ‹clock: TestClock(), ¦›motion: true }; expect view.text == "alpha" }
 === test.outside_test
 func alpha() { ‹print("a")¦expect true› }
 === test.outside_test
@@ -155,7 +175,7 @@ component Alpha { property a: int = 1; "$a" }
 explore Alpha { judge ‹contrast¦beauty› }
 === app.setting
 app Alpha { ‹title¦colour› = "Alpha"; window Main() { "alpha" } }
-=== app.setting
+=== type.mismatch
 app Alpha { title = ‹"Alpha"¦2›; window Main() { "alpha" } }
 === app.setting
 app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } }
@@ -183,7 +203,7 @@ app Alpha { route "/*a" => Bravo()‹¦; route "/b" => Bravo()›; window Main()
 component Bravo { "bravo" }
 app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }
 === app.window
-app Alpha { window Main(width: ‹900px¦100px›, «min_width: 200px») { "alpha" } }
+app Alpha { window Main(width: ‹900px¦100px›, min_width: «200px») { "alpha" } }
 === app.window
 app Alpha { window Main() { "alpha" }; window ‹Second¦Main›() { "bravo" } }
 === app.window
@@ -192,3 +212,53 @@ app Alpha { window Main(‹width¦depth›: 900px) { "alpha" } }
 app Alpha { targets { web, ‹macos¦beos› }; window Main() { "alpha" } }
 === app.target
 app Alpha { targets { web, ‹macos¦web› }; window Main() { "alpha" } }
+=== language.by package
+--- main.mos
+export enum Alpha { case bravo  case charlie }
+export func delta(name: string, alpha: Alpha, age: int) -> Words = "$name wrote".«by(‹alpha¦age›)»
+--- languages/en.toml
+=== language.form package
+--- main.mos
+export func alpha(count: int) -> Words = "$count files"
+--- languages/ru.toml
+"$count files" = «{ one = "$count файл", ‹few = "$count файла", many¦other› = "$count файлов" }»
+=== language.hole package
+--- main.mos
+export func alpha(name: string) -> Words = "Hello $name"
+--- languages/de.toml
+"Hello $name" = "Hallo ‹$name¦$nmae›"
+=== language.mark package
+--- main.mos
+export component Alpha { Text { "Read the " Span("terms", color: color.text_accent) } }
+--- languages/de.toml
+"Read the <1>terms</1>" = "«<1>»Bedingungen‹</1>¦› lesen"
+=== language.missing package warning
+--- main.mos
+export func alpha() -> List<Words> = ["Save", «"Cancel"»]
+--- languages/de.toml
+"Save" = "Sichern"
+‹"Cancel" = "Abbrechen"¦›
+=== language.unused package warning
+--- main.mos
+export func alpha() -> List<Words> = ["Save"]
+--- languages/de.toml
+"Save" = "Sichern"
+‹¦"Delete everything" = "Alles löschen"›
+=== language.number package warning
+--- main.mos
+export func alpha(kilos: float) -> Words = "‹${kilos.text()}¦$kilos› kg"
+--- languages/en.toml
+=== language.pieces package warning
+--- main.mos
+export func alpha(name: string) -> Words = ‹"Delete $name?"¦"Delete " + name + "?"›
+--- languages/en.toml
+=== language.plain package warning
+--- main.mos
+component Alpha { property title: ‹Words¦string›; Heading(title) }
+export component Bravo { Alpha(title: «"Photos"») }
+--- languages/en.toml
+=== language.unknown package
+--- main.mos
+export func alpha() -> Words = "Save"
+--- languages/‹de¦german›.toml
+«»"Save" = "Sichern"

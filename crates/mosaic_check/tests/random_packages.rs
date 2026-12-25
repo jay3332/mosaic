@@ -33,7 +33,9 @@ fn packages() -> Vec<PathBuf> {
         for entry in entries {
             let path = entry.expect("the entry can be read").path();
             let is_code = path.extension().is_some_and(|e| e == "mos");
-            if (is_code || path.join("mosaic.toml").exists()) && path.to_string_lossy().contains(&only) {
+            if (is_code || path.join("mosaic.toml").exists())
+                && path.to_string_lossy().contains(&only)
+            {
                 found.push(path);
             }
         }
@@ -95,7 +97,10 @@ fn pieces(text: &str) -> Vec<Range<usize>> {
         let inside = inside.take_while(|(_, line, d)| d > depth || line.trim().is_empty());
         let mut end = i + inside.count();
         let closes = |line: &str| line.trim_start().starts_with(['}', ')', ']']);
-        if lines.get(end + 1).is_some_and(|(_, line, d)| d == depth && closes(line)) {
+        if lines
+            .get(end + 1)
+            .is_some_and(|(_, line, d)| d == depth && closes(line))
+        {
             end += 1;
         }
         found.push(*start..lines[end].0 + lines[end].1.len());
@@ -123,7 +128,10 @@ fn swap(text: &mut String, a: &Range<usize>, b: &Range<usize>) {
     if first.end > second.start {
         return;
     }
-    let (left, right) = (text[first.clone()].to_owned(), text[second.clone()].to_owned());
+    let (left, right) = (
+        text[first.clone()].to_owned(),
+        text[second.clone()].to_owned(),
+    );
     text.replace_range(second.clone(), &left);
     text.replace_range(first.clone(), &right);
 }
@@ -136,7 +144,12 @@ fn change(text: &mut String, all: &[Range<usize>], between: &str, dice: &mut Dic
     match dice.below(4) {
         0 => {
             // With the comma, so that the rest stays a list.
-            let end = one.end + if text[one.end..].starts_with(between) { between.len() } else { 0 };
+            let end = one.end
+                + if text[one.end..].starts_with(between) {
+                    between.len()
+                } else {
+                    0
+                };
             text.replace_range(one.start..end, "");
         }
         1 => {
@@ -183,7 +196,8 @@ fn changed(text: &str, dice: &mut Dice) -> String {
             }
             _ => {
                 const SIGNS: [&str; 18] = [
-                    "(", ")", "{", "}", "?", ".", ",", "=>", "->", "??", ":", "=", "<", ">", "!", "await ", "\n", "",
+                    "(", ")", "{", "}", "?", ".", ",", "=>", "->", "??", ":", "=", "<", ">", "!",
+                    "await ", "\n", "",
                 ];
                 let ends: Vec<Range<usize>> = words(&text).iter().map(|w| w.end..w.end).collect();
                 if let (Some(at), Some(sign)) = (dice.pick(&ends), dice.pick(&SIGNS)) {
@@ -248,7 +262,13 @@ fn fixed(text: &str, file: FileId, fix: &Fix) -> Option<(String, Vec<Range<usize
 }
 
 /// Whether a fix that is certain leaves its mistake, or makes a new one where it changed something.
-fn helps(project: &mut Project, file: FileId, d: &Diagnostic, fix: &Fix, before: &[Diagnostic]) -> Option<String> {
+fn helps(
+    project: &mut Project,
+    file: FileId,
+    d: &Diagnostic,
+    fix: &Fix,
+    before: &[Diagnostic],
+) -> Option<String> {
     let text = project.sources().file(file).text.to_string();
     let (new, places) = fixed(&text, file, fix)?;
     if new.contains('…') {
@@ -261,11 +281,18 @@ fn helps(project: &mut Project, file: FileId, d: &Diagnostic, fix: &Fix, before:
         let (start, end) = (span.start as usize, span.end as usize);
         span.file == file && places.iter().any(|p| start < p.end && p.start < end)
     };
-    let new = after.iter().find(|a| a.is_error() && is_at(&a.span) && !before.iter().any(|b| b.code == a.code));
+    let new = after
+        .iter()
+        .find(|a| a.is_error() && is_at(&a.span) && !before.iter().any(|b| b.code == a.code));
     let problem = if count(&after) >= count(before) {
         Some(format!("{} stays after `{}`", d.code, fix.title))
     } else {
-        new.map(|new| format!("{} becomes {} (`{}`) by `{}`", d.code, new.code, new.message, fix.title))
+        new.map(|new| {
+            format!(
+                "{} becomes {} (`{}`) by `{}`",
+                d.code, new.code, new.message, fix.title
+            )
+        })
     };
     project.set_file(file, text);
     problem
@@ -320,10 +347,16 @@ fn changes_in_packages() {
                         Ok(Ok(found)) => {
                             if with_fixes && !of_std && found.len() <= 6 {
                                 for d in &found {
-                                    let sure = d.fixes.iter().filter(|f| f.status == FixStatus::Certain);
+                                    let sure =
+                                        d.fixes.iter().filter(|f| f.status == FixStatus::Certain);
                                     for fix in sure.filter(|_| d.span.file == file) {
-                                        if let Some(problem) = helps(project, file, d, fix, &found) {
-                                            let shown = mosaic_base::render::text(project.sources(), d, false);
+                                        if let Some(problem) = helps(project, file, d, fix, &found)
+                                        {
+                                            let shown = mosaic_base::render::text(
+                                                project.sources(),
+                                                d,
+                                                false,
+                                            );
                                             let mut all = fixes.lock().unwrap();
                                             let entry = all.entry(problem).or_insert((0, shown));
                                             entry.0 += 1;
@@ -336,7 +369,8 @@ fn changes_in_packages() {
                         Ok(Err(problem)) => Some(problem),
                         Err(panic) => {
                             let text = panic.downcast_ref::<String>().cloned();
-                            let text = text.or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
+                            let text = text
+                                .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
                             Some(format!("panic: {}", text.unwrap_or_default()))
                         }
                     };
@@ -357,16 +391,25 @@ fn changes_in_packages() {
         println!("{times} times: {problem}\n{shown}");
     }
     let failed = failed.into_inner().unwrap();
-    assert!(failed.is_empty(), "{} failed\n{}", failed.len(), failed[..failed.len().min(8)].join("\n"));
+    assert!(
+        failed.is_empty(),
+        "{} failed\n{}",
+        failed.len(),
+        failed[..failed.len().min(8)].join("\n")
+    );
 }
 
 /// The lines around the first and the last change.
 fn difference(old: &str, new: &str) -> String {
-    let same = |a: &mut dyn Iterator<Item = &str>, b: &mut dyn Iterator<Item = &str>| a.zip(b).take_while(|(a, b)| a == b).count();
+    let same = |a: &mut dyn Iterator<Item = &str>, b: &mut dyn Iterator<Item = &str>| {
+        a.zip(b).take_while(|(a, b)| a == b).count()
+    };
     let start = same(&mut old.lines(), &mut new.lines());
     let end = same(&mut old.lines().rev(), &mut new.lines().rev());
     let count = new.lines().count();
     let lines = new.lines().skip(start.saturating_sub(3));
-    let shown = (count.saturating_sub(end) + 3).saturating_sub(start.saturating_sub(3)).min(60);
+    let shown = (count.saturating_sub(end) + 3)
+        .saturating_sub(start.saturating_sub(3))
+        .min(60);
     lines.take(shown).collect::<Vec<_>>().join("\n")
 }

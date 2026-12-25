@@ -26,7 +26,7 @@ func tiny(a: int8, b: int8) -> (int8, int8, int8) = (a + b, a / b, a % b)
 func words32(a: uint32, b: uint32) -> (uint32, uint32, uint32) = (a + b, a - b, a << 3)
 func narrow(a: int64) -> (int8?, uint8?, int16?, uint16?, uint32?, uint64?, int?) = (int8.from(a), uint8.from(a), int16.from(a), uint16.from(a), uint32.from(a), uint64.from(a), a.to_int())
 func compared(a: int, b: int) -> (bool, bool, bool, bool, bool, bool) = (a < b, a <= b, a > b, a >= b, a == b, a != b)
-func wrapped(a: int, b: int) -> (int, int, int, int, int) = (wrapping_add(a, b), wrapping_sub(a, b), wrapping_mul(a, b), saturating_add(a, b), saturating_sub(a, b))
+func wrapped(a: int, b: int) -> (int, int, int, int, int) = (a.wrapping_add(b), a.wrapping_sub(b), a.wrapping_mul(b), a.saturating_add(b), a.saturating_sub(b))
 func chain(a: int, b: int, c: int) -> int = (a + b) * c - a / (b * b + 1) + (c & 7) * 3
 
 // Other numbers.
@@ -287,8 +287,65 @@ func map_json(m: Map<string, List<int?>>) -> string = json.encode(m)
 func number_json(a: float, b: int64, c: uint64, d: float32) -> string = json.encode((a, b, c, d))
 func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r  case error(_) => false }
 func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
+enum SentBy {
+  case web_push
+  case text_message(phone_number: string, retry_after: int?)
+  case by_hand(Row)
+}
+struct Spelled {
+  some_words: string
+  line_2: Map<string, int>
+  _own_id: int?
+  sent_by: List<SentBy> = []
+}
+func named_json(n: Spelled, pretty: bool, names: json.Names) -> string = json.encode(n, pretty: pretty, names: names)
+func camel_json(n: Spelled) -> string = json.encode(n, names: .camel)
+func named_back(n: Spelled, names: json.Names) -> bool = json.decode<Spelled>(json.encode(n, names: names), names: names) == .ok(n)
+func pascal_back(n: Spelled) -> bool = json.decode<Spelled>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
+/// Names of another kind than expected: what is said about them, and where.
+func named_wrong(n: Spelled, a: json.Names, b: json.Names) -> string = match json.decode<Spelled>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+enum Piece {
+  case heading(words: string, number: string = "", at: List<int> = [1, 2])
+  case line(string, int = 3)
+  case more(next: Piece = .line("last"), far: int? = 4)
+}
+/// Parts that aren't there have their defaults.
+func pieces_back(s: string, n: int) -> string {
+  let word = json.encode(s)
+  let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+}
+/// Two fields with one name in the text.
+struct Dated {
+  at: Instant
+  day: Date
+  time: Time?
+  any: json.Json?
+}
+func dated_json(d: Dated, names: json.Names) -> string = json.encode(d, names: names)
+func dated_back(d: Dated) -> string = match json.decode<Dated>(json.encode(d)) { case ok(x) => json.encode(x, pretty: true)  case error(e) => "${e.message} ${e.path}" }
+func any_json(all: List<json.Json>) -> string = json.encode(all)
+func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+/// Texts that are almost right: each moment written in one of the ways of others, with one character changed.
+func moment_near(ms: float, i: int, at: int, c: char) -> string {
+  let iso = Instant(ms % 100000000000000.0).iso
+  let text = [iso, iso.replace("Z", "+05:30"), iso.replace("T", " ").replace("Z", "-08"), iso.slice(0, 16) + "Z", iso.slice(0, 19) + "+0100", iso.replace("Z", "9999Z")][i.modulo(6)]
+  let place = at.modulo(text.count + 4)
+  let near = text.slice(0, place) + (if c.is_digit() || i % 3 == 0 { "$c" } else { "5" }) + text.slice(place + 1)
+  let read = (Instant.parse(text)?.ms ?? -1.0, Instant.parse(near)?.ms ?? -1.0, Date.parse(near.slice(0, 10))?.iso, Time.parse(near.slice(11, 19))?.iso, Time.parse(near.slice(11))?.iso)
+  return "$text $near ${read.0} ${read.1} ${read.2 ?? "-"} ${read.3 ?? "-"} ${read.4 ?? "-"}"
+}
 // The character that is wrong can be written in several ways.
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message.split("' in line").last ?? ""} ${e.path}" }
+func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": $n}").value ?? [:]; return "${json.encode(read)} ${read["a"] == none} ${(read["a"] ?? 7) == none} ${read == ["a": none, "b": n]}" }
+
+// Functions of a trait that change their value.
+trait Hand { mutating func press(n: int) -> int?  mutating func twice(n: int) { press(n); self.press(n) } }
+struct Finger { presses: int, names: List<string> }
+extend Finger: Hand { mutating func press(n: int) -> int? { presses = presses.wrapping_add(n); names.push("$n"); return if presses < 0 { none } else { presses } } }
+func pressed<U: Hand>(start: U, n: int) -> (U, int?) { var hands = [start, start]; hands[1].twice(n); let last = hands[1].press(n); return (hands[1], last) }
+func pressed_finger(f: Finger, n: int) -> (Finger, int?) = pressed(f, n)
 
 /// One branch gives the list away, and the others, which are an `if` themselves, have to end it.
 func given_in_one_branch(xs: List<int>, n: int) -> int {
@@ -311,6 +368,13 @@ func unreached(n: int) -> int {
   for _ in ['a'] { out += 1 }
   let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
   return x + n % 10
+}
+
+// Pictures.
+func pictures(width: int, colors: Bytes, others: Bytes) -> (bool, bool, bool, bool, bool, int) {
+  let one = image.pixels(colors, width: width)
+  let seen = [one: 1, image.pixels(others, width: 2): 2, image.bytes(colors): 3]
+  return (one == image.pixels(colors.concat([]), width: width), one == image.pixels(colors, width: 2), one == image.pixels(others, width: width), one == image.bytes(colors), seen[one] == 1, seen.count)
 }
 
 /// Functions with the names that the generator gives to its own.
@@ -479,4 +543,17 @@ func first_mistake(xs: List<List<int>>, maps: List<Map<int, int>>, n: int, m: in
     case _ => out[n - k].insert(m - n, at: k - 2)
   }
   return out.concat([tables.map(t => t.count)])
+}
+
+/// Arithmetic with several numbers at once.
+func vector_steps(a: float3, b: float3, n: float) -> List<float3> {
+  var at = a + b * n
+  at -= b / 3
+  at *= a
+  at.x = 2 * at.y
+  return [at, -a, a.mix(b), a.normalized, float3(a.dot(b), b.length, 0)]
+}
+func vector_points(a: Point, b: Point, n: int) -> (Point, float2, float4) {
+  let v = float2(a.x / 1px, b.y / 1px)
+  return ((a + b) * 0.5 - a * n, v * v - v / n, float4(v.x, v.y, 1, 0).mix(float4.zero, 25%))
 }

@@ -170,7 +170,12 @@ impl<'a> Body<'_, 'a> {
             [one] => self.count_inside(one),
             [first, .., last] => {
                 let all = first.span.to(last.span);
-                self.several_roots(first.span, views[1].span, all, self.are_together(stmts, all));
+                self.several_roots(
+                    first.span,
+                    views[1].span,
+                    all,
+                    self.are_together(stmts, all),
+                );
                 false
             }
         }
@@ -438,6 +443,7 @@ impl<'a> Body<'_, 'a> {
                 locals,
                 expr,
                 deps: Default::default(),
+                needs_size: false,
             };
             let local = &self.c.program.funcs[func].locals[mosaic_ir::LocalId(i as u32)];
             let name = Ident {

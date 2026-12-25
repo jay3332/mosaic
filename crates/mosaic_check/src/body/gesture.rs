@@ -111,16 +111,20 @@ impl<'a> Body<'_, 'a> {
         .note("call an `async` function without `await`: that starts a task, which can wait")
     }
 
-    /// `claim()`
-    pub(super) fn claims(&mut self, claim: FuncId, name: Span) {
+    /// `claim()`. Gives whether it can stand here.
+    pub(super) fn claims(&mut self, claim: FuncId, name: Span) -> bool {
         // Its own effect says more than that it is called.
         let effects = &mut self.frame().effects;
         effects.pop_if(|effect| effect.kind == EffectKind::Call(claim));
-        if self.gesture().is_some() {
+        let fits = self.gesture().is_some();
+        if fits {
             self.effect(EffectKind::Claim, name);
         } else {
+            // Without the call there is no effect either.
+            self.frame().effects.retain(|e| e.span != name);
             self.not_in_gesture(name);
         }
+        fits
     }
 
     fn not_in_gesture(&mut self, name: Span) {

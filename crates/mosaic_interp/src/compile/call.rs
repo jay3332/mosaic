@@ -1,7 +1,7 @@
 //! Calls, tasks, and values that are made of code.
 
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Place, Ty, TyId, intrinsics::normalized,
+    Expr, ExprKind, Func, FuncBody, FuncId, IntTy, LocalId, Place, Ty, TyId, intrinsics::normalized,
 };
 
 use super::Compiler;
@@ -159,6 +159,11 @@ impl<'p> Compiler<'p> {
             });
             return self.result_at(window, 0, ty, want);
         }
+        if self.source.facts.quick_math
+            && let Some(quick) = intrinsics::quick_math(func.name.as_str())
+        {
+            return self.call_native(id, quick, args, ty, want);
+        }
         match &func.body {
             FuncBody::Intrinsic(name) => self.call_library(id, name.as_str(), args, ty, want),
             FuncBody::Kernel(kernel) => {
@@ -171,6 +176,7 @@ impl<'p> Compiler<'p> {
                 self.emit(Op::Foreign { func: id, v, n });
                 self.result_from_value(start, v, ty, want)
             }
+            _ if self.sorts_by_key(id, args) => self.sort_by_key(id, args, ty, want),
             _ => {
                 let window = self.window(args.iter());
                 self.emit_call(Op::Call {
@@ -182,6 +188,63 @@ impl<'p> Compiler<'p> {
                 self.result_at(window, 0, ty, want)
             }
         }
+    }
+
+    /// Whether this is what `list.sorted(by: …)` does in the library, with keys that can be worked out before: a call of `List.sorted_with` with
+    /// its function `(a, b) => by(a).compare(by(b))`. It has another form after optimizing, so it is known by its name.
+    fn sorts_by_key(&self, id: FuncId, args: &[Expr]) -> bool {
+        let program = self.program;
+        let sort = &program.funcs[id];
+        let [_, order] = args else { return false };
+        let ExprKind::Closure(order, captures) = &order.kind else {
+            return false;
+        };
+        let order = &program.funcs[*order];
+        let [by] = &captures[..] else { return false };
+        let Ty::Func { ret: key, .. } = program.types.get(by.ty) else {
+            return false;
+        };
+        // Nobody else can put functions into the file of the library.
+        sort.name.as_str().split('<').next() == Some("List.sorted_with")
+            && order.name.as_str().split('<').next() == Some("List.sorted.lambda")
+            && sort.span.file == order.span.file
+            && intrinsics::sorting::has_order(program, *key)
+    }
+
+    /// Sorts at once if the function that gives the keys allows it, and lets the library do it otherwise.
+    fn sort_by_key(
+        &mut self,
+        id: FuncId,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
+        let window = self.window(args.iter());
+        let above = self.top;
+        let (v, _) = (self.new_value(), self.new_value());
+        for i in 0..2 {
+            self.copy(Register::V(v + i), Register::V(window.1 + i));
+        }
+        let k = self.library_index(id, intrinsics::sorting::BY_KEY);
+        self.emit(Op::Library { k, v, n: 2 });
+        let (by_library, done) = (self.label(), self.label());
+        self.emit(Op::IfNone {
+            s: v,
+            to: by_library.0,
+        });
+        let result = Register::V(window.1);
+        self.shift(result, Register::V(v));
+        self.emit(Op::Jump { to: done.0 });
+        self.place(by_library);
+        self.top = above;
+        self.emit_call(Op::Call {
+            func: id,
+            hops: 0,
+            n: window.0,
+            v: window.1,
+        });
+        self.place(done);
+        self.result_at(window, 0, ty, want)
     }
 
     /// How many blocks the code of a function is outside of here.
@@ -230,10 +293,10 @@ impl<'p> Compiler<'p> {
         ty: TyId,
         want: Option<Register>,
     ) -> Register {
-        let start = self.top;
         let name = normalized(name);
         // Those worth an instruction of their own.
         if let [a, rest @ ..] = args {
+            let start = self.top;
             let d = want.unwrap_or_else(|| self.fresh(self.repr(ty)));
             let mark = self.top;
             if self.instruction(&name, a, rest, d) {
@@ -246,6 +309,18 @@ impl<'p> Compiler<'p> {
             self.broken(&format!("the library function `{name}` doesn't exist"));
             return want.unwrap_or_else(|| self.fresh(self.repr(ty)));
         };
+        self.call_native(id, what, args, ty, want)
+    }
+
+    fn call_native(
+        &mut self,
+        id: FuncId,
+        what: Intrinsic,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
+        let start = self.top;
         let (v, n) = self.values_in_a_row(args);
         let k = self.library_index(id, what);
         self.emit(Op::Library { k, v, n });
@@ -255,15 +330,10 @@ impl<'p> Compiler<'p> {
     fn instruction(&mut self, name: &str, a: &'p Expr, rest: &'p [Expr], d: Register) -> bool {
         match (name, rest, d) {
             ("list.at", [i], _) => {
+                let above = self.top.values;
                 let list = self.operand(a, &[i]);
                 let (list, i) = (self.value(list), self.number_of(i));
-                match d {
-                    Register::N(d) => self.emit(Op::ItemN { d, list, i }),
-                    _ => {
-                        let d = self.value(d);
-                        self.emit(Op::Item { d, list, i });
-                    }
-                }
+                self.read_item(d, list, i, list >= above);
             }
             ("list.count", [], Register::N(d)) => {
                 let s = self.value_of(a);
@@ -280,7 +350,9 @@ impl<'p> Compiler<'p> {
                 self.value_into(key, k);
                 self.emit(Op::MapGet { d, map, key: k });
             }
-            ("wrapping_add" | "wrapping_sub" | "wrapping_mul", [b], Register::N(d)) => {
+            ("wrapping_add" | "wrapping_sub" | "wrapping_mul", [b], Register::N(d))
+                if matches!(self.program.types.get(a.ty), Ty::Int(IntTy::I32)) =>
+            {
                 let first = self.operand(a, &[b]);
                 let (a, b) = (self.number(first), self.number_of(b));
                 self.emit(match name {
@@ -304,7 +376,7 @@ impl<'p> Compiler<'p> {
     ) -> Register {
         let func = &self.program.funcs[id];
         let start = self.top;
-        let target = self.target(place);
+        let target = self.target(place, args);
         let library = match &func.body {
             FuncBody::Intrinsic(name) => Some(normalized(name.as_str())),
             _ => None,
@@ -312,9 +384,14 @@ impl<'p> Compiler<'p> {
         if let (Some("list.push"), Some(list), [item]) =
             (library.as_deref(), self.in_place(&target), args)
         {
-            let s = self.new_value();
-            self.value_into(item, s);
-            self.emit(Op::Push { list, s });
+            if let Repr::Number(class) = self.repr(item.ty) {
+                let s = self.number_of(item);
+                self.emit(Op::PushN { list, s, class });
+            } else {
+                let s = self.new_value();
+                self.value_into(item, s);
+                self.emit(Op::Push { list, s });
+            }
             self.top = start;
             return Register::None;
         }

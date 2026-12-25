@@ -1,121 +1,633 @@
-//! Finding one thing among many by typing.
+//! Choosing one thing from many: from a list, from a list that opens, and by typing.
+
+/// Which letters of `text` fit what someone typed, or `none` when they are not all there.
+///
+/// Good is what people mean: the words of `query` as they are, or letters that start words, as "nf" does for "New file". When nothing in
+/// `text` is like this, letters count that are only there in this order.
+struct Match {
+  places: List<int>
+  is_good: bool
+}
+
+func match_in(text: string, query: string) -> Match? {
+  let small = text.lower()
+  // Some letters are longer when they are small, and then the places would be wrong.
+  let letters = if small.count == text.count { small.chars() } else { text.chars().map(c => c.lower()) }
+  let words = query.lower().words()
+  if let places = good_places(string.from_chars(letters), letters, words) {
+    return Match(places, is_good: true)
+  }
+  return places_in_order(letters, words.flat_map(w => w.chars())).map(places => Match(places, is_good: false))
+}
+
+func good_places(text: string, letters: List<char>, words: List<string>) -> List<int>? {
+  var places: List<int> = []
+  var from = 0
+  for word in words {
+    if let at = place_of(word, text, letters, from) {
+      for i in 0..<word.count { places.push(at + i) }
+      from = at + word.count
+      continue
+    }
+    for wanted in word.chars() {
+      if !(places.last == from - 1 && from > 0 && letters.get(from) == wanted) {
+        while from < letters.count && !(letters[from] == wanted && starts_word(letters, from)) { from += 1 }
+      }
+      if from >= letters.count { return none }
+      places.push(from)
+      from += 1
+    }
+  }
+  return places
+}
+
+/// Where a word is, at the start of another one if it can be.
+func place_of(word: string, text: string, letters: List<char>, from: int) -> int? {
+  let first = text.index_of(word, from: from) else { return none }
+  var at: int? = first
+  while let next = at {
+    if starts_word(letters, next) { return next }
+    at = text.index_of(word, from: next + 1)
+  }
+  return first
+}
+
+func places_in_order(letters: List<char>, wanted: List<char>) -> List<int>? {
+  var places: List<int> = []
+  var at = 0
+  for letter in wanted {
+    while at < letters.count && letters[at] != letter { at += 1 }
+    if at == letters.count { return none }
+    places.push(at)
+    at += 1
+  }
+  return places
+}
+
+func starts_word(letters: List<char>, at: int) -> bool =
+  at == 0 || !(letters[at - 1].is_letter() || letters[at - 1].is_digit())
 
 /// How well `text` fits what someone typed: the letters of `query` in order, better when they start words or follow each other.
 /// `none` when they are not all there.
-export func match_score(text: string, query: string) -> int? {
-  let letters = text.lower().chars()
-  var from = 0
+export func match_score(text: string, query: string) -> int? =
+  match_in(text, query).map(found => score(found, text.chars()))
+
+func score(found: Match, letters: List<char>) -> int {
   var score = 0
   var previous = -2
-  for wanted in query.lower().chars() {
-    if wanted.is_space() { continue }
-    var at = from
-    while at < letters.count && letters[at] != wanted { at += 1 }
-    if at == letters.count { return none }
-    let starts_word = at == 0 || !(letters[at - 1].is_letter() || letters[at - 1].is_digit())
-    score += if at == previous + 1 { 6 } else if starts_word { 8 } else { 1 }
-    score -= min((at - from) / 4, 3)
+  for at in found.places {
+    score += if at == previous + 1 { 8 } else if starts_word(letters, at) { 6 } else { 1 }
+    score -= min((at - max(previous + 1, 0)) / 4, 3)
     previous = at
-    from = at + 1
   }
   return score * 64 - min(letters.count, 63)
 }
 
-/// The items that fit what someone typed, the best first. Everything when nothing was typed.
+/// The items that fit what someone typed, the best first. Everything when nothing was typed. Items that have the letters only somewhere are
+/// left out as soon as others fit better.
 export func search<T>(items: List<T>, query: string, text: (T) -> string) -> List<T> {
   if query.trim() == "" { return items }
-  let scored = items.compact_map(item => match_score(text(item), query).map(score => (score, item)))
-  return scored.sorted_with((a, b) => b.0.compare(a.0)).map(pair => pair.1)
+  let found = items.compact_map(item => match_in(text(item), query).map(m => (m, item)))
+  let good = found.filter(pair => pair.0.is_good)
+  return (if good.is_empty { found } else { good })
+    .map(pair => (score(pair.0, text(pair.1).chars()), pair.1))
+    .sorted_with((a, b) => b.0.compare(a.0))
+    .map(pair => pair.1)
 }
 
-/// One choice out of many, found by typing.
-export component Combobox<T: Equatable> {
-  property label: string
-  property options: List<T>
-  /// The words for an option.
-  property name: (T) -> string
-  property value: T?
-  property placeholder: string = "Search"
-  property hint: string = ""
-  property error: string = ""
-  /// Most options shown at once.
-  property limit: int = 50
-  event change(value: T)
-  state query: string? = none
-  state at = 0
-  computed found = search(options, query ?? "", name).take(limit)
+/// What can be chosen in a list, one line or more. `marked` is where the arrow keys or the pointer are.
+template Entry(marked: bool = false) for Row {
+  set min_height = control.entry
+  set pad_x = space.md - space.xs
+  set gap = space.sm
+  set radius = radius.md
+  set font = font.small
+  set cursor = .pointer
+  set background = if marked { color.surface_raised.covered(color.hover) } else { .clear }
+  set focus_ring = color.focus_edge
+  when pressed { set background = color.press }
+  when focus_visible { set shadow = shadow.focus }
+}
 
-  func choose(option: T) {
-    change(option)
-    query = none
+/// The words of an entry. The letters that somebody has typed stand out.
+component EntryText {
+  property text: Words
+  property query: string = ""
+  computed parts: List<(string, bool)> = run(() => {
+    let places = Set.from(match_in(text, query)?.places ?? [])
+    var parts: List<(string, bool)> = []
+    var from = 0
+    for at in 1..text.count {
+      if at == text.count || places.contains(at) != places.contains(from) {
+        parts.push((text.slice(from, at), places.contains(from)))
+        from = at
+      }
+    }
+    return parts
+  })
+  if query.trim() == "" {
+    Text(text, overflow: .ellipsis)
+  } else {
+    Text(overflow: .ellipsis) {
+      for part in parts {
+        Span(part.0, font: if part.1 { font.small.semibold } else { font.small })
+      }
+    }
+  }
+}
+
+/// How wide a list gets for long names when its field is narrower.
+const widest_list = 360px
+
+/// The surface of a list that opens.
+component EntryPanel {
+  property children: View
+  event scroll?(top: px)
+  Column(
+    pad_y: space.xs,
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.lg,
+    shadow: shadow.lg,
+    color: color.text,
+  ) {
+    // Half of an entry at the end says that there are more.
+    Scroll(max_height: control.entry * 9.5, pad_x: space.xs, on scroll(p) => scroll(p.offset.y)) { children }
+  }
+}
+
+/// Entries that have the keyboard themselves, with the arrow keys, Home, End, Page Up, Page Down, and letters that jump.
+component Entries<T: Equatable> {
+  property label: Words
+  property items: List<T>
+  property name: (T) -> Words
+  property row: ((T) -> View)?
+  property value: T?
+  /// In a list that opens: the entry that it begins with. There the arrow keys only move, and Enter chooses. In others they choose at once.
+  property start: int? = none
+  event choose(item: T)
+  /// Enter or a press, after `choose`. For lists that are always open.
+  event decide?(item: T)
+  consume clock, focus
+  state at = max(start ?? 0, 0)
+  state typed = ""
+  state typed_at = Instant(0.0)
+
+  func go(to: int) {
+    if items.is_empty { return }
+    at = to.clamp(0, items.count - 1)
+    focus.to("$at")
+    if start == none { choose(items[at]) }
   }
 
-  Box(
+  Column(
+    role: .list_box,
+    label: label,
+    focus_group: .vertical,
     on key(k) {
       if k.is(.down) {
-        at = if query == none { 0 } else { min(at + 1, max(found.count - 1, 0)) }
-        query = query ?? ""
+        go(at + 1)
       } else if k.is(.up) {
-        at = max(at - 1, 0)
-      } else if k.is(.enter) && query != none {
-        if let option = found.get(at) { choose(option) }
-      } else if k.is(.escape) && query != none {
-        query = none
+        go(at - 1)
+      } else if k.is(.page_down) {
+        go(at + 8)
+      } else if k.is(.page_up) {
+        go(at - 8)
+      } else if k.is(.home) {
+        go(0)
+      } else if k.is(.end) {
+        go(items.count - 1)
+      } else if k.is(.space) || k.is(.enter) && start != none {
+        // In a list that is always open, Enter is a press. A space isn't, because it can be a part of a name that somebody types.
+        if let item = items.get(at) { choose(item) }
+      } else if k.is(.character) {
+        let now = clock.now()
+        typed = if now.since(typed_at) < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
+        typed_at = now
+        if let next = jump(items.map(name), typed, at) { go(next) }
       } else {
         return false
       }
       return true
     },
   ) {
-    TextField(
+    for (i, item) in items.enumerated() key i {
+      let chosen = value == item
+      Row(
+        use Entry(marked: start != none && at == i),
+        id: "$i",
+        role: .option,
+        label: name(item),
+        selected: chosen,
+        focusable: true,
+        autofocus: start == i,
+        when hovered && start == none && !disabled { set background = color.hover },
+        when disabled { set cursor = .not_allowed },
+        when chosen && start == none { set background = color.accent_soft  set color = color.on_accent_soft },
+        on focus => at = i,
+        on pointer_move => at = i,
+        on click {
+          choose(item)
+          decide(item)
+        },
+      ) {
+        Box(fill: true, min_width: 0px, pad_y: if row == none { 0px } else { space.xs }) {
+          if let view = row { view(item) } else { EntryText(name(item)) }
+        }
+        if chosen { Icon(.check, size: control.icon, color: color.text_accent) }
+      }
+    }
+  }
+}
+
+/// The next entry that begins with what somebody types. The same letter several times goes through all that begin with it.
+func jump(names: List<string>, typed: string, at: int) -> int? {
+  let is_same = typed.chars().all(c => typed.starts_with("$c"))
+  let wanted = if is_same { typed.slice(0, 1) } else { typed }
+  for i in 0..<names.count {
+    let next = (at + i + if is_same { 1 } else { 0 }) % names.count
+    if names[next].lower().starts_with(wanted) { return next }
+  }
+  return none
+}
+
+/// A list to choose one thing from, always open, such as the names beside the details of one of them.
+///
+/// The arrow keys choose, and letters jump to what begins with them. It scrolls when it has less height than it needs.
+/// In a `Sheet` that closes with a choice: `on change(c) => chapter = c, on choose(_) => open = false`.
+export component ListBox<T: Equatable> {
+  /// What is chosen here, for assistive technology.
+  property label: Words
+  /// What can be chosen, in this order.
+  property items: List<T>
+  /// The words for an item.
+  property name: (T) -> Words
+  /// The chosen one, or `none`.
+  property value: T?
+  /// Something else than words, such as a flag or a picture beside the name.
+  property row: ((T) -> View)? = none
+  /// Another one was chosen, with a press or an arrow key. `value: bind name` stores it.
+  event change(value: T)
+  /// Somebody has decided, with a press or with Enter. `change` comes first, and also with every arrow key.
+  event choose?(item: T)
+  Scroll(when disabled { set opacity = 50% }) {
+    Entries(
       label: label,
-      value: query ?? value.map(name) ?? "",
-      placeholder: placeholder,
-      hint: hint,
-      error: error,
-      icon: .search,
-      on change(text) {
-        query = text
-        at = 0
-      },
+      items: items,
+      name: name,
+      row: row,
+      value: value,
+      on choose(item) => change(item),
+      on decide(item) => choose(item),
     )
-    if query != none {
+  }
+}
+
+/// One choice out of many, in a list that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
+///
+/// `use Quiet` leaves the outline out until the pointer is over it, for one in each row of a table or a list. `use Small` makes it lower.
+export component Select<T: Equatable> {
+  /// What is chosen here, above it.
+  property label: Words
+  /// What can be chosen, in this order.
+  property options: List<T>
+  /// The words for an option.
+  property name: (T) -> Words
+  /// The chosen one, or `none`.
+  property value: T?
+  /// Something else than words, such as a flag or a picture beside the name.
+  property row: ((T) -> View)? = none
+  /// Shown while there is no value.
+  property placeholder: Words = "Choose"
+  /// A line of help below it.
+  property hint: Words = ""
+  /// What is wrong with the choice; empty when it is fine. It replaces the hint.
+  property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// `use Small` sets it.
+  property height: px = control.height
+  /// `use Quiet` sets it.
+  property quiet: bool = false
+  /// Another option was chosen. `value: bind city` stores it.
+  event change(value: T)
+  consume focus
+  /// Where the open list begins.
+  state start: int? = none
+  state field_width = 0px
+  computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
+  /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
+  computed widest =
+    7px * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
+
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    width: if hide_label { .auto } else { .fill },
+    on label_click => focus.to("choice"),
+  ) {
+    if quiet {
+      // The words begin where those above and below them begin, and the room beside them reaches out.
+      Row {
+        QuietPlace(by: space.sm + if control.height < 24px { 0px } else { 1px }, min_width: 0px) { choice() }
+      }
+    } else {
+      choice()
+    }
+  }
+
+  func choice() -> View = Column(
+    id: "choice",
+    use Outline(wrong: error != "", opens: true, open: start != none),
+    role: .combo_box,
+    label: label,
+    hint: if error == "" { hint } else { error },
+    value_text: value.map(name) ?? placeholder,
+    expanded: start != none,
+    // What `row` shows can be higher than a line.
+    height: if row == none { height } else { .hug },
+    min_height: height,
+    pad_x: if quiet || height < control.height { space.sm } else { space.md },
+    justify: .center,
+    when quiet && error == "" && start == none && !focus_visible {
+      set background = .clear
+      set border = Border(.clear)
+    },
+    when quiet && start == none && hovered && !disabled { set background = color.hover },
+    on resize(size) => field_width = size.width,
+    on click => start = if start == none { chosen_at ?? 0 } else { none },
+    on key(k) {
+      if start != none { return false }
+      if k.is(.down) || k.is(.up) {
+        start = chosen_at ?? 0
+      } else if k.is(.character) {
+        start = jump(options.map(name), k.text.lower(), chosen_at ?? -1) ?? chosen_at ?? 0
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    ChoiceAndIcon(gap: space.xs, wish: if quiet || row != none { 0px } else { widest }) {
+      Box(
+        min_width: 0px,
+        pad_y: if row == none { 0px } else { space.xs },
+        color: if value == none { color.text_muted } else { color.text },
+      ) {
+        if let chosen = value {
+          if let view = row {
+            view(chosen)
+          } else {
+            Text(name(chosen), overflow: .ellipsis)
+          }
+        } else {
+          Text(placeholder, overflow: .ellipsis)
+        }
+      }
+      Icon(.chevrons_up_down, size: control.icon, color: color.text_muted)
+    }
+    if start != none {
       Layer(
         anchor: .below,
         gap: space.xs,
-        width: 100%,
-        on dismiss => query = none,
-        enter: .slide_down,
+        width: .hug,
+        // It keeps away from the edge of the window.
+        pad_end: space.sm,
+        min_width: field_width + space.sm,
+        max_width: max(field_width, widest_list) + space.sm,
+        transform_origin: .top_start,
+        enter: Transition(opacity: 0%, scale: 0.97),
         exit: .fade,
+        on dismiss => start = none,
+        on key(k) {
+          if k.is(.tab) { start = none }
+          return false
+        },
       ) {
-        Scroll(
-          max_height: 320px,
-          background: color.surface_raised,
-          border: color.line,
-          radius: radius.md,
-          shadow: shadow.lg,
-        ) {
-          Column(role: .list_box, label: label, pad: space.xs) {
-            if found.is_empty {
-              Text("Nothing found", pad: space.sm, font: font.small, color: color.text_muted)
-            }
-            for (i, option) in found.enumerated() {
-              Row(
-                role: .option,
-                label: name(option),
-                selected: i == at,
-                height: control.entry,
-                pad_x: space.sm,
-                gap: space.sm,
-                radius: radius.sm,
-                font: font.small,
-                cursor: .pointer,
-                background: if i == at { color.hover } else { .clear },
-                on hover(inside) => if inside { at = i },
-                on click => choose(option),
+        EntryPanel {
+          if options.is_empty {
+            Row(use Entry, cursor: .auto, color: color.text_muted) { Text("Nothing to choose from") }
+          }
+          Entries(
+            label: label,
+            items: options,
+            name: name,
+            row: row,
+            value: value,
+            start: start,
+            on choose(option) {
+              change(option)
+              start = none
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
+/// Without an outline, for places where many of them stand, such as rows and tables.
+export template Quiet for Select {
+  set quiet = true
+}
+
+/// As high as a small `Button`.
+export template Small for Select {
+  set height = control.small
+}
+
+/// What is chosen has all the room that the icon leaves. Where there is no width, it is as wide as it wants to be, and at least `wish`.
+layout ChoiceAndIcon(gap: px, wish: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (chosen, icon) = (children[0], children[1])
+    let icon_height = icon.measure(width: icon.natural_width).height
+    let room = if limits.width == px.unlimited {
+      max(chosen.natural_width, wish)
+    } else {
+      max(limits.width - gap - icon.natural_width, 0px)
+    }
+    let chosen_height = chosen.measure(width: room).height
+    let height = max(chosen_height, icon_height)
+    chosen.place(x: 0px, y: (height - chosen_height) / 2, width: room)
+    icon.place(x: room + gap, y: (height - icon_height) / 2)
+    return Size(room + gap + icon.natural_width, height)
+  }
+}
+
+/// As wide as what is in it, which reaches out of its place by the same at both sides.
+layout QuietPlace(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = min(children[0].natural_width, limits.width + by * 2)
+    children[0].place(x: -by, y: 0px, width: width)
+    return Size(max(width - by * 2, 0px), children[0].height)
+  }
+}
+
+/// One choice out of many, found by typing.
+export component Combobox<T: Equatable> {
+  /// What is chosen here, above the field.
+  property label: Words
+  /// What can be found and chosen.
+  property options: List<T>
+  /// The words for an option.
+  property name: (T) -> Words
+  /// The chosen one, or `none`.
+  property value: T?
+  /// Something else than words in the list, such as a flag or a picture beside the name.
+  property row: ((T) -> View)? = none
+  /// Shown while there is no value.
+  property placeholder: Words = "Search"
+  /// A line of help below it.
+  property hint: Words = ""
+  /// What is wrong with the choice; empty when it is fine. It replaces the hint.
+  property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// Most options shown at once.
+  property limit: int = 50
+  /// Another option was chosen. `value: bind city` stores it.
+  event change(value: T)
+  consume focus
+  /// What was typed while the list is open.
+  state query: string? = none
+  state at = 0
+  state scrolled = 0px
+  state list_height = 0px
+  state field_width = 0px
+  /// What is chosen comes first until somebody types.
+  computed found = if (query ?? "").trim() == "" {
+    options.filter(option => option == value).concat(options.filter(option => option != value)).take(limit)
+  } else {
+    search(options, query ?? "", name).take(limit)
+  }
+
+  func open() {
+    query = ""
+    at = 0
+  }
+  func choose(option: T) {
+    query = none
+    change(option)
+  }
+
+  Box(
+    on resize(size) => field_width = size.width,
+    // The list belongs to it, but what happens in there doesn't reach it.
+    on blur {
+      // Nobody has to press Enter after a whole name.
+      let typed = (query ?? "").trim().lower()
+      let exact = if typed == "" { none } else { options.find(option => name(option).lower() == typed) }
+      if let option = exact { choose(option) } else { query = none }
+    },
+    on pointer_down {
+      if query == none { open() }
+      focus.to("field")
+    },
+    on key(k) {
+      if k.is(.down) {
+        if query == none { open() } else { at = min(at + 1, max(found.count - 1, 0)) }
+      } else if k.is(.up) {
+        if query == none { open() } else { at = max(at - 1, 0) }
+      } else if k.is(.enter) && query != none {
+        if let option = found.get(at) { choose(option) }
+      } else if k.is(.escape) && query != none {
+        query = none
+      } else if k.is(.tab) && (query ?? "").trim() != "" && !k.modifiers.shift {
+        if let option = found.get(at) { choose(option) }
+        return false
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Box(id: "field") {
+      TextField(
+        label: label,
+        hide_label: hide_label,
+        value: query ?? value.map(name) ?? "",
+        // While somebody types, what is chosen can still be seen.
+        placeholder: value.map(name) ?? placeholder,
+        hint: hint,
+        error: error,
+        on change(text) {
+          // What is typed at the start or the end of the name takes its place, as if it had been selected.
+          let shown = if query == none { value.map(name) ?? "" } else { "" }
+          query = if shown == "" {
+            text
+          } else if text.starts_with(shown) {
+            text.slice(shown.count)
+          } else if text.ends_with(shown) {
+            text.slice(0, text.count - shown.count)
+          } else {
+            text
+          }
+          at = 0
+        },
+      ) {
+        Icon(.chevrons_up_down, size: control.icon, color: color.text_muted)
+        // In here, so that it opens at the outline, and not below the hint.
+        if query != none {
+          Layer(
+            anchor: .below,
+            gap: space.xs,
+            width: .hug,
+            // It keeps away from the edge of the window.
+            pad_end: space.sm,
+            min_width: field_width + space.sm,
+            max_width: max(field_width, widest_list) + space.sm,
+            transform_origin: .top_start,
+            enter: Transition(opacity: 0%, scale: 0.97),
+            exit: .fade,
+            on dismiss => query = none,
+            // The field keeps the keyboard.
+            on pointer_down => focus.to("field"),
+          ) {
+            EntryPanel(on scroll(top) => scrolled = top) {
+              Column(
+                role: .list_box,
+                label: label,
+                focus_group: .vertical,
+                on resize(size) => list_height = size.height,
               ) {
-                Text(name(option), fill: true, overflow: .ellipsis)
-                if value == option { Icon(.check, size: control.icon, color: color.text_accent) }
+                if found.is_empty {
+                  Row(use Entry, cursor: .auto, color: color.text_muted, live: .polite) {
+                    Text("Nothing found")
+                  }
+                }
+                for (i, option) in found.enumerated() key i {
+                  let chosen = value == option
+                  Row(
+                    use Entry(marked: i == at),
+                    role: .option,
+                    label: name(option),
+                    selected: i == at,
+                    checked: if chosen { .on } else { .unset },
+                    tab_index: -1,
+                    // The list can't be scrolled from here, so the marked one stays at its edge.
+                    sticky: if i != at {
+                      .off
+                    } else if list_height * i / found.count < scrolled {
+                      .top
+                    } else {
+                      .bottom
+                    },
+                    z: if i == at { 1 } else { 0 },
+                    on pointer_move => at = i,
+                    on click => choose(option),
+                  ) {
+                    Box(fill: true, min_width: 0px, pad_y: if row == none { 0px } else { space.xs }) {
+                      if let view = row {
+                        view(option)
+                      } else {
+                        EntryText(name(option), query: query ?? "")
+                      }
+                    }
+                    if chosen { Icon(.check, size: control.icon, color: color.text_accent) }
+                  }
+                }
               }
             }
           }
@@ -127,26 +639,48 @@ export component Combobox<T: Equatable> {
 
 /// Something a `CommandPalette` can do.
 export struct Command {
-  title: string
+  /// What it does, beginning with a verb.
+  title: Words
   /// Commands with the same group are shown together.
-  group: string = ""
+  group: Words = ""
+  /// Before the words.
   icon: IconData? = none
   /// Its shortcut, such as "⌘K".
   keys: string = ""
   /// More words to find it by.
-  words: string = ""
+  words: Words = ""
+  /// Does it. The palette gets `close` before.
   run: () -> void
 }
 
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
+  /// All that can be found.
   property commands: List<Command>
-  property placeholder: string = "What do you want to do?"
+  /// Shown while nothing is typed.
+  property placeholder: Words = "What do you want to do?"
+  /// A command was chosen, or Escape or a press beside it. Make the condition of the `if` false here.
   event close()
+  consume focus
   state query = ""
   state at = 0
-  computed found = search(commands, query, c => "${c.title} ${c.words} ${c.group}")
+  state scrolled = 0px
+  computed groups = commands.map(c => c.group).unique()
+  /// Without a query in groups, and then the best first.
+  computed found = if query.trim() == "" {
+    groups.flat_map(group => commands.filter(c => c.group == group))
+  } else {
+    search(commands, query, c => "${c.title} ${c.words} ${c.group}")
+  }
 
+  computed is_grouped = query.trim() == "" && groups.any(group => group != "")
+
+  /// Whether another group begins with a command.
+  func begins_group(i: int) -> bool = is_grouped && (i == 0 || found[i - 1].group != found[i].group)
+  /// Where a command begins in the list.
+  func top_of(i: int) -> px =
+    control.line * i
+    + control.entry * (0..i).count_where(at => begins_group(at) && !(at == 0 && found[0].group == ""))
   func start(command: Command) {
     close()
     command.run()
@@ -159,17 +693,24 @@ export component CommandPalette {
     modal: true,
     scrim: color.scrim,
     gap: raw 96px,
-    width: 560px,
+    when window.width < 600px { set gap = space.sm },
+    // It never touches the edges of a phone.
+    width: 560px + space.sm * 2,
+    pad_x: space.sm,
+    transform_origin: .top,
+    enter: Transition(opacity: 0%, scale: 0.97),
+    exit: .fade,
     on dismiss => close(),
-    enter: Transition(opacity: 0%, scale: 0.98, motion: motion.quick),
-    exit: Transition(opacity: 0%, motion: motion.quick),
   ) {
     Column(
       background: color.surface_raised,
       border: color.line,
-      radius: radius.xl,
+      radius: radius.lg,
       shadow: shadow.lg,
-      clip: true,
+      color: color.text,
+      text_align: .start,
+      // The field keeps the keyboard.
+      on pointer_down => focus.to("query"),
       on key(k) {
         if k.is(.down) {
           at = min(at + 1, max(found.count - 1, 0))
@@ -183,16 +724,20 @@ export component CommandPalette {
         return true
       },
     ) {
-      Row(height: control.line + 12px, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
-        Icon(.search, size: 18px, color: color.text_muted)
+      Row(height: control.large, pad_x: space.lg, gap: space.md) {
+        Icon(.search, size: control.icon, color: color.text_muted)
         TextInput(
+          id: "query",
           value: query,
           label: "Search commands",
           placeholder: placeholder,
           placeholder_color: color.text_muted,
           caret_color: color.accent,
+          selection_color: color.selection,
+          font: font.body,
           autofocus: true,
           fill: true,
+          // It has the focus as long as the palette is open, and the caret shows it.
           focus_ring: .clear,
           on change(text) {
             query = text
@@ -200,45 +745,104 @@ export component CommandPalette {
           },
         )
       }
-      Scroll(max_height: 360px) {
-        Column(role: .list_box, label: "Commands", pad: space.sm) {
-          if found.is_empty {
-            Text("No command fits “$query”", pad: space.md, font: font.small, color: color.text_muted)
-          }
-          for (i, command) in found.enumerated() {
-            if command.group != "" && (i == 0 || found[i - 1].group != command.group) && query == "" {
-              Text(
-                command.group,
-                pad_x: space.sm,
-                pad_top: space.sm,
-                pad_bottom: space.xs,
-                font: font.caption,
+      Divider()
+      Box(pad_y: space.xs) {
+        Scroll(max_height: control.line * 9.5, pad_x: space.xs, on scroll(p) => scrolled = p.offset.y) {
+          Column(role: .list_box, label: "Commands", focus_group: .vertical) {
+            if found.is_empty {
+              Row(
+                use Entry,
+                height: control.line,
+                pad_x: space.md,
+                cursor: .auto,
                 color: color.text_muted,
-              )
+                live: .polite,
+              ) { Text("No command fits “$query”", overflow: .ellipsis) }
             }
-            Row(
-              role: .option,
-              label: command.title,
-              selected: i == at,
-              height: control.line,
-              pad_x: space.sm,
-              gap: space.md,
-              radius: radius.md,
-              font: font.small,
-              cursor: .pointer,
-              background: if i == at { color.hover } else { .clear },
-              on hover(inside) => if inside { at = i },
-              on click => start(command),
-            ) {
-              if let mark = command.icon { Icon(mark, size: control.icon, color: color.text_muted) }
-              Text(command.title, fill: true, overflow: .ellipsis)
-              if command.keys != "" { Keys(command.keys) }
+            for (i, command) in found.enumerated() {
+              if begins_group(i) && command.group != "" {
+                Row(
+                  height: control.entry,
+                  pad_x: space.md,
+                  pad_top: space.sm,
+                  font: font.caption,
+                  color: color.text_muted,
+                ) { Text(command.group, overflow: .ellipsis) }
+              } else if begins_group(i) && i > 0 {
+                Box(height: control.entry, pad_x: space.md, align: .start) { Divider(width: 100%) }
+              }
+              Row(
+                use Entry(marked: i == at),
+                role: .option,
+                label: command.title,
+                selected: i == at,
+                height: control.line,
+                pad_x: space.md,
+                gap: space.md,
+                tab_index: -1,
+                // The list can't be scrolled from here, so the marked one stays at its edge.
+                sticky: if i != at { .off } else if top_of(i) < scrolled { .top } else { .bottom },
+                z: if i == at { 1 } else { 0 },
+                on pointer_move => at = i,
+                on click => start(command),
+              ) {
+                if let mark = command.icon { Icon(mark, size: control.icon, color: color.text_muted) }
+                Box(fill: true, min_width: 0px) { EntryText(command.title, query: query) }
+                if !is_grouped && command.group != "" {
+                  Text(
+                    command.group,
+                    max_width: 140px,
+                    overflow: .ellipsis,
+                    font: font.caption,
+                    color: color.text_muted,
+                  )
+                }
+                if command.keys != "" {
+                  Keys(command.keys, color: if i == at { color.text } else { color.text_muted })
+                }
+              }
             }
           }
         }
       }
     }
   }
+}
+
+test "the arrow keys and letters choose in a list" {
+  let fruits = ["Apple", "Pear", "Plum"]
+  let view = render ListBox(label: "Fruit", items: fruits, name: f => f, value: "Apple")
+  view.find(.option, "Apple").focus()
+  view.press(.down)
+  view.type("p")
+  view.press(.home)
+  expect view.events == [.change("Pear"), .change("Plum"), .change("Apple")]
+}
+
+test "a list that opens closes with a choice" {
+  let view = render Select(label: "Plan", options: ["Free", "Team"], name: p => p, value: "Free")
+  view.find(.combo_box, "Plan").click()
+  expect view.find(.option, "Free").selected
+  view.press(.down)
+  view.press(.enter)
+  expect view.events == [.change("Team")]
+  expect !view.has(.option, "Free")
+}
+
+test "an arrow key only changes a list, and Enter decides" {
+  let view = render ListBox(label: "Fruit", items: ["Apple", "Pear"], name: s => s, value: "Apple")
+  view.find(.option, "Apple").focus()
+  view.press(.down)
+  expect view.events == [.change("Pear")]
+  view.press(.enter)
+  expect view.events == [.change("Pear"), .change("Pear"), .choose("Pear")]
+}
+
+test "a whole name counts without Enter" {
+  let view = render Combobox(label: "From", options: ["9:00", "19:30"], name: t => t, value: "9:00")
+  view.find(.text_field, "From").type("19:30")
+  view.press(.tab)
+  expect view.events == [.change("19:30")]
 }
 
 test "searching prefers starts of words" {

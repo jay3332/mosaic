@@ -4,6 +4,7 @@ use mosaic_base::Severity;
 use mosaic_check::{Checked, Project, check};
 
 use super::Finding;
+use super::check::is_foreseen;
 use crate::mistake::{File, Mistake};
 
 /// One diagnostic of a file.
@@ -11,6 +12,8 @@ use crate::mistake::{File, Mistake};
 struct Said {
     code: &'static str,
     is_warning: bool,
+    /// Whether it can be about the program around the mistake.
+    is_foreseen: bool,
     /// The file and the bytes in it.
     at: (usize, std::ops::Range<usize>),
     text: String,
@@ -22,7 +25,14 @@ fn package(files: &[File], names: impl Fn(usize) -> String) -> (Project, Vec<mos
     let ids = files
         .iter()
         .enumerate()
-        .map(|(i, file)| project.add_file(package, &names(i), file.text.as_str()))
+        .map(|(i, file)| {
+            let (path, text) = (names(i), file.text.as_str());
+            let language = path.strip_prefix("languages/");
+            match language.and_then(|name| name.strip_suffix(".toml")) {
+                Some(tag) => project.add_translations(package, tag, &path, text),
+                None => project.add_file(package, &path, text),
+            }
+        })
         .collect();
     (project, ids)
 }
@@ -34,6 +44,7 @@ fn said(project: &Project, checked: &Checked, ids: &[mosaic_base::FileId]) -> Ve
             Some(Said {
                 code: d.code,
                 is_warning: d.severity != Severity::Error,
+                is_foreseen: is_foreseen(&project.sources().file(d.span.file).text, d),
                 at: (file, d.span.start as usize..d.span.end as usize),
                 text: mosaic_base::render::text(project.sources(), d, false),
             })
@@ -68,7 +79,7 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             "watch.never_starts",
             "watch.stops_itself",
         ];
-        said.is_warning && usual.contains(&said.code)
+        said.is_foreseen || said.is_warning && usual.contains(&said.code)
     };
     let is_meant =
         |said: &Said| said.code == code && is_there(&mistake.wrong[said.at.0], &said.at.1);
@@ -89,9 +100,13 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let finding = |kind: String, said: &[Said], files: &[File]| {
         Some(Finding::new(
             kind,
-            format!("{}\n{}", source(files).trim_end(), texts(said)),
+            format!("{}\n{}", texts(said).trim_end(), source(files)),
         ))
     };
+    // A rule that prints can stand in a function that a constant calls. That tells nothing.
+    if !right.is_empty() && right.iter().all(|s| s.code == "const.not_pure") {
+        return None;
+    }
     if let Some(first) = right.first() {
         return finding(
             format!("mistake {code}: the right form is {}", first.code),
@@ -147,8 +162,8 @@ fn alone(files: &[File]) -> Vec<Said> {
     said(&project, &check(&project), &ids)
 }
 
-/// What is said about files that are changed after a first check, as in an editor. It must be the
-/// same as for a new project.
+/// What is said about files with the same names that are changed after a first check, as in an
+/// editor. It must be the same as for a new project.
 fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
     let (mut project, ids) = package(old, |i| old[i].path.clone());
     check(&project);
@@ -161,9 +176,8 @@ fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
 /// Looks at one program with a mistake by itself.
 fn judge_alone(mistake: &Mistake) -> Option<Finding> {
     let wrong = alone(&mistake.wrong);
-    let is_edit = mistake.right.len() == mistake.wrong.len()
-        && (mistake.right.iter().zip(&mistake.wrong)).all(|(old, new)| old.path == new.path);
-    if is_edit {
+    let paths = |files: &[File]| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+    if paths(&mistake.right) == paths(&mistake.wrong) {
         let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
         let (new, edited) = (
             texts(&wrong),

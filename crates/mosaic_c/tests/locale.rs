@@ -15,7 +15,7 @@ fn made(text: &str, languages: &[&str]) -> String {
     );
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -71,17 +71,16 @@ fn a_program_can_have_all_languages() {
     assert!(text.contains("uint8_t text["));
 }
 
-/// A view asks the system once, and reads the tables that the program has.
 #[test]
-fn a_view_knows_the_locale_of_the_system() {
-    let source = "app Here { window Main { Sum() } }\ncomponent Sum {\n  state n = 1234\n  Text(n.text())\n}\n";
+fn a_component_can_ask_for_the_locale_of_the_system() {
+    let source = "component Shown {\n  consume locale\n  Text(locale.tag)\n}\napp Main {\n  window Main { Shown() }\n}\n";
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
     assert!(checked.is_ok(), "{:?}", checked.diagnostics);
     let target = Target::parse("x86_64-linux-gnu").expect("a target");
     let options = Options::release(target, Optimize::Balanced);
     let output = mosaic_c::whole::translate(checked.program, project.sources(), &options, None);
-    let output = output.unwrap_or_else(|e| panic!("{e}"));
+    let output = output.expect("a program");
     let text: String = output.files.iter().map(|file| file.text.as_str()).collect();
     assert!(text.contains("{mos_locale_here(MOS_STR("), "{text}");
 }

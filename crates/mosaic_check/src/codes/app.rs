@@ -211,6 +211,21 @@ explore Hello {
 }
 "#,
     ),
+    warning(
+        "link.nowhere",
+        "The link leads nowhere",
+        "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",
+        r##"
+component Foot {
+  Link("About us", href: "about")
+}
+"##,
+        r##"
+component Foot {
+  Link("About us", href: "/about")
+}
+"##,
+    ),
     error(
         "route.none",
         "There is nothing to show in the `Router`",
@@ -301,6 +316,29 @@ test "adds" { expect 2 + 2 == 4 }
         r#"
 test "adds small numbers" { expect 1 + 1 == 2 }
 test "adds larger numbers" { expect 2 + 2 == 4 }
+"#,
+    ),
+    error(
+        "test.motion",
+        "Motion without a clock that the test can move",
+        "In a test, whatever moves is at its end at once. With `motion: true` it takes its time, and that only passes when the test says so: with `clock.advance`, `settle`, or `drag` with `over`.",
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let view = render Hello() with { motion: true }
+  expect view.text == "Hello"
+}
+"#,
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let clock = TestClock()
+  let view = render Hello() with { clock, motion: true }
+  clock.advance(100ms)
+  expect view.text == "Hello"
+}
 "#,
     ),
     error(

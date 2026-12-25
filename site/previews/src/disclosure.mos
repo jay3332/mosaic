@@ -1,0 +1,19 @@
+//! paint 354 fit
+
+export component Preview {
+  RowGroup {
+    Disclosure("Can I bring my dog?", start_open: true) {
+      Text(
+        "Yes, to the rooms on the garden side. Tell us when you book, and a blanket and a bowl are waiting.",
+        font: font.small,
+        color: color.text_muted,
+      )
+    }
+    Disclosure("When can I arrive?", text: "Also late in the evening") {
+      Text("From 15:00. The key is in the box beside the door.", font: font.small, color: color.text_muted)
+    }
+    Disclosure("Is there breakfast?", end: Badge("New")) {
+      Text("Yes, from 8 to 10 in the kitchen.", font: font.small, color: color.text_muted)
+    }
+  }
+}

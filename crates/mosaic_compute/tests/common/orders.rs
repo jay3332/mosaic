@@ -8,7 +8,7 @@ use super::{Order, Outcome, STOP, lists};
 
 /// What the runtime needs of a kernel.
 pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
-    let lists = kernel.params.iter().filter(|p| p.each);
+    let lists = kernel.params.iter().filter(|p| p.is_list());
     Shader {
         metal: kernel.metal.clone().into(),
         compute: kernel.compute.clone().into(),
@@ -28,6 +28,13 @@ pub fn shaders() -> Vec<Shader> {
         shader_of(&made.unwrap_or_else(|problems| panic!("{problems:#?}")))
     });
     kernels.collect()
+}
+
+/// The item and the reason, if a report says that only the card stopped.
+fn only_there(report: &str) -> Option<(usize, u32)> {
+    let rest = report.strip_prefix("only the card stopped: item ")?;
+    let (at, reason) = rest.split_once(", reason ")?;
+    Some((at.parse().ok()?, reason.parse().ok()?))
 }
 
 /// An order, and what it is about.
@@ -116,28 +123,37 @@ impl<'a> Tasks<'a> {
         let mut refused = 0;
         for ((task, order), outcome) in self.tasks.iter().zip(&self.orders).zip(outcomes) {
             let name = &task.case.name;
-            let stop = match outcome {
+            let (at, stop) = match outcome {
                 Outcome::Trouble(why) if why.contains("too many numbers for WebGL") => {
                     refused += 1;
                     continue;
                 }
-                Outcome::Trouble(why) => panic!("{name}: {why}"),
+                Outcome::Trouble(why) => {
+                    let (at, code) = only_there(why).unwrap_or_else(|| panic!("{name}: {why}"));
+                    (Some(at), task.made.stop(code))
+                }
                 Outcome::Words(words) if order.stops.is_none() => {
                     judge.compare_words(task.case, &task.rows, &task.made.result, words);
                     continue;
                 }
-                Outcome::Words(_) => None,
-                Outcome::Stopped(_, code, true) => task.made.stop(*code),
-                Outcome::Stopped(..) => None,
+                Outcome::Words(_) => (order.stops, None),
+                Outcome::Stopped(at, _) => (Some(*at), None),
             };
             judge.stops += 1;
             let is_right = order
                 .stops
-                .is_some_and(|at| *outcome == Outcome::Stopped(at, STOP, false));
+                .is_some_and(|at| *outcome == Outcome::Stopped(at, STOP));
             if !is_right {
                 let expected = order.stops;
+                let input = at.and_then(|at| task.rows.get(at));
+                let input = input.map(|row| {
+                    let words = task.case.inputs[*row].iter();
+                    words
+                        .map(|w| format!("{w:#x}/{:?}", f32::from_bits(*w)))
+                        .collect::<Vec<_>>()
+                });
                 judge.problems.push(format!(
-                    "{name}: {outcome:?} {stop:?} and not a stop at {expected:?}"
+                    "{name}: {outcome:?} {stop:?} and not a stop at {expected:?}, for {input:?}"
                 ));
             }
         }
@@ -183,8 +199,12 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
         all.push(("OpenGL ES", false, compute));
     }
-    all.retain_mut(|(name, _, compute)| {
+    all.retain_mut(|(name, is_card, compute)| {
         let card = compute.card_name();
+        // The Macs of GitHub are virtual, and so is what they have as a card.
+        *is_card &= !card
+            .as_ref()
+            .is_some_and(|card| card.contains("Paravirtual"));
         println!("{name}: {card:?} {:?}", compute.reports());
         card.is_some()
     });

@@ -41,7 +41,10 @@ impl Program {
             return;
         }
         for wanted in embed::windows() {
-            let there = self.views.iter().find(|view| view.item == Some(wanted.item));
+            let there = self
+                .views
+                .iter()
+                .find(|view| view.item == Some(wanted.item));
             let there = there.map(|view| view.window);
             match (wanted.open, there) {
                 (None, Some(window)) => self.close(cx, window),
@@ -70,7 +73,10 @@ impl Program {
     fn open_for(&mut self, cx: &mut Shell, item: *mut embed::Item, title: String, size: Size) {
         let usual = WindowOptions::default();
         let or = |wanted: f32, usual: f32| if wanted > 0.0 { wanted } else { usual };
-        let (width, height) = (or(size.width, usual.size.width), or(size.height, usual.size.height));
+        let (width, height) = (
+            or(size.width, usual.size.width),
+            or(size.height, usual.size.height),
+        );
         let options = WindowOptions {
             title,
             size: mosaic_shell::Size::new(width, height),

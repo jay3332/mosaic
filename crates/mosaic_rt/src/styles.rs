@@ -9,7 +9,7 @@ use mosaic_abi::{Interaction, PropId, ValueKind};
 use mosaic_scene::{Cond, Motion, Scene, StyleDef, StyleId, StyleRule, StyleValue, Value};
 
 use crate::abi::{self, App, Prop};
-use crate::convert::{large, own_motion, small, transition};
+use crate::convert::{large, small, transition};
 
 /// What a scene looks up in a theme.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -185,7 +185,7 @@ impl Sheet {
     fn wants_motion(&self, constant: u32) -> bool {
         let at = self.constant_at(constant).cast::<abi::Transition>();
         // SAFETY: the caller knows that the constant is a transition.
-        unsafe { at.as_ref() }.is_some_and(|t| own_motion(t).is_none())
+        unsafe { at.as_ref() }.is_some_and(|t| !t.motion.has)
     }
 
     /// The parts of a style as the scene takes them.

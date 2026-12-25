@@ -1,0 +1,14 @@
+//! paint 354 fit
+
+export component Preview {
+  Text {
+    Span("Nour", font: font.body.semibold)
+    " moved the picnic from "
+    Span("Saturday", strikethrough: true, color: color.text_muted)
+    " to "
+    Span("Sunday at two", font: font.body.semibold)
+    ". Bring a blanket, and write what you cook on "
+    Span("the list", href: "/picnic/list", color: color.text_accent, underline: true)
+    "."
+  }
+}

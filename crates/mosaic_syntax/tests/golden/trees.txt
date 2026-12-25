@@ -432,6 +432,33 @@ component A {
           (: bind_x (bind (. y z)))
           (arg (raw 1)))))))
 
+=== texts that are the same in every language
+const name: Words = raw "Mosaic"
+component A {
+  raw "a $b"
+  B(raw "a", title: raw "b" + c, pad: raw 1, text: if d { raw "e" } else { raw })
+  raw("f")
+  let g = [raw "h", raw """
+    i
+    """]
+}
+---
+(module
+  (const name (: Words) (raw "Mosaic"))
+  (component
+    A
+    (view (raw (str "a " b)))
+    (view
+      (call
+        B
+        (()
+          (arg (raw "a"))
+          (: title (+ (raw "b") c))
+          (: pad (raw 1))
+          (: text (if d (block (raw "e")) (else (block raw)))))))
+    (view (call raw (() (arg "f"))))
+    (view (let g (list [] (raw "h") (raw "i\n"))))))
+
 === components
 /// About it.
 export component Picker<T: Equatable + Hashable, U> {
@@ -598,6 +625,7 @@ export struct Track<T: Codable> {
   computed minutes: float = length / 1min
   mutating func rename(to: string) { title = to }
   mutating static async func odd() { }
+  static const func fixed() { }
   /// Docs.
   func describe() -> string = title
 }
@@ -618,6 +646,7 @@ export struct Track<T: Codable> {
     (computed minutes float (= (/ length 1min)))
     (func mutating rename (params (param to (: string))) (block (= title to)))
     (func async static mutating odd block)
+    (func static const fixed block)
     (func describe (docs "Docs.") (-> string) (= title))))
 
 === enums
@@ -1115,6 +1144,25 @@ func f() {
       (let d (call (. b await) ()))
       (let e (&& (< b c) (> d e))))))
 
+=== raw in a branch
+component C {
+  Box(pad: if a { raw 1px } else { raw -2px }, gap: match b { case c => raw .d  case _ { raw (e + f) } })
+  raw = 2
+}
+---
+(module
+  (component
+    C
+    (view
+      (call
+        Box
+        (()
+          (: pad (if a (block (raw 1px)) (else (block (raw (neg 2px))))))
+          (:
+            gap
+            (match b (case=> c (block (raw .d))) (case _ (block (raw (paren (+ e f))))))))))
+    (view (= raw 2))))
+
 === contextual words where they mean nothing
 func f() {
   let a = b ^ bind -count + raw (1)
@@ -1313,3 +1361,81 @@ struct D /* m */ { /// n
   (struct B (field x (docs "h") int))
   (struct C (field x int))
   (struct D (field x (docs "n") int)))
+
+=== raw strings
+const a = #"\d+ "quoted" $5 ${b}"#
+const b = ##"a "# \"##
+const c = #""#
+const d = #"""
+    a \n
+
+      $b "c"
+    """#
+const e = #"""a"b"""#
+const f = "${#"\"#}"
+---
+(module
+  (const a "\\d+ \"quoted\" $5 ${b}")
+  (const b "a \"# \\")
+  (const c "")
+  (const d "a \\n\n\n  $b \"c\"\n")
+  (const e "a\"b")
+  (const f (str "\\")))
+
+=== private members
+struct A {
+  private a: int = 1
+  private const b = 2
+  private computed c: int = 3
+  private static func d() {}
+  private: bool
+}
+service s {
+  private property a: int
+  private state b: int
+  private async computed c = d()
+  private func e()
+}
+---
+(module
+  (struct
+    A
+    (field private a int (= 1))
+    (field private bool)
+    (const b 2 private)
+    (computed private c int (= 3))
+    (func static private d block))
+  (service
+    s
+    (property a (: int) private)
+    (state b (: int) private)
+    (async-computed c (call d ()) private)
+    (func private e)))
+
+=== a try at the end of a key
+func f() {
+  let a = [b?: 1, c.d()?: 2]
+  let e = [
+    g ?? h?: 3,
+  ]
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (map [:] (: (try b) 1) (: (try (call (. c d) ())) 2)))
+      (let e (map [:] (: (?? g (try h)) 3))))))
+
+=== defaults of what a case holds
+enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
+---
+(module
+  (enum
+    Block
+    (case
+      heading
+      (param words string)
+      (param number string (= ""))
+      (param int (= 2)))
+    (case line)))

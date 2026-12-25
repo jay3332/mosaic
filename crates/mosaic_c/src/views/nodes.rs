@@ -68,7 +68,7 @@ pub(super) fn event_name(event: EventId) -> String {
 }
 
 /// The setter for a kind of value that is given by a pointer, and its type.
-fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
+pub(super) fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
     Some(match kind {
         ValueKind::Font => ("font", "mos_font"),
         ValueKind::Paint => ("paint", "mos_paint"),
@@ -122,9 +122,15 @@ impl<'c, 'p> super::Views<'c, 'p> {
             let token = &self.sheet.token_names[token];
             f.need(Item::Tokens);
             if let Some(some) = slot.some {
-                f.stmt(&format!("mos_set_bool({node}, {}, true)", at(some)), Fx::NONE);
+                f.stmt(
+                    &format!("mos_set_bool({node}, {}, true)", at(some)),
+                    Fx::NONE,
+                );
             }
-            f.stmt(&format!("mos_set_token({node}, {place}, {token})"), Fx::NONE);
+            f.stmt(
+                &format!("mos_set_token({node}, {place}, {token})"),
+                Fx::NONE,
+            );
             return;
         }
         let val = f.expr(e);
@@ -136,7 +142,10 @@ impl<'c, 'p> super::Views<'c, 'p> {
         let val = f.placed(val, ty);
         let has = f.has_value(&val, ty, true);
         if let Some(some) = slot.some {
-            f.stmt(&format!("mos_set_bool({node}, {}, {})", at(some), has.text), has.fx);
+            f.stmt(
+                &format!("mos_set_bool({node}, {}, {})", at(some), has.text),
+                has.fx,
+            );
         }
         let inside = f.inside_some(&val, ty);
         ty = self.cx.layouts.base(inner);
@@ -165,7 +174,10 @@ impl<'c, 'p> super::Views<'c, 'p> {
         let repr = self.cx.layouts.get(ty).repr.clone();
         if let Some((name, c_type)) = by_pointer(kind) {
             if repr == Repr::Color {
-                f.stmt(&format!("mos_set_color({node}, {place}, {})", val.text), val.fx);
+                f.stmt(
+                    &format!("mos_set_color({node}, {place}, {})", val.text),
+                    val.fx,
+                );
                 return;
             }
             let val = f.placed(val, ty);
@@ -254,12 +266,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Adds the handlers of a layer to a node.
-    pub(super) fn listen(
-        &mut self,
-        t: &mut Text<'v, 'c, 'p>,
-        layer: &LayerPiece<'p>,
-        place: &str,
-    ) {
+    pub(super) fn listen(&mut self, t: &mut Text<'v, 'c, 'p>, layer: &LayerPiece<'p>, place: &str) {
         let mut entries = Vec::new();
         for handler in layer.handlers {
             let HandlerEvent::Scene(event) = handler.event else {
@@ -367,10 +374,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             return self.without_result(t, func, format!("{name}({})", args.join(", ")));
         }
         if cx.is_unit(f.ret) {
-            return format!(
-                "mos_task_own(&self->inst, {name}({}))",
-                args.join(", ")
-            );
+            return format!("mos_task_own(&self->inst, {name}({}))", args.join(", "));
         }
         // Nobody wants the result.
         let c_type = t.ty(f.ret);
@@ -446,8 +450,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             match slot.source {
                 From::Code { code, expr } => {
                     let (program, may_miss) = (self.views.cx.program, slot.some.is_some());
-                    let bits =
-                        self.bits(&reads::of_slot(program, self.plan.id, expr, may_miss));
+                    let bits = self.bits(&reads::of_slot(program, self.plan.id, expr, may_miss));
                     let site = self.site();
                     let views = self.views;
                     let body = t.aside(deeper, |t| {
@@ -496,7 +499,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             self.slot_when(t, bits, when, &body);
             return;
         }
-        self.with_theme(t, theme, when, &|theme| format!("mos_node_theme({place}, {theme})"));
+        self.with_theme(t, theme, when, &|theme| {
+            format!("mos_node_theme({place}, {theme})")
+        });
     }
 
     /// Goes into a view with a theme that code looks at, whose number is given back for [`Writer::leave_spot`].
@@ -548,7 +553,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn end_spot(&self, t: &mut Text<'v, 'c, 'p>, layer: &LayerPiece<'p>) {
         if let Some(spot) = layer.spot {
             let (var, field) = (self.frame().var(), &self.plan.spots[spot].field);
-            t.line(&format!("mos_around_leave(&{var}->{field}, &{var}->link_{field});"));
+            t.line(&format!(
+                "mos_around_leave(&{var}->{field}, &{var}->link_{field});"
+            ));
         }
     }
 
@@ -567,10 +574,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let body = t.aside(usize::from(when != When::New), |t| {
             t.code(&site, theme, &mut |f| {
                 let val = f.wanted(&theme.expr, Want::Lent);
-                let is_optional = matches!(
-                    cx.program.types.get(cx.layouts.base(ty)),
-                    Ty::Optional(_)
-                );
+                let is_optional =
+                    matches!(cx.program.types.get(cx.layouts.base(ty)), Ty::Optional(_));
                 let text = if is_optional {
                     let has = f.has_value(&val, ty, true);
                     let inside = f.inside_some(&val, ty);
@@ -603,10 +608,15 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             && self.plan.uses_size
             && matches!(self.plan.comp.kind, CompKind::View)
             && self.frame().yields == Yield::One
-            && matches!(super::choice::root_piece(&self.frame().views), Some(Piece::Node(_)))
+            && matches!(
+                super::choice::root_piece(&self.frame().views),
+                Some(Piece::Node(_))
+            )
         {
             let (width, height) = self.plan.sides;
-            t.line(&format!("mos_node_watch_size(f->root, self, {width}, {height});"));
+            t.line(&format!(
+                "mos_node_watch_size(f->root, self, {width}, {height});"
+            ));
         }
     }
 

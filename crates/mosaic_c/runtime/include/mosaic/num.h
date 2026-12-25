@@ -141,12 +141,28 @@ MOS_UNSIGNED(u16, uint16_t, 16)
 MOS_UNSIGNED(u32, uint32_t, 32)
 MOS_UNSIGNED(u64, uint64_t, 64)
 
-MOS_INLINE int32_t mos_wrapping_add(int32_t a, int32_t b) { return (int32_t)((uint32_t)a + (uint32_t)b); }
-MOS_INLINE int32_t mos_wrapping_sub(int32_t a, int32_t b) { return (int32_t)((uint32_t)a - (uint32_t)b); }
-MOS_INLINE int32_t mos_wrapping_mul(int32_t a, int32_t b) { return (int32_t)((uint32_t)a * (uint32_t)b); }
-MOS_INLINE int32_t mos_fit_i32(int64_t x) { return x > INT32_MAX ? INT32_MAX : x < INT32_MIN ? INT32_MIN : (int32_t)x; }
-MOS_INLINE int32_t mos_saturating_add(int32_t a, int32_t b) { return mos_fit_i32((int64_t)a + b); }
-MOS_INLINE int32_t mos_saturating_sub(int32_t a, int32_t b) { return mos_fit_i32((int64_t)a - b); }
+// The bits that fit, or the nearest number that does. `W` is unsigned and at least as large as `unsigned`, because C makes smaller numbers
+// an `int` before it multiplies them, which could overflow.
+#define MOS_FITTING(S, T, W, Least, Greatest) \
+  MOS_INLINE T mos_wrapping_add_##S(T a, T b) { return (T)((W)a + (W)b); } \
+  MOS_INLINE T mos_wrapping_sub_##S(T a, T b) { return (T)((W)a - (W)b); } \
+  MOS_INLINE T mos_wrapping_mul_##S(T a, T b) { return (T)((W)a * (W)b); } \
+  MOS_INLINE T mos_saturating_add_##S(T a, T b) { \
+    if (b > 0) return a > Greatest - b ? Greatest : (T)(a + b); \
+    return a < Least - b ? Least : (T)(a + b); \
+  } \
+  MOS_INLINE T mos_saturating_sub_##S(T a, T b) { \
+    if (b > 0) return a < Least + b ? Least : (T)(a - b); \
+    return a > Greatest + b ? Greatest : (T)(a - b); \
+  }
+MOS_FITTING(i8, int8_t, uint32_t, INT8_MIN, INT8_MAX)
+MOS_FITTING(i16, int16_t, uint32_t, INT16_MIN, INT16_MAX)
+MOS_FITTING(i32, int32_t, uint32_t, INT32_MIN, INT32_MAX)
+MOS_FITTING(i64, int64_t, uint64_t, INT64_MIN, INT64_MAX)
+MOS_FITTING(u8, uint8_t, uint32_t, 0, UINT8_MAX)
+MOS_FITTING(u16, uint16_t, uint32_t, 0, UINT16_MAX)
+MOS_FITTING(u32, uint32_t, uint32_t, 0, UINT32_MAX)
+MOS_FITTING(u64, uint64_t, uint64_t, 0, UINT64_MAX)
 MOS_INLINE uint8_t mos_clamped_u8(int32_t x) { return x < 0 ? 0 : x > 255 ? 255 : (uint8_t)x; }
 
 // `float` to `int`: the result, or the program stops. Halves go away from zero.
@@ -228,6 +244,20 @@ MOS_INLINE bool mos_same_f64(double a, double b) {
   memcpy(&x, &a, sizeof x), memcpy(&y, &b, sizeof y);
   return x == y || (a != a && b != b);
 }
+
+// The bits of a number, and the number with these bits.
+MOS_INLINE uint32_t mos_f32_bits(float x) {
+  uint32_t bits;
+  memcpy(&bits, &x, sizeof bits);
+  return bits;
+}
+MOS_INLINE float mos_f32_from_bits(uint32_t bits) {
+  float x;
+  memcpy(&x, &bits, sizeof x);
+  return x;
+}
+// The upper half of a product.
+MOS_INLINE int32_t mos_mul_high(int32_t a, int32_t b) { return (int32_t)((int64_t)a * b >> 32); }
 
 // The order of numbers in tuples and the like: -1, 0 or 1, and 2 when one is NaN, which is neither before nor after.
 MOS_INLINE int mos_order_f64(double a, double b) { return a < b ? -1 : a > b ? 1 : a == b ? 0 : 2; }

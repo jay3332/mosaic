@@ -262,7 +262,10 @@ impl Groups {
 
 /// Whether a term is a name, a call or a count, and not the result of an operation on others.
 pub(super) fn is_leaf(terms: &Terms, term: Term) -> bool {
-    matches!(terms.node(term), Node::Name(_) | Node::Unknown(..) | Node::Count(_))
+    matches!(
+        terms.node(term),
+        Node::Name(_) | Node::Unknown(..) | Node::Count(_)
+    )
 }
 
 /// The values in some terms that arithmetic can't look into.

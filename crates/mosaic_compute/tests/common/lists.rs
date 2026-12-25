@@ -20,7 +20,7 @@ pub const MOST_CARD_ROUNDS: u32 = 1_048_576;
 pub const SOURCE: &str = "
 export func step(x: int, by: int) -> int {
   var y = x
-  for i in 0..<20 { y = wrapping_add(wrapping_mul(y, by), i) }
+  for i in 0..<20 { y = y.wrapping_mul(by).wrapping_add(i) }
   return y
 }
 
@@ -31,11 +31,11 @@ export func checked(x: int, most: int) -> int {
 
 export func rounds(count: int, end: int) -> int {
   var sum = 0
-  for i in 0..<count { sum = wrapping_add(sum, i % 7) }
+  for i in 0..<count { sum = sum.wrapping_add(i % 7) }
   return sum
 }
 
-export func pair(a: int, b: Color) -> (int, Color, bool, int, int) = (a, b, a > 5, wrapping_mul(a, a), b.red)
+export func pair(a: int, b: Color) -> (int, Color, bool, int, int) = (a, b, a > 5, a.wrapping_mul(a), b.red)
 ";
 
 fn step(x: u32, by: u32) -> u32 {
@@ -124,14 +124,10 @@ pub async fn the_first_item_that_stops(
             assert!(all.iter().all(|x| *x == 2));
             return;
         }
-        let (at, place) = (first as usize, Place::Processor);
+        let at = first as usize;
         assert_eq!(
             result.err(),
-            Some(Error::Stopped {
-                at,
-                code: 42,
-                place
-            }),
+            Some(Error::Stopped { at, code: 42 }),
             "{name}"
         );
     }

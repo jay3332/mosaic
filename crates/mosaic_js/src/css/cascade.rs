@@ -807,6 +807,7 @@ fn initial(name: &str) -> &'static str {
         | "text-align"
         | "letter-spacing"
         | "font-variant-numeric"
+        | "font-variant-ligatures"
         | "--ring"
         | "--caret"
         | "--hint"

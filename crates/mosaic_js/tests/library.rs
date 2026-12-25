@@ -24,7 +24,7 @@ use common::values::Writer;
 /// Compiles a project, or says what is wrong with it.
 fn compile(project: &Project) -> Result<Program, String> {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         return Err(mosaic_base::render::text(project.sources(), found, false));
     }
     let options = MonoOptions {
@@ -32,6 +32,24 @@ fn compile(project: &Project) -> Result<Program, String> {
         ..Default::default()
     };
     mono_with(checked.program, &options).map_err(|e| format!("{e:?}"))
+}
+
+/// Tests made into functions, as a program without tests leaves them out.
+fn functions_of_tests(source: &str) -> String {
+    let mut changed = String::new();
+    let mut count = 0;
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            changed += &format!("func test_{count}() {{");
+            count += 1;
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
+        } else {
+            changed += line;
+        }
+        changed.push('\n');
+    }
+    changed
 }
 
 /// Functions that make something as big as an argument says.
@@ -44,6 +62,19 @@ const MAKES_BIG: &[&str] = &[
     "range",
     "table",
 ];
+
+/// Whether both say that a text is no JSON, which every browser does in its own words.
+fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
+    let is_error = |end: &End| matches!(end, End::Value(text) if text.starts_with(".1("));
+    let words = |end: &End| matches!(end, End::Value(text) if text.contains(":unexpected '") || text.contains(":the text ends too early"));
+    call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
+}
+
+/// Whether a function goes through all letters that have another case. Which ones do is up to the version of Unicode, and
+/// every browser has its own.
+fn is_about_all_cases(call: &str) -> bool {
+    call.starts_with("other_cases(") || call.starts_with("Reader.this(")
+}
 
 /// The functions that ask for something of a theme, themselves or through others. Those belong to views.
 fn themed(program: &Program) -> BitSet {
@@ -215,7 +246,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b
+                            a == b || is_no_json(shown, a, b) || is_about_all_cases(shown)
                         }
                     };
                 if !is_same {
@@ -274,57 +305,111 @@ macro_rules! library {
 
 #[test]
 fn text() {
-    let source = include_str!(library!("text.mos"));
+    let source = functions_of_tests(include_str!(library!("text.mos")));
     check("text", &Project::single("text.mos", source));
 }
 
 #[test]
+fn private_members() {
+    let mut project = Project::new();
+    let package = project.add_package("example", "");
+    let declared = include_str!(library!("private.mos"));
+    project.add_file(package, "private_members.mos", declared);
+    let user = include_str!(library!("private_user.mos"));
+    project.add_file(package, "private_user.mos", user);
+    check("private_members", &project);
+}
+
+#[test]
 fn numbers() {
-    let source = include_str!(library!("numbers.mos"));
+    let source = functions_of_tests(include_str!(library!("numbers.mos")));
     check("numbers", &Project::single("numbers.mos", source));
 }
 
 /// Numbers, dates, times, units and lists in many languages.
 #[test]
 fn locale() {
-    let source = include_str!(library!("locale.mos"));
+    let source = functions_of_tests(include_str!(library!("locale.mos")));
     check("locale", &Project::single("locale.mos", source));
 }
 
 #[test]
 fn collections() {
-    let source = include_str!(library!("collections.mos"));
+    let source = functions_of_tests(include_str!(library!("collections.mos")));
     check("collections", &Project::single("collections.mos", source));
 }
 
 #[test]
 fn positions() {
-    let source = include_str!(library!("positions.mos"));
+    let source = functions_of_tests(include_str!(library!("positions.mos")));
     check("positions", &Project::single("positions.mos", source));
 }
 
 #[test]
 fn angles() {
-    let source = include_str!(library!("angles.mos"));
+    let source = functions_of_tests(include_str!(library!("angles.mos")));
     check("angles", &Project::single("angles.mos", source));
 }
 
 #[test]
+fn vectors() {
+    let source = functions_of_tests(include_str!(library!("vectors.mos")));
+    check("vectors", &Project::single("vectors.mos", source));
+}
+
+#[test]
+fn types_that_follow() {
+    let source = functions_of_tests(include_str!(library!("follow.mos")));
+    check("follow", &Project::single("follow.mos", source));
+}
+
+#[test]
 fn optional() {
-    let source = include_str!(library!("optional.mos"));
+    let source = functions_of_tests(include_str!(library!("optional.mos")));
     check("optional", &Project::single("optional.mos", source));
 }
 
 #[test]
 fn regex() {
-    let source = include_str!(library!("regex.mos"));
+    let source = functions_of_tests(include_str!(library!("regex.mos")));
     check("regex", &Project::single("regex.mos", source));
 }
 
 #[test]
 fn json() {
-    let source = include_str!(library!("json.mos"));
+    let source = functions_of_tests(include_str!(library!("json.mos")));
     check("json", &Project::single("json.mos", source));
+}
+
+/// Texts with translations, which the checker puts into the program.
+#[test]
+fn words() {
+    let mut project = Project::new();
+    let package = project.add_package("words", "");
+    let source = include_str!(library!("words/main.mos"));
+    project.add_file(package, "words.mos", source);
+    for (tag, file) in [
+        ("en", include_str!(library!("words/languages/en.toml"))),
+        (
+            "en-GB",
+            include_str!(library!("words/languages/en-GB.toml")),
+        ),
+        ("de", include_str!(library!("words/languages/de.toml"))),
+        (
+            "de-AT",
+            include_str!(library!("words/languages/de-AT.toml")),
+        ),
+        ("ru", include_str!(library!("words/languages/ru.toml"))),
+    ] {
+        project.add_translations(package, tag, &format!("languages/{tag}.toml"), file);
+    }
+    check("words", &project);
+}
+
+#[test]
+fn drawing() {
+    let source = functions_of_tests(include_str!(library!("drawing.mos")));
+    check("drawing", &Project::single("drawing.mos", source));
 }
 
 /// Functions that use the generic ones of the library with all kinds of types.

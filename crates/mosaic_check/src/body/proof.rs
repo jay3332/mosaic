@@ -510,8 +510,7 @@ impl<'a> Body<'_, 'a> {
                 )
             };
             diagnostic = diagnostic.note(note);
-        } else if misfit.verdict == Verdict::Sometimes
-            && matches!(value.kind, ExprKind::Binary(..))
+        } else if misfit.verdict == Verdict::Sometimes && matches!(value.kind, ExprKind::Binary(..))
         {
             let what = match self.c.kind(self.c.underlying(value.ty)) {
                 Ty::Int(_) => Some("a product or quotient of two variables"),
@@ -519,7 +518,9 @@ impl<'a> Body<'_, 'a> {
                 _ => None,
             };
             if let Some(what) = what {
-                diagnostic = diagnostic.note(format!("what {what} can give isn't worked out while compiling"));
+                diagnostic = diagnostic.note(format!(
+                    "what {what} can give isn't worked out while compiling"
+                ));
             }
         }
         let literal = |n: Number| self.number_literal(n, value.ty);
@@ -676,7 +677,7 @@ pub(crate) fn has_errors(e: &Expr) -> bool {
 }
 
 /// Whether an expression only has constants, pure operations on them, and names for parts of it.
-fn is_constant(e: &Expr) -> bool {
+pub(super) fn is_constant(e: &Expr) -> bool {
     let mut own = Vec::new();
     let mut used = Vec::new();
     let mut constant = true;

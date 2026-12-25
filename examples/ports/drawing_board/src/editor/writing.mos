@@ -1,0 +1,368 @@
+//! The text tool, and the text that is being written.
+
+import editor.editor.{Editor, Held, Touch, Writing}
+import elements.board.{Board}
+import elements.element.{Element, Words}
+import elements.labels.{size_for_label}
+import elements.selection.{Selection}
+import elements.text.{Family, Letters, line_height_of, tidy}
+import vec.{Vec}
+
+/// So close to the middle of a shape, a text goes into it.
+const to_center = 30.0
+/// A pull that is longer decides the width of a text, on the screen.
+const least_width = 36.0
+
+/// What the text tool finds at a place.
+export enum Spot {
+  case text(string)
+  case shape(string)
+  case free
+}
+
+export extend Editor {
+  /// The text that a click would change, also the one inside of a shape.
+  func text_at(place: Vec) -> Element? {
+    let top = under(place).first else { return none }
+    if top.kind == .text { return top }
+    return if board.hits_label(top, place) { board.label_of(top) } else { none }
+  }
+
+  func center_of(shape: Element) -> Vec =
+    if shape.kind == .arrow { board.middle_of(shape) } else { board.center(shape) }
+
+  /// The shape at a place that can have a text. Shapes that can be seen through let the ones behind them count, and
+  /// the smallest whose middle is near wins. A locked one has no text, but still hides what is behind it.
+  func shape_at(place: Vec) -> Element? {
+    var found: List<Element> = []
+    for e in board.all.reversed() {
+      if e.is_label { continue }
+      if e.kind == .arrow {
+        let reach = max(8.0 / camera.zoom, 1.0)
+        if !board.hits(e, place, reach: reach) && !board.hits_label(e, place, reach: reach / 2.0) { continue }
+      } else if !board.frame(e).contains(place) {
+        continue
+      }
+      if e.kind.holds_text && !e.is_locked { found.push(e) }
+      if e.kind == .arrow || e.has_fill { break }
+    }
+    let size = (e: Element) => if e.kind == .arrow { 0.0 } else { e.width * e.height }
+    return found.filter(e => center_of(e).distance(place) < to_center).min_by(size) ?? found.first
+  }
+
+  func spot_at(place: Vec, held: Held) -> Spot {
+    if let text = text_at(place) { return .text(text.id) }
+    if !held.control {
+      if let shape = shape_at(place) {
+        if board.label_of(shape) == none && center_of(shape).distance(place) < to_center {
+          return .shape(shape.id)
+        }
+      }
+    }
+    return .free
+  }
+
+  mutating func press_to_write(touch: Touch) {
+    select_none()
+    act = .placing_text
+  }
+
+  /// Pulls the width of a text that isn't written yet.
+  mutating func place_text(touch: Touch) {
+    let way = touch.place.x - grab.touch.place.x
+    if new == none {
+      if way.abs() <= least_width { return }
+      if let .text(_) = spot_at(camera.on_board(grab.touch.place), grab.touch.held) { return }
+      new = put_text(camera.on_board(grab.touch.place))
+    }
+    let words = board.get(new)?.words ?? Words()
+    let least = board.letters.line_width(" ", words) + 10.0
+    let from = camera.on_board(grab.touch.place).x
+    let pulled = camera.on_board(touch.place).x - from
+    let width = max(if touch.held.alt { pulled.abs() * 2.0 } else { pulled.abs() }, least)
+    let left = if touch.held.alt {
+      from - width / 2.0
+    } else {
+      if pulled < 0.0 { from - width } else { from }
+    }
+    board.change(new ?? "", e => e.with(x: left, width: width, words: e.words.with(is_loose: false)))
+  }
+
+  mutating func release_text(touch: Touch) {
+    let place = camera.on_board(grab.touch.place)
+    rest()
+    if let id = new {
+      new = none
+      return write_in(id, is_new: true)
+    }
+    match spot_at(place, touch.held) {
+      case text(id) => write_in(id)
+      case shape(id) => write_in_shape(id)
+      case free => write_in(put_text(place), is_new: true)
+    }
+  }
+
+  /// An empty text whose first line is at the pointer.
+  mutating func put_text(place: Vec) -> string {
+    let line = style.size * line_height_of(style.font)
+    let at = if has_grid {
+      Vec((place.x / grid).floored() * grid, (place.y / grid).floored() * grid)
+    } else {
+      Vec(place.x, place.y - line / 2.0)
+    }
+    let element = style.element(.text, at: at, id: dice.id(), seed: dice.seed())
+    board.put(element.with(height: line))
+    return element.id
+  }
+
+  /// Writes in the middle of a shape. A shape that is too small for a line grows.
+  mutating func write_in_shape(id: string) {
+    let shape = board.get(id) else { return }
+    if let label = shape.label { return write_in(label) }
+    let element = style.element(.text, at: shape.at, id: dice.id(), seed: dice.seed())
+    let words = element.words
+    if shape.kind != .arrow {
+      let wide = max(shape.width, board.letters.line_width("W", words) + 10.0)
+      let high = max(shape.height, size_for_label(words.size * words.line_height, .rectangle))
+      board.change(id, e => e.sized(wide, high, keeps: .zero))
+    }
+    let label = element.with(
+      groups: shape.groups,
+      words: words.with(
+        container: id,
+        across: .center,
+        down: .center,
+        along: if shape.kind == .arrow { 0.5 } else { none },
+      ),
+    )
+    let order = board.all
+    let at = (order.find_index(e => e.id == id) ?? 0) + 1
+    board = board.ordered(order.take(at).concat([label]).concat(order.drop(at)))
+    board.change(id, e => e.with(label: label.id))
+    write_in(label.id, is_new: true)
+  }
+
+  mutating func write_in(id: string, is_new: bool = false) {
+    let text = board.get(id) else { return }
+    select_none()
+    let shape = board.container_of(text)
+    writing = Writing(id, is_new, height: if let around = shape { height_without_text(around) } else { none })
+    board.relabel(id, height: writing?.height)
+    if text.words.container == none && text.words.is_loose { keep_side(id, text.width) }
+  }
+
+  /// Every letter that is typed comes here.
+  mutating func write(typed: string) {
+    let now = writing else { return }
+    let text = board.get(now.id) else { return }
+    let original = tidy(typed)
+    var next = text.with(words: text.words.with(original: original))
+    if next.words.container == none && next.words.is_loose {
+      if board.letters.size(original, next.words).x > longest_line {
+        next = next.with(width: longest_line, words: next.words.with(is_loose: false))
+      }
+    }
+    let old = Vec(text.width, 0.0)
+    board.put(next)
+    board.relabel(now.id, height: now.height)
+    if text.words.container == none && next.words.is_loose { keep_side(now.id, old.x) }
+    if let shape = text.words.container { board.follow(shape) }
+  }
+
+  /// A text that grows keeps the side or the middle that its lines start from.
+  mutating func keep_side(id: string, width: float) {
+    board.change(id, e => match e.words.across {
+      case start => e
+      case center => e.with(x: e.x + (width - e.width) / 2.0)
+      case end => e.with(x: e.x + width - e.width)
+    })
+  }
+
+  /// Takes the widths of characters that were measured, and sets the texts again that have them.
+  mutating func learn(widths: Map<Family, Map<string, float>>) {
+    var known = board.letters.measured
+    for (family, found) in widths.entries {
+      var all = known[family] ?? [:]
+      for (character, width) in found.entries { all[character] = width }
+      known[family] = all
+    }
+    board = board.with(letters: Letters(known))
+    for text in board.all.filter(e => e.kind == .text) {
+      let found = widths[Family.of(text.words.font)] ?? [:]
+      if !text.words.original.graphemes().any(c => found.contains(c)) { continue }
+      board.remeasure(text.id)
+      if text.words.is_loose && !text.is_label { keep_side(text.id, text.width) }
+    }
+    if writing == none { recorded = moment }
+  }
+
+  /// Ends writing. An empty text goes. With a key, the text or its shape is selected then.
+  mutating func finish_writing(by_key: bool = false) {
+    let now = writing else { return }
+    writing = none
+    let text = board.get(now.id) else { return }
+    let is_empty = text.words.original.trim() == ""
+    if is_empty { board.remove([now.id]) }
+    let has_shape = text.words.container != none
+    if let shape = text.words.container { remember_growth(shape, from: now.height ?? 0.0) }
+    if by_key && !keeps_tool && (has_shape || !is_empty) { select_one(text.words.container ?? now.id) }
+    if is_empty && now.is_new { pass_over() } else { commit() }
+  }
+
+  /// A double click: opens a group, edits a line, or writes.
+  mutating func double_click(touch: Touch) {
+    if tool != .selection || touch.held.alt || is_busy || writing != none { return }
+    let place = camera.on_board(touch.place)
+    let hit = under(place).first
+    if let element = single {
+      if element.kind.is_linear && hit?.id == element.id && !element.is_elbow {
+        if element.kind == .line || touch.held.control {
+          if !is_editing_line { toggle_line() }
+          return
+        }
+      }
+    }
+    if is_editing_line { return }
+    if let element = hit {
+      if let group = selection.group_of(element) {
+        select(Selection.of([element.id]).with(open: group))
+        return commit()
+      }
+    }
+    if let text = text_at(place) { return write_in(text.id) }
+    if !touch.held.control {
+      if let shape = if single?.kind.holds_text == true { single } else { shape_at(place) } {
+        let is_near = center_of(shape).distance(place) < to_center
+        let reach = max(8.0 / camera.zoom, 1.0)
+        if is_near || shape.label != none || shape.has_fill || board.hits(shape, place, reach: reach) {
+          return write_in_shape(shape.id)
+        }
+      }
+    }
+    write_in(put_text(place), is_new: true)
+  }
+
+  /// Enter writes in the only selected element.
+  mutating func write_in_selected() {
+    let element = single else { return }
+    if element.is_locked { return }
+    if element.kind == .text { return write_in(element.id) }
+    if element.kind.holds_text { write_in_shape(element.id) }
+  }
+}
+
+func editor_with(elements: List<Element>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(elements))
+  return editor
+}
+
+func click(editor: Editor, x: float, y: float) -> Editor {
+  var next = editor
+  next.press(Touch(Vec(x, y)))
+  next.release(Touch(Vec(x, y)))
+  return next
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 60.0)
+
+test "should create text element at the pointer" {
+  var editor = editor_with([])
+  editor.take(.text)
+  editor = click(editor, 100.0, 200.0)
+  expect editor.tool == .selection && editor.writing?.is_new == true
+  editor.write("Hello")
+  editor.finish_writing(by_key: true)
+  let text = editor.board.all[0]
+  expect text.at == Vec(100.0, 187.5) && text.words.text == "Hello" && text.height == 25.0
+  expect editor.chosen == [text.id] && editor.history.past.count == 1
+}
+
+test "an empty text goes without a step" {
+  var editor = editor_with([])
+  editor.take(.text)
+  editor = click(editor, 100.0, 200.0)
+  editor.write("  ")
+  editor.finish_writing()
+  expect editor.board.all.is_empty && editor.history.past.is_empty
+}
+
+test "should bind text to container when double clicked on center of container" {
+  var editor = editor_with([card])
+  editor.double_click(Touch(Vec(50.0, 30.0)))
+  editor.write("Hello World!")
+  editor.finish_writing(by_key: true)
+  let label = editor.board.label_of(editor.board.get("card") ?? card)
+  expect label?.words.across == .center && label?.words.container == "card"
+  expect editor.chosen == ["card"]
+  expect editor.board.all.map(e => e.id) == ["card", label?.id ?? ""]
+}
+
+test "should shrink the shape again when the text gets shorter" {
+  var editor = editor_with([card])
+  editor.write_in_shape("card")
+  editor.write("one two three four five six seven eight nine ten")
+  expect (editor.board.get("card")?.height ?? 0.0) > 100.0
+  editor.write("one")
+  expect editor.board.get("card")?.height == 60.0
+}
+
+test "a shape remembers its height until somebody resizes it" {
+  var editor = editor_with([card])
+  editor.write_in_shape("card")
+  editor.write("one two three four five six seven eight nine ten")
+  editor.finish_writing(by_key: true)
+  let label = editor.board.all[1].id
+  let high = editor.board.get("card")?.height ?? 0.0
+  // A second time, it still shrinks to the height that it was drawn with.
+  editor.write_in(label)
+  editor.write("one")
+  expect editor.board.get("card")?.height == 60.0
+  editor.write("one two three four five six seven eight nine ten")
+  editor.finish_writing(by_key: true)
+  var other = editor
+  other.unbind_text()
+  expect other.board.get("card")?.height == 60.0
+  // After a change of the size, the new height counts.
+  editor.board.change("card", e => e.with(height: high + 50.0))
+  editor.write_in(label)
+  editor.write("one")
+  expect editor.board.get("card")?.height == high + 50.0
+}
+
+test "should not bind text to container far from its center, or with Control" {
+  var editor = editor_with([card.with(width: 400.0, height: 400.0)])
+  if let .shape(_) = editor.spot_at(Vec(20.0, 20.0), Held()) { expect false }
+  if let .shape(id) = editor.spot_at(Vec(190.0, 210.0), Held()) {
+    expect id == "card"
+  } else {
+    expect false
+  }
+  if let .shape(_) = editor.spot_at(Vec(190.0, 210.0), Held(control: true)) { expect false }
+}
+
+test "the innermost shape gets the text" {
+  let small = card.with(id: "small", x: 10.0, y: 10.0, width: 80.0, height: 40.0)
+  let editor = editor_with([small, card])
+  expect editor.shape_at(Vec(50.0, 30.0))?.id == "small"
+}
+
+test "a pull with the text tool decides the width" {
+  var editor = editor_with([])
+  editor.take(.text)
+  editor.press(Touch(Vec(100.0, 100.0)))
+  editor.move(Touch(Vec(300.0, 110.0)))
+  editor.release(Touch(Vec(300.0, 110.0)))
+  editor.write("a long text that needs more than one line")
+  let text = editor.board.all[0]
+  expect text.width == 200.0 && !text.words.is_loose && text.words.lines.count > 1
+}
+
+test "aligned text grows to the other side" {
+  var editor = editor_with([])
+  editor.style = editor.style.with(across: .end)
+  editor.write_in(editor.put_text(Vec(100.0, 100.0)), is_new: true)
+  editor.write("abc")
+  let text = editor.board.all[0]
+  expect (text.x + text.width - 100.0).abs() < 0.0001
+}

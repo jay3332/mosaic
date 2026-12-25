@@ -87,7 +87,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("syntax.encoding", "A source file is text in UTF-8."),
     (
         "syntax.escape",
-        "Escapes are `\\n \\r \\t \\\\ \\\" \\' \\0 \\$ \\u{…}`.",
+        "Escapes are `\\n \\r \\t \\\\ \\\" \\' \\0 \\$ \\u{…}`. In `#\"…\"#` nothing is special.",
     ),
     (
         "syntax.event",
@@ -168,7 +168,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.mode",
-        "`raw` and `bind` stand right after the name of an argument: `value: bind query`.",
+        "`raw` and `bind` stand in front of a whole value: `value: bind query`, `pad: raw 7px`.",
     ),
     (
         "syntax.modifier",
@@ -275,7 +275,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("syntax.unexpected", "This doesn't belong here."),
     (
         "syntax.unit",
-        "The units are `px fr deg ms s min h % x kb mb`, right after the number.",
+        "The units are `px fr deg ms s min h % x b kb mb gb`, right after the number.",
     ),
     (
         "syntax.unwrap",
@@ -283,7 +283,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.visibility",
-        "Everything is private to its file unless it has `export`.",
+        "Items are private to their file unless they have `export`, and members are as visible as their type unless they have `private`.",
     ),
     (
         "syntax.watch",

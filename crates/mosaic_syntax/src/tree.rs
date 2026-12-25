@@ -232,7 +232,9 @@ impl From<&Func> for Tree {
             .at(func.span)
             .flag(func.is_async, "async")
             .flag(func.is_static, "static")
+            .flag(func.is_const, "const")
             .flag(func.is_mutating, "mutating")
+            .flag(func.is_private, "private")
             .flag(func.is_pure, "pure")
             .flag(func.is_intrinsic, "intrinsic")
             .with(&func.name)
@@ -274,6 +276,7 @@ impl From<&Param> for Tree {
 impl From<&Field> for Tree {
     fn from(field: &Field) -> Self {
         Tree::new("field")
+            .flag(field.is_private, "private")
             .with(&field.name)
             .docs(field.docs.as_ref())
             .with(&field.ty)
@@ -284,14 +287,22 @@ impl From<&Field> for Tree {
 impl From<&TypeMember> for Tree {
     fn from(member: &TypeMember) -> Self {
         match member {
-            TypeMember::Const(docs, c) => constant("const", c).docs(docs.as_ref()),
+            TypeMember::Const {
+                docs,
+                is_private,
+                decl,
+            } => constant("const", decl)
+                .flag(*is_private, "private")
+                .docs(docs.as_ref()),
             TypeMember::Computed {
                 docs,
+                is_private,
                 is_intrinsic,
                 name,
                 ty,
                 value,
             } => Tree::new("computed")
+                .flag(*is_private, "private")
                 .flag(*is_intrinsic, "intrinsic")
                 .with(name)
                 .docs(docs.as_ref())
@@ -317,9 +328,14 @@ impl From<&Case> for Tree {
         Tree::new("case")
             .with(&case.name)
             .docs(case.docs.as_ref())
-            .all(case.payload.iter().map(|(name, ty)| match name {
-                Some(name) => Tree::new("param").with(name).with(ty),
-                None => ty.into(),
+            .all(case.payload.iter().map(|part| {
+                if part.name.is_none() && part.default.is_none() {
+                    return (&part.ty).into();
+                }
+                Tree::new("param")
+                    .all(&part.name)
+                    .with(&part.ty)
+                    .group("=", &part.default)
             }))
     }
 }
@@ -387,6 +403,13 @@ impl From<&Member> for Tree {
                 },
                 decl,
             ),
+            MemberKind::Open {
+                is_computed,
+                name,
+                ty,
+            } => Tree::new(if *is_computed { "computed" } else { "state" })
+                .with(name)
+                .group(":", [ty]),
             MemberKind::Consume(names) => Tree::new("consume").all(names),
             MemberKind::Watch { value, needs, body } => {
                 Tree::new(if body.is_bare() { "watch=>" } else { "watch" })
@@ -403,7 +426,9 @@ impl From<&Member> for Tree {
             MemberKind::Spec(s) => s.into(),
             MemberKind::View(s) => Tree::new("view").with(s),
         };
-        tree.docs(member.docs.as_ref()).at(member.span)
+        tree.flag(member.is_private, "private")
+            .docs(member.docs.as_ref())
+            .at(member.span)
     }
 }
 
@@ -765,6 +790,7 @@ impl From<&Expr> for Tree {
             ),
             ExprKind::Tuple(parts) => Tree::new("tuple").all(parts),
             ExprKind::Paren(inner) => Tree::new("paren").with(&**inner),
+            ExprKind::Raw(inner) => Tree::new("raw").with(&**inner),
             ExprKind::Unary(op, inner) => Tree::new(match op {
                 UnaryOp::Not => "!",
                 UnaryOp::Neg => "neg",

@@ -1,14 +1,16 @@
 //! Foreign code, kernels, exploration and apps.
 
+use std::collections::HashSet;
+
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
 use super::expr::RANGE;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
-    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Ident, Kernel, StrLit,
-    StrPart, Window,
+    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit, StrPart,
+    Window,
 };
 use crate::token::TokenKind as T;
 
@@ -79,7 +81,7 @@ impl Parser<'_> {
 
     fn extern_item(&mut self) -> Option<ExternItem> {
         let docs = self.docs();
-        self.member_words();
+        self.member_words(Hiding::Public);
         let modifiers = self.modifiers(Modifiers::default());
         self.foreign_func_word();
         if self.at(T::Func) || modifiers.start.is_some() {
@@ -110,7 +112,7 @@ impl Parser<'_> {
                             "the value of a foreign constant comes from the foreign code",
                         )
                         .fix_edits(
-                            FixStatus::Certain,
+                            FixStatus::Likely,
                             "remove the value",
                             vec![edit],
                         ),
@@ -209,7 +211,14 @@ impl Parser<'_> {
     pub(super) fn kernel(&mut self) -> Kernel {
         self.bump();
         let name = self.name("`kernel`", Case::Snake, "kernel");
-        let params = self.optional_params();
+        let params = if self.at(T::LParen) && self.same_line() {
+            self.params()
+        } else {
+            if !name.name.is_empty() {
+                self.missing_params("kernel");
+            }
+            Vec::new()
+        };
         let ret = if self.expect(T::Arrow) {
             self.ty_after("`->`")
         } else {
@@ -217,6 +226,7 @@ impl Parser<'_> {
         };
         let mut reference = None;
         let mut impls = Vec::new();
+        let mut known = HashSet::new();
         let mut verify = None;
         let mut keep = None;
         self.members("`reference`, `impl`, `verify`, `keep if` or `}`", |p, _| {
@@ -233,9 +243,7 @@ impl Parser<'_> {
                     p.bump();
                     let name = p.name("`impl`", Case::Snake, "instruction set");
                     let body = p.kernel_body();
-                    if impls.iter().any(|(other, _): &(Ident, _)| {
-                        other.name == name.name && !name.name.is_empty()
-                    }) {
+                    if !name.name.is_empty() && !known.insert(name.name) {
                         p.twice(name.span);
                     }
                     impls.push((name, body));
@@ -411,6 +419,10 @@ impl Parser<'_> {
             }
             T::Provide => {
                 self.bump();
+                if !self.same_line() {
+                    self.expected("a context to set");
+                    return;
+                }
                 let name = self.path();
                 let value = if self.expect(T::Eq) {
                     self.expr_after("`=`")

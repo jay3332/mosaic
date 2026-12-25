@@ -1,0 +1,252 @@
+//! Asks every monitor again and again, and remembers what they say. This is the server of the original, inside of the program.
+
+import archive.{archive}
+import beat_rules.{Outcome, next_beat, notice}
+import checks.{Answer, Reply, judge, judge_failure, judge_group, request}
+import config.{config}
+import maintenance.{going_on}
+import monitor.{Monitor}
+import push_rules.{Call, overdue, receive}
+import record.{Record}
+import status.{Beat, Status}
+import tree.{Tally, count_states}
+
+/// What a look at a monitor finds.
+export enum Finding {
+  /// A push monitor that was called in time. Its call is written down already.
+  case nothing_new
+  case maintained
+  case answered(Answer)
+}
+
+export service monitoring {
+  consume archive
+  consume clock
+  consume config
+  consume http
+  consume notifications
+  consume random
+  consume toasts
+
+  state records: Map<int, Record> = all_records(config.monitors, id => archive.load_record(id, clock.now()))
+  /// When each monitor is looked at next. Those that are paused aren't here.
+  state due: Map<int, Instant> = [:]
+  /// The monitors as they were when they were started, without their tags, which change nothing about a check.
+  state started: Map<int, Monitor> = [:]
+  /// Those that a server is being asked for right now, with the number of that question.
+  state asking: Map<int, int> = [:]
+  state questions = 0
+  /// Records that changed since they were kept.
+  state unsaved: Set<int> = []
+
+  computed tally: Tally = count_states(config.tree, id => records[id]?.status)
+
+  /// What is known of a monitor, also when that is nothing.
+  func record(id: int) -> Record = records[id] ?? Record()
+  func status(id: int) -> Status? = records[id]?.status
+
+  mount {
+    start_all()
+    while true {
+      look_around()
+      // Often enough for an interval of one second
+      await clock.sleep(250ms)
+    }
+  }
+
+  mount {
+    while true {
+      await clock.sleep(1min)
+      keep()
+    }
+  }
+
+  watch config.monitors { restart_changed() }
+
+  /// Not all at the same moment, so that a slow connection can keep up.
+  func start_all() {
+    var at = clock.now()
+    for monitor in config.monitors.filter(m => config.tree.is_running(m.id)) {
+      start(monitor, at)
+      at = at.plus(1ms * random.int(300, 1000))
+    }
+  }
+
+  func start(monitor: Monitor, at: Instant) {
+    started[monitor.id] = monitor.with(tags: [])
+    asking.remove(monitor.id)
+    due[monitor.id] = match monitor.kind {
+      // Whoever should call gets the time to do it
+      case push => at.plus(1s * monitor.pace.interval)
+      // What was added together with its group has said something by then
+      case group => at.plus(2s)
+      case _ => at
+    }
+  }
+
+  func stop(id: int) {
+    started.remove(id)
+    asking.remove(id)
+    due.remove(id)
+  }
+
+  /// Whoever changes a monitor sees at once what comes of it.
+  func restart_changed() {
+    let now = clock.now()
+    for monitor in config.monitors {
+      if !config.tree.is_running(monitor.id) {
+        stop(monitor.id)
+      } else if started[monitor.id] != monitor.with(tags: []) {
+        start(monitor, now)
+      }
+    }
+    for id in records.keys.concat(due.keys).filter(id => config.all.monitor(id) == none) {
+      stop(id)
+      records.remove(id)
+      archive.remove_record(id)
+    }
+  }
+
+  func look_around() {
+    let now = clock.now()
+    for (id, at) in due {
+      if at.ms <= now.ms && !asking.contains(id), let monitor = started[id] { look_at(monitor) }
+    }
+  }
+
+  async func look_at(monitor: Monitor) {
+    let begin = clock.now()
+    questions += 1
+    let question = questions
+    asking[monitor.id] = question
+    let finding = await find_out(monitor, begin)
+    // Meanwhile it may have been paused, changed or deleted, and then nobody wants to know this any more
+    if asking[monitor.id] != question { return }
+    asking.remove(monitor.id)
+    let previous = record(monitor.id).last
+    let outcome = match finding {
+      case nothing_new {
+        due[monitor.id] = begin.plus(1s * monitor.pace.interval)
+        return
+      }
+      case maintained => next_beat(monitor, previous, none, begin)
+      case answered(answer) => next_beat(monitor, previous, answer, begin)
+    }
+    due[monitor.id] = begin.plus(outcome.wait)
+    write(monitor, outcome)
+  }
+
+  async func find_out(monitor: Monitor, now: Instant) -> Finding {
+    if is_maintained(monitor.id) { return .maintained }
+    match monitor.kind {
+      case push =>
+        return overdue(monitor, record(monitor.id).last, now).map(a => Finding.answered(a)) ?? .nothing_new
+      case group {
+        let children = config.tree.children(monitor.id)
+        return .answered(judge_group(children.map(m => (m, status(m.id)))))
+      }
+      case http | keyword | json_query {
+        let answer = await ask(monitor)
+        return .answered(answer)
+      }
+    }
+  }
+
+  async func ask(monitor: Monitor) -> Answer {
+    let question = match request(monitor, fresh: random.id()) {
+      case ok(question) => question
+      case error(message) => return Answer(.down, message: message)
+    }
+    let begin = clock.now()
+    let result = await http.send(question)
+    let took = float((clock.now().since(begin) / 1ms).round())
+    return match result {
+      case ok(response) => judge(monitor, Reply(response.status, body: response.body), took)
+      // To a monitor, a code such as 404 is an answer like any other
+      case error(.status(code, body)) => judge(monitor, Reply(code, body: body), took)
+      case error(error) => judge_failure(error, monitor.timeout)
+    }
+  }
+
+  func is_maintained(id: int) -> bool {
+    let now = clock.now()
+    let affecting = going_on(config.maintenances, id, config.tree.above(id), now, clock.utc_offset(at: now))
+    return !affecting.is_empty
+  }
+
+  /// A beat arrives: it is remembered, shown if it is an event, and told if that is due.
+  func write(monitor: Monitor, outcome: Outcome) {
+    let beat = outcome.beat
+    var changed = record(monitor.id)
+    changed.take(beat)
+    records[monitor.id] = changed
+    unsaved.insert(monitor.id)
+    if beat.important { show(monitor, beat) }
+    if outcome.notifies && monitor.notifies {
+      let (title, text) = notice(monitor, beat)
+      tell(title, text)
+    }
+  }
+
+  func show(monitor: Monitor, beat: Beat) = match beat.status {
+    case down => toasts.show("[${monitor.name}] [DOWN] ${beat.message}", tone: .danger)
+    case up => toasts.show("[${monitor.name}] [Up] ${beat.message}", tone: .success)
+    case _ => toasts.show("[${monitor.name}] ${beat.message}")
+  }
+
+  async func tell(title: string, text: string) { let _ = await notifications.show(title, text) }
+
+  /// What the address of a push monitor would do if this program were a server. False when the call says nothing new.
+  func push(token: string, call: Call) -> Result<bool, string> {
+    let monitor = config.monitors.find(m => m.kind is .push && m.push_token == token && m.is_active) else {
+      return .error("Monitor not found or not active.")
+    }
+    let previous = record(monitor.id).last
+    let outcome = receive(
+      monitor,
+      previous,
+      call,
+      is_maintained: is_maintained(monitor.id),
+      at: clock.now(),
+      next_check: due[monitor.id],
+    )?
+    let new = outcome else { return .ok(false) }
+    write(monitor, new)
+    return .ok(true)
+  }
+
+  // Forgetting
+
+  func clear_events(ids: List<int>) {
+    for id in ids {
+      var changed = record(id)
+      changed.clear_events()
+      records[id] = changed
+      unsaved.insert(id)
+    }
+  }
+
+  func clear_beats(ids: List<int>) {
+    for id in ids {
+      records[id] = Record()
+      unsaved.insert(id)
+    }
+  }
+
+  func keep() {
+    let now = clock.now()
+    for id in unsaved.to_list() {
+      var changed = record(id)
+      changed.forget(config.settings.keep_days, now)
+      records[id] = changed
+      archive.save_record(id, changed)
+    }
+    unsaved = []
+  }
+}
+
+func all_records(monitors: List<Monitor>, load: (int) -> Record) -> Map<int, Record> {
+  var records: Map<int, Record> = [:]
+  for monitor in monitors { records[monitor.id] = load(monitor.id) }
+  return records
+}

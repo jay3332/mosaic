@@ -54,7 +54,9 @@ impl Cache {
             .flatten()
             .filter_map(|file| {
                 let data = file.metadata().ok()?;
-                let age = now.duration_since(data.modified().ok()?).unwrap_or_default();
+                let age = now
+                    .duration_since(data.modified().ok()?)
+                    .unwrap_or_default();
                 Some((age, data.len(), file.path()))
             })
             .collect();
@@ -143,14 +145,21 @@ mod tests {
         let write = || {
             for (name, minutes) in ages {
                 std::fs::write(folder.join(name), [0; 1000]).unwrap();
-                let file = std::fs::File::options().append(true).open(folder.join(name)).unwrap();
-                file.set_modified(SystemTime::now() - Duration::from_secs(60 * minutes)).unwrap();
+                let file = std::fs::File::options()
+                    .append(true)
+                    .open(folder.join(name))
+                    .unwrap();
+                file.set_modified(SystemTime::now() - Duration::from_secs(60 * minutes))
+                    .unwrap();
             }
         };
         let left = |most| {
             write();
             cache.clean_to(most, FRESH);
-            ages.map(|(name, _)| name).into_iter().filter(|name| folder.join(name).exists()).collect::<String>()
+            ages.map(|(name, _)| name)
+                .into_iter()
+                .filter(|name| folder.join(name).exists())
+                .collect::<String>()
         };
         assert_eq!(left(10_000), "abc");
         assert_eq!(left(2500), "ac");

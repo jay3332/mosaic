@@ -125,3 +125,10 @@ test "adds" {
   let app = render Counter(start: 1) with { net: fake } at (800px, 600px)
   expect app.find("1") == 1
 }
+struct Token {
+  private secret: string
+  private static func a() -> int = 1
+  static const func of() -> int = 1
+  private: bool
+}
+service session { private state token: string? = none; private property a: int; private async computed b = 1 }

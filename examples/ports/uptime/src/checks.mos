@@ -1,0 +1,223 @@
+//! What is asked over HTTP, and what an answer means. Nothing here sends anything.
+
+import addresses.{Address}
+import base64.{base64}
+import json_value.{Json}
+import monitor.{Monitor}
+import query.{compare_answer, written}
+import status.{Status}
+
+/// What came out of one check, before the rules for retries.
+export struct Answer {
+  status: Status
+  message: string
+  ping: float? = none
+  /// Asking again wouldn't change it.
+  is_final: bool = false
+}
+
+/// An answer of a server, with whatever code.
+export struct Reply { code: int, body: string = "" }
+
+const accept: string =
+  "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
+
+/// The request of a monitor. `fresh` is something new for addresses that want that.
+export func request(monitor: Monitor, fresh: string) -> Result<Request, string> {
+  let question = monitor.question
+  var headers = ["accept": accept]
+  let has_body = question.body.trim() != ""
+  if has_body {
+    headers["content-type"] = match question.encoding {
+      case json => "application/json"
+      case form => "application/x-www-form-urlencoded"
+      case xml => "text/xml; charset=utf-8"
+    }
+    if question.encoding is .json {
+      let _ = Json.parse(question.body).map_error(e => "Your JSON body is invalid. $e")?
+    }
+  }
+  match question.sign_in {
+    case nobody {}
+    case basic {
+      headers["authorization"] = "Basic ${base64("${question.user}:${question.password}")}"
+    }
+    case bearer { headers["authorization"] = "Bearer ${question.token}" }
+  }
+  for (name, value) in own_headers(question.headers)? { headers[name.lower()] = value }
+  let url = if question.is_fresh {
+    Address.parse(question.url)?.asking("fresh", value: fresh) ?? question.url
+  } else {
+    question.url
+  }
+  return .ok(Request(
+    url,
+    method: match question.verb {
+      case get => .get
+      case post => .post
+      case put => .put
+      case patch => .patch
+      case delete => .delete
+      case head => .head
+    },
+    headers: headers,
+    body: if has_body { question.body } else { "" },
+    timeout: monitor.timeout,
+  ))
+}
+
+/// Headers that somebody wrote as an object in JSON.
+func own_headers(text: string) -> Result<Map<string, string>, string> {
+  if text.trim() == "" { return .ok([:]) }
+  let read = Json.parse(text)?
+  let .object(fields) = read else { return .ok([:]) }
+  var headers: Map<string, string> = [:]
+  for (name, value) in fields {
+    headers[name] = if let .text(t) = value { t } else { value.compact }
+  }
+  return .ok(headers)
+}
+
+/// True when a code is in a list of codes and ranges, such as `200-299`. What can't be read accepts nothing.
+export func is_accepted(code: int, accepted: List<string>) -> bool = accepted.any(text => {
+  let ends = text.split("-").map(part => int.parse(part.trim()))
+  if ends.count > 2 { return false }
+  return if let low = ends[0], let high = ends[ends.count - 1] { code >= low && code <= high } else { false }
+})
+
+/// What a reply means to a monitor. `took` is how long it needed, in ms.
+export func judge(monitor: Monitor, reply: Reply, took: float) -> Answer {
+  if !is_accepted(reply.code, monitor.question.accepted) {
+    return Answer(.down, message: "Request failed with status code ${reply.code}")
+  }
+  let said = "${reply.code} - ${reason(reply.code)}"
+  return match monitor.kind {
+    case keyword {
+      let text = plain_text(reply.body)
+      let is_there = text.contains(monitor.keyword)
+      if is_there != monitor.is_inverted {
+        let word = if is_there { "is" } else { "not" }
+        Answer(.up, message: "$said, keyword $word found", ping: took)
+      } else {
+        let word = if is_there { "present" } else { "not" }
+        Answer(.down, message: "$said, but keyword is $word in [${excerpt(text)}]", ping: took)
+      }
+    }
+    case json_query {
+      let sign = monitor.comparison.sign
+      match compare_answer(reply.body, monitor.json_path, monitor.comparison, monitor.expected) {
+        case ok(result) if result.passes => Answer(
+          .up,
+          message: "JSON query passes (comparing ${result.value} $sign ${monitor.expected})",
+          ping: took,
+        )
+        case ok(result) => Answer(
+          .down,
+          message: "JSON query does not pass (comparing ${result.value} $sign ${monitor.expected})",
+          ping: took,
+          is_final: monitor.retries_only_requests,
+        )
+        case error(message) => Answer(.down, message, ping: took)
+      }
+    }
+    case _ => Answer(.up, message: said, ping: took)
+  }
+}
+
+/// What it means when there was no reply that could be judged.
+export func judge_failure(error: HttpError, timeout: Duration) -> Answer = Answer(
+  .down,
+  message: match error {
+    case timeout => "timeout of ${(timeout / 1ms).round()}ms exceeded"
+    case _ => error.message
+  },
+)
+
+/// Where a keyword is looked for. JSON is written anew without spaces, whatever the server put between its parts.
+func plain_text(body: string) -> string = match Json.parse(body) {
+  case ok(value) => written(value)
+  case error(_) => body
+}
+
+/// The beginning of a page on one line, without its tags, for a message. Each tag and each gap becomes one space.
+func excerpt(body: string) -> string {
+  let chars = body.chars()
+  var plain = ""
+  // Without the spaces at its end
+  var length = 0
+  var i = 0
+  // Long pages don't have to be read to their end
+  while i < chars.count && length <= 50 {
+    let c = chars[i]
+    i += 1
+    if c == '<' {
+      while i < chars.count && chars[i] != '>' { i += 1 }
+      i += 1
+    } else if c.is_space() && c != '\n' && c != '\r' {
+      while i < chars.count && chars[i].is_space() { i += 1 }
+    }
+    if c != '<' && !c.is_space() {
+      plain += "$c"
+      length = plain.count
+    } else if length > 0 {
+      plain += " "
+    }
+  }
+  return if length > 50 { "${plain.slice(0, 47)}..." } else { plain.slice(0, length) }
+}
+
+/// The words that servers send with a code. The library gives only the code.
+func reason(code: int) -> string = match code {
+  case 100 => "Continue"
+  case 101 => "Switching Protocols"
+  case 200 => "OK"
+  case 201 => "Created"
+  case 202 => "Accepted"
+  case 203 => "Non-Authoritative Information"
+  case 204 => "No Content"
+  case 205 => "Reset Content"
+  case 206 => "Partial Content"
+  case 300 => "Multiple Choices"
+  case 301 => "Moved Permanently"
+  case 302 => "Found"
+  case 303 => "See Other"
+  case 304 => "Not Modified"
+  case 307 => "Temporary Redirect"
+  case 308 => "Permanent Redirect"
+  case 400 => "Bad Request"
+  case 401 => "Unauthorized"
+  case 402 => "Payment Required"
+  case 403 => "Forbidden"
+  case 404 => "Not Found"
+  case 405 => "Method Not Allowed"
+  case 406 => "Not Acceptable"
+  case 408 => "Request Timeout"
+  case 409 => "Conflict"
+  case 410 => "Gone"
+  case 418 => "I'm a Teapot"
+  case 422 => "Unprocessable Entity"
+  case 429 => "Too Many Requests"
+  case 500 => "Internal Server Error"
+  case 501 => "Not Implemented"
+  case 502 => "Bad Gateway"
+  case 503 => "Service Unavailable"
+  case 504 => "Gateway Timeout"
+  case _ => "Unknown"
+}
+
+/// What a group says about the monitors in it, each with its last status if it has one. Those that are paused don't matter.
+export func judge_group(children: List<(Monitor, Status?)>) -> Answer {
+  if children.is_empty { return Answer(.pending, message: "Group empty") }
+  let names = (wanted: (Status?) -> bool) =>
+    children.filter(c => c.0.is_active && wanted(c.1)).map(c => c.0.name).join(", ")
+  let down = names(s => s == .down)
+  let waiting = names(s => s == none || s == .pending)
+  if down != "" {
+    let rest = if waiting == "" { "" } else { "; pending: $waiting" }
+    return Answer(.down, message: "Child monitors down: $down$rest")
+  }
+  if waiting != "" {
+    return Answer(.pending, message: "Pending child monitors: $waiting")
+  }
+  return Answer(.up, message: "All children up and running")
+}

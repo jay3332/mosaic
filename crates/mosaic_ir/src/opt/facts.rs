@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 
 use mosaic_base::{BitSet, Idx, IndexVec};
 
-use super::waits;
 use crate::{
     BinaryOp, BlockId, Cell, CellId, CellKind, CompId, Const, Expr, ExprKind, FuncBody, FuncId,
     Iter, LocalId, Pattern, PlaceStep, Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp,
@@ -20,6 +19,8 @@ pub(super) struct FuncFacts {
     pub droppable: bool,
     /// It has no effects.
     pub pure: bool,
+    /// Shaders of this program have their own in its place.
+    pub on_cards: bool,
     /// It can call itself, directly or not.
     pub recursive: bool,
     /// Number of expressions and statements.
@@ -47,6 +48,8 @@ struct Failing {
     cells: IndexVec<CompId, BitSet>,
     /// Cells of services that are one of these in some component.
     services: BTreeSet<(ServiceId, u32)>,
+    /// Contexts whose default is one. What a component provides is computed when it is made, whoever reads it.
+    contexts: BitSet,
 }
 
 /// Facts about every function of a program.
@@ -55,13 +58,13 @@ pub(super) struct Facts {
     /// Functions, each after those it calls, as far as that is possible.
     pub order: Vec<FuncId>,
     failing: Failing,
-    /// The cells of each component that have its size.
-    sizes: IndexVec<CompId, BitSet>,
 }
 
 impl Facts {
     /// Needs up-to-date effects.
     pub fn new(program: &Program) -> Self {
+        let has_shaders =
+            !program.kernels.is_empty() || program.comps.iter().any(|c| c.pixel.is_some());
         let mut facts = Self {
             funcs: IndexVec::new(),
             order: Vec::with_capacity(program.funcs.len()),
@@ -69,13 +72,6 @@ impl Facts {
                 cells: program.comps.iter().map(|_| BitSet::new()).collect(),
                 ..Failing::default()
             },
-            sizes: (program.comps.iter())
-                .map(|comp| {
-                    let sizes = (comp.cells.iter_enumerated())
-                        .filter(|(_, cell)| waits::is_size(&cell.kind));
-                    sizes.map(|(id, _)| id.index()).collect()
-                })
-                .collect(),
         };
         let mut calls: Vec<Vec<FuncId>> = Vec::with_capacity(program.funcs.len());
         for func in &program.funcs {
@@ -86,6 +82,7 @@ impl Facts {
             facts.funcs.push(FuncFacts {
                 pure: func.is_pure && !func.is_async,
                 size: mentioned.size,
+                on_cards: has_shaders && intrinsics::ON_CARDS.contains(&func.name.as_str()),
                 ..FuncFacts::default()
             });
             calls.push(mentioned.funcs);
@@ -117,12 +114,19 @@ impl Facts {
                 found.globals.insert(id.index());
             }
         }
+        for (id, context) in program.contexts.iter_enumerated() {
+            if !self.droppable(program, None, &context.default.expr) {
+                found.contexts.insert(id.index());
+            }
+        }
         for (id, comp) in program.comps.iter_enumerated() {
             let fails = |cell: &Cell| match &cell.kind {
                 CellKind::Computed(code) | CellKind::Let(code) => {
                     !self.droppable(program, Some(id), &code.expr)
                 }
+                // The component has a cell of its own for what it reads from elsewhere.
                 CellKind::Service(service, i) => self.failing.services.contains(&(*service, *i)),
+                CellKind::Context(id) => self.failing.contexts.contains(id.index()),
                 _ => false,
             };
             let cells = comp.cells.iter_enumerated().filter(|(_, cell)| fails(cell));
@@ -215,11 +219,6 @@ impl Facts {
             }
             _ => false,
         }
-    }
-
-    /// Whether the expression of a statement makes it a mark of [`waits`].
-    pub fn is_mark(&self, comp: Option<CompId>, value: &Expr) -> bool {
-        matches!((comp, &value.kind), (Some(comp), ExprKind::Cell(cell)) if self.sizes[comp].contains(cell.index()))
     }
 
     /// Whether leaving out this expression can't be noticed: it has no effects, ends, and never stops the program. Names it binds

@@ -53,11 +53,19 @@ impl<'a> Body<'_, 'a> {
         let reported = self.c.diagnostics.len();
         let mut leaves = None;
         for (i, stmt) in stmts.iter().enumerate() {
+            let before = self.c.diagnostics.len();
             if !self.statement(stmt, out) {
                 continue;
             }
             if let Some(next) = stmts.get(i + 1) {
-                self.unreachable(next.span);
+                // A `go`, `break` or `return` that can't stand here goes away or changes.
+                let said = self.c.diagnostics.get(before..).unwrap_or_default();
+                if !said
+                    .iter()
+                    .any(|d| d.span.at_start() == stmt.span.at_start())
+                {
+                    self.unreachable(next.span);
+                }
                 stmts[i + 1..].iter().for_each(|s| self.not_reached(s));
             }
             leaves = Some(i);
@@ -108,8 +116,8 @@ impl<'a> Body<'_, 'a> {
                 or_else,
             } => {
                 let kind = if *mutable { VarKind::Var } else { VarKind::Let };
-                if ty.is_some() {
-                    self.c.typed_lets.push((pattern.span, value));
+                if let Some(ty) = ty {
+                    self.c.typed_lets.push((pattern.span, ty.span, value));
                 }
                 let ty = ty.as_ref().map(|t| {
                     let written = self.written(t);
@@ -205,23 +213,57 @@ impl<'a> Body<'_, 'a> {
     // Let
 
     /// The value of a `let`, which can be a task that was spawned.
-    fn bound_value(&mut self, value: &'a ast::Expr, ty: Option<TyId>) -> Expr {
+    fn bound_value(
+        &mut self,
+        pattern: &ast::Pattern,
+        value: &'a ast::Expr,
+        ty: Option<TyId>,
+    ) -> Expr {
         let outer = std::mem::replace(&mut self.task_ok, false);
         let found = self.expr(value, ty);
         self.task_ok = outer;
-        let must_wait = self.frame().must_wait && !self.frame().in_defer;
+        let must_wait = matches!(self.c.kind(found.ty), Ty::Task(_))
+            && self.frame().must_wait
+            && !self.frame().in_defer
+            && !self.is_hidden_call(value);
         let found = match (self.c.kind(found.ty), &found.kind) {
             (Ty::Task(_), ExprKind::Spawn(_)) if ty.is_none() => found,
             (Ty::Task(_), ExprKind::Spawn(_) | ExprKind::Local(_)) => self.as_value(found, value),
-            (Ty::Task(_), _) if must_wait => {
-                // The name of a task has no type that can be written.
-                self.forgotten(found.span, ty.is_none())
+            (Ty::Task(result), _) if must_wait => {
+                let result = *result;
+                let is_task = match &pattern.kind {
+                    // The name of a task has no type that can be written.
+                    _ if ty.is_some() => Some(false),
+                    // What is awaited later is the task, and what is used otherwise is its result.
+                    PatternKind::Name(name) => self.is_awaited_later(*name, found.span),
+                    PatternKind::Any => None,
+                    _ => Some(false),
+                };
+                self.forgotten(found.span, Some(result), is_task)
             }
             _ => self.as_value(found, value),
         };
         match ty {
             Some(ty) => self.convert(found, ty, value.span),
             None => found,
+        }
+    }
+
+    /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
+    fn unnamed_value(&mut self, pattern: &ast::Pattern, value: &'a ast::Expr) -> Expr {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        if !matches!(inner.kind, ast::ExprKind::Call(_)) {
+            return self.bound_value(pattern, value, None);
+        }
+        let outer = std::mem::replace(&mut self.task_ok, true);
+        let found = self.expr(inner, None);
+        self.task_ok = outer;
+        match self.c.kind(found.ty) {
+            Ty::Task(_) => self.start(found),
+            _ => self.as_value(found, inner),
         }
     }
 
@@ -233,7 +275,10 @@ impl<'a> Body<'_, 'a> {
         kind: VarKind,
         span: Span,
     ) -> (Stmt, bool) {
-        let value = self.bound_value(value, ty);
+        let value = match pattern.kind {
+            PatternKind::Any if ty.is_none() => self.unnamed_value(pattern, value),
+            _ => self.bound_value(pattern, value, ty),
+        };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
         if let PatternKind::Name(name) = &pattern.kind {
@@ -245,13 +290,18 @@ impl<'a> Body<'_, 'a> {
             if ty.is_none() && matches!(value.kind, ExprKind::Const(_)) && found == TypeTable::INT {
                 self.vars[var].start = Some(value.span);
             }
+            if self.is_changeable(&value) {
+                self.vars[var].copy_of = Some(value.span);
+            }
             if found == TypeTable::NEVER {
                 return (stmt(StmtKind::Expr(value)), true);
             }
             self.has_value(var, &value);
             return (stmt(StmtKind::Let(local, value)), false);
         }
-        if let Ty::Task(_) = self.c.kind(found) {
+        if let Ty::Task(_) = self.c.kind(found)
+            && !matches!(pattern.kind, PatternKind::Any)
+        {
             self.report(Diagnostic::error(
                 "async.task_value",
                 pattern.span,
@@ -269,10 +319,7 @@ impl<'a> Body<'_, 'a> {
         }
         self.must_always_match(pattern, &lowered, found, true);
         self.matched(&value, &lowered.ir, false);
-        (
-            stmt(StmtKind::LetPattern(lowered.ir, value, None)),
-            false,
-        )
+        (stmt(StmtKind::LetPattern(lowered.ir, value, None)), false)
     }
 
     /// `let p = e else { … }`
@@ -321,7 +368,9 @@ impl<'a> Body<'_, 'a> {
             };
             let diagnostic = Diagnostic::error("match.always", pattern.span, message);
             let rest = Span::new(span.file, value_span.end, block.span.end);
-            self.report(diagnostic.fix(FixStatus::Certain, "remove the `else`", rest, ""));
+            self.report(self.is_never_none(diagnostic, &value, |d| {
+                d.fix(FixStatus::Likely, "remove the `else`", rest, "")
+            }));
         }
         if let PatternKind::Name(_) = pattern.kind
             && matches!(self.c.kind(found), Ty::Optional(_))
@@ -464,26 +513,32 @@ impl<'a> Body<'_, 'a> {
                 return value;
             }
             if !matches!(value.kind, ExprKind::Local(_)) {
-                let started = self.start(value);
-                if started.ty != TypeTable::ERROR
-                    && self.could_wait()
-                    && let Some(lost) = self.lost_error(inner, result, true)
-                {
-                    self.report(lost);
-                }
-                return started;
+                return self.start_and_forget(value, result);
             }
         }
         self.must_be_used(inner, &value, mark);
         value
     }
 
+    /// The call of an async function stands alone. Its result, of the type given, is lost, and with it whether it has failed.
+    fn start_and_forget(&mut self, call: Expr, result: TyId) -> Expr {
+        let span = call.span;
+        let started = self.start(call);
+        if started.ty != TypeTable::ERROR
+            && let Some(lost) = self.lost_error(span, result, true)
+        {
+            self.report(lost);
+        }
+        started
+    }
+
     /// Something that was evaluated for what it does, with the type `void` or `never`.
     pub(super) fn dropped(&mut self, value: Expr) -> Expr {
         match self.c.kind(value.ty) {
             Ty::Void | Ty::Never => value,
-            Ty::Task(_) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
-                let value = self.start(value);
+            Ty::Task(result) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
+                let result = *result;
+                let value = self.start_and_forget(value, result);
                 self.discarded(value)
             }
             _ => self.discarded(value),
@@ -613,9 +668,11 @@ impl<'a> Body<'_, 'a> {
             span: value.map_or(span, |v| v.span),
         };
         let mut is_flexible = false;
+        let mut is_float_literal = false;
         let mut can_be_none = false;
         let result = value.map(|e| {
             is_flexible = self.is_flexible(e);
+            is_float_literal = super::flexible::is_float_literal(e);
             can_be_none = super::expr::can_be_none(e);
             if super::expr::is_only_none(e) {
                 part.ty = TypeTable::ERROR;
@@ -629,6 +686,7 @@ impl<'a> Body<'_, 'a> {
             open.push(super::Returned {
                 part,
                 is_flexible,
+                is_float_literal,
                 can_be_none,
                 has_type: value.is_none_or(|e| !super::expr::is_only_none(e)),
             });

@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Largest constant that is written down as data.
-const LARGEST: usize = 50_000;
+pub(super) const LARGEST: usize = 50_000;
 
 /// Values that are the same wherever they are used.
 pub(super) struct Constants {
@@ -462,7 +462,10 @@ impl InComponent<'_, '_, '_> {
         let Some(e) = to_expr(self.program, &value, code.expr.ty, code.expr.span) else {
             return false;
         };
-        *code = Code::constant(e);
+        *code = Code {
+            needs_size: code.needs_size,
+            ..Code::constant(e)
+        };
         true
     }
 

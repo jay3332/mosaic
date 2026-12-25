@@ -49,7 +49,7 @@ struct Unknown {
 pub struct Font {
     /// The family.
     pub family: Key,
-    /// Size, weight, tracking, and 1 or 0 for italic and tabular.
+    /// Size, weight, tracking, and 1 or 0 for italic, tabular and ligatures.
     pub parts: Vec<Term>,
 }
 

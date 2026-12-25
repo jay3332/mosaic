@@ -184,13 +184,23 @@ struct S {
   async static func a() { }
   mutating pure func b() { }
   pure static async func c() { }
+  const   static func d() { }
+  const e = 1
+  const pure = 2
+  const pure func f() { }
 }
+const func g() { }
 ---
 struct S {
   async static func a() {}
   mutating pure func b() {}
   async static pure func c() {}
+  static const func d() {}
+  const e = 1
+  const pure = 2
+  const pure func f() {}
 }
+const func g() {}
 
 === structs
 struct Empty { }
@@ -381,6 +391,19 @@ component C {
   )
 }
 
+=== texts that are the same in every language
+component C {
+  raw   "GitHub"
+  Link( raw"GitHub",text:raw   "a $b",href :"https://github.com" )
+  Text(if a { raw  "b" } else { "c" })
+}
+---
+component C {
+  raw "GitHub"
+  Link(raw "GitHub", text: raw "a $b", href: "https://github.com")
+  Text(if a { raw "b" } else { "c" })
+}
+
 === styles in arguments
 component C {
   Box(use Large, use Tinted(color.red), when hovered && !pressed { set opacity=50%; set color=raw #FF0000 }, when a { }, id: "x")
@@ -393,6 +416,19 @@ component C {
     when hovered && !pressed { set opacity = 50%  set color = raw #ff0000 },
     when a {},
     id: "x",
+  )
+}
+
+=== raw in a branch
+component C {
+  Box(pad: if a{raw   7px}else{space.sm}, gap: match b{case none=>raw 3px
+    case _{raw -(1px+x)}})
+}
+---
+component C {
+  Box(
+    pad: if a { raw 7px } else { space.sm },
+    gap: match b { case none => raw 3px  case _ { raw -(1px + x) } },
   )
 }
 
@@ -711,6 +747,14 @@ const k = true && none == x
 const l = forall a, b in c where d > 1 { a == b }
 const m = exists a in c { a }
 
+=== functions are no table
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> = refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+---
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> =
+  refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+
 === render
 test "a" {
   let v = render Counter(start:1) with{a:b(),c} at(320px,200px,)
@@ -941,3 +985,80 @@ const c: ui.Color = d
 const a: ((int) -> int?)? = none
 const b: List<(string, int)>? = none
 const c: ui.Color = d
+
+=== raw strings
+component A { Text( #"a  "b"  \"# )
+      Text(#"""
+        a  \
+          """b"""
+        """#) }
+const b=match c{case #"\d"#=>d}
+---
+component A {
+  Text(#"a  "b"  \"#)
+  Text(#"""
+    a  \
+      """b"""
+    """#)
+}
+const b = match c { case #"\d"# => d }
+
+=== signs that need their space
+const a = 100 .0
+const b = f(100
+  .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent?
+      .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+---
+const a = 100 .0
+const b = f(100 .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent? .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+
+=== private members
+struct A { private  a:int=1
+ /// Doc.
+  private   b :int
+private static func d(){}
+private computed c:int=3 }
+struct B { private a: int, private: int }
+service s { private  property a:int
+private state b:int;private async computed c=d()
+ /// Doc.
+ private func e() }
+---
+struct A {
+  private a: int = 1
+  /// Doc.
+  private b: int
+  private static func d() {}
+  private computed c: int = 3
+}
+struct B { private a: int, private: int }
+service s {
+  private property a: int
+  private state b: int
+  private async computed c = d()
+  /// Doc.
+  private func e()
+}
+
+=== a try at the end of a key
+func f() -> int? { let a = [ b? :1,c()?:2 ] }
+---
+func f() -> int? { let a = [b?: 1, c()?: 2] }
+
+=== defaults of what a case holds
+enum Block { case heading(words:string,number:string="",int=2)
+  case line(int  =  3,) }
+---
+enum Block { case heading(words: string, number: string = "", int = 2)  case line(int = 3) }

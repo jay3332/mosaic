@@ -13,7 +13,7 @@ use mosaic_shell::{
 use super::keys;
 use super::title::Title;
 use crate::abi::{self, c_text};
-use crate::ops::{self, Answer, Arrival, Ticket, arrive, finish};
+use crate::ops::{self, Answer, Arrival, Sharing, Ticket, arrive, finish};
 use crate::runtime::{at_work, with};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
@@ -136,7 +136,11 @@ impl Program {
     fn open(&mut self, cx: &mut Shell, window: WindowId, metrics: &Metrics) {
         self.is_open = true;
         let size = |view: &View| {
-            let this = if view.window == window { *metrics } else { cx.metrics(view.window) };
+            let this = if view.window == window {
+                *metrics
+            } else {
+                cx.metrics(view.window)
+            };
             (view.number, super::new_scene(), keys::resize(&this))
         };
         let sizes: Vec<_> = self.views.iter().map(size).collect();
@@ -234,7 +238,10 @@ impl Program {
             Ask::TextInput(state) => {
                 let field = state.map(|state| keys::text_input(&state));
                 if let Some(view) = self.view(window) {
-                    view.field = field.as_ref().map(|field| field.text.clone()).unwrap_or_default();
+                    view.field = field
+                        .as_ref()
+                        .map(|field| field.text.clone())
+                        .unwrap_or_default();
                 }
                 cx.set_text_input(window, field);
             }
@@ -318,11 +325,10 @@ impl Program {
                 title,
                 url,
             } => {
-                let is_shared = services::tell::share(&title, &text, &url);
-                if !is_shared {
+                if !services::tell::share(ticket, &title, &text, &url) {
                     cx.write_clipboard(&services::shared_text(&text, &url));
+                    finish(ticket, &Answer::Shared(Sharing::Copied));
                 }
-                finish(ticket, &Answer::Done(true));
             }
         }
     }
@@ -334,7 +340,11 @@ impl Program {
         text: Option<String>,
         paths: Vec<std::path::PathBuf>,
     ) {
-        let Some(at) = self.waiting.iter().position(|(other, ..)| *other == request) else {
+        let Some(at) = self
+            .waiting
+            .iter()
+            .position(|(other, ..)| *other == request)
+        else {
             return;
         };
         let (_, place, what) = self.waiting.swap_remove(at);
@@ -551,7 +561,9 @@ impl App for Program {
                 }
             }
             Event::Ime(event) => {
-                let field = self.view(window).map_or(String::new(), |view| view.field.clone());
+                let field = self
+                    .view(window)
+                    .map_or(String::new(), |view| view.field.clone());
                 for input in keys::ime(&event, &field) {
                     self.input(cx, window, place, input);
                 }
@@ -651,7 +663,9 @@ impl App for Program {
             Notice::Open(_) => super::places::show(),
             Notice::Resumed => {}
         }
-        self.views.iter().for_each(|view| cx.request_frame(view.window));
+        self.views
+            .iter()
+            .for_each(|view| cx.request_frame(view.window));
         self.after(cx);
     }
 
@@ -692,7 +706,9 @@ impl Program {
     }
 
     fn rename(&mut self, cx: &mut Shell, window: WindowId, title: String) {
-        let Some(view) = self.view(window) else { return };
+        let Some(view) = self.view(window) else {
+            return;
+        };
         view.name.title = title;
         let Some(place) = view.place else { return };
         cx.update_accessibility(window, || {

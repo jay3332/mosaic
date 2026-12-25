@@ -3,16 +3,21 @@
 //! The lexer never fails. Unreadable text becomes [`TokenKind::Error`] tokens, unclosed literals are closed where
 //! they most likely should have been, and a diagnostic explains each.
 
+mod hidden;
 mod numbers;
+mod raw;
 mod strings;
 mod text;
 
 use mosaic_base::{Diagnostic, Edit, FileId, FixStatus, Span, Symbol};
 
+use crate::parser::recover::MAX_DIAGNOSTICS;
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
+pub(crate) use numbers::unit;
 pub use numbers::{color_value, number_value};
-pub(crate) use text::{dedent, unescape};
+pub(crate) use raw::Marks;
+pub(crate) use text::{dedent, line_breaks, unescape};
 
 /// What [`lex`] gives.
 #[derive(Clone, Debug, Default)]
@@ -67,6 +72,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         },
         strings: Vec::new(),
         unclosed_at: None,
+        no_raw_end_before: 0,
         lone_returns: None,
     };
     lexer.run()
@@ -84,6 +90,8 @@ struct Lexer<'a> {
     strings: Vec<strings::OpenString>,
     /// Where the last string without a closing quote ends.
     unclosed_at: Option<usize>,
+    /// Up to here no `r"\"` from another language ends. See [`Lexer::end_after_prefix`].
+    no_raw_end_before: usize,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
@@ -157,6 +165,7 @@ impl Lexer<'_> {
         self.newline |= self.out.tokens.is_empty();
         let end = self.bytes.len();
         self.push(T::Eof, end, end);
+        self.find_hidden();
         self.out
     }
 
@@ -171,7 +180,6 @@ impl Lexer<'_> {
         match self.lone_returns {
             Some(index) => self.out.diagnostics[index].fixes[0].edits.push(edit),
             None => {
-                self.lone_returns = Some(self.out.diagnostics.len());
                 self.report(
                     Diagnostic::error(
                         "syntax.character",
@@ -184,6 +192,7 @@ impl Lexer<'_> {
                         vec![edit],
                     ),
                 );
+                self.lone_returns = Some(self.out.diagnostics.len() - 1);
             }
         }
         if !self.strings.is_empty() {
@@ -219,7 +228,12 @@ impl Lexer<'_> {
         self.push(kind, start, self.pos);
     }
 
+    /// Adds a diagnostic. Beyond the limit it takes the place of the last one, as in the parser.
     fn report(&mut self, diagnostic: Diagnostic) {
+        if self.out.diagnostics.len() > MAX_DIAGNOSTICS {
+            self.out.diagnostics.truncate(MAX_DIAGNOSTICS);
+            self.lone_returns.take_if(|index| *index == MAX_DIAGNOSTICS);
+        }
         self.out.diagnostics.push(diagnostic);
     }
 
@@ -370,7 +384,11 @@ impl Lexer<'_> {
             [_, _, b'!', ..] => CommentKind::ModuleDoc,
             _ => CommentKind::Line,
         };
+        let returns = text.contains(&b'\r');
         self.comment(kind, start);
+        if returns {
+            self.lines_in_comment(self.out.comments.len() - 1);
+        }
     }
 
     fn comment(&mut self, kind: CommentKind, start: usize) {
@@ -428,6 +446,9 @@ impl Lexer<'_> {
     }
 
     fn hash(&mut self) {
+        if self.raw_string() {
+            return;
+        }
         let start = self.pos;
         self.pos += 1;
         self.skip_word();
@@ -464,6 +485,9 @@ impl Lexer<'_> {
             return self.rust_attribute(start);
         }
         let first_on_line = self.newline;
+        if self.unopened_raw(start) {
+            return;
+        }
         if first_on_line || matches!(self.at(0), b' ' | b'\t' | b'#') {
             let span = self.span(start, start + 1);
             self.pos = memchr_newline(self.bytes, start);
@@ -490,11 +514,20 @@ impl Lexer<'_> {
     /// `#[derive(Debug)]`
     #[cold]
     fn rust_attribute(&mut self, start: usize) {
-        let line_end = memchr_newline(self.bytes, start);
+        // Many can be on a long line, so none looks further than this for its end.
+        let limit = self.bytes.len().min(start + 256);
+        let mut end = if limit == self.bytes.len() {
+            limit
+        } else {
+            start + 2
+        };
         let mut depth = 0u32;
-        let mut end = line_end;
-        for (i, b) in self.bytes[start..line_end].iter().enumerate() {
+        for (i, b) in self.bytes[start..limit].iter().enumerate() {
             match b {
+                b'\n' => {
+                    end = start + i;
+                    break;
+                }
                 b'[' => depth += 1,
                 b']' => {
                     depth -= 1;
@@ -546,8 +579,7 @@ impl Lexer<'_> {
             self.pos += c.len_utf8();
         }
         let span = self.span(start, self.pos);
-        let invisible = matches!(c, '\u{a0}' | '\u{2000}'..='\u{200f}' | '\u{2028}'..='\u{202f}' | '\u{2060}' | '\u{3000}' | '\u{feff}')
-            || c.is_control();
+        let invisible = hidden::is_invisible(c);
         let after = self.at(0);
         let elision = c == '…'
             && !(after.is_ascii_alphanumeric() || matches!(after, b'(' | b'_' | b'<' | b'.'));
@@ -578,14 +610,15 @@ impl Lexer<'_> {
             '：' => Some(":"),
             '（' => Some("("),
             '）' => Some(")"),
+            _ if hidden::is_ignorable(c) => Some(""),
             _ if invisible => Some(" "),
             _ => None,
         };
         if let Some(better) = better {
-            let title = if better == " " {
-                "replace it with a space".to_owned()
-            } else {
-                format!("write `{better}`")
+            let title = match better {
+                "" => "remove it".to_owned(),
+                " " => "replace it with a space".to_owned(),
+                _ => format!("write `{better}`"),
             };
             diagnostic = diagnostic.fix(FixStatus::Certain, title, span, better);
         } else if elision {

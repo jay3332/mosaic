@@ -223,6 +223,7 @@ impl<'a> Pieces<'a> {
             Item::At(ty, op) => cx.define_at(self, ty, op),
             Item::MapList(map, part, list) => cx.define_map_list(self, map, part, list),
             Item::Default(of, field) => cx.define_default(self, of, field),
+            Item::PartDefault(of, case, part) => cx.define_part_default(self, of, case, part),
             Item::Cases(of) => {
                 if cx.program.enums[of]
                     .cases
@@ -557,6 +558,9 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     );
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");
+    }
+    if text.contains("static const mos_shader ") {
+        out.push_str("#include <math.h>\n");
     }
     out.push('\n');
     if !cx.options.develop {

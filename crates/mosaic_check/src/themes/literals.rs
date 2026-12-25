@@ -14,7 +14,7 @@ pub(crate) struct Literal {
     /// The property.
     pub name: Symbol,
     pub at: Span,
-    /// The whole argument, which `raw` is for.
+    /// What `raw` is for: the whole argument, or this one if another branch has `raw` already.
     pub whole: Span,
     /// What is written, if something came of it.
     pub value: Option<Expr>,
@@ -37,6 +37,7 @@ enum Known {
 /// How far something may be away to be proposed.
 const FAR_LENGTH: f64 = 0.5;
 const FAR_COLOR: f64 = 0.1;
+const FAR_ALPHA: u32 = 64;
 const FAR_FONT: f64 = 0.35;
 const FAR_MOTION: f64 = 1.0;
 
@@ -45,8 +46,13 @@ impl Known {
     fn distance(self, token: Self) -> Option<f64> {
         let near = |distance: f64, far: f64| (distance <= far).then_some(distance);
         let part = |a: f64, b: f64| (a - b).abs() / a.abs().max(1.0);
+        let alpha = |color: u32| color & 255;
         match (self, token) {
             (Self::Length(a), Self::Length(b)) => near(part(a, b), FAR_LENGTH),
+            // `#000000` isn't close to `.clear`, although that is black, too.
+            (Self::Color(a, _), Self::Color(b, _)) if alpha(a).abs_diff(alpha(b)) > FAR_ALPHA => {
+                None
+            }
             (Self::Color(_, a), Self::Color(_, b)) => {
                 // Another hue looks more wrong than a lighter or darker one.
                 let [light, x, y] = [(a[0] - b[0]) / 2.0, a[1] - b[1], a[2] - b[2]];
@@ -125,9 +131,8 @@ impl Checker<'_> {
                 let mut tokens = self.tokens_for(literal.module, group);
                 let mut others = Vec::new();
                 if group == "color" {
-                    let is_meant = |(name, _): &(&'static str, _)| {
-                        is_meant_for(literal.name.as_str(), name)
-                    };
+                    let is_meant =
+                        |(name, _): &(&'static str, _)| is_meant_for(literal.name.as_str(), name);
                     (tokens, others) = tokens.into_iter().partition(is_meant);
                 }
                 let value = values.as_ref().and_then(|values| {

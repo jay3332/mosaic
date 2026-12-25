@@ -216,6 +216,18 @@ app Mosaic {
 >>   9:46 `brand`: it is used here
 >>   fix (likely): give `color.brand` a value: 6:25 `` -> `  brand = #0a5f7a`
 
+## a theme of a package has the tokens that the project adds
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Column(theme: Base) { Logo() } }
+}
+
 ## code of a token that goes wrong
 theme Sea {
   size {
@@ -252,7 +264,7 @@ theme Sun {
 >> theme.contrast 4:17 `#ffffff`: `color.on_accent` can't be read well on `color.accent`: the contrast is 1.38, and it needs 4.5
 >>   3:14 `#ffd84d`: the color behind it is here
 >>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#606060`
->>   fix (certain): use `#606060`: 4:17 `#ffffff` -> `#606060`
+>>   fix (likely): use `#606060`: 4:17 `#ffffff` -> `#606060`
 
 ## contrast in the dark form only
 theme Sun {
@@ -264,7 +276,7 @@ theme Sun {
 >> theme.contrast 4:16 `if look.dark { #223344 } else { #ffffff }`: `color.on_brand` can't be read well on `color.brand` in the dark form of `Sun`: the contrast is 1.66, and it needs 4.5
 >>   3:13 `if look.dark { #335577 } else { #0a3f5a }`: the color behind it is here
 >>   note: the nearest color for `color.on_brand` with the same hue and enough contrast is `#b8c7d8`
->>   fix (certain): use `#b8c7d8`: 4:31 `#223344` -> `#b8c7d8`
+>>   fix (likely): use `#b8c7d8`: 4:31 `#223344` -> `#b8c7d8`
 
 ## contrast of text on surfaces
 theme Pale {
@@ -272,8 +284,8 @@ theme Pale {
 }
 >> theme.contrast 2:24 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
->>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
->>   fix (certain): use `#707070`: 2:24 `#c0c0c0` -> `#707070`
+>>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
+>>   fix (likely): use `#6e6e6e`: 2:24 `#c0c0c0` -> `#6e6e6e`
 
 ## contrast because of the surface
 theme Pale {
@@ -282,9 +294,9 @@ theme Pale {
   }
 }
 >> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
->>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface` and `color.text_danger` on `color.surface`
->>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#f0f0f0`
->>   fix (certain): use `#f0f0f0`: 3:15 `#707070` -> `#f0f0f0`
+>>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 2 more
+>>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#ededed`
+>>   fix (likely): use `#ededed`: 3:15 `#707070` -> `#ededed`
 
 ## contrast with a see-through color
 theme Pale {
@@ -296,7 +308,7 @@ theme Pale {
 >> theme.contrast 4:16 `#ffffff`: `color.on_brand` can't be read well on `color.brand`: the contrast is 1.39, and it needs 4.5
 >>   3:13 `#0a5f7a.faded(20%)`: the color behind it is here
 >>   note: the nearest color for `color.on_brand` with the same hue and enough contrast is `#606060`
->>   fix (certain): use `#606060`: 4:16 `#ffffff` -> `#606060`
+>>   fix (likely): use `#606060`: 4:16 `#ffffff` -> `#606060`
 
 ## a color that a function of the library makes
 theme Deep {
@@ -308,7 +320,7 @@ theme Deep {
 >> theme.contrast 4:16 `color.brand.lighter(0.3)`: `color.on_brand` can't be read well on `color.brand`: the contrast is 1.62, and it needs 4.5
 >>   3:13 `#ffd84d.darker(0.05)`: the color behind it is here
 >>   note: the nearest color for `color.on_brand` with the same hue and enough contrast is `#565656`
->>   fix (certain): use `#565656`: 4:16 `color.brand.lighter(0.3)` -> `#565656`
+>>   fix (likely): use `#565656`: 4:16 `color.brand.lighter(0.3)` -> `#565656`
 
 ## another hue for the library
 theme Loud {
@@ -391,11 +403,11 @@ theme Fog {
 >> theme.contrast 3:12 `#7a7a7a`: `color.text` can't be read well on `color.surface_sunken`: the contrast is 3.9, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_raised`
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#6c6c6c`
->>   fix (certain): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
+>>   fix (likely): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
 >> theme.contrast 4:18 `#767676`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 4.13, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
->>   fix (certain): use `#707070`: 4:18 `#767676` -> `#707070`
+>>   fix (likely): use `#707070`: 4:18 `#767676` -> `#707070`
 
 ## values that are written out
 component Note {
@@ -455,4 +467,14 @@ app Main {
 >> theme.contrast 1:45 `if look.dark { #707070 } else { #202020 }`: `color.text` can't be read well on `color.surface_raised` in the dark form of `Cells`: the contrast is 3.47, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_sunken`
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#949494`
->>   fix (certain): use `#949494`: 1:60 `#707070` -> `#949494`
+>>   fix (likely): use `#949494`: 1:60 `#707070` -> `#949494`
+
+## a token of its own whose value doesn't say its type
+theme Sea {
+  size { mast = .tall; keel: Extent = .deep }
+}
+component Home { Text("a", width: size.mast) }
+>> type.unknown 2:18 `tall`: nothing here says which type `.tall` belongs to
+>>   note: no type here has a `.tall`
+>> type.unknown_implied 2:40 `deep`: `Extent` has nothing named `.deep`
+>>   note: it has `.auto`, `.fill`, `.hug`, `.length`, `.part` and `.weight`

@@ -5,7 +5,7 @@ use mosaic_tui::{App, Event, Notice, Options, RequestId, Shell, Target};
 
 use super::with;
 use crate::abi;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, Sharing};
 use crate::runtime::at_work;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
@@ -88,7 +88,7 @@ impl Program {
                 ticket, text, url, ..
             } => {
                 cx.write_clipboard(&services::shared_text(&text, &url));
-                ops::finish(ticket, &Answer::Done(true));
+                ops::finish(ticket, &Answer::Shared(Sharing::Copied));
             }
             // Nobody can be asked for a file here.
             wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
@@ -153,7 +153,7 @@ impl App for Program {
             // A light program in a dark terminal gets a background of its own.
             let surface = scene.backdrop();
             let screen = target.screen();
-            screen.set_surface((surface & 0xff != 0).then_some(surface));
+            screen.set_surface(surface);
             target.show(scene, &frame);
         });
         self.next_frame = frame.next.filter(|next| *next > time);

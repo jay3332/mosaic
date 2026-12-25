@@ -1,39 +1,102 @@
 //! Buttons.
 
-/// Does something when pressed. `use Primary` for the main action of a screen, at most one; `use Danger` for what can't be undone;
-/// `use Quiet` in toolbars and lists; `use Small` and `use Large` for other sizes.
+/// Does something when pressed, or leads somewhere. `use Primary` for the main action of a screen, at most one; `use Danger` for what
+/// can't be undone; `use Quiet` in toolbars and lists; `use Small` and `use Large` for other sizes.
+///
+/// `Button(use Primary, href: "/pricing") { "See the prices" }`
 export component Button {
+  /// What it says, usually one or two words that begin with a verb.
   property children: View
+  /// Before the words.
   property icon: IconData? = none
-  /// Shows a spinner and ignores presses.
+  /// After the words, such as an arrow for what leads on.
+  property icon_end: IconData? = none
+  /// Words that need a second line make it higher. `use Small` and `use Large` set it.
+  property height: px = control.height
+  /// `use Small` and `use Large` set it.
+  property icon_size: px = control.icon
+  /// At both sides of what is in it, and a little less beside an icon. `use Small` and `use Large` set it.
+  property room: px = space.lg
+  /// Makes it a link to a route of the app such as `/settings`, to a web address, or to `mailto:ana@example.com` and `tel:+44…`. Then
+  /// nobody has to handle `click`.
+  property href: string = ""
+  /// For what can be switched on and off, such as a filter, or a reaction with its number: highlighted while it is on. Leave it out for all
+  /// other buttons.
+  ///
+  /// `Button(active: cat_safe, on click => cat_safe = !cat_safe) { "Safe for cats" }`
+  property active: bool? = none
+  /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses. For those who listen it keeps its name, with
+  /// "Loading" as its `hint`.
   property busy: bool = false
+  /// It was pressed.
   event click()
 
   Row(
-    role: .button,
-    height: control.height,
-    pad_x: space.lg,
+    role: if href == "" { .button } else { .link },
+    href: if busy { "" } else { href },
+    checked: if let on = active { on } else { .unset },
+    // Beside the name, which stays the same.
+    hint: if busy { "Loading" } else { "" },
+    // Not where one line fills it, as in a terminal: there the edges above and below would take a line each.
+    height: if height <= font.label.line { height } else { .hug },
+    min_height: height,
+    pad_y: space.xxs,
+    pad_start: if icon == none { room } else { room - 4px },
+    pad_end: if icon_end == none { room } else { room - 4px },
     gap: space.sm,
     justify: .center,
     background: color.surface_raised,
-    border: color.line,
+    border: color.surface_raised.covered(color.text.faded(20%)),
     radius: radius.md,
     shadow: shadow.sm,
     color: color.text,
     font: font.label,
+    text_align: .center,
     cursor: .pointer,
     animate: motion.quick,
-    when hovered { set background = color.surface_raised.covered(color.hover) },
-    when pressed { set background = color.surface_raised.covered(color.press)  set shadow = .off },
+    when hovered && !disabled && !busy {
+      set background = color.surface_raised.covered(color.hover)
+      set border = color.surface_raised.covered(color.text.faded(32%))
+    },
+    when pressed && !disabled && !busy {
+      set background = color.surface_raised.covered(color.press)
+      set shadow = .off
+    },
+    // It stays recognizable while the pointer is over it.
+    when active == true {
+      set background = color.accent_soft
+      set border = color.accent_soft.covered(color.accent.faded(50%))
+      set shadow = .off
+      set color = color.on_accent_soft
+    },
+    when active == true && hovered && !disabled && !busy {
+      set background = color.accent_soft.covered(color.hover)
+      set border = color.accent_soft.covered(color.accent.faded(75%))
+    },
+    when active == true && pressed && !disabled && !busy {
+      set background = color.accent_soft.covered(color.press)
+    },
+    when busy { set cursor = .arrow },
     when disabled { set opacity = 50%  set shadow = .off  set cursor = .not_allowed },
     on click => if !busy { click() },
   ) {
-    if busy {
-      Spinner(size: control.icon)
-    } else if let mark = icon {
-      Icon(mark, size: control.icon)
+    if busy && icon == none {
+      Box(align: .center) {
+        Row(gap: space.sm, opacity: 0%) {
+          children
+          if let mark = icon_end { Icon(mark, size: icon_size) }
+        }
+        Spinner(size: icon_size, hidden: true)
+      }
+    } else {
+      if busy {
+        Spinner(size: icon_size, hidden: true)
+      } else if let mark = icon {
+        Icon(mark, size: icon_size)
+      }
+      children
+      if let mark = icon_end { Icon(mark, size: icon_size) }
     }
-    children
   }
 }
 
@@ -42,8 +105,15 @@ export template Primary for Button {
   set background = color.accent
   set color = color.on_accent
   set border = .off
-  when hovered { set background = color.accent_strong  set color = color.on_accent_strong }
-  when pressed { set background = color.accent_strong  set color = color.on_accent_strong  set scale = 0.98 }
+  when hovered && !disabled && !busy {
+    set background = color.accent_strong
+    set color = color.on_accent_strong
+  }
+  when pressed && !disabled && !busy {
+    set background = color.accent_strong
+    set color = color.on_accent_strong
+    set scale = 0.98
+  }
 }
 
 /// An action that destroys something.
@@ -51,8 +121,15 @@ export template Danger for Button {
   set background = color.danger
   set color = color.on_danger
   set border = .off
-  when hovered { set background = color.danger_strong  set color = color.on_danger_strong }
-  when pressed { set background = color.danger_strong  set color = color.on_danger_strong  set scale = 0.98 }
+  when hovered && !disabled && !busy {
+    set background = color.danger_strong
+    set color = color.on_danger_strong
+  }
+  when pressed && !disabled && !busy {
+    set background = color.danger_strong
+    set color = color.on_danger_strong
+    set scale = 0.98
+  }
 }
 
 /// Without a surface until the pointer is over it.
@@ -60,34 +137,52 @@ export template Quiet for Button {
   set background = .clear
   set border = .off
   set shadow = .off
-  when hovered { set background = color.hover }
-  when pressed { set background = color.press }
+  when hovered && !disabled && !busy { set background = color.hover }
+  when pressed && !disabled && !busy { set background = color.press }
+  // As without `use Quiet`. The list holds for `none`, for a `bool` and for a `bool?`, whichever a call gives.
+  when [active, false].contains(true) { set background = color.accent_soft }
+  when [active, false].contains(true) && hovered && !disabled && !busy {
+    set background = color.accent_soft.covered(color.hover)
+  }
+  when [active, false].contains(true) && pressed && !disabled && !busy {
+    set background = color.accent_soft.covered(color.press)
+  }
 }
 
+/// For tools, rows and cards.
 export template Small for Button {
   set height = control.small
-  set pad_x = space.md
+  set room = space.md
   set font = font.label.with(size: 13px, line: 18px)
   set radius = radius.sm
+  set icon_size = 14px
 }
 
+/// For the one action of a page, and for fingers.
 export template Large for Button {
   set height = control.large
-  set pad_x = space.xl
+  set room = space.xl
   set font = font.label.with(size: 16px, line: 24px)
+  set icon_size = 18px
 }
 
 /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
 export component IconButton {
+  /// The only thing that is seen of it.
   property icon: IconData
-  property label: string
-  /// Stays highlighted, for things that are switched on.
-  property active: bool = false
+  /// What it does, for the tooltip and for screen readers.
+  property label: Words
+  /// For what can be switched on and off: highlighted while it is on. Leave it out for all other buttons.
+  property active: bool? = none
+  /// `use Small` and `use Large` set it.
+  property icon_size: px = 18px
+  /// It was pressed.
   event click()
 
   Box(
     role: .button,
     label: label,
+    checked: if let on = active { on } else { .unset },
     width: control.square,
     height: control.height,
     radius: radius.md,
@@ -95,18 +190,84 @@ export component IconButton {
     color: color.text_muted,
     cursor: .pointer,
     animate: motion.quick,
-    when active { set background = color.accent_soft  set color = color.on_accent_soft },
-    when hovered { set background = color.hover  set color = color.text },
-    when pressed { set background = color.press },
-    when disabled { set opacity = 45%  set cursor = .not_allowed },
+    when hovered && !disabled { set background = color.hover  set color = color.text },
+    when pressed && !disabled { set background = color.press  set color = color.text },
+    // It stays recognizable while the pointer is over it.
+    when active == true { set background = color.accent_soft  set color = color.on_accent_soft },
+    when active == true && hovered && !disabled { set background = color.accent_soft.covered(color.hover) },
+    when active == true && pressed && !disabled { set background = color.accent_soft.covered(color.press) },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => click(),
   ) {
-    Icon(icon, size: 18px)
+    Icon(icon, size: icon_size)
     Tooltip(label)
   }
 }
 
+/// For tools and rows.
 export template Small for IconButton {
   set width = control.small + control.square - control.height
   set height = control.small
+  set radius = radius.sm
+  set icon_size = control.icon
+}
+
+/// For fingers.
+export template Large for IconButton {
+  set width = control.large + control.square - control.height
+  set height = control.large
+  set icon_size = 20px
+}
+
+// A `MenuButton` looks like a `Button`.
+/// For the main action of a screen, as with a `Button`.
+export template Primary for MenuButton {
+  set background = color.accent
+  set color = color.on_accent
+  set border = .off
+  when hovered && !disabled { set background = color.accent_strong  set color = color.on_accent_strong }
+  when pressed && !disabled { set background = color.accent_strong  set color = color.on_accent_strong }
+}
+
+/// Without a surface until the pointer is over it, for tools and rows.
+export template Quiet for MenuButton {
+  set background = .clear
+  set border = .off
+  set shadow = .off
+  when hovered && !disabled { set background = color.hover }
+  when pressed && !disabled { set background = color.press }
+}
+
+/// For tools, rows and cards.
+export template Small for MenuButton {
+  set height = control.small
+  set room = space.md
+  set font = font.label.with(size: 13px, line: 18px)
+  set radius = radius.sm
+  set icon_size = 14px
+}
+
+/// For fingers.
+export template Large for MenuButton {
+  set height = control.large
+  set room = space.xl
+  set font = font.label.with(size: 16px, line: 24px)
+  set icon_size = 18px
+}
+
+component Saving {
+  property busy: bool
+  event saved()
+  Column {
+    Button(busy: busy, on click => saved()) { "Save" }
+    Button(busy: busy, icon: .plus, on click => saved()) { "Add" }
+  }
+}
+
+test "a button that is busy keeps its name and isn't pressed" {
+  let view = render Saving(busy: true)
+  expect view.spoken == ["Save, button, Loading", "Add, button, Loading"]
+  view.find(.button, "Save").click()
+  view.find(.button, "Add").click()
+  expect view.events.is_empty
 }

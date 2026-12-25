@@ -130,8 +130,9 @@ impl<'a> Walker<'a> {
             while !matches!(w.next(), T::RBrace | T::Eof) {
                 w.line_between(1);
                 if let Some(inner) = field
-                    && inner.name.span.start == w.next_start()
+                    && inner.name.span.start == w.start_of(usize::from(inner.is_private))
                 {
+                    w.private(inner.is_private);
                     w.any();
                     w.type_note(Some(&inner.ty));
                     if let Some(default) = &inner.default {
@@ -151,10 +152,29 @@ impl<'a> Walker<'a> {
         self.doc.close(group);
     }
 
+    /// `private`, if the tree says that it is there.
+    pub fn private(&mut self, is_there: bool) {
+        if is_there {
+            self.tok(T::Private);
+            self.space();
+        }
+    }
+
     pub fn type_member(&mut self, member: &'a TypeMember) {
         match member {
-            TypeMember::Const(_, decl) => self.decl(decl),
-            TypeMember::Computed { ty, value, .. } => {
+            TypeMember::Const {
+                is_private, decl, ..
+            } => {
+                self.private(*is_private);
+                self.decl(decl);
+            }
+            TypeMember::Computed {
+                is_private,
+                ty,
+                value,
+                ..
+            } => {
+                self.private(*is_private);
                 self.modifiers();
                 self.tok(T::Computed);
                 self.space();
@@ -206,13 +226,16 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         if self.next() == T::LParen {
-            self.list(T::LParen, T::RParen, &case.payload, |w, (name, ty)| {
-                if name.is_some() {
+            self.list(T::LParen, T::RParen, &case.payload, |w, part| {
+                if part.name.is_some() {
                     w.any();
                     w.tok(T::Colon);
                     w.space();
                 }
-                w.ty(ty);
+                w.ty(&part.ty);
+                if let Some(default) = &part.default {
+                    w.equals(default);
+                }
             });
         }
     }

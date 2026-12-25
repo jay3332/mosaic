@@ -1,0 +1,232 @@
+//! A song as a MIDI file, and back.
+
+import bytes.{MidiError, long_bytes}
+import measures.{Measure}
+import midi.{Message, MidiEvent, TimeSignature, pan, volume}
+import midi_read.{read_midi}
+import midi_write.{write_midi}
+import output_order.{messages, paired}
+import song.{Song, conductor_track, empty_song, empty_track}
+import track.{Note, Track, TrackColor, TrackEvent, last_tick}
+
+export func song_from_midi(data: Bytes) -> Result<Song, MidiError> {
+  let file = read_midi(data)?
+  let tracks = match file.format {
+    case 0 => by_channel(with_ticks(file.tracks.first ?? []))
+    case 1 => conductor_first(file.tracks.map(with_ticks)).map(events => paired(events, channel_of(events)))
+    case _ => return .error(.unknown_format(file.format))
+  }
+  // No ticks for a quarter would mean that there is no time.
+  var song = Song(timebase: max(file.timebase, 1))
+  for track in tracks { let _ = song.add(track) }
+  // Like an empty song, one that only conducts needs a track to write notes in.
+  if song.tracks.count == 1 { let _ = song.add(empty_track(0)) }
+  if file.format == 1 { song.name = song.tracks.first?.name ?? "" }
+  return .ok(song)
+}
+
+export func song_to_midi(song: Song) -> Bytes =
+  write_midi(song.tracks.map(file_events), timebase: song.timebase)
+
+func file_events(track: Track) -> List<MidiEvent> =
+  with_deltas(messages(track)).concat([MidiEvent(message: .meta(.end_of_track))])
+
+/// From the time since the event before to the time since the start. Only a broken file goes on after the last tick.
+func with_ticks(events: List<MidiEvent>) -> List<TrackEvent> {
+  var tick = 0
+  var result: List<TrackEvent> = []
+  for event in events {
+    tick = min(tick + event.delta, last_tick)
+    result.push(TrackEvent(tick: tick, message: event.message))
+  }
+  return result
+}
+
+func with_deltas(events: List<TrackEvent>) -> List<MidiEvent> {
+  var before = 0
+  var result: List<MidiEvent> = []
+  for event in events {
+    result.push(MidiEvent(delta: event.tick - before, message: event.message))
+    before = event.tick
+  }
+  return result
+}
+
+func channel(event: TrackEvent) -> int? = match event.message {
+  case channel(number, _) => number
+  case _ => none
+}
+
+func channel_of(events: List<TrackEvent>) -> int? = events.compact_map(channel).first
+
+/// A file of format 0 has all channels in one track. Here each gets its own, and the tracks before it too.
+func by_channel(events: List<TrackEvent>) -> List<Track> {
+  let highest = events.compact_map(channel).fold(-1, max)
+  let conductor = paired(events.filter(e => channel(e) == none), none)
+  return [conductor].concat((0..highest).map(c => paired(events.filter(e => channel(e) == c), c)))
+}
+
+/// Puts the track that conducts first, and collects there every tempo and time signature.
+func conductor_first(tracks: List<List<TrackEvent>>) -> List<List<TrackEvent>> {
+  let conducting = tracks.filter(t => channel_of(t) == none)
+  let rest = conducting.drop(1).concat(tracks.filter(t => channel_of(t) != none))
+  let collected = rest.flat_map(events => events.filter(conducts))
+  let conductor = (conducting.first ?? []).concat(collected).sorted(by: e => e.tick)
+  return [conductor].concat(rest.map(events => events.filter(e => !conducts(e))))
+}
+
+func conducts(event: TrackEvent) -> bool = event.time_signature != none || event.tempo != none
+
+func at(tick: int, message: Message) -> TrackEvent = TrackEvent(tick: tick, message: message)
+
+test "write and read" {
+  var song = empty_song()
+  var track = song.tracks[1]
+  let _ = track.add_note(Note(tick: 960, duration: 240, number: 57, velocity: 127))
+  song.update(track)
+  expect song_from_midi(song_to_midi(song)) == .ok(song)
+}
+
+test "adds a track to a file that only has a conductor track" {
+  var song = Song()
+  let _ = song.add(conductor_track())
+  if let .ok(again) = song_from_midi(song_to_midi(song)) {
+    expect again.tracks.map(t => t.is_conductor) == [true, false]
+  } else {
+    expect false
+  }
+}
+
+test "should save the track color" {
+  var song = empty_song()
+  var track = song.tracks[1]
+  track.set_color(TrackColor(red: 12, green: 34, blue: 56, alpha: 78))
+  song.update(track)
+  let again = song_from_midi(song_to_midi(song)).value
+  expect again?.tracks[1].color == TrackColor(red: 12, green: 34, blue: 56, alpha: 78)
+}
+
+const four_four: TrackEvent = at(0, .meta(.time_signature(TimeSignature())))
+const slow: TrackEvent = at(120, .meta(.set_tempo(500000)))
+
+func note(tick: int, channel: int, length: int) -> List<TrackEvent> = [
+  at(tick, .channel(channel, .note_on(number: 60, velocity: 100))),
+  at(tick + length, .channel(channel, .note_off(number: 60, velocity: 0))),
+]
+
+test "should not create the conductor track" {
+  let tracks = [[four_four, slow], note(0, 1, 120)]
+  expect conductor_first(tracks) == tracks
+}
+
+test "should create the conductor track" {
+  let tracks = [[four_four, slow].concat(note(240, 5, 120)), note(0, 2, 120)]
+  expect conductor_first(tracks) == [[four_four, slow], note(240, 5, 120), note(0, 2, 120)]
+}
+
+test "a file of format 0 becomes a track for each channel" {
+  let events = [four_four].concat(note(0, 0, 100)).concat(note(50, 2, 100))
+  let tracks = by_channel(events)
+  expect tracks.map(t => t.channel) == [none, 0, 1, 2]
+  expect tracks.map(t => t.notes.count) == [0, 1, 0, 1]
+  expect tracks[0].events.count == 1
+}
+
+test "should restore measures when opening midi" {
+  var song = empty_song().with(timebase: 960)
+  var conductor = song.tracks[0]
+  let _ = conductor.add_event(3840, .meta(.time_signature(TimeSignature(numerator: 3))))
+  song.update(conductor)
+  let again = song_from_midi(song_to_midi(song)).value
+  expect again?.measures == [Measure(), Measure(tick: 3840, number: 1, numerator: 3)]
+}
+
+test "should assign id to track" {
+  var song = empty_song()
+  for channel in [0, 2, 4] { let _ = song.add(empty_track(channel)) }
+  expect song.tracks.map(t => t.id) == [0, 1, 2, 3, 4]
+  expect song.remove(1)
+  let id = song.add(empty_track(8))
+  expect id == 5
+  expect song.tracks.map(t => t.id) == [0, 2, 3, 4, 5]
+}
+
+test "removeTrack does not remove the last non-conductor track" {
+  var song = empty_song()
+  expect !song.can_remove(1)
+  expect !song.remove(1)
+  expect !song.remove(999)
+  let _ = song.add_new()
+  expect song.remove(1)
+  expect !song.remove(2)
+}
+
+test "addNewTrack and insertNewTrack add empty tracks" {
+  var song = empty_song()
+  let _ = song.add_new()
+  let _ = song.add_new(at: 1)
+  expect song.tracks.map(t => t.channel) == [none, 2, 0, 1]
+  for _ in 0..<20 { let _ = song.add_new() }
+  expect song.tracks.last?.channel == 15
+}
+
+test "duplicateTrack inserts a copy after the track" {
+  var song = empty_song()
+  let _ = song.add_new()
+  let id = song.duplicate(1)
+  expect song.tracks.map(t => t.id) == [0, 1, 3, 2]
+  expect song.track(3)?.events == song.track(1)?.events
+  expect id == 3
+  expect song.track(3)?.channel == 2
+  expect song.duplicate(99) == none
+}
+
+test "moveTrack moves a track to the position of another" {
+  var song = empty_song()
+  let _ = song.add_new()
+  let _ = song.add_new()
+  song.move(1, over: 3)
+  expect song.tracks.map(t => t.id) == [0, 2, 3, 1]
+  song.move(1, over: 2)
+  expect song.tracks.map(t => t.id) == [0, 1, 2, 3]
+  song.move(1, over: 77)
+  expect song.tracks.map(t => t.id) == [0, 1, 2, 3]
+}
+
+test "a new track sets what an instrument may still have from another song" {
+  let track = empty_track(3)
+  expect track.value_at(volume, 0) == 100
+  expect track.value_at(pan, 0) == 64
+  expect track.events.count == 18
+  expect track.end == 0
+  expect empty_song().end == 14400
+  expect empty_song().bpm_at(0) == 120.0
+}
+
+/// A file of format 1 with one track, whose bytes are given.
+func file(timebase: Bytes, body: Bytes) -> Song? {
+  let head: Bytes = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 1]
+  let part: Bytes = [0x4d, 0x54, 0x72, 0x6b]
+  return song_from_midi(head.concat(timebase).concat(part).concat(long_bytes(body.count)).concat(body)).value
+}
+
+test "a file whose numbers make no sense can be opened" {
+  // No ticks for a quarter counts as one, so 96 ticks are 24 measures.
+  let still = file([0, 0], [0, 0xff, 0x58, 4, 4, 2, 24, 8, 96, 0xff, 0x58, 4, 3, 2, 24, 8])
+  expect still?.measures == [Measure(), Measure(tick: 96, number: 24, numerator: 3)]
+  // 0/4, and a quarter in no time.
+  let empty = file([1, 0xe0], [0, 0xff, 0x58, 4, 0, 2, 24, 8, 0, 0xff, 0x51, 3, 0, 0, 0])
+  expect empty?.measures == [Measure(numerator: 1)]
+  expect empty?.bpm_at(0) == 60000000.0
+  // Parts of a measure that are far shorter than a tick: 480 ticks are 120 measures of four of them.
+  let short = file([1, 0xe0], [0, 0xff, 0x58, 4, 4, 40, 24, 8, 0x83, 0x60, 0xff, 0x58, 4, 4, 2, 24, 8])
+  expect short?.measures.map(m => m.number) == [0, 120]
+}
+
+test "nothing is after the last tick" {
+  let long: Bytes = [0xff, 0xff, 0xff, 0x7f, 0xb0, 7, 100]
+  let song = file([1, 0xe0], (0..<12).flat_map(_ => long))
+  expect song?.tracks[1].events.map(e => e.tick).unique() == [last_tick]
+  // So the time between two events always fits into a file.
+  if let song = song { expect song_from_midi(song_to_midi(song)) == .ok(song) }
+}

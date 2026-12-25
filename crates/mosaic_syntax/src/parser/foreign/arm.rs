@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
 use super::super::recover::is_closer;
-use crate::ast::{Block, Pattern, PatternKind, Stmt};
+use crate::ast::{ArgKind, Block, Expr, ExprKind, Match, Pattern, PatternKind, Stmt};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -51,6 +51,58 @@ impl Parser<'_> {
         Some(self.pattern())
     }
 
+    /// `when (a) { 1 -> … }`, from Kotlin, at the `{` after the call `when(a)`.
+    #[cold]
+    pub(in super::super) fn kotlin_when(&mut self, call: Expr) -> Expr {
+        let start = call.span.start;
+        let value = match call.kind {
+            ExprKind::Call(call) => {
+                self.keyword_mistake(call.callee.span, "match");
+                let first = call.args.into_iter().flatten().next().map(|a| a.kind);
+                match first {
+                    Some(ArgKind::Value { value, .. }) => value,
+                    _ => self.missing_expr(),
+                }
+            }
+            _ => call,
+        };
+        let arms = self.deeper(Self::arms).unwrap_or_default();
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Match(Box::new(Match { value, arms })),
+        }
+    }
+
+    /// `case 1, 2`, from Swift, Kotlin and Go, at the first `,`.
+    #[cold]
+    pub(in super::super) fn patterns_with_commas(&mut self, first: Pattern) -> Pattern {
+        let start = first.span.start;
+        let group = self.pos;
+        let mut all = vec![first];
+        while self.at(T::Comma) {
+            let comma = self.tok.span;
+            self.bump();
+            if !self.starts_pattern() {
+                self.expected("a pattern after `,`");
+                break;
+            }
+            self.grouped(
+                group,
+                Diagnostic::error(
+                    "syntax.arm",
+                    comma,
+                    "patterns with the same arm are joined with `|`",
+                )
+                .fix(FixStatus::Certain, "write `|`", comma, " |"),
+            );
+            all.push(self.pattern());
+        }
+        Pattern {
+            span: self.span_from(start),
+            kind: PatternKind::Or(all),
+        }
+    }
+
     /// True when an arrow, colon or block follows on this line.
     pub(in super::super) fn arm_follows(&self) -> bool {
         let mut depth = 0u32;
@@ -85,6 +137,7 @@ impl Parser<'_> {
         let several = self.tok.newline_before || {
             let line_end = self.tokens[self.pos..]
                 .iter()
+                .take(256)
                 .find(|t| t.newline_before || matches!(t.kind, T::Semi | T::RBrace | T::Case))
                 .map(|t| t.kind);
             line_end == Some(T::Semi)

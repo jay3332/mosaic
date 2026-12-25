@@ -5,12 +5,20 @@ export component Spacer {
   Box(fill: true, hidden: true)
 }
 
-/// A hairline between things.
+/// A hairline between things. `Divider(label: "or")` has a word in its middle.
 export component Divider {
   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.
   property axis: Axis = .horizontal
+  /// A word in the middle of the line, such as "or".
+  property label: Words = ""
   if axis is .vertical {
     Box(width: 1px, align_self: .stretch, background: color.line, role: .separator)
+  } else if label != "" {
+    Row(role: .separator, label: label, gap: space.md) {
+      Box(fill: true, min_width: space.lg, height: 1px, background: color.line)
+      Text(label, hidden: true, font: font.small, color: color.text_muted, text_align: .center)
+      Box(fill: true, min_width: space.lg, height: 1px, background: color.line)
+    }
   } else {
     Box(height: 1px, background: color.line, role: .separator)
   }
@@ -18,9 +26,11 @@ export component Divider {
 
 /// A title in the outline of the page. The level gives its size, unless `font` is set.
 export component Heading {
-  property text: string
+  /// The title.
+  property text: Words
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
+  /// What happens if there isn't enough room, as in a `Text`.
   property overflow: Overflow = .wrap
   /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
   property max_lines: int? = none
@@ -35,42 +45,59 @@ export component Heading {
   )
 }
 
-/// Text that leads somewhere: a route of the app such as `/settings`, or a web address.
+/// The color of links on a colored ground, where `color.text_accent` would be lost. They are underlined there.
+context link_color: Color? = none
+
+/// Text that leads somewhere: a route of the app such as `/settings`, or a web address. In the middle of a sentence, use a `Span` with `href`.
 export component Link {
-  property text: string
-  property to: string
+  /// The words to press. They say where it leads, also when they are read alone.
+  property text: Words
+  /// A route of the app such as `/settings`, or an address with `https:`, `mailto:` or `tel:`.
+  property href: string
+  /// What happens if there isn't enough room, as in a `Text`.
   property overflow: Overflow = .wrap
   /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
   property max_lines: int? = none
+  /// It was pressed. This runs before it leads anywhere.
   event click?()
+  consume link_color
   Text(
     text,
+    width: .hug,
+    height: .hug,
     overflow: overflow,
     max_lines: max_lines,
     role: .link,
-    href: to,
-    color: color.text_accent,
+    href: href,
+    color: link_color ?? color.text_accent,
+    // Where the accent is gray, only the line says that it is a link.
+    underline: link_color != none || look.vividness < 0.2,
     cursor: .pointer,
     radius: radius.xs,
-    when hovered { set underline = true },
+    when hovered && !disabled { set underline = true },
+    when pressed && !disabled { set opacity = 70% },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => click(),
   )
 }
 
-/// Code inside a sentence, or a block of it.
+/// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
 export component Code {
-  property text: string
+  /// The piece of code.
+  property text: Words
   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
   property block: bool = false
   if block {
-    Scroll(axis: .horizontal, background: color.surface_sunken, radius: radius.md, pad: space.lg) {
-      Text(text, font: font.code, selectable: true, overflow: .clip)
+    Scroll(axis: .horizontal, background: color.fill, radius: radius.md, pad: space.lg) {
+      Text(text, font: font.code, selectable: true, overflow: .clip, max_lines: 0)
     }
   } else {
     Text(
       text,
+      width: .hug,
+      height: .hug,
       font: font.code,
-      background: color.surface_sunken,
+      background: color.fill,
       radius: radius.xs,
       pad_x: raw 5px,
       pad_y: raw 1px,
@@ -80,49 +107,75 @@ export component Code {
 
 /// A key to press, as in `Keys("⌘K")`.
 export component Keys {
-  property text: string
+  /// What is written on the key, or on several.
+  property text: Words
   Text(
     text,
+    width: .hug,
+    height: .hug,
+    // A single letter gets a square key.
+    min_width: 20px,
+    text_align: .center,
+    overflow: .ellipsis,
     font: font.caption,
-    color: color.text_muted,
-    background: color.surface_sunken,
-    border: color.line,
+    // Translucent, as its ground is, so it can be read on the chosen entry of a menu too.
+    color: color.text.faded(70%),
+    background: color.fill,
     radius: radius.xs,
     pad_x: raw 5px,
-    pad_y: raw 1px,
-    overflow: .ellipsis,
+    pad_y: raw 2px,
   )
 }
 
 /// What something means, which decides its colors.
 export enum Tone {
+  /// Nothing special, in gray.
   case neutral
+  /// Worth a look, but neither good nor bad.
   case accent
+  /// Something went well.
   case success
+  /// Something needs a look before it goes wrong.
   case warning
+  /// Something is wrong. `Callout` and messages of `toasts` are said at once then.
   case danger
 }
 
-/// A short status, such as "New" or "Overdue".
+/// A short status, such as "New" or "Overdue". It is never cut off: where there is too little room, its words go on in the next line.
+/// What is behind it shines through, so on a picture it takes `background: color.surface_raised`.
 export component Badge {
-  property text: string
+  /// One or two words, or a number.
+  property text: Words
+  /// What it means. The words have to say it, too.
   property tone: Tone = .neutral
+  /// A small one before the words.
   property icon: IconData? = none
   Row(
+    width: .hug,
+    min_height: 22px,
+    // A single digit gets a circle.
+    min_width: 22px,
+    justify: .center,
+    // Several lines begin below each other beside an icon.
+    text_align: if icon == none { .center } else { .start },
+    pad_y: raw 3px,
     gap: space.xs,
-    pad_x: space.sm,
-    height: 22px,
-    radius: radius.full,
+    // Round ends leave more room beside an icon than beside a letter.
+    pad_start: raw if icon == none { space.sm } else { 6px },
+    pad_end: space.sm,
+    // Round ends, except where the theme is square.
+    radius: radius.xl,
     font: font.caption.medium,
     background: match tone {
-      case neutral => color.surface_sunken
-      case accent => color.accent_soft
-      case success => color.success_soft
-      case warning => color.warning_soft
-      case danger => color.danger_soft
+      // All are translucent, so that they can be seen on the chosen row of a list too.
+      case neutral => color.fill
+      case accent => color.accent.faded(16%)
+      case success => color.success.faded(16%)
+      case warning => color.warning.faded(16%)
+      case danger => color.danger.faded(16%)
     },
     color: match tone {
-      case neutral => color.text_muted
+      case neutral => color.text.faded(70%)
       case accent => color.on_accent_soft
       case success => color.on_success_soft
       case warning => color.on_warning_soft
@@ -130,12 +183,26 @@ export component Badge {
     },
   ) {
     if let mark = icon { Icon(mark, size: 12px) }
-    Text(text, overflow: .ellipsis)
+    text
   }
+}
+
+component BadgeInRoom {
+  property room: px
+  Column(width: room, align: .start) { Badge("Waiting for approval", id: "badge") }
+}
+
+test "a badge that has too little room gets another line" {
+  let wide = render BadgeInRoom(room: 300px)
+  let narrow = render BadgeInRoom(room: 90px)
+  expect wide.by_id("badge").bounds.height == 22px
+  expect narrow.by_id("badge").bounds.height == 38px
+  expect narrow.by_id("badge").bounds.width == 90px
 }
 
 /// A small dot with a meaning, always next to words that say the same.
 export component Dot {
+  /// What it means.
   property tone: Tone = .neutral
   Box(
     size: 8px,
@@ -151,14 +218,24 @@ export component Dot {
   )
 }
 
-/// A person or thing: a photo, or initials on a color of their own.
+/// A person or thing: a photo, or initials on a color of their own. Below 24px there is room for one letter. It is round for people. For an
+/// album or a company, say `radius: radius.md`.
 export component Avatar {
+  /// Its initials stand in for a missing photo, and screen readers say it.
   property name: string
+  /// It fills the shape. Without one there are initials.
   property photo: image? = none
+  /// How large it is.
   property diameter: px = 36px
-  computed hue = float(name.chars().fold(7, (h, c) => (h * 31 + c.code) % 360))
+  /// The same name always has the same color. Between amber and lime, every quiet color looks like mud, so there is none.
+  computed hue = float((120 + name.chars().fold(7, (h, c) => (h * 31 + c.code) % 315)) % 360)
+  computed letters = name.initials(if diameter < 24px { 1 } else { 2 })
+  /// Gray for nobody, and where the theme is gray.
+  computed strength = if letters == "" { 0.0 } else { min(look.vividness, 1.0) }
   if let picture = photo {
-    Image(picture, label: name, size: diameter, radius: radius.full, fit: .cover)
+    // A line around it, because a portrait on white has no edge on white.
+    let edge = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.press)])
+    Image(picture, label: name, size: diameter, radius: radius.full, fit: .cover, shadow: edge)
   } else {
     // Where a control is one line, so are two letters.
     let is_line = control.height < 20px && diameter < 48px
@@ -169,55 +246,103 @@ export component Avatar {
       align: .center,
       role: .image,
       label: name,
-      background: raw if dark { oklch(0.36, 0.07, hue) } else { oklch(0.90, 0.05, hue) },
+      background: raw if dark {
+        oklch(0.36, 0.07 * strength, hue)
+      } else {
+        oklch(0.90, 0.05 * strength, hue)
+      },
+      color: raw if dark { oklch(0.90, 0.06 * strength, hue) } else { oklch(0.36, 0.09 * strength, hue) },
     ) {
-      Text(
-        name.initials(),
-        hidden: true,
-        overflow: .ellipsis,
-        color: raw if dark { oklch(0.90, 0.06, hue) } else { oklch(0.36, 0.09, hue) },
-        font: font.label.with(size: diameter * 0.38, line: diameter * 0.5, weight: 600),
-      )
+      if letters == "" {
+        Icon(.user, size: diameter * 0.5)
+      } else {
+        Text(
+          letters,
+          hidden: true,
+          overflow: .clip,
+          font: font.label.with(
+            size: diameter * if diameter < 24px { 0.5 } else { 0.38 },
+            line: diameter * 0.5,
+            // Large letters look heavier than small ones.
+            weight: if diameter < 48px { 600 } else { 500 },
+          ),
+        )
+      }
     }
   }
 }
 
-/// A surface that holds things that belong together.
+/// How far things in a `Card` are from its edge. Lists and tables have no surface of their own there, and reach up to this edge.
+export context card_pad: px? = none
+
+/// A surface that holds things that belong together. A `RowList`, a `RowGroup` and a `Table` in it use this surface, not one of their own.
+/// For a picture up to the edges, use `Card(pad: 0px, gap: 0px, clip: true)` and give what is below it a `pad` of its own.
 export component Card {
+  /// Between the edges and what is in it.
+  property pad: px = space.lg
+  /// Between the children: less for a title and its line, 0px below a picture that goes up to the edges.
+  property gap: px = space.md
+  /// What stands in it, from top to bottom.
   property children: View
   Column(
-    pad: space.lg,
-    gap: space.md,
+    pad: pad,
+    gap: gap,
     background: color.surface_raised,
     border: color.line,
     radius: radius.lg,
     shadow: shadow.sm,
-  ) { children }
+  ) {
+    provide card_pad = pad { children }
+  }
 }
 
-/// A `Card` that is one large button.
+/// A `Card` that is one large button. For a picture up to the edges, use `CardButton(pad: 0px, gap: 0px, clip: true)` as with a `Card`.
 export component CardButton {
+  /// Between the children: less for a title and its line, 0px below a picture that goes up to the edges.
+  property gap: px = space.md
+  /// Makes it a link to a route of the app such as `/settings`, or to a web address. Then nobody has to handle `click`.
+  property href: string = ""
+  /// For one that can be chosen, or whose details are open: outlined while it is `true`. Leave it out for all others.
+  property active: bool? = none
+  /// What stands in it, from top to bottom. All of it is one button, so there can be no other in it.
   property children: View
+  /// It was pressed.
   event click()
   Column(
     pad: space.lg,
-    gap: space.md,
+    gap: gap,
     background: color.surface_raised,
     border: color.line,
     radius: radius.lg,
     shadow: shadow.sm,
     cursor: .pointer,
     animate: motion.quick,
-    role: .button,
-    when hovered { set shadow = shadow.md  set border = Border(color.line_strong.faded(60%)) },
-    when pressed { set background = color.surface_raised.covered(color.press)  set shadow = .off },
+    role: if href == "" { .button } else { .link },
+    href: href,
+    checked: if let on = active { on } else { .unset },
+    when hovered && !disabled {
+      set background = color.surface_raised.covered(color.hover)
+      set border = Border(color.line_strong.faded(50%))
+    },
+    when pressed && !disabled {
+      set background = color.surface_raised.covered(color.press)
+      set border = Border(color.line_strong.faded(50%))
+      set shadow = .off
+    },
+    // 2px in all, so that nothing in it moves.
+    when active == true {
+      set border = Border(color.accent)
+      set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.accent)])
+    },
+    when disabled { set opacity = 50%  set shadow = .off  set cursor = .not_allowed },
     on click => click(),
   ) { children }
 }
 
 /// Turns while something without a known length is going on. Takes the text color.
 export component Spinner {
-  property label: string = "Loading"
+  /// What is going on, for screen readers.
+  property label: Words = "Loading"
   Icon(
     .loader_circle,
     label: label,
@@ -229,90 +354,118 @@ export component Spinner {
 
 /// How much of something is done.
 export component Progress {
-  property label: string
+  /// What is going on, for screen readers. It isn't on the screen.
+  property label: Words
   /// From 0% to 100%.
   property value: Ratio
-  computed shown = value.clamp(0%, 100%)
+  computed done = value.clamp(0%, 100%)
   Box(
+    width: .fill,
     height: 6px,
-    radius: radius.full,
+    radius: radius.xl,
+    // As in a `Slider`: what is left must be seen too.
     background: color.track,
     clip: true,
     role: .progress,
     label: label,
-    value_now: shown * 100.0,
+    value_now: done * 100.0,
     value_min: 0.0,
     value_max: 100.0,
-    value_text: shown.text(digits: 0),
+    value_text: done.text(digits: 0),
   ) {
     Box(
       align_self: .start,
-      width: shown,
-      height: 6px,
-      radius: radius.full,
+      width: done,
+      height: 100%,
+      radius: radius.xl,
       background: color.accent,
       animate: motion.settle,
     )
   }
 }
 
-/// Stands in for content that is on its way.
+/// Stands in for content that is on its way: lines of text by default, as far apart as those of `font.body`.
+///
+/// Other shapes are one line with a size: `Skeleton(size: 36px, radius: radius.full)` for an `Avatar`, `Skeleton(height: 140px)` for
+/// a picture, and `Skeleton(height: .auto, aspect: 1.5)` for one that is as high as its width says. Of several next to each other, give all but one `hidden: true`, or people who listen hear "Loading" for each.
 export component Skeleton {
   /// How many lines.
   property rows: int = 1
-  property row_height: px = 14px
-  Column(gap: space.md, role: .status, label: "Loading") {
-    for i in 0..<rows {
-      Box(
-        // The last line is shorter, as in a paragraph.
-        width: if rows > 1 && i == rows - 1 { 60% } else { 100% },
-        height: row_height,
-        radius: radius.sm,
-        background: color.text.faded(9%),
-        enter: Transition(
-          opacity: 45%,
-          motion: ease_in_out(900ms),
-          repeats: .back_and_forth,
-          delay: 80ms * i,
-        ),
-      )
+  /// How high each line is.
+  property row_height: px = 12px
+  if rows == 1 {
+    SkeletonBar(width: .fill, height: row_height, role: .status, label: "Loading")
+  } else {
+    Column(width: .fill, gap: space.md, role: .status, label: "Loading") {
+      for i in 0..<rows {
+        // The last line is shorter, as in a paragraph. Rows of a list, which are higher, are all the same.
+        SkeletonBar(
+          index: i,
+          height: row_height,
+          width: if row_height <= 24px && i == rows - 1 { 60% } else { 100% },
+        )
+      }
     }
   }
 }
 
+component SkeletonBar {
+  property index: int = 0
+  Box(
+    radius: radius.sm,
+    background: color.text.faded(9%),
+    enter: Transition(
+      opacity: 60%,
+      motion: ease_in_out(900ms),
+      repeats: .back_and_forth,
+      delay: 80ms * index,
+    ),
+  )
+}
+
 /// Says that there is nothing yet, and what to do about it.
 export component EmptyState {
-  property title: string
-  property text: string = ""
+  /// What there will be, such as "No messages yet".
+  property title: Words
+  /// What it is good for, or how to begin.
+  property text: Words = ""
+  /// A picture for it, above the title.
   property icon: IconData? = none
   /// Usually one `Button(use Primary)`.
   property children: View
-  Column(align: .center, gap: space.sm, pad: space.xxl, text_align: .center) {
-    if let mark = icon {
-      Box(
-        size: 44px,
-        radius: radius.lg,
-        background: color.surface_sunken,
-        color: color.text_muted,
-        align: .center,
-      ) { Icon(mark, size: 20px) }
-      Box(height: space.xs)
+  // The words fill a line of their own, so there is only a distance to what follows when something does.
+  Flow(justify: .center, gap: space.sm, line_gap: space.lg, pad: space.xxl) {
+    Column(width: 100%, align: .center, gap: space.xs, text_align: .center) {
+      if let mark = icon {
+        Icon(mark, size: 32px, stroke_width: 1.5, color: color.text_muted)
+        Box(height: space.sm)
+      }
+      Heading(title, level: 3)
+      if text != "" {
+        Text(text, font: font.small, color: color.text_muted, max_width: 320px)
+      }
     }
-    Heading(title, level: 3)
-    if text != "" {
-      Text(text, font: font.small, color: color.text_muted, max_width: 360px)
-    }
-    Box(pad_top: space.sm) { children }
+    children
   }
 }
 
 /// A message set apart from what is around it.
 export component Callout {
-  property text: string
-  property title: string = ""
+  /// What there is to say.
+  property text: Words
+  /// A few words above it.
+  property title: Words = ""
+  /// What it means, which gives its color and its icon.
   property tone: Tone = .accent
   /// Buttons or links that help.
   property children: View
+  computed ink = match tone {
+    case neutral => color.text
+    case accent => color.on_accent_soft
+    case success => color.on_success_soft
+    case warning => color.on_warning_soft
+    case danger => color.on_danger_soft
+  }
   Row(
     align: .start,
     gap: space.md,
@@ -320,19 +473,13 @@ export component Callout {
     radius: radius.md,
     font: font.small,
     role: if tone is .danger { .alert } else { .status },
+    color: ink,
     background: match tone {
-      case neutral => color.surface_sunken
+      case neutral => color.fill
       case accent => color.accent_soft
       case success => color.success_soft
       case warning => color.warning_soft
       case danger => color.danger_soft
-    },
-    color: match tone {
-      case neutral => color.text
-      case accent => color.on_accent_soft
-      case success => color.on_success_soft
-      case warning => color.on_warning_soft
-      case danger => color.on_danger_soft
     },
   ) {
     Icon(
@@ -344,41 +491,67 @@ export component Callout {
       size: 18px,
       offset_y: 1px,
     )
-    Column(fill: true, min_width: 0px, gap: space.xs) {
-      if title != "" { Text(title, font: font.label.semibold) }
-      Text(text)
-      children
+    // The words fill a line of their own, so there is only a distance to what follows when something does.
+    Flow(fill: true, gap: space.sm, line_gap: space.md) {
+      Column(width: 100%, gap: space.xxs) {
+        if title != "" { Text(title, font: font.label.semibold) }
+        // Longer lines are hard to read.
+        Text(text, max_width: 640px)
+      }
+      provide link_color = ink { children }
     }
   }
 }
 
 /// Says that something failed, and offers to try again.
 export component ErrorNote {
-  property message: string
+  /// What went wrong, such as `e.message`.
+  property message: Words
+  /// "Try again" was pressed.
   event retry?()
   /// Leave it off when trying again can't help.
   property can_retry: bool = true
+  /// While it is being tried again. The button keeps its place and the focus, and shows that something goes on.
+  property busy: bool = false
   Callout(text: message, tone: .danger) {
     if can_retry {
-      Row {
-        Button(use Small, icon: .rotate_cw, on click => retry()) { "Try again" }
-      }
+      Button(use Small, icon: .rotate_cw, busy: busy, on click => retry()) { "Try again" }
     }
   }
 }
 
 /// A number that matters, with its name and how it changed.
 export component Stat {
-  property label: string
-  property value: string
+  /// What the number counts.
+  property label: Words
+  /// The number as people read it, such as "$1.2 M".
+  property value: Words
   /// Such as "+12%".
-  property change: string = ""
+  property change: Words = ""
+  /// The color of the change. Whether more is good is up to you.
   property tone: Tone = .neutral
-  Column(gap: space.xs) {
+  /// What the number is compared with, or what it is for, such as "$5,279 the week before".
+  property note: Words = ""
+  Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
-    Row(gap: space.sm, align: .baseline) {
-      Text(value, font: font.title.numeric, min_width: 0px)
-      if change != "" { Badge(change, tone: tone) }
+    Flow(gap: space.sm, line_gap: 0px, align: .baseline) {
+      Text(value, font: font.title.numeric)
+      if change != "" {
+        Text(
+          change,
+          font: font.label.numeric,
+          color: match tone {
+            case neutral => color.text_muted
+            case accent => color.text_accent
+            case success => color.text_success
+            case warning => color.text_warning
+            case danger => color.text_danger
+          },
+        )
+      }
+    }
+    if note != "" {
+      Text(note, font: font.small.numeric, color: color.text_muted)
     }
   }
 }

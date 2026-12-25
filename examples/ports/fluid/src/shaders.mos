@@ -1,0 +1,151 @@
+//! The formulas of the original's shaders, one function for each, with the same names. Each says what happens to one cell, and gets as
+//! numbers what the shader reads from its textures. The other files run them over whole grids.
+
+import field.{Amount}
+import light.{Light}
+
+/// How fast the smoke moves, in cells of its own grid per second. `y` goes up.
+export struct Velocity {
+  x: float
+  y: float
+}
+
+extend Velocity: Summable {
+  static func zero() -> Velocity = Velocity(0.0, 0.0)
+  func adding(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+}
+
+export extend Velocity: Amount {
+  func multiplied(factor: float) -> Velocity = Velocity(x * factor, y * factor)
+  func mixed(with: Velocity, by: float) -> Velocity = Velocity(x + (with.x - x) * by, y + (with.y - y) * by)
+}
+
+/// How much of a splat arrives this far from its middle.
+export func splat(x: float, y: float, radius: float) -> float = (-(x * x + y * y) / radius).exp()
+
+/// How fast a cell turns, counterclockwise.
+export func curl(left: Velocity, right: Velocity, top: Velocity, bottom: Velocity) -> float =
+  0.5 * (right.y - left.y - top.x + bottom.x)
+
+/// Pushes toward where it turns faster, so that eddies stay alive that are too small for the grid. The numbers are the curls of the
+/// neighbors, and `push` is that of the cell, times the setting and the time.
+export func vorticity(
+  velocity: Velocity,
+  left: float,
+  right: float,
+  top: float,
+  bottom: float,
+  push: float,
+) -> Velocity {
+  let x = 0.5 * (top.abs() - bottom.abs())
+  let y = 0.5 * (right.abs() - left.abs())
+  let strength = push / ((x * x + y * y).sqrt() + 0.0001)
+  return Velocity(
+    (velocity.x + x * strength).clamp(-1000.0, 1000.0),
+    (velocity.y - y * strength).clamp(-1000.0, 1000.0),
+  )
+}
+
+/// How much more flows out of a cell than into it.
+export func divergence(left: float, right: float, top: float, bottom: float) -> float =
+  0.5 * (right - left + top - bottom)
+
+/// One step toward a pressure that keeps the smoke from being squeezed.
+export func pressure(left: float, right: float, top: float, bottom: float, divergence: float) -> float =
+  (left + right + bottom + top - divergence) * 0.25
+
+export func gradient_subtract(
+  velocity: Velocity,
+  left: float,
+  right: float,
+  top: float,
+  bottom: float,
+) -> Velocity = Velocity(velocity.x - (right - left), velocity.y - (top - bottom))
+
+/// Whatever fades is divided by this in each step.
+export func decay(dissipation: float, dt: float) -> float = 1.0 + dissipation * dt
+
+/// What is bright enough to glow, beginning softly within `knee` of the threshold.
+export func bloom_prefilter(light: Light, threshold: float, knee: float) -> Light {
+  let brightness = light.peak
+  let over = (brightness - (threshold - knee)).clamp(0.0, 2.0 * knee)
+  let soft = 0.25 / knee * over * over
+  return light.multiplied(max(soft, brightness - threshold) / max(brightness, 0.0001))
+}
+
+/// How much light comes through. Even thin smoke holds back most of it.
+export func sunrays_mask(light: Light) -> float = 1.0 - (light.peak * 20.0).clamp(0.0, 0.8)
+
+/// Folds that rise are lit and falling ones are in the shade, as if the smoke were a landscape as high as it is bright. `texel` is the
+/// diagonal of a cell when the picture is 1 wide and 1 high.
+export func shading(left: Light, right: Light, top: Light, bottom: Light, texel: float) -> float {
+  let x = right.length - left.length
+  let y = top.length - bottom.length
+  return (texel / (x * x + y * y + texel * texel).sqrt() + 0.7).clamp(0.7, 1.0)
+}
+
+/// Brightness as screens want it.
+export func linear_to_gamma(light: float) -> float =
+  max(1.055 * max(light, 0.0).pow(0.416666667) - 0.055, 0.0)
+
+func near(a: float, b: float) -> bool = (a - b).abs() < 0.000000001
+
+test "a splat is strongest in its middle, and has an edge that nobody sees" {
+  expect splat(0.0, 0.0, 0.0025) == 1.0
+  // At the distance 0.05, the square of the way is as large as the radius.
+  expect near(splat(0.03, 0.04, 0.0025), 0.36787944117144233)
+}
+
+test "how a cell turns, and what flows out of it" {
+  expect curl(Velocity(0.0, 1.0), Velocity(0.0, 5.0), Velocity(3.0, 0.0), Velocity(1.0, 0.0)) == 1.0
+  // Counterclockwise is up on the right, down on the left, and so on.
+  expect curl(Velocity(0.0, -1.0), Velocity(0.0, 1.0), Velocity(-1.0, 0.0), Velocity(1.0, 0.0)) == 2.0
+  expect divergence(1.0, 4.0, 6.0, 3.0) == 3.0
+}
+
+test "the push toward where it turns faster" {
+  // Half of 3 - 7 and of 4 - 1 is a way of 2.5, whose direction counts and not its length.
+  let pushed = vorticity(Velocity(10.0, 10.0), 1.0, 4.0, -3.0, -7.0, push: 2.5001)
+  expect near(pushed.x, 8.0) && near(pushed.y, 8.5)
+  let still = vorticity(Velocity(1.0, 2.0), 3.0, 3.0, 3.0, 3.0, push: 90.0)
+  expect still == Velocity(1.0, 2.0)
+  let fast = vorticity(Velocity(999.0, -999.0), 0.0, 4.0, 4.0, 0.0, push: 100.0)
+  expect fast == Velocity(1000.0, -1000.0)
+}
+
+test "the pressure of a cell, and what it does to the movement" {
+  expect pressure(1.0, 2.0, 3.0, 4.0, divergence: 2.0) == 2.0
+  expect gradient_subtract(Velocity(10.0, 10.0), 1.0, 4.0, 9.0, 2.0) == Velocity(7.0, 3.0)
+}
+
+test "only bright smoke glows, and keeps its hue" {
+  let nothing = bloom_prefilter(Light(0.1, 0.17, 0.0), 0.6, 0.42)
+  expect nothing == Light(0.0, 0.0, 0.0)
+  let bright = bloom_prefilter(Light(1.6, 0.8, 0.0), 0.6, 0.42)
+  expect near(bright.red, 1.0) && near(bright.green, 0.5) && bright.blue == 0.0
+  // At the threshold itself, the soft part has given a quarter of the knee.
+  expect near(bloom_prefilter(Light(0.6, 0.0, 0.0), 0.6, 0.42).red, 0.105)
+}
+
+test "thin smoke already holds back most of the light" {
+  expect sunrays_mask(Light(0.0, 0.0, 0.0)) == 1.0
+  expect near(sunrays_mask(Light(0.0, 0.02, 0.01)), 0.6)
+  expect near(sunrays_mask(Light(0.04, 0.0, 0.0)), 0.2)
+  expect near(sunrays_mask(Light(9.0, 9.0, 9.0)), 0.2)
+}
+
+test "flat smoke has all of its light, and steep smoke at least 70 percent" {
+  let dark = Light(0.0, 0.0, 0.0)
+  let bright = Light(0.6, 0.0, 0.8)
+  expect shading(bright, bright, bright, bright, 0.01) == 1.0
+  expect near(shading(dark, bright, dark, dark, 0.2), 0.7 + 0.2 / 1.0198039027185569)
+  expect shading(dark, bright, dark, dark, 0.0) == 0.7
+}
+
+test "brightness for a screen" {
+  expect linear_to_gamma(-1.0) == 0.0
+  // The straight part that sRGB has near black is missing, so there is nothing at all.
+  expect linear_to_gamma(0.0008) == 0.0
+  expect (linear_to_gamma(0.5) - 0.735356983).abs() < 0.00000001
+  expect near(linear_to_gamma(1.0), 1.0)
+}

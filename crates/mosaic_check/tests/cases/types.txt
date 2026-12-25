@@ -8,7 +8,7 @@ func f() -> int = "a"
 ## a number in place of a text
 func f(n: int) -> string = n
 >> type.mismatch 1:28 `n`: this is an `int`, and a `string` is expected
->>   fix (certain): put it into a text: 1:28 `n` -> `"$n"`
+>>   fix (likely): put it into a text: 1:28 `n` -> `"$n"`
 
 ## a float in place of an int
 func f(x: float) -> int = x
@@ -84,16 +84,47 @@ const b: Duration = 2s
 const c: Duration = 300ms
 const d: Ratio = 40%
 const e: deg = 90deg
-const f: ByteSize = 2mb
+const f: ByteSize = 2mb + 1b * 3 - 0b + 1gb
 const g: fr = 1fr
 
 ## a number without its unit
 const a: px = 12
 const b: Duration = 300
 >> type.mismatch 1:15 `12`: this is an `int`, and a `px` is expected
->>   fix (certain): give it the unit `px`: 1:17 `` -> `px`
+>>   fix (likely): give it the unit `px`: 1:17 `` -> `px`
 >> type.mismatch 2:21 `300`: this is an `int`, and a `Duration` is expected
 >>   fix (likely): give it the unit `ms`: 2:24 `` -> `ms`
+
+## a float literal beside a float32
+func a(x: float32) -> float32 = min(x, 0.5)
+func b(x: float32) -> float32 = max(-1.5, x)
+func c(x: float32?) -> List<float32?> = [0.5, x]
+func d(x: float32, is_small: bool) -> float32 {
+  let size = if is_small { 0.5 } else { x }
+  let kind = match size { case 1.0 => x  case _ => (2.5) }
+  let of = (n: int) => {
+    if n == 0 { return 0.25 }
+    return kind
+  }
+  let all = [x, 1.5, 2, size]
+  return of(1) + all[0]
+}
+func e(x: float32) -> float32 = x.clamp(0.0, 1.0)
+
+## a float literal beside other numbers
+func a(x: float32, y: float) -> List<float> = [x, 0.5, y]
+func b(n: int) -> float = min(n, 0.5)
+func c(x: float32) -> float = max(0.5, 1.5)
+func d(x: float32) -> List<float> = [1.5, 2, 2.5]
+func e(x: float32, n: int) {
+  let mixed = [0.5, n, x]
+}
+>> type.no_join 2:34 `0.5`: this is a `float`, and the values before it are an `int`
+>>   2:31 `n`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+>> type.no_join 6:21 `n`: this is an `int`, and the values before it are a `float`
+>>   6:16 `0.5`: a `float`
+>>   note: if both fit one type, write that type where the value goes
 
 ## the unit of something else
 const a: px = 2s
@@ -103,9 +134,9 @@ const a: px = 2s
 func f(n: int) -> px = n
 func g(x: float) -> px = x
 >> type.mismatch 1:24 `n`: this is an `int`, and a `px` is expected
->>   fix (certain): make it a `px`: 1:24 `n` -> `px(n)`
+>>   fix (likely): make it a `px`: 1:24 `n` -> `px(n)`
 >> type.mismatch 2:26 `x`: this is a `float`, and a `px` is expected
->>   fix (certain): make it a `px`: 2:26 `x` -> `px(x)`
+>>   fix (likely): make it a `px`: 2:26 `x` -> `px(x)`
 
 ## a dimension in place of a number
 func f(w: px) -> float = w
@@ -292,7 +323,7 @@ const d = a.0
 const e = a.2
 const f: (float, float) = (1, 2)
 >> type.mismatch 2:30 `2`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 2:30 `2` -> `"2"`
+>>   fix (likely): write it as a text: 2:30 `2` -> `"2"`
 >> type.mismatch 3:26 `(1, "a", 2)`: this is a `(int, string, int)`, and a `(int, string)` is expected
 >> type.tuple_index 5:13 `2`: `(int, string)` has no part `.2`
 >>   note: parts are counted from 0, so the last one is `.1`
@@ -377,6 +408,19 @@ struct D { next: D?, all: List<D> }
 >>   2:15 `C`: this part
 >>   note: an optional or a list can be empty, which ends it
 >>   fix (likely): make this part optional: 2:16 `` -> `?`
+
+## types with several parts that get ever larger
+struct Big<T> { a: Big<(T, T)>, b: Big<(T, int)> }
+enum Tall<T> { case left(Tall<(T, T)>) case right(Tall<(T, int)>) }
+struct Both { big: Big<int>, tall: Tall<int>, both: Both }
+>> generic.infinite 1:8 `Big`: `Big` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 2:6 `Tall`: `Tall` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> type.infinite 3:8 `Both`: every `Both` would contain another one, without end
+>>   3:53 `Both`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 3:57 `` -> `?`
 
 ## enums that need themselves
 enum A { case more(A) }
@@ -465,11 +509,118 @@ struct Pair2<T> { a: T; computed b: T = c; computed c: T = b }
 >> computed.cycle 3:25 `height`: `width` needs its own value
 >>   note: `width` uses `height`, which uses `double`, which uses `width`
 >> computed.cycle 5:24 `area`: `area` needs its own value
->> computed.cycle 7:49 `all`: `all` needs its own value
+>> computed.cycle 7:40 `x => x + all.count`: `all` needs its own value
 >> computed.cycle 20:67 `before`: `next` needs its own value
 >>   note: `next` uses `before`, which uses `next`
 >> computed.cycle 23:41 `c`: `b` needs its own value
 >>   note: `b` uses `c`, which uses `b`
+
+## a list that is written in front of a dot
+func at_once(bytes: Bytes) -> Bytes = [0].concat(bytes)
+func with_type(bytes: Bytes) -> Bytes = [uint8(0), 1].concat(bytes)
+func other(names: List<string>) -> List<int> = [1, 2].concat(names)
+func fine(numbers: List<int>) -> List<int> = [1, 2].concat(numbers)
+>> type.mismatch 1:39 `[0]`: this is a list of `int`, and `bytes` is a `List<uint8>`
+>>   note: what stands before a `.` gets no type from what is around it; `let start: List<uint8> = [0]` gives it one
+>>   fix (likely): begin with `uint8(0)`: 1:40 `0` -> `uint8(0)`
+>> type.mismatch 3:62 `names`: this is a `List<string>`, and a `List<int>` is expected
+
+## `none` among the values to choose from
+enum Light { case low case high }
+export component Page {
+  state light = Light.low
+  Column {
+    RadioGroup(label: "Light", options: [none, .low], name: x => "a", value: light, on change => print("a"))
+    RadioGroup<Light>(label: "Light", options: [none, .low], name: x => "a", value: light, on change => print("a"))
+  }
+}
+>> type.mismatch 5:42 `none`: a `Light` is always there, so it can't be `none`
+>>   note: `Light?` is the type of a `Light` or `none`
+>>   fix (likely): write the type: `RadioGroup<Light?>(…)`: 5:15 `` -> `<Light?>`
+>> warning name.unused 5:61 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 5:61 `x` -> `_`
+>> type.mismatch 6:49 `none`: a `Light` is always there, so it can't be `none`
+>>   note: `Light?` is the type of a `Light` or `none`
+>> warning name.unused 6:68 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 6:68 `x` -> `_`
+
+## a lambda whose parameter nothing gives a type
+struct Pet { name: string = ""; age: int = 0 }
+struct Toy { name: string = "" }
+export component Page {
+  property pets: List<Pet> = []
+  property toys: List<Toy> = []
+  let by_age = p => p.age
+  let by_name = p => p.name
+  let both = (a, b) => a.age < b.age
+  Column {
+    Table(label: "Pets", rows: pets, key: p => p.name, columns: [TableColumn("Age", text: p => "${p.age}")].filter(_ => true))
+    Table(label: "Toys", rows: toys, key: p => p.name, columns: [TableColumn("Name", text: p => p.name)].filter(_ => true))
+  }
+}
+>> export.private_type 4:23 `Pet`: this is exported, but the type `Pet` in it isn't, so others couldn't name it
+>>   1:8 `Pet`: `Pet` is declared here
+>>   fix (likely): export `Pet` too: 1:1 `` -> `export `
+>> export.private_type 5:23 `Toy`: this is exported, but the type `Toy` in it isn't, so others couldn't name it
+>>   2:8 `Toy`: `Toy` is declared here
+>>   fix (likely): export `Toy` too: 2:1 `` -> `export `
+>> type.unknown 6:16 `p`: nothing here says which type `p` has
+>>   note: `Pet` has everything that is read from it here
+>>   fix (likely): write `(p: Pet)`: 6:16 `p` -> `(p: Pet)`
+>> type.unknown 7:17 `p`: nothing here says which type `p` has
+>>   note: write it: `(p: int) => …`
+>> type.unknown 8:15 `a`: nothing here says which type `a` has
+>>   note: `Pet` has everything that is read from it here
+>>   fix (likely): write `a: Pet, b: Pet`: 8:15 `a` -> `a: Pet`, 8:18 `b` -> `b: Pet`
+>> type.unknown 10:91 `p`: nothing here says which type `p` has
+>>   note: `Pet` has everything that is read from it here
+>>   fix (likely): write `(p: Pet)`: 10:91 `p` -> `(p: Pet)`
+>> type.unknown 11:92 `p`: nothing here says which type `p` has
+>>   note: nothing else in this call says it, so write it: `(p: int) => …`
+
+## defaults of what a case holds
+const dots = 3
+func made() -> string = "made"
+enum Block<T> {
+  case heading(words: string, number: string = made(), dots: int = dots)
+  case list(List<T> = [], more: Block<T>? = none, wait: Duration = 1s)
+  case plain(string = "")
+  func short() -> Block<T> = .heading("a", dots: 1)
+}
+enum Load { case ready(Result<void, string> = .ok)  case text(a: string? = none, b: int) }
+func f(b: Block<int>) -> int = match b { case heading(_, _, n) => n  case list(xs, _, _) => xs.count  case plain => 0 }
+func g() -> List<Block<int>> = [.heading("a"), .heading("a", "1"), .heading(words: "a", dots: 2), .list(), .list([1], wait: 2s), .list(more: .plain()), .plain()]
+func h() -> List<Load> = [.ready(), .ready(.error("x")), .text(b: 3), .text(a: "x", b: 3)]
+
+## defaults of what a case holds, in the wrong way
+enum Block {
+  case heading(words: string, number: string = 1)
+  case line(a: int, b: int = a)
+  case word(text: string = missing)
+  case both(int = 1, int)
+}
+func f() -> List<Block> = [.heading(), .heading("a", "b", "c"), .line(b: 2), .plain, .word, .both(1)]
+func g(b: Block) -> bool = b is .heading("a")
+>> type.mismatch 2:48 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 2:48 `1` -> `"1"`
+>> call.default 3:30 `a`: a default can't use the part `a`, because it is evaluated before that has a value
+>>   note: make it an optional with the default `none`, and choose the value inside
+>> name.unknown 4:28 `missing`: there is no name `missing` here
+>> call.arguments 7:37 `)`: `heading` also needs `words: string`
+>>   2:16 `words`: declared here
+>> call.arguments 7:59 `"c"`: `heading` takes 2 arguments, and is given 3
+>>   note: its parameters: `words: string`, `number: string`
+>> call.arguments 7:75 `)`: `line` also needs `a: int`
+>>   3:13 `a`: declared here
+>> type.unknown_implied 7:79 `plain`: `Block` has nothing named `.plain`
+>>   note: it has `.both`, `.heading`, `.line` and `.word`
+>> name.not_a_value 7:86 `.word`: the case `word` of `Block` has a payload, so it needs one here
+>>   4:13 `text`: declared here
+>>   note: it takes `text: string`
+>> call.arguments 7:100 `)`: `both` also needs an `int`
+>>   5:22 `int`: declared here
+>> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
+>>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
 
 ## a type that does not fit the value, and uses that are right
 struct Note { text: string, weight: float = "heavy" }

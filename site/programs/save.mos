@@ -1,0 +1,7 @@
+export component SaveBar {
+  event save()
+
+  Row(pad: space.md) {
+    Button(onClick: save) { "Save" }
+  }
+}

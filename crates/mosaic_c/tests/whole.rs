@@ -41,7 +41,9 @@ fn build(name: &str, options: &Options, link: &[String]) -> Result<PathBuf, Erro
         options,
         component: None,
         fronts: &[Front::Hidden],
-        library: given.as_deref().map_or(Library::Source(&root), Library::File),
+        library: given
+            .as_deref()
+            .map_or(Library::Source(&root), Library::File),
         extra: &[],
         link,
         links: &Links::default(),
@@ -64,11 +66,20 @@ fn play(program: &Path, runner: &[&str]) -> (String, Pixmap) {
             command
         }
     };
-    command.current_dir(folder).env("MOSAIC_SCRIPT", "script.txt").env("MOSAIC_SIZE", "320x240@2");
-    let done = command.output().unwrap_or_else(|e| panic!("{command:?}: {e}"));
+    command
+        .current_dir(folder)
+        .env("MOSAIC_SCRIPT", "script.txt")
+        .env("MOSAIC_SIZE", "320x240@2");
+    let done = command
+        .output()
+        .unwrap_or_else(|e| panic!("{command:?}: {e}"));
     let said = String::from_utf8_lossy(&done.stdout).replace("\r\n", "\n");
     let errors = String::from_utf8_lossy(&done.stderr);
-    assert!(done.status.success(), "{command:?}: {}\n{said}\n{errors}", done.status);
+    assert!(
+        done.status.success(),
+        "{command:?}: {}\n{said}\n{errors}",
+        done.status
+    );
     let picture = std::fs::read(folder.join("picture.png")).expect("the script writes a picture");
     (said, png::decode(&picture).expect("a picture"))
 }
@@ -78,11 +89,20 @@ fn play(program: &Path, runner: &[&str]) -> (String, Pixmap) {
 #[ignore = "builds the library with the windows, which takes minutes"]
 fn all_levels() {
     let mut first = None;
-    for optimize in [Optimize::Balanced, Optimize::Speed, Optimize::Size, Optimize::Memory] {
+    for optimize in [
+        Optimize::Balanced,
+        Optimize::Speed,
+        Optimize::Size,
+        Optimize::Memory,
+    ] {
         let options = Options::release(Target::host(), optimize);
         let program = build(&format!("{optimize:?}"), &options, &[]).expect("it is built");
         let found = play(&program, &[]);
-        assert!(found.0.contains("Persuasion") && found.0.contains("As they stand"), "{}", found.0);
+        assert!(
+            found.0.contains("Persuasion") && found.0.contains("As they stand"),
+            "{}",
+            found.0
+        );
         // The longest is the first one.
         let titles: Vec<_> = ["Ulysses", "Dune", "Emma", "Persuasion"]
             .iter()
@@ -98,11 +118,15 @@ fn all_levels() {
 /// The parts of the program and of the core that are in a program, as the map of GNU ld lists them, such as `.text.mos_settle`.
 #[cfg(target_os = "linux")]
 fn parts(map: &str) -> Vec<String> {
-    let start = map.find("Linker script and memory map").expect("a map of GNU ld");
+    let start = map
+        .find("Linker script and memory map")
+        .expect("a map of GNU ld");
     let words: Vec<&str> = map[start..].split_whitespace().collect();
     // `.text.mos_settle 0x4b090 0x223 …/whole_cache/0dcb38d1.o`
     (words.windows(4))
-        .filter(|part| part[0].starts_with('.') && part[3].contains("whole_cache") && part[3].ends_with(".o"))
+        .filter(|part| {
+            part[0].starts_with('.') && part[3].contains("whole_cache") && part[3].ends_with(".o")
+        })
         .filter(|part| part[1].starts_with("0x") && !matches!(part[2], "0x0"))
         .map(|part| part[0].to_owned())
         .collect()
@@ -115,19 +139,44 @@ fn parts(map: &str) -> Vec<String> {
 fn only_what_is_used() {
     let map = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_map.txt");
     let options = Options::release(Target::host(), Optimize::Balanced);
-    let link = ["-fuse-ld=bfd".to_owned(), format!("-Wl,-Map={}", map.display())];
+    let link = [
+        "-fuse-ld=bfd".to_owned(),
+        format!("-Wl,-Map={}", map.display()),
+    ];
     let program = build("map", &options, &link).expect("it is built");
     let bytes = std::fs::read(&program).unwrap();
-    let has = |text: &str| bytes.windows(text.len()).any(|part| part == text.as_bytes());
+    let has = |text: &str| {
+        bytes
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    };
     assert!(has("The longest first") && has("Ulysses"));
     assert!(!has("nobody sees this text") && !has("nobody reads this text"));
 
     let parts = parts(&std::fs::read_to_string(&map).unwrap());
-    let names = |name: &str| parts.iter().filter(|part| part.contains(name)).collect::<Vec<_>>();
+    let names = |name: &str| {
+        parts
+            .iter()
+            .filter(|part| part.contains(name))
+            .collect::<Vec<_>>()
+    };
     assert!(!names(".text.mos_settle").is_empty() && !names(".text.Books_show").is_empty());
     // JSON is only used by `never_called`, which nothing calls.
-    for unused in ["Never", "never_called", "Lost", "json", "reader", "mos_test", "mos_guest", "mos_foreign_new"] {
-        assert!(names(unused).is_empty(), "{:?}: nothing uses it", names(unused));
+    for unused in [
+        "Never",
+        "never_called",
+        "Lost",
+        "json",
+        "reader",
+        "mos_test",
+        "mos_guest",
+        "mos_foreign_new",
+    ] {
+        assert!(
+            names(unused).is_empty(),
+            "{:?}: nothing uses it",
+            names(unused)
+        );
     }
     // What can be written of the program itself: a style has the number that the library knows it by.
     let written = |part: &&String| part.starts_with(".data.") && !part.starts_with(".data.rel.ro.");
@@ -139,7 +188,10 @@ fn only_what_is_used() {
     let of_core = ["chunk_size", "maybe_most", "mos_turn", "nowhere", "ready"];
     for part in written {
         let name = &part[".data.".len()..];
-        assert!(is_style(name) || of_core.contains(&name), "{name} never changes");
+        assert!(
+            is_style(name) || of_core.contains(&name),
+            "{name} never changes"
+        );
     }
     assert!(!names(".data.rel.ro.Books_kind").is_empty());
 }
@@ -149,15 +201,26 @@ fn only_what_is_used() {
 #[test]
 #[ignore = "builds the library with the windows for other systems, which takes many minutes"]
 fn other_systems() {
-    let here = build("here", &Options::release(Target::host(), Optimize::Balanced), &[]).expect("it is built");
+    let here = build(
+        "here",
+        &Options::release(Target::host(), Optimize::Balanced),
+        &[],
+    )
+    .expect("it is built");
     let expected = play(&here, &[]);
     for (name, runner) in [
-        ("aarch64-linux", &["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu"][..]),
+        (
+            "aarch64-linux",
+            &["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu"][..],
+        ),
         ("x86_64-windows-gnu", &["wine"]),
         ("x86_64-linux-musl", &[]),
     ] {
         let has_runner = runner.first().is_none_or(|runner| {
-            Command::new(runner).arg("--version").output().is_ok_and(|done| done.status.success())
+            Command::new(runner)
+                .arg("--version")
+                .output()
+                .is_ok_and(|done| done.status.success())
         });
         if !has_runner {
             eprintln!("{name}: nothing here runs it");

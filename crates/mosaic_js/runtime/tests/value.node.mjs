@@ -22,6 +22,7 @@ test('int64', () => wanted.int64.forEach(([op, a, b, value]) => {
 test('negating and small types', () => {
   same(n.neg(5), -5), same(n.neg(0), 0), stops(() => n.neg(-2147483648), 'too large');
   same(n.fit(-0, 0, 255), 0), stops(() => n.fit(256, 0, 255)), same(n.wrapSigned(200, 24), -56);
+  same(n.saturate(256, 0, 255), 255), same(n.saturate(-1n, 0n, 9n), 0n), same(n.saturate(5n, 0n, 9n), 5n);
   same(n.satAdd(2147483647, 1), 2147483647), same(n.satSub(-2147483648, 1), -2147483648);
   same(n.uint64(5n), 5n), stops(() => n.uint64(-1n)), same(n.toInt(2147483648n), undefined), same(n.toInt(-7n), -7);
   same(n.scaleBytes(2.5), 3n), stops(() => n.scaleBytes(1e19)), stops(() => n.scaleBytes(NaN));
@@ -33,6 +34,10 @@ test('float', () => wanted.float.forEach(([hex, digits, fixed, text, percent, ..
   same([n.round, n.floor, n.ceil, n.truncate, n.intFrom].map(f => orNull(() => f(x))), rest, x);
 }));
 test('reading numbers', () => wanted.parse.forEach(([text, int, x]) => same([orNull(() => n.parseInt32(text)), orNull(() => n.parseFloat64(text))], [int, x && float(x)], JSON.stringify(text))));
+test('many spaces in the middle of a text', () => {
+  const text = 'a' + ' '.repeat(3e5) + 'b', start = performance.now();
+  same(t.trim(` ${text}\u3000\u0085`), text), same(performance.now() - start < 2000, true);
+});
 test('text', () => wanted.text.forEach(([s, p, w, a, b, count, slice, index, upper, lower, replace, split, trim, order]) => {
   same([t.count(s), t.slice(s, a, b), t.indexOf(s, p, a) ?? null, s.toUpperCase(), s.toLowerCase(), t.replace(s, p, w), t.split(s, p), t.trim(s), Math.sign(t.compareText(s, p))],
     [count, slice, index, upper, lower, replace, split, trim, order], JSON.stringify([s, p, w, a, b]));

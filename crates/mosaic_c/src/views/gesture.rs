@@ -5,12 +5,13 @@ use std::collections::BTreeSet;
 use mosaic_abi::EventId;
 use mosaic_ir::{CompKind, Expr, FuncId, Handler, HandlerEvent, LocalId, Ty};
 
+use super::Views;
 use super::frame::Writer;
 use super::nodes::{Given, event_name};
+use super::pixel::looks_with;
 use super::reads;
 use super::site::Site;
 use super::text::Text;
-use super::Views;
 use crate::code::Fun;
 use crate::code::args::Want;
 use crate::code::value::{Fx, Own, Stops, Val};
@@ -32,7 +33,8 @@ const LOOKS: Fx = Fx {
 /// What the program can do to a canvas, with the types that the library takes: `*` for a pointer to a value, and a name for a struct.
 const CANVAS: &[(&str, &[&str])] = &[
     ("arc", &["mos_point", "", "", "", "*mos_stroke"]),
-    ("clip", &["*mos_rect", ""]),
+    ("clip_path", &["path", ""]),
+    ("clip_rect", &["*mos_rect", ""]),
     ("fill_circle", &["mos_point", "", "*mos_paint"]),
     ("fill_path", &["path", "*mos_paint"]),
     ("fill_rect", &["*mos_rect", "*mos_paint", ""]),
@@ -61,7 +63,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             CompKind::Draw(func) => {
                 let own = self.named("paint");
                 let mut body = Text::new(self.views);
-                self.call_look(&mut body, *func, true);
+                if !self.shade(&mut body) {
+                    self.call_look(&mut body, *func, true);
+                }
                 let start = self.start(&mut body, "cx", &["canvas", "size"]);
                 let head =
                     format!("static void {own}(void *cx, mos_canvas *canvas, mos_size size)");
@@ -82,7 +86,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         if plan.uses_size {
             let (width, height) = plan.sides;
-            t.line(&format!("mos_node_watch_size(f->parent, self, {width}, {height});"));
+            t.line(&format!(
+                "mos_node_watch_size(f->parent, self, {width}, {height});"
+            ));
         }
     }
 
@@ -90,13 +96,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn look(&mut self, t: &mut Text<'v, 'c, 'p>) {
         let plan = self.plan;
         let (func, name) = match &plan.comp.kind {
-            CompKind::Draw(func) => (*func, "redraw"),
+            CompKind::Draw(func) => (looks_with(plan.comp, *func), "redraw"),
             CompKind::Layout(func) => (*func, "rearrange"),
             _ => return,
         };
         let bits = self.bits(&reads::of_func(self.views.cx.program, plan.id, func));
         if bits != 0 {
-            t.line(&format!("if ({}) mos_node_{name}(f->parent);", self.changed(bits)));
+            t.line(&format!(
+                "if ({}) mos_node_{name}(f->parent);",
+                self.changed(bits)
+            ));
         }
     }
 
@@ -187,7 +196,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
             if !all_same && !cases.is_empty() {
                 let c_type = body.ty(self.plan.comp.cells[phase].ty);
-                body.out.insert_str(0, &format!("  {c_type}phase = {place};\n"));
+                body.out
+                    .insert_str(0, &format!("  {c_type}phase = {place};\n"));
             }
             if event == EventId::PointerCancel && phases.len() > 1 {
                 let changed = self.plan.changed(phase);
@@ -230,9 +240,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     fn answer(&mut self, t: &mut Text<'v, 'c, 'p>, func: FuncId, event: EventId) {
         let program = self.views.cx.program;
         let f = &program.funcs[func];
-        let is_answer = event == EventId::Key
-            && matches!(program.types.get(f.ret), Ty::Bool)
-            && !f.is_async;
+        let is_answer =
+            event == EventId::Key && matches!(program.types.get(f.ret), Ty::Bool) && !f.is_async;
         let call = self.call_with(t, func, &[Given::Pointer("data")]);
         if is_answer {
             t.line(&format!("if ({call}) return true;"));
@@ -329,7 +338,11 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut all = Vec::new();
         for (i, (val, arg)) in vals.into_iter().zip(args).enumerate() {
             fx = fx.and(val.fx);
-            let kind = if i == 0 { "" } else { kinds.get(i - 1).copied().unwrap_or("") };
+            let kind = if i == 0 {
+                ""
+            } else {
+                kinds.get(i - 1).copied().unwrap_or("")
+            };
             all.push(if let Some(c_type) = kind.strip_prefix('*') {
                 let val = fun.placed(val, arg.ty);
                 format!("(const {c_type} *){}", address(&val.text))

@@ -4,8 +4,7 @@ use std::io::BufRead;
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
-    Button, Input, Modifiers, NodeId, Point, PointerAction, PointerKind, Scene, Str,
-    Value,
+    Button, Input, Modifiers, NodeId, Point, PointerAction, PointerKind, Scene, Str, Value,
 };
 
 use super::headless::{Headless, size_of};

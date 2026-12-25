@@ -35,7 +35,10 @@ pub(super) fn reach(cx: &Cx, roots: &Roots) -> HashSet<CompId> {
     }
     while let Some(comp) = find.waiting.pop() {
         find.component(&cx.program.comps[comp]);
-        let level = roots.tests.as_ref().and_then(|tests| tests.levels.get(&comp));
+        let level = roots
+            .tests
+            .as_ref()
+            .and_then(|tests| tests.levels.get(&comp));
         for (_, func) in level.into_iter().flat_map(|level| &level.gives) {
             find.func_id(func, None);
         }
@@ -85,7 +88,10 @@ impl Visitor for Reach<'_, '_> {
         let app = self.roots.app(program);
         match app.and_then(|app| app.provides.iter().find(|(service, _)| service == id)) {
             Some((_, provided)) => self.provided(provided),
-            None => program.services[*id].default.into_iter().for_each(|comp| self.comp(comp)),
+            None => program.services[*id]
+                .default
+                .into_iter()
+                .for_each(|comp| self.comp(comp)),
         }
     }
 

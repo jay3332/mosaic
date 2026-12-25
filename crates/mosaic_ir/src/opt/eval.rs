@@ -61,6 +61,8 @@ pub(super) struct Eval<'a> {
     pub cells: &'a [Option<Value>],
     /// Values of the tokens of the theme in use, when there is one.
     pub tokens: Option<Tokens<'a>>,
+    /// The tag of the language that is read, if that is known.
+    pub language: Option<&'a str>,
     /// Work that may still be done, in steps of about one expression each.
     pub fuel: u64,
     /// Calls and rounds of loops that may still be done.
@@ -108,6 +110,7 @@ impl<'a> Eval<'a> {
             globals,
             cells: &[],
             tokens: None,
+            language: None,
             fuel,
             rounds: u64::MAX,
             trap: Vec::new(),
@@ -243,14 +246,21 @@ impl<'a> Eval<'a> {
         }
         self.round()?;
         match &func.body {
+            FuncBody::Intrinsic(name)
+                if let Some(tag) = self.language
+                    && crate::intrinsics::normalized(name.as_str()) == crate::locale::CURRENT =>
+            {
+                Ok(Value::Parts(vec![Value::Str(tag.into())].into()))
+            }
             FuncBody::Intrinsic(name) => {
+                let ret = self.program.types.get(func.ret);
                 let result = match (normalized(name.as_str()).as_str(), args.as_slice()) {
                     // What it writes depends on the type.
                     ("json.encode", [value, Value::Bool(pretty)]) => {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
                     ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
-                    (name, _) => intrinsic::call(self, name, args),
+                    (name, _) => intrinsic::call(self, name, args, ret),
                 };
                 self.explain(name.as_str(), result)
             }

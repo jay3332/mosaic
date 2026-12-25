@@ -116,7 +116,12 @@ pub extern "C" fn mos_node_remove(node: Number) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_node_on(node: Number, handlers: *const Handler, count: u32, cx: Cx) {
     // SAFETY: the caller promises it.
-    listen(node, unsafe { abi::slice(handlers, count as usize) }, cx, false);
+    listen(
+        node,
+        unsafe { abi::slice(handlers, count as usize) },
+        cx,
+        false,
+    );
 }
 
 /// Adds the handlers of a gesture, which hear every event before those of the node and of uses.
@@ -131,7 +136,12 @@ pub unsafe extern "C" fn mos_node_gesture(
     cx: Cx,
 ) {
     // SAFETY: the caller promises it.
-    listen(node, unsafe { abi::slice(handlers, count as usize) }, cx, true);
+    listen(
+        node,
+        unsafe { abi::slice(handlers, count as usize) },
+        cx,
+        true,
+    );
 }
 
 fn listen(node: Number, handlers: &'static [Handler], cx: Cx, is_gesture: bool) {
@@ -474,9 +484,7 @@ lent_values! {
     /// A shadow.
     mos_set_shadow(abi::Shadow) = |shadow| Value::Shadow(unsafe { convert::shadow(shadow) });
     /// How changes move.
-    mos_set_motion(abi::Motion) = |motion| {
-        convert::motion(motion).map_or(Value::Unset, |motion| Value::Motion(motion.into()))
-    };
+    mos_set_motion(abi::Motion) = |motion| Value::Motion(convert::motion(motion).into());
     /// The columns of a grid.
     mos_set_tracks(abi::Tracks) = |tracks| Value::Tracks(unsafe { convert::tracks(tracks) }.into());
     /// An icon.
@@ -496,7 +504,7 @@ pub unsafe extern "C" fn mos_set_transition(
     // SAFETY: the caller promises it.
     let value = unsafe { &*value };
     let made = convert::transition(value, mosaic_scene::Motion::default);
-    if convert::own_motion(value).is_some() {
+    if value.motion.has {
         set(node, slot, Value::Transition(made.into()));
     } else {
         set_themed(node, slot, |prop| {

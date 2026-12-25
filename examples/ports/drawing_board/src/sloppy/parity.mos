@@ -1,0 +1,177 @@
+//! Compares the drawing with numbers that were worked out apart from this program: by a model in another language,
+//! written from reading the original.
+
+import sloppy.generator.{
+  Leg, Strokes, draw_curve, draw_ellipse, draw_line, draw_lines, draw_path, draw_polygon, draw_rectangle,
+}
+import sloppy.sketcher.{Fill, Hand}
+import vec.{Vec}
+
+enum Shape {
+  case line
+  case long_line
+  case lines
+  case rectangle
+  /// A line of the second fill lies on its edge, so what turning it there and back does to its corners shows.
+  case boundary
+  case negative
+  case polygon
+  case ellipse
+  case large_ellipse
+  case curve_2
+  case curve_3
+  case curve_12
+  case path
+
+  func drawn(hand: Hand) -> List<Strokes> {
+    let star = [
+      Vec(-140.0, 20.0),
+      Vec(35.5, -90.0),
+      Vec(120.0, 60.0),
+      Vec(-20.0, 130.25),
+      Vec(60.0, -60.0),
+      Vec(-100.0, -30.0),
+      Vec(10.0, 80.0),
+    ]
+    let whole = hand.with(curve_fitting: 1.0)
+    return match self {
+      case line => draw_line(.zero, Vec(120.0, 40.0), hand)
+      case long_line => draw_line(Vec(-300.0, 10.0), Vec(400.0, 380.0), hand)
+      case lines => draw_lines(star, hand)
+      case rectangle => draw_rectangle(Vec(10.0, 20.0), 200.0, 120.0, hand)
+      case boundary => draw_rectangle(.zero, 10.0, 33.7075484089997, hand)
+      case negative => draw_rectangle(Vec(10.0, 20.0), -80.0, -60.0, hand)
+      case polygon => draw_polygon(star, hand)
+      case ellipse => draw_ellipse(Vec(100.0, 60.0), 200.0, 120.0, whole)
+      case large_ellipse => draw_ellipse(.zero, 900.0, 300.0, whole)
+      case curve_2 => draw_curve([.zero, Vec(90.0, 30.0)], hand)
+      case curve_3 => draw_curve([.zero, Vec(80.0, 40.0), Vec(20.0, 90.0)], hand)
+      case curve_12 => draw_curve(
+        (0..<12).map(i => Vec(float(i) * 17.0 - 90.0, (70.0 * (float(i) * 1.3).sin()).floored())),
+        hand,
+      )
+      case path => draw_path(Vec(32.0, 0.0), round_corners(200.0, 120.0, 32.0), hand)
+    }
+  }
+}
+
+func round_corners(w: float, h: float, r: float) -> List<Leg> = [
+  .line(Vec(w - r, 0.0)),
+  .quad(Vec(w, 0.0), Vec(w, r)),
+  .line(Vec(w, h - r)),
+  .quad(Vec(w, h), Vec(w - r, h)),
+  .line(Vec(r, h)),
+  .quad(Vec(0.0, h), Vec(0.0, h - r)),
+  .line(Vec(0.0, r)),
+  .quad(.zero, Vec(r, 0.0)),
+]
+
+struct Case {
+  shape: Shape
+  seed: int
+  roughness: float
+  fill: Fill?
+  is_single: bool
+  keeps_corners: bool
+  /// How many steps there are.
+  count: int
+  /// All numbers of the steps, added up with weights.
+  sum: float
+}
+
+func numbers(strokes: Strokes) -> List<float> = strokes.ops.flat_map(op => match op {
+  case move(p) => [p.x, p.y]
+  case line(p) => [p.x, p.y]
+  case curve(a, b, c) => [a.x, a.y, b.x, b.y, c.x, c.y]
+})
+
+func weighed(all: List<Strokes>) -> float {
+  var sum = 0.0
+  for (i, strokes) in all.enumerated() {
+    var part = 0.0
+    for (k, x) in numbers(strokes).enumerated() { part += x * float(1 + k % 7) }
+    sum += part * float(i + 1)
+  }
+  return sum
+}
+
+const cases: List<Case> = [
+  Case(.line, 1, 2.0, none, true, false, 2, 1286.102594),
+  Case(.line, 2147483646, 0.0, none, true, false, 2, 1759.980219),
+  Case(.line, 2147483646, 0.5, none, false, false, 4, 2915.343005),
+  Case(.long_line, 1, 1.0, none, false, true, 4, 6261.668007),
+  Case(.long_line, 987654321, 1.0, none, true, false, 2, 4869.772506),
+  Case(.lines, 2147483646, 0.5, none, true, false, 12, 2073.204025),
+  Case(.rectangle, 1, 2.0, .cross_hatch, false, false, 244, 390195.844771),
+  Case(.rectangle, 1234567, 0.0, .hachure, false, true, 132, 221064.836364),
+  Case(.rectangle, 1234567, 2.0, .hachure, false, false, 132, 221524.506641),
+  Case(.rectangle, 2147483646, 2.0, .solid, false, true, 20, 51280.465305),
+  Case(.boundary, 1234567, 0.5, none, false, false, 16, 2732.743525),
+  Case(.boundary, 1234567, 2.0, .solid, true, false, 12, 3054.500424),
+  Case(.boundary, 987654321, 0.0, .hachure, false, true, 32, 7686.974246),
+  Case(.boundary, 987654321, 1.0, .cross_hatch, true, false, 40, 8297.089739),
+  Case(.boundary, 2147483646, 0.0, .cross_hatch, true, false, 40, 8387.517733),
+  Case(.boundary, 2147483646, 2.0, .zigzag, false, true, 40, 9782.557970),
+  Case(.negative, 1, 0.5, .solid, false, false, 20, -10180.628697),
+  Case(.negative, 1, 2.0, .solid, true, false, 12, -5966.736961),
+  Case(.negative, 1234567, 0.0, .hachure, true, false, 60, -22938.875394),
+  Case(.negative, 1234567, 0.0, .hachure, false, false, 68, -28047.984938),
+  Case(.negative, 1234567, 1.0, none, false, true, 16, -5111.542715),
+  Case(.negative, 987654321, 0.0, .cross_hatch, false, true, 120, -43575.908119),
+  Case(.negative, 987654321, 0.5, .cross_hatch, true, false, 112, -38848.969826),
+  Case(.negative, 987654321, 1.0, .zigzag, false, true, 112, -38442.517338),
+  Case(.negative, 2147483646, 0.5, .zigzag, true, false, 104, -33749.424850),
+  Case(.negative, 2147483646, 2.0, none, false, false, 16, -5310.755342),
+  Case(.polygon, 1, 0.0, .cross_hatch, true, false, 406, 36514.709079),
+  Case(.polygon, 1234567, 0.0, .zigzag, false, false, 404, 37372.895114),
+  Case(.polygon, 987654321, 0.0, .cross_hatch, false, true, 420, 37574.144267),
+  Case(.polygon, 2147483646, 0.0, .cross_hatch, false, false, 420, 37443.729733),
+  Case(.polygon, 2147483646, 0.0, .cross_hatch, true, false, 406, 36203.707040),
+  Case(.polygon, 2147483646, 0.5, none, false, true, 28, 2735.409044),
+  Case(.polygon, 2147483646, 2.0, none, false, false, 28, 2198.896782),
+  Case(.ellipse, 1, 1.0, .cross_hatch, false, true, 202, 341743.010743),
+  Case(.ellipse, 1234567, 0.5, .hachure, true, false, 105, 173390.735448),
+  Case(.ellipse, 1234567, 2.0, .solid, false, true, 68, 190644.288490),
+  Case(.ellipse, 987654321, 0.0, .cross_hatch, false, false, 230, 453143.405683),
+  Case(.ellipse, 987654321, 0.5, .cross_hatch, false, false, 202, 339768.531999),
+  Case(.ellipse, 987654321, 1.0, none, true, false, 17, 30762.351319),
+  Case(.ellipse, 2147483646, 0.5, .hachure, false, true, 122, 234623.503782),
+  Case(.ellipse, 2147483646, 0.5, .cross_hatch, false, false, 202, 338377.364813),
+  Case(.large_ellipse, 1234567, 0.5, .cross_hatch, true, false, 704, 14925.601991),
+  Case(.large_ellipse, 1234567, 0.5, .zigzag, false, false, 768, 21731.542756),
+  Case(.large_ellipse, 1234567, 1.0, .hachure, true, false, 384, -12363.069228),
+  Case(.large_ellipse, 987654321, 1.0, .hachure, false, false, 420, -5650.721361),
+  Case(.large_ellipse, 987654321, 1.0, none, true, false, 32, -2111.061002),
+  Case(.large_ellipse, 2147483646, 0.5, .zigzag, false, true, 768, 13442.810534),
+  Case(.large_ellipse, 2147483646, 1.0, none, false, false, 64, -5116.667704),
+  Case(.large_ellipse, 2147483646, 1.0, .hachure, false, false, 420, -14377.213293),
+  Case(.curve_2, 1, 0.5, none, false, true, 4, 2116.527965),
+  Case(.curve_3, 987654321, 0.5, .cross_hatch, true, false, 75, 42190.125579),
+  Case(.curve_3, 987654321, 1.0, none, false, false, 6, 5584.462196),
+  Case(.curve_3, 2147483646, 2.0, .solid, true, false, 6, 8368.190809),
+  Case(.curve_12, 1, 0.0, .solid, true, false, 24, 3709.000000),
+  Case(.curve_12, 1, 0.0, .hachure, true, false, 168, 27167.598449),
+  Case(.curve_12, 1234567, 0.5, none, false, true, 24, 2273.871448),
+  Case(.path, 1, 0.0, .hachure, false, false, 136, 211508.294891),
+  Case(.path, 1, 0.5, .solid, false, true, 41, 98514.091803),
+  Case(.path, 987654321, 0.5, .zigzag, true, false, 216, 298711.188782),
+  Case(.path, 2147483646, 2.0, .hachure, true, false, 120, 170284.279851),
+]
+
+test "every seed gives the same drawing as a model that was made from the original" {
+  for c in cases {
+    let hand = Hand(
+      seed: c.seed,
+      roughness: c.roughness,
+      is_single: c.is_single,
+      keeps_corners: c.keeps_corners,
+      fill: c.fill,
+      hachure_gap: 8.0,
+    )
+    let drawn = c.shape.drawn(hand)
+    let count = drawn.map(s => s.ops.count).sum()
+    let sum = weighed(drawn)
+    expect count == c.count
+    expect (sum - c.sum).abs() < 0.00001
+  }
+}

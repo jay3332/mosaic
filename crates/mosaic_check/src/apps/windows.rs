@@ -30,6 +30,7 @@ impl<'a> Checker<'a> {
                 name: window.name.name,
                 comp,
                 args: Vec::new(),
+                titles: Vec::new(),
             });
         }
         found
@@ -88,6 +89,9 @@ impl<'a> Checker<'a> {
     ) {
         let (code, effects, _) = self.constant_code(value, Some(ty), Env::module(module), None);
         if ty != TypeTable::ERROR && !crate::body::has_errors(&code.expr) {
+            if name.name == "title" {
+                self.notes.title(&code, Some(at));
+            }
             self.apps.constants.push(Constant {
                 effects,
                 what: "a window",

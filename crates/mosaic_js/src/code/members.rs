@@ -314,11 +314,8 @@ impl<'p> Gen<'p> {
                 fallible,
                 text,
             } => {
-                let text = match text {
-                    Some(text) => (**text).clone(),
-                    None => mosaic_ir::text::load(program, comp, &call.expr),
-                };
-                let (func, inputs, same) = self.apart_code(comp, call, &text);
+                let text = text.as_deref().expect("`mono` has written it down");
+                let (func, inputs, same) = self.apart_code(comp, call, text);
                 let owner = self.owner();
                 let bit = js::Expr::int(cells.bits(id).map_or(0, |(_, bits)| bits).into());
                 let mut args = vec![owner, bit, js::Expr::Bool(*fallible), inputs, func];
@@ -484,7 +481,7 @@ impl<'p> Gen<'p> {
         let inputs: Vec<CellId> = text.inputs.iter().copied().filter(is_compared).collect();
         let (mut values, same) = self.inputs(&inputs);
         if let Some(size) = self.body.cells.size()
-            && text.waits
+            && call.needs_size
         {
             values = js::Expr::cond(size.known.into(), values, self.of_runtime("unknown"));
         }

@@ -166,15 +166,36 @@ impl<'a> Body<'_, 'a> {
             Ty::Dim(Dim::Duration) if number == "0" => "0s".into(),
             _ => return None,
         };
+        let status = match self.c.kind(ty) {
+            Ty::Float => FixStatus::Certain,
+            _ => FixStatus::Likely,
+        };
         self.vars[var].ty = TypeTable::ERROR;
         Some(Fix {
             title: format!("start with `{new}`, which makes it a `{}`", self.c.show(ty)),
-            status: FixStatus::Certain,
+            status,
             edits: vec![Edit {
                 span: start,
                 text: new,
             }],
         })
+    }
+
+    /// Whether a value is read from a place that can change: a `state`, a `var`, or a part of one.
+    pub(super) fn is_changeable(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Cell(_) | ExprKind::ServiceCell(..) => true,
+            ExprKind::Local(local) => {
+                let vars = &self.frames[self.frames.len() - 1].vars;
+                vars[local.0 as usize].is_some_and(|var| self.vars[var].kind.is_mutable())
+            }
+            ExprKind::Field(of, _) | ExprKind::Convert(_, of) => self.is_changeable(of),
+            ExprKind::Call(func, _, args) => {
+                let is_part = [self.c.lang.list_at, self.c.lang.map_get].contains(&Some(*func));
+                is_part && self.is_changeable(&args[0])
+            }
+            _ => false,
+        }
     }
 
     /// Whether a value is `map[key]`.
@@ -710,13 +731,25 @@ impl<'a> Body<'_, 'a> {
         };
         match variable.kind {
             VarKind::Let => {
+                // What it was copied from may be meant, which stays as it is.
+                let copy_of = match how {
+                    Use::Mutate(_) => variable.copy_of,
+                    _ if self.c.text(span) == name.as_str() => None,
+                    _ => variable.copy_of,
+                };
+                if let Some(place) = copy_of {
+                    let place = self.shorten(place);
+                    diagnostic = diagnostic.note(format!(
+                        "it is a copy, so `{place}` stays as it is if it changes"
+                    ));
+                }
                 if let Some(word) = self.let_before(declared) {
-                    diagnostic = diagnostic.fix(
-                        FixStatus::Certain,
-                        format!("make `{name}` a `var`"),
-                        word,
-                        "var",
-                    );
+                    let status = match copy_of {
+                        Some(_) => FixStatus::Likely,
+                        None => FixStatus::Certain,
+                    };
+                    let title = format!("make `{name}` a `var`");
+                    diagnostic = diagnostic.fix(status, title, word, "var");
                 }
             }
             VarKind::SelfValue => {

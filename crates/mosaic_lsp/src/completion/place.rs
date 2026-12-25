@@ -337,8 +337,14 @@ impl Probe {
                         }
                     }
                 }
-                // `struct A { count }`: a field without its type can be anything.
-                ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
+                // `struct A { count }`: a field without its type can be anything. Behind another one it needs a line of its own, or a comma.
+                ItemKind::Struct(it)
+                    if it.name.span != ident.span
+                        && (self.starts_statement()
+                            || self.around.before.map(|t| t.kind) == Some(TokenKind::Comma)) =>
+                {
+                    Place::Member(Inside::Struct)
+                }
                 // Without `case` before it, this is going to be that word.
                 ItemKind::Enum(it)
                     if it.name.span != ident.span
@@ -422,7 +428,11 @@ impl Probe {
             || matches!(
                 before,
                 None | Some(
-                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semi | TokenKind::FatArrow
+                    TokenKind::LBrace
+                        | TokenKind::RBrace
+                        | TokenKind::Semi
+                        | TokenKind::FatArrow
+                        | TokenKind::Private
                 )
             )
     }
@@ -786,7 +796,8 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             {
                 // A `$` that nothing follows yet is text.
                 let before = &text[..offset as usize];
-                if !before.ends_with('$') || before.ends_with("\\$") {
+                let is_raw = text[span.start as usize..].starts_with('#');
+                if is_raw || !before.ends_with('$') || before.ends_with("\\$") {
                     return None;
                 }
             }

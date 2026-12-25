@@ -192,7 +192,7 @@ component Page {
 >>   fix (likely): use `item.id` to tell the items apart: 12:22 `` -> ` key item.id`
 >> view.key 13:5 `for item in items`: this shows `Around`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 13:22 `` -> ` key item.id`
->> view.key 14:5 `for item in items`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>> view.key 14:5 `for item in items`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 14:22 `` -> ` key item.id`
 >> view.key 16:5 `for item in items`: this shows a view with `enter`, which moves when it comes or goes, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 16:22 `` -> ` key item.id`
@@ -306,7 +306,7 @@ component Page {
   }
 }
 >> warning name.unused 6:9 `unused`: nothing uses the name `unused`
->>   fix (certain): use `_` where a value isn't needed: 6:9 `unused` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 6:9 `unused` -> `_`
 >> warning name.unused 7:12 `x`: nothing uses the name `x`
 >>   fix (certain): only test whether there is a value: 7:8 `let x = items.first` -> `items.first != none`
 >> name.unknown 8:5 `nothing`: there is no name `nothing` here
@@ -522,3 +522,86 @@ component Card { "card" }
 >>   note: show a view only sometimes with `if`: `if details != none { Sheet(…, on close => …) }`
 >> component.unknown_argument 8:10 `visible`: `Card` has no property `visible`
 >>   note: show a view only sometimes with `if`: `if is_open { Card(…) }`
+
+## links that lead nowhere
+component Card {
+  property href: string
+  property to: string = "x"
+  Text(to, href: href)
+}
+component Main {
+  property id: string
+  property on: bool
+  consume window
+  Column {
+    Text { Span("a", href: "#") }
+    Text { Span("a", href: "about") }
+    Text { Span("a", href: "example.org/a") }
+    Text { Span("a", href: "javascript:void(0)") }
+    Link("a", href: "about")
+    Link("a", href: "about/$id")
+    Link("a", href: "$id/a")
+    Card(href: "#", to: "y")
+    Text("a", href: if on { "#a" } else { "/b" })
+    Text("a", href: "")
+    Text("a", href: "/a")
+    Text("a", href: "https://$id")
+    Text("a", href: "http$id")
+    Text("a", href: "ftp://$id")
+    Text("a", href: "a\u{62}")
+    Button(on click => window.open_url("/about")) { "a" }
+    Button(on click => window.open_url("example.org")) { "a" }
+    Button(on click => window.open_url("about")) { "a" }
+    Button(on click => window.open_url("https://example.org")) { "a" }
+  }
+}
+>> warning link.nowhere 11:28 `"#"`: `"#"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 12:28 `"about"`: `"about"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/about"`: 12:29 `about` -> `/about`
+>> warning link.nowhere 13:28 `"example.org/a"`: `"example.org/a"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"https://example.org/a"`: 13:29 `example.org/a` -> `https://example.org/a`
+>> warning link.nowhere 14:28 `"javascript:void(0)"`: `"javascript:void(0)"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 15:21 `"about"`: `"about"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/about"`: 15:22 `about` -> `/about`
+>> warning link.nowhere 16:21 `"about/$id"`: `"about/$id"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): begin with `/about/`: 16:22 `about/` -> `/about/`
+>> warning link.nowhere 18:16 `"#"`: `"#"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 19:29 `"#a"`: `"#a"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 24:21 `"ftp://$id"`: `"ftp://$id"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>> warning link.nowhere 25:21 `"a\u{62}"`: `"a\u{62}"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>> warning link.nowhere 26:40 `"/about"`: `"/about"` is a place in the program, and `open_url` opens what is outside
+>>   note: `router.push(…)` shows a place in the program
+>> warning link.nowhere 27:40 `"example.org"`: `"example.org"` leads nowhere
+>>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"https://example.org"`: 27:41 `example.org` -> `https://example.org`
+>> warning link.nowhere 28:40 `"about"`: `"about"` leads nowhere
+>>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+
+## positions need no key
+struct Task { name: string, done: bool }
+struct Own { computed indices: List<int> = [1, 2] }
+component A {
+  state tasks: List<Task> = []
+  computed odd: List<int> = tasks.indices.filter(i => i % 2 == 1)
+  Column {
+    for i in tasks.indices { Checkbox(tasks[i].name, value: bind tasks[i].done) }
+    for i in (tasks.indices) { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in 0..<tasks.count { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in odd { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in Own().indices { TextField(label: "$i", value: bind tasks[i].name) }
+  }
+}
+>> view.key 10:5 `for i in odd`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
+>>   fix (likely): use `i` to tell the items apart: 10:17 `` -> ` key i`
+>> view.key 11:5 `for i in Own().indices`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
+>>   fix (likely): use `i` to tell the items apart: 11:27 `` -> ` key i`

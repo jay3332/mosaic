@@ -128,35 +128,56 @@ const ines = Person("ines", "Inês Duarte")
 const kofi = Person("kofi", "Kofi Mensah")
 
 const demo_rooms = [
-  Room(
-    "garden",
-    title: "Roof garden",
-    people: [ana, ben, ines, kofi],
-    last: "The tomatoes are in!",
-    unread: 2,
-  ),
-  Room("ben", title: "Ben Okafor", people: [ana, ben], last: "See you at seven then"),
-  Room("trip", title: "Porto in May", people: [ana, ines, kofi], last: "I booked the train"),
+  demo_room("garden", "Roof garden", [ana, ben, ines, kofi], unread: 2),
+  demo_room("ben", "Ben Okafor", [ana, ben]),
+  demo_room("trip", "Porto in May", [ana, ines, kofi]),
 ]
 
-const lines = [
-  "Who can water on Thursday?",
-  "Me! I'm there after five anyway.",
-  "The hose is leaking again, just so you know. I put a bucket under it, but somebody should look at the tap before the weekend.",
-  "On it",
-  "Do we still have string for the beans?",
-  "There is a roll in the blue box, behind the pots.",
-  "The tomatoes are in!",
-  "They look great",
-]
+func demo_room(id: string, title: string, people: List<Person>, unread: int = 0) -> Room =
+  Room(id: id, title: title, people: people, last: talk(id).last?.1 ?? "", unread: unread)
+
+/// What people say in a room, again on each day. The last line is the newest message.
+func talk(room: string) -> List<(Person, string)> = match room {
+  case "garden" => [
+    (kofi, "Who can water on Thursday?"),
+    (ana, "Me! I'm there after five anyway."),
+    (
+      ines,
+      "The hose is leaking again, just so you know. I put a bucket under it, but somebody should look at the tap before the weekend.",
+    ),
+    (ben, "On it"),
+    (ines, "Do we still have string for the beans?"),
+    (ana, "There is a roll in the blue box, behind the pots."),
+    (ben, "I'm up here now. Does anybody want basil?"),
+    (kofi, "The tomatoes are in!"),
+  ]
+  case "ben" => [
+    (ben, "Are you coming to the quiz tonight?"),
+    (ana, "Only if somebody else does the sports questions"),
+    (ben, "Kofi knows all of them"),
+    (ana, "Then yes!"),
+    (ben, "See you at seven then"),
+  ]
+  case _ => [
+    (ines, "The house by the river is free from the 8th"),
+    (kofi, "With a balcony?"),
+    (ines, "Two!"),
+    (ana, "Take it. I can pay the deposit today."),
+    (kofi, "I booked the train"),
+  ]
+}
 
 func demo_message(room: string, i: int, now: float) -> Message {
-  let people = demo_rooms.find(r => r.id == room)?.people ?? [ana]
+  let lines = talk(room)
+  // Counted from the newest one: which day it was, and which line of that day.
+  let back = history - 1 - i
+  let (days, line) = (back / lines.count, back % lines.count)
+  let (person, text) = lines[lines.count - 1 - line]
   return Message(
     id: "m$i",
-    from: people[(i * 7 / 3) % people.count].id,
-    text: lines[(i + room.count) % lines.count],
-    sent: now - float(history - i) * 2_700_000.0,
+    from: person.id,
+    text: text,
+    sent: now - float(days) * 86_400_000.0 - float(line + 1) * 180_000.0,
     hearts: if i % 11 == 0 { ["kofi"] } else { [] },
   )
 }

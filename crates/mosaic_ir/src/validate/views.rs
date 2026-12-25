@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     Attr, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Dim,
-    Handler, HandlerEvent, Implements, Node, Rule, StyleCond, Ty, TyId, TypeTable, View,
+    Handler, HandlerEvent, Implements, Node, Pixel, Rule, StyleCond, Ty, TyId, TypeTable, View,
     types_util::{Env, matches, underlying},
 };
 
@@ -330,6 +330,35 @@ impl<'a> Validator<'a> {
                 });
             }
         }
+        if let Some(pixel) = &c.pixel {
+            self.pixel(id, c, *pixel);
+        }
+    }
+
+    fn pixel(&mut self, id: CompId, c: &Component, pixel: Pixel) {
+        let params = self.runs_in(pixel.func, id, "function");
+        let program = self.program;
+        self.ensure(matches!(c.kind, CompKind::Draw(_)), || {
+            "only a drawing has `pixel`".into()
+        });
+        let is_pair = |ty: &TyId| match program.types.get(*ty) {
+            Ty::Struct(id, _) => {
+                let fields = &program.structs[*id].fields;
+                fields.len() == 2 && fields.iter().all(|f| f.ty == TypeTable::PX)
+            }
+            _ => false,
+        };
+        let is_layer = |ty: &TyId| matches!(program.types.get(*ty), Ty::Opaque(_));
+        let fits = match &params[..] {
+            [at, size] => !pixel.behind && is_pair(at) && is_pair(size),
+            [at, size, behind] => pixel.behind && is_pair(at) && is_pair(size) && is_layer(behind),
+            _ => false,
+        };
+        let func = &program.funcs[pixel.func];
+        self.ensure(
+            fits && func.ret == TypeTable::COLOR && !func.is_async,
+            || "`pixel` isn't a function from a position and a size to a color".into(),
+        );
     }
 
     fn implements(&mut self, id: CompId, c: &Component, implements: &Implements) {

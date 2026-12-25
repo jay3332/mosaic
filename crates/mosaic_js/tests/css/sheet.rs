@@ -2,7 +2,7 @@
 
 use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
-use mosaic_ir::builder::{boolean, color, float, make, string};
+use mosaic_ir::builder::{boolean, color, float, int, make, string};
 use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
 use mosaic_ir::{
     CellId, Code, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
@@ -163,6 +163,35 @@ body { color: var(--color-text); }
 }
 
 /// `Transition(…)`
+/// The shorthand `font` sets ligatures back, and they are inherited, so every font says what it has once one is without them.
+#[test]
+fn fonts_can_be_without_ligatures() {
+    let font = |ligatures| {
+        let off = || boolean(false);
+        let sizes = [string("system_mono"), float(13.0), float(20.0)];
+        let mut parts = Vec::from(sizes);
+        parts.extend([int(400), float(0.0), off(), off(), boolean(ligatures)]);
+        structure(parts)
+    };
+    let of = |code| {
+        let program = program(&[("font.body", [font(true)]), ("font.code", [font(code)])]);
+        let text = |token| Style {
+            base: vec![(PropId::Font, StyleValue::Token(TokenId(token)))],
+            rules: Vec::new(),
+        };
+        let views = [(NodeKind::Text, text(1))];
+        own(&sheet(&program, Options::default(), &views)).to_owned()
+    };
+    let family = "font:13px/20px ui-monospace,Menlo,Consolas,monospace";
+    assert_eq!(of(true), format!("body{{{family}}}.a{{{family}}}"));
+    assert_eq!(
+        of(false),
+        format!(
+            "body{{{family};font-variant-ligatures:normal}}.a{{{family};font-variant-ligatures:none}}"
+        )
+    );
+}
+
 fn transition(opacity: f64, scale: f64, rotate: f64, repeats: u32, with_parent: bool) -> Expr {
     let motion = variant(1, [300.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec());
     let mut parts = [opacity, 0.0, 0.0, scale, rotate].map(float).to_vec();
@@ -345,6 +374,7 @@ fn values_that_are_missing_are_those_of_mosaic() {
     let code = Code {
         locals: Default::default(),
         deps: Default::default(),
+        needs_size: false,
         expr: make(
             ExprKind::If(
                 Box::new(boolean(true)),

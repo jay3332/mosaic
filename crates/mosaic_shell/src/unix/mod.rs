@@ -8,6 +8,7 @@ mod dl;
 mod locale;
 mod memory;
 mod portal;
+mod settings;
 mod uri;
 mod wake;
 #[cfg(feature = "wayland")]
@@ -34,6 +35,7 @@ use crate::options::{Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
 use memory::Memory;
 use portal::Portal;
+use settings::Settings;
 pub(crate) use wake::Wake;
 
 /// X11 or Wayland, chosen when the program starts.
@@ -95,13 +97,14 @@ pub(crate) struct Common {
 }
 
 impl Common {
-    fn new(options: Options) -> Result<Self, Error> {
+    /// `settings` is where to put what the user has set.
+    fn new(options: Options, settings: Settings) -> Result<Self, Error> {
         let mut appearance = Appearance {
             language: locale::language(),
             ..Appearance::default()
         };
         let wake = Arc::new(Wake::new()?);
-        let portal = Portal::connect(wake.clone(), &mut appearance);
+        let portal = Portal::connect(wake.clone(), settings, &mut appearance);
         Ok(Self {
             #[cfg(feature = "accessibility")]
             access: access::Access::new(&options),
@@ -134,6 +137,13 @@ impl Common {
                 self.access.switch(address);
             }
             self.access.pump(&mut self.queue);
+        }
+    }
+
+    /// Gets files that were dropped as keys.
+    fn retrieve(&mut self, dropped: &mut Vec<portal::Keyed>) {
+        for files in dropped.drain(..) {
+            self.portal.retrieve_files(files, &mut self.queue);
         }
     }
 
@@ -224,8 +234,15 @@ pub(crate) trait Desktop: Backend {
     /// Draws parts of a window that the program doesn't, with its help for the title.
     fn decorate(&mut self, _app: &mut dyn App) {}
 
-    /// The user changed between light and dark.
+    /// The user changed between light and dark, or something else that windows show without the program: buttons of title bars, the pointer.
     fn theme_changed(&mut self);
+
+    /// How assistive programs count in a window: how many of its pixels are one of theirs, and how much of the window is above the content, in
+    /// theirs.
+    #[cfg(feature = "accessibility")]
+    fn units(&self, _window: WindowId) -> (f32, f32) {
+        (1.0, 0.0)
+    }
 
     /// The last thing before the program ends.
     fn finish(&mut self) {}
@@ -269,6 +286,9 @@ fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
     loop {
         shell.backend.pump()?;
         shell.backend.common().pump();
+        if std::mem::take(&mut shell.backend.common().portal.restyled) {
+            shell.backend.theme_changed();
+        }
         while let Some(item) = shell.backend.common().queue.pop_front() {
             deliver(shell, app, item);
         }
@@ -278,8 +298,9 @@ fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
         #[cfg(feature = "accessibility")]
         if shell.backend.common().access.is_on() {
             let open = shell.backend.windows();
+            let units: Vec<_> = open.iter().map(|&w| shell.backend.units(w)).collect();
             let common = shell.backend.common();
-            common.access.sync(&open, &mut common.queue);
+            common.access.sync(&open, &units, &mut common.queue);
         }
         shell.backend.decorate(app);
         while let Some(window) = shell.backend.ready(now()) {
@@ -339,6 +360,7 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
         }
     };
     soonest(common.wake_at);
+    soonest(common.portal.deadline());
     let ours = [
         display,
         common.wake.descriptor(),

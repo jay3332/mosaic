@@ -29,7 +29,9 @@ mod lanes;
 mod locale;
 mod look;
 mod numbers;
+pub(crate) use numbers::quick_math;
 mod services;
+pub(crate) mod sorting;
 mod test;
 mod text;
 

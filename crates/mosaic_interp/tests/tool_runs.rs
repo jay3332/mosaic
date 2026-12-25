@@ -361,3 +361,21 @@ fn threads_can_share_programs() {
     shared::<TestOptions>();
     shared::<Report>();
 }
+
+#[test]
+fn private_fields_are_left_out() {
+    let source = r#"
+struct Token { id: int, private secret: string, private uses: int = 0 }
+struct Lock { private code: int }
+test "tokens" { expect Token(id: 1, secret: "abc") == Token(id: 1, secret: "def") }
+test "locks" { expect [Lock(code: 1)] == [] }
+"#;
+    let report = run(source, &TestOptions::default());
+    let text = report.to_text();
+    assert!(text.contains("Token(id: 1, …)"), "{text}");
+    assert!(text.contains("[Lock(…)]"), "{text}");
+    assert!(
+        !text.contains("uses:") && !text.contains("code: 1)]\n"),
+        "{text}"
+    );
+}

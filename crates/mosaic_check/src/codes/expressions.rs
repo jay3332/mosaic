@@ -95,7 +95,7 @@ component Stopwatch {
     error(
         "const.stops",
         "Computing the constant fails",
-        "The value of a constant is computed while compiling, and this would stop the program: by an overflow, an index out of range, a division by zero, or `panic`.",
+        "The value of a constant is computed while compiling, and this would stop the program: by an overflow, an index out of range, a division by zero, or `panic`. A call of a `const func` with constant arguments is computed then too, wherever it stands.",
         r#"
 const day: int = 24 * 60 * 60 * 1000 * 1000
 "#,
@@ -189,7 +189,7 @@ func size(shape: Shape) -> px = match shape {
     error(
         "match.always",
         "The pattern always fits",
-        "`if let`, `while let` and `let … else` ask whether a pattern fits. This one fits every value, so the other branch could never run. Bind the name with a plain `let`. More conditions follow after a comma, as in `if let a = x, a > 3`: with `&&`, they would be a part of the value.",
+        "`if let`, `while let` and `let … else` ask whether a pattern fits. This one fits every value, so the other branch could never run. Bind the name with a plain `let`. With `&&` behind the value, both sides of it are one `bool`: conditions are joined by commas, as in `if let name = name, name != \"\"`.",
         r#"
 func double(n: int) -> int {
   if let same = n { return same * 2 }

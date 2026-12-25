@@ -1,0 +1,242 @@
+// Shows a program in the page: it is painted into a canvas by `player.js`, and hears what people do there.
+//
+//   import { Stage } from './compiler/stage.js';
+//   const stage = new Stage(element, { heard: ({ printed, stopped }) => … });
+//   const answer = await stage.show({ 'main.mos': '…' });
+//
+// The program is not code of the page, but data for the interpreter: it can't reach anything, not even the network. So it needs no frame.
+import { Compiler } from './index.js';
+
+/** @typedef {import('./index.js').Place} Place */
+/**
+ * What a program that is shown says.
+ * @typedef {object} Said
+ * @property {string[]} [printed] Lines from `print`.
+ * @property {Partial<Place> & { message: string }} [stopped] Why it doesn't go on, and where that is in its text.
+ * @property {boolean} [stuck] It didn't answer for some seconds, and was ended.
+ * @property {string} [open] An address that it wants to open. The page decides.
+ * @property {string} [title] What it calls its window.
+ */
+
+/** Without an answer for so long, a program that is asked every second is ended. */
+const STUCK = 4000;
+const CURSORS = /** @type {Record<string, string>} */ ({ auto: 'default', arrow: 'default', resize_horizontal: 'ew-resize', resize_vertical: 'ns-resize', not_allowed: 'not-allowed', hidden: 'none' });
+const MODES = /** @type {Record<string, string>} */ ({ email: 'email', url: 'url', phone: 'tel', number: 'numeric', decimal: 'decimal', search: 'search', one_time_code: 'numeric' });
+/** Keys that only change others. */
+const HELD = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|Dead|Process|Fn|Unidentified)$/;
+const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+
+export class Stage {
+  #place;
+  #heard;
+  #options;
+  /** @type {Compiler} */ #player;
+  /** @type {Worker | undefined} */ #thread;
+  /** @type {HTMLCanvasElement | undefined} */ #canvas;
+  /** What the keyboard writes to. The program has the text; browsers and phones only need to see it. */
+  #field = document.createElement('textarea');
+  #isComposing = false;
+  /** Escape was pressed, so the next Tab leaves. */ #isLeaving = false;
+  #isShown = false;
+  #lastTouched = -Infinity;
+  #answered = 0;
+  #clock;
+  #sizes;
+
+  /**
+   * @param {HTMLElement} place The canvas fills it. Its size is that of the program's window.
+   * @param {object} [options]
+   * @param {(said: Said) => void} [options.heard]
+   * @param {string | URL} [options.address] Where the module is: `show.wasm` next to the page, if nothing is said.
+   * @param {(bytes: number) => void} [options.progress] As for `start`.
+   */
+  constructor(place, { heard = () => {}, address = new URL('../show.wasm', import.meta.url), progress } = {}) {
+    this.#place = place;
+    this.#heard = heard;
+    this.#options = { address, progress };
+    const field = this.#field;
+    Object.assign(field.style, { position: 'absolute', opacity: '0', border: '0', padding: '0', resize: 'none', pointerEvents: 'none', overflow: 'hidden', width: '1px', height: '1em' });
+    field.ariaLabel = 'The program. Press Escape and then Tab to leave it';
+    field.autocapitalize = field.autocomplete = 'off';
+    field.spellcheck = false;
+    if (getComputedStyle(place).position === 'static') place.style.position = 'relative';
+    place.append(field);
+    this.#listen();
+    this.#player = new Compiler({ address, progress, worker: () => this.#open() });
+    this.#sizes = new ResizeObserver(() => this.#resized());
+    this.#sizes.observe(place);
+    this.#clock = setInterval(() => this.#ask(), 1000);
+  }
+
+  /**
+   * Shows a program, or goes on with its changed text: state stays where it still fits. `undefined` if there is a newer question.
+   * @param {import('./index.js').Files} files
+   * @param {{ component?: string, dark?: boolean }} [options] `component`: one of them, in place of the `app`; without one
+   *   it is the component from before, or the last one. `dark`: how the program looks. Another look begins anew.
+   */
+  async show(files, { component, dark } = {}) {
+    const { width, height } = this.#place.getBoundingClientRect();
+    const answer = await this.#player.show(files, {
+      component, dark, width, height, scale: devicePixelRatio,
+      reduced_motion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      language: navigator.language,
+    });
+    if (answer?.ok) {
+      this.#isShown = true;
+      this.#answered = performance.now();
+      // Meanwhile it can have changed.
+      this.#resized();
+    }
+    return answer;
+  }
+
+  /**
+   * Makes a page of the program, as `compile` of a `Compiler` does. `show.wasm` has the generator, and `mosaic.wasm` doesn't.
+   * @param {import('./index.js').Files} files
+   * @param {{ dev?: boolean, run?: string }} [options]
+   */
+  compile(files, options) {
+    return this.#player.compile(files, options);
+  }
+
+  /** Takes the program away. */
+  close() {
+    clearInterval(this.#clock);
+    this.#sizes.disconnect();
+    this.#player.close();
+    this.#canvas?.remove();
+    this.#field.remove();
+  }
+
+  /** Makes the thread, and a canvas for it: one that was given to a thread can't be given to another. */
+  #open() {
+    const canvas = document.createElement('canvas');
+    Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', touchAction: 'none' });
+    canvas.ariaHidden = 'true';
+    this.#canvas?.remove();
+    this.#canvas = canvas;
+    this.#place.prepend(canvas);
+    const thread = this.#thread = new Worker(new URL('player.js', import.meta.url), { type: 'module', name: 'program' });
+    const offscreen = canvas.transferControlToOffscreen();
+    thread.postMessage({ canvas: offscreen }, [offscreen]);
+    thread.addEventListener('message', ({ data }) => {
+      if (thread !== this.#thread) return;
+      if (data.here) this.#answered = performance.now();
+      if (data.said) this.#hear(data.said);
+    });
+    return thread;
+  }
+
+  #ask() {
+    const now = performance.now();
+    // Browsers slow down what can't be seen.
+    if (!this.#isShown || document.hidden) this.#answered = now;
+    else if (now - this.#answered > STUCK) {
+      this.#isShown = false;
+      this.#player.interrupt();
+      this.#heard({ stuck: true });
+      return;
+    }
+    this.#thread?.postMessage({ ask: 1 });
+  }
+
+  /** @param {any} said */
+  #hear({ cursor, copy, paste, field, ...rest }) {
+    if (cursor && this.#canvas) this.#canvas.style.cursor = CURSORS[cursor] ?? cursor;
+    // Only what somebody has just asked for in the program.
+    const isAsked = performance.now() - this.#lastTouched < 1000;
+    if (copy !== undefined && isAsked) navigator.clipboard?.writeText(copy).catch(() => {});
+    if (paste && isAsked) navigator.clipboard?.readText().then(text => this.#send({ event: 'paste', text }), () => {});
+    if (field !== undefined) this.#show(field);
+    if (rest.stopped) this.#isShown = false;
+    if (Object.keys(rest).length) this.#heard(rest);
+  }
+
+  /** Where text goes in the program, or false. @param {any} state */
+  #show(state) {
+    const field = this.#field;
+    // Without text to write, phones show no keyboard.
+    field.inputMode = state ? MODES[state.kind] ?? 'text' : 'none';
+    if (!state) return void (field.value = '');
+    // The list of an input method comes to where the caret is.
+    Object.assign(field.style, { left: `${state.x}px`, top: `${state.y}px`, height: `${state.height}px` });
+    field.enterKeyHint = state.multiline ? 'enter' : 'done';
+    if (this.#isComposing) return;
+    if (field.value !== state.text) field.value = state.text;
+    const units = (/** @type {number} */ characters) => [...state.text].slice(0, characters).join('').length;
+    const [from, to] = state.selection.map(units);
+    field.setSelectionRange(Math.min(from, to), Math.max(from, to), from > to ? 'backward' : 'forward');
+  }
+
+  #resized() {
+    const { width, height } = this.#place.getBoundingClientRect();
+    if (width && height) this.#send({ event: 'resize', width, height, scale: devicePixelRatio });
+  }
+
+  /** @param {any[]} events */
+  #send(...events) {
+    if (this.#isShown) this.#thread?.postMessage({ events });
+  }
+
+  #listen() {
+    const place = this.#place, field = this.#field;
+    /** @param {any} event */
+    const at = event => {
+      const box = place.getBoundingClientRect();
+      return { time: performance.now(), x: event.clientX - box.left, y: event.clientY - box.top, shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey };
+    };
+    for (const name of /** @type {const} */ (['down', 'move', 'up', 'cancel', 'leave'])) {
+      place.addEventListener(`pointer${name}`, event => {
+        if (name === 'down') {
+          this.#lastTouched = performance.now();
+          place.setPointerCapture(event.pointerId);
+          field.focus({ preventScroll: true });
+          event.preventDefault();
+        }
+        // The mouse is number 0, whatever the browser calls it.
+        this.#send({ event: name, ...at(event), kind: event.pointerType, id: event.pointerType === 'mouse' ? 0 : event.pointerId, button: Math.max(event.button, 0), pressure: event.pressure });
+      });
+    }
+    // The browser would take the focus away again.
+    place.addEventListener('mousedown', event => event.preventDefault());
+    place.addEventListener('contextmenu', event => event.preventDefault());
+    place.addEventListener('wheel', event => {
+      event.preventDefault();
+      const by = event.deltaMode === 1 ? 100 / 3 : event.deltaMode === 2 ? place.clientHeight : 1;
+      this.#send({ event: 'wheel', ...at(event), dx: event.deltaX * by, dy: event.deltaY * by, precise: event.deltaMode === 0 && (Math.abs(event.deltaY) < 50 || event.deltaX !== 0) });
+    }, { passive: false });
+    field.addEventListener('keydown', event => {
+      const { key, shiftKey, ctrlKey, altKey, metaKey, repeat } = event;
+      // An input method has it.
+      if (event.isComposing || event.keyCode === 229 || HELD.test(key)) return;
+      const isLeaving = this.#isLeaving;
+      this.#isLeaving = key === 'Escape';
+      if (key === 'Tab' && isLeaving) return;
+      const command = isApple ? metaKey : ctrlKey && !event.getModifierState('AltGraph');
+      // These are the browser's: a new tab, the address, loading the page again. And with `v` it gives the text without asking anybody.
+      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(key) || /^F\d+$/.test(key)) return;
+      this.#lastTouched = performance.now();
+      event.preventDefault();
+      this.#send({ event: 'key', key, time: performance.now(), shift: shiftKey, control: ctrlKey, alt: altKey, meta: metaKey, repeated: repeat, command });
+    });
+    field.addEventListener('paste', event => {
+      event.preventDefault();
+      this.#send({ event: 'paste', text: event.clipboardData?.getData('text/plain') ?? '' });
+    });
+    // Phones, dictation and the list of symbols write without keys.
+    field.addEventListener('beforeinput', event => {
+      if (event.isComposing) return;
+      event.preventDefault();
+      const key = /** @type {Record<string, string>} */ ({ deleteContentBackward: 'Backspace', deleteContentForward: 'Delete', insertLineBreak: 'Enter', insertParagraph: 'Enter' })[event.inputType];
+      if (key) this.#send({ event: 'key', key, time: performance.now() });
+      else if (event.data) this.#send({ event: 'text', text: event.data });
+    });
+    field.addEventListener('compositionstart', () => this.#isComposing = true);
+    field.addEventListener('compositionupdate', event => this.#send({ event: 'compose', text: event.data }));
+    field.addEventListener('compositionend', event => {
+      this.#isComposing = false;
+      this.#send({ event: 'compose', text: '' }, ...event.data ? [{ event: 'text', text: event.data }] : []);
+    });
+    for (const name of ['focus', 'blur']) field.addEventListener(name, () => this.#send({ event: 'focus', has: name === 'focus' }));
+  }
+}

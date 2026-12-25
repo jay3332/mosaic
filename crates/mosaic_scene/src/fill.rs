@@ -194,6 +194,15 @@ fn line_style(style: mosaic_abi::LineStyle) -> LineStyle {
     }
 }
 
+/// Calls a function with every picture that is a part of a paint.
+pub(crate) fn each_image(paint: &Paint, f: &mut dyn FnMut(ImageRef)) {
+    match paint {
+        Paint::Picture(image) => f(*image),
+        Paint::Layers(all) => all.iter().for_each(|paint| each_image(paint, f)),
+        _ => {}
+    }
+}
+
 /// Whether a picture is a part of it.
 pub(crate) fn shows(fill: &Fill, image: ImageRef) -> bool {
     matches!(fill, Fill::Paint(paint) if paint_shows(paint, image))

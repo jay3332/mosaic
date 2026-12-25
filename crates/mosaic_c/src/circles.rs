@@ -74,7 +74,10 @@ impl Circles {
                 .filter(|ty| is_real(comps + ty))
                 .map(TyId::new)
                 .collect(),
-            comps: (0..comps).filter(|c| is_real(*c)).map(CompId::new).collect(),
+            comps: (0..comps)
+                .filter(|c| is_real(*c))
+                .map(CompId::new)
+                .collect(),
         }
     }
 }
@@ -109,7 +112,9 @@ impl Find<'_> {
             Ty::Struct(id, _) => program.structs[*id].fields.iter().map(|f| f.ty).collect(),
             Ty::Enum(id, _) => {
                 let cases = program.enums[*id].cases.iter();
-                cases.flat_map(|c| c.payload.iter().map(|(_, ty)| *ty)).collect()
+                cases
+                    .flat_map(|c| c.payload.iter().map(|(_, ty)| *ty))
+                    .collect()
             }
             _ => return,
         };

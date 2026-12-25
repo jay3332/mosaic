@@ -14,7 +14,7 @@ pub(super) enum Op {
     Is,
 }
 
-const COMPARISON: u8 = 4;
+pub(super) const COMPARISON: u8 = 4;
 pub(super) const RANGE: u8 = 5;
 
 impl Parser<'_> {
@@ -28,11 +28,38 @@ impl Parser<'_> {
 
     /// An expression after `after`, or an error when nothing there can be one.
     pub(super) fn expr_after(&mut self, after: &str) -> Expr {
-        if self.starts_operand() {
+        if self.starts_operand() && !self.next_line_declares() {
             return self.expr();
         }
         self.expected(&format!("an expression after {after}"));
         self.missing_expr()
+    }
+
+    /// True at the start of a line such as `b = 1`, `b: int` or `property b: int`, which is no value for what the line
+    /// before it lacks.
+    #[inline]
+    fn next_line_declares(&self) -> bool {
+        self.tok.newline_before && self.tok.kind.is_name() && self.at_declaration()
+    }
+
+    #[cold]
+    fn at_declaration(&self) -> bool {
+        let next = self.nth_token(1);
+        if next.newline_before {
+            return false;
+        }
+        match self.tok.kind {
+            _ if matches!(next.kind, T::Eq | T::Colon) => true,
+            // Words that stand before a value.
+            T::Ident | T::Raw | T::Bind | T::Render | T::Forall | T::Exists | T::SelfWord => false,
+            T::Test => matches!(next.kind, T::Str | T::StrStart),
+            T::App if next.kind == T::LBrace => true,
+            // `state key a` is a list called `state`, and a key.
+            _ => {
+                next.kind.is_name()
+                    && !matches!(next.kind, T::Key | T::Where | T::With | T::At | T::As)
+            }
+        }
     }
 
     /// An expression at the current level.
@@ -43,7 +70,9 @@ impl Parser<'_> {
             T::Underscore if self.nth(1) == T::FatArrow => return self.lambda(false),
             T::Forall | T::Exists
                 if (self.nth(1).is_name() || self.nth(1) == T::Underscore)
-                    && !self.nth_token(1).newline_before =>
+                    && !self.nth_token(1).newline_before
+                    // `for x in exists key x.id { … }`: a list called `exists`.
+                    && (self.nth(1) != T::Key || matches!(self.nth(2), T::In | T::Comma)) =>
             {
                 return self.quantifier();
             }
@@ -96,6 +125,11 @@ impl Parser<'_> {
         let binary = |op: BinaryOp| Some((Op::Binary(op), op.precedence(), 1));
         match self.tok.kind {
             T::QuestionQuestion => binary(BinaryOp::Coalesce),
+            T::Question if self.at_elvis() => Some((
+                Op::Binary(BinaryOp::Coalesce),
+                BinaryOp::Coalesce.precedence(),
+                2,
+            )),
             T::PipePipe => binary(BinaryOp::Or),
             T::AmpAmp => binary(BinaryOp::And),
             T::EqEq => binary(BinaryOp::Eq),
@@ -145,8 +179,21 @@ impl Parser<'_> {
         let mut left = self.unary();
         // The comparison or range already in `left`, which doesn't chain.
         let mut last = 0;
-        while let Some((op, strength, len)) = self.operator() {
+        loop {
+            let Some((op, strength, len)) = self.operator() else {
+                if matches!(self.tok.kind, T::Ident | T::As | T::If)
+                    && self.same_line()
+                    && self.foreign_suffix(&mut left)
+                {
+                    continue;
+                }
+                break;
+            };
             if strength < least || self.odd_operator() {
+                break;
+            }
+            if self.at(T::AmpAmp) && self.nth(1) == T::Let && self.ctx.head {
+                self.and_let();
                 break;
             }
             if left.span.is_empty() {
@@ -160,6 +207,9 @@ impl Parser<'_> {
             }
             if self.at(T::Ident) {
                 self.word_operator(op);
+            }
+            if self.at(T::Question) {
+                self.elvis();
             }
             if last == strength && matches!(strength, COMPARISON | RANGE) {
                 self.chained(first, &left, op);
@@ -225,6 +275,30 @@ impl Parser<'_> {
         }
         self.height = outer.max(self.height);
         left
+    }
+
+    /// `a && let b = c` in a condition, from Rust, at `&&`, which becomes a comma.
+    #[cold]
+    fn and_let(&mut self) {
+        let sign = self.tok.span;
+        let end = self.prev.span.end;
+        let between = &self.text[end as usize..sign.start as usize];
+        // At the start of a line, the comma goes to the end of the one before.
+        let edits = if between.trim_matches(' ').is_empty() {
+            vec![self.edit(end, sign.end, ",")]
+        } else {
+            let next = self.nth_token(1).span.start;
+            vec![self.edit(end, end, ","), self.edit(sign.start, next, "")]
+        };
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                sign,
+                "a comma joins conditions when one of them is a `let`",
+            )
+            .fix_edits(FixStatus::Certain, "write a comma", edits),
+        );
+        self.tok.kind = T::Comma;
     }
 
     /// `x is .a + 1`, at the `+`.
@@ -323,6 +397,26 @@ impl Parser<'_> {
         );
     }
 
+    /// At `?`: true for `a ?: b`, and not for the key of a map, where `[a()?: b]` is an entry.
+    #[inline]
+    pub(super) fn at_elvis(&self) -> bool {
+        self.second_touches(T::Colon) && !self.ctx.key
+    }
+
+    /// `a ?: b`, from Kotlin and PHP.
+    #[cold]
+    fn elvis(&mut self) {
+        let sign = self.tok.span.to(self.nth_token(1).span);
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                sign,
+                "what stands in for `none` follows `??`",
+            )
+            .fix(FixStatus::Certain, "write `??`", sign, "??"),
+        );
+    }
+
     /// True at `??=`, `**`, `++` and the like, which statements report.
     fn odd_operator(&self) -> bool {
         match self.tok.kind {
@@ -333,6 +427,7 @@ impl Parser<'_> {
             | T::Amp
             | T::Caret
             | T::Shl => self.second_touches(T::Eq),
+            T::Gt => self.second_touches(T::Ge),
             T::Plus | T::Minus if self.second_touches(self.tok.kind) => {
                 // `a--` and the end of the line; `a --` leads to a negative number on the next line.
                 let after = self.nth_token(2);
@@ -342,7 +437,7 @@ impl Parser<'_> {
         }
     }
 
-    fn unary(&mut self) -> Expr {
+    pub(super) fn unary(&mut self) -> Expr {
         let start = self.tok.span.start;
         let make: fn(Box<Expr>) -> ExprKind = match self.tok.kind {
             T::Not => |e| ExprKind::Unary(UnaryOp::Not, e),
@@ -353,10 +448,7 @@ impl Parser<'_> {
                 |e| ExprKind::Unary(UnaryOp::Neg, e)
             }
             T::Await | T::Spawn => return self.awaited(),
-            T::Ident if self.at_word_not() => {
-                self.word_not();
-                |e| ExprKind::Unary(UnaryOp::Not, e)
-            }
+            T::Ident if self.at_word_not() => return self.word_not(),
             _ => return self.postfix(),
         };
         let operator = self.tok.kind;
@@ -487,17 +579,44 @@ impl Parser<'_> {
                 ))
     }
 
+    /// `not a` or `not a == b`, which is about the whole comparison there.
     #[cold]
-    fn word_not(&mut self) {
-        let span = self.tok.span;
-        let edit = self.edit(span.start, self.nth_token(1).span.start, "!");
+    fn word_not(&mut self) -> Expr {
+        let word = self.tok.span;
+        self.bump();
+        let from = self.tok.span.start;
+        let operand = match self.deeper(|p| p.binary(COMPARISON)) {
+            Some(operand) => operand,
+            None => self.missing_expr(),
+        };
+        let span = self.span_from(word.start);
+        let is_one = !matches!(
+            operand.kind,
+            ExprKind::Binary(..) | ExprKind::Is(..) | ExprKind::Range { .. }
+        );
+        let sign = if is_one { "!" } else { "!(" };
+        let mut edits = vec![self.edit(word.start, from, sign)];
+        if !is_one {
+            edits.push(self.edit(span.end, span.end, ")"));
+        }
         self.report(
-            Diagnostic::error("syntax.operator", span, "`not` is written `!`").fix_edits(
+            Diagnostic::error("syntax.operator", word, "`not` is written `!`").fix_edits(
                 FixStatus::Certain,
-                "write `!`",
-                vec![edit],
+                if is_one {
+                    "write `!`"
+                } else {
+                    "write `!(…)`"
+                },
+                edits,
             ),
         );
+        if !self.wrap() {
+            return operand;
+        }
+        Expr {
+            span,
+            kind: ExprKind::Unary(UnaryOp::Not, Box::new(operand)),
+        }
     }
 
     // Conditions.

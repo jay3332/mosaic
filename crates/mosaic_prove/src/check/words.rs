@@ -10,6 +10,7 @@ use super::place::Places;
 use crate::answer::{
     Fact, Input, Part, ROOM, Reason, Refutation, Shown, Side, Verdict, ViewBox, Why,
 };
+use crate::exec::locale::Speech;
 use crate::scene::MORE_LINES;
 
 /// How many inputs the first sentence names. The others are in a note.
@@ -343,6 +344,10 @@ impl Words<'_, '_> {
         }
         if let (Some(theme), Shown::Truth(true)) = (path.strip_prefix("theme "), &input.value) {
             return short(format!("the theme is `{theme}`"));
+        }
+        if let (Some(_), Shown::Text(tag)) = (path.strip_suffix("locale.tag"), &input.value) {
+            let language = Speech::new(self.program).name(self.program, tag);
+            return short(format!("the language is `{language}`"));
         }
         if let Some((view, size)) = path.rsplit_once('.')
             && view

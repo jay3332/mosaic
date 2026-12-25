@@ -3,11 +3,14 @@
 What `mosaic build --target web` makes, and how. The goal is the page a careful person would write by hand: real HTML elements, plain CSS, and only the JavaScript that the program needs.
 Meaning comes from [language.md](language.md), order of effects from [runtime.md](runtime.md), and layout from [css-mapping.md](css-mapping.md).
 
+`dist` has a folder for each target, or `--out` says where it goes. A build puts a finished folder in place of the one before, so nobody sees half of one.
+Files that no build has made stay, and a folder that has only such files is refused.
+
 ```
-dist/index.html   the first screen as HTML, with the CSS it needs inside
-dist/app.js       one ES module: components and the parts of the runtime they use
-dist/app.css      the rest of the styles, when there is enough to be worth a file
-dist/assets/…     fonts and pictures, named by content
+dist/web/index.html   the first screen as HTML, with the CSS it needs inside
+dist/web/app.js       one ES module: components and the parts of the runtime they use
+dist/web/app.css      the rest of the styles, when there is enough to be worth a file
+dist/web/assets/…     fonts and pictures, named by content
 ```
 
 ## Components
@@ -114,5 +117,7 @@ Compressed with brotli. The first four are the examples of the runtime, written 
 | … without canvas, foreign functions, tests, and the library functions for numbers, text, values, colors, styles and JSON | 15.9 kB | |
 
 Output is written without spaces and with short names by the compiler itself. `--dev` writes readable code with source maps to `.mos` files. No npm package or other tool is needed to build.
+
+Packages that an `extern js` names come from `node_modules`, as files of their own in `packages`, with their licenses. Scripts of the program itself are in `scripts`. They stay as they are; only the addresses that they import from become relative paths. Only what is really imported comes along, but nothing is taken out of a file. Packages for `require` are refused, and so is what needs Node.
 
 `bench/web` compares creating, updating, swapping and removing rows, start time and memory with hand-written DOM code, Solid, Svelte and React.

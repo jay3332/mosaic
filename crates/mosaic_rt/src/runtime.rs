@@ -16,8 +16,6 @@ use crate::nodes::{Cx, Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
-#[cfg(not(target_family = "wasm"))]
-use crate::services::storage::Storage;
 use crate::styles::{Known, Sheet};
 
 /// Something that only the main thread uses.
@@ -85,8 +83,6 @@ pub(crate) struct Runtime {
     pub rounds: u32,
     /// The last of them did, too.
     pub goes_on: bool,
-    #[cfg(not(target_family = "wasm"))]
-    pub storage: Option<Storage>,
     pub random: Random,
     /// Time and random numbers of a test.
     pub fake: Option<Fake>,
@@ -139,8 +135,6 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         is_sizing: false,
         rounds: 0,
         goes_on: false,
-        #[cfg(not(target_family = "wasm"))]
-        storage: None,
         random: Random::default(),
         fake: None,
         data: None,
@@ -352,8 +346,10 @@ impl Runtime {
                 } else {
                     inside
                 };
-                let Some((window, node)) =
-                    self.nodes.get(inside).and_then(|entry| Some((entry.window, entry.node?)))
+                let Some((window, node)) = self
+                    .nodes
+                    .get(inside)
+                    .and_then(|entry| Some((entry.window, entry.node?)))
                 else {
                     return;
                 };
@@ -362,7 +358,9 @@ impl Runtime {
                     return;
                 };
                 let is_named = |node: NodeId| {
-                    let entry = nodes.number(window, node).and_then(|number| nodes.get(number));
+                    let entry = nodes
+                        .number(window, node)
+                        .and_then(|number| nodes.get(number));
                     let mut named = entry.iter().filter_map(|entry| entry.more.as_ref());
                     instance.is_null() || named.any(|more| more.named.contains(&instance))
                 };

@@ -4,7 +4,15 @@ use std::borrow::Cow;
 use std::env;
 use std::io::IsTerminal;
 
+#[cfg(any(unix, windows))]
+use terminal_size::terminal_size_of;
 use unicode_width::UnicodeWidthChar;
+
+/// In a browser there are no terminals.
+#[cfg(not(any(unix, windows)))]
+fn terminal_size_of<T>(_: T) -> Option<(terminal_size::Width, terminal_size::Height)> {
+    None
+}
 
 /// When to use colors.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -32,7 +40,7 @@ impl Style {
     pub fn for_stdout(color: Color) -> Self {
         let output = std::io::stdout();
         let is_terminal = output.is_terminal();
-        let size = is_terminal.then(|| terminal_size::terminal_size_of(output));
+        let size = is_terminal.then(|| terminal_size_of(output));
         Self::of(color, is_terminal, size.flatten(), &|name| {
             env::var(name).ok()
         })
@@ -42,7 +50,7 @@ impl Style {
     pub fn for_stderr(color: Color) -> Self {
         let output = std::io::stderr();
         let is_terminal = output.is_terminal();
-        let size = is_terminal.then(|| terminal_size::terminal_size_of(output));
+        let size = is_terminal.then(|| terminal_size_of(output));
         Self::of(color, is_terminal, size.flatten(), &|name| {
             env::var(name).ok()
         })
@@ -112,6 +120,15 @@ impl Style {
     /// For names that can be typed: commands, options, components.
     pub fn name(self, text: &str) -> String {
         self.paint("1;36", text)
+    }
+
+    /// A line that stays one for programs that read it, and breaks between words in a terminal that is too narrow for it.
+    /// `used` is what the line has already.
+    pub fn fitting(self, text: &str, used: usize) -> String {
+        match self.width {
+            Some(room) if used + width(text) > room => self.wrap(text, used, 4),
+            _ => text.to_owned(),
+        }
     }
 
     /// Breaks a paragraph into lines that fit in the terminal, or in 100 columns, all but the first with `indent` spaces

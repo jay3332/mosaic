@@ -14,7 +14,7 @@ use crate::comps::{Change, EventSig, InstanceKind, Sort, ViewSig};
 use crate::decl::{MemberKind, Needed, Sig};
 use crate::hash::Map;
 use crate::look::{Called, Choice, ChoiceKind, Origin, Parameter, sorted};
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::syms::sym;
 use crate::types::Wanted;
 
@@ -141,6 +141,9 @@ impl<'a> Body<'_, 'a> {
         let members = self.c.comps[comp].members.clone();
         let mut found = Vec::new();
         for (name, member) in members.iter() {
+            if member.private_in.is_some_and(|m| m != self.env.module) {
+                continue;
+            }
             let (kind, ty) = match &member.kind {
                 InstanceKind::Cell(cell, change) => {
                     let kind = match change {
@@ -250,6 +253,10 @@ impl<'a> Body<'_, 'a> {
         let members: Vec<(Symbol, ServiceMember)> = self.c.services[id]
             .members
             .iter()
+            .filter(|(name, _)| {
+                let private = self.c.private_of_service(id, **name);
+                private.is_none_or(|(_, home)| home == self.env.module)
+            })
             .map(|(name, member)| (*name, *member))
             .collect();
         let mut out = Vec::new();
@@ -400,9 +407,14 @@ impl<'a> Body<'_, 'a> {
             return Vec::new();
         }
         let env = self.env.clone();
+        let written = match origin {
+            Origin::Instance => Written::Alone,
+            _ => Written::Dotted,
+        };
         let mut out = Vec::new();
-        for name in self.c.member_names(ty, values, &env) {
+        for name in self.c.member_names(ty, values, written, &env) {
             let found = match values {
+                true if written == Written::Alone => self.c.members_alone(ty, name, &env),
                 true => self.c.value_members(ty, name, &env),
                 false => self.c.type_members(of, name, &env),
             };

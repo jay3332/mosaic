@@ -17,9 +17,9 @@ func c(xs: List<int>) -> int = xs.fold(0, x => x)
 func d(xs: List<string>) -> bool = xs.any(x => x > 3)
 >> type.mismatch 1:53 `x + 1`: this is an `int`, and a `bool` is expected
 >> type.mismatch 2:53 `x + 1`: this is an `int`, and a `string` is expected
->>   fix (certain): put it into a text: 2:53 `x + 1` -> `"${x + 1}"`
+>>   fix (likely): put it into a text: 2:53 `x + 1` -> `"${x + 1}"`
 >> type.parameters 3:43 `x =>`: this lambda has 1 parameter, and the function that is expected here has 2
->>   fix (certain): add `_` for what isn't used: 3:43 `x ` -> `(x, _) `
+>>   fix (likely): add `_` for what isn't used: 3:43 `x ` -> `(x, _) `
 >> type.operator 4:48 `x > 3`: `>` can't compare a `string` with an `int`
 
 ## changing a list
@@ -52,7 +52,7 @@ func a(m: Map<string, int>) -> int = m[1] ?? 0
 func b(m: Map<int, string>) -> string = m["a"] ?? ""
 func c(m: Map<string, int>) -> int = m["a"]
 >> type.mismatch 1:40 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 1:40 `1` -> `"1"`
+>>   fix (likely): write it as a text: 1:40 `1` -> `"1"`
 >> type.mismatch 2:43 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.optional 3:38 `m["a"]`: this is an `int?`, which can be `none`, and an `int` is expected
@@ -79,6 +79,33 @@ func tracks(text: string) -> List<Track> {
     case error(e) => { print("${e.path}: ${e.message}"); return [] }
   }
 }
+
+## json with names that become one
+import json
+struct Address { line2: string, line_2: string }
+enum Way { case by_car case byCar case on_foot(from_a: int, fromA: int) }
+struct Order { id: int, to: List<Address?> }
+func a(o: Order) -> string = json.encode(o, names: .camel)
+func b(o: Order) -> string = json.encode(o, names: .kebab)
+func c(o: Order) -> string = json.encode(o, pretty: true)
+func d(text: string) -> Order? = json.decode<Order>(text, names: .pascal).value
+func e(o: Order, names: json.Names) -> string = json.encode(o, names: names)
+func f(ways: Map<string, Way>) -> string = json.encode(ways, names: .camel)
+>> warning naming.case 3:29 `byCar`: case names are written in snake_case, unlike `byCar`
+>> warning naming.case 3:61 `fromA`: payload names are written in snake_case, unlike `fromA`
+>> json.same_name 5:52 `.camel`: `line2` and `line_2` of `Address` would both be `line2` in JSON
+>>   note: rename one of them, or leave out `names`
+>> json.same_name 8:66 `.pascal`: `line2` and `line_2` of `Address` would both be `Line2` in JSON
+>>   note: rename one of them, or leave out `names`
+>> json.same_name 9:71 `names`: `line2` and `line_2` of `Address` would both be `line2` in JSON
+>>   note: rename one of them, or leave out `names`
+>> json.same_name 10:69 `.camel`: `by_car` and `byCar` of `Way` would both be `byCar` in JSON
+>>   note: rename one of them, or leave out `names`
+
+## functions that are members
+func f(a: int, b: int) -> int = wrapping_add(a, b)
+>> name.unknown 1:33 `wrapping_add`: there is no name `wrapping_add` here
+>>   note: Whole numbers have it as a member: `a.wrapping_add(b)`.
 
 ## json of something that has none
 import json
@@ -149,7 +176,7 @@ func d(m: Map<string, int>) { m["a"] = 2 }
 >> type.optional 8:38 `m["a"]`: this is an `int?`, which can be `none`, and an `int` is expected
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> type.mismatch 9:41 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 9:41 `1` -> `"1"`
+>>   fix (likely): write it as a text: 9:41 `1` -> `"1"`
 >> assign.target 10:31 `m["a"]`: `m` is a parameter, so it can't be assigned to
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = m`
 
@@ -158,7 +185,7 @@ func a(xs: List<int>) -> int { let s = Set.from(xs); return s.count }
 func b(s: Set<string>) -> bool = "a" in s
 func c(s: Set<string>) -> bool = 1 in s
 >> type.mismatch 3:34 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 3:34 `1` -> `"1"`
+>>   fix (likely): write it as a text: 3:34 `1` -> `"1"`
 
 ## tuples and pairs
 func a(m: Map<string, int>) -> List<string> {

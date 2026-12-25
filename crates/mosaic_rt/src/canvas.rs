@@ -6,7 +6,7 @@ use std::rc::Rc;
 use mosaic_scene as scene;
 
 use crate::abi::{self, List, OptF64, PathCommand, TextRef};
-use crate::convert::{align, font, image, paint, path, point, rect, stroke};
+use crate::convert::{align, fill_rule, font, image, paint, path, point, rect, stroke};
 use crate::core::{borrow, keep};
 use crate::host::{ARRANGING, Arranging};
 
@@ -22,7 +22,7 @@ pub(crate) fn with<R>(canvas: &mut scene::Canvas<'_>, f: impl FnOnce(*mut Canvas
 
 /// # Safety
 /// `c` was given to the `draw` that runs.
-unsafe fn on<'a>(c: *mut Canvas) -> &'a mut scene::Canvas<'static> {
+pub(crate) unsafe fn on<'a>(c: *mut Canvas) -> &'a mut scene::Canvas<'static> {
     // SAFETY: the caller promises it.
     unsafe { &mut *(*c).0 }
 }
@@ -68,8 +68,8 @@ draws! {
     mos_canvas_arc(c, center: abi::Point, radius: f64, start: f64, sweep: f64, with: *const abi::Stroke)
         c.arc(point(center), radius as f32, start as f32, sweep as f32, stroke(&*with));
     /// `canvas.fill_path`
-    mos_canvas_fill_path(c, commands: *const List<PathCommand>, with: *const abi::Paint)
-        c.fill_path(path(commands), &paint(&*with));
+    mos_canvas_fill_path(c, commands: *const List<PathCommand>, with: *const abi::Paint, rule: u32)
+        c.fill_path(path(commands), &paint(&*with), fill_rule(rule));
     /// `canvas.stroke_path`
     mos_canvas_stroke_path(c, commands: *const List<PathCommand>, with: *const abi::Stroke)
         c.stroke_path(path(commands), stroke(&*with));
@@ -89,8 +89,11 @@ draws! {
     mos_canvas_rotate(c, degrees: f64) c.rotate(degrees as f32);
     /// `canvas.scale`
     mos_canvas_scale(c, by: f64) c.scale(by as f32);
-    /// `canvas.clip`
-    mos_canvas_clip(c, area: *const abi::Rect, radius: f64) c.clip(rect(&*area), radius as f32);
+    /// `canvas.clip_rect`
+    mos_canvas_clip_rect(c, area: *const abi::Rect, radius: f64) c.clip(rect(&*area), radius as f32);
+    /// `canvas.clip_path`
+    mos_canvas_clip_path(c, commands: *const List<PathCommand>, rule: u32)
+        c.clip_path(path(commands), fill_rule(rule));
 }
 
 /// `canvas.measure`: how wide a text is.

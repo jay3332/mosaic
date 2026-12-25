@@ -13,7 +13,9 @@ use mosaic_fuzz::compare::Job;
 use mosaic_fuzz::compare::check::Checker;
 use mosaic_fuzz::make::{self, Settings};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{Const, Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, TyId, TypeTable};
+use mosaic_ir::{
+    Const, Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, TyId, TypeTable,
+};
 
 /// Compares functions without parameters in every way of building, and says how many there were.
 fn compare(program: &Rc<Program>, funcs: &[FuncId], describe: impl Fn(usize) -> String) -> usize {
@@ -63,7 +65,11 @@ fn in_english(program: &mut Program, func: FuncId) -> FuncId {
         return func;
     }
     let (ty, span) = (f.locals.raw[0].ty, f.span);
-    let tag = Expr::new(ExprKind::Const(Const::Str("en".into())), TypeTable::STR, span);
+    let tag = Expr::new(
+        ExprKind::Const(Const::Str("en".into())),
+        TypeTable::STR,
+        span,
+    );
     let locale = Expr::new(ExprKind::Struct(vec![tag]), ty, span);
     let call = ExprKind::Call(func, Vec::new(), vec![locale]);
     let around = Func {
@@ -92,7 +98,10 @@ fn programs_of_the_fuzzer() {
     let mut done = 0;
     for part in 0..count.div_ceil(40) {
         let jobs: Vec<Job> = (0..40)
-            .map(|i| Job::new(&make::pure(start + (part * 40 + i) as u64, settings)))
+            .map(|i| {
+                let case = make::pure(start + (part * 40 + i) as u64, settings);
+                Job::of_main(&case).expect("programs without an interface have one")
+            })
             .collect();
         let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
         let accepted = checker.accepts(&sources);
@@ -110,12 +119,15 @@ fn programs_of_the_fuzzer() {
                     .funcs
                     .iter_enumerated()
                     .find(|(_, f)| f.span.file == file && f.name.as_str() == main)?;
-                Some((i, func.0))
+                // One that writes numbers for people gets the language from the component that calls it.
+                (func.1.params == 0).then_some((i, func.0))
             })
             .collect();
         let mut program = Program::clone(&whole.fast);
-        let funcs: Vec<FuncId> =
-            mains.iter().map(|(_, func)| in_english(&mut program, *func)).collect();
+        let funcs: Vec<FuncId> = mains
+            .iter()
+            .map(|(_, func)| in_english(&mut program, *func))
+            .collect();
         done += compare(&Rc::new(program), &funcs, |i| {
             format!(
                 "seed {}\n{}",
@@ -126,7 +138,8 @@ fn programs_of_the_fuzzer() {
     }
     println!("{done} programs");
     assert!(
-        done * 2 >= count,
+        // Others open a window or write numbers for people.
+        done * 3 >= count,
         "only {done} of {count} programs could be compared"
     );
 }

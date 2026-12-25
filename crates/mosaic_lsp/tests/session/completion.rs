@@ -213,6 +213,15 @@ fn the_first_value_fits() {
 }
 
 #[test]
+fn several_numbers_in_one_value() {
+    first_is(&[
+        ("func f(a: float3‸) {}", "float3"),
+        ("func f(a: float3) -> float = a.len‸", "length"),
+        ("func f(a: float3) -> float3 = (a * 2).norm‸", "normalized"),
+    ]);
+}
+
+#[test]
 fn words_come_where_they_fit() {
     first_is(&[
         ("exp‸", "export"),
@@ -223,6 +232,9 @@ fn words_come_where_they_fit() {
         ("func f() { ret‸ }", "return"),
         ("func f(items: List<int>) { fo‸ }", "for"),
         ("component A { async f‸ }", "func"),
+        ("struct A {\n  a: int\n  priv‸\n}", "private"),
+        ("service a {\n  private st‸\n}", "state"),
+        ("struct A {\n  a: int\n  private mu‸\n}", "mutating func"),
         ("component A {\n  spec {\n    a‸\n  }\n}", "assert"),
         ("test \"adds\" {\n  ex‸\n}", "expect"),
         // What has begun goes on.
@@ -323,7 +335,10 @@ fn views_know_their_arguments() {
 fn what_is_meant_comes_first() {
     first_is(&[
         // A component hardly ever has itself inside.
-        ("component Note {\n  Row { No‸ }\n}\ncomponent Notes { }", "Notes"),
+        (
+            "component Note {\n  Row { No‸ }\n}\ncomponent Notes { }",
+            "Notes",
+        ),
         (
             "component A {\n  property items: List<string>\n  property x: int\n  for item in ‸\n}",
             "items",
@@ -342,7 +357,8 @@ fn what_is_meant_comes_first() {
         ("component A {\n  inpu‸\n}", "TextInput"),
     ]);
     let mut editor = Editor::new();
-    let list = editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
+    let list =
+        editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
     let place = |name: &str| list.labels().iter().position(|label| *label == name);
     assert!(place("count") < place("dark") && place("count") < place("self"));
     assert!(place("dark").is_some());

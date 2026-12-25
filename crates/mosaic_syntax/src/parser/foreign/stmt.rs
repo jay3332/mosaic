@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
-use super::super::expr::starts_operand;
+use super::super::expr::{COMPARISON, RANGE, starts_operand};
 use super::super::recover::is_closer;
 use crate::ast::{
     BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda, Pattern,
@@ -63,6 +63,14 @@ impl Parser<'_> {
                     StmtKind::While(cond, body)
                 }))
             }
+            "do" | "repeat"
+                if next.kind == T::LBrace
+                    && self
+                        .pair(self.pos + 1)
+                        .is_some_and(|close| self.tokens[close + 1].kind == T::While) =>
+            {
+                Some(self.add_kind(Self::do_while))
+            }
             "try" | "do" if next.kind == T::LBrace => {
                 self.report(
                     Diagnostic::error(
@@ -106,6 +114,49 @@ impl Parser<'_> {
             _ if next.kind.is_name() && self.misspelled(STATEMENTS) => Some(self.stmt()),
             _ => None,
         }
+    }
+
+    /// `assert e`, which only a spec has.
+    #[cold]
+    pub(in super::super) fn assert(&mut self) -> StmtKind {
+        if self.in_test {
+            self.read_as(T::Expect);
+            self.bump();
+            return StmtKind::Expect(self.expr_here());
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                self.tok.span,
+                "`assert` belongs in a `spec`, where it is proved for every size and value",
+            )
+            .note("`panic(\"…\")` stops the program with a message, and in a `test`, `expect` checks a condition."),
+        );
+        self.bump();
+        let value = self.expr_here();
+        StmtKind::Expr(Expr {
+            span: value.span,
+            kind: ExprKind::Error,
+        })
+    }
+
+    /// `do { … } while c`
+    #[cold]
+    fn do_while(&mut self) -> StmtKind {
+        let word = self.tok.span;
+        self.bump();
+        let body = self.beside(Self::block);
+        self.bump();
+        let cond = self.beside(|p| p.condition("`while`"));
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                word,
+                "a loop has its condition in front: `while c { … }`",
+            )
+            .note("One that runs at least once is `while true { …; if !c { break } }`."),
+        );
+        StmtKind::While(cond, body)
     }
 
     /// `throw e` or `raise e`
@@ -418,7 +469,17 @@ impl Parser<'_> {
             let word = if func.is_async { "async " } else { "" };
             let text = format!("let {} = {word}({}) => ", func.name.name, params.join(", "));
             let edit = self.edit(start.start, body_start, text);
-            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "make it a value", vec![edit]);
+            // A value isn't known inside of itself.
+            let tokens = self.tokens[..self.pos].iter().rev();
+            let mut inside = tokens.take_while(|t| t.span.start >= body_start);
+            let calls_itself =
+                inside.any(|t| t.kind.is_name() && self.slice(t.span) == func.name.name.as_str());
+            let status = if calls_itself {
+                FixStatus::Likely
+            } else {
+                FixStatus::Certain
+            };
+            diagnostic = diagnostic.fix_edits(status, "make it a value", vec![edit]);
         }
         self.report(diagnostic);
         let body = match body {
@@ -577,7 +638,7 @@ impl Parser<'_> {
                 },
             };
         }
-        if next.kind != T::Eq {
+        if next.kind != T::Eq && !(self.at(T::Gt) && next.kind == T::Ge) {
             return done(left);
         }
         let op = match self.tok.kind {
@@ -587,30 +648,46 @@ impl Parser<'_> {
             T::Pipe => BinaryOp::BitOr,
             T::Amp => BinaryOp::BitAnd,
             T::Caret => BinaryOp::BitXor,
+            T::Gt => BinaryOp::Shr,
             _ => BinaryOp::Shl,
         };
         let both = sign.to(next.span);
         let text = format!("= {} {}", self.slice(left.span), op.text());
+        // What is called for the target would be called twice.
+        let status = if self.slice(left.span).contains('(') {
+            FixStatus::Likely
+        } else {
+            FixStatus::Certain
+        };
+        self.bump();
+        self.bump();
+        // Not `left ?? value`: with a copy of the target in it, the tree would double with each level of nesting.
+        let value = self.beside(|p| p.expr_after("`=`"));
+        let title = format!("write `{text}`");
+        let mut edits = vec![self.edit(both.start, both.end, text)];
+        // `a &&= b || c` changes `a` by all that follows.
+        let weaker = match value.kind {
+            ExprKind::Binary(inner, ..) if inner == op => {
+                op == BinaryOp::Shl || op == BinaryOp::Shr
+            }
+            ExprKind::Binary(inner, ..) => inner.precedence() <= op.precedence(),
+            ExprKind::Is(..) => COMPARISON <= op.precedence(),
+            ExprKind::Range { .. } => RANGE <= op.precedence(),
+            _ => false,
+        };
+        if weaker {
+            let span = value.span;
+            edits.push(self.edit(span.start, span.start, "("));
+            edits.push(self.edit(span.end, span.end, ")"));
+        }
         self.report(
             Diagnostic::error(
                 "syntax.operator",
                 both,
                 format!("there is no `{}`; name the target twice", self.slice(both)),
             )
-            .fix(
-                FixStatus::Certain,
-                format!("write `{text}`"),
-                both,
-                text.clone(),
-            ),
+            .fix_edits(status, title, edits),
         );
-        self.bump();
-        self.bump();
-        let right = self.beside(|p| p.expr_after("`=`"));
-        let value = Expr {
-            span: left.span.to(right.span),
-            kind: ExprKind::Binary(op, Box::new(left.clone()), Box::new(right)),
-        };
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::Assign {

@@ -223,7 +223,14 @@ impl<'a> Walker<'a> {
 
     /// The words before `func` or `computed`, in the order of the fields of [`Func`].
     pub fn modifiers(&mut self) {
-        const ORDER: [T; 5] = [T::Async, T::Static, T::Mutating, T::Pure, T::Intrinsic];
+        const ORDER: [T; 6] = [
+            T::Async,
+            T::Static,
+            T::Const,
+            T::Mutating,
+            T::Pure,
+            T::Intrinsic,
+        ];
         let rank = |kind: T| ORDER.iter().position(|k| *k == kind);
         let mut count = 0;
         let mut sorted = true;
@@ -257,6 +264,7 @@ impl<'a> Walker<'a> {
 
     /// Everything of a function but its body.
     pub fn signature(&mut self, func: &'a Func) {
+        self.private(func.is_private);
         self.modifiers();
         self.tok(T::Func);
         self.space();
@@ -321,7 +329,7 @@ impl<'a> Walker<'a> {
         match body {
             FuncBody::Expr(value) => {
                 self.tok(T::Eq);
-                self.value(value);
+                self.func_value(value);
             }
             FuncBody::Block(block) => {
                 self.block(block);

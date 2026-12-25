@@ -36,7 +36,7 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
-        let lost = self.lost_error(e, value.ty, false);
+        let lost = self.lost_error(e.span, value.ty, false);
         let mut calls = Vec::new();
         for effect in &self.frame().effects[mark..] {
             match effect.kind {
@@ -98,12 +98,7 @@ impl<'a> Body<'_, 'a> {
     /// What to say about a call that can fail, if nothing looks at its result.
     ///
     /// `starts` is for a call that only starts a task, with this result.
-    pub(super) fn lost_error(
-        &mut self,
-        e: &'a ast::Expr,
-        ty: TyId,
-        starts: bool,
-    ) -> Option<Diagnostic> {
+    pub(super) fn lost_error(&mut self, call: Span, ty: TyId, starts: bool) -> Option<Diagnostic> {
         let Ty::Enum(id, args) = self.c.kind(self.c.underlying(ty)) else {
             return None;
         };
@@ -113,17 +108,22 @@ impl<'a> Body<'_, 'a> {
         let shown = self.show(ty);
         let diagnostic = Diagnostic::warning(
             "statement.lost_error",
-            e.span,
+            call,
             format!("this gives a `{shown}`, and nothing looks at whether it has failed"),
         );
+        if starts && !self.could_wait() {
+            return Some(diagnostic.note(
+                "`let _ = …` says that it doesn't matter, and an `async` function can wait and look",
+            ));
+        }
         let wait = if starts { "await " } else { "" };
         let edits = vec![
             Edit {
-                span: e.span.at_start(),
+                span: call.at_start(),
                 text: format!("if let .error(e) = {wait}"),
             },
             Edit {
-                span: e.span.at_end(),
+                span: call.at_end(),
                 text: " { … }".into(),
             },
         ];

@@ -6,8 +6,7 @@ use super::facts::needs_dress;
 use super::frame::Writer;
 use super::nodes::{ROOT, When, node_ref};
 use super::plan::{
-    FrameKind, How, NodePiece, Piece, ProvidePiece, Provides, SlotPiece, UsePiece,
-    Yield, yield_of,
+    FrameKind, How, NodePiece, Piece, ProvidePiece, Provides, SlotPiece, UsePiece, Yield, yield_of,
 };
 use super::reads;
 use super::text::{Text, Value, not};
@@ -85,10 +84,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn show(&mut self) -> Text<'v, 'c, 'p> {
         let mut t = Text::new(self.views);
         let frame = self.frame();
-        let has_blocks = (self.plan.frames.iter())
-            .any(|f| f.kind == FrameKind::Shown && f.up == self.at);
+        let has_blocks =
+            (self.plan.frames.iter()).any(|f| f.kind == FrameKind::Shown && f.up == self.at);
         if has_blocks {
-            t.line(&format!("mos_shows_changed(&{}->shows, dirty);", frame.var()));
+            t.line(&format!(
+                "mos_shows_changed(&{}->shows, dirty);",
+                frame.var()
+            ));
         }
         match &self.plan.comp.kind {
             CompKind::Draw(_) | CompKind::Layout(_) if self.is_instance() => self.look(&mut t),
@@ -357,12 +359,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Gives a gesture that is there new values.
-    fn update_gesture(
-        &mut self,
-        t: &mut Text<'v, 'c, 'p>,
-        usage: &'v UsePiece<'p>,
-        place: &Place,
-    ) {
+    fn update_gesture(&mut self, t: &mut Text<'v, 'c, 'p>, usage: &'v UsePiece<'p>, place: &Place) {
         let whole = t.aside(0, |t| self.show_use(t, usage, place));
         // Only the second part: it is made in the function for new roots.
         if let Some(at) = whole.find("else if (") {
@@ -372,12 +369,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The function that puts on a new root view what the use of its component adds, and tells whoever wants to know of this one's root.
-    fn dress(&mut self, t: &mut Text<'v, 'c, 'p>, usage: &'v UsePiece<'p>, is_root: bool) -> String {
-        let name = self.views.global(self.named(&format!("{}_dress", usage.name)));
+    fn dress(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        usage: &'v UsePiece<'p>,
+        is_root: bool,
+    ) -> String {
+        let name = self
+            .views
+            .global(self.named(&format!("{}_dress", usage.name)));
         let var = self.frame().var();
         let mut body = Text::new(self.views);
-        let is_one =
-            yield_of(self.views.cx, usage.usage.comp, &mut Vec::new()) == Yield::One;
+        let is_one = yield_of(self.views.cx, usage.usage.comp, &mut Vec::new()) == Yield::One;
         // Taking away what was put on the root before it.
         let mut end = body.aside(1, |t| {
             if let Some(outer) = &usage.outer {
@@ -401,7 +404,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             body.line(&format!("{ROOT} = root;"));
             if self.plan.uses_size && self.is_instance() {
                 let (width, height) = self.plan.sides;
-                body.line(&format!("mos_node_watch_size(root, self, {width}, {height});"));
+                body.line(&format!(
+                    "mos_node_watch_size(root, self, {width}, {height});"
+                ));
             }
         }
         if self.views.named.usage(usage.usage, self.root_of(is_root)) {
@@ -449,7 +454,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn new_root(&mut self, t: &mut Text<'v, 'c, 'p>) {
         if self.plan.uses_size && self.is_instance() {
             let (width, height) = self.plan.sides;
-            t.line(&format!("mos_node_watch_size({ROOT}, self, {width}, {height});"));
+            t.line(&format!(
+                "mos_node_watch_size({ROOT}, self, {width}, {height});"
+            ));
         }
     }
 
@@ -584,14 +591,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 if !self.is_instance() {
                     // The value isn't there before the item is, so it is computed at once.
                     let site = self.site();
-                    let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
+                    let bits =
+                        self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
                     let place = format!("{field}.value");
                     let views = self.views;
                     body.push_str(&t.aside(1, |t| {
                         let value = t.value(&site, code, "value");
                         let flag = format!("{field}.has");
-                        let set =
-                            views.set_new(&mut t.needs, value.ty, &place, &flag, &value.text);
+                        let set = views.set_new(&mut t.needs, value.ty, &place, &flag, &value.text);
                         t.line(&format!("{set};"));
                     }));
                     t.braces("if (dirty == UINT32_MAX)", &body);
@@ -626,11 +633,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let site = self.site();
                 let mut body = String::new();
                 for (cell, code) in &provided.props {
-                    let own = self.bits(&reads::of(
-                        self.views.cx.program,
-                        self.plan.id,
-                        &code.expr,
-                    ));
+                    let own =
+                        self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
                     if own == 0 {
                         continue;
                     }
@@ -649,7 +653,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     body.push_str(&t.aside(1, |t| {
                         t.line(&format!("mos_frame_update(&{field}->inst.frame);"));
                     }));
-                    t.braces(&format!("if ({} && {field})", self.changed_part(bits)), &body);
+                    t.braces(
+                        &format!("if ({} && {field})", self.changed_part(bits)),
+                        &body,
+                    );
                 }
             }
         }

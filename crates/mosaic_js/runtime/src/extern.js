@@ -41,6 +41,17 @@ export const closed = handle => {
   unused.unregister(handle);
 };
 
+/** The object for a struct, without the fields that are `none`: in `{ ...defaults, ...options }`, an `undefined` would win. */
+export const withoutNone = o => {
+  for (const name in o) if (o[name] === undefined) delete o[name];
+  return o;
+};
+/** The arguments up to the last one that isn't `none`, for functions that look at how many they get. */
+export const withoutLastNone = (...all) => {
+  while (all.length && all.at(-1) === undefined) all.pop();
+  return all;
+};
+
 /** A value for people. */
 export const looks = v => {
   try { return typeof v === 'string' ? JSON.stringify(v) : typeof v === 'function' ? 'a function' : Array.isArray(v) || Object(v) === v && v.constructor === Object ? JSON.stringify(v) : String(v) } catch { return 'an object' }

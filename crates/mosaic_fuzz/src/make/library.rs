@@ -116,7 +116,13 @@ impl Gen {
                 } else {
                     list
                 };
-                let x = self.expr(&item, d);
+                // It is checked against the type of the items, but has to share its own with the ends of a range, and numbers
+                // in a list that is written there take on its type.
+                let x = if matches!(list.kind, Kind::Range(..) | Kind::List(..)) {
+                    self.alone_of(&item, d)
+                } else {
+                    self.expr(&item, d)
+                };
                 Expr::new(Kind::In(boxed(x), boxed(list)), bool)
             }
             5 => {
@@ -295,11 +301,9 @@ impl Gen {
             ],
         };
         let op = *self.rng.pick(signs);
-        let is_unsigned = matches!(
-            ty,
-            Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64)
-        );
-        if self.chance(6) && (!is_unsigned || self.has.unsigned_minus) {
+        // The checker takes no `-` before a number that has no negative.
+        let is_unsigned = matches!(ty, Type::Int(kind) if !kind.is_signed());
+        if self.chance(6) && !is_unsigned {
             let e = self.fixed_of(ty, d);
             return Some(Expr::new(Kind::Negate(boxed(e)), ty.clone()));
         }
@@ -409,7 +413,7 @@ impl Gen {
                 self.lib(list, "count_where", vec![test], INT)
             }
             4 => {
-                let args = vec![self.expr(&INT, d), self.expr(&INT, d)];
+                let (on, other) = (self.fixed_of(&INT, d), self.expr(&INT, d));
                 let names = [
                     "wrapping_add",
                     "wrapping_sub",
@@ -418,7 +422,7 @@ impl Gen {
                     "saturating_sub",
                 ];
                 let name = *self.rng.pick(&names);
-                self.static_call(None, name, args, INT)
+                self.lib(on, name, vec![other], INT)
             }
             5 => {
                 let trace = self.trace.expect("there is one");
@@ -511,6 +515,18 @@ impl Gen {
                 return Some(value.converted(ty));
             }
             return Some(self.static_call(Some(ty.clone()), "", vec![value], ty));
+        }
+        if self.chance(25) {
+            let name = *self.rng.pick(&[
+                "wrapping_add",
+                "wrapping_sub",
+                "wrapping_mul",
+                "saturating_add",
+                "saturating_sub",
+            ]);
+            let on = self.fixed_of(&ty, d);
+            let other = self.expr(&ty, d.min(1));
+            return Some(self.lib(on, name, vec![other], ty));
         }
         if kind == IntKind::U8 && self.chance(50) {
             let value = self.expr(&INT, d);

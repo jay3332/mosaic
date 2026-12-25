@@ -4,13 +4,14 @@ use std::fmt::Write;
 
 use mosaic_ir::{CellId, CellKind, CompId};
 
-use super::plan::{Frame, FrameKind, How, LayerPiece, LinkTo, Piece, Plan, Provides, UsePiece, Yield};
+use super::plan::{
+    Frame, FrameKind, How, LayerPiece, LinkTo, Piece, Plan, Provides, UsePiece, Yield,
+};
 use super::{Views, declared, flag_of};
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
 
 impl<'c, 'p> Views<'c, 'p> {
-
     pub(super) fn define_names(&self, out: &mut Pieces, comp: CompId) {
         let Some(plan) = self.plan_of(comp) else {
             return;
@@ -96,7 +97,12 @@ impl<'c, 'p> Views<'c, 'p> {
     }
 
     /// The first fields of an instance.
-    pub(super) fn instance_fields(&self, needs: &mut Needs, plan: &Plan<'p>, lines: &mut Vec<String>) {
+    pub(super) fn instance_fields(
+        &self,
+        needs: &mut Needs,
+        plan: &Plan<'p>,
+        lines: &mut Vec<String>,
+    ) {
         lines.push("mos_inst inst".into());
         if let Some(implements) = &plan.comp.implements {
             if self.only(implements.service).is_none() {
@@ -137,7 +143,13 @@ impl<'c, 'p> Views<'c, 'p> {
         }
     }
 
-    pub(super) fn cell_fields(&self, needs: &mut Needs, plan: &Plan<'p>, at: usize, lines: &mut Vec<String>) {
+    pub(super) fn cell_fields(
+        &self,
+        needs: &mut Needs,
+        plan: &Plan<'p>,
+        at: usize,
+        lines: &mut Vec<String>,
+    ) {
         for (cell, of) in plan.comp.cells.iter_enumerated() {
             let how = &plan.cells[cell];
             if how.frame != at
@@ -264,10 +276,7 @@ impl<'c, 'p> Views<'c, 'p> {
                     match provide.what {
                         Provides::Context(context, _) => {
                             needs.add(Item::Context(context));
-                            lines.push(format!(
-                                "{} {}",
-                                self.context_names[context], provide.name
-                            ));
+                            lines.push(format!("{} {}", self.context_names[context], provide.name));
                         }
                         Provides::Service(_, of) => {
                             if let Some(child) = self.plan_of(of.comp) {

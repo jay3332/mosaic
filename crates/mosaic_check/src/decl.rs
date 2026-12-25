@@ -216,6 +216,8 @@ pub(crate) struct Place<A> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Visibility {
     Everywhere,
+    /// In a package and in those that use it.
+    Users(PackageId),
     Package(PackageId),
     Module(ModuleId),
 }
@@ -224,6 +226,8 @@ pub(crate) enum Visibility {
 pub(crate) struct Extend<'a> {
     pub module: ModuleId,
     pub seen: Visibility,
+    /// Where a name alone finds the members in a function of the type, without `self.`.
+    pub seen_alone: Visibility,
     pub generics: Vec<GenericParam>,
     /// The type that has the members, with [`Ty::Param`]s for `generics`.
     pub ty: TyId,
@@ -292,6 +296,8 @@ pub(crate) struct Member {
     pub of: ExtendId,
     pub kind: MemberKind,
     pub def: DefinitionId,
+    /// Only the module of its block knows it.
+    pub is_private: bool,
 }
 
 /// What a function belongs to.
@@ -477,6 +483,8 @@ pub(crate) struct ParamSig {
 pub(crate) enum DefaultOf {
     Param(FuncId, u32),
     Field(StructId, u32),
+    /// The number of a case, and that of a part in it.
+    Part(EnumId, u32, u32),
 }
 
 /// Trait-like properties that follow from the structure of a type.

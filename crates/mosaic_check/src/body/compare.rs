@@ -5,8 +5,9 @@ use mosaic_ir::{BinaryOp, Expr, ExprKind, Pattern, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
+use super::flexible::is_float_literal;
 use super::operands::PERCENT;
-use super::ops::{is_float_literal, not};
+use super::ops::not;
 use crate::decl::Structural;
 
 impl<'a> Body<'_, 'a> {
@@ -134,7 +135,7 @@ impl<'a> Body<'_, 'a> {
             if is_number && self.fits(value.ty, ty) {
                 let text = self.c.text(e.span);
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    FixStatus::Likely,
                     format!("make it a `{name}`"),
                     e.span,
                     format!("{name}({text})"),
@@ -173,17 +174,18 @@ impl<'a> Body<'_, 'a> {
             if !is_none(none) || is_none(value) {
                 continue;
             }
+            if let Some(handled) = self.is_handled(value) {
+                return if op == Op::Eq { not(handled) } else { handled };
+            }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
             }
             if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
                 let shown = self.show(found.ty);
-                self.report(Diagnostic::error(
-                    "type.not_optional",
-                    value.span,
-                    format!("this is a `{shown}`, which is never `none`"),
-                ));
+                let message = format!("this is a `{shown}`, which is never `none`");
+                let diagnostic = Diagnostic::error("type.not_optional", value.span, message);
+                self.report(self.is_never_none(diagnostic, &found, |d| d));
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
             }
             self.c.index.types.push((none.span, found.ty));

@@ -16,7 +16,11 @@ fn soon(name: &str, text: &str) {
     let start = Instant::now();
     let checked = check_all(&project(text));
     let took = start.elapsed();
-    let errors: Vec<_> = checked.diagnostics.iter().filter(|d| d.is_error()).collect();
+    let errors: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
     assert!(errors.is_empty(), "{name}: {:?}", errors[0]);
     assert!(took < LIMIT, "{name} took {took:?}");
 }
@@ -52,7 +56,9 @@ fn templates() {
     twice += "component Page { Box(use T29) { \"a\" } }";
     soon("templates that use another one twice", &twice);
 
-    let uses = many(3000, |i| format!("  Box(use T({}px)) {{ \"a\" }}\n", i % 50));
+    let uses = many(3000, |i| {
+        format!("  Box(use T({}px)) {{ \"a\" }}\n", i % 50)
+    });
     let text = format!(
         "template T(a: px, b: Color = color.accent) for Box {{ set pad = a; set background = b; when hovered {{ set opacity = 50% }} }}\ncomponent Page {{ Column {{\n{uses}}} }}"
     );
@@ -97,7 +103,9 @@ fn themes() {
     );
     soon("themes that extend each other", &text);
 
-    let themes = many(300, |i| format!("theme F{i} {{ look {{ hue = {i}.0 }} }}\n"));
+    let themes = many(300, |i| {
+        format!("theme F{i} {{ look {{ hue = {i}.0 }} }}\n")
+    });
     let uses = many(300, |i| format!("  Box(theme: F{i}) {{ \"a\" }}\n"));
     let text = format!("{themes}component Page {{ Column {{\n{uses}}} }}");
     soon("many themes", &text);
@@ -130,18 +138,21 @@ fn apps_and_tests() {
     soon("many routes", &text);
 
     let tests = many(2000, |i| {
-        format!("test \"t{i}\" {{ let v = render P(); v.find(.button).click(); expect v.text == \"add {i}\" }}\n")
+        format!(
+            "test \"t{i}\" {{ let v = render P(); v.find(.button).click(); expect v.text == \"add {i}\" }}\n"
+        )
     });
-    let text = format!(
-        "component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}"
-    );
+    let text =
+        format!("component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}");
     soon("many tests", &text);
 }
 
 #[test]
 fn kernels_and_libraries() {
     let kernels = many(500, |i| {
-        format!("kernel k{i}(a: uint8, b: uint8) -> uint8 {{ reference = uint8.clamped(int(a) + int(b) + {i}); impl portable = uint8.clamped(int(b) + int(a) + {i}); verify exhaustive }}\n")
+        format!(
+            "kernel k{i}(a: uint8, b: uint8) -> uint8 {{ reference = uint8.clamped(int(a) + int(b) + {i}); impl portable = uint8.clamped(int(b) + int(a) + {i}); verify exhaustive }}\n"
+        )
     });
     soon("many kernels", &kernels);
 
@@ -157,11 +168,11 @@ fn kernels_and_libraries() {
 #[test]
 fn specs_and_states() {
     let facts = many(500, |i| {
-        format!("  assert forall a, b in self.children where b.index == a.index + 1 {{ a.right <= b.left + {i}px }}\n")
+        format!(
+            "  assert forall a, b in self.children where b.index == a.index + 1 {{ a.right <= b.left + {i}px }}\n"
+        )
     });
-    let text = format!(
-        "component P {{ Row {{ Text(\"a\"); Text(\"b\") }}\n spec {{\n{facts}}} }}"
-    );
+    let text = format!("component P {{ Row {{ Text(\"a\"); Text(\"b\") }}\n spec {{\n{facts}}} }}");
     soon("many facts", &text);
 
     let states = many(300, |i| format!("  state s{i}: S = .a\n"));

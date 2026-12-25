@@ -318,11 +318,15 @@ impl<'a> Printer<'a> {
                 put!(p, "{}", case.name);
                 if !case.payload.is_empty() {
                     p.out.push('(');
-                    p.commas(&case.payload, |p, (name, ty)| {
+                    p.commas(case.payload.iter().enumerate(), |p, (i, (name, ty))| {
                         if let Some(name) = name {
                             put!(p, "{name}: ");
                         }
                         p.ty(*ty);
+                        if let Some(default) = case.default_of(i) {
+                            p.out.push_str(" = ");
+                            p.code(default);
+                        }
                     });
                     p.out.push(')');
                 }
@@ -524,6 +528,10 @@ impl<'a> Printer<'a> {
             self.line();
             put!(self, "{key} = {value:?}");
         }
+        for (tag, title) in &app.titles {
+            self.line();
+            put!(self, "title in {tag} = {title:?}");
+        }
         if let Some(icon) = &app.icon {
             self.line();
             put!(self, "icon = {icon:?}");
@@ -557,6 +565,9 @@ impl<'a> Printer<'a> {
                 p.expr(value);
             });
             self.out.push(')');
+            for (tag, title) in &w.titles {
+                put!(self, " title in {tag} = {title:?}");
+            }
         }
         for (pattern, comp) in &app.routes {
             self.line();

@@ -85,17 +85,24 @@ export const checkSizes = els => {
   if (found.length) turnInFrame(() => found.sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]()));
 };
 /**
- * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and as a turn when it has changed. `sides` tells what counts: 1 is
- * the width, 2 the height, 3 both, for an instance that uses `self.width` or `self.height`, which are cells that `f` sets. Without it, it is for `resize`, which
- * comes after those and hears of both.
+/**
+ * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and when it has changed. `sides` tells what counts: 1 is the width,
+ * 2 the height, 3 both, for an instance that uses `self.width` or `self.height`, which are cells that `f` sets. Without it, it is for `resize`, which comes after
+ * those and hears of both. After its first size, `f` hears of at most one other in a turn, and of the rest in the next frame. If the root of a component is
+ * replaced, all of its roots can share one `f`.
  */
 export const watchSize = (o, el, f, sides) => {
   const of = observed._of;
-  let old = [];
   const isNew = () => {
-    const [width, height] = sizeOf(el);
-    return o._path >= 0 && el.isConnected && (sides !== 2 && width !== old[0] || sides !== 1 && height !== old[1]);
-  }, check = [sides ? 1 : 2, () => { if (isNew()) f(...old = sizeOf(el)) }, el, isNew];
+    const [width, height] = sizeOf(el), old = f._size;
+    return o._path >= 0 && el.isConnected && (!old || sides !== 2 && width !== old[0] || sides !== 1 && height !== old[1]);
+  }, check = [sides ? 1 : 2, () => {
+    if (!isNew() || f._size && f._turn === now._turn) return;
+    if (f._size) f._turn = now._turn;
+    f(...f._size = sizeOf(el));
+    return true;
+  }, el, isNew];
+  (o._sizes ||= []).push(check), now._sizes.add(check);
   observed._sizes ||= new ResizeObserver(entries => checkSizes(entries.map(e => e.target)));
   if (!of.has(el)) of.set(el, []);
   of.get(el).push(check);

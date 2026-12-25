@@ -133,7 +133,9 @@ pub fn translate(
     }
     if let Some(path) = component {
         let mut comps = program.comps.iter_enumerated();
-        let (comp, shown) = comps.find(|(_, comp)| comp.path == path).ok_or(Error::NothingToShow)?;
+        let (comp, shown) = comps
+            .find(|(_, comp)| comp.path == path)
+            .ok_or(Error::NothingToShow)?;
         if let Some(prop) = shown.props.iter().find(|p| p.default.is_none()) {
             return Err(Error::NeedsValue {
                 component: shown.name,
@@ -184,6 +186,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
     let shown = &program.comps[comp];
     let windows = vec![Window {
         name: shown.name,
+        titles: Vec::new(),
         comp,
         args: Vec::new(),
     }];
@@ -207,13 +210,16 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
 fn usual_app(program: &Program) -> App {
     let named = |name: &str| {
         let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, theme)| theme.name == name).map(|(id, _)| id)
+        themes
+            .find(|(_, theme)| theme.name == name)
+            .map(|(id, _)| id)
     };
     let theme = named("Base").unwrap_or(ThemeId(0));
     App {
         name: Symbol::new("app"),
         id: "app".to_owned(),
         title: "app".to_owned(),
+        titles: Vec::new(),
         version: String::new(),
         icon: None,
         targets: Vec::new(),
@@ -251,7 +257,11 @@ pub fn translate_library(
     app.routes.clear();
     program.app = Some(app);
     crate::exports::keep(&mut program, &exports.funcs);
-    let paths: Vec<Symbol> = exports.comps.iter().map(|comp| program.comps[*comp].path).collect();
+    let paths: Vec<Symbol> = exports
+        .comps
+        .iter()
+        .map(|comp| program.comps[*comp].path)
+        .collect();
     let only = mono::MonoOptions {
         tests: true,
         roots: paths.clone(),
@@ -259,7 +269,12 @@ pub fn translate_library(
     };
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
     let mut program = opt::opt(program, &level(options));
-    let find = |path: &Symbol| program.comps.iter_enumerated().find(|(_, comp)| comp.path == *path);
+    let find = |path: &Symbol| {
+        program
+            .comps
+            .iter_enumerated()
+            .find(|(_, comp)| comp.path == *path)
+    };
     let comps = paths.iter().filter_map(find).map(|(id, _)| id).collect();
     let exports = Exports {
         name: exports.name.clone(),
@@ -268,7 +283,11 @@ pub fn translate_library(
         has_windows: exports.has_windows,
     };
     let output = generate_program(&program, sources, options, Roots::library_of(exports));
-    if let Some(wrong) = output.header.as_ref().and_then(|header| header.wrong.first()) {
+    if let Some(wrong) = output
+        .header
+        .as_ref()
+        .and_then(|header| header.wrong.first())
+    {
         return Err(Error::Program(Box::new(wrong.clone())));
     }
     if !output.problems.is_empty() {
@@ -300,7 +319,10 @@ pub fn build_library(
         let needs = library::needs(whole.options.target.system).join(" ");
         let text = match whole.options.library {
             Some(Linked::Static) => {
-                format!("// A program that has it inside is linked with this too: {needs}\n{}", header.text)
+                format!(
+                    "// A program that has it inside is linked with this too: {needs}\n{}",
+                    header.text
+                )
             }
             _ => header.text.clone(),
         };
@@ -337,7 +359,11 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
     let library = (whole.library).get(target, level, whole.fronts, whole.options, whole.cache)?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(library::needs(target.system).iter().map(|&arg| arg.to_owned()));
+    link.extend(
+        library::needs(target.system)
+            .iter()
+            .map(|&arg| arg.to_owned()),
+    );
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()

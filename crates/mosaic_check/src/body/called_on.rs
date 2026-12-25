@@ -17,7 +17,12 @@ impl Body<'_, '_> {
         let is_it = |code: &str, span: Span| {
             code == "name.unknown" && span.start == head.start && span.end <= head.end
         };
-        let Some(at) = self.c.diagnostics.iter().rposition(|d| is_it(d.code, d.span)) else {
+        let Some(at) = self
+            .c
+            .diagnostics
+            .iter()
+            .rposition(|d| is_it(d.code, d.span))
+        else {
             return;
         };
         let has_better = |fix: &mosaic_base::Fix| fix.status == FixStatus::Certain;
@@ -27,7 +32,9 @@ impl Body<'_, '_> {
         let mut values = Vec::with_capacity(given.args.len());
         for arg in given.args {
             match &arg.kind {
-                ast::ArgKind::Value { name: None, value, .. } => values.push(value),
+                ast::ArgKind::Value {
+                    name: None, value, ..
+                } => values.push(value),
                 _ => return,
             }
         }
@@ -61,7 +68,9 @@ impl Body<'_, '_> {
         let diagnostic = &mut self.c.diagnostics[at];
         diagnostic.fixes.clear();
         let title = format!("call it on the `{shown}`");
-        *diagnostic = diagnostic.clone().fix(FixStatus::Likely, title, given.span, new);
+        *diagnostic = diagnostic
+            .clone()
+            .fix(FixStatus::Likely, title, given.span, new);
     }
 
     /// What values of a type have under a name that fits a number of arguments.
@@ -79,7 +88,9 @@ impl Body<'_, '_> {
                 MemberKind::Func(func) => {
                     let sig = self.c.sig(func);
                     let needed = sig.params.iter().filter(|p| !p.has_default).count();
-                    (needed..=sig.params.len()).contains(&given).then_some(Found::Function)
+                    (needed..=sig.params.len())
+                        .contains(&given)
+                        .then_some(Found::Function)
                 }
                 _ => None,
             }

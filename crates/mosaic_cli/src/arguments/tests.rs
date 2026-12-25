@@ -53,10 +53,7 @@ fn misspelled_words_give_the_right_ones() {
             "qqqqqqq",
             "there is no command `qqqqqqq`: `mosaic help` shows what there is.",
         ),
-        (
-            "start",
-            "there is no command `start`: Is it `mosaic run`?",
-        ),
+        ("start", "there is no command `start`: Is it `mosaic run`?"),
         (
             "version",
             "there is no command `version`: `mosaic --version` shows it.",
@@ -151,16 +148,16 @@ fn the_table_is_complete() {
             "`mosaic {}` uses a letter twice",
             command.name
         );
-        // Only the last argument can be left out or be there several times.
-        let before = command
-            .arguments
-            .split_last()
-            .map_or(&[][..], |(_, before)| before);
+        // Only the last argument can be there several times, and what follows one that can be left out can be left out, too.
+        let arguments = command.arguments;
         assert!(
-            before
+            arguments
                 .iter()
-                .all(|argument| argument.needed && !argument.many)
+                .rev()
+                .skip(1)
+                .all(|argument| !argument.many)
         );
+        assert!(arguments.is_sorted_by_key(|argument| !argument.needed));
         let usage = crate::help::Usage(command);
         assert!(usage.text(Default::default()).contains(command.example));
     }

@@ -1,0 +1,15 @@
+import leaflet.{
+  lat_lng_equals, lat_lng_lat, lat_lng_lng, latLng, layer_add_to, layer_bind_popup, layer_get_popup, map, map_fire,
+  map_get_center, map_get_zoom, map_has_layer, map_on_moveend, map_remove, map_set_view, marker,
+}
+
+func run_map() -> string needs { } {
+  let place = map_set_view(map("place"), latLng(51.5, -0.1), 13.0)
+  let center = map_get_center(place)
+  let pin = layer_bind_popup(layer_add_to(marker(latLng(51.5, -0.1)), place), "<b>here</b>")
+  let shown = "${lat_lng_lat(center).round()} ${lat_lng_lng(center).round()} ${map_get_zoom(place)} ${map_has_layer(place, pin)}"
+  let is_same = lat_lng_equals(latLng(51.5, -0.1), latLng(51.5, -0.1))
+  return "$shown $is_same ${layer_get_popup(pin) != none}"
+}
+
+// run_map: 52 0 13 true true true

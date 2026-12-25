@@ -6,8 +6,7 @@ use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node,
-    View,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node, View,
 };
 
 use super::facts::Facts;
@@ -87,22 +86,14 @@ pub(crate) fn plan<'p>(
         let CellKind::Async { call, text, .. } = &of.kind else {
             continue;
         };
-        let known;
-        let text = match text {
-            Some(text) => &**text,
-            None => {
-                known = mosaic_ir::text::load(program, id, &call.expr);
-                &known
-            }
-        };
         loads.push(LoadPlan {
             cell,
             last: (comp.cells.iter_enumerated())
                 .find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == cell))
                 .map(|(last, _)| last),
             name: builder.field(&format!("{}_load", names::plain(of.name.as_str()))),
-            inputs: text.inputs.clone(),
-            waits: text.waits,
+            inputs: (text.as_ref()).map_or_else(Vec::new, |text| text.inputs.clone()),
+            waits: call.needs_size,
         });
     }
     if !comp.blocks.is_empty() {
@@ -119,7 +110,10 @@ pub(crate) fn plan<'p>(
         builder.shown_blocks();
     }
     let uses_size = builder.uses_size();
-    let sides = (builder.styles.uses_width(id), builder.styles.uses_height(id));
+    let sides = (
+        builder.styles.uses_width(id),
+        builder.styles.uses_height(id),
+    );
     let Builder {
         names,
         frames,
@@ -195,13 +189,72 @@ pub(crate) fn plan<'p>(
 
 /// How the names of what belongs to a frame end. Cells can have such names too.
 const PARTS: &[&str] = &[
-    "arrange", "as_view", "at", "call", "calls", "change", "data", "dress", "drop", "drop_fn", "each",
-    "events", "fetch", "fn", "free", "function", "get", "give", "given", "in", "kind", "layer", "leave",
-    "list", "load", "made", "make", "mounted", "nodes", "of", "on", "open", "paint", "props",
-    "provided", "read", "remove", "resized", "rules", "run", "same", "seen", "set", "show", "spread",
-    "start", "started", "tell", "told", "update", "use", "value", "value_change", "value_free",
-    "value_kind", "value_show", "value_visit", "values", "view", "visit", "visit_fn", "visit_value",
-    "waiting", "watch",
+    "arrange",
+    "as_view",
+    "at",
+    "call",
+    "calls",
+    "change",
+    "data",
+    "dress",
+    "drop",
+    "drop_fn",
+    "each",
+    "events",
+    "fetch",
+    "fn",
+    "free",
+    "function",
+    "get",
+    "give",
+    "given",
+    "in",
+    "kind",
+    "layer",
+    "leave",
+    "list",
+    "load",
+    "made",
+    "make",
+    "mounted",
+    "nodes",
+    "of",
+    "on",
+    "open",
+    "paint",
+    "pixel",
+    "props",
+    "provided",
+    "read",
+    "remove",
+    "resized",
+    "rules",
+    "run",
+    "same",
+    "seen",
+    "set",
+    "shader",
+    "show",
+    "spread",
+    "start",
+    "started",
+    "tell",
+    "told",
+    "update",
+    "use",
+    "value",
+    "value_change",
+    "value_free",
+    "value_kind",
+    "value_show",
+    "value_visit",
+    "values",
+    "view",
+    "visit",
+    "visit_fn",
+    "visit_value",
+    "waiting",
+    "watch",
 ];
 
 /// Where a fact about the window is.
@@ -725,17 +778,14 @@ impl<'p> Builder<'_, '_, 'p> {
                 }
             }
         };
-        let layer = self.layer(
-            &name,
-            made,
-            &node.handlers,
-            &node.gestures,
-            theme,
-        );
+        let layer = self.layer(&name, made, &node.handlers, &node.gestures, theme);
         let mut children = self.list(&node.children);
         self.leave_spot(around);
         let is_lazy = node.kind == mosaic_abi::NodeKind::Column
-            && node.attrs.iter().any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
+            && node
+                .attrs
+                .iter()
+                .any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
         if let ([Piece::For(piece)], true) = (children.as_mut_slice(), is_lazy) {
             let body = self.frames[piece.frame].views.as_slice();
             // The scene counts one view for each item. Without a word from here it lays out all views that are there.

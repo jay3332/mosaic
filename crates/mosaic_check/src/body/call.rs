@@ -8,6 +8,7 @@ use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
+use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
@@ -20,8 +21,16 @@ use crate::text::is_inside;
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
     pub(super) fn call(&mut self, e: &'a ast::Expr, call: &'a ast::Call, want: Want) -> Expr {
+        let marks = self.c.diagnostics.len();
         let (target, given) = self.call_head(call, e.span, want);
-        self.call_target(target, given, want)
+        let value = self.call_target(target, given, want);
+        if self.c.diagnostics.len() > marks {
+            self.call_of_hidden(call, e.span, marks);
+            if self.list_before_dot(call, marks) {
+                return self.error(e.span);
+            }
+        }
+        value
     }
 
     /// What a call calls, and with what.
@@ -65,8 +74,14 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_target(&mut self, target: Target<'a>, given: Given<'a>, want: Want) -> Expr {
         match target {
             Target::Error => {
+                let marks = self.c.diagnostics.len();
                 self.quietly(given);
                 self.called_on_first(given);
+                let goes_on = self.frames.last().and_then(|f| f.goes_on);
+                if goes_on.is_some_and(|name| is_inside(name, given.span)) {
+                    // Names of the line above aren't known in itself.
+                    self.c.diagnostics.truncate(marks);
+                }
                 self.error(given.span)
             }
             Target::Value(value) => self.call_value(value, given, want),
@@ -164,6 +179,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 let called = self.call_with(&callee, given, want);
                 self.called(func, given);
+                self.address_given(id, func, given);
                 let expr = Expr::new(
                     ExprKind::CallService(id, method, called.values),
                     called.ret,
@@ -222,7 +238,12 @@ impl<'a> Body<'_, 'a> {
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
-            return self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let marks = self.c.diagnostics.len();
+            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            if self.is_for_package(id, given, marks) {
+                return self.error(given.span);
+            }
+            return value;
         }
         if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
             return match self.c.view_sig(id) {
@@ -351,25 +372,39 @@ impl<'a> Body<'_, 'a> {
                 span: given.name,
             });
         }
-        if self.c.lang.claim == Some(func) {
-            self.claims(func, given.name);
+        if self.c.lang.claim == Some(func) && !self.claims(func, given.name) {
+            return self.error(span);
         }
         let lang = &self.c.lang;
         let json = match () {
-            () if lang.encode == Some(func) && called.given.get(1) != Some(&true) => {
-                Some(JsonOp::Encode)
-            }
+            // With more than the value, it is a call like others.
+            () if called.given.iter().skip(1).any(|is_given| *is_given) => None,
+            () if lang.encode == Some(func) => Some(JsonOp::Encode),
             () if lang.decode == Some(func) => Some(JsonOp::Decode),
             () => None,
         };
         if lang.encode == Some(func) || lang.decode == Some(func) {
             self.must_be_codable(called.type_args[0], given);
+            // The last parameter of both.
+            let names = called
+                .values
+                .last()
+                .filter(|_| called.given.last() == Some(&true));
+            let names = names.filter(|_| json.is_none());
+            self.must_have_different_names(called.type_args[0], names);
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));
             let expr = Expr::new(ExprKind::Json(op, Box::new(value)), called.ret, span);
             return after(called.before, expr);
+        }
+        if self.c.is_by(func)
+            && let Some(wrong) = self
+                .c
+                .wrong_by(this.as_deref(), called.type_args[0], given.name)
+        {
+            self.report(wrong);
         }
         let mut before = Vec::new();
         let mut values: Vec<Expr> = Vec::with_capacity(called.values.len() + 1);
@@ -416,7 +451,10 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
-        diagnostic = self.c.with_bound(diagnostic, part, "Codable", given.name);
+        diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
+            Some(diagnostic) => diagnostic,
+            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+        };
         self.report(diagnostic);
     }
 
@@ -442,7 +480,7 @@ impl<'a> Body<'_, 'a> {
         let callee = Callee {
             sig,
             known,
-            this: None,
+            this: Some(this.ty),
             defaults: Defaults::Func(func, 1),
             direct: Direct::To(func),
         };
@@ -605,6 +643,9 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         want: Want,
     ) -> Expr {
+        if self.c.hidden_fields(id, self.env.module).next().is_some() {
+            return self.make_elsewhere(id, known, given, want);
+        }
         let callee = Callee {
             sig: self.c.struct_sig(id),
             known,
@@ -628,6 +669,7 @@ impl<'a> Body<'_, 'a> {
         let mut sig = self.c.case_sig(id, case);
         let mut known = known;
         known.resize(sig.generics.len(), None);
+        let mut void = 0;
         // `.ok()` for a `Result<void, E>`: a part without a value isn't given.
         if let Some(want) = want {
             let below = self.c.below_optionals(want);
@@ -639,6 +681,10 @@ impl<'a> Body<'_, 'a> {
                 let types = self.c.subst_all(&types, &args, None);
                 if types.contains(&TypeTable::VOID) {
                     known = found;
+                    let bits = types.iter().take(64).enumerate();
+                    void = bits.fold(0, |all, (i, ty)| {
+                        all | u64::from(*ty == TypeTable::VOID) << i
+                    });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
                     sig = Rc::new(Sig {
@@ -675,7 +721,7 @@ impl<'a> Body<'_, 'a> {
             sig,
             known,
             this: None,
-            defaults: Defaults::None,
+            defaults: Defaults::Case(id, case, void),
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
@@ -702,6 +748,12 @@ impl<'a> Body<'_, 'a> {
         let Ty::Struct(_, args) = self.c.kind(ty).clone() else {
             return self.error(given.span);
         };
+        if self.names_private_field(id, given) {
+            return Expr::new(ExprKind::Error, ty, given.span);
+        }
+        let hidden = self.c.hidden_fields(id, self.env.module);
+        let hidden: Vec<usize> = hidden.map(|(i, _)| i).collect();
+        let declared = without(&declared, &hidden);
         for arg in given.args {
             if let ast::ArgKind::Value { name: None, .. } = &arg.kind {
                 self.quietly(given);
@@ -744,18 +796,19 @@ impl<'a> Body<'_, 'a> {
         let mut before = Vec::new();
         let value = self.name_value(value, &mut before);
         before.extend(called.before);
-        let mut fields = Vec::with_capacity(called.values.len());
-        for (i, new) in called.values.into_iter().enumerate() {
-            fields.push(if called.given[i] {
-                new
-            } else {
-                let ty = callee.sig.params[i].ty;
-                Expr::new(
-                    ExprKind::Field(Box::new(value.clone()), i as u32),
-                    ty,
-                    given.name,
-                )
-            });
+        let mut fields = Vec::with_capacity(called.values.len() + hidden.len());
+        let mut called = called.values.into_iter().zip(called.given);
+        for i in 0..self.c.program.structs[id].fields.len() {
+            let new = match hidden.contains(&i) {
+                true => None,
+                false => called.next().and_then(|(new, given)| given.then_some(new)),
+            };
+            fields.push(new.unwrap_or_else(|| {
+                let field = self.c.program.structs[id].fields[i].ty;
+                let field = self.c.subst(field, &args, None);
+                let value = Box::new(value.clone());
+                Expr::new(ExprKind::Field(value, i as u32), field, given.name)
+            }));
         }
         let expr = Expr::new(ExprKind::Struct(fields), ty, given.span);
         after(before, expr)
@@ -770,7 +823,7 @@ pub(crate) fn unit_word(ty: TyId) -> &'static str {
         TypeTable::DEG => "1deg",
         TypeTable::DURATION => "1ms",
         TypeTable::RATIO => "1x",
-        _ => "1kb",
+        _ => "1b",
     }
 }
 

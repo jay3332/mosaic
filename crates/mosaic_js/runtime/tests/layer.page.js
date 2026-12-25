@@ -457,7 +457,7 @@ test('sizes: cells before `resize`, outer before inner, all in one turn, and pad
     const p = find('p'), of = (name, a) => log.push(`${name} ${a}, ${w}, ${m.now._starts++}`);
     m.watchSize(o, p, a => of('p', a)), m.watchSize(o, o._n, a => of('div', a)), m.watchSize(o, o._n, a => { w = a }, 1);
   });
-  same(taken().map(s => s.slice(0, -3)), ['p 200, 400', 'div 400, 400']), stage.style.width = '600px', await frames(3), same(taken().map(s => s.slice(0, -3)), ['div 300, 300', 'p 150, 300']);
+  same(taken().map(s => s.slice(0, -3)), ['div 400, 400', 'p 200, 400']), stage.style.width = '600px', await frames(3), same(taken().map(s => s.slice(0, -3)), ['div 300, 300', 'p 150, 300']);
   stage.firstChild.firstChild.style.cssText = 'width: auto; padding: 0 5px', await frames(3), same(taken().map(s => s.slice(0, -3)), ['p 300, 300']);
 });
 test('sizes: a change of the side that an instance does not use is none, for each instance by itself', async () => {

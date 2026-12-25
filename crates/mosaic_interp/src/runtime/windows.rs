@@ -32,6 +32,9 @@ pub(super) struct Window {
     pub next: Option<f64>,
     /// Something has happened since the last frame.
     pub is_stale: bool,
+    /// Motion takes time in this window of a test: `motion: true`. Then `next` leaves out what moves, which gets its
+    /// frames while a test lets time pass.
+    pub is_moving: bool,
 }
 
 /// What a program can know about a window and the system.
@@ -146,6 +149,7 @@ impl Runtime {
             of_app: None,
             next: None,
             is_stale: true,
+            is_moving: false,
         });
         self.windows.len() as u32 - 1
     }
@@ -401,7 +405,7 @@ impl Runtime {
         }
     }
 
-    /// The scene of a window of a test.
+    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service.
     pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
         if self.is_in_turn && self.lent.is_none() {
             return Err(Trap::new(
@@ -409,6 +413,7 @@ impl Runtime {
                 "only the code of a test can look at what it has rendered",
             ));
         }
+        self.follow_test()?;
         Ok(self.scene_of(window))
     }
 

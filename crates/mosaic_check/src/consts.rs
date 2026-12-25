@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
 use mosaic_ir::{Expr, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
 
-use crate::checker::{Checker, Mention};
+use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::Owner;
 use crate::effects::{Does, Effect, EffectKind, does_what};
 use crate::hash::{Map, Set};
@@ -17,8 +17,7 @@ pub(crate) const STEPS: u64 = MOST_WORK;
 pub(crate) const CONSTANT: &str = "a constant has its value before there is a theme";
 
 /// Why the code of a service can't use one.
-pub(crate) const SERVICE: &str =
-    "a service belongs to no place on the screen, so it has no theme";
+pub(crate) const SERVICE: &str = "a service belongs to no place on the screen, so it has no theme";
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
 pub(crate) struct PendingProof {
@@ -58,6 +57,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.const_funcs();
         self.circles();
         self.evaluate();
         self.count_samples();
@@ -136,12 +136,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Reports that a function uses a token, directly or through others, where there is no theme.
-    pub fn token_through(
-        &self,
-        effect: &Effect,
-        does: &[Does],
-        why: &str,
-    ) -> Option<Diagnostic> {
+    pub fn token_through(&self, effect: &Effect, does: &[Does], why: &str) -> Option<Diagnostic> {
         let (EffectKind::Call(func) | EffectKind::Closure(func)) = effect.kind else {
             return None;
         };
@@ -216,7 +211,7 @@ impl<'a> Checker<'a> {
         ));
     }
 
-    fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
+    pub fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
         /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
         const MOST: usize = 1000;
         if bad.is_some() || seen.contains(&ty) || seen.len() >= MOST {
@@ -339,7 +334,10 @@ impl<'a> Checker<'a> {
         let mut is_generic = false;
         let mut evaluator = Evaluator::new(&self.program, STEPS);
         let everything = !proofs.is_empty();
-        let all = (0..self.globals.len()).map(|i| GlobalId(i as u32));
+        let all = self.globals.iter_enumerated();
+        // Those of the library that nothing uses may have no value yet.
+        let all = all.filter(|(_, g)| g.state == GlobalState::Done);
+        let all = all.map(|(id, _)| id);
         let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
@@ -400,6 +398,17 @@ impl<'a> Checker<'a> {
 
     /// A constant that can't be computed. `places` lead from where it stops to the constant.
     pub fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+        self.cannot_compute(&format!("the constant `{name}`"), value, places, why)
+    }
+
+    /// The same for anything that is computed while the program is checked: `what` is its name in the message.
+    pub fn cannot_compute(
+        &self,
+        what: &str,
+        value: Span,
+        places: &[Span],
+        why: &Why,
+    ) -> Diagnostic {
         let inside =
             |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
         let at = places.iter().find(inside).copied().unwrap_or(value);
@@ -413,7 +422,7 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error(
             "const.stops",
             at,
-            format!("the constant `{name}` can't be computed, because {why}"),
+            format!("{what} can't be computed, because {why}"),
         );
         let outside = places.iter().find(|s| !self.project.is_std(s.file));
         if let Some(outside) = outside.filter(|s| !inside(s)) {

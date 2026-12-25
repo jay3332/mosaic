@@ -8,6 +8,7 @@ use mosaic_ir::{
     GlobalId, OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
     print,
 };
+use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
@@ -44,6 +45,10 @@ pub struct Checked {
     pub index: SemanticIndex,
     /// The files that `asset` names, each once.
     pub assets: Vec<Asset>,
+    /// The texts that people read. Empty for a program that has neither translations nor a `language`, and for one with mistakes.
+    pub texts: Texts,
+    /// The translations of the package that was checked, without those of its dependencies.
+    pub translations: Vec<File>,
 }
 
 impl Checked {
@@ -132,6 +137,8 @@ pub(crate) struct Checker<'a> {
     pub externs: IndexVec<ExternId, ExternInfo<'a>>,
     /// Copies of components for templates that depend on their size.
     pub sized: crate::body::AllSized,
+    /// What tells components whether their optional events are handled.
+    pub heard: crate::heard::Heard,
     pub kernels: Kernels<'a>,
     /// Functions with parameters for components and views, with what each of their first locals takes.
     pub takes_views: Map<FuncId, Vec<Takes>>,
@@ -165,6 +172,8 @@ pub(crate) struct Checker<'a> {
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
     pub trait_names: IndexVec<TraitId, TypeParams>,
+    /// The services that a service implements with `for` or a component provides, with the places of their names there.
+    pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
     /// Definitions of all members of services, by their names in the text.
@@ -173,13 +182,24 @@ pub(crate) struct Checker<'a> {
     pub event_enums: Map<OtherId, EnumId>,
     /// Contexts that stand for settings of the window of a test: `dark`, `theme` and others.
     pub settings: Map<Symbol, ContextId>,
+    /// The test that is being checked has given itself a `TestClock`.
+    pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
+    /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
+    pub codable: Set<StructId>,
+    pub codable_blocks: Set<ExtendId>,
     pub lang: Lang,
-    /// The parameters of the function of a shader. Among them, `Layer` means what is behind it.
+    /// What is kept to find texts for people.
+    pub notes: crate::language::Notes<'a>,
+    /// The texts that people read, found at the end.
+    pub texts: Texts,
+    /// The translations of the package that is checked.
+    pub translations: Vec<File>,
+    /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
     /// Default values that were checked.
@@ -218,6 +238,8 @@ pub(crate) struct Checker<'a> {
     pub partial: Set<ModuleId>,
     /// Mistakes in how files are written.
     pub broken: Broken,
+    /// What the program uses of the library, where that decides what is checked.
+    pub used: crate::used::Used,
     /// Members of extensions of types that don't exist. They are missing where they were meant to be.
     pub homeless: Set<Symbol>,
     /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
@@ -270,6 +292,7 @@ impl<'a> Checker<'a> {
             templates: Templates::default(),
             externs: IndexVec::new(),
             sized: Default::default(),
+            heard: Default::default(),
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
@@ -291,16 +314,23 @@ impl<'a> Checker<'a> {
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
+            implemented: Vec::new(),
             service_cells: Map::default(),
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),
+            test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
+            codable: Set::default(),
+            codable_blocks: Set::default(),
             lang: Lang::default(),
+            notes: crate::language::Notes::new(project),
+            texts: Texts::default(),
+            translations: Vec::new(),
             behind_at: None,
             defaults: Map::default(),
             default_effects: Vec::new(),
@@ -320,6 +350,7 @@ impl<'a> Checker<'a> {
             mutating: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
+            used: crate::used::Used::default(),
             homeless: Set::default(),
             without_trait: Vec::new(),
             unbound: Set::default(),
@@ -340,8 +371,10 @@ impl<'a> Checker<'a> {
         self.declare_theme_uses();
         self.bodies();
         self.theme_values();
+        self.used_code();
         self.component_bodies();
         self.apps_and_tests();
+        self.used_code();
         if self.is_stopped() {
             return None;
         }
@@ -352,8 +385,9 @@ impl<'a> Checker<'a> {
             self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
-            self.computed_circles();
+            self.type_circles();
             self.constants();
+            self.tell_handled();
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
@@ -365,20 +399,27 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
+            self.unheard_events();
             self.component_rules();
             self.primitives();
             self.shaders();
             self.languages();
+            self.compute_calls();
         }
         self.check_literals();
         self.index.finish();
         self.leave_out_uses_of_misfits();
+        if self.look.files.is_none() {
+            self.unused_declarations();
+        }
         self.finish_diagnostics();
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,
             index: self.index,
             assets: self.assets,
+            texts: self.texts,
+            translations: self.translations,
         };
         let here = self.here;
         Some(Looked { checked, here })

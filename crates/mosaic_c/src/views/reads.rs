@@ -151,11 +151,9 @@ pub(crate) fn changing_default(
     cell: CellId,
 ) -> Option<&mosaic_ir::Code> {
     let prop = program.comps[comp].props.iter().find(|p| p.cell == cell)?;
-    prop.default
-        .as_ref()
-        .filter(|code| {
-            of(program, comp, &code.expr) != Reads::default() || has_block(program, comp, &code.expr)
-        })
+    prop.default.as_ref().filter(|code| {
+        of(program, comp, &code.expr) != Reads::default() || has_block(program, comp, &code.expr)
+    })
 }
 
 impl<'p> Scan<'p> {

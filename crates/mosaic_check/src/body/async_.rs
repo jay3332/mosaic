@@ -2,11 +2,12 @@
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::infer::Given;
 use super::{Body, Ret, Want};
+use crate::comps::Sort;
 use crate::decl::{MemberKind, Needed, Owner};
 use crate::effects::EffectKind;
 use crate::members::Candidate;
@@ -25,14 +26,20 @@ impl<'a> Body<'_, 'a> {
         let span = call.span;
         let frame = self.frame();
         if frame.must_wait && !frame.in_defer {
-            return self.forgotten(span, true);
+            return self.forgotten(span, None, None);
         }
         self.effect(EffectKind::Start, span);
         call
     }
 
-    /// Reports the call of an async function that nothing waits for. `spawn` is only offered if a task can stand there.
-    pub(super) fn forgotten(&mut self, span: Span, can_spawn: bool) -> Expr {
+    /// Reports the call of an async function that nothing waits for. Something may get its result, which has the type given. If it is
+    /// known whether that must be the task itself, only the word that fits is offered.
+    pub(super) fn forgotten(
+        &mut self,
+        span: Span,
+        result: Option<TyId>,
+        is_task: Option<bool>,
+    ) -> Expr {
         let text = self.c.text(span);
         let name = text.split(['(', '<']).next().unwrap_or(text);
         let mut diagnostic = Diagnostic::error(
@@ -43,20 +50,55 @@ impl<'a> Body<'_, 'a> {
         let needs = self.needs_to_wait(span);
         // The fixes add what the call needs, so it isn't reported once more.
         self.needs_wrong |= needs.is_some();
-        let ways = [
-            ("await ", "wait until it has ended"),
-            ("spawn ", "let it run on its own"),
-        ];
-        for (word, title) in &ways[..if can_spawn { 2 } else { 1 }] {
+        let (wait, run) = match result {
+            Some(result) => (
+                format!("wait for its result, a `{}`", self.show(result)),
+                "let it run on its own, and wait for it with `await` later",
+            ),
+            None => (
+                "wait until it has ended".to_string(),
+                "let it run on its own",
+            ),
+        };
+        let ways = [(false, "await ", wait), (true, "spawn ", run.to_string())];
+        for (spawns, word, title) in ways {
+            if is_task.is_some_and(|is_task| is_task != spawns) {
+                continue;
+            }
             let mut edits = vec![Edit {
                 span: span.at_start(),
-                text: (*word).into(),
+                text: word.into(),
             }];
             edits.extend(needs.clone());
-            diagnostic = diagnostic.fix_edits(FixStatus::Likely, *title, edits);
+            diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
         }
         self.report(diagnostic);
         self.error(span)
+    }
+
+    /// Whether a name stands after `await` where it is first used in the rest of the block, as in `await a` and `await (a, b)`. `None`
+    /// if nothing uses it.
+    pub(super) fn is_awaited_later(&self, name: Symbol, after: Span) -> Option<bool> {
+        let rest = &self.c.project.sources.file(after.file).text[after.end as usize..];
+        let mut depth = 0;
+        let is_end = |c: char| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            depth < 0
+        };
+        let rest = &rest[..rest.find(is_end).unwrap_or(rest.len())];
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let is_alone = |at: &usize| {
+            let after = &rest[at + name.as_str().len()..];
+            !rest[..*at].ends_with(is_part) && !after.starts_with(is_part)
+        };
+        let uses = rest.match_indices(name.as_str()).map(|(at, _)| at);
+        let before = &rest[..uses.into_iter().find(is_alone)?];
+        let is_tuple = |between: &str| between.chars().all(|c| is_part(c) || " (,".contains(c));
+        Some(
+            before
+                .rsplit_once("await")
+                .is_some_and(|(_, b)| is_tuple(b)),
+        )
     }
 
     /// Waiting is an effect, which the function may have to say, together with what the functions need that are called at `span`.
@@ -341,6 +383,48 @@ impl<'a> Body<'_, 'a> {
         diagnostic.fix(status, title, before, "")
     }
 
+    /// `spawn tick()` in code that can't wait, where `tick()` does the same.
+    fn without_spawn(
+        &self,
+        word: Span,
+        operand: &ast::Expr,
+        message: &str,
+        is_statement: bool,
+    ) -> Diagnostic {
+        let before = Span::new(word.file, word.start, operand.span.start);
+        let diagnostic = Diagnostic::error("async.no_wait", word, message);
+        let owner = self.func.map(|func| self.c.funcs[func].owner);
+        if let Some(Owner::Component(comp)) = owner
+            && self.c.comps[comp].sort == Sort::Primitive
+        {
+            return diagnostic.note(
+                "layouts and drawings run as often as the screen needs, so they start nothing",
+            );
+        }
+        let diagnostic = diagnostic.note("a call of an `async` function by itself starts a task");
+        if !is_statement {
+            return diagnostic;
+        }
+        let is_pure =
+            |func: &FuncId| self.c.funcs[*func].needs.is_none() && !self.c.is_of_instance(*func);
+        let Some(func) = self.func.filter(is_pure) else {
+            return diagnostic.fix(FixStatus::Certain, "remove `spawn`", before, "");
+        };
+        let Some(needs) = self.c.needs_edit(func, &[]) else {
+            return diagnostic;
+        };
+        let name = self.c.func_name(func);
+        let without = Edit {
+            span: before,
+            text: String::new(),
+        };
+        diagnostic.fix_edits(
+            FixStatus::Likely,
+            format!("remove `spawn`, and let `{name}` have effects"),
+            vec![needs, without],
+        )
+    }
+
     /// Why code can't wait here, if it can't.
     fn refusal(&mut self, word: Span, operand: &ast::Expr, name: &str) -> Option<Refusal> {
         let is_statement = self.statement.take() == Some(word.start);
@@ -358,12 +442,8 @@ impl<'a> Body<'_, 'a> {
                     "code after `defer` runs while the block is being left, so it can't wait",
                 )
             } else {
-                Diagnostic::error(
-                    "async.no_wait",
-                    word,
-                    "code after `defer` can't wait, so it has no use for `spawn`",
-                )
-                .note("a call of an `async` function by itself starts a task")
+                let message = "code after `defer` can't wait, so it has no use for `spawn`";
+                self.without_spawn(word, operand, message, is_statement)
             };
             return Some(Refusal::Final(diagnostic));
         }
@@ -371,6 +451,15 @@ impl<'a> Body<'_, 'a> {
         self.needs_wrong = true;
         if self.frame().handler.is_some() {
             let diagnostic = self.key_waits(word, operand, name, is_statement);
+            return Some(Refusal::Final(diagnostic));
+        }
+        // A `mutating func` has no effects at all.
+        let is_mutating = self
+            .func
+            .is_some_and(|f| self.c.program.funcs[f].inout_self);
+        if name == "spawn" && is_statement && self.frame().lambda.is_none() && !is_mutating {
+            let message = "`spawn` is for code that can wait, and this function isn't `async`";
+            let diagnostic = self.without_spawn(word, operand, message, true);
             return Some(Refusal::Final(diagnostic));
         }
         let mut diagnostic = Diagnostic::error(
@@ -411,7 +500,8 @@ impl<'a> Body<'_, 'a> {
                     diagnostic.fix_edits(FixStatus::Likely, "make the function `async`", edits)
                 } else if let Some(word) = self.computed_word(span) {
                     let text = self.c.text(span);
-                    let spaces = text["await".len()..].len() - text["await".len()..].trim_start().len();
+                    let spaces =
+                        text["await".len()..].len() - text["await".len()..].trim_start().len();
                     let end = span.start + ("await".len() + spaces) as u32;
                     let edits = vec![
                         Edit {

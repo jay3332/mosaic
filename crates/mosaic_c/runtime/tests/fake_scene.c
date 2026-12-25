@@ -167,7 +167,7 @@ static void put_paint(const mos_paint *p) {
 static void put_font(const mos_font *f) {
   put("font(\""), put_text(f->family), put("\" "), put_number(f->size), put("/"), put_number(f->line), put(" "), put_number(f->weight);
   if (f->tracking != 0) put(" tracking "), put_number(f->tracking);
-  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(")");
+  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(f->ligatures ? "" : " without ligatures"), put(")");
 }
 static const mos_type shadow_type = {sizeof(mos_shadow_layer), NULL, NULL};
 MOS_LIST(mos_shadow_layers, mos_shadow_layer, shadow_type)
@@ -182,9 +182,7 @@ static void put_motion(const mos_motion *m) {
   else put("instant");
 }
 static void put_transition(const mos_transition *t) {
-  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " ");
-  if (t->motion.has) put_motion(&t->motion.value);
-  else put("usual");
+  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), t->motion.has ? put_motion(&t->motion.value) : put("usual");
   put(" delay "), put_number(t->delay), put(" "), put(repeat_names[t->repeats]), put(t->with_parent ? " with parent" : "");
 }
 static const mos_type extent_type = {sizeof(mos_extent), NULL, NULL};
@@ -574,6 +572,7 @@ void fake_tree(mos_node root, bool styles) {
 // Drawing -------------------------------------------------------------------------------------------------------------
 
 struct mos_canvas { int depth; };
+static float fake_first(mos_image image);
 static void draws(mos_canvas *c, const char *what, const double *x, int n) {
   printf("%*s%s", c->depth * 2 + 2, "", what);
   for (int i = 0; i < n; i++) printf(" "), out_number(x[i]);
@@ -586,19 +585,44 @@ void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, cons
 void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *s) { draws(c, "stroke_circle", (double[]){center.x, center.y, radius}, 3), with_stroke(s); }
 void mos_canvas_line(mos_canvas *c, mos_point a, mos_point b, const mos_stroke *s) { draws(c, "line", (double[]){a.x, a.y, b.x, b.y}, 4), with_stroke(s); }
 void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *s) { draws(c, "arc", (double[]){center.x, center.y, radius, start, sweep}, 5), with_stroke(s); }
-void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p) { MOS_UNUSED(path), draws(c, "fill_path", NULL, 0), with_paint(p); }
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p, uint32_t rule) { MOS_UNUSED(path), draws(c, rule ? "fill_path even_odd" : "fill_path", NULL, 0), with_paint(p); }
 void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *s) { MOS_UNUSED(path), draws(c, "stroke_path", NULL, 0), with_stroke(s); }
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
 }
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
+// Behind an effect, everything is as red as it is far to the right, and as green as it is far down. Pictures are there with the first pixel of
+// those that are made of numbers.
+struct mos_sight { const mos_image *pictures; };
+mos_color mos_sight_behind(const mos_sight *s, float x, float y) { return MOS_UNUSED(s), mos_color_from_channels((int32_t)x, (int32_t)y, 0, 255); }
+float mos_sight_value(const mos_sight *s, uint32_t picture, float x, float y, bool is_smooth) {
+  return MOS_UNUSED(x), MOS_UNUSED(y), MOS_UNUSED(is_smooth), fake_first(s->pictures[picture]);
+}
+mos_color mos_sight_picture(const mos_sight *s, uint32_t picture, float x, float y, bool is_smooth) {
+  int32_t gray = (int32_t)(mos_sight_value(s, picture, x, y, is_smooth) * 255);
+  return mos_color_from_channels(gray, gray, gray, 255);
+}
+void mos_canvas_pixels(mos_canvas *c, const mos_shader *shader, mos_size size, const float *numbers, const mos_image *pictures) {
+  static const char *const reasons[] = {"", "int.overflow", "int.divide_by_zero", "int.shift", "float.to_int", "list.index", "program.panic", "gpu.too_long"};
+  draws(c, shader->is_effect ? "effect" : "pixels", NULL, 0);
+  mos_sight sight = {pictures};
+  for (int i = 0; i < 4; i++) {
+    uint32_t stop;
+    mos_point at = {size.width * (i % 2 ? 0.75 : 0.25), size.height * (i / 2 ? 0.75 : 0.25)};
+    printf(" "), out_color(shader->color(numbers, &sight, at, size, &stop));
+    if (stop) printf(" (%s)", reasons[stop & 7]);
+    if (stop && shader->stops) printf(" at line %u", shader->stops[stop >> 3].line);
+  }
+  printf("\n");
+}
 void mos_canvas_save(mos_canvas *c) { draws(c, "save\n", NULL, 0), c->depth++; }
 void mos_canvas_restore(mos_canvas *c) { c->depth--, draws(c, "restore\n", NULL, 0); }
 void mos_canvas_translate(mos_canvas *c, mos_point by) { draws(c, "translate", &by.x, 2), printf("\n"); }
 void mos_canvas_rotate(mos_canvas *c, double degrees) { draws(c, "rotate", &degrees, 1), printf("\n"); }
 void mos_canvas_scale(mos_canvas *c, double by) { draws(c, "scale", &by, 1), printf("\n"); }
-void mos_canvas_clip(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
+void mos_canvas_clip_path(mos_canvas *c, mos_path_commands path, uint32_t rule) { MOS_UNUSED(path), draws(c, rule ? "clip_path even_odd\n" : "clip_path\n", NULL, 0); }
+void mos_canvas_clip_rect(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height) {
   printf("  place %u at ", child), out_number(x), printf(" "), out_number(y);
   if (width.has) printf(" width "), out_number(width.value);
@@ -613,7 +637,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
   mos_str a, b;
   double since; // for a frame
   struct waiting *next;
@@ -713,6 +737,17 @@ static void finish_one(waiting **p) {
       finish(p, &yes);
       break;
     }
+    case CHANGED: finish(p, NULL); break;
+    case SHARED: {
+      uint8_t how = 0;
+      finish(p, &how);
+      break;
+    }
+    case THERE: {
+      mos_file_done r = {.tag = 1, .as.error.tag = 3};
+      finish(p, &r);
+      break;
+    }
     case HTTP: break;
   }
 }
@@ -759,16 +794,39 @@ void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
-static mos_image new_image(void) {
-  mos_image i = mos_alloc(sizeof *i);
-  i->owners = 1;
-  return i;
+// What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
+typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;
+static mos_image new_image(int32_t width, const void *data, uint32_t count) {
+  fake_image *i = mos_alloc(sizeof *i + count);
+  *i = (fake_image){{1}, width, count, false};
+  if (count) memcpy(i->data, data, count);
+  return &i->shared;
 }
-mos_image mos_image_url(mos_str address) { return MOS_UNUSED(address), new_image(); }
-mos_image mos_image_bytes(mos_bytes data) { return MOS_UNUSED(data), new_image(); }
-bool mos_image_eq(mos_image a, mos_image b) { return a == b; }
-uint32_t mos_image_hash(mos_image image) { return mos_hash_u64((uint64_t)(uintptr_t)image); }
-void mos_image_free(mos_image image) { mos_free(image, sizeof *image); }
+mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
+mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
+mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+mos_image mos_image_values(const mos_list *data, int32_t width) {
+  mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
+  ((fake_image *)image)->is_values = true;
+  return image;
+}
+static float fake_first(mos_image image) {
+  const fake_image *i = (const fake_image *)image;
+  float first = 0;
+  if (i->is_values && i->count >= sizeof first) memcpy(&first, i->data, sizeof first);
+  return first;
+}
+bool mos_image_eq(mos_image a, mos_image b) {
+  const fake_image *x = (const fake_image *)a, *y = (const fake_image *)b;
+  return x->width == y->width && x->is_values == y->is_values && x->count == y->count && !memcmp(x->data, y->data, x->count);
+}
+uint32_t mos_image_hash(mos_image image) {
+  const fake_image *i = (const fake_image *)image;
+  uint32_t hash = (uint32_t)i->width;
+  for (uint32_t k = 0; k < i->count; k++) hash = hash * 31 + i->data[k];
+  return hash ? hash : 1;
+}
+void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
   static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
@@ -776,18 +834,20 @@ void mos_http_send(mos_op *op, const mos_request *r) {
 }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
-void mos_files_write(mos_op *op, mos_str path, mos_str text) { dict(&files), later(op, FILE_WRITE, path, text); }
-void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data) {
+void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite) {
   mos_str text = mos_str_from_bytes(data);
-  dict(&files), later(op, FILE_WRITE, path, text ? text : MOS_EMPTY);
+  mos_files_write(op, path, text ? text : MOS_EMPTY, overwrite);
   mos_str_drop_some(text);
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
+void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
-void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, YES, NULL, NULL); }
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
 // Unicode: enough for the texts that tests use. The library has the whole tables.
 static mos_char cased(mos_char c, bool upper) {
@@ -812,6 +872,7 @@ static mos_str map_case(mos_str s, bool upper) {
   for (const char *p = s->text, *end = p + s->bytes; p < end;) {
     mos_char c = mos_char_next(&p);
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
+    if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307; // İ
     if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
     if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307;
     mos_chars_push(&out, cased(c, upper));
@@ -823,6 +884,7 @@ static mos_str map_case(mos_str s, bool upper) {
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
 bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || (c >= 0xAC00 && c < 0xD7A4) || c == 0xFB01 || c == 0x10000); }
+int32_t mos_unicode_cells(mos_str s) { return (int32_t)s->chars; }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
   const char *p = s->text, *end = p + s->bytes, *start = p;

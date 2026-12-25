@@ -109,7 +109,7 @@ impl<'a> Checker<'a> {
             let cell = self.new_cell(shape, cell, CellInfo::done(module));
             let def = view.as_ref().expect("it has parameters").prop_defs[i];
             let kind = InstanceKind::Cell(cell, Change::Property);
-            members.insert(param.name, InstanceName { def, kind });
+            members.insert(param.name, InstanceName::new(def, kind));
             props.push(cell);
         }
         let scope = TypeScope::module(module);
@@ -141,7 +141,7 @@ impl<'a> Checker<'a> {
             into.push(Prop { cell, default });
             let kind = InstanceKind::Cell(cell, Change::Property);
             // A parameter hides a property with its name.
-            members.insert(name, InstanceName { def: of, kind });
+            members.insert(name, InstanceName::new(of, kind));
             params.push(cell);
             sigs.push(sig);
         }
@@ -384,7 +384,7 @@ impl<'a> Checker<'a> {
         if all.is_nothing() {
             diagnostic = match self.with_import_of_used(diagnostic, name.name, module) {
                 Ok(done) => return self.report(done),
-                Err(diagnostic) => diagnostic,
+                Err(diagnostic) => *diagnostic,
             };
         }
         let infos = &self.templates.infos;
@@ -414,7 +414,10 @@ impl<'a> Checker<'a> {
             );
         } else if !near.is_empty() && near.len() <= 8 {
             let names: Vec<String> = near.iter().map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(format!("there are {}", names.join(", ")));
+            diagnostic = diagnostic.note(match &names[..] {
+                [one] => format!("there is only {one}"),
+                _ => format!("there are {}", names.join(", ")),
+            });
         }
         self.report(diagnostic);
     }
@@ -431,7 +434,8 @@ impl<'a> Checker<'a> {
     pub fn template_bodies(&mut self) {
         for id in self.templates.infos.indices() {
             let module = self.templates.infos[id].module;
-            if self.is_looked_at(module) && !self.is_stopped() {
+            let waits = self.is_known_right(module);
+            if self.is_looked_at(module) && !waits && !self.is_stopped() {
                 self.template_says(id, None);
             }
         }

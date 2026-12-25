@@ -13,10 +13,12 @@ use std::io::{self, Write};
 #[cfg(not(target_family = "wasm"))]
 use std::path::{Path, PathBuf};
 
-use crate::abi::TextRef;
+#[cfg(not(target_family = "wasm"))]
+use super::watch::{self, State};
+use crate::abi::{Op, TextRef};
 use crate::core::{borrow, give_new};
 #[cfg(not(target_family = "wasm"))]
-use crate::runtime::with;
+use std::sync::{Mutex, PoisonError};
 
 /// What a file of these begins with.
 #[cfg(not(target_family = "wasm"))]
@@ -169,7 +171,25 @@ impl Storage {
         for (key, text) in &self.all {
             record(&mut out, key, Some(text));
         }
-        super::files::replace(path, &out)
+        super::files::replace(path, &out).map(drop)
+    }
+
+    /// Those of these keys whose texts somebody else has changed. They are the new ones here then.
+    fn take_changes(&mut self, keys: &[String], bytes: &[u8]) -> Vec<String> {
+        let mut new = Self::default();
+        new.read(bytes);
+        let mut changed = Vec::new();
+        for key in keys {
+            let text = new.all.remove(key);
+            if self.all.get(key) != text.as_ref() {
+                match text {
+                    Some(text) => self.all.insert(key.clone(), text),
+                    None => self.all.remove(key),
+                };
+                changed.push(key.clone());
+            }
+        }
+        changed
     }
 
     /// Adds a record to the file.
@@ -181,11 +201,16 @@ impl Storage {
         // Opened each time, because another program may have written the file anew.
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         let mut out = Vec::with_capacity(MAGIC.len() + HEAD + key.len());
-        if file.metadata()?.len() == 0 {
+        let length = file.metadata()?.len();
+        if length == 0 {
             out.extend(MAGIC);
         }
         record(&mut out, key, text);
-        file.write_all(&out)
+        file.write_all(&out).inspect_err(|_| {
+            // The disk can be full in the middle. What comes after a part of a record would never be read. Windows wants another handle for this.
+            let whole = OpenOptions::new().write(true).open(path);
+            let _ = whole.and_then(|file| file.set_len(length));
+        })
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -219,14 +244,38 @@ impl Storage {
     }
 }
 
-/// Uses the storage of the app, which is read the first time.
+/// The one of the app, which is read the first time.
+#[cfg(not(target_family = "wasm"))]
+static STORAGE: Mutex<Option<Storage>> = Mutex::new(None);
+
 #[cfg(not(target_family = "wasm"))]
 fn with_storage<R>(f: impl FnOnce(&mut Storage) -> R) -> R {
-    if with(|rt| rt.storage.is_none()) {
-        let storage = Storage::load(super::folder::of_app().map(|folder| folder.join("storage")));
-        with(|rt| rt.storage = Some(storage));
+    let mut storage = STORAGE.lock().unwrap_or_else(PoisonError::into_inner);
+    f(storage.get_or_insert_with(|| {
+        Storage::load(super::folder::of_app().map(|folder| folder.join("storage")))
+    }))
+}
+
+/// Those of these keys whose texts somebody else has changed. `last` is how the file was the last time.
+#[cfg(not(target_family = "wasm"))]
+pub(super) fn changes(keys: &[String], last: &mut Option<(State, Vec<String>)>) -> Vec<String> {
+    if keys.is_empty() {
+        return Vec::new();
     }
-    with(|rt| f(rt.storage.get_or_insert_default()))
+    let Some(path) = with_storage(|storage| storage.path.clone()) else {
+        return Vec::new();
+    };
+    let now = Some((watch::state(&path), keys.to_vec()));
+    if *last == now {
+        return Vec::new();
+    }
+    let changed = with_storage(|storage| match fs::read(&path) {
+        Ok(bytes) => storage.take_changes(keys, &bytes),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => storage.take_changes(keys, MAGIC),
+        Err(_) => Vec::new(),
+    });
+    *last = now;
+    changed
 }
 
 /// The one of the browser, with the text that was read last.
@@ -286,9 +335,54 @@ pub unsafe extern "C" fn mos_storage_remove(key: TextRef) {
     with_storage(|storage| storage.remove(key));
 }
 
+/// `storage.changed`
+///
+/// # Safety
+/// `key` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_storage_changed(op: *mut Op, key: TextRef) {
+    // SAFETY: the caller promises it.
+    let key = unsafe { borrow(key) };
+    #[cfg(not(target_family = "wasm"))]
+    {
+        // What the program knows is what is there now, if it hasn't asked before.
+        with_storage(|_| ());
+        watch::wait(op, watch::What::Text(key.to_owned()));
+    }
+    #[cfg(target_family = "wasm")]
+    crate::front::web::storage_changed(op, key);
+}
+
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn others_change_a_text() {
+        let folder = Folder::new("storage-others");
+        let (mut mine, mut other) = (folder.load(), folder.load());
+        let keys = ["a", "b"].map(str::to_owned);
+        let changes = |mine: &mut Storage| {
+            let bytes = fs::read(folder.0.join("storage")).unwrap();
+            mine.take_changes(&keys, &bytes)
+        };
+        mine.set("a", "mine");
+        assert!(changes(&mut mine).is_empty());
+        other.set("a", "other");
+        other.set("c", "nobody waits for it");
+        assert_eq!(changes(&mut mine), ["a"]);
+        assert_eq!(mine.get("a"), Some("other"));
+        assert!(changes(&mut mine).is_empty(), "it is told once");
+        other.set("b", "1");
+        other.remove("a");
+        assert_eq!(changes(&mut mine), ["a", "b"]);
+        assert_eq!((mine.get("a"), mine.get("b")), (None, Some("1")));
+        // What is written last counts for everybody.
+        other.set("b", "2");
+        mine.set("b", "3");
+        assert!(changes(&mut mine).is_empty());
+        assert_eq!(folder.load().get("b"), Some("3"));
+    }
 
     struct Folder(PathBuf);
 
@@ -354,6 +448,34 @@ mod tests {
         // A file of something else.
         fs::write(&path, b"not ours").unwrap();
         assert!(folder.load().all.is_empty());
+    }
+
+    /// This test starts itself again where no file may have more than 512 or 1024 bytes, so that a write ends in the middle.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_that_is_full() {
+        const INSIDE: &str = "MOSAIC_TEST_FULL";
+        if std::env::var_os(INSIDE).is_none() {
+            let mut limited = std::process::Command::new("sh");
+            limited.args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 1; exec \"$0\" a_disk_that_is_full",
+            ]);
+            limited.arg(std::env::current_exe().unwrap());
+            assert!(limited.env(INSIDE, "1").status().unwrap().success());
+            return;
+        }
+        let folder = Folder::new("storage-full");
+        let mut storage = folder.load();
+        storage.set("kept", "yes");
+        storage.set("large", &"x".repeat(2000));
+        assert_eq!(storage.get("large"), None);
+        storage.set("later", "1");
+        let again = folder.load();
+        assert_eq!(
+            (again.get("kept"), again.get("later")),
+            (Some("yes"), Some("1"))
+        );
     }
 
     #[test]

@@ -1,0 +1,211 @@
+//! The servers of a ferry line that doesn't exist: how fast they answer, and when they were down. It is worked out from the time alone, so the past
+//! and what happens while one looks fit together.
+
+import status.{Status}
+
+/// A time in which something is wrong. `ago` is counted from the start of the program, and is negative for what is still to come.
+export struct Trouble {
+  ago: Duration
+  lasts: Duration
+  status: Status = .down
+  message: string = ""
+
+  func start(begin: Instant) -> Instant = begin.plus(-ago)
+  func end(begin: Instant) -> Instant = begin.plus(lasts - ago)
+  func covers(moment: Instant, begin: Instant) -> bool =
+    moment.ms >= start(begin).ms && moment.ms < end(begin).ms
+}
+
+/// How something behaves that is watched.
+export struct Machine {
+  /// The number of its monitor.
+  id: int
+  host: string = ""
+  /// Seconds between two beats.
+  interval: int = 60
+  /// Its usual answer time in ms, and how far it goes up and down by chance.
+  ping: float? = 80
+  spread: float = 12
+  /// How much slower it is in the afternoon than at night, as a part of the whole.
+  wave: float = 0.15
+  /// How many days it has been watched, and for how many it isn't any more.
+  days: int = 400
+  paused_days: float = 0
+  /// What a page or a program answers.
+  body: string = ""
+  code: int = 200
+  /// The words of an answer that is good.
+  good: string = "200 - OK"
+  /// Those that are there for a reason.
+  known: List<Trouble> = []
+  /// How many small ones were spread over the past by chance.
+  small: int = 6
+
+  computed troubles: List<Trouble> = known.concat(small_troubles(id, small, days)).sorted(t => -(t.ago / 1ms))
+
+  func trouble(moment: Instant, begin: Instant) -> Trouble? = troubles.find(t => t.covers(moment, begin))
+
+  /// How long an answer takes at a moment.
+  func ping_at(moment: Instant, calm: float = 1.0) -> float? {
+    let usual = ping else { return none }
+    let hour = moment.ms / 3600000.0
+    let of_day = ((hour - 9.0) / 24.0 * 2.0 * float.pi).sin()
+    let slow = 1.0 + wave * of_day
+    let chance = noise(id, (moment.ms / 1000.0).floor() / 7)
+    // Once in a while an answer takes much longer
+    let peak = if chance > 0.985 { spread * 6.0 * calm } else { 0.0 }
+    return max(1.0, usual * slow + (chance - 0.5) * 2.0 * spread * calm + peak)
+  }
+}
+
+/// A number from 0 to 1 that looks random, and is always the same for the same two numbers.
+export func noise(a: int, b: int) -> float {
+  var x = a.wrapping_mul(374761393).wrapping_add(b.wrapping_mul(668265263))
+  x = (x ^ (x >> 13 & 0x7ffff)).wrapping_mul(1274126177)
+  x = x ^ (x >> 16 & 0xffff)
+  return float(x & 0xffffff) / 16777216.0
+}
+
+const reasons: List<string> = [
+  "timeout of 48000ms exceeded",
+  "Request failed with status code 503",
+  "connect ECONNREFUSED",
+  "Request failed with status code 502",
+  "socket hang up",
+]
+
+func small_troubles(id: int, count: int, days: int) -> List<Trouble> = (0..<count).map(
+  i => Trouble(
+    ago: 1h * (noise(id, i * 3) * 24.0 * float(days - 3) + 60.0),
+    lasts: 1min * (2.0 + (noise(id, i * 3 + 1) * 5.0).pow(2.5)),
+    message: reasons[(noise(id, i * 3 + 2) * 5.0).floor()],
+  ),
+)
+
+export const machines: List<Machine> = [
+  Machine(
+    11,
+    host: "www.harborline.example",
+    interval: 30,
+    ping: 42,
+    spread: 9,
+    days: 412,
+    body: "<html><h1>Harbor Line</h1><p>Seven islands, two ships.</p></html>",
+    small: 7,
+  ),
+  Machine(
+    12,
+    host: "booking.harborline.example",
+    interval: 30,
+    ping: 131,
+    spread: 34,
+    wave: 0.4,
+    days: 412,
+    body: "<html><h1>Book a crossing</h1><p>Departures today: 08:10, 11:40, 16:20</p></html>",
+    good: "200 - OK, keyword is found",
+    known: [
+      Trouble(25h + 47min + 14s, lasts: 34min + 9s, message: "Request failed with status code 503"),
+      Trouble(
+        14min + 21s,
+        lasts: 2min + 40s,
+        message: "200 - OK, but keyword is not in [Book a crossing  We are back in a minute]",
+      ),
+      Trouble(-90s, lasts: 95s, message: "Request failed with status code 503"),
+    ],
+    small: 14,
+  ),
+  Machine(
+    13,
+    host: "api.harborline.example",
+    ping: 88,
+    spread: 18,
+    wave: 0.3,
+    days: 301,
+    body: "{\"version\":\"4.2.0\",\"queue\":{\"waiting\":7,\"oldest\":\"3s\"}}",
+    good: "JSON query passes (comparing 7 < 100)",
+    known: [
+      Trouble(70h + 13min + 38s, lasts: 25min, message: "JSON query does not pass (comparing 412 < 100)"),
+    ],
+    small: 9,
+  ),
+  Machine(14, host: "images.harborline.example", ping: 24, spread: 5, days: 188, small: 2),
+  Machine(
+    21,
+    host: "aurora.ships.example",
+    ping: 612,
+    spread: 160,
+    wave: 0.1,
+    days: 233,
+    known: [
+      Trouble(3h + 5min + 27s, lasts: 9min, status: .pending, message: "timeout of 30000ms exceeded"),
+      Trouble(43min + 42s, lasts: 4min, status: .pending, message: "timeout of 30000ms exceeded"),
+      Trouble(95s, lasts: 200s, status: .pending, message: "timeout of 30000ms exceeded"),
+    ],
+    small: 38,
+  ),
+  Machine(
+    22,
+    host: "meridian.ships.example",
+    ping: 655,
+    spread: 140,
+    wave: 0.1,
+    days: 233,
+    known: [Trouble(5h, lasts: 24h, status: .maintenance, message: "Monitor under maintenance")],
+    small: 31,
+  ),
+  Machine(23, ping: none, days: 120, good: "OK", small: 4),
+  Machine(31, host: "mail.harborline.example", ping: 57, spread: 8, days: 390, small: 4),
+  Machine(
+    32,
+    host: "files.harborline.example",
+    ping: 35,
+    spread: 6,
+    days: 390,
+    known: [
+      Trouble(23min + 16s, lasts: 29min, message: "connect ECONNREFUSED"),
+      Trouble(9 * 24h + 2h + 51s, lasts: 3h + 11min, message: "timeout of 48000ms exceeded"),
+    ],
+    small: 11,
+  ),
+  Machine(
+    33,
+    host: "payroll.harborline.example",
+    ping: 140,
+    spread: 22,
+    days: 260,
+    paused_days: 9.4,
+    small: 3,
+  ),
+  Machine(
+    41,
+    host: "tides.weather.example",
+    ping: 205,
+    spread: 48,
+    wave: 0.2,
+    days: 350,
+    body: "{\"high\":\"04:12\",\"low\":\"10:31\"}",
+    known: [Trouble(9min + 33s, lasts: 3min + 5s, message: "timeout of 48000ms exceeded")],
+    small: 16,
+  ),
+  Machine(
+    42,
+    interval: 300,
+    ping: 5400,
+    spread: 700,
+    wave: 0.0,
+    days: 96,
+    good: "1.8 GB in 512 files",
+    small: 1,
+  ),
+  Machine(
+    43,
+    host: "old.harborline.example",
+    interval: 60,
+    ping: 61,
+    spread: 9,
+    days: 71,
+    code: 410,
+    good: "Request failed with status code 410",
+    small: 0,
+  ),
+]

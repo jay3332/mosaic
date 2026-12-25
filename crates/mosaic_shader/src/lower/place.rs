@@ -45,6 +45,12 @@ impl<'a> Body<'a, '_> {
                     let Some(position) = positions.next() else {
                         return Val::error();
                     };
+                    if let Shape::Buffer(_) = at.shape {
+                        return self.unsupported(
+                            "a change of a list of any length",
+                            "Every item only gives its own result.",
+                        );
+                    }
                     self.item(at, position)
                 }
                 PlaceStep::Key(_) => return Val::error(),
@@ -60,6 +66,12 @@ impl<'a> Body<'a, '_> {
     pub fn item(&mut self, list: Val, position: &Val) -> Val {
         if let Some(bad) = [&list, position].into_iter().find(|v| !v.is_there()) {
             return bad.clone();
+        }
+        if let Shape::Buffer(number) = list.shape {
+            let item = self.cx.shapes.buffers[number as usize];
+            let site = self.site(None);
+            let text = format!("mo_item_{number}(RUN, {}, {site})", position.text);
+            return self.pin(Val::new(text, item));
         }
         let Some((item, count)) = self.cx.shapes.as_list(list.shape) else {
             return Val::error();

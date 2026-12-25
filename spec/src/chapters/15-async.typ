@@ -83,10 +83,11 @@ The type of a call of an `async` function is that of a task. It is written $code
 
 In words: calling an async function gives a task, `await` gives its result, and `await` of a tuple waits for several tasks and gives a tuple of their results. `spawn` takes a call and gives its task.
 
-A call $f(...)$ of an async function can stand in three places:
+A call $f(...)$ of an async function can stand in four places:
 
 + after `await`, also as a part of a tuple there;
 + after `spawn`, or as the body of a lambda that is short for an async one (#sec("expressions-lambdas"));
++ in `let _ = f()`, which starts the task and says that nobody waits for it, and that it doesn't matter whether it fails;
 + alone as a statement, or as the body of a lambda whose result is `void`. The task is started and its result dropped. This is allowed only in code that doesn't wait: outside of `async` functions and lambdas, and outside of handlers, `watch`, `mount` and tests in which an `await` stands.
 
 A name with the type of a task, as in `let t = spawn f()`, can be awaited, any number of times, and can be used in lambdas. It can't be used for anything else.
@@ -253,6 +254,8 @@ The #term[inputs] of an `async computed` are the cells that its call can read, a
 + but not the cells that are named in functions of other services;
 + and not a cell that the call can write, in the same sense.
 
+As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
+
 A value of an input differs from another as in #sec("execution-cells"), except that functions and views in it never differ.
 
 #note[The last two exceptions keep a run from being the reason for the next one: a function that counts its tries, or a service that remembers answers, would otherwise run forever. The functions are left out because most are made anew whenever the owner's views are updated.]
@@ -331,14 +334,16 @@ service Bank for payments {
 
 A service can have properties, `state`, `computed`, `async computed`, `consume`, `watch`, `mount` and functions. It has no views and no events. Its members work like those of a component, and it runs as an #t[instance].
 
-- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. If each of its functions has a body and each of its properties a default, it is also its own _default implementation_.
-- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function that has no body in $s$.
-  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type.
+- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. A function without a body is left open. If there is one, the service can also leave values open, which then have a type and no `=`: `state token: string?`, `computed signed_in: bool`.
+  If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
+- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
+  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
   What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
+- #Sec("declarations-private") says who can use and implement members with `private`.
 
-#error-rule("service.incomplete")[An implementation lacks a function that has no body in the service.]
-#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service.]
+#error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open.]
+#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service, or is private although the one in the service isn't.]
 #error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
 
 *Using a service.* Code uses a service by its name. `payments.charge(5)` calls a function, `cart.items` reads a state. The name must be declared:
@@ -424,19 +429,20 @@ These services are part of every target. Their functions without a body are call
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
   [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
-  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
-  [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step], [`not_found`, `denied`, `failed`. `read` of bytes that aren't UTF-8 is `failed`],
+  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
+  [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
   [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
-  [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`false` if the user has cancelled it],
+  [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
+- `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
 - Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
 - `print` isn't a service, and needs no declaration. It writes a line to the place for messages of developers.

@@ -26,7 +26,7 @@ const block = """
   """
 const empty = ["", """"""]
 const numbers = [0, 1_000, 0xFF_FF, 0b1010, 1.5, 1e9, 1.5e-3]
-const units = [16px, 1.5h, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
+const units = [16px, 1.5h, 50%, 200ms, 90deg, 1fr, 1.05x, -4px, 0b, 2gb]
 const remainder = 10 % 3
 const range = 1..9
 const half_open = 0..<n
@@ -34,3 +34,8 @@ const in_hex = 0xc2..0xdf
 const in_binary = 0b00..0b11
 const colors = [#ffffff, #1a73e8, #1a73e880]
 const constants = (true, false, none, self.none, a.true)
+const pattern = f(#"\d+ "quoted" $5 ${b}"#, 2px)
+const more = ##"a "# \"## + #""# + #2bc0de
+const lines = #"""
+  func "b" $c \
+  """# + 1

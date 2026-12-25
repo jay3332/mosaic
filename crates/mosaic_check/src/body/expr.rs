@@ -1,13 +1,15 @@
 //! Expressions, except for those with a file of their own.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::control::last_value;
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::ops::is_test;
 use super::{Body, Part, Want};
 use crate::comps::CodeRole;
+use crate::decl::Def;
 use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
@@ -20,30 +22,64 @@ impl<'a> Body<'_, 'a> {
         self.as_value(value, e)
     }
 
+    /// Reports an `if` without `else` whose value is needed.
+    pub(super) fn missing_else(&mut self, e: &ast::Expr) -> Expr {
+        // Its value was dropped, or has no type, only because of this.
+        let follows = |d: &Diagnostic| {
+            matches!(d.code, "statement.unused" | "type.unknown") && is_inside(d.span, e.span)
+        };
+        self.c.diagnostics.retain(|d| !follows(d));
+        self.c.pending_unused.retain(|p| !follows(&p.diagnostic));
+        let diagnostic = Diagnostic::error(
+            "type.missing_else",
+            e.span,
+            "without `else`, this `if` has no value when its condition is false",
+        );
+        self.report(if self.may_show_nothing(e) {
+            let edits = vec![
+                Edit {
+                    span: e.span.at_start(),
+                    text: "run(() => { ".into(),
+                },
+                Edit {
+                    span: e.span.at_end(),
+                    text: " })".into(),
+                },
+            ];
+            diagnostic
+                .note("a function that shows views needs no `else`")
+                .fix_edits(FixStatus::Likely, "show nothing then", edits)
+        } else {
+            diagnostic.note("add `else { … }` with the value for that case")
+        });
+        self.error(e.span)
+    }
+
+    /// Whether an `if` gives a component, so that it can show nothing.
+    fn may_show_nothing(&self, e: &ast::Expr) -> bool {
+        let ast::ExprKind::If(choice) = &e.kind else {
+            return false;
+        };
+        let Some(ast::ExprKind::Call(call)) = last_value(&choice.then).map(|e| &e.kind) else {
+            return false;
+        };
+        let ast::ExprKind::Name(name) = call.callee.kind else {
+            return false;
+        };
+        let own = self.c.modules[self.env.module].names.get(&name);
+        let found = own.or_else(|| self.c.prelude.get(&name));
+        found.is_some_and(|entry| match entry.def {
+            Def::Other(id) => self.c.others[id].is_view(),
+            _ => false,
+        })
+    }
+
     /// Makes sure that something has a value.
     pub(super) fn as_value(&mut self, value: Expr, e: &'a ast::Expr) -> Expr {
         match *self.c.kind(value.ty) {
             Ty::Void => {
-                let mut inner = e;
-                while let ast::ExprKind::Paren(e) = &inner.kind {
-                    inner = e;
-                }
-                if let ast::ExprKind::If(i) = &inner.kind
-                    && i.or_else.is_none()
-                {
-                    // Its value was dropped only because of this.
-                    self.c
-                        .diagnostics
-                        .retain(|d| d.code != "statement.unused" || !is_inside(d.span, e.span));
-                    self.report(
-                        Diagnostic::error(
-                            "type.missing_else",
-                            e.span,
-                            "without `else`, this `if` has no value when its condition is false",
-                        )
-                        .note("add `else { … }` with the value for that case"),
-                    );
-                    return self.error(e.span);
+                if lacks_else(e) {
+                    return self.missing_else(e);
                 }
                 let message = match &e.kind {
                     ast::ExprKind::Call(call) => {
@@ -60,7 +96,14 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     "a task can only be named, awaited or left alone, not used as a value",
                 );
-                let diagnostic = if self.can_wait() {
+                let diagnostic = match called_by_name(e) {
+                    Some(name) => self.with_hidden(diagnostic, name),
+                    None => diagnostic,
+                };
+                let diagnostic = if !diagnostic.notes.is_empty() {
+                    // With `await`, a function that hides another one often calls itself for ever.
+                    diagnostic
+                } else if self.can_wait() {
                     self.with_await(diagnostic, e, result)
                 } else if let Some(word) = self.computed_word(e.span) {
                     diagnostic.fix(
@@ -178,6 +221,10 @@ impl<'a> Body<'_, 'a> {
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
             K::None => self.none(span, want),
             K::Str(parts) => self.string(parts, span),
+            K::Raw(text) if matches!(text.kind, K::Str(_)) => {
+                self.c.notes.raw(text);
+                self.expr(text, want)
+            }
             K::Name(name) => {
                 let name = Ident { name: *name, span };
                 let target = self.named(name);
@@ -230,6 +277,11 @@ impl<'a> Body<'_, 'a> {
             }
             K::Quantifier(q) => self.quantifier(q, span),
             K::Render(render) => self.render(render, span),
+            K::Raw(inner) => {
+                self.c.notes.raw(inner);
+                self.raw_belongs(e, inner);
+                self.expr(inner, want)
+            }
         }
     }
 
@@ -303,8 +355,13 @@ impl<'a> Body<'_, 'a> {
         if let Some(unit) = number.unit {
             let (ty, one) = unit_of(unit);
             if ty == TypeTable::BYTES {
-                let bytes = (as_float * one).round() * sign;
-                return make(Const::Int(bytes as i128), ty);
+                // Whole numbers are exact. The lexer has made sure that the others give whole bytes.
+                let bytes = match number.value {
+                    NumberValue::Int(n) => i128::from(n) * one as i128,
+                    NumberValue::Float(f) => (f * one).round() as i128,
+                };
+                let bytes = if negative { -bytes } else { bytes };
+                return self.whole_number(bytes, IntTy::I64, ty, span);
             }
             let value = match unit {
                 // `50%` is the number that is nearest to 0.5, not a product.
@@ -364,7 +421,15 @@ impl<'a> Body<'_, 'a> {
                 ),
             );
             if int == IntTy::I32 {
-                diagnostic = diagnostic.note("`int64` holds larger numbers: `let n: int64 = …`");
+                // Bits, as in a checksum or a color, are written like this.
+                let is_bits = ["0x", "0b"]
+                    .iter()
+                    .any(|b| self.c.text(span).starts_with(b));
+                diagnostic = diagnostic.note(if is_bits && value <= IntTy::U32.range().1 {
+                    "`uint32` holds 32 bits: `let bits: uint32 = …`"
+                } else {
+                    "`int64` holds larger numbers: `let n: int64 = …`"
+                });
             }
             self.report(diagnostic);
             return Expr::new(ExprKind::Error, ty, span);
@@ -436,34 +501,49 @@ impl<'a> Body<'_, 'a> {
         for part in parts.iter().filter(|p| p.ty != TypeTable::NEVER) {
             result = match result {
                 None => Some(part.ty),
-                Some(so_far) => {
-                    match self.join_two(so_far, part.ty) {
-                        Some(joined) => Some(joined),
-                        None => {
-                            let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
-                            let first = first.map_or(part.span, |p| p.span);
-                            let (a, b) = (self.show(so_far), self.show(part.ty));
-                            let is_known = self.c.has_error(so_far)
-                                || self.c.has_error(part.ty)
-                                || self.is_there_twice(&a, &b);
-                            if !is_known {
-                                let message =
-                                    format!("this is a `{b}`, and the values before it are a `{a}`");
-                                self.report(
-                                    Diagnostic::error("type.no_join", part.span, message)
-                                        .label(first, format!("a `{a}`"))
-                                        .note(
-                                            "if both fit one type, write that type where the value goes",
-                                        ),
-                                );
-                            }
-                            return TypeTable::ERROR;
+                Some(so_far) => match self.join_two(so_far, part.ty) {
+                    Some(joined) => Some(joined),
+                    None => {
+                        let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
+                        let first = first.map_or(part.span, |p| p.span);
+                        let (a, b) = (self.show(so_far), self.show(part.ty));
+                        let is_known = self.c.has_error(so_far)
+                            || self.c.has_error(part.ty)
+                            || self.is_there_twice(&a, &b);
+                        if !is_known {
+                            let diagnostic = Diagnostic::error(
+                                "type.no_join",
+                                part.span,
+                                format!("this is a `{b}`, and the values before it are a `{a}`"),
+                            )
+                            .label(first, format!("a `{a}`"));
+                            self.report(match self.limit_of_size(parts) {
+                                Some((call, side, new)) => {
+                                    let title = format!("write `{side}: {new}`");
+                                    diagnostic.fix(FixStatus::Likely, title, call, new)
+                                }
+                                None => diagnostic.note(
+                                    "if both fit one type, write that type where the value goes",
+                                ),
+                            });
                         }
+                        return TypeTable::ERROR;
                     }
-                }
+                },
             };
         }
         result.unwrap_or(TypeTable::NEVER)
+    }
+
+    /// Whether there are `float32`s and nothing else, so that a float literal beside them is one as well.
+    pub(super) fn is_all_float32(&self, parts: &[Part]) -> bool {
+        let mut types = parts
+            .iter()
+            .map(|p| p.ty)
+            .filter(|ty| *ty != TypeTable::NEVER)
+            .peekable();
+        types.peek().is_some()
+            && types.all(|ty| self.c.underlying(self.c.below_optionals(ty)) == TypeTable::FLOAT32)
     }
 
     /// Whether a number literal can become a value of a type, or the literal decides the type.
@@ -513,7 +593,7 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = Vec::with_capacity(values.len());
         let mut parts = Vec::new();
         for value in values {
-            if is_flexible(value) {
+            if is_flexible(value) || is_float_literal(value) {
                 found.push(None);
                 continue;
             }
@@ -523,6 +603,19 @@ impl<'a> Body<'_, 'a> {
                 span: value.span,
             });
             found.push(Some(expr));
+        }
+        if !self.is_all_float32(&parts) {
+            for (value, found) in values.iter().zip(&mut found) {
+                if is_float_literal(value) {
+                    let expr = self.value(value, None);
+                    parts.push(Part {
+                        ty: expr.ty,
+                        span: value.span,
+                    });
+                    *found = Some(expr);
+                }
+            }
+            parts.sort_by_key(|p| p.span.start);
         }
         let mut ty = self.join(&parts);
         if !self.takes_numbers(ty) && values.iter().any(|v| is_int_arithmetic(v)) {
@@ -689,8 +782,10 @@ fn unit_of(unit: Unit) -> (TyId, f64) {
         Unit::H => (TypeTable::DURATION, 3_600_000.0),
         Unit::Percent => (TypeTable::RATIO, 0.01),
         Unit::Times => (TypeTable::RATIO, 1.0),
+        Unit::B => (TypeTable::BYTES, 1.0),
         Unit::Kb => (TypeTable::BYTES, 1000.0),
         Unit::Mb => (TypeTable::BYTES, 1_000_000.0),
+        Unit::Gb => (TypeTable::BYTES, 1_000_000_000.0),
     }
 }
 
@@ -714,6 +809,29 @@ pub(super) fn unit_in(e: &ast::Expr) -> Option<Dim> {
 pub(super) fn dimension(ty: &Ty) -> Option<Dim> {
     match ty {
         Ty::Dim(dim) => Some(*dim),
+        _ => None,
+    }
+}
+
+/// Whether something is an `if` without `else`, perhaps in parentheses.
+pub(super) fn lacks_else(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => lacks_else(inner),
+        ast::ExprKind::If(i) => i.or_else.is_none(),
+        _ => false,
+    }
+}
+
+/// The name in `login(name)`.
+pub(super) fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
+    let ast::ExprKind::Call(call) = &e.kind else {
+        return None;
+    };
+    match call.callee.kind {
+        ast::ExprKind::Name(name) => Some(ast::Ident {
+            name,
+            span: call.callee.span,
+        }),
         _ => None,
     }
 }

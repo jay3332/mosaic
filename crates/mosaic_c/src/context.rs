@@ -10,7 +10,7 @@ use crate::parallel::beside;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
 use mosaic_ir::uses::Calls;
-use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
+use mosaic_ir::{Code, EnumId, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
 use crate::analysis::Analysis;
 use crate::circles::Circles;
@@ -110,6 +110,8 @@ pub struct Cx<'p> {
     pub layouts: Layouts,
     /// Every name that is taken.
     pub(crate) names: Names,
+    /// Types that stand in JSON in a way of their own.
+    pub json_forms: mosaic_ir::json::JsonForms,
     /// Names of functions.
     pub funcs: IndexVec<FuncId, String>,
     /// Names of constants.
@@ -210,6 +212,7 @@ const MADE: &[&str] = &[
     "own",
     "pack",
     "paint",
+    "pixel",
     "places",
     "props",
     "provided",
@@ -227,6 +230,7 @@ const MADE: &[&str] = &[
     "same_key_at",
     "set",
     "set_some",
+    "shader",
     "show",
     "slice",
     "some_type",
@@ -259,7 +263,12 @@ impl<'p> Cx<'p> {
             std::thread::scope(|scope| {
                 let proofs = beside(scope, || Known::of(program, !options.develop));
                 let calls = beside(scope, || Calls::of(program));
-                let effects = beside(scope, || (effects::analyze(program), Services::of(program, options.tests)));
+                let effects = beside(scope, || {
+                    (
+                        effects::analyze(program),
+                        Services::of(program, options.tests),
+                    )
+                });
                 let mut names = Names::default();
                 options.reserved.iter().for_each(|name| names.reserve(name));
                 let layouts = Layouts::new(program, &mut names);
@@ -288,6 +297,7 @@ impl<'p> Cx<'p> {
             program,
             sources,
             options,
+            json_forms: mosaic_ir::json::JsonForms::of(program),
             layouts,
             names,
             funcs,
@@ -356,6 +366,12 @@ impl<'p> Cx<'p> {
             of.0,
             self.layouts.field_name(of, field)
         )
+    }
+
+    /// The names of those for parts of cases.
+    pub fn part_default_name(&self, of: EnumId, case: u32, part: u32) -> String {
+        let name = names::plain(self.program.enums[of].name.as_str());
+        format!("{name}_{}_default_{case}_{part}", of.0)
     }
 
     /// The name of a string that is written in the program.

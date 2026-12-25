@@ -137,12 +137,16 @@ pub struct Generic {
 pub struct Func {
     /// `///` lines, for functions inside other declarations.
     pub docs: Option<String>,
+    /// Has `private` in front: only its module knows it.
+    pub is_private: bool,
     /// The whole declaration.
     pub span: Span,
     /// `async func`
     pub is_async: bool,
     /// `static func`
     pub is_static: bool,
+    /// `const func`: a call whose arguments are constant is computed when the program is checked.
+    pub is_const: bool,
     /// `mutating func`: may assign to `self`, which must be a `var` or `state` at the call.
     pub is_mutating: bool,
     /// `pure func`, in extern blocks.
@@ -205,6 +209,8 @@ pub struct Struct {
 pub struct Field {
     /// `///` lines.
     pub docs: Option<String>,
+    /// Has `private` in front.
+    pub is_private: bool,
     /// Its name.
     pub name: Ident,
     /// Its type.
@@ -217,11 +223,20 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub enum TypeMember {
     /// `const zero: Point = …`
-    Const(Option<String>, Const),
+    Const {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Has `private` in front.
+        is_private: bool,
+        /// The constant.
+        decl: Const,
+    },
     /// `computed count: int = e`: read without parentheses.
     Computed {
         /// `///` lines.
         docs: Option<String>,
+        /// Has `private` in front.
+        is_private: bool,
         /// Has `intrinsic`; then there is no value.
         is_intrinsic: bool,
         /// Its name.
@@ -233,6 +248,25 @@ pub enum TypeMember {
     },
     /// `func`, `static func` or `mutating func`
     Func(Func),
+}
+
+impl TypeMember {
+    /// Its name.
+    pub fn name(&self) -> Ident {
+        match self {
+            Self::Const { decl, .. } => decl.name,
+            Self::Computed { name, .. } => *name,
+            Self::Func(func) => func.name,
+        }
+    }
+
+    /// Whether it has `private` in front.
+    pub fn is_private(&self) -> bool {
+        match self {
+            Self::Const { is_private, .. } | Self::Computed { is_private, .. } => *is_private,
+            Self::Func(func) => func.is_private,
+        }
+    }
 }
 
 /// `enum E<T> { cases, methods }`
@@ -255,8 +289,19 @@ pub struct Case {
     pub docs: Option<String>,
     /// Its name.
     pub name: Ident,
-    /// Payload parts, each with an optional name.
-    pub payload: Vec<(Option<Ident>, Type)>,
+    /// Payload parts.
+    pub payload: Vec<CasePart>,
+}
+
+/// A part of the payload of a case.
+#[derive(Clone, Debug)]
+pub struct CasePart {
+    /// Its name, if it has one.
+    pub name: Option<Ident>,
+    /// Its type.
+    pub ty: Type,
+    /// Used when a value is made without it.
+    pub default: Option<Expr>,
 }
 
 /// `type A<T> = B where self > 0`
@@ -314,6 +359,8 @@ pub struct Component {
 pub struct Member {
     /// `///` lines.
     pub docs: Option<String>,
+    /// Has `private` in front, in a service: only its module knows it.
+    pub is_private: bool,
     /// The whole member.
     pub span: Span,
     /// What it is.
@@ -342,6 +389,15 @@ pub enum MemberKind {
         is_async: bool,
         /// Name, optional type and expression.
         decl: Const,
+    },
+    /// `state s: T` and `computed c: T` in a service, which leaves the value to its implementations.
+    Open {
+        /// `computed`
+        is_computed: bool,
+        /// Its name.
+        name: Ident,
+        /// Its type.
+        ty: Type,
     },
     /// `consume locale, cart`
     Consume(Vec<Ident>),
@@ -516,7 +572,7 @@ pub struct Service {
     pub name: Ident,
     /// The service implemented.
     pub implements: Option<Path>,
-    /// Properties, state, computed, consume, functions. Functions without a body are the interface.
+    /// Properties, state, computed, consume, functions. What has no body or value is left to implementations.
     pub members: Vec<Member>,
 }
 
@@ -905,6 +961,9 @@ pub enum ExprKind {
     Await(Box<Expr>),
     /// `spawn e`
     Spawn(Box<Expr>),
+    /// `raw "GitHub"`: a text that is the same in every language. Before anything else it is the value of a branch, as in
+    /// `pad: if wide { raw 7px } else { space.sm }`. `raw` before the whole of such an argument is an [`ArgMode::Raw`].
+    Raw(Box<Expr>),
     /// `x => e`, `(a, b: T) => { … }`
     Lambda(Box<Lambda>),
     /// `if c { … } else { … }`; `else if` is an `else` block holding one `if` expression.
@@ -952,8 +1011,10 @@ pub enum Unit {
     H,
     Percent,
     Times,
+    B,
     Kb,
     Mb,
+    Gb,
 }
 
 /// A piece of a string literal.
@@ -1212,6 +1273,17 @@ impl BinaryOp {
 }
 
 impl Unit {
+    /// How many bytes one is, as a power of ten. `None` for units of anything else.
+    pub const fn bytes(self) -> Option<u32> {
+        match self {
+            Self::B => Some(0),
+            Self::Kb => Some(3),
+            Self::Mb => Some(6),
+            Self::Gb => Some(9),
+            _ => None,
+        }
+    }
+
     /// The suffix as written.
     pub const fn text(self) -> &'static str {
         match self {
@@ -1224,8 +1296,10 @@ impl Unit {
             Self::H => "h",
             Self::Percent => "%",
             Self::Times => "x",
+            Self::B => "b",
             Self::Kb => "kb",
             Self::Mb => "mb",
+            Self::Gb => "gb",
         }
     }
 }

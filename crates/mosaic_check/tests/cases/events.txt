@@ -54,6 +54,26 @@ component Page {
 >>   buttons.mos `click`: declared here
 >>   fix (likely): handle it: 8:23 `` -> `, on click { }`
 
+## an address does what a click would do
+component Card { property children: View; event click(); Row(role: .button, on click { click() }) { children } }
+component Tile { property href: string = ""; event click(); Row(role: .link, href: href, on click { click() }) { "x" } }
+component Row2 { event click(at: int); Row(on click { click(1) }) { "x" } }
+component Page {
+  Column {
+    Card(href: "/a") { "A" }
+    Tile(href: "/b")
+    Tile(href: "/b", on click { print("b") })
+    Tile()
+    Row2(href: "/c")
+  }
+}
+>> event.unhandled 9:5 `Tile`: nothing here handles the event `click` of `Tile`
+>>   2:52 `click`: declared here
+>>   fix (likely): handle it: 9:10 `` -> `on click { }`
+>> event.unhandled 10:5 `Row2`: nothing here handles the event `click` of `Row2`
+>>   3:24 `click`: declared here
+>>   fix (likely): handle it: 10:20 `` -> `, on click(_) { }`
+
 ## a value that nobody stores
 struct Step { text: string, done: bool }
 component Amount { property value: int; event change(value: int); property name: string; event name_change(name: string)
@@ -321,7 +341,7 @@ component Field {
 >> call.arguments 4:28 `)`: `change` also needs `at: int`
 >>   2:31 `at`: declared here
 >> type.mismatch 4:38 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 4:38 `1` -> `"1"`
+>>   fix (likely): write it as a text: 4:38 `1` -> `"1"`
 >> call.order 4:84 `1`: an argument without a name can't follow one with a name
 >>   fix (likely): name it `at`: 4:84 `` -> `at: `
 >> type.void 4:92 `change("b")`: `change` doesn't give a value
@@ -419,7 +439,8 @@ component Page {
 >> bind.target 15:39 `title`: `title` belongs to the parent, and nothing here tells it about a change
 >>   note: declare an event for it: `event change(title: string)`
 >> bind.target 16:39 `person.name`: this is a part of the property `person`, which only the parent changes
->>   note: the whole property can be bound, if there is an event for it
+>>   note: `person_change` tells the parent about a whole new `person`
+>>   fix (likely): tell the parent: `on change(v) => person_change(person.with(name: v))`: 16:34 `bind ` -> ``, 16:50 `` -> `, on change(v) => person_change(person.with(name: v))`
 >> bind.target 17:39 `long`: `long` is a computed value, which can't be changed
 >>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
 >> bind.target 18:39 `limit`: this isn't a place that can take a new value
@@ -443,7 +464,7 @@ component Page {
 >>   fix (likely): only pass the value: 26:24 `bind ` -> ``
 >> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
 >>   note: if it counts percent, write `count * 1%`, and a share is `float(part) / float(all) * 1x`
->> view.key 27:5 `for n in [name]`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>> view.key 27:5 `for n in [name]`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
 >> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost
 >>   note: go through the list instead: `for i in 0..<items.count { … bind items[i].name … }`
@@ -607,6 +628,110 @@ component Page {
 >> syntax.handler 5:24 `() => `: what follows `=>` runs when the event happens; it is not a function
 >>   fix (certain): remove `() =>`: 5:24 `() => ` -> ``
 
+## a task that may fail, where nothing can wait
+component Press { property press: () -> void = () => {}  Button(on click => press()) { "Go" } }
+service store {
+  consume files
+  async func save() -> Result<void, FileError> { return await files.write("a", "b") }
+  func go() { save() }
+  func short() = save()
+  func fine() { let _ = save() }
+  async func waits() {
+    let _ = save()
+    let _ = await save()
+    let _ = spawn save()
+  }
+}
+component Main {
+  consume store
+  Column {
+    Press(press: () => store.save())
+    Press(press: () => { let _ = store.save() })
+    Button(on click { let _ = store.save() }) { "a" }
+    Button(on click { let _ = await store.save() }) { "b" }
+  }
+}
+>> warning statement.lost_error 5:15 `save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+>> warning statement.lost_error 6:18 `save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+>> async.forgotten 9:13 `save()`: `save` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 9:13 `` -> `await `
+>>   fix (likely): let it run on its own: 9:13 `` -> `spawn `
+>> warning statement.lost_error 17:24 `store.save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+
+## a part of a property is bound
+struct Part { name: string = "" }
+struct Page { title: string = ""; part: Part = Part(); names: List<string> = [] }
+component Form {
+  property page: Page
+  property other: Page
+  event page_change(page: Page)
+  Column {
+    TextField(label: "Title", value: bind page.title)
+    TextField(label: "Name", value: bind page.part.name)
+    TextField(label: "First", value: bind page.names[0])
+    TextField(label: "Title", value: bind page.title, on change(v) => print(v))
+    TextField(label: "Title", value: bind other.title)
+  }
+}
+>> bind.target 8:43 `page.title`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   fix (likely): tell the parent: `on change(v) => page_change(page.with(title: v))`: 8:38 `bind ` -> ``, 8:53 `` -> `, on change(v) => page_change(page.with(title: v))`
+>> bind.target 9:42 `page.part.name`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   fix (likely): tell the parent: `on change(v) => page_change(page.with(part: page.part.with(name: v)))`: 9:37 `bind ` -> ``, 9:56 `` -> `, on change(v) => page_change(page.with(part: page.part.with(name: v)))`
+>> bind.target 10:43 `page.names[0]`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   note: pass the value, and make the new `page` in a handler of `change`
+>> bind.target 11:43 `page.title`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   note: pass the value, and make the new `page` in a handler of `change`
+>> bind.target 12:43 `other.title`: this is a part of the property `other`, which only the parent changes
+>>   note: the whole property can be bound, if there is an event for it
+
+## events that nobody hears
+component Card {
+  property children: View
+  state open = true
+  Column { if open { children } }
+}
+component Badge { Box { "a" } }
+component Changing { state open = true; if open { Box { "a" } } else { "b" } }
+component Editor {
+  event closed()
+  event left?()
+  state open = true
+  func close() { closed() }
+  Column(on disappear => closed()) {
+    Row(on disappear { open = false; left() }) { "a" }
+    Badge(on disappear => left())
+    Text("b", on appear => left())
+    // These may go away while the component stays.
+    if open { Text("c", on disappear => left()) }
+    Changing(on disappear => left())
+    Card { Text("d", on disappear => left()) }
+  }
+  mount {
+    defer closed()
+    defer { open = false; if open { left() } }
+    defer close()
+    if open { defer left() }
+    left()
+  }
+}
+>> warning event.unheard 13:26 `closed()`: nobody hears `closed`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 14:38 `left()`: nobody hears `left`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 15:27 `left()`: nobody hears `left`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 23:11 `closed()`: nobody hears `closed`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 24:37 `left()`: nobody hears `left`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+
 ## a key handler that waits
 
 async func known(key: Key) -> bool needs {} = key.text == "a"
@@ -615,6 +740,52 @@ component Page {
 }
 >> async.no_wait 4:20 `await `: a `key` handler answers at once whether it has used the key, so it can't wait
 >>   note: write what has to wait in an `async` function, call it here, and `return true`
+
+## whether somebody handles an event
+component Title {
+  property text: string
+  event back?()
+  event open?(at: int)
+  computed has_back = self.back != none
+  func can_open() -> bool = (open) != none && none == back
+  Row(cursor: if back == none { .auto } else { .pointer }) {
+    if back != none { Button(on click => back()) { "Back" } }
+    text
+    if has_back || can_open() { "…" }
+  }
+}
+component Page {
+  event back?()
+  Title("a", on back => back(), on open(at) => print("$at"))
+}
+
+## asking about events in the wrong way
+component Title {
+  event back()
+  event open?()
+  property is_wide: bool = open != none
+  Row {
+    if back != none { "a" }
+    if open { "b" }
+    if open != back { "c" }
+    if is_wide { Button(on click { back(); open() }) { "d" } }
+  }
+}
+component Page {
+  state open: int? = none
+  Row {
+    Title(on back { })
+    if open != none { "a" }
+  }
+}
+>> component.default 4:28 `open`: the default of a property can't use the event `open`
+>>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
+>> type.not_optional 6:8 `back`: whoever uses `Title` has to handle `back`, so it is never `none`
+>>   2:9 `back`: declared here
+>>   fix (likely): make it optional: `back?`: 2:13 `` -> `?`
+>> type.mismatch 7:8 `open`: a condition is a `bool`, and this is a `() -> void`
+>>   fix (likely): ask whether somebody handles it: 7:12 `` -> ` != none`
+>> type.not_equatable 8:8 `open != back`: two values of type `() -> void` can't be compared with `!=`
 
 ## events that are given like properties
 component Page {

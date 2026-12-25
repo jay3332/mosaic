@@ -1,12 +1,12 @@
 //! Operands: literals, names, collections, parentheses, `match` and `render`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 
 use super::Parser;
 use super::recover::is_closer;
 use crate::ast::{Arm, Block, Expr, ExprKind, Ident, Match, Render, Stmt, StmtKind, StrPart};
-use crate::lexer::{color_value, dedent, number_value, unescape};
-use crate::token::TokenKind as T;
+use crate::lexer::{Marks, color_value, dedent, line_breaks, number_value, unescape};
+use crate::token::{Token, TokenKind as T};
 
 impl Parser<'_> {
     pub(super) fn primary(&mut self) -> Expr {
@@ -46,6 +46,7 @@ impl Parser<'_> {
             T::LBrace if !self.ctx.head => return self.block_value(),
             T::Func if self.nth(1) == T::LParen => return self.function_literal(),
             T::Lt if self.at_jsx() => return self.jsx(),
+            T::Underscore if self.ctx.pattern => ExprKind::Name(Symbol::new("_")),
             T::Underscore => {
                 self.report(Diagnostic::error(
                     "syntax.expected",
@@ -59,6 +60,14 @@ impl Parser<'_> {
                 return self.prefix_junk();
             }
             T::Dollar | T::AtSign => return self.sigil(),
+            T::Raw if self.at_raw_text() => {
+                self.bump();
+                let text = self.string();
+                return Expr {
+                    span: self.span_from(span.start),
+                    kind: ExprKind::Raw(Box::new(text)),
+                };
+            }
             // `x + raw (1)` calls something called `raw`, and `in raw key x.id` reads it.
             T::Raw | T::Bind
                 if self.at_prefix()
@@ -111,10 +120,10 @@ impl Parser<'_> {
             Diagnostic::error(
                 "syntax.mode",
                 span,
-                format!("`{word}` goes right after the name of an argument"),
+                format!("`{word}` goes in front of a whole value"),
             )
             .note(if self.at(T::Raw) {
-                "For example `background: raw if dark { #101010 } else { #f0f0f0 }`."
+                "For example `background: raw #101010`, or in a branch `if dark { raw #101010 } else { color.surface }`."
             } else {
                 "For example `value: bind query`."
             }),
@@ -145,6 +154,9 @@ impl Parser<'_> {
             let token = self.tok;
             let raw = self.slice(token.span);
             self.bump();
+            if let Some(marks) = Marks::at_start_of(raw) {
+                return raw_string(token, raw, marks);
+            }
             let triple = raw.starts_with("\"\"\"");
             // Curly quotes are longer than one byte.
             let first = raw.chars().next().map_or(1, char::len_utf8);
@@ -156,14 +168,7 @@ impl Parser<'_> {
             } else {
                 unescaped(raw)
             };
-            return Expr {
-                span: token.span,
-                kind: ExprKind::Str(if text.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![StrPart::Text(text)]
-                }),
-            };
+            return text_expr(token.span, text);
         }
         let triple = self.tok.span.len() == 3;
         self.bump();
@@ -350,6 +355,7 @@ impl Parser<'_> {
 
     /// `[a, b]`, `[k: v]`, `[]` or `[:]`
     fn collection(&mut self) -> Expr {
+        let open = self.pos;
         let start = self.tok.span.start;
         if self.nth(1) == T::Colon && self.nth(2) == T::RBracket {
             self.bump();
@@ -366,18 +372,19 @@ impl Parser<'_> {
             if !p.starts_operand() {
                 return None;
             }
-            let first = p.expr();
+            let ctx = super::Ctx { key: true, ..p.ctx };
+            let first = p.within(ctx, Self::expr);
             if p.at(T::Colon) {
                 p.bump();
                 let value = p.expr_after("`:`");
                 if has_values {
-                    p.mixed_map(first.span);
+                    p.mixed_map(open, first.span);
                 }
                 p.pool().push((first, value));
                 return None;
             }
             if p.pool::<(Expr, Expr)>().len() > before {
-                p.mixed_map(first.span);
+                p.mixed_map(open, first.span);
                 return None;
             }
             if p.at(T::For) {
@@ -397,16 +404,14 @@ impl Parser<'_> {
         }
     }
 
+    /// In the brackets that open at `open`. The first such entry speaks for all.
     #[cold]
-    fn mixed_map(&mut self, span: mosaic_base::Span) {
+    fn mixed_map(&mut self, open: usize, span: mosaic_base::Span) {
         if self.quiet() {
             return;
         }
-        self.report(Diagnostic::error(
-            "syntax.map",
-            span,
-            "either every entry has a `key:` or none has",
-        ));
+        let message = "either every entry has a `key:` or none has";
+        self.grouped(open, Diagnostic::error("syntax.map", span, message));
     }
 
     /// `[f(x) for x in xs if c]`, from Python, at `for`.
@@ -424,7 +429,7 @@ impl Parser<'_> {
         let from = self.tok.span.start;
         let filter = (self.pos..self.tokens.len())
             .map(|i| self.tokens[i])
-            .take_while(|t| !is_closer(t.kind))
+            .take_while(|t| !is_closer(t.kind) && t.kind != T::Comma)
             .find(|t| t.kind == T::If);
         while !(is_closer(self.tok.kind) || self.at(T::Comma)) {
             self.skip_one();
@@ -506,7 +511,30 @@ impl Parser<'_> {
             },
             _ => None,
         });
+        let shows = |stmt: &Stmt| match &stmt.kind {
+            StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Call(_) => self.slice(e.span).starts_with(char::is_uppercase),
+                ExprKind::Str(_) => !is_alone,
+                ExprKind::If(_) => self.slice(e.span).contains(char::is_uppercase),
+                _ => false,
+            },
+            _ => false,
+        };
+        let shows_views = before.is_empty()
+            && (!is_alone || value.is_none())
+            && !block.stmts.is_empty()
+            && block.stmts.iter().all(shows);
         let diagnostic = match value {
+            _ if shows_views => diagnostic
+                .note("One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.")
+                .fix_edits(
+                    FixStatus::Likely,
+                    "show them with a function",
+                    vec![
+                        self.edit(span.start, span.start, "run(() => "),
+                        self.edit(span.end, span.end, ")"),
+                    ],
+                ),
             Some((e, false)) if is_alone => {
                 let new = format!("{before}{}", self.slice(e.span));
                 diagnostic.fix(
@@ -604,8 +632,10 @@ impl Parser<'_> {
         let arms = if self.at(T::LBrace) {
             self.deeper(Self::arms).unwrap_or_default()
         } else {
-            self.expected("`{` and the cases");
-            Vec::new()
+            let group = self.pos;
+            let start = self.pool::<Arm>().len();
+            self.no_brace("`{` and the cases", |p| p.arm_line(group));
+            self.take_from(start)
         };
         Expr {
             span: self.span_from(start),
@@ -613,7 +643,7 @@ impl Parser<'_> {
         }
     }
 
-    fn arms(&mut self) -> Vec<Arm> {
+    pub(super) fn arms(&mut self) -> Vec<Arm> {
         let open = self.pos;
         self.bump();
         let outer = std::mem::replace(&mut self.ctx, super::Ctx::BLOCK);
@@ -650,32 +680,37 @@ impl Parser<'_> {
                 self.unclosed(open);
                 break;
             }
-            let before = self.pos;
-            if let Some(arm) = self.beside(|p| p.arm(open)) {
-                self.pool().push(arm);
-            }
-            let ends = matches!(self.tok.kind, T::Case | T::Comma | T::Semi | T::Else)
-                || is_closer(self.tok.kind)
-                || self.tok.newline_before
-                || (!self.quiet() && self.starts_pattern() && self.arm_follows());
-            if self.pos == before || !ends {
-                if !self.quiet() {
-                    self.expected("the next `case`");
-                }
-                self.skip_line();
-                if self.pos == before && !is_closer(self.tok.kind) {
-                    self.bump();
-                }
-            }
+            self.arm_line(open);
         }
         self.ctx = outer;
         self.take_from(start)
     }
 
+    /// One arm and the end of its line, added to the pool of arms.
+    fn arm_line(&mut self, group: usize) {
+        let before = self.pos;
+        if let Some(arm) = self.beside(|p| p.arm(group)) {
+            self.pool().push(arm);
+        }
+        let ends = matches!(self.tok.kind, T::Case | T::Comma | T::Semi | T::Else)
+            || is_closer(self.tok.kind)
+            || self.tok.newline_before
+            || (!self.quiet() && self.starts_pattern() && self.arm_follows());
+        if self.pos == before || !ends {
+            if !self.quiet() {
+                self.expected("the next `case`");
+            }
+            self.skip_line();
+            if self.pos == before && !is_closer(self.tok.kind) {
+                self.bump();
+            }
+        }
+    }
+
     /// `case p if g => s` or `case p { … }`
     fn arm(&mut self, group: usize) -> Option<Arm> {
         let start = self.tok.span.start;
-        let pattern = if !self.eat(T::Case) {
+        let mut pattern = if !self.eat(T::Case) {
             self.arm_without_case(group)?
         } else if self.starts_pattern() && self.same_line() {
             self.pattern()
@@ -683,17 +718,25 @@ impl Parser<'_> {
             self.expected("a pattern after `case`");
             self.missing_pattern()
         };
+        if self.at(T::Comma) && self.same_line() {
+            pattern = self.patterns_with_commas(pattern);
+        }
         let guard = if self.at(T::If) && self.same_line() {
             self.bump();
             let ctx = super::Ctx {
                 head: true,
-                free: false,
                 guard: true,
+                ..super::Ctx::BLOCK
             };
             Some(self.beside(|p| p.within(ctx, |p| p.expr_after("`if`"))))
         } else {
             None
         };
+        let is_sign = matches!(
+            self.tok.kind,
+            T::FatArrow | T::LBrace | T::Colon | T::Arrow | T::Eq
+        );
+        let lacks_brace = !is_sign && self.lacks_brace();
         let (body, arrow) = match self.tok.kind {
             T::FatArrow => {
                 self.bump();
@@ -701,6 +744,7 @@ impl Parser<'_> {
             }
             T::LBrace => (self.beside(Self::block), false),
             T::Colon | T::Arrow | T::Eq if self.same_line() => self.odd_arm_separator(group),
+            _ if lacks_brace => (self.block(), false),
             _ => {
                 self.structural(|p| {
                     let operator = p.operator().is_some() && p.same_line();
@@ -820,6 +864,12 @@ impl Parser<'_> {
                         Diagnostic::error("syntax.expected", span, "a `render` has one size")
                             .label(first, "it is here");
                     self.report(error);
+                } else if !matches!(&at, Some(Expr { kind: ExprKind::Tuple(sizes), .. }) if sizes.len() == 2)
+                    && !self.quiet()
+                {
+                    let message =
+                        "the size of a view has a width and a height: `at (640px, 480px)`";
+                    self.report(Diagnostic::error("syntax.expected", span, message));
                 }
                 first[1] = first[1].or(Some(span));
             } else {
@@ -830,6 +880,35 @@ impl Parser<'_> {
             span: self.span_from(start),
             kind: ExprKind::Render(Box::new(Render { view, with, at })),
         }
+    }
+}
+
+/// The string `#"…"#`, whose source is `raw`.
+fn raw_string(token: Token, raw: &str, marks: Marks) -> Expr {
+    let inside = &raw[marks.len()..];
+    let inside = if token.broken {
+        // Without its end, or with too few `#`.
+        let end = inside.trim_end_matches('#');
+        end.strip_suffix(marks.quotes()).unwrap_or(inside)
+    } else {
+        &inside[..inside.len() - marks.len()]
+    };
+    let text = match marks.is_long {
+        true => line_breaks(&dedent(&[inside])[0]),
+        false => inside.to_owned(),
+    };
+    text_expr(token.span, text)
+}
+
+fn text_expr(span: Span, text: String) -> Expr {
+    let parts = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![StrPart::Text(text)]
+    };
+    Expr {
+        span,
+        kind: ExprKind::Str(parts),
     }
 }
 

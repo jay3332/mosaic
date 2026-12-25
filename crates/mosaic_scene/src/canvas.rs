@@ -13,6 +13,7 @@ use crate::fill::Filler;
 use crate::glyphs::Glyphs;
 use crate::look::text_style;
 use crate::picture::Pictures;
+use crate::pixels::Pixels;
 use crate::place::{Place, both, union};
 use crate::text::{Ink, TextPainter};
 use crate::{Font, ImageRef, Paint, Point, Size, Str, fill};
@@ -67,14 +68,17 @@ enum Step {
     /// The outline of part of a circle: center, radius, start and sweep.
     Arc(Point, f32, f32, f32, Stroke),
     Line(Point, Point, Stroke),
-    FillPath(Path, Paint),
+    FillPath(Path, FillRule, Paint),
     StrokePath(Path, Stroke),
     Text(Box<Label>),
     Image(ImageRef, Rect),
+    /// Everywhere in the drawing.
+    Pixels(Pixels),
     Save,
     Restore,
     Transform(Affine),
     Clip(Rect, f32),
+    ClipPath(Path, FillRule),
 }
 
 /// A line of text in a drawing.
@@ -221,10 +225,10 @@ impl<'a> Canvas<'a> {
     }
 
     /// Fills a path.
-    pub fn fill_path(&mut self, path: Path, paint: &Paint) {
+    pub fn fill_path(&mut self, path: Path, paint: &Paint, rule: FillRule) {
         self.want(paint);
         self.covers(path.bounds());
-        self.step(Step::FillPath(path, paint.clone()));
+        self.step(Step::FillPath(path, rule, paint.clone()));
     }
 
     /// Draws a line along a path.
@@ -273,6 +277,16 @@ impl<'a> Canvas<'a> {
         self.step(Step::Image(image, rect));
     }
 
+    /// Paints all of the drawing with a function.
+    pub fn pixels(&mut self, pixels: Pixels) {
+        let Size { width, height } = self.drawing.size;
+        for image in pixels.pictures.iter() {
+            self.pictures.want(*image);
+        }
+        self.covers(PxRect::new(0.0, 0.0, width, height));
+        self.step(Step::Pixels(pixels));
+    }
+
     /// Remembers position, turn, size and clip until `restore`.
     pub fn save(&mut self) {
         self.saved.push(self.now);
@@ -312,6 +326,13 @@ impl<'a> Canvas<'a> {
         let area = self.now.m.bounds(&rect.px());
         self.now.clip = both(&self.now.clip, &area);
         self.step(Step::Clip(rect, radius));
+    }
+
+    /// Cuts everything that follows at the edge of a path.
+    pub fn clip_path(&mut self, path: Path, rule: FillRule) {
+        let area = self.now.m.bounds(&path.bounds());
+        self.now.clip = both(&self.now.clip, &area);
+        self.step(Step::ClipPath(path, rule));
     }
 
     fn step(&mut self, step: Step) {
@@ -392,7 +413,7 @@ impl Replay<'_> {
                     path.line_to(PxPoint::new(to.x, to.y));
                     self.stroke(&path, stroke);
                 }
-                Step::FillPath(path, paint) => self.fill_path(path, paint),
+                Step::FillPath(path, rule, paint) => self.fill_path(path, *rule, paint),
                 Step::StrokePath(path, stroke) => self.stroke(path, stroke),
                 Step::Text(label) => self.text(label, scale, &upright),
                 Step::Image(image, rect) => {
@@ -402,6 +423,18 @@ impl Replay<'_> {
                         self.filler
                             .picture(self.painter, picture, &area.into(), &area, fit);
                     }
+                }
+                // It isn't known what is behind an effect in a terminal.
+                Step::Pixels(pixels) if pixels.is_effect && self.letters.is_some() => {}
+                Step::Pixels(pixels) => {
+                    let Size { width, height } = drawing.size;
+                    let area = PxRect::new(0.0, 0.0, width, height);
+                    pixels.paint(
+                        self.painter,
+                        self.filler.pictures,
+                        area,
+                        self.filler.opacity,
+                    );
                 }
                 Step::Save => {
                     self.painter.save();
@@ -421,6 +454,7 @@ impl Replay<'_> {
                 Step::Clip(rect, radius) => {
                     self.painter.clip_rrect(&RRect::uniform(rect.px(), *radius));
                 }
+                Step::ClipPath(path, rule) => self.painter.clip_path(path, *rule),
             }
         }
         for _ in saved {
@@ -440,8 +474,7 @@ impl Replay<'_> {
         self.painter.stroke_path(path, &stroke, &color.into());
     }
 
-    fn fill_path(&mut self, path: &Path, paint: &Paint) {
-        let rule = FillRule::NonZero;
+    fn fill_path(&mut self, path: &Path, rule: FillRule, paint: &Paint) {
         match paint {
             Paint::Solid(color) => {
                 let color = self.filler.color(*color);
@@ -449,7 +482,7 @@ impl Replay<'_> {
             }
             Paint::Layers(all) => {
                 for paint in all.iter().rev() {
-                    self.fill_path(path, paint);
+                    self.fill_path(path, rule, paint);
                 }
             }
             Paint::Picture(_) => {
@@ -545,13 +578,39 @@ impl Drawing {
         self.size.width = f32::NAN;
     }
 
+    /// Whether something in it is an effect.
+    pub fn sees_behind(&self) -> bool {
+        let is_effect = |step: &Step| matches!(step, Step::Pixels(pixels) if pixels.is_effect);
+        self.steps.iter().any(is_effect)
+    }
+
+    /// Whether a function paints it, and nothing else.
+    pub fn is_only_pixels(&self) -> bool {
+        matches!(self.steps[..], [Step::Pixels(_)])
+    }
+
+    /// Calls a function with every picture that it shows.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        for step in &self.steps {
+            match step {
+                Step::FillRect(_, paint, _)
+                | Step::FillCircle(_, _, paint)
+                | Step::FillPath(_, _, paint) => fill::each_image(paint, f),
+                Step::Image(image, _) => f(*image),
+                Step::Pixels(pixels) => pixels.pictures.iter().for_each(|image| f(*image)),
+                _ => {}
+            }
+        }
+    }
+
     /// Whether it shows a picture.
     pub fn shows(&self, image: ImageRef) -> bool {
         self.steps.iter().any(|step| match step {
             Step::FillRect(_, paint, _)
             | Step::FillCircle(_, _, paint)
-            | Step::FillPath(_, paint) => fill::paint_shows(paint, image),
+            | Step::FillPath(_, _, paint) => fill::paint_shows(paint, image),
             Step::Image(own, _) => *own == image,
+            Step::Pixels(pixels) => pixels.pictures.contains(&image),
             _ => false,
         })
     }

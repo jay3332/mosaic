@@ -19,7 +19,8 @@
 //!
 //! - **What is right.** The function for the processor defines the result. Kernels of integers give the same on a card, and stop for the same item: the
 //!   first one that does. If one stops there, the processor computes this item again and says why. Kernels with floating-point numbers run on a card
-//!   only after [`Kernel::nearly`], because there `float` has 32 bits.
+//!   only after [`Kernel::nearly`], because there `float` has 32 bits. If one of these stops only there, the processor computes everything, and this
+//!   kernel from then on.
 //! - **Where.** The first items of a new kernel show what it costs on the processor. If it could be worth it, the rest goes to the card, which
 //!   shows the cost there, and from then on the faster one is taken. That depends on the number of items, and on where the lists are.
 //!   [`Compute::memory`] is for remembering it until the program runs again.
@@ -73,7 +74,7 @@ pub struct Shader {
     pub pixels: Cow<'static, str>,
     /// How many words a result has.
     pub result: usize,
-    /// How many words an item has, for each parameter that is a list.
+    /// How many words an item has, for each parameter that is a list, also if it is [one for all](Arg::Whole).
     pub lists: Cow<'static, [usize]>,
     /// Whether results are the same as on the processor, to the last bit.
     pub exact: bool,
@@ -130,8 +131,8 @@ pub struct Kernel {
     nearly: bool,
     /// Stands for it in what is remembered.
     key: u64,
-    /// An item was too long for the card, so it isn't asked again.
-    is_long: Cell<bool>,
+    /// An item was too long for the card, or stopped only there, so it isn't asked again.
+    is_unfit: Cell<bool>,
 }
 
 impl Kernel {
@@ -164,12 +165,12 @@ impl Kernel {
             reference,
             nearly,
             key,
-            is_long: Cell::new(false),
+            is_unfit: Cell::new(false),
         }
     }
 
     fn may_use_card(&self, system: System) -> bool {
-        self.shader.is_for(system) && (self.shader.exact || self.nearly) && !self.is_long.get()
+        self.shader.is_for(system) && (self.shader.exact || self.nearly) && !self.is_unfit.get()
     }
 }
 
@@ -189,6 +190,8 @@ pub enum Arg {
     Each(Data),
     /// The words of one value for all items.
     Same(Rc<[u32]>),
+    /// A list that every item can read anywhere. A reference gets all of its words, as [`Column::Same`].
+    Whole(Data),
 }
 
 /// Something that computes.
@@ -209,10 +212,8 @@ pub enum Error {
     Stopped {
         /// Its position.
         at: usize,
-        /// Why: what the function for the processor gave, or what `mosaic_shader::Kernel::stop` explains if only the card stopped.
+        /// Why: what the function for the processor gave.
         code: u32,
-        /// Who says so. It is only the card if the processor would go on, because it may round in another way.
-        place: Place,
     },
 }
 
@@ -401,7 +402,9 @@ impl Compute {
         let mut items = None;
         let mut widths = Vec::new();
         for arg in &args {
-            if let Arg::Each(data) = arg {
+            if let Arg::Whole(data) = arg {
+                widths.push(data.words());
+            } else if let Arg::Each(data) = arg {
                 widths.push(data.words());
                 let first = *items.get_or_insert(data.len());
                 if first != data.len() {
@@ -515,12 +518,17 @@ impl Compute {
         Some(self.card.as_ref()?.latency())
     }
 
+    /// Keeps a line for the log.
+    fn report(&mut self, text: String) {
+        if self.reports.len() < 100 && !self.reports.contains(&text) {
+            self.reports.push(text);
+        }
+    }
+
     /// Something didn't work. After a loss, nothing on the card counts any more.
     fn trouble(&mut self, trouble: Trouble) {
         let (Trouble::Lost(text) | Trouble::Refused(text)) = &trouble;
-        if self.reports.len() < 100 && !self.reports.contains(text) {
-            self.reports.push(text.clone());
-        }
+        self.report(text.clone());
         if matches!(trouble, Trouble::Lost(_)) && self.card.is_some() {
             self.card = None;
             self.generation += 1;

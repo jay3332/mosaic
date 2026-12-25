@@ -44,10 +44,11 @@ In words: under the theme $T$, a token has the value of its nearest definition, 
 - Values may use other tokens in any order, constants, pure functions and the theme's functions. They can't use members, contexts or services.
 - The `func`s of a theme can be called only in that theme and in themes that extend it. A theme that declares a function with the same name and type replaces it.
 - A replaced token keeps its type: the new value must fit.
-- A token that is not in `Base` must have a value in every theme that the program uses. These are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
+- A token that is not in `Base` has a value in every theme: where neither the theme $T$ nor one that it extends defines it, that of the theme that adds the token, evaluated under $T$. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
+- The themes that the program uses are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
 
 #error-rule("theme.cycle")[A token needs its own value, in a theme that the program uses.]
-#error-rule("theme.missing_token")[A theme that the program uses has no value for a token that code uses.]
+#error-rule("theme.missing_token")[Code uses a token that a theme of the project adds, and a theme of the project that the program uses has no value for it, or the `app` sets no `theme`.]
 #error-rule("theme.duplicate_token")[A theme gives a token a value twice.]
 
 #example[
@@ -130,7 +131,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
-#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`, or its value doesn't fit.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`. A value that doesn't fit is a `type.mismatch`.]
 #error-rule("template.cycle")[A template uses itself, directly or through others.]
 #error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 
@@ -218,7 +219,7 @@ In words: outer before inner, arguments before templates, later before earlier, 
   table.header[Name][Stronger ones],
   [`size`], [`width`, `height`],
   [`pad`], [`pad_x` and `pad_y`, and before those `pad_start`, `pad_end`, `pad_top`, `pad_bottom`],
-  [`border`], [`border_top`, `border_end`, `border_bottom`, `border_start`],
+  [`border`], [`border_x` and `border_y`, and before those `border_start`, `border_end`, `border_top`, `border_bottom`],
 )
 
 Between two sources the order above counts, not how specific a name is: `pad` in a call wins over `pad_top` of the root view. A `pad` or `radius` gives a value to all four edges or corners.
@@ -258,5 +259,6 @@ The rule is about arguments and `set`s for `background`, `color`, `border` and i
 - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
 - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 - `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
+- In an `if`, `match` or block that is the whole argument or value of a `set`, `raw` can also stand in front of the value of a branch, and of a branch in that one. Only that value is then left alone, so in `pad: if wide { raw 7px } else { 3px }` the `3px` is pointed out.
 
 `.clear`, `.off`, `0px`, and sizes such as `width: 320px` need no `raw`. Values in a theme don't either, because this is where they belong.

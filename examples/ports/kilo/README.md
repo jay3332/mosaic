@@ -13,8 +13,8 @@ A small text editor for the terminal, with colors for C and C++ and a search tha
 | | Lines of code | Characters |
 | --- | --: | --: |
 | `kilo.c` | 987 | 20,640 |
-| `src/*.mos` without tests | 668 | 18,853 |
-| Tests in `src/*.mos` | 590 | |
+| `src/*.mos` without tests | 668 | 18,944 |
+| Tests in `src/*.mos` | 608 | |
 
 Counted the same way on both sides: no blank lines and no comments, and characters without indentation. In the original, 138 lines handle the terminal: raw mode, escape sequences, the size of the window and a buffer for one write. They have no counterpart here. Another 105 lines draw, which the views do here. On the other side, 88 lines here are in `main.mos`, for an app, a theme and a question for the file, which the original gets from the command line, and 18 lines in `view.mos` are stand-ins for files and a window, which only tests use.
 
@@ -98,9 +98,9 @@ Ctrl-C twice within a second still closes the program, whatever has changed. Tha
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-36 tests ran, and all of them passed. They cover everything in `buffer.mos`, `editor.mos`, `screen.mos`, `search.mos` and `syntax.mos`. One of them presses 2,000 keys and compares the comments with those of a file that is read again after each one.
+48 tests ran, and all of them passed. 36 of them cover everything in `buffer.mos`, `editor.mos`, `screen.mos`, `search.mos` and `syntax.mos`. One of them presses 2,000 keys and compares the comments with those of a file that is read again after each one.
 
-10 tests **have not run**: those that render `EditorView` and `Main`, because Mosaic can't run such tests yet. `mosaic check` doesn't look into tests either. A copy of these 10, written as functions and without the lines for the clock, the files and the window, has no errors.
+The other 12 render `EditorView` and `Main`: opening a file and beginning a new one, typing, saving and what goes wrong with it, the warnings before closing, the messages, the search, and a window that gets another size.
 
 The editor was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, as a terminal of 160 by 50 and of 48 by 50 cells shows it, light and dark: the question for the file, a file with colors, the search, a change and the warning before closing, saving, and a new file. All of it works. It hasn't run in a real terminal.
 

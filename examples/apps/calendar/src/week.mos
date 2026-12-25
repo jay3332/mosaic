@@ -3,6 +3,8 @@
 import agenda.{Event, Kind, Placed, agenda, arranged, time_of}
 
 const hour = 48px
+/// Left of the days, for "12:00 PM".
+const gutter = 72px
 /// Nothing is drawn lower than this many minutes would be, so that a title fits.
 const least = 25
 
@@ -18,6 +20,13 @@ export extend Kind {
     case home => color.on_warning_soft
     case friends => color.on_success_soft
     case sport => color.on_danger_soft
+  }
+  /// The same colors for a dot, where there is no room for words.
+  computed tone: Tone = match self {
+    case work => .accent
+    case home => .warning
+    case friends => .success
+    case sport => .danger
   }
 }
 
@@ -55,7 +64,7 @@ export component WeekView {
   }
 
   Column(width: .fill, height: .fill) {
-    Row(pad_start: raw 56px, border_bottom: color.line) {
+    Row(pad_start: gutter, border_bottom: color.line) {
       for day in days key day {
         Column(
           role: .button,
@@ -90,7 +99,7 @@ export component WeekView {
           }
         }
         Row(align: .start) {
-          Column(width: 56px, hidden: true) {
+          Column(width: gutter, hidden: true) {
             for h in first..<24 {
               Text(
                 Time(h).text(),
@@ -200,6 +209,7 @@ component EventBox {
   Column(
     role: .button,
     label: "${event.title}, ${event.hours}",
+    width: .fill,
     pad_x: space.xs,
     radius: radius.sm,
     clip: true,
@@ -210,9 +220,22 @@ component EventBox {
     when hovered { set shadow = shadow.md },
     on click => open(),
   ) {
-    Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
-    if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
-    if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+    // On a phone a day is 45px wide. There the title has all of the box, with a line for each
+    // 20 minutes, and half a day has only its color.
+    if self.width < 80px {
+      if self.width >= 40px {
+        Text(
+          event.title,
+          font: font.caption.semibold,
+          overflow: .ellipsis,
+          max_lines: max(event.length / 20, 1),
+        )
+      }
+    } else {
+      Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
+      if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
+      if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+    }
   }
 
   // A title is cut, and never leaves its place in the day.

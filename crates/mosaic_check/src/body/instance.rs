@@ -243,6 +243,7 @@ impl<'a> Body<'_, 'a> {
             locals: frame.locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         }
     }
 
@@ -338,7 +339,8 @@ impl<'a> Body<'_, 'a> {
 
     /// Reports `xs ?? []` for something that is loaded, whose `.value` can be `none`.
     pub(super) fn none_while_loading(&mut self, span: Span, shown: &str) {
-        let message = format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
+        let message =
+            format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
         let mut diagnostic =
             Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(span));
         if self.has_last_value(self.c.text(span)) {
@@ -450,7 +452,13 @@ impl<'a> Body<'_, 'a> {
                         (start + colon) as u32,
                         (start + equals) as u32,
                     );
-                    diagnostic.fix(FixStatus::Certain, "leave out the type", written, " ")
+                    // The type of what is loaded is there to be read. Another one says that something else is wrong.
+                    let status = if want == value_ty {
+                        FixStatus::Certain
+                    } else {
+                        FixStatus::Likely
+                    };
+                    diagnostic.fix(status, "leave out the type", written, " ")
                 }
                 None => diagnostic,
             });

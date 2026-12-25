@@ -21,14 +21,15 @@ mod loads;
 mod made;
 mod nodes;
 mod pieces;
+mod pixel;
 mod plan;
 mod reach;
 mod reads;
 mod remove;
 mod site;
 mod structs;
-mod testing;
 mod style;
+mod testing;
 mod text;
 mod themed;
 
@@ -86,7 +87,16 @@ impl<'c, 'p> Views<'c, 'p> {
         let program = cx.program;
         let reached = reach::reach(cx, &roots);
         let mut names = cx.names.clone();
-        for name in ["themes", "constants", "files", "windows", "app", "main", "tests", "all_tests"] {
+        for name in [
+            "themes",
+            "constants",
+            "files",
+            "windows",
+            "app",
+            "main",
+            "tests",
+            "all_tests",
+        ] {
             names.reserve(name);
         }
         let mut styles = Styles::new(program);
@@ -136,8 +146,14 @@ impl<'c, 'p> Views<'c, 'p> {
         let members = (program.services.iter())
             .map(|service| {
                 let cells = service.cells.iter().map(|(name, _)| name.as_str());
-                let methods = (service.methods.iter())
-                    .map(|m| program.funcs[*m].name.as_str().rsplit('.').next().unwrap_or(""));
+                let methods = (service.methods.iter()).map(|m| {
+                    program.funcs[*m]
+                        .name
+                        .as_str()
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or("")
+                });
                 let mut all = crate::types::layout::members(cells.chain(methods));
                 let methods = all.split_off(service.cells.len());
                 (all, methods)
@@ -388,7 +404,14 @@ impl Host for Views<'_, '_> {
         out: Option<&str>,
     ) -> Option<(String, Fx)> {
         let pointer = self.whole(&mut fun.needs, service)?;
-        self.service_call(fun, service, method, args, Some(out.unwrap_or("")), &pointer)
+        self.service_call(
+            fun,
+            service,
+            method,
+            args,
+            Some(out.unwrap_or("")),
+            &pointer,
+        )
     }
 
     fn intrinsic<'q>(

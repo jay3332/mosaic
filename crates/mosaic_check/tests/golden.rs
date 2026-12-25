@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{apply, check_all, project, sound};
+use common::{apply, check_all, project, same_with_less, sound};
 use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_check::Project;
 
@@ -114,6 +114,7 @@ fn run(case: &Case) -> (String, Vec<String>) {
     let checked = check_all(&project);
     let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
+    problems.extend(same_with_less(&project, &checked).err());
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         fixes_help(&project, &case.code, &checked.diagnostics, &mut problems);
     } else {

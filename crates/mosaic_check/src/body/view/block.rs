@@ -172,11 +172,17 @@ impl<'a> Body<'_, 'a> {
                     // Nothing was evaluated to find it.
                     self.leave();
                     self.c.index.types.push((e.span, TypeTable::VIEW));
+                    let marks = self.c.diagnostics.len();
                     self.use_component(id, given, out);
+                    self.is_for_package(id, given, marks);
                     return;
                 }
-                let value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
+                let marks = self.c.diagnostics.len();
+                let mut value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
                 self.c.index.types.push((e.span, value.ty));
+                if self.hides_component(call, value.ty, marks) {
+                    value = self.error(e.span);
+                }
                 self.shown_value(value, e, out);
             }
             _ => {
@@ -382,8 +388,7 @@ impl<'a> Body<'_, 'a> {
         self.enter(Ret::Nothing, false);
         let from = self.names.len();
         let reported = self.c.diagnostics.len();
-        let lowered =
-            self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
+        let lowered = self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
         if !has_else {
             self.must_always_match(pattern, &lowered, found, true);
         }
@@ -413,6 +418,7 @@ impl<'a> Body<'_, 'a> {
                     locals: locals.clone(),
                     expr: Expr::new(ExprKind::Match(Box::new(whole), vec![arm]), ty, span),
                     deps: Default::default(),
+                    needs_size: false,
                 }
             };
             let cell = self.block_cell(block, name, ty, CellKind::Let(code));
@@ -619,6 +625,7 @@ impl<'a> Body<'_, 'a> {
                 None => (None, None),
             };
             let is_right = value.is_some();
+            let is_counted = range.is_some() || value.as_ref().is_some_and(|v| b.are_indices(v));
             let value = value.unwrap_or_else(|| b.error(iter.span));
             let value = b.end_code(value);
             let (comp, outer) = b.here();
@@ -629,7 +636,7 @@ impl<'a> Body<'_, 'a> {
             if !is_right {
                 return;
             }
-            if key.is_none() && range.is_none() {
+            if key.is_none() && !is_counted {
                 let of = &b.c.program.comps[comp];
                 let names = of.blocks[body].params.iter().map(|cell| {
                     let cell = &of.cells[*cell];
@@ -653,6 +660,14 @@ impl<'a> Body<'_, 'a> {
             });
         });
         self.flow.back(before);
+    }
+
+    /// Whether a value is `items.indices` of a list: each number is its own position, as in a range.
+    fn are_indices(&self, value: &Expr) -> bool {
+        let ExprKind::Call(func, ..) = value.kind else {
+            return false;
+        };
+        self.c.program.funcs[func].name == "List.indices" && self.c.is_std_func(func)
     }
 
     /// Notes that the names in a block stand for items, which are copies.
@@ -703,7 +718,10 @@ impl<'a> Body<'_, 'a> {
         };
         let provided = match def {
             Def::Context(_) => None,
-            Def::Service(service) => self.provided(service, value, name),
+            Def::Service(service) => {
+                self.c.implemented.push((name, service));
+                self.provided(service, value, name)
+            }
             Def::Error => {
                 self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                 None
@@ -887,7 +905,7 @@ fn without_parens(e: &ast::Expr) -> &ast::Expr {
 /// Whether an expression looks like a view or a text, and not like a condition.
 fn is_shown(e: &ast::Expr) -> bool {
     match &without_parens(e).kind {
-        ast::ExprKind::Str(_) => true,
+        ast::ExprKind::Str(_) | ast::ExprKind::Raw(_) => true,
         ast::ExprKind::Call(call) => match &call.callee.kind {
             ast::ExprKind::Name(name) => name.as_str().starts_with(char::is_uppercase),
             ast::ExprKind::Member { name, .. } => {

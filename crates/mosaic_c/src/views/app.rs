@@ -12,9 +12,9 @@ use mosaic_ir::{
 use super::Views;
 use super::plan::Plan;
 use super::text::Text;
+use crate::code::quoted;
 use crate::context::Cx;
 use crate::exports::Exports;
-use crate::code::quoted;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
 use crate::testing::Tests;
@@ -39,7 +39,11 @@ impl Roots {
     pub fn app_of(program: &Program) -> Self {
         Self {
             is_app: true,
-            main: program.app.is_none().then(|| main_component(program)).flatten(),
+            main: program
+                .app
+                .is_none()
+                .then(|| main_component(program))
+                .flatten(),
             funcs: Vec::new(),
             tests: None,
             exports: None,
@@ -48,7 +52,10 @@ impl Roots {
 
     /// A program that runs its tests: what [`crate::testing::prepare`] gave.
     pub fn tests_of(tests: Tests) -> Self {
-        let funcs = tests.all.iter().flat_map(|test| [Some(test.func), test.around]);
+        let funcs = tests
+            .all
+            .iter()
+            .flat_map(|test| [Some(test.func), test.around]);
         Self {
             is_app: true,
             main: None,
@@ -89,12 +96,16 @@ impl Roots {
         }
         // An app without windows has one that shows its current route.
         let mut comps = program.comps.iter_enumerated();
-        let router = comps.find(|(_, comp)| comp.name.as_str().rsplit('.').next() == Some("Router"));
+        let router =
+            comps.find(|(_, comp)| comp.name.as_str().rsplit('.').next() == Some("Router"));
         router.into_iter().map(|(comp, _)| (comp, None)).collect()
     }
 
     pub(super) fn comps(&self, program: &Program) -> impl Iterator<Item = CompId> {
-        let exported = self.exports.iter().flat_map(|exports| exports.comps.clone());
+        let exported = self
+            .exports
+            .iter()
+            .flat_map(|exports| exports.comps.clone());
         let windows = self.windows(program).into_iter().map(|(comp, _)| comp);
         windows.chain(exported.collect::<Vec<_>>())
     }
@@ -153,7 +164,9 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     let mut find = Find(program, vec![false; program.themes.len()]);
     read::walk_program(&mut find, program);
     if app.is_none() {
-        base_themes(program).into_iter().for_each(|theme| find.1[theme] = true);
+        base_themes(program)
+            .into_iter()
+            .for_each(|theme| find.1[theme] = true);
     }
     find.1
 }
@@ -202,7 +215,13 @@ impl<'c, 'p> Views<'c, 'p> {
         let version = app.map_or("", |app| app.version.as_str());
         let base = base_themes(program);
         let themes = app.map_or([base[0], base[0], base[1], base[1]], |app| {
-            [app.theme, app.dark_theme, app.terminal_theme, app.terminal_dark_theme].map(Idx::index)
+            [
+                app.theme,
+                app.dark_theme,
+                app.terminal_theme,
+                app.terminal_dark_theme,
+            ]
+            .map(Idx::index)
         });
         let fidelity = match app.map(|app| app.fidelity).unwrap_or_default() {
             Fidelity::Native => 0,
@@ -245,7 +264,11 @@ impl<'c, 'p> Views<'c, 'p> {
             "(const void *const *)constants",
         );
         let themes = or_null(!program.themes.is_empty(), "themes");
-        let main = if has_tests { "mos_test_main(&app, &all_tests" } else { "mos_main(&app" };
+        let main = if has_tests {
+            "mos_test_main(&app, &all_tests"
+        } else {
+            "mos_main(&app"
+        };
         let windows = or_null(windows > 0, "windows");
         _ = write!(
             text,
@@ -275,7 +298,13 @@ impl<'c, 'p> Views<'c, 'p> {
         let program = self.cx.program;
         let mut text = String::new();
         for (service, method, field, params, args) in [
-            ("router", "push", "push", "mos_frame *window, mos_str path", ["path"].as_slice()),
+            (
+                "router",
+                "push",
+                "push",
+                "mos_frame *window, mos_str path",
+                ["path"].as_slice(),
+            ),
             ("time_zone", "travelled", "travelled", "void", &[]),
         ] {
             let found = program.services.iter_enumerated().find(|(id, s)| {
@@ -283,14 +312,21 @@ impl<'c, 'p> Views<'c, 'p> {
                     && !self.implementations[*id].is_empty()
             });
             let Some((id, of)) = found else { continue };
-            let at = of.methods.iter().position(|m| {
-                program.funcs[*m].name.as_str().rsplit('.').next() == Some(method)
-            });
+            let at = of
+                .methods
+                .iter()
+                .position(|m| program.funcs[*m].name.as_str().rsplit('.').next() == Some(method));
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
             // Each window of a test can have its own.
-            let place = if field == "push" { "window, 0" } else { "NULL, 0" };
-            let Some(pointer) = self.found(&mut needs, id, place) else { continue };
+            let place = if field == "push" {
+                "window, 0"
+            } else {
+                "NULL, 0"
+            };
+            let Some(pointer) = self.found(&mut needs, id, place) else {
+                continue;
+            };
             let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {
                 continue;
             };
@@ -325,7 +361,12 @@ impl<'c, 'p> Views<'c, 'p> {
             ];
             for (arg, value) in window.into_iter().flat_map(|w| &w.args) {
                 let mut before = Vec::new();
-                let value = self.cx.initial(&mut t.needs, &mut before, "window", super::style::bare(value));
+                let value = self.cx.initial(
+                    &mut t.needs,
+                    &mut before,
+                    "window",
+                    super::style::bare(value),
+                );
                 before.iter().for_each(|line| text.push_str(line));
                 parts.push(format!(".{arg} = {value}"));
             }

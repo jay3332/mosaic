@@ -2,6 +2,8 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
+`mosaic build` makes pages for the web, apps for the system that you are on, and programs for terminals. All of it is being tested. Building for another system than your own, phones, `mosaic prove`, `mosaic bench`, `why` and `diff` are being written.
+
 ## Describe the program
 
 ```mosaic
@@ -23,13 +25,17 @@ component Home {
 
 `id` is a name that no other program in the world has. Take a web address of yours and turn it around. Phones and computers use it to know that a new version belongs to the old one, so don't change it later.
 
+`targets` are the systems on which it should run. `mosaic check` warns you if something can't work on one of them, such as a map that exists only for the web.
+
 ## Build
 
 | Command | Makes |
 |---|---|
 | `mosaic build --target web` | A folder `dist` with HTML, CSS and a little JavaScript. Any web server can deliver it |
-| `mosaic build` | A program for the system that you are on: one file, nothing else needed |
-| `mosaic build --target windows-x64` | One for another system: `macos-arm64`, `linux-x64`, `ios`, `android` and others |
+| `mosaic build --target macos` | An app and a disk image to give away. On a Mac |
+| `mosaic build --target windows`, or `linux` | A program for that system, on a computer that has it |
+| `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
+| `mosaic build` | All targets of the `app` that can be built on this computer |
 
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 
@@ -43,15 +49,13 @@ A program can look like the system that it runs on, or the same on all of them. 
 | `.balanced` | Your theme everywhere, with letters drawn by the system. The usual choice |
 | `.exact` | The same pixels everywhere. For charts, games and drawings. On the web, everything is on a canvas then |
 
-If only one part has to be exact, put it into `Exact { … }`.
-
-What a program *does* is the same in all three, on all systems.
+For one part alone, `Exact { … }` is planned. What a program *does* is the same in all three, on all systems.
 
 If you must know on what you are running, `system.platform()` says so. You need it rarely. Ask for the width with `self.width` rather than for a phone, because windows on large screens can be narrow too.
 
 ## In a terminal
 
-Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors stay, round corners and shadows go away. If your program can be used with the keyboard alone, it is ready for this.
+Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this.
 
 ## Small or fast
 
@@ -61,13 +65,14 @@ Programs are fast without much thought, because only what depends on a change is
 
 1. Measure. `mosaic bench` shows how long a frame takes, and `mosaic why App --updates 'click button "Add"'` which views are updated and why.
 2. Is a list long? Then `Column(lazy: true)` in a `Scroll`, as in [chapter 6](06-lists.md).
-3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done when something has changed.
+3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done again when what it reads has changed.
 4. Is it really a calculation over many numbers, such as a filter for pictures? That is what a `kernel` is for: a simple formula, and a fast version that is checked against it. See [section 15 of the language](../design/language.md#15-kernels).
 
 ## Before you give it away
 
-- `mosaic check --strict`, `mosaic test` and `mosaic prove`.
-- Try it once with the keyboard alone, once in the dark, once as narrow as it goes, and once with a text twice as large: `mosaic run --text-scale 2`.
+- `mosaic check`, `mosaic test` and `mosaic prove`.
+- `mosaic tree --size 320,1280x800 --dark both`, and once more with `--text-scale 2`. It lists what people will have trouble with in a narrow window, in the dark, and with a text twice as large.
+- Try it once with the keyboard alone.
 - `mosaic diff` shows what behaves differently since the last version. At the top are things that changed although you didn't touch them.
 
 ---

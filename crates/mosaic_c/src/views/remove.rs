@@ -2,7 +2,6 @@
 
 use std::fmt::Write;
 
-
 use super::frame::Writer;
 use super::nodes::{ROOT, node_ref};
 use super::plan::{
@@ -37,7 +36,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Takes a branch away. Its fields are 0 afterwards.
-    pub(super) fn remove_branch(&mut self, t: &mut Text<'v, 'c, 'p>, views: &'v [Piece<'p>], is_root: bool) {
+    pub(super) fn remove_branch(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        views: &'v [Piece<'p>],
+        is_root: bool,
+    ) {
         self.remove_contents(t, views, Some("nodes"));
         self.nodes_disappear(t, views);
         if is_root {
@@ -46,7 +50,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let nodes = top_nodes(views);
         let text = t.aside(1, |t| {
             for node in nodes {
-                t.line(&format!("mos_node_remove({});", node_ref(&node.name, false)));
+                t.line(&format!(
+                    "mos_node_remove({});",
+                    node_ref(&node.name, false)
+                ));
             }
         });
         t.braces("if (nodes)", &text);
@@ -207,13 +214,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// The cases for the views in a list, each falling through to the next. Ends after the first node, behind which nobody asks.
     /// `is_ended` is whether something ended before the list, so that only a `case` gets into it.
-    fn cases(
-        &self,
-        views: &[Piece<'p>],
-        var: &str,
-        mut is_ended: bool,
-        out: &mut String,
-    ) -> bool {
+    fn cases(&self, views: &[Piece<'p>], var: &str, mut is_ended: bool, out: &mut String) -> bool {
         for piece in views {
             match piece {
                 Piece::Node(node) => {
@@ -297,13 +298,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The cases for what is in the branches of these views.
-    fn branch_cases(
-        &self,
-        views: &[Piece<'p>],
-        var: &str,
-        out: &mut String,
-        goes_on: &mut bool,
-    ) {
+    fn branch_cases(&self, views: &[Piece<'p>], var: &str, out: &mut String, goes_on: &mut bool) {
         for piece in views {
             match piece {
                 Piece::Choice(choice) => {
@@ -373,7 +368,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 Piece::For(each) => {
                     let list = if each.lazy { ".each" } else { "" };
-                    t.line(&format!("mos_each_nodes(&{var}->{}{list}, each);", each.name));
+                    t.line(&format!(
+                        "mos_each_nodes(&{var}->{}{list}, each);",
+                        each.name
+                    ));
                 }
                 Piece::Slot(slot) => t.line(&format!(
                     "mos_frame_nodes({var}->{}.shown, each);",
@@ -383,7 +381,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
         }
     }
-
 }
 
 /// Ends a list of cases with a statement that leaves it.

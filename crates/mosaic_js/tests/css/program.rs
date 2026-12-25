@@ -144,6 +144,7 @@ impl Types {
             ("tracking", float),
             ("italic", TypeTable::BOOL),
             ("tabular", TypeTable::BOOL),
+            ("ligatures", TypeTable::BOOL),
         ];
         let font = b.strukt("Font", &[], &font);
         let font = b.struct_ty(font);
@@ -300,6 +301,7 @@ impl Types {
                     px(rng.pick(&[0.0, 0.0, 1.0])),
                     boolean(rng.chance(20)),
                     boolean(rng.chance(20)),
+                    boolean(rng.chance(80)),
                 ];
                 make(ExprKind::Struct(parts), self.font)
             }
@@ -371,7 +373,7 @@ impl Made {
             ..
         } = maker;
         Self {
-            program: b.finish(),
+            program: written_down(b),
             main,
             cells,
             nights,
@@ -733,4 +735,11 @@ fn attr(prop: PropId, value: Expr) -> Attr {
         prop,
         value: Code::constant(value),
     }
+}
+
+/// A program that doesn't go through `mono`, with what its text says about sizes.
+fn written_down(b: Builder) -> Program {
+    let mut program = b.finish();
+    mosaic_ir::text::record(&mut program);
+    program
 }

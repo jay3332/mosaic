@@ -70,7 +70,8 @@ pub fn local(text: &str) -> String {
 pub fn property(text: &str) -> String {
     let mut name = local(text);
     let ours = [
-        "b", "before", "cx", "dress", "given", "of", "on", "out", "parent", "pos", "self", "up", "v",
+        "b", "before", "cx", "dress", "given", "of", "on", "out", "parent", "pos", "self", "up",
+        "v",
     ];
     if ours.contains(&name.as_str()) {
         name.push('_');

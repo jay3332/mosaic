@@ -98,6 +98,7 @@ impl Runtime {
     /// Makes a frame of a window at a time of its own clock.
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
+        self.frame_count += 1;
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {
@@ -105,7 +106,25 @@ impl Runtime {
                 "what the program does after a layout leads to another layout, without an end";
             self.stop(Trap::new(Code::TurnEndless, message).in_turn(|| "a frame".to_owned()));
         }
+        if self.images.are_many() {
+            self.forget_pictures();
+        }
         frame
+    }
+
+    /// Frees the pictures that the program has made and that no window shows any more.
+    fn forget_pictures(&mut self) {
+        let mut shown = std::collections::HashSet::new();
+        for window in &self.windows {
+            window.scene.each_image(&mut |image| {
+                shown.insert(image);
+            });
+        }
+        for image in self.images.forget(&shown) {
+            for window in &mut self.windows {
+                window.scene.set_image(image, None);
+            }
+        }
     }
 
     /// Something happened to a window, such as a key press. False if nothing in it had a use for this.
@@ -199,13 +218,12 @@ impl Runtime {
         }
     }
 
+    /// An instance has a new size in a direction that it uses.
     fn sized(&mut self, scope: &Rc<Scope>, size: Size) {
         let inst = scope.inst();
         let size = (f64::from(size.width), f64::from(size.height));
         let is_first = !inst.is_sized.replace(true);
-        if inst.size.replace(size) == size && !is_first {
-            return;
-        }
+        inst.size.set(size);
         inst.size_changed.set(self.now.next());
         super::changes::mark(scope, &scope.plan.size_readers);
         if is_first {
@@ -213,6 +231,8 @@ impl Runtime {
                 scope.flag(Flags::LOADS);
             }
             self.just_sized.push(scope.clone());
+        } else {
+            inst.resized_in.set(self.frame_count);
         }
     }
 
@@ -288,6 +308,15 @@ impl Host for Runtime {
         };
         if self.stopped.is_some() {
             return;
+        }
+        let pixels = match &view.inner {
+            Some(inner) => self.pixels(inner, size),
+            None => Ok(None),
+        };
+        match pixels {
+            Ok(Some(pixels)) => return canvas.pixels(pixels),
+            Ok(None) => {}
+            Err(trap) => return self.stop(trap.in_turn(|| "a drawing".to_owned())),
         }
         let side = |side: f32| Value::Float(f64::from(side));
         let mut args = [

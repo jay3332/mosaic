@@ -159,7 +159,7 @@ pub fn generate(
     if options.prerender && options.entry == Entry::App {
         return with_screens(program, sources, options);
     }
-    let (mut script, page) = script(program, options)?;
+    let (mut script, page) = script(program, sources, options)?;
     make_small(&mut script, options);
     let mut output = files(&script, sources, options);
     if let Some(mut page) = page {
@@ -182,9 +182,14 @@ const START: &str = "<script type=module src=app.js></script>";
 const TESTS_START: &str = "<script type=module>import * as program from './app.js'; globalThis.program = program</script>";
 
 /// The script, which isn't small yet, and what all pages have.
-fn script(program: &Program, options: &Options) -> Result<(Script, Option<Page>), Vec<Missing>> {
+fn script(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    options: &Options,
+) -> Result<(Script, Option<Page>), Vec<Missing>> {
     let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
+    g.sources = sources;
     match &options.entry {
         Entry::App => g.app(),
         Entry::Tests => g.tests(),
@@ -220,7 +225,7 @@ fn with_screens(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
-    let (mut script, page) = script(program, options)?;
+    let (mut script, page) = script(program, sources, options)?;
     let mut page = page.expect("an app has pages");
     let routes = program.app.iter().flat_map(|app| &app.routes);
     let has_names = |route: &str| route.contains(['*', ':']);

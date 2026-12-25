@@ -96,7 +96,7 @@ SwiftUI decides by type too, with a type of its own (`LocalizedStringKey`): ther
 - An entry with `""` counts as missing.
 - **A component and a text of one word can have the same name**, `Settings`, and TOML has only one key for both. `[Settings]` is the component then, and in it the key `""` stands for the text `Settings` itself, wherever it is. Tools write that by themselves.
 - In languages without spaces, `$countファイル` would be a hole named `countファイル`. The checker knows that the text has `$count`, and the fix `${count}ファイル` is certain.
-- **Packages bring their own files**, and so does the library: `Cancel`, `Previous month`, `Choose a date`. A program gets those of its languages, and may replace one: `[Dialog]` and `"Cancel" = "Doch nicht"`. With `language = "de"` and no other file, a program written in German gets the library's German texts and German dates.
+- **Packages bring their own files**, and so does the library: `Cancel`, `Previous month`, `Choose a year`. A program gets those of its languages, and may replace one: `[Dialog]` and `"Cancel" = "Doch nicht"`. With `language = "de"` and no other file, a program written in German gets the library's German texts and German dates.
 
 **Why TOML.** `mosaic.toml` has it already, a text is one line, and nothing in it needs explaining. Translators' tools work with it: `translate-toolkit`, which Weblate uses, reads the files above and changes single entries without touching comments, order and inline tables (tried with 3.21.4, for both of its TOML formats).
 For all others there is `mosaic languages --export de.po`, or `.xliff`, and `--import`, both without loss.
@@ -122,7 +122,8 @@ For all others there is `mosaic languages --export de.po`, or `.xliff`, and `--i
 
 - Forms are `zero one two few many other` with the rules of the language, and exact numbers, which come first. Each language has the forms that it needs: Japanese one, English two, Arabic six. What only fractions need (`other` in Russian) can be left out for a whole number.
 - With several numbers, the hole is named: `"$done of $count files" = { "$count" = { one = "…", other = "…" } }`. This can be nested.
-- `${size.text(digits: 1)}` and `${n.compact()}` count too, as they are shown: "1.0 stars", not "1.0 star".
+- `${size.text(digits: 1)}` and `${n.compact()}` count too, as they are shown: "1.0 stars", not "1.0 star". So the forms that a text needs go by how its number is shown: `$views` in French needs `one` and
+  `other`, and `${views.compact()}` also `many`, for "1,2 million".
 - A program in one language needs none of this: `match count { case 1 => "1 file"  case _ => "$count files" }`. If it is translated later, both texts are, and the second may have forms.
 
 **Gender.** Many languages need to know who somebody is where English doesn't. `by` gives a text something to choose by, and does nothing else:
@@ -268,26 +269,28 @@ Nothing of this appears in a program without a folder `languages` and without `l
 
 | Code | | Finds |
 | --- | --- | --- |
-| `language.missing` | warning | Texts without a translation, as one message for each language: "3 of 214 texts aren't in German", with their places. While it is missing, the text of the program is shown |
+| `language.missing` | warning | Texts without a translation, as one message for each language: "3 of 214 texts aren't in German", with their places. While it is missing, the text of the program is shown. A translation with a mistake has its own message, and isn't among them |
 | `language.unused` | warning | An entry whose text isn't in the program. If one is missing that is nearly the same, both are named together. If only the name of a hole changed, the fix is certain |
 | `language.hole` | error | A hole that the text doesn't have. A warning if one was left out |
-| `language.form` | error | A form that the language doesn't have (`few` in German), or a missing one (Russian without `many`). When a text has forms in one language, those that need them must have them too. Japanese doesn't, because there one text is right for all numbers |
-| `language.plain` | warning | A literal that is shown, but goes through a `string` on its way: "Make `title` a `Words`", as a certain fix, or `raw` |
+| `language.form` | error | A form that the language doesn't have (`few` in German), or a missing one (Russian without `many`). When a text has forms in one language, those that need them must have them too. Japanese doesn't, because there one text is right for all numbers. The message has the first numbers of a form, as the text shows them: "Russian needs the form `few`, for 2, 3, 4, …" |
+| `language.plain` | warning | A literal that is shown, but goes through a `string` on its way: "Make `title` a `Words`", as a fix that somebody has to look at, because `raw` before the text can be meant as well |
 | `language.pieces` | warning | A sentence made of parts, such as `"Delete " + kind`, or a literal in a hole. The order of words differs between languages |
 | `language.number` | warning | A `float`, `Date`, `Time` or `Duration` in a hole of a text without `text()`, `money()`, … |
+| `language.by` | error | A `by` that doesn't stand directly after a text in quotes, or whose value is neither a `bool` nor an enum without values |
 | `language.mark` | error | A `<1>` that isn't closed or that the text doesn't have |
 | `language.unknown` | error | A file for a language that CLDR doesn't know, with the nearest names |
 
-**Texts that don't fit in German.** The prover takes the width of a literal as it is. With translations, that width is one of several: `mosaic check --strict` proves `fits` for every language that the program has, and a counterexample says which: "in German, *Benachrichtigungen* needs 148px and has 120px". `given locale.language == "en"` narrows it.
+**Texts that don't fit in German.** `mosaic check --strict` and `mosaic prove` prove every statement for all languages that the program has, and an example says which one it is in: "the language is `de`". `given locale.language == "en"` narrows it.
+The prover knows what each language writes, so `fits` is refuted for the one long word in German and holds for the rest. How wide a word is depends on the font, as in [proving.md](proving.md).
 
 ## 9 Tools and tests
 
 | Command | Does |
 | --- | --- |
-| `mosaic languages` | For each language: how many texts it has, what is missing, unused, and what it adds to the program |
-| `mosaic languages de` | What is missing in German, with what a translator needs to know: the text, the component, the role ("a button in `SaveBar`"), its neighbors, and what was there before when a text changed. `--json` for agents |
-| `mosaic languages --add de` | Makes the file, with all texts and empty translations |
-| `mosaic languages --tidy` | Takes out what isn't used |
+| `mosaic languages` | For each language: how many texts it has, what is missing and what is unused. With step 4 of chapter 10 also what it adds to the program |
+| `mosaic languages de` | What is missing in German, with what a translator needs to know: the text, the component, the role ("a button in `SaveBar`"), its neighbors, the forms with the numbers they are for, and what was there before when a text changed. `--json` for agents |
+| `mosaic languages --add de` | Makes the file, with all texts and empty translations. If there is one, only what it lacks is added, and everything else stays as somebody wrote it |
+| `mosaic languages --tidy` | Takes out what isn't used. What is close to a text without a translation stays, because it was that text before somebody changed it, and its translation is nearly right |
 | `mosaic languages --export de.po`, `--import de.po` | The same for `.xliff`, with places, roles and pictures for the translator |
 | `--locale de` | For `run`, `render`, `tree`, `try` and `test`. `--locale all` puts all languages into one labeled picture |
 | `--locale long` | Åll tèxts ŵith åccents, and a third longer: shows what isn't translated yet and where there is too little room, before a single translation exists |
@@ -309,7 +312,7 @@ Each step is useful without the next.
 2. **The library**: `Locale`, `text`, `money`, …, `ago`, `listed`, and the dates in `std/ui`. With it, every program has right dates and numbers, translated or not. *Done,* for the
    interpreter, scripts, native programs and the prover. Only the name `locale` isn't known to the checker yet: until then it is `Locale.current()`.
 3. **Texts**. The files are read, compared and changed by `mosaic_locale::files`. `mosaic check`, `mosaic fix` and editors know them, and find every mistake for which the texts of the
-   program aren't needed. *Done.* What is left: `Words` and `raw "…"` in the checker, the messages of chapter 8 that need the texts, `mosaic languages`. A text with translations becomes a `match` over the language in the IR, with the holes evaluated before it. So all generators can do it from the first day, and `mono` and `opt` see ordinary code.
+   program aren't needed. `Words` and `raw "…"` are in the checker, with all messages of chapter 8 and `mosaic languages`. A text with translations becomes a `match` over the language in the IR, with the holes evaluated before it. So all generators can do it from the first day, and `mono` and `opt` see ordinary code. *Done.*
 4. **Files for each language on the web**, and tables of texts in native programs: a node `Message` in the IR instead of the `match`. Only then a program with twenty languages is small.
 5. **The library's own texts**: about 40, in as many languages as somebody can vouch for.
 6. **Sorting**, `--export`, `--locale long`, proofs with several widths, bundles.
@@ -347,8 +350,8 @@ numbers, what `by` chooses from, and what it is for. Everything else needs only 
 | Where | What |
 | --- | --- |
 | `mosaic.toml` | `language`: the language that the program is written in, English without it |
-| `mosaic_check` | `Package::language` and `Package::languages`, the files next to `mosaic.toml`. They set `Program::languages`: its own first, then those of the files |
-| `mosaic_ir` | `Environment("locale")`: the tag of the locale that fits the person best, among those of the program. `Program::languages`. Later `ExprKind::Message { message, values, locale }` and `Program::messages` |
+| `mosaic_check` | `Package::language` and `Package::languages`, the files next to `mosaic.toml`. They set `Program::languages`: its own first, then those of the files. `Checked::texts` and `Checked::translations` for tools |
+| `mosaic_ir` | `App::titles` and `Window::titles`: the title in each language where it differs, for the system and for stores. `Environment("locale")`: the tag of the locale that fits the person best, among those of the program. `Program::languages`. Later `ExprKind::Message { message, values, locale }` and `Program::messages` |
 | Intrinsics about a locale | `locale.current`, `locale_tag`, `locale_name`, `locale_right_to_left`, `locale_has_24_hours`, `locale_first_weekday`, `locale_is_weekend` |
 | Intrinsics that write, with a tag as their last argument | `number_text`, `percent_text`, `compact_text`, `money_text`, `unit_text`, `duration_text`, `list_text`, `date_text`, `dates_text`, `time_text`, `times_text`, `moment_text`, `weekday_text`, `month_text`, `ago_text`, `days_ago_text` |
 | Others | `read_number`; `decimal` and `money_digits`, which are the same in every language. Later `plural_form` and `sort_key` |

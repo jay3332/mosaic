@@ -1,7 +1,7 @@
 //! What is filled: boxes with some lines, frames, and the areas of drawings.
 
 use mosaic_abi::{Anchor, NodeKind, PropId};
-use mosaic_scene::{Cap, Paint, Path, Point, Rect, Size, Stroke, Value};
+use mosaic_scene::{Cap, FillRule, Paint, Path, Point, Rect, Size, Stroke, Value};
 
 use mosaic_tui::{Capabilities, Depth};
 
@@ -222,7 +222,11 @@ fn drawings_in_few_colors() {
                 }
             }
             area.close();
-            canvas.fill_path(area, &Paint::Solid(blue & 0xffff_ff00 | 0x38));
+            canvas.fill_path(
+                area,
+                &Paint::Solid(blue & 0xffff_ff00 | 0x38),
+                FillRule::NonZero,
+            );
         }));
         world.add(&view(NodeKind::Canvas).size(320.0, 160.0));
         world.check();

@@ -2,9 +2,9 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{Idx, IndexVec, Span};
+use mosaic_base::{BitSet, Idx, IndexVec, Span};
 
-use super::constants::{global_order, globals_of};
+use super::constants::{LARGEST, global_order, globals_of};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
@@ -47,7 +47,10 @@ pub enum Outcome {
 pub struct Evaluator<'a> {
     program: &'a Program,
     globals: Vec<Option<Value>>,
+    /// Constants that were evaluated, whatever came out.
+    seen: BitSet,
     most: u64,
+    language: Option<&'a str>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -57,8 +60,16 @@ impl<'a> Evaluator<'a> {
         Self {
             program,
             globals: vec![None; program.globals.len()],
+            seen: BitSet::new(),
             most,
+            language: None,
         }
+    }
+
+    /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
+    pub fn in_language(mut self, tag: &'a str) -> Self {
+        self.language = Some(tag);
+        self
     }
 
     /// The value of some code, and what came out of evaluating it.
@@ -73,7 +84,16 @@ impl<'a> Evaluator<'a> {
         prepare: &(dyn Fn(&mut Eval<'_>) + Sync),
         run: &(dyn Fn(&mut Eval<'_>) -> super::eval::Result + Sync),
     ) -> (Outcome, Option<Value>) {
-        let (eval, result) = Eval::constant(self.program, &self.globals, self.most, prepare, run);
+        let (eval, result) = Eval::constant(
+            self.program,
+            &self.globals,
+            self.most,
+            |eval| {
+                eval.language = self.language;
+                prepare(eval);
+            },
+            run,
+        );
         outcome(eval, result)
     }
 
@@ -84,23 +104,41 @@ impl<'a> Evaluator<'a> {
         roots: impl IntoIterator<Item = GlobalId>,
     ) -> Vec<(GlobalId, Outcome)> {
         let order = global_order(self.program, roots);
-        let outcomes = order.into_iter().map(|id| {
-            let (outcome, value) = self.value(&self.program.globals[id].value);
-            self.globals[id.index()] = value;
-            (id, outcome)
-        });
+        let outcomes = order.into_iter().map(|id| (id, self.global(id)));
         outcomes.collect()
+    }
+
+    fn global(&mut self, id: GlobalId) -> Outcome {
+        let (outcome, value) = self.value(&self.program.globals[id].value);
+        self.globals[id.index()] = value;
+        self.seen.insert(id.index());
+        outcome
+    }
+
+    /// Evaluates the constants that expressions need, each only once.
+    fn needed_by<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>) {
+        for id in global_order(self.program, globals_of(self.program, exprs)) {
+            if !self.seen.contains(id.index()) {
+                self.global(id);
+            }
+        }
+    }
+
+    /// Evaluates a part of other code that uses nothing from around it, as if it were a constant, and says whether its value is small enough to
+    /// be written into a program.
+    pub fn ahead(&mut self, code: &Code) -> (Outcome, bool) {
+        self.needed_by([&code.expr]);
+        let (outcome, value) = self.value(code);
+        (
+            outcome,
+            value.is_some_and(|value| value.size(LARGEST).is_some()),
+        )
     }
 
     /// Evaluates code without parameters that isn't a constant itself, such as a setting of the app, and gives an
     /// expression that says its value outright.
     pub fn code(&mut self, code: &Code) -> (Outcome, Option<Expr>) {
-        let missing = globals_of(self.program, [&code.expr]);
-        let missing: Vec<GlobalId> = missing
-            .into_iter()
-            .filter(|id| self.globals[id.index()].is_none())
-            .collect();
-        self.globals(missing);
+        self.needed_by([&code.expr]);
         let (outcome, value) = self.value(code);
         let (ty, span) = (code.expr.ty, code.expr.span);
         let value = value.and_then(|value| to_expr(self.program, &value, ty, span));
@@ -111,12 +149,7 @@ impl<'a> Evaluator<'a> {
     /// token that needs itself is [`Outcome::Unknown`].
     pub fn tokens<'e>(&mut self, value: impl Fn(TokenId) -> Option<&'e Expr>) -> TokenValues {
         let written: Vec<Option<&Expr>> = self.program.tokens.indices().map(value).collect();
-        let missing = globals_of(self.program, written.iter().copied().flatten());
-        let missing: Vec<GlobalId> = missing
-            .into_iter()
-            .filter(|id| self.globals[id.index()].is_none())
-            .collect();
-        self.globals(missing);
+        self.needed_by(written.iter().copied().flatten());
         let theme = InTheme {
             evaluator: self,
             written: &written,
@@ -137,7 +170,10 @@ impl<'a> Evaluator<'a> {
             self.program,
             &self.globals,
             self.most,
-            |eval| eval.tokens = Some(&tokens),
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = self.language;
+            },
             |eval| eval.run(e, &mut Vec::new()),
         );
         let (outcome, value) = outcome(eval, result);
@@ -272,7 +308,10 @@ impl InTheme<'_, '_> {
             of.program,
             &of.globals,
             of.most,
-            |eval| eval.tokens = Some(&tokens),
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = of.language;
+            },
             |eval| eval.run(e, &mut Vec::new()),
         );
         let seen = outcome(eval, result);

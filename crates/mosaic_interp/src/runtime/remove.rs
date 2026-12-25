@@ -10,7 +10,7 @@ use super::theme::InForce;
 use crate::instance::{Level, Scope};
 use crate::plan::{LayerPlan, SlotValue};
 use crate::task::{Body, Task};
-use crate::views::{Item, NodeView, Root, Shown, nodes_of, scopes_in};
+use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
 use crate::{Trap, Value};
 
 impl Runtime {
@@ -120,8 +120,15 @@ impl Runtime {
         if self.is_traced() && scope.inst.is_some() {
             self.trace_removed(scope);
         }
-        for inner in scopes_in(scope).iter().rev() {
-            self.remove_scope(inner)?;
+        let before = self.going.0.len();
+        add_scopes_in(scope, &mut self.going.0);
+        while self.going.0.len() > before
+            && let Some(inner) = self.going.0.pop()
+        {
+            if let Err(trap) = self.remove_scope(&inner) {
+                self.going.0.truncate(before);
+                return Err(trap);
+            }
         }
         if let Some(inst) = &scope.inst {
             loop {
@@ -131,13 +138,24 @@ impl Runtime {
             }
         }
         let window = scope.inst().window;
-        let mut nodes = Vec::new();
         let items = scope.contents.take();
-        items.iter().for_each(|item| own_nodes(item, &mut nodes));
-        for node in nodes.iter().rev() {
+        let first = self.going.1.len();
+        items
+            .iter()
+            .for_each(|item| own_nodes(item, &mut self.going.1));
+        let result = self.remove_nodes(scope, first, window);
+        self.going.1.truncate(first);
+        result
+    }
+
+    /// The second half of this, for the nodes from the one at `first` on that were found in the scope.
+    fn remove_nodes(&mut self, scope: &Rc<Scope>, first: usize, window: u32) -> Result<(), Trap> {
+        for at in (first..self.going.1.len()).rev() {
+            let node = &self.going.1[at];
             // Whoever didn't hear that it is there doesn't hear that it is gone.
             if !node.is_fresh.get() && node.listens(EventId::Disappear) {
-                self.tell(node, EventId::Disappear, &mut [])?;
+                let node = node.clone();
+                self.tell(&node, EventId::Disappear, &mut [])?;
             }
         }
         if let Some(inst) = &scope.inst {
@@ -153,7 +171,8 @@ impl Runtime {
             scope.leave();
         }
         self.removed.push(Rc::downgrade(scope));
-        for node in nodes {
+        for at in first..self.going.1.len() {
+            let node = self.going.1[at].clone();
             self.forget_node(window, &node);
             node.sized.take();
         }

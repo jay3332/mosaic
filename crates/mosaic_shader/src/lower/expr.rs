@@ -5,6 +5,7 @@ use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Ty, TyId, Un
 
 use super::What;
 use super::body::{Body, Known, Val};
+use super::ops::not;
 use crate::Source;
 use crate::shape::Shape;
 
@@ -324,7 +325,7 @@ impl<'a> Body<'a, '_> {
 
     fn unary(&mut self, op: UnaryOp, a: Val) -> Val {
         match (op, a.shape) {
-            (UnaryOp::Not, Shape::Bool) => Val::of(format!("(!{})", a.text), Shape::Bool, &[&a]),
+            (UnaryOp::Not, Shape::Bool) => Val::of(not(&a.text), Shape::Bool, &[&a]),
             (UnaryOp::Not, Shape::Int(ty)) => {
                 if let Some(Known::Int(value)) = a.known {
                     return int(low_bits(!value, ty), ty);
@@ -342,7 +343,7 @@ impl<'a> Body<'a, '_> {
     }
 
     /// Keeps the bits of small types, whose values have 32 bits in shaders.
-    fn wrapped(&mut self, value: Val, ty: IntTy) -> Val {
+    pub(super) fn wrapped(&mut self, value: Val, ty: IntTy) -> Val {
         let unused = 32 - ty.bits();
         let text = match ty {
             _ if unused == 0 => return value,
@@ -361,7 +362,7 @@ impl<'a> Body<'a, '_> {
             BinaryOp::Eq | BinaryOp::Ne => {
                 let equal = self.equal(&a, &b);
                 let text = if op == BinaryOp::Ne {
-                    format!("(!{equal})")
+                    not(&equal)
                 } else {
                     equal
                 };

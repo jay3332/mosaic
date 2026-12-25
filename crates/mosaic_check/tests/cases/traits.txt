@@ -232,3 +232,36 @@ func grow<T>(x: T, n: int) -> int = if n == 0 { 0 } else { grow([x], n - 1) }
 const a = grow(1, 3)
 >> generic.infinite 1:60 `grow([x], n - 1)`: `grow` needs itself with ever larger types: with `List<T>` for `T`, and so on
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+
+## functions of a trait that change their value
+trait Hand {
+  mutating func press(n: int)
+  mutating func twice(n: int) { press(n); self.press(n) }
+}
+struct Finger { presses: int }
+extend Finger: Hand { mutating func press(n: int) { presses += n } }
+struct Pair<U: Hand> { hands: List<U>
+  mutating func press() { hands[0].press(1) }
+}
+func pressed<U: Hand>(start: U) -> U {
+  var hand = start
+  hand.press(1)
+  hand.twice(2)
+  return hand
+}
+func a() -> Finger = pressed(Finger(presses: 0))
+func b<U: Hand>(start: U) { start.press(1) }
+func c<U: Hand>(start: U) { let f = start.press }
+func d<U: Hand>(start: () -> U) { start().press(1) }
+>> assign.mutating 17:29 `start`: `start` is a parameter, so it can't be changed by `press`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = start`
+>> name.not_a_value 18:37 `start.press`: `press` changes the value it is called on, so it can only be called
+>>   note: a lambda can call it: `() => start.press(…)`
+>> assign.mutating 19:35 `start()`: `press` changes the value it is called on, and this is the result of an expression
+>>   note: only a `var`, a `state` or a part of one can change
+
+## a trait on a type of the library changes nothing in the library
+trait Scaled { func times(factor: float) -> Self  func plus(a: float, b: float) -> string }
+extend float: Scaled { func times(factor: float) -> float = self * factor  func plus(a: float, b: float) -> string = "" }
+const power = 3.0.pow(2.5)
+const own = 3.0.times(2.5)

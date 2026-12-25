@@ -3,6 +3,9 @@
 //! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
 //! same, or just `function` outside of a type.
 //!
+//! `wrapping_add` and the others like it are functions of `int`, and members of every type of whole numbers: `int64.wrapping_add`. For
+//! [`normalized`] they are the same, and the type of the result tells them apart.
+//!
 //! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Two aren't in the standard library:
 //! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
 //!   `router.view(router.path)`.
@@ -10,6 +13,24 @@
 //!   The others are its arguments, a list or a single value each.
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
+
+/// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
+/// functions, because a shader is made from what the optimizer leaves.
+pub const ON_CARDS: [&str; 13] = [
+    "float.sin",
+    "float.cos",
+    "float.tan",
+    "float.exp",
+    "float.ln",
+    "float.log2",
+    "float.log10",
+    "float.pow",
+    "float.cbrt",
+    "float.hypot",
+    "float32.sin",
+    "float32.exp",
+    "float32.pow",
+];
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,6 +63,8 @@ const TOTAL: &[&str] = &[
     "color.parse",
     "color.red",
     "compact_text",
+    "date_iso",
+    "date_parse",
     "date_text",
     "dates_text",
     "days_ago_text",
@@ -53,8 +76,14 @@ const TOTAL: &[&str] = &[
     "float.parse",
     "float.sqrt",
     "float.to_float32",
+    "image.at",
     "image.bytes",
+    "image.pixels",
     "image.url",
+    "image.value",
+    "image.values",
+    "instant_iso",
+    "instant_parse",
     "int.from",
     "int.parse",
     "int16.from",
@@ -133,6 +162,7 @@ const TOTAL: &[&str] = &[
     "set.insert",
     "set.remove",
     "set.to_list",
+    "string.cells",
     "string.chars",
     "string.count",
     "string.from_bytes",
@@ -149,6 +179,8 @@ const TOTAL: &[&str] = &[
     "system.platform",
     "theme.dark",
     "theme.light",
+    "time_iso",
+    "time_parse",
     "time_text",
     "times_text",
     "uint16.from",
@@ -181,9 +213,25 @@ const STOPPING: &[&str] = &[
     "panic",
 ];
 
-/// The name in the form used by this module: lower case.
+/// Those that every type of whole numbers has. The type of the result says what fits.
+const OF_WHOLE_NUMBERS: [&str; 5] = [
+    "saturating_add",
+    "saturating_sub",
+    "wrapping_add",
+    "wrapping_mul",
+    "wrapping_sub",
+];
+
+/// The name in the form used by this module: lower case, and without the type for functions that all whole numbers have.
 pub fn normalized(name: &str) -> String {
-    name.to_ascii_lowercase()
+    let mut name = name.to_ascii_lowercase();
+    if let Some((of, function)) = name.split_once('.')
+        && of != "lanes"
+        && OF_WHOLE_NUMBERS.contains(&function)
+    {
+        name.drain(..=of.len());
+    }
+    name
 }
 
 /// What is known about the intrinsic called `name`. One that isn't listed is assumed to have effects and to stop.

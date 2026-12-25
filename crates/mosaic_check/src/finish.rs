@@ -170,7 +170,7 @@ impl<'a> Checker<'a> {
         if self.broken.places.contains_key(&item.span.file) {
             let end = members.first().map_or(item.span.end, |m| match m {
                 ast::TypeMember::Func(func) => func.span.start,
-                ast::TypeMember::Const(_, of) => of.name.span.start,
+                ast::TypeMember::Const { decl: of, .. } => of.name.span.start,
                 ast::TypeMember::Computed { name, .. } => name.span.start,
             });
             self.broken
@@ -206,12 +206,16 @@ impl<'a> Checker<'a> {
         lost
     }
 
+    /// Files with code that isn't checked, or can't be read. A name may well be used there.
+    pub fn partly_checked(&self) -> Set<FileId> {
+        let modules = self.partial.iter();
+        modules.map(|m| self.modules[*m].file).collect()
+    }
+
     /// Leaves out what only follows from something else, adds what the parser found, and sorts by place.
     pub fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
-        // In code that isn't checked or can't be read, a name may well be used.
-        let partial = self.partial.iter().map(|m| self.modules[*m].file);
-        let partial: Set<FileId> = partial.collect();
+        let partial = self.partly_checked();
         let lost = self.without_items();
         // What is wrong itself isn't unused as well.
         let wrong: Set<(FileId, u32)> = self

@@ -3,13 +3,15 @@
 use std::rc::Rc;
 
 use mosaic_base::Span;
-use mosaic_ir::{Func, FuncId, Program, StructId, Ty, TyId};
+use mosaic_ir::{EnumId, Func, FuncId, Program, StructId, Ty, TyId};
 use mosaic_locale::Languages;
+use mosaic_paint::{Backdrop, Sampled};
 use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
 
 use crate::drawing::Images;
 use crate::instance::Scope;
 use crate::platform::Platform;
+use crate::value::{Image, same_image};
 use crate::{Closure, Code, Runtime, Trap, Value};
 
 /// What a library function can use while it runs.
@@ -21,13 +23,15 @@ pub struct Cx<'a> {
     pub(crate) span: Span,
 }
 
-/// What the scene lends to the code of a `draw` or `layout` while it runs.
+/// What the scene lends to the code of a `draw`, `effect` or `layout` while it runs.
 #[derive(Default)]
 pub(crate) enum Outside<'a> {
     #[default]
     Nothing,
     Canvas(&'a mut dyn LendCanvas),
     Children(&'a mut dyn LendChildren),
+    /// What the function for pixels sees that runs, and which pictures those in there are.
+    Pixel(&'a Backdrop<'a>, &'a [Rc<Image>]),
 }
 
 impl Outside<'_> {
@@ -37,6 +41,7 @@ impl Outside<'_> {
             Self::Nothing => Outside::Nothing,
             Self::Canvas(canvas) => Outside::Canvas(&mut **canvas),
             Self::Children(children) => Outside::Children(&mut **children),
+            Self::Pixel(behind, pictures) => Outside::Pixel(behind, pictures),
         }
     }
 }
@@ -134,6 +139,14 @@ impl Cx<'_> {
         self.runtime.field_default(id, field)
     }
 
+    /// The same for a part of a case that has a default.
+    ///
+    /// # Panics
+    /// When the part has none.
+    pub fn part_default(&mut self, id: EnumId, case: u32, part: usize) -> Result<Value, Trap> {
+        self.runtime.part_default(id, case, part)
+    }
+
     /// `focus.to` and, without an id, `focus.clear`: acts when the turn is over. The last call in a turn wins.
     pub fn focus(&mut self, id: Option<Str>) {
         self.runtime.request_focus(id);
@@ -150,6 +163,36 @@ impl Cx<'_> {
         let (mut f, mut result) = (Some(f), None);
         canvas.with(&mut |canvas| result = f.take().map(|f| f(canvas)));
         Ok(result.expect("called once"))
+    }
+
+    /// What is behind the effect whose `pixel` runs.
+    pub fn behind(&self) -> Result<&Backdrop<'_>, Trap> {
+        match &self.outside {
+            Outside::Pixel(behind, _) => Ok(behind),
+            _ => Err(Trap::new(
+                Code::Unsupported,
+                "what is behind an effect can be used only while its `pixel` runs",
+            )),
+        }
+    }
+
+    /// The pixels of a picture that the `pixel` that runs was given.
+    pub fn picture(&self, picture: &Value) -> Result<Sampled<'_>, Trap> {
+        let trap = |why| Trap::new(Code::Unsupported, why);
+        let Outside::Pixel(behind, pictures) = &self.outside else {
+            return Err(trap("a picture can be read only while a `pixel` runs"));
+        };
+        let Value::Image(image) = picture else {
+            return Err(trap("this is no picture"));
+        };
+        // Nearly always it is the very same one.
+        let number = pictures
+            .iter()
+            .position(|other| Rc::ptr_eq(other, image))
+            .or_else(|| pictures.iter().position(|other| same_image(other, image)));
+        let number =
+            number.ok_or_else(|| trap("`pixel` can read only pictures that it is given"))?;
+        Ok(behind.picture(number))
     }
 
     /// The children of the `arrange` that runs, and the host that measuring them needs.
@@ -186,6 +229,25 @@ impl Cx<'_> {
         act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64),
     ) -> Result<(), Trap> {
         self.runtime.act(window, act)
+    }
+
+    /// Looks at the window of a test with everything where it is without motion.
+    pub(crate) fn look_at_rest<R>(
+        &mut self,
+        window: u32,
+        look: impl FnOnce(&Scene) -> R,
+    ) -> Result<R, Trap> {
+        self.runtime.look_at_rest(window, look)
+    }
+
+    /// Lets time pass in the window of a test, in ms.
+    pub fn pass(&mut self, window: u32, by: f64) -> Result<(), Trap> {
+        self.runtime.pass_in(window, by)
+    }
+
+    /// Lets time pass in the window of a test until nothing moves but what repeats forever.
+    pub fn settle(&mut self, window: u32) -> Result<(), Trap> {
+        self.runtime.settle_window(window)
     }
 
     /// Changes the size of the window of a test, and lets the program run until it is idle.

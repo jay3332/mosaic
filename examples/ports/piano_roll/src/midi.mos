@@ -1,0 +1,100 @@
+//! What is said in MIDI: to one of 16 channels, about a song, or to a certain device.
+
+/// Numbers of controllers that this program knows by name.
+export const bank_msb: int = 0
+export const modulation: int = 1
+export const data_msb: int = 6
+export const volume: int = 7
+export const pan: int = 10
+export const expression: int = 11
+export const bank_lsb: int = 32
+export const data_lsb: int = 38
+export const sustain: int = 64
+export const rpn_lsb: int = 100
+export const rpn_msb: int = 101
+export const all_sounds_off: int = 120
+export const reset_controllers: int = 121
+export const all_notes_off: int = 123
+
+/// For one channel.
+export enum ChannelMessage {
+  case note_on(number: int, velocity: int)
+  case note_off(number: int, velocity: int)
+  case note_aftertouch(number: int, amount: int)
+  case controller(number: int, value: int)
+  case program_change(int)
+  case channel_aftertouch(int)
+  /// 0 to 16383, and 8192 is the middle.
+  case pitch_bend(int)
+}
+
+/// Words that a track may hold.
+export enum TextKind {
+  case text
+  case copyright
+  case track_name
+  case instrument_name
+  case lyrics
+  case marker
+  case cue_point
+
+  /// The byte that says so in a file.
+  computed code: int = (TextKind.cases.index_of(self) ?? 0) + 1
+}
+
+export struct TimeSignature {
+  numerator: int = 4
+  denominator: int = 4
+  metronome: int = 24
+  thirtyseconds: int = 8
+}
+
+/// Where a tape with pictures is, for a film.
+export struct SmpteOffset {
+  frame_rate: int
+  hour: int
+  minute: int
+  second: int
+  frame: int
+  subframe: int
+}
+
+/// About the song. It is never sent to an instrument.
+export enum MetaMessage {
+  case sequence_number(int)
+  case words(TextKind, string)
+  case channel_prefix(int)
+  case port_prefix(int)
+  case end_of_track
+  /// Millionths of a second for a quarter.
+  case set_tempo(int)
+  case smpte_offset(SmpteOffset)
+  case time_signature(TimeSignature)
+  /// Flats are below 0 and sharps above. The scale is 0 for major and 1 for minor.
+  case key_signature(key: int, scale: int)
+  case sequencer_specific(Bytes)
+  case unknown(kind: int, data: Bytes)
+}
+
+export enum Message {
+  case channel(int, ChannelMessage)
+  case meta(MetaMessage)
+  /// For one certain device.
+  case sysex(Bytes)
+  case divided_sysex(Bytes)
+  /// Clocks, start and stop, with their status byte.
+  case system(status: int, data: Bytes)
+}
+
+/// A message in a file: how long after the one before it, in ticks, and what.
+export struct MidiEvent {
+  delta: int = 0
+  message: Message
+}
+
+export struct MidiFile {
+  format: int = 1
+  /// How many ticks a quarter has.
+  timebase: int = 480
+  tracks: List<List<MidiEvent>>
+}

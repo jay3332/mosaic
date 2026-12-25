@@ -40,7 +40,7 @@ component Greeting {
   if let name = name {
     Text("${if late { "Good evening" } else { "Hello" }}, $name")
   } else {
-    Link("Sign in", to: "/sign-in")
+    Link("Sign in", href: "/sign-in")
   }
 }
 ```
@@ -181,7 +181,7 @@ struct Track {
 
 ## enum
 
-One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. Without values, `Size.cases` lists all of them.
+One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. A value can have a default, as in `case failed(code: int = 0)`. Without values, `Size.cases` lists all of them.
 
 ```mosaic
 enum Step {
@@ -214,7 +214,7 @@ extend int {
 
 ## trait
 
-Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves.
+Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves. In `<P, S: Puzzle<P>>`, `P` follows from `S` if that has one `Puzzle<…>` only.
 
 ```mosaic
 trait Priced {
@@ -243,6 +243,20 @@ struct Counter {
   count: int = 0
   static func from(count: int) -> Counter = Counter(count)
   mutating func add(by: int = 1) { count += by }
+}
+```
+
+## private
+
+`private` keeps a member of a type or service to its file. If a private field has no default, only that file can make the struct. With one, it is `Codable` only if the file says `extend Token: Codable { }`.
+
+```mosaic
+struct Token {
+  id: int
+  private secret: string
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  private func check() -> bool = secret != ""
+  func is_fine() -> bool = check()
 }
 ```
 
@@ -279,7 +293,7 @@ component Panel {
 
 ## event
 
-What a component tells its parent, called like a function. With `?` nobody has to listen. An event gives no answer, so what a `key` handler returns is decided in the component.
+What a component tells its parent, called like a function. With `?` nobody has to listen, and `if remove != none` asks whether somebody does. An event gives no answer, so what a `key` handler returns is decided in the component.
 
 ```mosaic
 component Chip {
@@ -491,7 +505,7 @@ theme Orchard {
 
 ## raw
 
-Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`.
+Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`. It stands in front of the whole value, or of that of one branch.
 
 ```mosaic
 component Tape {
@@ -529,6 +543,8 @@ draw Ring(part: Ratio, tint: Color = #3366cc) {
   }
 }
 ```
+
+A shape from an SVG file is the text in the `d` of its `path`: `Path.parse("M4 12h16")`, or `none` if that isn't one.
 
 ## gesture, go
 
@@ -704,9 +720,17 @@ A number with a fraction: `2.5`, `1e-3`. `x.round()` gives an `int`, and `x.fixe
 func price(net: float, tax: float = 0.21) -> string = "€${(net * (1.0 + tax)).fixed(2)}"
 ```
 
+## float2, float3, float4
+
+Two, three or four numbers in one value, with the parts `x`, `y`, `z` and `w`. `+`, `-` and `*` work part by part, and `*` and `/` with a `float`. `v.dot(w)`, `v.length`, `v.normalized` and `v.mix(w, 0.5)` are members. `Point` has the same operators, but no product of two points.
+
+```mosaic
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+```
+
 ## string
 
-Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. Positions count characters.
+Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. In `#"\d+ "quoted" $5"#` nothing is special, and `#"""` … `"""#` does the same over several lines. Positions count characters.
 
 ```mosaic
 func short(name: string) -> string = if name.count > 20 { "${name.slice(0, 19)}…" } else { name }
@@ -774,7 +798,7 @@ func reading_time(words: int) -> Duration = 1min * words / 220
 
 ## ByteSize
 
-An amount of data: `4kb` is 4,000 bytes, and `1mb` a million.
+An amount of data: `1b` is a byte, `4kb` are 4,000, `1mb` a million, and `1gb` a thousand of those. `1b * n` makes one of a number.
 
 ```mosaic
 const most: ByteSize = 10mb
@@ -782,7 +806,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")` or `image.bytes(data)`. An `Image` shows it.
+A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it.
 
 ```mosaic
 component Portrait {

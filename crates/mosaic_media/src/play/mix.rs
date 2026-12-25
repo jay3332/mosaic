@@ -3,8 +3,10 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use super::Frame;
+use super::clock::Clock;
 use super::ring::Ring;
 use super::within;
 use crate::threads::{Entrance, Exit};
@@ -13,6 +15,10 @@ use crate::threads::{Entrance, Exit};
 const VOICES: usize = 32;
 /// The most that are heard, with those that are fading out because a new one needed their place.
 const PLACES: usize = VOICES + 16;
+/// The most that wait for their moment. They come a second before it, so this is a lot of music.
+const WAITING: usize = 128;
+/// A sound that would begin so many seconds after its moment is left out.
+const TOO_LATE: f32 = 0.2;
 /// The most players that sound at once. Usually it is one.
 const LANES: usize = 16;
 /// How long a change of volume takes, a pause, or a jump to another place, in parts of a second.
@@ -49,11 +55,17 @@ impl Clip {
 pub(super) enum Command {
     /// Begins a short sound.
     Clip {
+        /// Its number, for [`Command::Stop`].
+        id: u64,
+        /// When it begins, if not at once.
+        at: Option<Instant>,
         clip: Arc<Clip>,
         /// How loud it is on both sides.
         sides: Frame,
         speed: f32,
     },
+    /// Ends a short sound, or one that waits for its moment, within this many seconds.
+    Stop { id: u64, fade: f32 },
     /// How loud all short sounds are.
     ClipVolume(f32),
     /// A player goes on with this.
@@ -87,6 +99,7 @@ pub(super) enum Used {
 
 /// A short sound that is being heard.
 struct Voice {
+    id: u64,
     clip: Arc<Clip>,
     /// The next frame, and how far it is to the one after it.
     at: f64,
@@ -95,6 +108,10 @@ struct Voice {
     /// 1, and less while it fades out before its end.
     level: f32,
     is_ending: bool,
+    /// How many seconds it fades out.
+    fade: f32,
+    /// How many frames of the next block come before its first.
+    skip: usize,
 }
 
 /// A player.
@@ -130,6 +147,8 @@ pub(super) struct Mixer {
     facts: Arc<Facts>,
     rate: u32,
     voices: Vec<Voice>,
+    /// Short sounds that begin at their moment.
+    waiting: Vec<(Instant, Voice)>,
     lanes: Vec<Lane>,
     clip_volume: f32,
     wanted_clip_volume: f32,
@@ -152,6 +171,7 @@ impl Mixer {
             facts,
             rate: 48000,
             voices: Vec::with_capacity(PLACES),
+            waiting: Vec::with_capacity(WAITING),
             lanes: Vec::with_capacity(LANES),
             clip_volume: 1.0,
             wanted_clip_volume: 1.0,
@@ -164,7 +184,31 @@ impl Mixer {
     pub fn obey(&mut self) {
         while let Some(command) = self.commands.take() {
             match command {
-                Command::Clip { clip, sides, speed } => self.begin(clip, sides, speed),
+                Command::Clip {
+                    id,
+                    at,
+                    clip,
+                    sides,
+                    speed,
+                } => {
+                    let voice = Voice {
+                        id,
+                        clip,
+                        at: 0.0,
+                        speed,
+                        sides,
+                        level: 1.0,
+                        is_ending: false,
+                        fade: 1.0 / FADES,
+                        skip: 0,
+                    };
+                    match at {
+                        None => self.begin(voice),
+                        Some(at) if self.waiting.len() < WAITING => self.waiting.push((at, voice)),
+                        Some(_) => self.give_back(Used::Clip { _clip: voice.clip }),
+                    }
+                }
+                Command::Stop { id, fade } => self.stop(id, fade),
                 Command::ClipVolume(volume) => self.wanted_clip_volume = volume,
                 Command::Ring { lane, ring, same } => {
                     let Some(at) = self.lane(lane) else {
@@ -254,7 +298,43 @@ impl Mixer {
         Some(self.lanes.len() - 1)
     }
 
-    fn begin(&mut self, clip: Arc<Clip>, sides: Frame, speed: f32) {
+    fn stop(&mut self, id: u64, fade: f32) {
+        if let Some(at) = self.waiting.iter().position(|(_, voice)| voice.id == id) {
+            let (_, voice) = self.waiting.swap_remove(at);
+            self.give_back(Used::Clip { _clip: voice.clip });
+        }
+        if let Some(voice) = self.voices.iter_mut().find(|voice| voice.id == id) {
+            // Shorter than this it would crack.
+            let fade = fade.max(1.0 / FADES);
+            voice.fade = if voice.is_ending {
+                voice.fade.min(fade)
+            } else {
+                fade
+            };
+            voice.is_ending = true;
+        }
+    }
+
+    /// Begins those whose moment is in the next frames. `sent` of them went to the device since the clock was asked.
+    fn begin_waiting(&mut self, clock: &Clock, sent: usize, count: usize) {
+        let mut at = 0;
+        while let Some((moment, _)) = self.waiting.get(at) {
+            let wait = clock.wait(*moment, self.rate) - sent as i64;
+            if wait >= count as i64 {
+                at += 1;
+                continue;
+            }
+            let (_, mut voice) = self.waiting.swap_remove(at);
+            if (wait as f32) < -TOO_LATE * self.rate as f32 {
+                self.give_back(Used::Clip { _clip: voice.clip });
+            } else {
+                voice.skip = wait.max(0) as usize;
+                self.begin(voice);
+            }
+        }
+    }
+
+    fn begin(&mut self, voice: Voice) {
         // The oldest are first.
         if self.voices.iter().filter(|voice| !voice.is_ending).count() >= VOICES
             && let Some(oldest) = self.voices.iter_mut().find(|voice| !voice.is_ending)
@@ -265,14 +345,7 @@ impl Mixer {
             let voice = self.voices.remove(0);
             self.give_back(Used::Clip { _clip: voice.clip });
         }
-        self.voices.push(Voice {
-            clip,
-            at: 0.0,
-            speed,
-            sides,
-            level: 1.0,
-            is_ending: false,
-        });
+        self.voices.push(voice);
     }
 
     /// Whether a player that sounds hasn't enough for the next frames, although more is to come.
@@ -286,13 +359,14 @@ impl Mixer {
         })
     }
 
-    /// Fills `out` with what is to be heard next, for a device with this rate.
-    pub fn fill(&mut self, out: &mut [Frame], rate: u32) {
+    /// Fills `out` with what is to be heard next, for a device with this rate and this clock.
+    pub fn fill(&mut self, out: &mut [Frame], rate: u32, clock: &Clock) {
         self.rate = rate.max(1);
         self.obey();
         let mut sounds = false;
-        for block in out.chunks_mut(BLOCK) {
+        for (i, block) in out.chunks_mut(BLOCK).enumerate() {
             block.fill([0.0; 2]);
+            self.begin_waiting(clock, i * BLOCK, block.len());
             sounds |= self.add_voices(block);
             for at in (0..self.lanes.len()).rev() {
                 sounds |= self.add_lane(at, block);
@@ -310,7 +384,7 @@ impl Mixer {
         silent.store(before.saturating_add(count), Ordering::Relaxed);
     }
 
-    /// Adds the short sounds, and says whether there are any.
+    /// Adds the short sounds, and says whether there are any, or will be soon.
     fn add_voices(&mut self, block: &mut [Frame]) -> bool {
         let step = FADES / self.rate as f32;
         let mut volumes = [0.0; BLOCK];
@@ -319,11 +393,12 @@ impl Mixer {
             *volume = self.clip_volume;
         }
         if self.voices.is_empty() {
-            return false;
+            return !self.waiting.is_empty();
         }
         let mut at = 0;
         while let Some(voice) = self.voices.get_mut(at) {
-            if voice.add(block, &volumes, self.rate) {
+            let skip = std::mem::take(&mut voice.skip).min(block.len());
+            if voice.add(&mut block[skip..], &volumes[skip..], self.rate) {
                 at += 1;
             } else {
                 // In order, because the first is the oldest. There are at most a few dozen.
@@ -379,6 +454,7 @@ impl Mixer {
             0.0
         };
         if goal == 0.0 && lane.level == 0.0 {
+            ring.add_quiet(block.len());
             lane.volume = lane.wanted_volume;
             return sounds;
         }
@@ -439,8 +515,8 @@ impl Mixer {
 
 impl Voice {
     /// Adds the next frames, and says whether there are more.
-    fn add(&mut self, block: &mut [Frame], volumes: &[f32; BLOCK], rate: u32) -> bool {
-        let fade = FADES / rate as f32;
+    fn add(&mut self, block: &mut [Frame], volumes: &[f32], rate: u32) -> bool {
+        let fade = 1.0 / (self.fade * rate as f32);
         let step = f64::from(self.clip.rate) * f64::from(self.speed) / f64::from(rate);
         let end = self.clip.frames() as f64;
         // Files that are cut in the middle of a wave would crack at the end.
@@ -484,6 +560,8 @@ impl Voice {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::threads::queue;
 
@@ -492,6 +570,9 @@ mod tests {
         used: Exit<Used>,
         facts: Arc<Facts>,
         mixer: Mixer,
+        clock: Clock,
+        /// The time by the frames that were heard.
+        now: Instant,
     }
 
     impl Desk {
@@ -505,6 +586,8 @@ mod tests {
                 used,
                 facts,
                 mixer,
+                clock: Clock::default(),
+                now: Instant::now(),
             }
         }
 
@@ -516,10 +599,18 @@ mod tests {
             let mut out = vec![[9.0; 2]; count];
             // Devices ask for any number.
             for part in out.chunks_mut(441) {
-                self.mixer.fill(part, 48000);
+                self.clock.tick(self.now);
+                self.mixer.fill(part, 48000, &self.clock);
+                self.clock.send(part.len(), 48000);
+                self.now += frames(part.len());
             }
             out
         }
+    }
+
+    /// How long so many frames last.
+    fn frames(count: usize) -> Duration {
+        Duration::from_nanos(count as u64 * 1_000_000_000 / 48000)
     }
 
     fn tone(count: usize, level: f32) -> Vec<Frame> {
@@ -562,6 +653,8 @@ mod tests {
         let mut desk = Desk::new();
         let sound = tone(5000, 0.5);
         desk.say(Command::Clip {
+            id: 0,
+            at: None,
             clip: clip(&sound),
             sides: [1.0, 0.5],
             speed: 1.0,
@@ -580,6 +673,8 @@ mod tests {
     fn a_clip_can_be_faster() {
         let mut desk = Desk::new();
         desk.say(Command::Clip {
+            id: 0,
+            at: None,
             clip: clip(&tone(48000, 0.5)),
             sides: [1.0; 2],
             speed: 1.5,
@@ -599,6 +694,8 @@ mod tests {
         let long = clip(&tone(48000, 0.02));
         for i in 0..40 {
             desk.say(Command::Clip {
+                id: 0,
+                at: None,
                 clip: Arc::clone(&long),
                 sides: [1.0; 2],
                 speed: 1.0,
@@ -612,6 +709,8 @@ mod tests {
         // More than there are places, all in one moment.
         for _ in 0..100 {
             desk.say(Command::Clip {
+                id: 0,
+                at: None,
                 clip: Arc::clone(&long),
                 sides: [1.0; 2],
                 speed: 1.0,
@@ -619,6 +718,91 @@ mod tests {
         }
         desk.hear(1000);
         assert_eq!(desk.mixer.voices.len(), 32);
+    }
+
+    #[test]
+    fn a_clip_begins_at_its_moment() {
+        let mut desk = Desk::new();
+        desk.hear(1000);
+        let sound = clip(&tone(2000, 0.5));
+        let begin = |id, at| Command::Clip {
+            id,
+            at: Some(at),
+            clip: Arc::clone(&sound),
+            sides: [1.0; 2],
+            speed: 1.0,
+        };
+        // In any order, in the middle of a block, and over the edge of what the device asks for at once.
+        for (id, at) in [(1, 30_007), (2, 5000), (3, 10_333)] {
+            let at = desk.now + frames(at);
+            desk.say(begin(id, at));
+        }
+        let heard = desk.hear(40_000);
+        let expected = tone(1900, 0.5);
+        for at in [30_007_usize, 5000, 10_333] {
+            assert_eq!(heard[at - 100..at], [[0.0; 2]; 100], "{at}");
+            let far = heard[at..].iter().zip(&expected);
+            let far = far.map(|(heard, sound)| (heard[0] - sound[0]).abs());
+            assert!(far.fold(0.0, f32::max) < 1e-4, "{at}");
+        }
+        // A bit late is still heard, and very late isn't.
+        desk.say(begin(4, desk.now - frames(4000)));
+        assert!(jump(&desk.hear(3000)) > 0.0);
+        desk.say(begin(5, desk.now - frames(12_000)));
+        assert_eq!(desk.hear(3000), [[0.0; 2]; 3000]);
+        assert_eq!(std::iter::from_fn(|| desk.used.take()).count(), 5);
+    }
+
+    #[test]
+    fn those_that_wait_end_nobody_and_keep_the_device() {
+        let mut desk = Desk::new();
+        let long = clip(&tone(48000, 0.02));
+        for i in 0..200 {
+            desk.say(Command::Clip {
+                id: i,
+                at: (i >= 32).then_some(desk.now + frames(20_000)),
+                clip: Arc::clone(&long),
+                sides: [1.0; 2],
+                speed: 1.0,
+            });
+        }
+        desk.hear(10_000);
+        assert_eq!(desk.mixer.voices.len(), 32);
+        assert!(desk.mixer.voices.iter().all(|voice| !voice.is_ending));
+        assert_eq!(desk.mixer.waiting.len(), WAITING);
+        for i in 0..32 {
+            desk.say(Command::Stop { id: i, fade: 0.0 });
+        }
+        desk.hear(1000);
+        assert!(desk.mixer.voices.is_empty());
+        assert_eq!(desk.facts.silent.load(Ordering::Relaxed), 0);
+        desk.hear(10_000);
+        assert_eq!((desk.mixer.voices.len(), desk.mixer.waiting.len()), (32, 0));
+    }
+
+    #[test]
+    fn a_clip_can_be_ended() {
+        let mut desk = Desk::new();
+        let sound = clip(&tone(48000, 0.5));
+        for (id, at) in [(1, 0), (2, 20_000)] {
+            desk.say(Command::Clip {
+                id,
+                at: Some(desk.now + frames(at)),
+                clip: Arc::clone(&sound),
+                sides: [1.0; 2],
+                speed: 1.0,
+            });
+        }
+        let mut heard = desk.hear(5000);
+        // The second one never begins, and nobody minds a number that isn't there.
+        desk.say(Command::Stop { id: 1, fade: 0.05 });
+        desk.say(Command::Stop { id: 2, fade: 0.0 });
+        desk.say(Command::Stop { id: 9, fade: 0.0 });
+        heard.extend(desk.hear(40_000));
+        assert!(jump(&heard) < 0.025, "{}", jump(&heard));
+        let loudest = |part: &[Frame]| part.iter().fold(0.0_f32, |most, frame| most.max(frame[0]));
+        assert!((0.2..0.3).contains(&loudest(&heard[6200..6400])));
+        assert!(heard[7410..].iter().all(|frame| *frame == [0.0; 2]));
     }
 
     #[test]
@@ -740,6 +924,8 @@ mod tests {
         let mut desk = Desk::new();
         for _ in 0..8 {
             desk.say(Command::Clip {
+                id: 0,
+                at: None,
                 clip: clip(&tone(20_000, 0.9)),
                 sides: [1.0; 2],
                 speed: 1.0,
@@ -762,6 +948,8 @@ mod tests {
         let sound = tone(20_000, 0.9);
         desk.hear(48_000);
         desk.say(Command::Clip {
+            id: 0,
+            at: None,
             clip: clip(&sound),
             sides: [1.0; 2],
             speed: 1.0,

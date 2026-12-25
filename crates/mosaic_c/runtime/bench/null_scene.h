@@ -21,4 +21,5 @@ double mos_time(void) { return 0; }
 mos_str mos_unicode_upper(mos_str s) { return mos_str_keep(s); }
 mos_str mos_unicode_lower(mos_str s) { return mos_str_keep(s); }
 mos_strs mos_unicode_graphemes(mos_str s) { return MOS_UNUSED(s), mos_strs_new(0); }
+int32_t mos_unicode_cells(mos_str s) { return MOS_UNUSED(s), 0; }
 bool mos_unicode_is_letter(mos_char c) { return MOS_UNUSED(c), false; }

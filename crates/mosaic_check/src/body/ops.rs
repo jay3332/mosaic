@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
 use super::expr::dimension;
+use super::flexible::is_float_literal;
 use super::infer::is_inert;
 use super::{Body, VarKind, Want};
 
@@ -99,6 +100,9 @@ impl<'a> Body<'_, 'a> {
                     Ty::Error | Ty::Never => return value,
                     Ty::Int(int) if int.signed() => {}
                     Ty::Float | Ty::Float32 | Ty::Dim(_) => {}
+                    _ if let Some(id) = self.vector(ty) => {
+                        return self.negative_vector(id, value, span);
+                    }
                     _ => {
                         if let Some(lanes) = self.lanes_without_sign(ty, operand.span, span) {
                             return lanes;
@@ -248,6 +252,9 @@ impl<'a> Body<'_, 'a> {
             // `!xs.count`: `!` changes the bits of an integer.
             let new = format!("{} == 0", self.c.text(inner.span));
             diagnostic = diagnostic.fix(FixStatus::Likely, test.title, e.span, new);
+        } else if self.is_optional_event(e) {
+            let title = "ask whether somebody handles it";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, e.span.at_end(), " != none");
         }
         self.report(diagnostic);
         Expr::new(ExprKind::Error, TypeTable::BOOL, e.span)
@@ -304,7 +311,7 @@ impl<'a> Body<'_, 'a> {
         let reported = self.c.diagnostics.len();
         let value = match op {
             Op::And | Op::Or => self.logic(op, a, b, span, want),
-            Op::Coalesce => self.or_else(a, b, span, want),
+            Op::Coalesce => self.coalesce(a, b, span, want),
             Op::In => self.contained_in(a, b, span),
             Op::Eq | Op::Ne => self.equality(op, a, b, span),
             Op::Lt | Op::Le | Op::Gt | Op::Ge => self.comparison(op, a, b, span),
@@ -380,14 +387,19 @@ impl<'a> Body<'_, 'a> {
         self.c.diagnostics.truncate(reported);
         let (sign, how) = match op {
             Op::And => ("&&", "`if a { b } else { c }` chooses between two values"),
-            _ => ("||", "`a ?? b` gives `b` where `a` is `none`, and `if a { b } else { c }` chooses between two values"),
+            _ => (
+                "||",
+                "`a ?? b` gives `b` where `a` is `none`, and `if a { b } else { c }` chooses between two values",
+            ),
         };
         let shown = self.show(want);
         self.report(
             Diagnostic::error(
                 "type.mismatch",
                 span,
-                format!("`{sign}` joins two conditions and gives a `bool`, and a `{shown}` is expected"),
+                format!(
+                    "`{sign}` joins two conditions and gives a `bool`, and a `{shown}` is expected"
+                ),
             )
             .note(how),
         );
@@ -452,6 +464,7 @@ impl<'a> Body<'_, 'a> {
             Ty::Dim(_) => Some(TypeTable::FLOAT),
             Ty::Error => Some(TypeTable::ERROR),
             _ if self.is_number(base) => Some(base),
+            _ if self.vector(base).is_some() => Some(TypeTable::FLOAT),
             _ => None,
         }
     }
@@ -520,6 +533,10 @@ impl<'a> Body<'_, 'a> {
             self.check_share(&right, a_ast);
         }
         let (left, right) = match self.moments(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => *operands,
+        };
+        let (left, right) = match self.vectors(op, left, right, span) {
             Ok(value) => return value,
             Err(operands) => *operands,
         };
@@ -655,15 +672,4 @@ pub(super) fn not(e: Expr) -> Expr {
         TypeTable::BOOL,
         span,
     )
-}
-
-/// `1.5`, `-1.5`, `(1.5)`
-pub(super) fn is_float_literal(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::Number(n) => {
-            n.unit.is_none() && matches!(n.value, ast::NumberValue::Float(_))
-        }
-        ast::ExprKind::Paren(e) | ast::ExprKind::Unary(ast::UnaryOp::Neg, e) => is_float_literal(e),
-        _ => false,
-    }
 }

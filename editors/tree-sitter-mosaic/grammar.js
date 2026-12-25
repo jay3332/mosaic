@@ -48,7 +48,7 @@ const LEADING_WORDS = [
   'component', 'template', 'theme', 'context', 'service', 'layout', 'draw', 'gesture', 'platform', 'extern', 'kernel',
   'test', 'explore', 'app', 'type',
   'property', 'event', 'state', 'computed', 'consume', 'watch',
-  'static', 'mutating', 'pure', 'intrinsic',
+  'private', 'static', 'mutating', 'pure', 'intrinsic',
   'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'on', 'use', 'when',
 ];
 
@@ -67,6 +67,8 @@ export default grammar({
     $._line_break,
     $._string_text,
     $._multiline_string_text,
+    $._raw_string,
+    $._raw_multiline_string,
     $._interpolation_open,
     $._block_comment_rest,
     $._doc_text,
@@ -142,7 +144,7 @@ export default grammar({
       $.app_declaration,
     ),
 
-    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
+    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'private', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
 
     import_declaration: $ => prec.right(seq(
       'import',
@@ -163,6 +165,7 @@ export default grammar({
 
     function_declaration: $ => seq(
       optional($.modifiers),
+      optional('const'),
       'func',
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
       optional(field('type_parameters', $.type_parameters)),
@@ -189,7 +192,8 @@ export default grammar({
     struct_declaration: $ => seq(
       optional($.modifiers),
       'struct',
-      field('name', $.type_identifier),
+      // The library has some with a small letter: `float2`.
+      field('name', choice($.type_identifier, alias($.identifier, $.type_identifier))),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.struct_body),
     ),
@@ -199,6 +203,7 @@ export default grammar({
       '}',
     ),
     field_declaration: $ => seq(
+      optional('private'),
       field('name', $._lower_name),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
@@ -219,7 +224,11 @@ export default grammar({
     ),
     enum_case: $ => seq('case', field('name', $._any_name), optional(field('payload', $.payload))),
     payload: $ => seq('(', commaSep($.payload_part), ')'),
-    payload_part: $ => seq(optional(seq(field('name', $._lower_name), ':')), field('type', $.type)),
+    payload_part: $ => seq(
+      optional(seq(field('name', $._lower_name), ':')),
+      field('type', $.type),
+      optional($._initializer),
+    ),
 
     type_declaration: $ => prec.right(seq(
       optional($.modifiers),
@@ -303,6 +312,7 @@ export default grammar({
     ),
 
     property_declaration: $ => seq(
+      optional('private'),
       'property',
       field('name', $._lower_name),
       $._type_annotation,
@@ -315,6 +325,7 @@ export default grammar({
       optional(field('parameters', $.parameters)),
     )),
     state_declaration: $ => seq(
+      optional('private'),
       'state',
       field('name', $._lower_name),
       optional($._type_annotation),
@@ -875,19 +886,24 @@ export default grammar({
       token.immediate('\''),
     ),
 
-    string: $ => seq(
+    /** `#"…"#` has no parts, because nothing in it is special. */
+    string: $ => choice($._raw_string, seq(
       '"',
       repeat(choice(alias($._string_text, $.string_content), $.escape_sequence, $.interpolation)),
       token.immediate('"'),
-    ),
-    multiline_string: $ => seq(
+    )),
+    multiline_string: $ => choice($._raw_multiline_string, seq(
       '"""',
       repeat(choice(alias($._multiline_string_text, $.string_content), $.escape_sequence, $.interpolation)),
       token.immediate('"""'),
-    ),
+    )),
+    /** After `$` a word is always a name, whatever the text says next: `"$event event"`. */
+    _name_in_text: _ => token.immediate(prec(1, /[\p{XID_Start}_&&[^\p{Lu}]]\p{XID_Continue}*/)),
     escape_sequence: _ => token.immediate(/\\(u\{[^}"\r\n]*\}|[^\r\n])/),
     interpolation: $ => choice(
-      seq(alias(token.immediate('$'), '$'), choice($._lower_name, $.type_identifier, $.self)),
+      seq(alias(token.immediate('$'), '$'), choice(
+        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(1, 'self')), $.self),
+      )),
       seq(alias($._interpolation_open, '${'), $.expression, '}'),
     ),
 

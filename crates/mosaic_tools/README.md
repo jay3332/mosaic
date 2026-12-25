@@ -24,6 +24,8 @@ std::process::exit(report.exit().code().into());
 | `style` | Colors and widths of terminals, wrapping, tables |
 | `files` | Finding modules, writing files in one step without losing links or permissions |
 | `watch` | Waiting for changes |
+| `stage` | `Stage`: a component or a whole app that runs without a window, for everything that shows or uses a program |
+| `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
 | `fix` | Making the fixes that are certain, until none is left |
 | `format` | Formatting files and texts |
 | `declarations` | What a file declares, with signatures and doc comments |
@@ -55,6 +57,14 @@ is in a folder of its own, or in that of `MOSAIC_DATA`.
 **Docs.** Examples come from the programs in `examples/`, then from the package that is open, then from the library itself. Components have
 theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each new component: another test fails without it. An example shows the thing itself: a method is looked for as `.name(`, and a field
 as an argument of its own type or after a value, because a word alone also stands for other things.
+
+**Showing.** `stage::open` finds what is meant, `Surroundings` say what is around it, and a `Stage` runs it. Only the part of the library is
+checked that the program uses. The workspace keeps the checked program, so another component, size or theme takes only what it takes to start.
+Files with errors are left out if nothing that is shown needs them. Clocks, chance and made-up values are the same every time, and nothing
+reaches the network or files.
+
+**Trees** say of the library's components only what people can read or use: a text field is one line, not the five views that it is made of. The
+same views in a row are one line too. What the program makes itself is always there.
 
 **Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
 

@@ -21,13 +21,57 @@ pub struct Exports {
 
 /// Words of C++ that a name in a header can't be. Those of C have a `_` already.
 const WORDS: &[&str] = &[
-    "alignas", "alignof", "and", "and_eq", "bitand", "bitor", "catch", "class", "compl", "concept",
-    "const_cast", "consteval", "constexpr", "constinit", "co_await", "co_return", "co_yield",
-    "decltype", "delete", "dynamic_cast", "explicit", "export", "friend", "mutable", "namespace",
-    "new", "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "private",
-    "protected", "public", "reinterpret_cast", "requires", "static_assert", "static_cast",
-    "template", "this", "thread_local", "throw", "try", "typeid", "typename", "using", "virtual",
-    "xor", "xor_eq",
+    "alignas",
+    "alignof",
+    "and",
+    "and_eq",
+    "bitand",
+    "bitor",
+    "catch",
+    "class",
+    "compl",
+    "concept",
+    "const_cast",
+    "consteval",
+    "constexpr",
+    "constinit",
+    "co_await",
+    "co_return",
+    "co_yield",
+    "decltype",
+    "delete",
+    "dynamic_cast",
+    "explicit",
+    "export",
+    "friend",
+    "mutable",
+    "namespace",
+    "new",
+    "noexcept",
+    "not",
+    "not_eq",
+    "nullptr",
+    "operator",
+    "or",
+    "or_eq",
+    "private",
+    "protected",
+    "public",
+    "reinterpret_cast",
+    "requires",
+    "static_assert",
+    "static_cast",
+    "template",
+    "this",
+    "thread_local",
+    "throw",
+    "try",
+    "typeid",
+    "typename",
+    "using",
+    "virtual",
+    "xor",
+    "xor_eq",
 ];
 
 /// The name of a parameter or a field in a header.
@@ -170,7 +214,13 @@ mod tests {
     fn names_in_other_languages() {
         let all = ["TrackRow", "App", "URLField", "HTTPServerView", "Row2"];
         let given = all.map(snake);
-        assert_eq!(given, ["track_row", "app", "url_field", "http_server_view", "row2"]);
-        assert_eq!(["title", "default", "class"].map(part), ["title", "default_", "class_"]);
+        assert_eq!(
+            given,
+            ["track_row", "app", "url_field", "http_server_view", "row2"]
+        );
+        assert_eq!(
+            ["title", "default", "class"].map(part),
+            ["title", "default_", "class_"]
+        );
     }
 }

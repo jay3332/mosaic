@@ -21,9 +21,7 @@ pub(super) fn confirm(
     misfit: &mut Misfit,
 ) {
     let found = misfit.example.iter().map(|(term, number)| (*term, *number));
-    let parts: Vec<(Term, Number)> = found
-        .filter(|(term, _)| is_leaf(terms, *term))
-        .collect();
+    let parts: Vec<(Term, Number)> = found.filter(|(term, _)| is_leaf(terms, *term)).collect();
     let choices: Vec<Vec<Number>> = parts
         .iter()
         .map(|(term, number)| {

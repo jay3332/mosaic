@@ -1,13 +1,13 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
 use super::place::part_of_list;
 use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
-use crate::types::layout::Repr;
+use crate::types::layout::{Repr, int_suffix};
 use crate::types::owners::address;
 
 /// Functions of C that get the arguments as they are, borrowed.
@@ -30,11 +30,16 @@ const SAME: &[(&str, &str)] = &[
     ("color.mix", "mos_color_mix"),
     ("color.parse", "mos_color_parse"),
     ("color.red", "mos_color_red"),
+    ("date_iso", "mos_date_iso"),
+    ("date_parse", "mos_date_parse"),
     ("float.floored", "mos_floor"),
     ("float.parse", "mos_f64_parse"),
     ("float.sqrt", "mos_sqrt"),
     ("image.bytes", "mos_image_bytes"),
+    ("image.pixels", "mos_image_pixels"),
     ("image.url", "mos_image_url"),
+    ("instant_iso", "mos_instant_iso"),
+    ("instant_parse", "mos_instant_parse"),
     ("int.from", "mos_i32_from"),
     ("int.parse", "mos_i32_parse"),
     ("int16.from", "mos_i16_from"),
@@ -44,8 +49,7 @@ const SAME: &[(&str, &str)] = &[
     ("int8.from", "mos_i8_from"),
     ("list.join", "mos_strs_join"),
     ("oklch", "mos_oklch"),
-    ("saturating_add", "mos_saturating_add"),
-    ("saturating_sub", "mos_saturating_sub"),
+    ("string.cells", "mos_str_cells"),
     ("string.chars", "mos_str_chars"),
     ("string.count", "mos_str_count"),
     ("string.from_bytes", "mos_str_from_bytes"),
@@ -59,15 +63,14 @@ const SAME: &[(&str, &str)] = &[
     ("string.to_bytes", "mos_str_to_bytes"),
     ("string.trim", "mos_str_trim"),
     ("string.upper", "mos_str_upper"),
+    ("time_iso", "mos_time_iso"),
+    ("time_parse", "mos_time_parse"),
     ("uint16.from", "mos_u16_from"),
     ("uint32.from", "mos_u32_from"),
     ("uint64.from", "mos_u64_from"),
     ("uint64.to_int64", "mos_u64_to_i64"),
     ("uint8.clamped", "mos_clamped_u8"),
     ("uint8.from", "mos_u8_from"),
-    ("wrapping_add", "mos_wrapping_add"),
-    ("wrapping_mul", "mos_wrapping_mul"),
-    ("wrapping_sub", "mos_wrapping_sub"),
 ];
 
 /// The same with the place in the source behind the arguments, because they can stop the program.
@@ -128,6 +131,20 @@ impl<'p> Fun<'_, 'p> {
             return val;
         }
         match name {
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+            | "saturating_sub" => {
+                let vals = self.looked(args);
+                let Ty::Int(ty) = *self.cx.program.types.get(e.ty) else {
+                    unreachable!("only whole numbers have it");
+                };
+                let function = format!("mos_{name}_{}", int_suffix(ty));
+                self.call_of(&function, &vals, "", e.ty, Fx::NONE)
+            }
+            "image.values" => {
+                let mut vals = self.looked(args);
+                vals[0].text = format!("(const mos_list *){}", vals[0].at(prec::UNARY));
+                self.call_of("mos_image_values", &vals, "", e.ty, Fx::NONE)
+            }
             "char.code" => self.cast("int32_t", &args[0]),
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),
@@ -177,14 +194,20 @@ impl<'p> Fun<'_, 'p> {
             }
             "set.from" => self.set_from(args, e),
             "encode" | "json.encode" => {
-                let vals = self.operands(&[(&args[0], Want::Pass), (&args[1], Want::Lent)]);
+                let vals = self.operands(&[
+                    (&args[0], Want::Pass),
+                    (&args[1], Want::Lent),
+                    (&args[2], Want::Lent),
+                ]);
                 let mut vals = vals.into_iter();
-                match (vals.next(), vals.next()) {
-                    (Some(value), Some(pretty)) => self.encode_val(value, args[0].ty, &pretty.text),
+                match (vals.next(), vals.next(), vals.next()) {
+                    (Some(value), Some(pretty), Some(names)) => {
+                        self.encode_val(value, args[0].ty, &pretty.text, Some(&names.text))
+                    }
                     _ => Val::constant("MOS_EMPTY", Own::Static),
                 }
             }
-            "decode" | "json.decode" => self.decode(&args[0], e.ty),
+            "decode" | "json.decode" => self.decode(&args[0], Some(&args[1]), e.ty),
             "panic" => {
                 let val = self.wanted(&args[0], Want::Lent);
                 if !self.is_dead {

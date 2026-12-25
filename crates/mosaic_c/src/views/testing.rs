@@ -4,10 +4,10 @@ use std::fmt::Write;
 
 use mosaic_ir::{CellId, CompId, ContextId, Expr, FuncId, Render, ServiceId, Ty};
 
+use super::Views;
 use super::plan::{How, Plan};
 use super::site::Site;
 use super::text::Text;
-use super::Views;
 use crate::code::args::Want;
 use crate::code::testing::ANYTHING;
 use crate::code::value::{Fx, Own, Val, prec};
@@ -33,7 +33,10 @@ impl<'c, 'p> Views<'c, 'p> {
         fun.need(Item::Level(render.comp));
         let mut wants: Vec<_> = render.props.iter().map(|(_, e)| (e, Want::Own)).collect();
         wants.extend(render.contexts.iter().map(|(_, e)| (e, Want::Lent)));
-        let size = render.size.iter().flat_map(|(width, height)| [width, height]);
+        let size = render
+            .size
+            .iter()
+            .flat_map(|(width, height)| [width, height]);
         wants.extend(size.map(|e| (e, Want::Lent)));
         let mut vals = fun.operands(&wants);
         if fun.is_dead {
@@ -54,7 +57,10 @@ impl<'c, 'p> Views<'c, 'p> {
             let mut all = vec!["NULL, 0, 0, 0".to_owned()];
             all.extend(args);
             let new = format!("&{}({})->inst", plan.new, all.join(", "));
-            fun.stmt(&format!("mos_test_around({new}, &{level_name}, {look})"), fx);
+            fun.stmt(
+                &format!("mos_test_around({new}, &{level_name}, {look})"),
+                fx,
+            );
             return Some(Val::constant("0", Own::Plain));
         }
         fun.need(Item::Made(render.comp));
@@ -182,7 +188,10 @@ impl<'c, 'p> Views<'c, 'p> {
             return;
         };
         let mut t = Text::new(self);
-        let ret = self.cx.result_ty(&mut t.needs, plan.comp.cells[cell].ty).to_owned();
+        let ret = self
+            .cx
+            .result_ty(&mut t.needs, plan.comp.cells[cell].ty)
+            .to_owned();
         let Some(value) = self.usual(&mut t, plan, cell) else {
             return;
         };
@@ -352,21 +361,36 @@ impl<'c, 'p> Views<'c, 'p> {
             out.need_all(cx, &needs);
             let name = self.global(format!("test_{}", i + 1));
             out.push_function(&format!("static mos_task *{name}(void) {{\n{lines}}}\n"));
-            entries.push(format!("{{{}, {}, {name}}}", quoted(&test.name), cx.at(test.span)));
+            entries.push(format!(
+                "{{{}, {}, {name}}}",
+                quoted(&test.name),
+                cx.at(test.span)
+            ));
         }
-        let clock = tests.clock.and_then(|(service, comp)| Some((service, self.plan_of(comp)?)));
+        let clock = tests
+            .clock
+            .and_then(|(service, comp)| Some((service, self.plan_of(comp)?)));
         let clock = clock.map_or(String::new(), |(service, plan): (ServiceId, &Plan)| {
             out.need(cx, Item::Inst(plan.id));
             out.need(cx, Item::Frame(plan.id, 0));
             let starts = self.own_value(out, plan, "at", ".ms", "double", "0");
-            format!(", .clock = {}, .test_clock = &{}_kind, .clock_starts = {starts}", service.0, plan.name)
+            format!(
+                ", .clock = {}, .test_clock = &{}_kind, .clock_starts = {starts}",
+                service.0, plan.name
+            )
         });
-        let random = cx.program.comps.iter_enumerated().find(|(_, c)| c.name == "TestRandom");
-        let random = random.and_then(|(id, _)| self.plan_of(id)).map_or(String::new(), |plan| {
-            out.need(cx, Item::Inst(plan.id));
-            let seed = self.own_value(out, plan, "seed", "", "int32_t", "1");
-            format!(", .random_seed = {seed}")
-        });
+        let random = cx
+            .program
+            .comps
+            .iter_enumerated()
+            .find(|(_, c)| c.name == "TestRandom");
+        let random = random
+            .and_then(|(id, _)| self.plan_of(id))
+            .map_or(String::new(), |plan| {
+                out.need(cx, Item::Inst(plan.id));
+                let seed = self.own_value(out, plan, "seed", "", "int32_t", "1");
+                format!(", .random_seed = {seed}")
+            });
         let all = if entries.is_empty() {
             "NULL"
         } else {

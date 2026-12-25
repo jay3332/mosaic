@@ -9,10 +9,10 @@ use mosaic_base::Diagnostic;
 use mosaic_ir::{CellId, CompId, FuncId, LocalId, StructId, Ty, TyId};
 
 use super::Views;
+use super::flag_of;
 use super::plan::{How, Plan, Source};
 use super::site::Site;
 use super::text::Text;
-use super::flag_of;
 use crate::code::externs::c::Wire;
 use crate::context::{Cx, Param};
 use crate::exports::{Exports, last, part};
@@ -93,7 +93,10 @@ impl<'c, 'p> Border<'c, 'p> {
         let wire = self.cx.wire(ty)?;
         let mut inside = Vec::new();
         self.cx.inside(&wire, "", &mut inside);
-        if inside.iter().any(|(wire, _)| matches!(wire, Wire::Handle { .. })) {
+        if inside
+            .iter()
+            .any(|(wire, _)| matches!(wire, Wire::Handle { .. }))
+        {
             return None;
         }
         self.note(&wire);
@@ -107,7 +110,9 @@ impl<'c, 'p> Border<'c, 'p> {
         }
         let cx = self.cx;
         let fields = cx.program.structs[id].fields.iter();
-        fields.filter_map(|f| cx.wire(f.ty)).for_each(|wire| self.note(&wire));
+        fields
+            .filter_map(|f| cx.wire(f.ty))
+            .for_each(|wire| self.note(&wire));
         self.structs.push(id);
     }
 
@@ -122,7 +127,10 @@ impl<'c, 'p> Border<'c, 'p> {
         };
         for prop in &comp.props {
             let cell = &comp.cells[prop.cell];
-            let is_view = matches!(self.cx.layouts.get(cell.ty).repr, Repr::View | Repr::OptView);
+            let is_view = matches!(
+                self.cx.layouts.get(cell.ty).repr,
+                Repr::View | Repr::OptView
+            );
             if is_view && cell.name == "children" {
                 continue;
             }
@@ -132,8 +140,12 @@ impl<'c, 'p> Border<'c, 'p> {
                 continue;
             };
             if made.props.len() == 64 {
-                let message = format!("`{}` has more than 64 properties, which C can't set", comp.name);
-                self.wrong.push(Diagnostic::error("export.type", cell.span, message));
+                let message = format!(
+                    "`{}` has more than 64 properties, which C can't set",
+                    comp.name
+                );
+                self.wrong
+                    .push(Diagnostic::error("export.type", cell.span, message));
                 break;
             }
             made.props.push(Property {
@@ -182,9 +194,7 @@ impl<'c, 'p> Border<'c, 'p> {
     /// A type in the header, with a space behind it.
     fn c_type(&self, wire: &Wire) -> String {
         match wire {
-            Wire::Struct(id) => {
-                self.exports.name_of(self.cx.program.structs[*id].name) + " "
-            }
+            Wire::Struct(id) => self.exports.name_of(self.cx.program.structs[*id].name) + " ",
             _ => self.cx.wire_ty(wire),
         }
     }
@@ -216,7 +226,11 @@ impl<'c, 'p> Border<'c, 'p> {
         let params: Vec<String> = params
             .filter_map(|p| Some(self.param(&part(p.name.as_str()), &self.cx.wire(p.ty)?)))
             .collect();
-        let params = if params.is_empty() { "void".into() } else { params.join(", ") };
+        let params = if params.is_empty() {
+            "void".into()
+        } else {
+            params.join(", ")
+        };
         format!("{ret}{}({params})", self.exports.name_of(of.name))
     }
 
@@ -228,7 +242,12 @@ impl<'c, 'p> Border<'c, 'p> {
             _ = writeln!(out, "typedef struct {name}{{");
             for field in &of.fields {
                 if let Some(wire) = cx.wire(field.ty) {
-                    _ = writeln!(out, "  {}{};", self.c_type(&wire), part(field.name.as_str()));
+                    _ = writeln!(
+                        out,
+                        "  {}{};",
+                        self.c_type(&wire),
+                        part(field.name.as_str())
+                    );
                 }
             }
             _ = writeln!(out, "}} {};\n", name.trim_end());
@@ -237,7 +256,9 @@ impl<'c, 'p> Border<'c, 'p> {
             self.declare_comp(comp, &mut out);
         }
         if !self.funcs.is_empty() {
-            out.push_str("// Texts in a result stay until one of these functions is called again.\n");
+            out.push_str(
+                "// Texts in a result stay until one of these functions is called again.\n",
+            );
             for func in &self.funcs {
                 _ = writeln!(out, "{};", self.func_head(*func));
             }
@@ -245,7 +266,10 @@ impl<'c, 'p> Border<'c, 'p> {
         }
         for func in &self.others {
             let name = last(cx.program.funcs[*func].name);
-            _ = writeln!(out, "// `{name}` takes or gives something that C has nothing like.");
+            _ = writeln!(
+                out,
+                "// `{name}` takes or gives something that C has nothing like."
+            );
         }
         out
     }
@@ -270,7 +294,10 @@ impl<'c, 'p> Border<'c, 'p> {
         _ = writeln!(out, "void {name}_free({name} *view); // null does nothing");
         _ = writeln!(out, "mosaic_view *{name}_view({name} *view);");
         if !comp.props.is_empty() {
-            _ = writeln!(out, "// False when the value can't be one of the property, which keeps the one it has.");
+            _ = writeln!(
+                out,
+                "// False when the value can't be one of the property, which keeps the one it has."
+            );
         }
         for prop in &comp.props {
             _ = writeln!(
@@ -337,15 +364,29 @@ extern \"C\" {{
             view.truncate(from);
         }
         let mut all: Vec<String> = Vec::new();
-        for line in view.lines().filter(|line| line.contains(");") && !line.starts_with(['/', '#', ' '])) {
-            let name = line.split('(').next().and_then(|head| head.rsplit([' ', '*']).next());
+        for line in view
+            .lines()
+            .filter(|line| line.contains(");") && !line.starts_with(['/', '#', ' ']))
+        {
+            let name = line
+                .split('(')
+                .next()
+                .and_then(|head| head.rsplit([' ', '*']).next());
             all.extend(name.map(str::to_owned));
         }
         for comp in &self.comps {
             let name = &comp.name;
             all.extend(["new", "free", "view"].map(|end| format!("{name}_{end}")));
-            all.extend(comp.props.iter().map(|prop| format!("{name}_set_{}", prop.name)));
-            all.extend(comp.events.iter().map(|event| format!("{name}_on_{}", event.name)));
+            all.extend(
+                comp.props
+                    .iter()
+                    .map(|prop| format!("{name}_set_{}", prop.name)),
+            );
+            all.extend(
+                comp.events
+                    .iter()
+                    .map(|event| format!("{name}_on_{}", event.name)),
+            );
         }
         let funcs = self.funcs.iter().map(|func| &self.cx.program.funcs[*func]);
         all.extend(funcs.map(|func| self.exports.name_of(func.name)));
@@ -364,11 +405,16 @@ extern \"C\" {{
                 let fields = self.cx.program.structs[*id].fields.iter().enumerate();
                 let fields: Vec<String> = fields
                     .filter_map(|(i, field)| {
-                        let place = format!("{value}.{}", self.cx.layouts.field_name(*id, i as u32));
+                        let place =
+                            format!("{value}.{}", self.cx.layouts.field_name(*id, i as u32));
                         Some(self.give(&self.cx.wire(field.ty)?, &place, text))
                     })
                     .collect();
-                format!("({}){{{}}}", self.c_type(wire).trim_end(), fields.join(", "))
+                format!(
+                    "({}){{{}}}",
+                    self.c_type(wire).trim_end(),
+                    fields.join(", ")
+                )
             }
             Wire::Plain(_) | Wire::Handle { .. } => value.to_owned(),
         }
@@ -376,24 +422,50 @@ extern \"C\" {{
 
     /// Writes how a value of C becomes one of the program in `to`: first what can be said about it before anything is made, then how it is made, and
     /// at last what a refinement asks. `fail` gives the statement for when it can't be one.
-    fn take(&self, needs: &mut Needs, ty: TyId, wire: &Wire, value: &str, to: &str, out: &mut Taken) {
+    fn take(
+        &self,
+        needs: &mut Needs,
+        ty: TyId,
+        wire: &Wire,
+        value: &str,
+        to: &str,
+        out: &mut Taken,
+    ) {
         let cx = self.cx;
         let before = &mut out.before;
         match wire {
             Wire::Plain(_) => {
                 if matches!(cx.layouts.get(ty).repr, Repr::Char) {
-                    before.push((format!("!mos_foreign_char({value})"), "a number that isn't a character"));
+                    before.push((
+                        format!("!mos_foreign_char({value})"),
+                        "a number that isn't a character",
+                    ));
                 }
                 out.make.push(format!("{to} = {value};"));
             }
             Wire::Text { optional } => {
-                let there = if *optional { format!("{value} && ") } else { String::new() };
+                let there = if *optional {
+                    format!("{value} && ")
+                } else {
+                    String::new()
+                };
                 before.push((
                     format!("{there}!mos_foreign_is_text({value})"),
-                    if *optional { "a text that isn't UTF-8" } else { "null or a text that isn't UTF-8" },
+                    if *optional {
+                        "a text that isn't UTF-8"
+                    } else {
+                        "null or a text that isn't UTF-8"
+                    },
                 ));
-                let or_null = if *optional { (format!("{value} ? "), " : NULL") } else { (String::new(), "") };
-                out.make.push(format!("{to} = {}mos_foreign_string({value}){};", or_null.0, or_null.1));
+                let or_null = if *optional {
+                    (format!("{value} ? "), " : NULL")
+                } else {
+                    (String::new(), "")
+                };
+                out.make.push(format!(
+                    "{to} = {}mos_foreign_string({value}){};",
+                    or_null.0, or_null.1
+                ));
             }
             Wire::Struct(id) => {
                 for (i, field) in cx.program.structs[*id].fields.iter().enumerate() {
@@ -406,7 +478,10 @@ extern \"C\" {{
             }
             Wire::Items(_) => {
                 let count = format!("{value}_count");
-                before.push((format!("{count} > INT32_MAX"), "a list with more than 2147483647 items"));
+                before.push((
+                    format!("{count} > INT32_MAX"),
+                    "a list with more than 2147483647 items",
+                ));
                 before.push((format!("{count} && !{value}"), "null, and items,"));
                 let name = cx.ty(needs, ty).to_owned();
                 let item = match cx.layouts.get(ty).repr {
@@ -421,7 +496,8 @@ extern \"C\" {{
                         "a number that isn't a character",
                     ));
                 }
-                out.make.push(format!("{to} = {name}_new((uint32_t){count});"));
+                out.make
+                    .push(format!("{to} = {name}_new((uint32_t){count});"));
                 out.make.push(format!(
                     "if ({count}) memcpy({to}->at, {value}, {count} * sizeof *{to}->at), {to}->head.count = (uint32_t){count};"
                 ));
@@ -442,7 +518,11 @@ extern \"C\" {{
 impl Property {
     /// The name of the parameter that has its value.
     fn param(&self) -> String {
-        if self.field == "view" { "view_".into() } else { self.field.clone() }
+        if self.field == "view" {
+            "view_".into()
+        } else {
+            self.field.clone()
+        }
     }
 }
 
@@ -467,11 +547,17 @@ impl Taken {
             _ = writeln!(out, "  if ({wrong}) {}", fail(what));
         }
         for (count, wrong, what) in &self.each {
-            _ = writeln!(out, "  for (size_t i = 0; i < {count}; i++) {{\n    if ({wrong}) {}\n  }}", fail(what));
+            _ = writeln!(
+                out,
+                "  for (size_t i = 0; i < {count}; i++) {{\n    if ({wrong}) {}\n  }}",
+                fail(what)
+            );
         }
         let mut make = self.make.as_slice();
         // `mos_str made = …;`
-        let first = make.first().and_then(|line| Some((declare, line.split_once(" = ")?)));
+        let first = make
+            .first()
+            .and_then(|line| Some((declare, line.split_once(" = ")?)));
         match first {
             Some((declare, (to, value))) if declare.ends_with(to) => {
                 _ = writeln!(out, "  {declare} = {value}");
@@ -484,7 +570,9 @@ impl Taken {
         }
         for (count, wrong) in &self.refined {
             let fail = fail("a value that its type doesn't allow");
-            let then = drop.map_or(fail.clone(), |drop| format!("{{\n    {drop};\n    {fail}\n  }}"));
+            let then = drop.map_or(fail.clone(), |drop| {
+                format!("{{\n    {drop};\n    {fail}\n  }}")
+            });
             _ = match count {
                 None => writeln!(out, "  if ({wrong}) {then}"),
                 Some(count) => writeln!(
@@ -520,7 +608,11 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut text = format!("struct {name} {{\n  mos_guest guest;\n");
         for prop in &comp.props {
             let ty = cx.ty(&mut needs, prop.ty).to_owned();
-            _ = writeln!(text, "  {};", super::declared(&ty, &format!("prop_{}", prop.field)));
+            _ = writeln!(
+                text,
+                "  {};",
+                super::declared(&ty, &format!("prop_{}", prop.field))
+            );
         }
         for event in &comp.events {
             let event_name = &event.name;
@@ -537,7 +629,10 @@ impl<'c, 'p> Views<'c, 'p> {
             self.define_heard(out, border, comp, event, at);
         }
         if !comp.events.is_empty() {
-            let all = comp.events.iter().map(|event| format!("{name}_hears_{}", event.name));
+            let all = comp
+                .events
+                .iter()
+                .map(|event| format!("{name}_hears_{}", event.name));
             let all: Vec<String> = all.collect();
             out.need(cx, Item::Inst(plan.id));
             out.push(&format!(
@@ -553,12 +648,23 @@ impl<'c, 'p> Views<'c, 'p> {
     }
 
     /// Passes an event on.
-    fn define_heard(&self, out: &mut Pieces, border: &Border, comp: &Exported, event: &Event, at: usize) {
+    fn define_heard(
+        &self,
+        out: &mut Pieces,
+        border: &Border,
+        comp: &Exported,
+        event: &Event,
+        at: usize,
+    ) {
         let (cx, name, mut needs) = (self.cx, &comp.name, Needs::default());
         let (mut params, mut args) = (String::new(), String::new());
         for (i, (_, ty, wire)) in event.params.iter().enumerate() {
             _ = write!(params, ", {}p{i}", cx.param_ty(&mut needs, *ty));
-            let value = if cx.layouts.get(*ty).by_pointer() { format!("(*p{i})") } else { format!("p{i}") };
+            let value = if cx.layouts.get(*ty).by_pointer() {
+                format!("(*p{i})")
+            } else {
+                format!("p{i}")
+            };
             _ = write!(args, ", {}", border.give(wire, &value, "mos_foreign_text"));
         }
         let of = &cx.program.comps[comp.id];
@@ -602,7 +708,10 @@ impl<'c, 'p> Views<'c, 'p> {
                 let value = t.value(&site, code, "value");
                 t.line(&format!("view->prop_{} = {};", prop.field, value.text));
             });
-            t.braces(&format!("if (!(guest->given & {}))", number(prop.bit)), &body);
+            t.braces(
+                &format!("if (!(guest->given & {}))", number(prop.bit)),
+                &body,
+            );
         }
         let mut args = vec!["NULL".to_owned(), "0".into(), "root".into(), "0".into()];
         if !plan.events.is_empty() {
@@ -615,7 +724,11 @@ impl<'c, 'p> Views<'c, 'p> {
             args.push("view".into());
         }
         if plan.has_given() {
-            args.push(if given.is_empty() { "0".into() } else { given.join(" | ") });
+            args.push(if given.is_empty() {
+                "0".into()
+            } else {
+                given.join(" | ")
+            });
         }
         for prop in &plan.comp.props {
             let ours = comp.props.iter().find(|p| p.cell == prop.cell);
@@ -624,7 +737,11 @@ impl<'c, 'p> Views<'c, 'p> {
                 None => "MOS_NO_VIEW".into(),
             });
         }
-        t.line(&format!("return &{}({})->inst.frame;", plan.new, args.join(", ")));
+        t.line(&format!(
+            "return &{}({})->inst.frame;",
+            plan.new,
+            args.join(", ")
+        ));
         out.problems.append(&mut t.problems);
         out.need_all(self.cx, &t.needs);
         let view = if crate::code::function::mentions(&t.out, "view") {
@@ -688,7 +805,10 @@ impl<'c, 'p> Views<'c, 'p> {
             if border.is_needed(comp.id, prop.cell) {
                 needed |= prop.bit;
             }
-            if let Some(drop) = self.cx.drop(&mut needs, prop.ty, &format!("view->prop_{}", prop.field)) {
+            if let Some(drop) =
+                self.cx
+                    .drop(&mut needs, prop.ty, &format!("view->prop_{}", prop.field))
+            {
                 _ = writeln!(body, "  if (waiting & {}) {drop};", number(prop.bit));
             }
         }
@@ -698,8 +818,17 @@ impl<'c, 'p> Views<'c, 'p> {
                 "static void {name}_drop(mos_guest *guest, uint64_t waiting) {{\n  {name} *view = ({name} *)guest;\n{body}}}\n"
             ));
         }
-        let or_null = |is_there: bool, end: &str| if is_there { format!("{name}_{end}") } else { "NULL".into() };
-        let (update, drop) = (or_null(!comp.props.is_empty(), "update"), or_null(!body.is_empty(), "drop"));
+        let or_null = |is_there: bool, end: &str| {
+            if is_there {
+                format!("{name}_{end}")
+            } else {
+                "NULL".into()
+            }
+        };
+        let (update, drop) = (
+            or_null(!comp.props.is_empty(), "update"),
+            or_null(!body.is_empty(), "drop"),
+        );
         out.push(&format!(
             "static const mos_guest_kind {name}_guest = {{sizeof({name}), {}, {name}_make, {update}, {drop}}};\n",
             number(needed)
@@ -752,17 +881,27 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
         let (mut body, mut args, mut after) = (String::new(), Vec::new(), String::new());
         for (p, how) in (0..of.params).zip(cx.params(func)) {
             let local = &of.locals[LocalId(p)];
-            let Some(wire) = cx.wire(local.ty) else { continue };
+            let Some(wire) = cx.wire(local.ty) else {
+                continue;
+            };
             let (value, made) = (part(local.name.as_str()), format!("made_{p}"));
             let mut taken = Taken::default();
             border.take(&mut needs, local.ty, &wire, &value, &made, &mut taken);
             let ty = cx.ty(&mut needs, local.ty).to_owned();
             let stop = |what: &str| {
                 let quote = crate::code::quoted;
-                format!("mos_stop_argument({}, {}, {}, at);", quote(&shown), quote(what), quote(local.name.as_str()))
+                format!(
+                    "mos_stop_argument({}, {}, {}, at);",
+                    quote(&shown),
+                    quote(what),
+                    quote(local.name.as_str())
+                )
             };
             let is_struct = matches!(wire, Wire::Struct(_));
-            let declare = super::declared(&ty, &format!("{made}{}", if is_struct { " = {0}" } else { "" }));
+            let declare = super::declared(
+                &ty,
+                &format!("{made}{}", if is_struct { " = {0}" } else { "" }),
+            );
             body += &taken.text(&declare, None, &stop);
             if *how == Param::Lent {
                 if let Some(drop) = cx.drop(&mut needs, local.ty, &made) {
@@ -775,7 +914,9 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
             }
         }
         let call = format!("{}({})", cx.funcs[func], args.join(", "));
-        let ret = cx.wire(of.ret).filter(|_| !cx.is_unit(of.ret) && !cx.is_never(of.ret));
+        let ret = cx
+            .wire(of.ret)
+            .filter(|_| !cx.is_unit(of.ret) && !cx.is_never(of.ret));
         match ret {
             Some(wire) => {
                 let ty = cx.result_ty(&mut needs, of.ret);
@@ -789,7 +930,10 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
             body.insert_str(0, &format!("  mos_at at = {};\n", cx.at(of.span)));
         }
         out.need_all(cx, &needs);
-        out.push_function(&format!("{} {{\n  mos_call_begin(&app);\n{body}}}\n", border.func_head(func)));
+        out.push_function(&format!(
+            "{} {{\n  mos_call_begin(&app);\n{body}}}\n",
+            border.func_head(func)
+        ));
     }
 }
 

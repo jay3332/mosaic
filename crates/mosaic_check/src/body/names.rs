@@ -13,7 +13,7 @@ use crate::comps::Change;
 use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
 use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 /// What was found for a name.
@@ -165,6 +165,14 @@ impl<'a> Body<'_, 'a> {
         self.find(name).is_some()
     }
 
+    /// The member of the component that a name stands for by itself.
+    pub(super) fn member_here(&mut self, name: Symbol) -> Option<InstanceName> {
+        match self.find(name)? {
+            Named::Instance(member) => Some(member),
+            _ => None,
+        }
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;
@@ -215,7 +223,7 @@ impl<'a> Body<'_, 'a> {
             && self.default_of.is_none()
         {
             let ty = self.vars[var].ty;
-            let found = self.c.value_members(ty, name, &self.env);
+            let found = self.c.members_alone(ty, name, &self.env);
             if !found.is_empty() {
                 return Some(Named::Member(var, found));
             }
@@ -417,8 +425,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     pub(super) fn instance_member(&mut self, member: &InstanceName, span: Span) -> Target<'a> {
-        self.c.index.refer(span, member.def);
         let name = self.c.index.definitions[member.def].name;
+        if let Some(comp) = self.comp()
+            && self.is_private_elsewhere(member, comp, Ident { name, span })
+        {
+            return Target::Error;
+        }
+        self.c.index.refer(span, member.def);
         if let Some(comp) = self.comp() {
             self.c.comps[comp].used.insert(name);
         }
@@ -687,6 +700,17 @@ impl<'a> Body<'_, 'a> {
         // Not once more for each function that is called.
         self.needs_wrong = true;
         if let Some(func) = self.func
+            && let Some(ast) = self.c.funcs[func].source.func()
+            && ast.is_mutating
+        {
+            let why = "a `mutating` function only changes its value, so it can't have `needs`";
+            self.report(diagnostic.note(why).note(format!(
+                "ask `{}` where `{}` is called, and give it what comes out as a parameter",
+                name.name, ast.name.name
+            )));
+            return;
+        }
+        if let Some(func) = self.func
             && self.default_of.is_none()
             && !self.c.is_in_drawing(func)
             && let Some(edit) = self.c.needs_edit(func, &[name.name])
@@ -720,6 +744,7 @@ impl<'a> Body<'_, 'a> {
         let what = match self.default_of {
             _ if name.name == "self" => "`self`".to_string(),
             Some(DefaultOf::Field(..)) => format!("the field `{}`", name.name),
+            Some(DefaultOf::Part(..)) => format!("the part `{}`", name.name),
             _ => format!("the parameter `{}`", name.name),
         };
         self.report(
@@ -743,13 +768,17 @@ impl<'a> Body<'_, 'a> {
                     return true;
                 }
                 match sig.this {
-                    Some(this) => !self.c.value_members(this, name, &self.env).is_empty(),
+                    Some(this) => !self.c.members_alone(this, name, &self.env).is_empty(),
                     None => false,
                 }
             }
             Some(DefaultOf::Field(id, _)) => {
                 let fields = &self.c.program.structs[id].fields;
                 fields.iter().any(|f| f.name == name)
+            }
+            Some(DefaultOf::Part(id, case, _)) => {
+                let parts = &self.c.program.enums[id].cases[case as usize].payload;
+                parts.iter().any(|(part, _)| *part == Some(name))
             }
             None => match self.comp().map(|comp| self.c.comps[comp].sort) {
                 Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {
@@ -835,10 +864,13 @@ impl<'a> Body<'_, 'a> {
         if self.not_bound.contains(&name.name) {
             return;
         }
+        if self.needs_self(name) {
+            return;
+        }
         let mut known: Vec<Symbol> = self.names.iter().map(|(n, _)| *n).collect();
         if let Some(var) = self.self_var {
             let ty = self.vars[var].ty;
-            known.extend(self.c.member_names(ty, true, &self.env));
+            known.extend(self.c.member_names(ty, true, Written::Alone, &self.env));
         }
         if let Some(comp) = self.comp() {
             let info = &self.c.comps[comp];
@@ -853,6 +885,36 @@ impl<'a> Body<'_, 'a> {
         self.c
             .unknown_name(name, self.env.module, Wanted::Value, &known);
         self.has_ended(name);
+    }
+
+    /// Reports a name that is a member of `self` from an `extend` that the module doesn't see.
+    fn needs_self(&mut self, name: Ident) -> bool {
+        let Some(var) = self.self_var.filter(|_| self.default_of.is_none()) else {
+            return false;
+        };
+        let ty = self.vars[var].ty;
+        let found = self.c.value_members(ty, name.name, &self.env);
+        let place = match found.first() {
+            Some(Candidate::Member { id, .. }) => Some(self.c.members[*id].span),
+            Some(Candidate::Trait { .. }) => None,
+            _ => return false,
+        };
+        let word = name.name;
+        let mut diagnostic = Diagnostic::error(
+            "name.unknown",
+            name.span,
+            format!("`{word}` comes from an `extend` of another module, so it needs `self.`"),
+        );
+        if let Some(place) = place {
+            diagnostic = diagnostic.label(place, "it is here");
+        }
+        self.report(diagnostic.fix(
+            FixStatus::Certain,
+            format!("write `self.{word}`"),
+            name.span.at_start(),
+            "self.",
+        ));
+        true
     }
 
     /// Says where a name was known that is used after its block.
@@ -903,7 +965,10 @@ impl<'a> Body<'_, 'a> {
             Def::Other(id) if self.c.others[id].is_gesture() => {
                 diagnostic = diagnostic.note(attaches(text));
             }
-            Def::Other(id) if self.c.others[id].is_view() && !self.is_constant => {
+            Def::Other(id)
+                if (self.c.others[id].is_view() || self.c.others[id].is_service())
+                    && !self.is_constant =>
+            {
                 diagnostic = match self.needs_no_arguments(id) {
                     true => diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()"),
                     false => diagnostic.note(format!("`{text}(…)` makes one")),

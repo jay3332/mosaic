@@ -18,6 +18,7 @@ mod members;
 mod ops;
 mod pattern;
 mod place;
+mod shaders;
 mod stmt;
 mod tasks;
 mod testing;
@@ -26,7 +27,9 @@ pub(crate) mod view;
 
 use std::collections::{HashMap, VecDeque};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
+use mosaic_ir::const_intrinsics::JsonNames;
+use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
@@ -37,7 +40,7 @@ use mosaic_ir::{
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
-use crate::runtime::Runtime;
+use crate::runtime::{self, Runtime};
 use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
@@ -52,6 +55,8 @@ pub struct Facts<'p> {
     calls: Calls<'p>,
     /// Readable names of all contexts and then all services.
     scope_names: Vec<Symbol>,
+    /// Some pictures are made from numbers, and so aren't just their addresses.
+    has_pixels: bool,
 }
 
 impl<'p> Facts<'p> {
@@ -74,6 +79,9 @@ impl<'p> Facts<'p> {
             proofs: options.is_release().then(|| Proofs::of(program)),
             calls: Calls::of(program),
             scope_names,
+            has_pixels: program.funcs.iter().any(
+                |f| matches!(&f.body, FuncBody::Intrinsic(name) if ["image.pixels", "image.values"].contains(&name.as_str())),
+            ),
         }
     }
 
@@ -116,6 +124,8 @@ pub struct Gen<'p> {
     facts: &'p Facts<'p>,
     /// What was asked for.
     pub options: &'p Options,
+    /// The sources of the program, for places that are shown to people.
+    pub sources: Option<&'p SourceMap>,
     types: Types<'p>,
     /// The script so far. Functions and constants get there when they are finished, by [`Self::finish`].
     pub script: Script,
@@ -125,6 +135,10 @@ pub struct Gen<'p> {
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
     helpers: HashMap<(Helper, TyId), Var>,
+    /// Types that stand in JSON in a way of their own.
+    json_forms: JsonForms,
+    /// How the JSON that is made or read now has its names.
+    names: JsonNames,
     todo: VecDeque<Todo>,
     /// The next block waits at its end for the removal of the instance.
     parks: bool,
@@ -181,13 +195,13 @@ enum Helper {
     /// A text for a key.
     Key,
     /// A value as JSON.
-    Write,
+    Write(JsonNames),
     /// A value from JSON.
-    Read,
+    Read(JsonNames),
     /// The name of a key in JSON.
-    WriteKey,
+    WriteKey(JsonNames),
     /// A key from its name in JSON.
-    ReadKey,
+    ReadKey(JsonNames),
     /// A text for people, when a test fails.
     Show,
     /// An object for a foreign function.
@@ -284,12 +298,15 @@ impl<'p> Gen<'p> {
             program,
             facts,
             options,
+            sources: None,
             types: Types::of(program),
             script: Script::default(),
             runtime: Runtime::default(),
             funcs: HashMap::new(),
             globals: HashMap::new(),
             helpers: HashMap::new(),
+            json_forms: JsonForms::of(program),
+            names: JsonNames::Same,
             todo: VecDeque::new(),
             parks: false,
             items: Vec::new(),
@@ -333,6 +350,9 @@ impl<'p> Gen<'p> {
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
+        if self.options.is_dev {
+            self.runtime.parts.add(runtime::Part::DEV);
+        }
         self.runtime.link(&mut self.script);
         Ok(self.script)
     }
@@ -500,10 +520,10 @@ impl<'p> Gen<'p> {
             Helper::Same => "same",
             Helper::Compare => "compare",
             Helper::Key => "keyOf",
-            Helper::Write => "write",
-            Helper::Read => "read",
-            Helper::WriteKey => "nameOf",
-            Helper::ReadKey => "readKey",
+            Helper::Write(_) => "write",
+            Helper::Read(_) => "read",
+            Helper::WriteKey(_) => "nameOf",
+            Helper::ReadKey(_) => "readKey",
             Helper::Show => "show",
             Helper::Give => "give",
             Helper::Take => "take",
@@ -521,10 +541,10 @@ impl<'p> Gen<'p> {
             Helper::Same => self.equality(ty, equal::Relation::Same),
             Helper::Compare => self.comparison(ty),
             Helper::Key => self.key_function(ty),
-            Helper::Write => self.json_writer(ty),
-            Helper::Read => self.json_reader(ty),
-            Helper::WriteKey => self.json_key_writer(ty),
-            Helper::ReadKey => self.json_key_reader(ty),
+            Helper::Write(names) => self.with_names(names, |g| g.json_writer(ty)),
+            Helper::Read(names) => self.with_names(names, |g| g.json_reader(ty)),
+            Helper::WriteKey(names) => self.with_names(names, |g| g.json_key_writer(ty)),
+            Helper::ReadKey(names) => self.with_names(names, |g| g.json_key_reader(ty)),
             Helper::Show => self.show_function(ty),
             Helper::Give => self.struct_giver(ty),
             Helper::Take => self.struct_taker(ty),

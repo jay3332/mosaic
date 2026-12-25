@@ -1,6 +1,8 @@
 //! Calls of a painter as data, which can be random, repeated, and left out one by one until only those remain that make a
 //! difference.
 
+use std::fmt;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use mosaic_paint::{
@@ -106,6 +108,22 @@ pub enum Call {
     Backdrop(RRect, f32),
     Push(Layer),
     Pop,
+    Other(Other),
+}
+
+type Play = dyn Fn(&mut dyn Painter);
+
+/// A call that only some tests know.
+#[derive(Clone)]
+pub struct Other {
+    pub name: String,
+    pub paint: Rc<Play>,
+}
+
+impl fmt::Debug for Other {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name)
+    }
 }
 
 impl Call {
@@ -139,6 +157,7 @@ impl Call {
             Self::Backdrop(shape, sigma) => p.backdrop_blur(shape, *sigma),
             Self::Push(layer) => p.push_layer(layer),
             Self::Pop => p.pop_layer(),
+            Self::Other(other) => (other.paint)(p),
         }
     }
 }
@@ -148,24 +167,24 @@ pub fn play(calls: &[Call], p: &mut dyn Painter) {
     calls.iter().for_each(|c| c.play(p));
 }
 
-/// Leaves out calls, but not the first, as long as `fails` stays true.
-pub fn shrink(calls: &[Call], fails: &mut dyn FnMut(&[Call]) -> bool) -> Vec<Call> {
-    let mut calls = calls.to_vec();
-    let mut size = calls.len() / 2;
+/// Leaves out calls or something else, but not the first, as long as `fails` stays true.
+pub fn shrink<T: Clone>(all: &[T], fails: &mut dyn FnMut(&[T]) -> bool) -> Vec<T> {
+    let mut all = all.to_vec();
+    let mut size = all.len() / 2;
     loop {
         let mut i = 1;
         let mut found = false;
-        while i < calls.len() {
-            let mut fewer = calls.clone();
-            fewer.drain(i..(i + size.max(1)).min(calls.len()));
+        while i < all.len() {
+            let mut fewer = all.clone();
+            fewer.drain(i..(i + size.max(1)).min(all.len()));
             if fails(&fewer) {
-                (calls, found) = (fewer, true);
+                (all, found) = (fewer, true);
             } else {
                 i += size.max(1);
             }
         }
         if size <= 1 && !found {
-            return calls;
+            return all;
         }
         size /= 2;
     }
@@ -269,7 +288,7 @@ impl Random {
         Point::new(self.number(m), self.number(m))
     }
 
-    fn rect(&mut self, m: &Manner) -> Rect {
+    pub fn rect(&mut self, m: &Manner) -> Rect {
         let (a, b) = (self.point(m), self.point(m));
         if self.below(12) == 0 {
             // Possibly empty or the wrong way round.

@@ -35,7 +35,9 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
             views,
             plan,
             frame,
-            spot: plan.frames[frame].block.and_then(|block| plan.spot_of[block]),
+            spot: plan.frames[frame]
+                .block
+                .and_then(|block| plan.spot_of[block]),
             is_show: false,
             over: Vec::new(),
             bound: Mutex::default(),
@@ -75,7 +77,11 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
     /// `self->has_rows`: whether there is something in it yet.
     pub fn flag(&self, cell: CellId) -> String {
         let of = &self.plan.cells[cell];
-        format!("{}->{}", self.plan.frames[of.frame].var(), super::flag_of(self.plan, cell))
+        format!(
+            "{}->{}",
+            self.plan.frames[of.frame].var(),
+            super::flag_of(self.plan, cell)
+        )
     }
 
     /// The value in a place, or that a function gives which keeps it.
@@ -111,7 +117,7 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
     }
 
     /// Reads a cell.
-    fn read(&self, needs: &mut Needs, cell: CellId) -> Val {
+    pub(super) fn read(&self, needs: &mut Needs, cell: CellId) -> Val {
         const SEES: Fx = Fx {
             sees: true,
             ..Fx::NONE
@@ -286,9 +292,7 @@ impl Host for Site<'_, '_, '_> {
                 Some(val) => val,
                 None => self.read(&mut fun.needs, *cell),
             },
-            ExprKind::Token(token) => {
-                (self.views).token(fun, *token, &plan.around(self.spot))
-            }
+            ExprKind::Token(token) => (self.views).token(fun, *token, &plan.around(self.spot)),
             ExprKind::ServiceCell(service, n) => {
                 self.service_cell(&mut fun.needs, *service, *n, e.ty)
             }
@@ -403,7 +407,14 @@ impl Host for Site<'_, '_, '_> {
         out: Option<&str>,
     ) -> Option<(String, Fx)> {
         let pointer = self.service(service);
-        (self.views).service_call(fun, service, method, args, Some(out.unwrap_or("")), &pointer)
+        (self.views).service_call(
+            fun,
+            service,
+            method,
+            args,
+            Some(out.unwrap_or("")),
+            &pointer,
+        )
     }
 
     fn intrinsic<'q>(
@@ -535,4 +546,3 @@ impl Plan<'_> {
         }
     }
 }
-

@@ -1,5 +1,0 @@
-name = "compass_online"
-version = "1.0.0"
-
-[dependencies]
-compass = { path = "../compass" }

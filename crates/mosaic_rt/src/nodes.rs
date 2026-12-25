@@ -176,7 +176,10 @@ impl Nodes {
         let Some(places) = self.places.get_mut(usize::from(window)) else {
             return;
         };
-        for number in std::mem::take(places).into_iter().filter(|number| *number != 0) {
+        for number in std::mem::take(places)
+            .into_iter()
+            .filter(|number| *number != 0)
+        {
             let entry = &mut self.all[number as usize];
             entry.node = None;
             entry.more = None;

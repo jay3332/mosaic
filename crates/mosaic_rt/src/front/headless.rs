@@ -17,8 +17,8 @@ use mosaic_scene::{Input, Size};
 
 use super::surface::Surface;
 use super::var;
-use crate::ops::{self, Answer};
-use crate::runtime::{Runtime, at_work, with};
+use crate::ops::{self, Answer, Sharing};
+use crate::runtime::{at_work, with};
 use crate::services::clock::Fake;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
@@ -75,6 +75,9 @@ const FRAME: f64 = 16.0;
 
 /// Real time that pictures and answers of other threads may take.
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Real time to see that somebody else has changed a file. Mostly nobody does.
+const LOOK: Duration = Duration::from_secs(1);
 
 fn resize((size, scale): (Size, f32)) -> Input {
     Input::Resize {
@@ -182,7 +185,7 @@ impl Headless {
         let until = self.now + ms;
         loop {
             // How long another thread needs for a picture has nothing to do with this clock.
-            self.wait_while(|rt| rt.images.are_coming());
+            self.wait_for_pictures();
             if self.is_closed {
                 break;
             }
@@ -205,22 +208,41 @@ impl Headless {
 
     /// Waits for what other threads do: files, pictures, answers of servers.
     pub fn wait_for_others(&mut self) {
-        self.wait_while(|rt| rt.images.are_coming() || rt.ops.work_goes_on());
-    }
-
-    fn wait_while(&mut self, goes_on: fn(&Runtime) -> bool) {
         let start = Instant::now();
-        while with(|rt| goes_on(rt)) && !self.is_closed {
-            if ops::has_arrivals() {
-                turns::arrivals();
-                self.settle();
-            } else if start.elapsed() > PATIENCE {
-                crate::stop::warn("test.slow", "something still isn't finished after 20 s");
+        // When there was something to do for the last time.
+        let mut last = start;
+        while !self.is_closed {
+            if with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) {
+                last = Instant::now();
+            } else if services::watch::waiting() == 0 || last.elapsed() > LOOK {
                 return;
-            } else {
-                std::thread::sleep(Duration::from_millis(1));
+            }
+            if ops::has_arrivals() {
+                last = Instant::now();
+            }
+            if !self.look(start) {
+                return;
             }
         }
+    }
+
+    fn wait_for_pictures(&mut self) {
+        let start = Instant::now();
+        while with(|rt| rt.images.are_coming()) && !self.is_closed && self.look(start) {}
+    }
+
+    /// Takes what other threads have finished, or else gives them a moment. False when they have needed too long.
+    fn look(&mut self, start: Instant) -> bool {
+        if ops::has_arrivals() {
+            turns::arrivals();
+            self.settle();
+        } else if start.elapsed() > PATIENCE {
+            crate::stop::warn("test.slow", "something still isn't finished after 20 s");
+            return false;
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
     }
 
     pub fn picture(&self) -> Vec<u8> {
@@ -277,7 +299,7 @@ impl Headless {
                     let parts = [title, text, url];
                     let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
                     done(format!("shares {}", parts.join(", ")));
-                    answer(ticket, Answer::Done(true));
+                    answer(ticket, Answer::Shared(Sharing::Shared));
                 }
             }
         }

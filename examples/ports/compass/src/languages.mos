@@ -10,12 +10,14 @@ export context texts: Texts = english
 export func texts_for(language: string) -> Texts =
   if language.lower().split("-").first == "de" { german } else { english }
 
+const english_months: List<string> = [
+  "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+  "November", "December",
+]
+
 export const english: Texts = Texts(
-  months: [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-    "November", "December",
-  ],
-  short_months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  months: english_months,
+  short_months: english_months.map(m => m.slice(0, 3)),
   weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
   short_weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
   day: n => "$n",
@@ -31,6 +33,7 @@ export const english: Texts = Texts(
   back: "Back",
   book_new_trip: "Book New Trip",
   booking_deleted: "Booking deleted",
+  copied: "Copied",
   cancel: "Cancel",
   close: "Close",
   confirm: "Confirm",
@@ -95,6 +98,7 @@ export const german: Texts = Texts(
   back: "Zurück",
   book_new_trip: "Neue Reise buchen",
   booking_deleted: "Buchung gelöscht",
+  copied: "Kopiert",
   cancel: "Abbrechen",
   close: "Schließen",
   confirm: "Bestätigen",

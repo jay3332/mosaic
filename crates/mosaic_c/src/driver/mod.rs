@@ -134,7 +134,12 @@ impl Build<'_> {
         let mut core_flags = flags.clone();
         core_flags.extend(compiler.core_flags(self.options));
         let mut library_flags = flags.clone();
-        library_flags.extend(self.links.include.iter().map(|folder| compiler.include(folder)));
+        library_flags.extend(
+            self.links
+                .include
+                .iter()
+                .map(|folder| compiler.include(folder)),
+        );
         // It is code of other people.
         let mut source_flags = library_flags.clone();
         source_flags.push(compiler.no_warnings().to_owned());
@@ -309,7 +314,11 @@ impl Build<'_> {
         );
         args.extend(self.link.iter().cloned());
         args.extend(rust.needs.iter().cloned());
-        let names = self.output.header.as_ref().map(|header| header.symbols.concat());
+        let names = self
+            .output
+            .header
+            .as_ref()
+            .map(|header| header.symbols.concat());
         let mut key = Hash::new()
             .and(compiler.identity().as_bytes())
             .all(args.iter().map(String::as_bytes))

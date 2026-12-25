@@ -28,7 +28,7 @@ app Library {
 
 component BookList {
   Page(title: "Books") {
-    for book in books { Link(book.title, to: "/books/${book.id}") }
+    for book in books { Link(book.title, href: "/books/${book.id}") }
   }
 }
 
@@ -37,14 +37,14 @@ component BookPage {
   computed book = books.find(b => b.id == id)
 
   if let found = book {
-    Page(title: found.title, subtitle: found.author) { Link("All books", to: "/") }
+    Page(title: found.title, subtitle: found.author) { Link("All books", href: "/") }
   } else {
     NotFound()
   }
 }
 
 component NotFound {
-  Page(title: "Nothing here") { Link("All books", to: "/") }
+  Page(title: "Nothing here") { Link("All books", href: "/") }
 }
 ```
 
@@ -53,7 +53,7 @@ component NotFound {
 - `Router()` is where the place of the moment is shown. Around it goes what is always there, such as a bar.
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
-- `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`.
+- `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`. After something is done, `router.back(to: "/books")` goes back to the list, however many pages came after it.
 
 With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:
 
@@ -78,7 +78,7 @@ app Library {
   window Main(title: "Library", width: 720px, height: 560px, min_width: 320px) {
     Column(width: .fill, height: .fill) {
       Row(pad: space.lg, gap: space.lg) {
-        for place in places { Link(place.title, to: "/${place.name}") }
+        for place in places { Link(place.title, href: "/${place.name}") }
       }
       Router()
     }
@@ -92,7 +92,7 @@ component PlacePage {
   if let found = place {
     Page(title: found.title) { found.show() }
   } else {
-    Page(title: "Nothing here") { Link("All books", to: "/") }
+    Page(title: "Nothing here") { Link("All books", href: "/") }
   }
 }
 ```

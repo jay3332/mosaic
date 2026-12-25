@@ -8,6 +8,7 @@
 //! - The one of the device mixes. It never waits for anybody.
 
 mod clip;
+mod clock;
 mod engine;
 mod feed;
 mod mix;
@@ -19,12 +20,13 @@ mod track;
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::output::Output;
 use crate::source::Source;
 use crate::threads::{self, Sender, channel};
-use engine::{Engine, Message};
+use engine::{Engine, Message, Wanted};
 use mix::Facts;
 pub use player::Player;
 pub use track::{Problem, State, Track};
@@ -48,6 +50,14 @@ pub struct How {
     pub speed: f32,
     /// From -1 for the left to 1 for the right.
     pub side: f32,
+    /// When it begins, or nothing for at once.
+    ///
+    /// It is heard when it would be if it had been played at this moment without one, so a bit later than what is on the
+    /// screen then: 30 ms over the loudspeakers of a computer, and 0.2 s in headphones without a wire. The distance between
+    /// two sounds is exact, by the clock of the device. For that, each has to be asked for a few hundredths of a second
+    /// before its moment, and the first one after a silence half a second, because the device has to be opened. A sound that
+    /// can't begin within 200 ms after its moment is left out.
+    pub at: Option<Instant>,
 }
 
 impl Default for How {
@@ -56,9 +66,17 @@ impl Default for How {
             volume: 1.0,
             speed: 1.0,
             side: 0.0,
+            at: None,
         }
     }
 }
+
+/// The number of a short sound that was played, to end it with [`Sound::stop`]. No two are the same.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Playing(pub u64);
+
+/// The next number for a short sound.
+static PLAYING: AtomicU64 = AtomicU64::new(0);
 
 /// The sound of a program. Nothing is opened before something plays.
 #[derive(Clone)]
@@ -102,23 +120,37 @@ impl Sound {
     }
 
     /// Plays a short sound, also while others are heard. At most 32 sound at once: then the oldest ends. If this one can't be
-    /// heard within 200 ms, it is left out, because a late click is worse than none.
-    pub fn play(&self, source: &Source, how: How) {
+    /// heard within 200 ms, it is left out, because a late click is worse than none. Up to 500 ms that the device takes to
+    /// open don't count.
+    ///
+    /// With [`How::at`] it begins at its moment. Those that wait for theirs don't count among the 32. At most 128 may wait for
+    /// the same second.
+    pub fn play(&self, source: &Source, how: How) -> Playing {
+        let playing = Playing(PLAYING.fetch_add(1, Ordering::Relaxed));
         let message = Message::Play {
             source: source.clone(),
-            how: Some(how),
-            asked: Instant::now(),
+            wanted: Some(Wanted {
+                playing,
+                how,
+                asked: Instant::now(),
+            }),
             back: (*self.engine).clone(),
         };
         self.engine.send(message);
+        playing
+    }
+
+    /// Ends a short sound, which gets softer for as long as `fade`, but for at least 10 ms, or it would crack. One that waits
+    /// for its moment or is still being loaded isn't heard at all. If it is over, nothing happens.
+    pub fn stop(&self, playing: Playing, fade: Duration) {
+        self.engine.send(Message::Stop { playing, fade });
     }
 
     /// Loads a short sound, so that nothing has to be read when it is played.
     pub fn prepare(&self, source: &Source) {
         let message = Message::Play {
             source: source.clone(),
-            how: None,
-            asked: Instant::now(),
+            wanted: None,
             back: (*self.engine).clone(),
         };
         self.engine.send(message);

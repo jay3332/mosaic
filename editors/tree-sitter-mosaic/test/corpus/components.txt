@@ -524,6 +524,11 @@ service Clock {
 }
 service FakeClock for Clock { func now() -> int = 3 }
 export service files { }
+service session {
+  state token: string?
+  computed signed_in: bool
+  func logout()
+}
 
 --------------------------------------------------------------------------------
 
@@ -552,7 +557,20 @@ export service files { }
   (service_declaration
     (modifiers)
     (identifier)
-    (component_body)))
+    (component_body))
+  (service_declaration
+    (identifier)
+    (component_body
+      (state_declaration
+        (identifier)
+        (optional_type
+          (type_identifier)))
+      (computed_declaration
+        (identifier)
+        (type_identifier))
+      (function_declaration
+        (identifier)
+        (parameters)))))
 
 ================================================================================
 Gestures and platform views

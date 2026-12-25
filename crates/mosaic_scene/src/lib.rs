@@ -66,6 +66,7 @@ mod motion;
 mod node;
 mod paint;
 mod picture;
+mod pixels;
 mod place;
 mod present;
 mod restyle;
@@ -93,13 +94,15 @@ pub use cells::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLetter, CellsLines,
     CellsPicture, CellsText, CellsTint, Underline,
 };
-pub use dump::{Called, Checks, Problem, ProblemKind};
+pub use dump::{Called, Checks, Line, Place, Problem, ProblemKind, Scrolled};
 pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};
 pub use mosaic_layout::UNLIMITED;
 pub use mosaic_paint::{Cap, FillRule, Path};
+pub use motion::Shown;
 pub use node::NodeId;
 pub use picture::Picture;
+pub use pixels::{PixelFunction, Pixels, ShaderTexts};
 pub use scene::Scene;
 pub use sheet::StyleId;
 pub use str::{STATIC, Str, StrHeader, StrMemory};

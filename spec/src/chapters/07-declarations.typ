@@ -17,6 +17,7 @@ Each file whose name ends like this is a module (#sec("lexical")). A package tha
   [`name`], [required], [the name of the package: lower-case letters, digits and `_`, starting with a letter],
   [`version`], [required], [the #t("package version")[version] of the package, as a string],
   [`source`], [`"src"`], [the _source root_: the folder with the modules, relative to the package],
+  [`language`], [`"en"`], [the language that the texts of the package are written in (#sec("declarations-languages"))],
   [`dependencies.x`], [], [a package that imports find under the name `x` (#sec("declarations-dependencies"))],
   [`link.x`], [], [where the native library `x` is found (#sec("interop-extern"))],
 )
@@ -126,11 +127,38 @@ In 0.1 `json` is the only standard module with a name; `import json` is allowed 
 
 == Exports <declarations-exports>
 
-An item with `export` can be used by other modules; without it, only its own module knows it. All fields, cases and members of an exported type are visible with it, and all properties and events of an exported component.
+An item with `export` can be used by other modules; without it, only its own module knows it. All fields, cases and members of an exported type are visible with it, all members of an exported service, and all properties and events of an exported component. The exception are those with `private`.
 
 Tests, explorations, imports and the `app` can't be exported.
 
-#error-rule("export.private_type")[An exported declaration names a type, trait or service that isn't exported, in a place where its users see it: the type of a field, a payload, a property, an event, a parameter, a result, a constant or a member; a bound; or `needs`.]
+#error-rule("export.private_type")[An exported declaration names a type, trait or service that isn't exported, in a place where its users see it: the type of a field, a payload, a property, an event, a parameter, a result, a constant or a member; a bound; or `needs`. Members with `private` can name anything.]
+
+=== Private members <declarations-private>
+
+`private` stands in front of a field, constant, computed value or function of a struct, an enum or an `extend` without a trait, or in front of a property, `state`, computed value or function of a service. Only code of the same module can use such a member: read or assign it, call it, or name it as an argument. This includes the module's tests, templates and components, for a value from anywhere.
+
+```mosaic
+export struct Token {
+  id: int
+  private secret: string
+  private uses: int = 0
+
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  mutating func use_it() { uses += 1 }
+}
+```
+
+In other modules, for a struct $S$ with private fields:
+
+- If one of them has no default, `S(…)` is an error. Otherwise `S(…)` and `with` take the other fields only, in their order, and the private ones get their defaults or keep their values.
+- `==`, `!=` and the use as a key take all fields into account, and are allowed.
+- $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable { }`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
+
+Two members with the same name don't clash if one is private and the other one is declared in another module (#sec("declarations-extend")).
+
+An implementation of a service in another module has the private members of the service, as the service declares them. It can't use them or have its own instead, and it can't implement a service that leaves a private member open. A member of an implementation that belongs to the interface can't be private.
+
+#error-rule("export.private_member")[A private member is used in another module, or something is made or implemented there that needs one. Or another module gives `Codable` to a struct with a private field.]
 
 For a package that is built as a library, #sec("interop-exporting") says what its exports become.
 
@@ -140,7 +168,10 @@ An `extend T { … }` adds members to a type (#sec("types-traits")). Where they 
 
 - With `export`, wherever `T` is used, if `T` is declared in the same package. If it isn't, in every module of the package with the `extend`, and nowhere else.
 - Without `export`, only in the module with the `extend`.
-- What an `extend T: Trait` gives is known in the whole program, with or without `export`.
+- What an `extend T: Trait` gives is known in its package and in every package that uses this one, with or without `export`.
+
+That a type has a trait is known in the whole program. But no `extend` changes what a name or a call means in the packages below, such as the standard library.
+A function of the type itself or of an `extend` can use some members only with `self.` (#sec("declarations-lookup")).
 
 No import is needed. Two members with the same name for one type are an error if both can be seen in one place and the exception for functions in #sec("types-traits") doesn't apply; this includes the members that the type has itself.
 
@@ -154,7 +185,7 @@ A name that doesn't stand after a `.` is looked up in these places, in this orde
 + *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
 + *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
 + *Groups of tokens*, such as `color`, in components, templates, themes, and functions that take part in a theme (#sec("style-tokens")). A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
-+ *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, as for `self.name`, except in `static` functions and constants.
++ *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, except in `static` functions and constants. These are the members of the type itself, what the standard library adds to it, and what an `extend` adds that is in the same module, or has `export` and can be seen here. What an `extend T: Trait` without `export` in another module gives needs `self.`, so that no other file changes what a name means.
 + *Names of the module*: its items and what it imports, with equal rank.
 + *The prelude.*
 
@@ -194,7 +225,37 @@ func f() -> int = size          // the constant
 
 Constants can use each other in any order and across modules, but not in a circle, as #code-ref("const.cycle") says.
 
-#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`.]
+#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`. Or the result of a `const` function (#sec("expressions-const-calls")) contains `View` or an action.]
+
+== Languages <declarations-languages>
+A package speaks the language that `language` in its `mosaic.toml` names, and each one for which there is a file `languages/<tag>.toml` next to `mosaic.toml`. `<tag>` is a language tag of BCP 47 without extensions.
+
+#error-rule("language.unknown")[CLDR has no data for the language of a file, or for the one that `language` names.]
+
+Such a file is a TOML file. Each key is a text for people as the program writes it, where spaces inside of `${…}` don't count and marks are written `<1>…</1>`. The key of a table at the top that is written with a header is the name of a component, function, type, service or constant, and what stands in the table counts only for texts inside of its declaration. There, the empty key stands for the text that has the name of the table.
+
+A #term[translation] is a string with holes and marks of its key, or a table of forms. An empty string, and a table without entries, is no translation.
+
+*What is shown.* A text for people is evaluated in a language $l$: the one of `locale` where it is evaluated. Its holes are evaluated first, once and in their order, also those that the translation leaves out. The translation is the first one that is found
++ in the file of $l$, or without one in that of the nearest language above it, first in the table of the innermost declaration around the text and then at the top,
++ in the files of the languages above that one in the same way (`es-MX`, `es-419`, `es`).
+Without one, the text is shown as the program has it.
+
+*Forms.* The keys of a table of forms are whole numbers, categories of CLDR's plural rules (`zero`, `one`, `two`, `few`, `many`, `other`), and names of the cases of what `by` gives, or `true` and `false`. The number that chooses is the only hole with a number, or the one that the table names: `{ "$done" = { one = …, other = … } }`. A hole has a number if it is an `int`, or an `int` or `float` with `text()` or `compact()`. Forms can stand in forms.
+
+The entry for exactly this number is taken, if there is one. Otherwise it is the one for its category in $l$, by the digits that the text shows: "1.0" isn't "1". Otherwise it is `other`. Of the cases of an enum, `other` is taken for those that have no entry.
+
+#error-rule("language.form")[A form that the language doesn't have; no form for a category that whole numbers up to 1000 have in the language, or, for a number with digits after the point or a short one, that such numbers have; forms for a hole without a number; or a translation without forms where the text has them in the language of the program and this language has more than one.]
+#error-rule("language.hole")[A hole that the key doesn't have. It is a warning if a hole is left out, except in a form for only one number.]
+#error-rule("language.mark")[A mark that the key doesn't have, that stands twice or in another one, or that isn't closed. It is a warning if one is left out.]
+
+#error-rule("language.missing", severity: "warning")[A text for people without a translation, once for each language with a file.]
+#error-rule("language.unused", severity: "warning")[A key that no text of the program has.]
+#error-rule("language.plain", severity: "warning")[A literal that is given to a `Words` on a way through a `string`, so that it isn't translated.]
+#error-rule("language.pieces", severity: "warning")[Several texts for people are put together: with `+`, in a hole, or as a `Text` whose parts depend on a condition.]
+#error-rule("language.number", severity: "warning")[A hole of a text for people has a `float`, `Date`, `Time`, `Instant` or `Duration` without a function that writes it in the language.]
+
+The warnings are only given for a package with `language` or with a file for a language.
 
 == Naming <declarations-naming>
 

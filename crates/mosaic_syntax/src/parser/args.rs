@@ -84,6 +84,10 @@ impl Parser<'_> {
                 self.bump();
                 ArgKind::On(self.handler(start))
             }
+            T::Use if self.at_use_with_choice() => {
+                let (cond, rules) = self.use_with_choice(", ");
+                ArgKind::When(cond, rules)
+            }
             T::Use if next.is_name() && !self.nth_token(1).newline_before => {
                 self.bump();
                 ArgKind::Use(self.use_rest())
@@ -182,7 +186,7 @@ impl Parser<'_> {
         );
     }
 
-    /// Consumes `bind` or `raw` in front of a value.
+    /// Consumes `bind` or `raw` in front of a value. `raw` before a text belongs to the text, which can stand anywhere.
     pub(super) fn arg_mode(&mut self) -> ArgMode {
         let mode = match self.tok.kind {
             T::Bind => ArgMode::Bind,
@@ -190,7 +194,7 @@ impl Parser<'_> {
             T::Dollar if self.nth(1).is_name() => return self.dollar_binding(),
             _ => return ArgMode::Plain,
         };
-        if !self.at_prefix() {
+        if !self.at_prefix() || self.at_raw_text() {
             return ArgMode::Plain;
         }
         self.bump();
@@ -209,6 +213,12 @@ impl Parser<'_> {
                 T::Plus | T::Star | T::Amp | T::Pipe | T::PipePipe | T::Lt | T::LBrace => false,
                 kind => starts_operand(kind),
             }
+    }
+
+    /// True at `raw "a text"`.
+    pub(super) fn at_raw_text(&self) -> bool {
+        let next = self.nth_token(1);
+        self.at(T::Raw) && !next.newline_before && matches!(next.kind, T::Str | T::StrStart)
     }
 
     /// `$query`, a binding in SwiftUI.
@@ -437,7 +447,7 @@ impl Parser<'_> {
                 // `onClick={() => save()}`: these braces are around a value, and not around statements.
                 Some(value) => {
                     let end = self.prev.span.end;
-                    let mut diagnostic = foreign_handler(word, &event, &value);
+                    let mut diagnostic = foreign_handler(word, self.slice(word), &event, &value);
                     for fix in &mut diagnostic.fixes {
                         match fix.edits.last_mut() {
                             Some(last) if last.span.end == value.span.end => last.span.end = end,
@@ -456,13 +466,14 @@ impl Parser<'_> {
             }
         } else if self.starts_operand() {
             let (mut block, arrow) = self.arrow_body();
-            let is_value = matches!(block.stmts.as_slice(), [stmt] if matches!(stmt.kind, StmtKind::Expr(_)));
+            let is_value =
+                matches!(block.stmts.as_slice(), [stmt] if matches!(stmt.kind, StmtKind::Expr(_)));
             match block.stmts.pop() {
                 Some(Stmt {
                     kind: StmtKind::Expr(value),
                     ..
                 }) if is_value => {
-                    let diagnostic = foreign_handler(word, &event, &value);
+                    let diagnostic = foreign_handler(word, self.slice(word), &event, &value);
                     self.report(diagnostic);
                     let (body, arrow, names) = handler_of(value);
                     params = names;
@@ -589,11 +600,17 @@ fn known_event(name: &str) -> Option<&'static str> {
 /// the name of a well-known event.
 pub fn handler_like_property(name: Ident, value: &Expr) -> Option<Diagnostic> {
     let event = foreign_event(name.name.as_str())?;
-    Some(foreign_handler(name.span, &event, value))
+    let written = name.name.as_str();
+    Some(foreign_handler(name.span, written, &event, value))
 }
 
-/// The message for `onClick: value`, where `name` is `onClick`.
-fn foreign_handler(name: Span, event: &str, value: &Expr) -> Diagnostic {
+/// The message for `onClick: value`, where `name` is the place of `onClick`, and `written` the name itself.
+fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diagnostic {
+    // `hover` comes twice, and says with a `bool` which of the two it is.
+    let status = match event {
+        "hover" if !written.to_lowercase().ends_with("hover") => FixStatus::Likely,
+        _ => FixStatus::Certain,
+    };
     let edit = |start: u32, end: u32, text: String| Edit {
         span: Span::new(name.file, start, end),
         text,
@@ -608,7 +625,7 @@ fn foreign_handler(name: Span, event: &str, value: &Expr) -> Diagnostic {
             };
             let text = format!("on {event}{}{sign}", name_list(&params));
             let edits = vec![edit(start, lambda.body.span.start, text)];
-            written_with_on(name, event, FixStatus::Certain, edits)
+            written_with_on(name, event, status, edits)
         }
         // A function is passed: the handler calls it.
         ExprKind::Name(_) | ExprKind::Member { .. } => {
@@ -622,7 +639,7 @@ fn foreign_handler(name: Span, event: &str, value: &Expr) -> Diagnostic {
         }
         _ => {
             let edits = vec![edit(start, value.span.start, format!("on {event} => "))];
-            written_with_on(name, event, FixStatus::Certain, edits)
+            written_with_on(name, event, status, edits)
         }
     }
 }

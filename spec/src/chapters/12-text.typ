@@ -39,6 +39,7 @@ Names are compared without regard to case.
 
 *Shaping.* Glyphs and their widths come from the font by the rules of OpenType, for the script and language of the text, with the features that OpenType turns on by default.
 `tabular` turns on `tnum`. `tracking` is added after each grapheme cluster (UAX 29), also after the last one, but never makes one narrower than 0. If it isn't 0, the ligatures of `liga` and `clig` are off. In scripts whose letters are connected, such as Arabic, `tracking` has no effect.
+`ligatures: false` turns off `liga`, `clig` and `calt`, as `font-variant-ligatures: none` does in CSS, so that `!=` in a font for code is drawn as two signs. What the script itself needs stays, such as `rlig`. `font.code` of `Base` has no ligatures.
 Widths aren't rounded to device pixels.
 
 A `Font` has a height above the baseline and one below it. With $a$ and $d$, the ascent and descent of the font at its `size`, and $l$, its `line`:

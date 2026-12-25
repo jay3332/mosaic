@@ -1,4 +1,5 @@
 // Facts about the surroundings, as cells that components follow, and the theme.
+import { inside } from './outside.js';
 import { child, notify, top, turn } from './tree.js';
 
 /** Follows cells of a service, a context or the surroundings: when those in `mask` change, `bit` of `o` is marked. */
@@ -116,10 +117,11 @@ export const provideTheme = (at, theme) => {
   };
 };
 
-/** What a test has given in place of the choice of the device: `dark`, `reduced_motion`, `direction` or `theme`. */
+/** What a test has given in place of the choice of the device: `dark`, `reduced_motion`, `direction` or `theme`. Or `motion`: whether things take time to move. */
 export const setAround = (name, value) => {
   const root = document.documentElement;
-  if (name === 'dark') setDark(value);
+  if (name === 'motion') inside._moves = value;
+  else if (name === 'dark') setDark(value);
   else if (name === 'direction') document.dir = value ? 'rtl' : 'ltr';
   else if (name === 'theme') {
     setTheme(root, value);

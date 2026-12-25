@@ -26,7 +26,11 @@ const seventeen: uint64 = ‹18446744073709551615¦18446744073709551616›
 === syntax.number
 const seventeen = ‹1e300¦1e999›
 === syntax.number
+const seventeen = ‹0b¦0b2›
+=== syntax.number
 const seventeen = ‹1.5kb¦1.0001kb›
+=== syntax.number
+const seventeen = ‹2b¦1.5b›
 === syntax.unit
 const seventeen = ‹1.5px¦1.5em›
 === syntax.unit stmt
@@ -85,7 +89,7 @@ Row‹ ¦
 ›{ "alpha" }
 === syntax.bare_block stmt
 ‹if true ¦›{ print("alpha") }
-=== syntax.misplaced free
+=== syntax.keyword free
 ‹const seventeen =¦let alpha =› 1
 === syntax.misplaced
 const seventeen = 1
@@ -123,7 +127,7 @@ component Alpha { state n = 0‹;¦,› "$n" }
 === syntax.reserved stmt
 let ‹alpha¦for› = 1
 === syntax.reserved
-func ‹alpha¦while›() -> int = 1
+const ‹alpha¦while› = 1
 === syntax.type
 func alpha(a: ‹List<int>¦[int]›) -> int = 1
 === syntax.type
@@ -178,11 +182,11 @@ func alpha(a: bool) -> int = match a { case true => 1; ‹case _¦default› => 
 === syntax.arm
 func alpha(a: bool) -> int = match a { case true ‹=>¦:› 1; case _ => 2 }
 === syntax.handler view
-Button("alpha", ‹on click => {}¦onPress: () => {}›)
+Button("alpha", ‹on click => {}¦onClick: () => {}›)
 === syntax.handler view
 Button("alpha", ‹on click => print("a")¦on click: print("a")›)
 === syntax.mode view
-Row(pad: ‹raw if dark { 1px } else { 2px }¦if dark { raw 1px } else { 2px }›) { "alpha" }
+Row(pad: ‹raw 1px + 2px¦1px + raw 2px›) { "alpha" }
 === syntax.missing_comma stmt
 let alpha = max(1‹,¦› 2)
 === syntax.missing_comma
@@ -249,7 +253,7 @@ for alpha ‹in¦of› [1, 2] { print("$alpha") }
 === syntax.for stmt free
 for ‹alpha in 0..<3¦(var alpha = 0; alpha < 3; alpha += 1)› { print("$alpha") }
 === syntax.for_colon free
-template Alpha‹ for ¦: ›Button { set pad = raw 2px }
+template Alpha‹ for ¦: ›Row { set gap = raw 2px }
 === syntax.import package free
 --- main.mos
 import ‹bravo¦"bravo"›

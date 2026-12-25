@@ -2,11 +2,13 @@
 
 component Links {
   consume router
+  // As if somebody had written it into a field.
+  state address = "javascript:alert(1)"
   Column {
     Box(id: "next", href: "/next", height: 20px) { "next" }
     Box(id: "home", href: " / ", height: 20px) { "home" }
-    Box(id: "away", href: "javascript:alert(1)", height: 20px) { "away" }
-    NavItem("Books", to: "/books")
+    Box(id: "away", href: address, height: 20px) { "away" }
+    NavItem("Books", href: "/books")
     Text("at ${router.path} after ${router.history.count}")
   }
 }
@@ -174,10 +176,10 @@ test "where a scroll starts, and keys that move it" {
 component Far {
   state clicked: List<int> = []
   Column {
-    Scroll(id: "list", width: 200px, height: 200px) {
+    Scroll(id: "list", width: 200px, height: 400px) {
       Column(lazy: true) {
         for i in 0..<5000 {
-          Button(height: 20px, on click => clicked.push(i)) { "item $i" }
+          Button(height: 40px, on click => clicked.push(i)) { "item $i" }
         }
       }
     }
@@ -188,7 +190,7 @@ component Far {
 test "an item with the focus stays, however far away it is" {
   let view = render Far()
   view.find(.button, "item 3").focus()
-  view.by_id("list").scroll(Point(0px, 50000px))
+  view.by_id("list").scroll(Point(0px, 100000px))
   expect view.has(.button, "item 2500")
   view.press(.space)
   expect view.text.contains("clicked: 3")
@@ -243,6 +245,23 @@ test "a function value runs for its own instance" {
   expect !view.has(.button, "save")
   clock.advance(100ms)
   expect view.text.contains("saved: the note")
+}
+
+component Framed {
+  property shown: () -> View
+  Column { shown() }
+}
+
+component Frames {
+  state name = "Ada"
+  Column {
+    Framed(shown: () => Text("hello"))
+    Framed(shown: () => Text(name))
+  }
+}
+
+test "a function that gives a view and takes nothing" {
+  expect (render Frames()).text.contains("hello") && (render Frames()).text.contains("Ada")
 }
 
 component Titled {

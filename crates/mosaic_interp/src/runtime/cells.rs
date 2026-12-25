@@ -3,13 +3,15 @@
 use std::rc::Rc;
 
 use mosaic_base::{Idx, Symbol};
-use mosaic_ir::{BlockId, CellId, CellKind, GlobalId, StructId};
+use mosaic_ir::{BlockId, CellId, CellKind, EnumId, GlobalId, StructId};
 
 use super::Runtime;
+use crate::code::bits;
 use crate::context::Outside;
+use crate::exec::to_text;
 use crate::instance::{GIVEN, Scope};
 use crate::plan::{Environment, Part, Quick};
-use crate::value::identical;
+use crate::value::identical_in;
 use crate::views::Root;
 use crate::{Code, Trap, Value};
 
@@ -27,7 +29,12 @@ impl Runtime {
     pub(crate) fn read_cell(&mut self, scope: &Rc<Scope>, cell: CellId) -> Result<Value, Trap> {
         let program = self.program.clone();
         let comp = scope.plan.comp;
+        let place = self.facts.places[comp][cell];
+        let home = scope.at_block(place.block.unwrap_or(BlockId(0)));
+        let slot = &home.cells[place.index as usize];
         match &program.comps[comp].cells[cell].kind {
+            // A property with an argument, or anything while pixels are computed.
+            _ if slot.seen.get() == GIVEN => Ok(slot.value.borrow().clone()),
             CellKind::Service(service, index) => {
                 let instance = self.service_for(Some(scope), *service)?;
                 self.read_service_cell(&instance, *index)
@@ -41,10 +48,8 @@ impl Runtime {
             CellKind::SelfHeight => Ok(Value::Float(self.size_of(scope).1)),
             CellKind::Environment(name) => self.environment(scope, *name),
             _ => {
-                let place = self.facts.places[comp][cell];
-                let home = scope.at_block(place.block.unwrap_or(BlockId(0)));
                 self.refresh_here(home, cell, place.index)?;
-                let value = home.cells[place.index as usize].value.borrow().clone();
+                let value = slot.value.borrow().clone();
                 Ok(value)
             }
         }
@@ -96,7 +101,7 @@ impl Runtime {
         if ran == 0 {
             // Whoever has read it saw this value.
             slot.value.replace(value);
-        } else if !identical(&slot.value.borrow(), &value) {
+        } else if !identical_in(home.is_opaque(index), &slot.value.borrow(), &value) {
             slot.value.replace(value);
             slot.changed.set(self.now.next());
         }
@@ -214,6 +219,18 @@ impl Runtime {
         self.run_code(None, code)
     }
 
+    /// The same for a part of a case of an enum.
+    pub(crate) fn part_default(
+        &mut self,
+        id: EnumId,
+        case: u32,
+        part: usize,
+    ) -> Result<Value, Trap> {
+        let program = self.program.clone();
+        let code = program.enums[id].cases[case as usize].default_of(part);
+        self.run_code(None, code.expect("the part has a default"))
+    }
+
     /// The value of a property of a service, by name.
     pub(crate) fn property(&self, scope: &Rc<Scope>, name: &str) -> Value {
         let comp = &self.program.comps[scope.plan.comp];
@@ -232,6 +249,13 @@ impl Runtime {
         match code {
             Quick::Value(value) => Ok(value.clone()),
             Quick::Cell { hops, index } => Ok(scope.slot(*hops, *index).value.borrow().clone()),
+            Quick::Text {
+                hops, index, how, ..
+            } => {
+                self.go_deeper()?;
+                let bits = bits(&scope.slot(*hops, *index).value.borrow());
+                Ok(to_text(*how, bits))
+            }
             Quick::Chunk(chunk) => self.call_chunk(
                 chunk.clone(),
                 Some(scope.clone()),

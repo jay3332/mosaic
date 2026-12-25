@@ -270,7 +270,7 @@ Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are l
 The #term[baseline] of a view is the distance from its top to the line on which text stands. It is defined for a view that has its size, with everything in it in place:
 
 - `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it. With `multiline` it isn't below the bottom of the visible part, as for a `Scroll`.
-- Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow` or `Grid`, or if there is none, the first child.
+- Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow`, `Grid` or horizontal `Scroll`, or if there is none, the first child.
 - `Scroll`: the same as if it weren't scrolled, but not above the lower edge of its top border, and not below the bottom of its visible part. That counts as at least as high as its padding here.
 - Everything else, a `layout`, and containers without children: the height of the view, that is, its bottom edge. A `Scroll` limits this in the same way.
 
@@ -485,6 +485,8 @@ They can be used only if the size along that axis can't depend on what the compo
 
 `fill: true` on the root view counts for both axes, because it is the parent that decides which one it is about; where it has no effect on an axis, that axis must be fixed in another way.
 
+If a view that fills shares a line of a `Row` or `Flow`, it is at least as wide as its content. So `self.width` may not decide the least width of the content there, unless the root view has a `min_width`.
+
 #error-rule("layout.cyclic")[`self.width` or `self.height` is used, in the component or in a `when` of a template for it, and one of these conditions doesn't hold.]
 
 After a layout, `self.width` and `self.height` are set for each component that uses them and whose root view has another size now. Everything that depends on them follows, and the tree is laid out again, all before anything is painted. #Sec("execution-layout") says how often this can happen in a frame.
@@ -521,6 +523,32 @@ At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't 
 *`draw`.* A call of a `draw` is a view without children. Its content is 0 by 0, so its size comes from its extents, limits and parent.
 `paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas (#sec("statements-purity")). What it paints isn't cut at the box, unless `clip` says so.
 
+A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives each place of the content box its color: a device pixel gets that for its middle, as a place relative to the content box in `px`. `size` is the size of the content box. With a third parameter of the type `Layer`, the `draw` is a _visual effect_, or an effect for short in this section, and `pixel` also gets what is behind it:
+
+- `behind.at(p)` is the color at the place $p$ of the content box of what was painted before the effect. Between the middles of device pixels it is mixed from the four nearest ones. Outside of the content box it is that at the nearest place on its edge.
+- The colors of an effect take the place of what is behind it. Those of other drawings are painted over it, as with `covered`. An `opacity` of the view mixes both with what was there.
+- Something around the effect that has an `opacity` below 100%, a `blur` or a `blend` is painted by itself first, and then as a whole. The effect only sees what is in the innermost such view, and nothing where that is empty yet. This is also so for the `blur` and `blend` of the effect itself, and for its `opacity` if the view paints something else too, such as a `background`. The same holds for `backdrop_blur`.
+- When something behind an effect changes, the effect is painted again.
+- In a terminal, an effect shows nothing, and what is behind it stays.
+
+`pixel` can read pictures: parameters of the `draw` with the type `image`, also inside of structs and tuples.
+
+- `picture.at(x, y)` is the color at a place, where `x` and `y` are parts of the width and the height of the picture, from 0 to 1. Beyond its edges, its outermost pixels go on. The color is mixed from those of the four pixels whose middles are nearest, in proportion to their distances, and with `smooth: false` it is that of the pixel at the place. Of a picture made with `image.values`, it is a gray, from 0 for black to 1 for white.
+- `picture.value(x, y)` is the number at a place of a picture made with `image.values`, found in the same way. Of other pictures it is the red of `at`, divided by 255.
+- As long as a picture isn't loaded, and if it can't be, `at` is clear and `value` is 0. When it is loaded, the view is painted again.
+
+`pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
+
+#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, pictures, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer, a color or a picture takes two, or there are more than 4 pictures. It makes a picture, or compares some. Or `at` or `value` of a picture is used anywhere else than in such functions, or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
+
+A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
+
+A pixel whose function stops (#sec("execution-stopping")) doesn't stop the program. In a development build it is `#ff00ff`, and the message and the place are shown. In a release build it is clear.
+
+#stop-rule("gpu.too_long")[The loops of one pixel take more than 65,536 rounds together.]
+
+#choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Where `pixel` runs on the processor, loops may go on for longer.]
+
 #error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel` or both, or its parameters or its result have other types than above. The names of the parameters are free.]
 Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").
 
@@ -542,3 +570,13 @@ layout Masonry(columns: int, gap: px) {
 }
 ```
 With an unlimited width it returns that width, so its natural width is that of its widest child.]
+
+#example[Everything behind it seen through waves.
+```mosaic
+draw Water(time: Duration, height: px = 4px) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let push = height * (at.y / 12px + time / 300ms).sin()
+    return behind.at(Point(at.x + push, at.y))
+  }
+}
+```]

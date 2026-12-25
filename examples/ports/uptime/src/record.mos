@@ -1,0 +1,129 @@
+//! What was measured of one monitor: the last beats, the events, and the buckets that uptime is counted from.
+
+import status.{Beat, Status}
+import uptime_calculator.{Uptime, UptimeCalculator}
+
+/// How many beats are kept one by one. Everything older is only in buckets.
+export const kept_beats: int = 150
+
+/// How many of them a status page gets.
+const public_count: int = 100
+
+/// The numbers of a monitor. They are worked out with each beat, and not whenever something looks at them.
+export struct Stats {
+  day: Uptime? = none
+  month: Uptime? = none
+  year: Uptime? = none
+
+  /// The month is made of hours here and not of days, as on the original's screens. So it reaches back to the same hour.
+  static func of(calculator: UptimeCalculator, now: Instant) -> Stats = if calculator.is_empty {
+    Stats()
+  } else {
+    Stats(
+      day: calculator.last_24_hours(now),
+      month: calculator.uptime(30 * 24, .hour, now),
+      year: calculator.last_year(now),
+    )
+  }
+}
+
+export struct Record {
+  /// The oldest first.
+  beats: List<Beat> = []
+  /// All important beats, the newest first.
+  events: List<Beat> = []
+  calculator: UptimeCalculator = UptimeCalculator()
+  stats: Stats = Stats()
+
+  computed last: Beat? = beats.last
+  computed status: Status? = beats.last?.status
+  /// The beats for a page that anybody may see. What a server said can tell too much about it.
+  computed public_beats: List<Beat> =
+    beats.slice(max(beats.count - public_count, 0)).map(b => b.with(message: ""))
+
+  mutating func take(beat: Beat) {
+    beats.push(beat)
+    if beats.count > kept_beats { let _ = beats.remove(0) }
+    if beat.important { events.insert(beat, at: 0) }
+    calculator.add(beat.status, beat.ping, beat.at)
+    stats = Stats.of(calculator, beat.at)
+  }
+
+  /// The table of events is emptied, and nothing else changes.
+  mutating func clear_events() {
+    events = []
+    beats = beats.map(b => b.with(important: false))
+  }
+
+  /// Forgets what is older than so many days. 0 keeps everything.
+  mutating func forget(days: int, now: Instant) {
+    if days < 1 { return }
+    let oldest = now.plus(-24h * days)
+    let is_old = (b: Beat) => b.at.ms < oldest.ms
+    if !events.any(is_old)
+        && !(calculator.days.first.map(d => float(d.start) * 1000.0 < oldest.ms) ?? false) {
+      return
+    }
+    beats.remove_where(is_old)
+    events.remove_where(is_old)
+    let start = (oldest.ms / 1000.0).floor()
+    calculator.minutes.remove_where(b => b.start < start)
+    calculator.hours.remove_where(b => b.start < start)
+    calculator.days.remove_where(b => b.start < start)
+  }
+}
+
+const noon: Instant = Instant(1760011200000.0)
+
+test "beats, events and numbers grow together" {
+  var record = Record()
+  expect record.stats.day == none
+  for i in 0..<200 {
+    let is_down = i == 150
+    record.take(Beat(
+      if is_down { .down } else { .up },
+      at: noon.plus(1min * i),
+      ping: if is_down { none } else { 10.0 },
+      important: is_down || i == 151,
+    ))
+  }
+  expect record.beats.count == kept_beats
+  expect record.beats[0].at == noon.plus(50min)
+  expect record.events.map(e => e.status) == [.up, .down]
+  expect record.stats.day?.share == 199.0 / 200.0
+  expect record.stats.day?.average_ping == 10.0
+  expect record.stats.year?.share == 199.0 / 200.0
+}
+
+test "a public page doesn't get the messages" {
+  var record = Record()
+  for i in 0..<120 {
+    record.take(Beat(.down, at: noon.plus(1min * i), message: "10.0.0.7 refused"))
+  }
+  expect record.public_beats.count == 100
+  expect record.public_beats.last == Beat(.down, at: noon.plus(119min))
+  expect record.public_beats.all(b => b.message == "")
+}
+
+test "clearing events keeps the beats" {
+  var record = Record()
+  record.take(Beat(.down, at: noon, important: true))
+  record.clear_events()
+  expect record.events == []
+  expect record.beats.count == 1
+  expect record.stats.day?.share == 0.0
+}
+
+test "clear old data" {
+  var record = Record()
+  for day in 0..<10 {
+    record.take(Beat(.up, at: noon.plus(24h * day), important: true))
+  }
+  let now = noon.plus(24h * 9)
+  record.forget(0, now)
+  expect record.events.count == 10
+  record.forget(3, now)
+  expect record.events.count == 4
+  // The day that is cut in two is gone, because a bucket can't be cut
+  expect record.calculator.days.count == 3
+}

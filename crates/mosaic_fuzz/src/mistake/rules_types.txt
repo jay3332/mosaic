@@ -210,6 +210,8 @@ func alpha(a: List<int>, b: List<int>) -> List<int> = ‹a.concat(b)¦a + b›
 const seventeen = «44px ‹*¦+› 2»
 === type.operator
 func alpha(a: bool) -> bool = ‹!a¦-a›
+=== type.operator
+func alpha(a: ‹int8¦uint8›) -> ‹int8¦uint8› = «-a»
 === type.not_equatable
 func alpha(a: () -> int, b: () -> int) -> bool = «a‹()¦› == b‹()¦›»
 === type.not_comparable
@@ -289,3 +291,9 @@ for ‹(alpha, _)¦(alpha, true)› in [(1, true)] { print("$alpha") }
 func alpha(a: int?) -> string = "${a‹ ?? 1¦›}"
 === type.not_describable stmt
 let alpha = "${[1, 2]‹.count¦›}"
+=== language.by stmt
+let texts: List<Words> = ["alpha"‹¦.trim()›.«by»(true)]
+print(texts[0])
+=== language.by stmt
+let texts: List<Words> = ["alpha".«by»(‹true¦3›)]
+print(texts[0])

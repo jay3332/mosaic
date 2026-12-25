@@ -20,6 +20,18 @@ pub(crate) enum FileProblem {
     NotFound,
     Denied,
     Failed(String),
+    /// Something is there that may not be overwritten.
+    AlreadyExists,
+}
+
+/// How sharing ended: the cases of the library's `ShareResult`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum Sharing {
+    Shared,
+    Copied,
+    Cancelled,
 }
 
 /// What a server answered.
@@ -47,6 +59,7 @@ pub(crate) enum Answer {
     Frame(f64),
     /// Whether it was done.
     Done(bool),
+    Shared(Sharing),
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
@@ -54,6 +67,8 @@ pub(crate) enum Answer {
     FileBytes(Result<Vec<u8>, FileProblem>),
     FileNames(Result<Vec<String>, FileProblem>),
     FileDone(Result<(), FileProblem>),
+    /// Somebody else has changed what was waited for.
+    Changed,
     /// Files that the user has chosen, with their names.
     Files(Vec<(String, Vec<u8>)>),
 }
@@ -67,7 +82,12 @@ pub(crate) enum Arrival {
     Picture(u32, Option<mosaic_paint::Pixmap>),
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
-    Drop(usize, mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),
+    Drop(
+        usize,
+        mosaic_scene::Point,
+        Vec<(String, Vec<u8>)>,
+        Option<String>,
+    ),
 }
 
 struct Inbox {
@@ -75,6 +95,10 @@ struct Inbox {
     /// Makes the main thread look here.
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
+
+/// For tests that look at what arrives, which is the same for all of them.
+#[cfg(test)]
+pub(crate) static ALONE: Mutex<()> = Mutex::new(());
 
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     arrivals: Vec::new(),
@@ -193,7 +217,7 @@ pub(crate) fn finish_line() {
 pub(crate) struct Dropped(Arc<AtomicBool>);
 
 impl Dropped {
-    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+    #[cfg(not(target_family = "wasm"))]
     pub fn is(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -229,10 +253,10 @@ impl Ops {
         self.last
     }
 
-    /// Whether the program waits for something that needs no time of the clock.
+    /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        self.waiting.len() > self.frames.len()
+        self.waiting.len() > self.frames.len() + crate::services::watch::waiting()
     }
 
     /// The tickets of everything that the program waits for, in no order.
@@ -267,6 +291,18 @@ pub(crate) fn start_in_order(op: *mut Op, job: impl FnOnce() -> Answer + Send + 
     work_in_order(move || arrive(Arrival::Answer(ticket, job())));
 }
 
+/// Notes an operation for a thread that wants to know whether someone still waits.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn add_with_drop(op: *mut Op) -> (Ticket, Dropped) {
+    let dropped = Dropped::default();
+    let ticket = with(|rt| {
+        let ticket = rt.ops.add(op);
+        rt.ops.costly.insert(ticket, dropped.clone());
+        ticket
+    });
+    (ticket, dropped)
+}
+
 /// Starts an operation on a thread of its own, which looks now and then whether someone still waits.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn start(
@@ -274,12 +310,7 @@ pub(crate) fn start(
     name: &str,
     job: impl FnOnce(&Dropped) -> Answer + Send + 'static,
 ) {
-    let dropped = Dropped::default();
-    let ticket = with(|rt| {
-        let ticket = rt.ops.add(op);
-        rt.ops.costly.insert(ticket, dropped.clone());
-        ticket
-    });
+    let (ticket, dropped) = add_with_drop(op);
     work(name, move || {
         let answer = job(&dropped);
         arrive(Arrival::Answer(ticket, answer));
@@ -305,6 +336,7 @@ fn file_error(problem: &FileProblem) -> FileError {
         FileProblem::NotFound => (0, ptr::null_mut()),
         FileProblem::Denied => (1, ptr::null_mut()),
         FileProblem::Failed(why) => (2, give_new(why)),
+        FileProblem::AlreadyExists => (3, ptr::null_mut()),
     };
     FileError { tag, failed }
 }
@@ -388,6 +420,8 @@ pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
     match answer {
         Answer::Frame(ms) => done(op, *ms),
         Answer::Done(yes) => done(op, *yes),
+        Answer::Shared(how) => done(op, *how as u8),
+        Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);

@@ -26,7 +26,12 @@ pub(crate) mod web;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
-#[cfg(any(feature = "desktop", feature = "headless", feature = "embed", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 use mosaic_scene::Scene;
 
 use crate::abi::{App, INTERFACE};
@@ -88,11 +93,21 @@ pub(crate) fn print(line: &str) {
 }
 
 /// How the program was made: `mos_app.optimize`.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "embed", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 const MEMORY: u8 = 3;
 
 /// A scene for a window that is painted with pixels.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "embed", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 pub(crate) fn new_scene() -> Scene {
     let mut fonts = if cfg!(feature = "bundled-fonts") || with(|rt| rt.fake.is_some()) {
         bundled_fonts()
@@ -111,7 +126,12 @@ pub(crate) fn new_scene() -> Scene {
 }
 
 /// The fonts that come with Mosaic, in the program or from the folder `MOSAIC_FONTS`.
-#[cfg(any(feature = "desktop", feature = "headless", feature = "embed", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 fn bundled_fonts() -> mosaic_text::FontDb {
     #[cfg(feature = "bundled-fonts")]
     return mosaic_text::FontDb::bundled();

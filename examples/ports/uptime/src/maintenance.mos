@@ -1,0 +1,257 @@
+//! Work that was announced: while it goes on, its monitors aren't asked, and nobody is told that they are down.
+
+import words
+
+/// A day and a time of day as clocks here show it.
+export struct Moment {
+  day: Date
+  time: Time
+
+  static func at(instant: Instant, offset: Duration) -> Moment =
+    Moment(Date.at(instant, offset), time: Time.at(instant, offset))
+
+  func instant(offset: Duration) -> Instant =
+    day.start(offset).plus(1h * time.hour + 1min * time.minute + 1s * time.second)
+
+  /// `2026-03-31 09:05`.
+  computed text: string = "${day.iso} ${time.iso.slice(0, 5)}"
+}
+
+export enum Strategy {
+  /// It goes on for as long as it is switched on.
+  case manual
+  case single
+  case weekly
+}
+
+export enum Stage {
+  case under_maintenance
+  case scheduled
+  case inactive
+  case ended
+  case unknown
+}
+
+export struct Slot { start: Instant, end: Instant }
+
+export struct Maintenance {
+  id: int = 0
+  title: string = ""
+  description: string = ""
+  strategy: Strategy = .single
+  is_active: bool = true
+  /// When it begins and ends as a whole. A single one needs both.
+  first: Moment? = none
+  last: Moment? = none
+  weekdays: List<Weekday> = []
+  /// On each of these days. It goes on into the next day when it ends earlier than it begins.
+  from: Time = Time(2, 0)
+  to: Time = Time(3, 0)
+  monitors: List<int> = []
+  /// The status pages that tell about it.
+  pages: List<int> = []
+
+  /// How long it takes on one day.
+  computed duration: Duration = span(from, to)
+
+  func stage(now: Instant, offset: Duration) -> Stage {
+    if !is_active { return .inactive }
+    if strategy is .manual { return .under_maintenance }
+    if let begin = first?.instant(offset), now.ms < begin.ms { return .scheduled }
+    if let end = last?.instant(offset), now.ms > end.ms { return .ended }
+    if strategy is .single { return .under_maintenance }
+    if weekdays.is_empty { return .unknown }
+    return if running(now, offset) != none { .under_maintenance } else { .scheduled }
+  }
+
+  /// The time in which it goes on right now.
+  func running(now: Instant, offset: Duration) -> Slot? = slots(now, offset).find(s => is_inside(now, s))
+
+  /// The next time that hasn't begun.
+  func upcoming(now: Instant, offset: Duration) -> Slot? = slots(now, offset).find(s => s.start.ms >= now.ms)
+
+  /// The times around `now` in which it goes on, the first one first.
+  func slots(now: Instant, offset: Duration) -> List<Slot> = match strategy {
+    case manual => []
+    case single => if let begin = first, let end = last {
+      [Slot(begin.instant(offset), end: end.instant(offset))]
+    } else {
+      []
+    }
+    case weekly {
+      // Before it begins as a whole, the times after that count. One of yesterday can go on past midnight, and a week from now is the next day
+      // of the same name.
+      let from = Instant(max(now.ms, first?.instant(offset).ms ?? now.ms))
+      (-1..7).compact_map(d => slot(d, from, offset))
+    }
+  }
+
+  /// The time on the day that is so many days after `now`, if it is one of its days. It is cut where the whole begins and ends.
+  func slot(days: int, now: Instant, offset: Duration) -> Slot? {
+    let day = Date.at(now, offset).plus_days(days)
+    if !weekdays.contains(day.weekday) { return none }
+    let start = Moment(day, time: from).instant(offset)
+    let limit = last?.instant(offset)
+    if let end = limit, start.ms >= end.ms { return none }
+    let slot = Slot(start, end: start.plus(shortened(duration, start, limit)))
+    let begin = first?.instant(offset) ?? start
+    if slot.end.ms <= begin.ms { return none }
+    return if start.ms < begin.ms { slot.with(start: begin) } else { slot }
+  }
+}
+
+func span(from: Time, to: Time) -> Duration {
+  let length = 1h * (to.hour - from.hour) + 1min * (to.minute - from.minute)
+  return if length < 0s { length + 24h } else { length }
+}
+
+func is_inside(now: Instant, slot: Slot) -> bool = now.ms > slot.start.ms && now.ms < slot.end.ms
+
+/// How long something goes on that must be over at `limit`.
+func shortened(duration: Duration, start: Instant, limit: Instant?) -> Duration =
+  if let end = limit { min(duration, end.since(start)) } else { duration }
+
+/// The order of the list: what goes on comes first, and then what will.
+export func in_order(all: List<Maintenance>, now: Instant, offset: Duration) -> List<Maintenance> =
+  all.sorted(m => (Stage.cases.find_index(s => s == m.stage(now, offset)) ?? 0, m.title.lower()))
+
+/// Those that go on right now and mean this monitor, or a group that it is in. `above` are these groups.
+export func going_on(
+  all: List<Maintenance>,
+  monitor: int,
+  above: List<int>,
+  now: Instant,
+  offset: Duration,
+) -> List<Maintenance> = all.filter(m => {
+  let is_meant = m.monitors.contains(monitor) || above.any(g => m.monitors.contains(g))
+  return is_meant && m.stage(now, offset) is .under_maintenance
+})
+
+/// What is wrong with a maintenance that somebody wants to keep. Without monitors it is only a message, which is allowed.
+export func maintenance_error(m: Maintenance, offset: Duration) -> string? {
+  if m.title.trim() == "" { return words.please_fill }
+  if m.monitors.is_empty && m.pages.is_empty { return words.nothing_affected }
+  if m.strategy is .weekly && m.weekdays.is_empty { return words.no_weekday }
+  if m.strategy is .single && (m.first == none || m.last == none) { return words.all_fields }
+  if !(m.strategy is .manual), let begin = m.first, let end = m.last {
+    if end.instant(offset).ms <= begin.instant(offset).ms { return words.end_before_start }
+  }
+  return none
+}
+
+const morning: Moment = Moment(Date(2024, 3, 7), time: Time(10, 0))
+
+/// A Thursday, at ten where clocks are an hour ahead.
+const thursday: Instant = Instant(1709802000000.0)
+
+func stage_of(m: Maintenance, later: Duration = 0s) -> Stage = m.stage(thursday.plus(later), 1h)
+
+func once(starts: Duration, ends: Duration) -> Maintenance =
+  Maintenance(first: Moment.at(thursday.plus(starts), 1h), last: Moment.at(thursday.plus(ends), 1h))
+
+test "a moment is read with the clocks of a place" {
+  expect morning.instant(1h) == thursday
+  expect Moment.at(thursday, 1h) == morning
+  expect morning.text == "2024-03-07 10:00"
+}
+
+test "calculates the duration of a time range" {
+  expect span(Time(10, 0), Time(12, 30)) == 150min
+  // Past midnight
+  expect span(Time(23, 0), Time(1, 0)) == 2h
+  expect span(Time(2, 0), Time(2, 0)) == 0s
+}
+
+test "infers the duration from the end" {
+  expect shortened(60s, thursday, none) == 60s
+  expect shortened(60s, thursday, thursday.plus(30s)) == 30s
+  expect shortened(60s, thursday, thursday.plus(90s)) == 60s
+}
+
+test "get status" {
+  expect stage_of(once(-1h, 1h).with(is_active: false)) is .inactive
+  expect stage_of(Maintenance(strategy: .manual)) is .under_maintenance
+  expect stage_of(once(1h, 2h)) is .scheduled
+  expect stage_of(once(-2h, -1h)) is .ended
+  expect stage_of(once(-1h, 1h)) is .under_maintenance
+  // Of the two dates, one is enough
+  expect stage_of(once(1h, 2h).with(last: none)) is .scheduled
+  expect stage_of(once(-2h, -1h).with(first: none)) is .ended
+  expect stage_of(Maintenance()) is .under_maintenance
+  expect stage_of(Maintenance(strategy: .weekly)) is .unknown
+}
+
+test "by days of the week" {
+  // Thursdays and Fridays from 23:00 to 01:00
+  let nights =
+    Maintenance(strategy: .weekly, weekdays: [.thursday, .friday], from: Time(23, 0), to: Time(1, 0))
+  expect stage_of(nights) is .scheduled
+  expect stage_of(nights, later: 13h + 1min) is .under_maintenance
+  expect stage_of(nights, later: 14h + 59min) is .under_maintenance
+  expect stage_of(nights, later: 15h + 1min) is .scheduled
+  expect stage_of(nights, later: 39h) is .scheduled
+  expect stage_of(nights, later: 38h) is .under_maintenance
+  // From Saturday to Sunday it doesn't go on
+  expect stage_of(nights, later: 62h) is .scheduled
+
+  let next = nights.upcoming(thursday, 1h)
+  expect next?.start == thursday.plus(13h)
+  expect next?.end == thursday.plus(15h)
+  // On Saturday, the next one is on Thursday
+  expect nights.upcoming(thursday.plus(48h), 1h)?.start == thursday.plus(7 * 24h + 13h)
+  // On the day itself after its beginning, too
+  let thursdays = nights.with(weekdays: [.thursday])
+  expect thursdays.upcoming(thursday.plus(13h + 30min), 1h)?.start == thursday.plus(7 * 24h + 13h)
+}
+
+test "by days of the week, between two dates" {
+  let week = Maintenance(
+    strategy: .weekly,
+    weekdays: Weekday.cases,
+    from: Time(9, 0),
+    to: Time(11, 0),
+    first: Moment.at(thursday.plus(24h), 1h),
+    last: Moment.at(thursday.plus(48h), 1h),
+  )
+  expect stage_of(week, later: 30min) is .scheduled
+  // Friday at ten is when it begins, so nothing is left of the first hour. Saturday at ten is the end.
+  expect week.upcoming(thursday, 1h) == Slot(thursday.plus(24h), end: thursday.plus(25h))
+  expect stage_of(week, later: 24h + 30min) is .under_maintenance
+  expect stage_of(week, later: 25h + 30min) is .scheduled
+  expect week.upcoming(thursday.plus(26h), 1h) == Slot(thursday.plus(47h), end: thursday.plus(48h))
+  expect stage_of(week, later: 47h + 30min) is .under_maintenance
+  expect stage_of(week, later: 49h) is .ended
+}
+
+test "applies to a monitor and to everything in a group" {
+  let all = [once(-1h, 1h).with(id: 1, monitors: [7]), once(1h, 2h).with(id: 2, monitors: [8])]
+  let is_maintained =
+    (monitor: int, above: List<int>) => !going_on(all, monitor, above, thursday, 1h).is_empty
+  expect is_maintained(7, [])
+  expect is_maintained(3, [7])
+  expect !is_maintained(3, [])
+  expect !is_maintained(8, [])
+}
+
+test "what goes on comes first" {
+  let all = [
+    once(-2h, -1h).with(title: "Over"),
+    once(1h, 2h).with(title: "Soon"),
+    once(-1h, 1h).with(title: "b now"),
+    Maintenance(title: "Off", is_active: false),
+    Maintenance(strategy: .manual, title: "A now"),
+  ]
+  expect in_order(all, thursday, 1h).map(m => m.title) == ["A now", "b now", "Soon", "Off", "Over"]
+}
+
+test "what can be kept" {
+  let good = once(1h, 2h).with(title: "Work", monitors: [1])
+  let error = (m: Maintenance) => maintenance_error(m, 1h) ?? "fine"
+  expect error(good) == "fine"
+  expect error(good.with(title: " ")) == "Please fill out this field."
+  expect error(good.with(monitors: [], pages: [2])) == "fine"
+  expect error(good.with(monitors: [])).starts_with("Cannot create maintenance")
+  expect error(good.with(last: good.first)) == "The end must be after the start"
+  expect error(good.with(strategy: .weekly)) == "Choose at least one day"
+  expect error(good.with(strategy: .manual, first: none, last: none)) == "fine"
+}

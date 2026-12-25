@@ -183,7 +183,7 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         if !self.modules[module].is_std {
-            self.modifier_place(ast.name.span, "intrinsic", "the standard library");
+            self.is_reserved(ast.name.span);
         }
         let scope = TypeScope::module(module);
         let target = match NodeKind::from_name(ast.name.name.as_str()) {
@@ -326,7 +326,7 @@ impl<'a> Checker<'a> {
     ) {
         let scope = self.declared_scope(of.module, &self.comps[comp].names.clone());
         let docs = of.member.docs.as_deref();
-        let (name, what) = match &of.member.kind {
+        let (name, mut what) = match &of.member.kind {
             MemberKind::Property(param) => {
                 let ty = self.declared_type(param, &scope, "a property");
                 let def = self.define_member(param.name, docs, parent, ty);
@@ -350,7 +350,7 @@ impl<'a> Checker<'a> {
                     span: param.name.span,
                 });
                 let kind = InstanceKind::Cell(cell, Change::Property);
-                (param.name, InstanceName { def, kind })
+                (param.name, InstanceName::new(def, kind))
             }
             MemberKind::Event {
                 name,
@@ -374,11 +374,26 @@ impl<'a> Checker<'a> {
                     def,
                 });
                 let kind = InstanceKind::Event(number, sig);
-                (*name, InstanceName { def, kind })
+                (*name, InstanceName::new(def, kind))
             }
             MemberKind::State(decl) => {
                 let kind = CellKind::State(no_code(decl.value.span));
-                self.declare_value(comp, decl, kind, Change::Assigned, of, parent, &scope)
+                let named = (decl.name, decl.ty.as_ref(), Some(&decl.value));
+                self.declare_value(comp, named, kind, Change::Assigned, of, parent, &scope)
+            }
+            // Only the code that a service has itself is checked with it.
+            MemberKind::Open {
+                is_computed,
+                name,
+                ty,
+            } => {
+                let code = no_code(name.span);
+                let (kind, change) = match is_computed {
+                    true => (CellKind::Computed(code), Change::Derived),
+                    false => (CellKind::State(code), Change::Assigned),
+                };
+                let named = (*name, Some(ty), None);
+                self.declare_value(comp, named, kind, change, of, parent, &scope)
             }
             MemberKind::Computed { is_async, decl } => {
                 let kind = match is_async {
@@ -389,7 +404,8 @@ impl<'a> Checker<'a> {
                     },
                     false => CellKind::Computed(no_code(decl.value.span)),
                 };
-                self.declare_value(comp, decl, kind, Change::Derived, of, parent, &scope)
+                let named = (decl.name, decl.ty.as_ref(), Some(&decl.value));
+                self.declare_value(comp, named, kind, Change::Derived, of, parent, &scope)
             }
             MemberKind::Func(ast) => {
                 let docs = docs.or(ast.docs.as_deref());
@@ -409,7 +425,7 @@ impl<'a> Checker<'a> {
                     self.also_consume(comp, need.name, need.what);
                 }
                 let kind = InstanceKind::Func(func);
-                (ast.name, InstanceName { def, kind })
+                (ast.name, InstanceName::new(def, kind))
             }
             MemberKind::Consume(names) => {
                 for need in self.needs(names, of.module) {
@@ -425,6 +441,7 @@ impl<'a> Checker<'a> {
             }
             MemberKind::Semantics(_) | MemberKind::Spec(_) | MemberKind::View(_) => return,
         };
+        what.private_in = self.private_in(comp, of);
         self.add_member(comp, name, what, members);
     }
 
@@ -462,14 +479,14 @@ impl<'a> Checker<'a> {
     fn declare_value(
         &mut self,
         comp: CompId,
-        decl: &'a ast::Const,
+        (name, written, value): (Ident, Option<&'a ast::Type>, Option<&'a ast::Expr>),
         kind: CellKind,
         change: Change,
         of: Written<'a>,
         parent: DefinitionId,
         scope: &TypeScope,
     ) -> (Ident, InstanceName) {
-        let ty = match &decl.ty {
+        let ty = match written {
             Some(written) => {
                 let ty = self.written(written, scope);
                 if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
@@ -482,11 +499,11 @@ impl<'a> Checker<'a> {
             None => TypeTable::ERROR,
         };
         let docs = of.member.docs.as_deref();
-        let def = self.define_member(decl.name, docs, parent, ty);
-        let cell = self.member_cell(comp, decl.name, ty, kind, Some(&decl.value), of, def);
-        self.comps[comp].cells[cell].typed = decl.ty.is_some();
+        let def = self.define_member(name, docs, parent, ty);
+        let cell = self.member_cell(comp, name, ty, kind, value, of, def);
+        self.comps[comp].cells[cell].typed = written.is_some();
         let kind = InstanceKind::Cell(cell, change);
-        (decl.name, InstanceName { def, kind })
+        (name, InstanceName::new(def, kind))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -535,14 +552,23 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let same = self.comps[comp].consumed.iter().find(|c| {
+        let same = self.comps[comp].consumed.iter().position(|c| {
             c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
         });
-        if let Some(first) = same.map(|c| c.name.span) {
-            if self.is_taken_over(comp, first) != self.is_taken_over(comp, name.span) {
-                // The service has it for its own code, and the implementation can say so again.
+        if let Some(at) = same
+            && self.comps[comp].consumed[at].what == what
+        {
+            // An implementation may say again what the service consumes.
+            let first = self.comps[comp].consumed[at].name.span;
+            let is_first_taken = self.is_taken_over(comp, first);
+            if is_first_taken {
+                self.comps[comp].consumed[at].name = name;
+            }
+            if is_first_taken != self.is_taken_over(comp, name.span) {
                 return;
             }
+        }
+        if let Some(first) = same.map(|at| self.comps[comp].consumed[at].name.span) {
             self.report(
                 Diagnostic::error(
                     "component.duplicate_member",
@@ -661,12 +687,7 @@ impl<'a> Checker<'a> {
             let func = self.new_func(Symbol::new(&full), ast.name.span, info);
             self.index.definitions[of].meaning = Meaning::Func(func);
             let is_pixel = pixel.is_some_and(|pixel| std::ptr::eq(pixel, ast));
-            self.behind_at = self
-                .after_params(ast)
-                .filter(|_| is_pixel)
-                .map(|end| Span::new(end.file, ast.name.span.end, end.start));
             self.function(func, &scope, &[], None);
-            self.behind_at = None;
             self.program.funcs[func].owner = Some((comp, BlockId(0)));
             self.program.comps[comp].funcs.push((ast.name.name, func));
             if ast.name.name == wanted {
@@ -676,10 +697,14 @@ impl<'a> Checker<'a> {
                 shader = Some(func);
             }
             let kind = InstanceKind::Func(func);
-            self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
+            self.add_member(comp, ast.name, InstanceName::new(of, kind), &mut members);
         }
         if let Some(func) = shader {
             main = self.paint_of_shader(comp, func);
+            self.program.comps[comp].pixel = Some(mosaic_ir::Pixel {
+                func,
+                behind: self.program.funcs[func].params == 3,
+            });
             self.comps[comp].used.insert(Symbol::new("pixel"));
         }
         if let Some(main) = main {
@@ -743,10 +768,7 @@ impl<'a> Checker<'a> {
                 span: param.name.span,
             });
             let kind = InstanceKind::Cell(cell, Change::Property);
-            let what = InstanceName {
-                def: cell_def,
-                kind,
-            };
+            let what = InstanceName::new(cell_def, kind);
             self.add_member(comp, param.name, what, members);
         }
     }

@@ -17,11 +17,17 @@ pub(crate) struct Facts {
     pub reprs: IndexVec<TyId, Repr>,
     /// Whether values of a type can hold functions or views, which are never identical to anything.
     pub opaque: IndexVec<TyId, bool>,
+    /// Whether everything in a value of a type is equal to itself, so that values that share their memory are equal: neither functions and views
+    /// nor numbers that can be NaN.
+    pub equals_itself: IndexVec<TyId, bool>,
     /// For each component, where its cells are.
     pub places: IndexVec<CompId, IndexVec<CellId, CellPlace>>,
     /// For each component, how many cells an instance has, and an instance of each of its blocks. The root block has none of its own: its
     /// cells belong to the instance.
     pub sizes: IndexVec<CompId, (u16, IndexVec<BlockId, u16>)>,
+    /// Whether functions such as `float.sin` run as Rust, which gives the same bits: for pixels, of which there are many. Otherwise the code
+    /// of the library runs, because it says what the functions are.
+    pub quick_math: bool,
     /// The styles of the views that were prepared so far.
     pub styles: RefCell<Styles>,
 }
@@ -39,9 +45,18 @@ impl Facts {
     pub(crate) fn new(program: &Program) -> Self {
         let mut reprs = IndexVec::new();
         let mut opaque = IndexVec::new();
+        let mut equals_itself = IndexVec::new();
         for (id, _) in program.types.iter() {
             reprs.push(repr(program, id));
-            opaque.push(holds_functions(program, id));
+            let is_function = |ty: &Ty| matches!(ty, Ty::Func { .. } | Ty::View);
+            opaque.push(holds(program, id, is_function));
+            // Lanes of floats are opaque types.
+            let can_be_nan = |ty: &Ty| match ty {
+                Ty::Float | Ty::Float32 | Ty::Opaque(_) => true,
+                Ty::Dim(dim) => *dim != Dim::Bytes,
+                other => is_function(other),
+            };
+            equals_itself.push(!holds(program, id, can_be_nan));
         }
         let mut places = IndexVec::new();
         let mut sizes = IndexVec::new();
@@ -67,8 +82,10 @@ impl Facts {
         Self {
             reprs,
             opaque,
+            equals_itself,
             places,
             sizes,
+            quick_math: false,
             styles: RefCell::new(Styles::new(program)),
         }
     }
@@ -161,8 +178,8 @@ fn repr(program: &Program, ty: TyId) -> Repr {
     Repr::Number(class)
 }
 
-/// Whether there can be a function or a view inside.
-fn holds_functions(program: &Program, ty: TyId) -> bool {
+/// Whether there can be something of such a type inside.
+fn holds(program: &Program, ty: TyId, wanted: impl Fn(&Ty) -> bool) -> bool {
     let (mut seen, mut todo) = (vec![ty], vec![ty]);
     let mut add = |todo: &mut Vec<TyId>, ty: TyId| {
         if !seen.contains(&ty) {
@@ -172,7 +189,8 @@ fn holds_functions(program: &Program, ty: TyId) -> bool {
     };
     while let Some(ty) = todo.pop() {
         match program.types.get(ty) {
-            Ty::Func { .. } | Ty::View => return true,
+            ty if wanted(ty) => return true,
+            Ty::Refined(id) => add(&mut todo, program.refined[*id].base),
             Ty::Optional(a) | Ty::List(a) | Ty::Set(a) => add(&mut todo, *a),
             Ty::Map(a, b) => [a, b].iter().for_each(|t| add(&mut todo, **t)),
             Ty::Tuple(parts) => parts.iter().for_each(|t| add(&mut todo, *t)),

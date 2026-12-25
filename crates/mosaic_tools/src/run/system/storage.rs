@@ -61,7 +61,8 @@ impl Storage {
         let entries = self.all.iter();
         let entries = entries.map(|(key, value)| (key.clone(), Json::from(value.as_str())));
         let text = Json::Obj(entries.collect()).pretty();
-        write(path, text.as_bytes()).map_err(|why| format!("{} can't be written: {why}", path.display()))
+        write(path, text.as_bytes())
+            .map_err(|why| format!("{} can't be written: {why}", path.display()))
     }
 }
 
@@ -107,13 +108,20 @@ mod tests {
         let path = folder.join("deep/storage.json");
         let mut storage = Storage::load(path.clone()).unwrap();
         assert_eq!(storage.get("a"), None);
-        for (key, value) in [("a", Some("1")), ("ключ", Some("\"\\\n🦀")), ("b", Some(""))] {
+        for (key, value) in [
+            ("a", Some("1")),
+            ("ключ", Some("\"\\\n🦀")),
+            ("b", Some("")),
+        ] {
             storage.set(key, value).unwrap();
         }
         storage.set("a", None).unwrap();
         let again = Storage::load(path.clone()).unwrap();
         assert_eq!(again.all, storage.all);
-        assert_eq!((again.get("ключ"), again.get("b")), (Some("\"\\\n🦀"), Some("")));
+        assert_eq!(
+            (again.get("ключ"), again.get("b")),
+            (Some("\"\\\n🦀"), Some(""))
+        );
         // Something else is never written over.
         fs::write(&path, "not ours").unwrap();
         assert!(Storage::load(path.clone()).is_err());

@@ -122,7 +122,11 @@ pub(super) fn service_function(
     let mut start = |call: &str| {
         let base = cx.layouts.base(f.ret);
         needs.add(Item::Operation(base));
-        let unused = if cx.is_unit(f.ret) { "" } else { "  MOS_UNUSED(out);\n" };
+        let unused = if cx.is_unit(f.ret) {
+            ""
+        } else {
+            "  MOS_UNUSED(out);\n"
+        };
         format!(
             "{unused}  mos_task *op = mos_op_new(&{});\n  {call};\n  return op;\n",
             cx.operation_kind(base)
@@ -146,4 +150,3 @@ pub(super) fn service_function(
         problems: Vec::new(),
     }
 }
-

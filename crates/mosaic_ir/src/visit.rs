@@ -471,6 +471,7 @@ macro_rules! visitor {
                         v.code(call);
                         if let Some(text) = text {
                             for cell in &$($m)? text.inputs { v.cell(cell) }
+                            v.cells(&$($m)? text.written);
                         }
                     }
                     CellKind::LastValue(cell) => v.cell(cell),
@@ -525,6 +526,7 @@ macro_rules! visitor {
                     }
                     CompKind::Layout(func) | CompKind::Draw(func) => v.func_id(func, None),
                 }
+                if let Some(pixel) = &$($m)? c.pixel { v.func_id(&$($m)? pixel.func, None) }
                 if let Some(implements) = &$($m)? c.implements {
                     v.service_id(&$($m)? implements.service);
                     for func in &$($m)? implements.methods { v.func_id(func, None) }
@@ -613,6 +615,9 @@ macro_rules! visitor {
                     walk_generics(v, &$($m)? e.generics);
                     for case in &$($m)? e.cases {
                         for (_, ty) in &$($m)? case.payload { v.ty(ty) }
+                        for default in &$($m)? case.defaults {
+                            if let Some(default) = default { v.code(default) }
+                        }
                     }
                 }
                 for r in &$($m)? p.refined.raw {

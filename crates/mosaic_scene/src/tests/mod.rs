@@ -5,6 +5,7 @@
 
 mod access;
 mod cells;
+mod effects;
 mod frames;
 mod hooks;
 mod input;

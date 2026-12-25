@@ -312,13 +312,7 @@ impl Checker<'_> {
     }
 
     /// A declaration can only move if it is known what each cell needs.
-    fn report_order(
-        &mut self,
-        comp: CompId,
-        step: Step,
-        later: CellId,
-        needs: Option<&Needs>,
-    ) {
+    fn report_order(&mut self, comp: CompId, step: Step, later: CellId, needs: Option<&Needs>) {
         let of = &self.program.comps[comp];
         let cell = step.from;
         let (name, other) = (of.cells[cell].name, of.cells[later].name);

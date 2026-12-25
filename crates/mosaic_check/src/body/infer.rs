@@ -6,10 +6,11 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
+use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
-use super::flexible::is_flexible;
+use super::flexible::{is_flexible, is_float_literal};
+use super::raw::RAW_ELSEWHERE;
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, Sig};
@@ -34,6 +35,10 @@ pub(super) enum Defaults {
     /// The number is that of the first parameter after `self`.
     Func(FuncId, u32),
     Struct(StructId),
+    /// The number counts only the fields that others than its module know.
+    Known(StructId),
+    /// The number of a case, and a bit for each part that has the type `void` and so isn't a parameter.
+    Case(EnumId, u32, u64),
 }
 
 /// The arguments of a call.
@@ -129,9 +134,11 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_with(&mut self, callee: &Callee, given: Given<'a>, want: Want) -> Called {
         let sig = callee.sig.clone();
         let declared = match callee.defaults {
-            Defaults::None => None,
+            Defaults::None | Defaults::Case(..) => None,
             Defaults::Func(func, _) => Some(self.c.program.funcs[func].span),
-            Defaults::Struct(id) => Some(self.c.index.definitions[self.c.structs[id].def].span),
+            Defaults::Struct(id) | Defaults::Known(id) => {
+                Some(self.c.index.definitions[self.c.structs[id].def].span)
+            }
         };
         if let Some(declared) = declared {
             self.c.broken.used(declared, given.head());
@@ -190,6 +197,7 @@ impl<'a> Body<'_, 'a> {
         let mut known = callee.known.clone();
         known.resize(count, None);
         self.written_type_args(&sig, &mut known, given, &mut failed);
+        let fixed: Vec<bool> = known.iter().map(Option::is_some).collect();
 
         // The signature with unknowns.
         let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
@@ -200,25 +208,38 @@ impl<'a> Body<'_, 'a> {
             .collect();
         let ret = self.c.subst(sig.ret, &unknowns, callee.this);
 
+        let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
-        let reported = self.c.diagnostics.len();
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
-        if let (Ty::Infer(i), Some(want)) = (self.c.kind(ret), from_want) {
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        let mut without_none = None;
+        if let (Ty::Infer(i), Some(below)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
             if slot.is_none() {
-                *slot = Some(want);
+                *slot = Some(below);
+                without_none = want.filter(|want| *want != below);
             }
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
-        self.nothing_fits(&sig, &args, given.name, reported);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        if let [Some(ty)] = known[..]
+            && !fixed.contains(&true)
+        {
+            self.type_arg_with_none(ty, given, marks);
+        }
+        if let Some(want) = without_none {
+            self.result_without_none(&sig, want, given, marks_of_lambdas);
+        }
 
         for arg in &args {
             let bad = arg.found.as_ref().is_some_and(|e| self.c.has_error(e.ty));
             failed |= bad;
         }
         if let Some(missing) = known.iter().position(Option::is_none) {
-            if !failed {
+            if !failed && !self.does_not_follow(&sig, missing, &known, given) {
                 self.unknown_type_arg(&sig, missing, given);
             }
             failed = true;
@@ -231,6 +252,12 @@ impl<'a> Body<'_, 'a> {
         if !failed {
             self.check_bounds(&sig, &type_args, given);
             self.c.no_painter_from_action(given.name, ret, &type_args);
+        }
+
+        if self.c.diagnostics.len() >= marks + 2 {
+            let types: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &found)).collect();
+            self.other_order(&sig, &args, &types, marks);
+            self.nothing_fits(&sig, &args, given.name, marks);
         }
 
         // Everything has its final type now.
@@ -264,6 +291,27 @@ impl<'a> Body<'_, 'a> {
             ret: self.c.fill(ret, &found),
             lambdas,
             failed,
+        }
+    }
+
+    /// Finds type arguments that follow from others. An argument whose parameter has another type by that isn't done.
+    fn follow_in(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        unknowns: &[TyId],
+        known: &mut [Option<TyId>],
+        fixed: &[bool],
+    ) {
+        for changed in self.follow(&sig.generics, unknowns, known, fixed) {
+            let mut others: Vec<Option<TyId>> =
+                unknowns.iter().map(|_| Some(TypeTable::INT)).collect();
+            others[changed] = None;
+            for arg in args.iter_mut().filter(|arg| arg.done) {
+                let ty = arg.param.map(|param| self.c.fill(types[param], &others));
+                arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
+            }
         }
     }
 
@@ -347,14 +395,18 @@ impl<'a> Body<'_, 'a> {
                         bound: None,
                     });
                     match mode {
+                        ArgMode::Plain | ArgMode::Raw if takes_raw => {
+                            if *mode == ArgMode::Raw {
+                                self.c.notes.raw(value);
+                            }
+                            self.raw_in_branches(value);
+                            continue;
+                        }
                         ArgMode::Plain => continue,
-                        ArgMode::Raw if takes_raw => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
-                        ArgMode::Raw => {
-                            "`raw` is for the arguments of components, and this isn't one"
-                        }
+                        ArgMode::Raw => RAW_ELSEWHERE,
                     }
                 }
                 ArgKind::On(_) => "`on` handles events of components, and this isn't one",
@@ -403,7 +455,7 @@ impl<'a> Body<'_, 'a> {
     /// How much of the type of an argument is known without the parameter.
     pub(super) fn class_of(&mut self, value: &ast::Expr) -> Class {
         match &value.kind {
-            ast::ExprKind::Paren(inner) => self.class_of(inner),
+            ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) => self.class_of(inner),
             ast::ExprKind::Lambda(_) => Class::Lambda,
             _ if is_flexible(value) => Class::Flexible,
             _ => Class::Plain,
@@ -451,7 +503,14 @@ impl<'a> Body<'_, 'a> {
         failed: &mut bool,
     ) {
         let mut notes: Vec<Vec<Part>> = vec![Vec::new(); known.len()];
-        for arg in args.iter_mut().filter(|a| a.class == Class::Plain) {
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..args.len()).collect();
+        order.sort_by_key(|i| is_float_literal(args[*i].value));
+        for i in order {
+            let arg = &mut args[i];
+            if arg.class != Class::Plain {
+                continue;
+            }
             let Some(param) = arg.param else {
                 arg.found = Some(self.value(arg.value, None));
                 continue;
@@ -477,6 +536,14 @@ impl<'a> Body<'_, 'a> {
                 Ty::Infer(i) => Some(*i),
                 _ => None,
             };
+            if let Some(i) = unknown
+                && is_float_literal(arg.value)
+                && self.is_all_float32(&notes[i as usize])
+            {
+                self.passing = None;
+                arg.class = Class::Flexible;
+                continue;
+            }
             // The name of a function can be generic itself, so it needs to see what is expected.
             let found = match found {
                 Some(found) => found,
@@ -499,8 +566,9 @@ impl<'a> Body<'_, 'a> {
             }
             arg.found = Some(found);
         }
-        for (slot, notes) in known.iter_mut().zip(notes) {
+        for (slot, mut notes) in known.iter_mut().zip(notes) {
             if slot.is_none() && !notes.is_empty() {
+                notes.sort_by_key(|p| p.span.start);
                 let joined = self.join(&notes);
                 *failed |= joined == TypeTable::ERROR;
                 *slot = Some(joined);
@@ -605,6 +673,7 @@ impl<'a> Body<'_, 'a> {
             let found = self.value(value, None);
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
+                self.wrong_argument(sig, param, types[param], known, &found, value);
             }
             if self.c.has_error(found.ty) {
                 self.unknown_after_mistake(ty, known);
@@ -675,6 +744,17 @@ impl<'a> Body<'_, 'a> {
             Defaults::None => return Expr::new(ExprKind::Error, ty, span),
             Defaults::Func(func, first) => DefaultOf::Param(func, first + param),
             Defaults::Struct(id) => DefaultOf::Field(id, param),
+            Defaults::Known(id) => {
+                let fields = self.c.structs[id].ast.fields.iter().enumerate();
+                let mut known = fields.filter(|(_, field)| !field.is_private);
+                let (field, _) = known.nth(param as usize).expect("a field for each one");
+                DefaultOf::Field(id, field as u32)
+            }
+            Defaults::Case(id, case, void) => {
+                let is_void = |part: &u32| void.checked_shr(*part).is_some_and(|v| v & 1 == 1);
+                let mut parts = (0..).filter(|part| !is_void(part));
+                DefaultOf::Part(id, case, parts.nth(param as usize).unwrap_or(param))
+            }
         };
         self.use_default(of, type_args, ty, span)
     }

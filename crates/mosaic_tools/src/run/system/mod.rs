@@ -20,13 +20,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
     Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, decode_picture,
+    picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
 
-use self::files::{Done, Work};
+use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
 use self::storage::Storage;
 
@@ -53,6 +54,8 @@ enum Found {
     Http(Result<Reply, HttpFailure>),
     File(Done),
     Agreed(bool),
+    /// Somebody else has changed a file.
+    Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
     Picture(u32, ImageRef, Result<Vec<u8>, String>),
 }
@@ -156,12 +159,15 @@ pub struct System {
     to_here: Sender<Arrival>,
     arrivals: Receiver<Arrival>,
     files: Option<Sender<Job>>,
+    watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
 }
 
 impl std::fmt::Debug for System {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("System").field("folder", &self.folder).finish_non_exhaustive()
+        f.debug_struct("System")
+            .field("folder", &self.folder)
+            .finish_non_exhaustive()
     }
 }
 
@@ -195,7 +201,9 @@ pub fn folder_for(program: &Program) -> PathBuf {
     } else if cfg!(target_vendor = "apple") {
         var("HOME").map(|home| PathBuf::from(home).join("Library/Application Support"))
     } else {
-        let own = var("XDG_DATA_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
+        let own = var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute());
         own.or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".local/share")))
     };
     let base = base.unwrap_or_else(std::env::temp_dir);
@@ -205,7 +213,10 @@ pub fn folder_for(program: &Program) -> PathBuf {
 /// The name of the app as a folder: nothing that could lead elsewhere.
 fn folder_name(id: &str) -> String {
     let is_fine = |c: char| c.is_alphanumeric() || "-_.".contains(c);
-    let name: String = id.chars().map(|c| if is_fine(c) { c } else { '_' }).collect();
+    let name: String = id
+        .chars()
+        .map(|c| if is_fine(c) { c } else { '_' })
+        .collect();
     match name.trim_matches('.') {
         "" => "app".to_owned(),
         name => name.to_owned(),
@@ -217,12 +228,19 @@ impl System {
     pub fn new(around: Around, program: &Program, desk: Desk) -> Self {
         let (to_here, arrivals) = channel();
         let since = SystemTime::now().duration_since(UNIX_EPOCH);
-        let agent = program.app.as_ref().map(|app| format!("{}/{}", app.name, app.version));
+        let agent = program
+            .app
+            .as_ref()
+            .map(|app| format!("{}/{}", app.name, app.version));
         Self {
             name: around.name,
             language: around.language,
-            agent: agent.filter(|a| a.bytes().all(|c| c.is_ascii_graphic())).unwrap_or_default(),
-            epoch: since.map_or(0.0, |time| (time.as_secs_f64() * 1000.0 - around.ago).floor()),
+            agent: agent
+                .filter(|a| a.bytes().all(|c| c.is_ascii_graphic()))
+                .unwrap_or_default(),
+            epoch: since.map_or(0.0, |time| {
+                (time.as_secs_f64() * 1000.0 - around.ago).floor()
+            }),
             utc_offset: around.utc_offset,
             random: (RandomState::new(), 0),
             folder: around.folder,
@@ -232,6 +250,7 @@ impl System {
             to_here,
             arrivals,
             files: None,
+            watch: Watch::new(),
             requests: HashMap::new(),
         }
     }
@@ -261,8 +280,9 @@ impl System {
     fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         let (folder, path) = (self.folder.clone(), path.to_string());
+        let watch = self.watch.clone();
         let job: Job = Box::new(move || {
-            let done = files::work(&folder, &path, work);
+            let done = watch.work(&folder, &path, work);
             if to_here.send((Some(id), Found::File(done))).is_ok() {
                 wake();
             }
@@ -293,7 +313,11 @@ impl System {
                 Err(HttpFailure::Timeout) => Err("the server took too long to answer".to_owned()),
                 Err(HttpFailure::Other(why)) => Err(why),
             };
-            Found::Picture(run, image, file.map_err(|why| format!("{}: {why}", call.url)))
+            Found::Picture(
+                run,
+                image,
+                file.map_err(|why| format!("{}: {why}", call.url)),
+            )
         });
     }
 }
@@ -344,7 +368,21 @@ impl Platform for System {
                 self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
             }
             Request::ReadFile(path) => self.with_file(id, &path, Work::Read),
-            Request::WriteFile(path, bytes) => self.with_file(id, &path, Work::Write(bytes)),
+            Request::WriteFile {
+                path,
+                data: bytes,
+                overwrite,
+            } => self.with_file(id, &path, Work::Write { bytes, overwrite }),
+            Request::FileChanged(path) => {
+                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+                self.watch.wait(&self.folder, &path, id, move |id| {
+                    if to_here.send((Some(id), Found::Changed)).is_ok() {
+                        wake();
+                    }
+                });
+            }
+            // Nobody else changes what a program keeps while it is developed.
+            Request::StoredChanged(_) => {}
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::ListFolder(path) => self.with_file(id, &path, Work::List),
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
@@ -382,6 +420,7 @@ impl Platform for System {
                     Answer::Names(names.map(|names| names.iter().map(|n| Str::new(n)).collect()))
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
+                Found::Changed => Answer::Changed,
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
@@ -394,6 +433,7 @@ impl Platform for System {
         if let Some(under_way) = self.requests.remove(&id) {
             under_way.give_up();
         }
+        self.watch.cancel(id);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -437,6 +477,8 @@ impl Platform for System {
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
+            Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
+            Image::Values(width, values) => picture_of_values(*width, values),
             Image::Url(url) => {
                 self.fetch(image, url);
                 None
@@ -466,15 +508,23 @@ fn notify(app: &str, title: &str, text: &str) -> bool {
         // Values come as arguments, so that nothing in them is a part of the script.
         command = Command::new("osascript");
         command.args(["-e", "on run argv"]);
-        command.args(["-e", "display notification (item 2 of argv) with title (item 1 of argv)"]);
+        command.args([
+            "-e",
+            "display notification (item 2 of argv) with title (item 1 of argv)",
+        ]);
         command.args(["-e", "end run", "--", title, text]);
     } else if cfg!(windows) {
         return false;
     } else {
         command = Command::new("notify-send");
-        command.arg(format!("--app-name={app}")).args(["--", title, text]);
+        command
+            .arg(format!("--app-name={app}"))
+            .args(["--", title, text]);
     }
-    let quiet = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let quiet = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     quiet.status().is_ok_and(|status| status.success())
 }
 
@@ -515,17 +565,29 @@ mod tests {
         let mut system = system(&folder);
         for number in 0..50 {
             let text = number.to_string().into_bytes();
-            let write = Request::WriteFile("a.txt".into(), text.clone());
+            let write = Request::WriteFile {
+                path: "a.txt".into(),
+                data: text.clone(),
+                overwrite: true,
+            };
             system.start(OperationId(2 * number), write).unwrap();
             let read = Request::ReadFile("a.txt".into());
             system.start(OperationId(2 * number + 1), read).unwrap();
         }
         for number in 0..50 {
-            assert_eq!(wait(&mut system), (OperationId(2 * number), Answer::Done(Ok(()))));
+            assert_eq!(
+                wait(&mut system),
+                (OperationId(2 * number), Answer::Done(Ok(())))
+            );
             let text = number.to_string().into_bytes();
-            assert_eq!(wait(&mut system), (OperationId(2 * number + 1), Answer::Bytes(Ok(text))));
+            assert_eq!(
+                wait(&mut system),
+                (OperationId(2 * number + 1), Answer::Bytes(Ok(text)))
+            );
         }
-        system.start(OperationId(200), Request::ReadFile("b".into())).unwrap();
+        system
+            .start(OperationId(200), Request::ReadFile("b".into()))
+            .unwrap();
         let missing = Answer::Bytes(Err(FileFailure::NotFound));
         assert_eq!(wait(&mut system), (OperationId(200), missing));
     }
@@ -538,7 +600,10 @@ mod tests {
         first.store("b", Some(&"2".into()));
         first.store("a", None);
         let mut next = system(&folder);
-        assert_eq!((next.stored("a"), next.stored("b")), (None, Some("2".into())));
+        assert_eq!(
+            (next.stored("a"), next.stored("b")),
+            (None, Some("2".into()))
+        );
         assert_eq!(next.desk.printed(), Vec::<String>::new());
         folder.write("storage.json", "[]");
         let mut broken = system(&folder);

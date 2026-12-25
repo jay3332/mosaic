@@ -152,7 +152,7 @@ component A {
 >> state.in_view 6:16 `add`: `add` changes `s`, and is called while a value is computed
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> type.void 7:16 `change(1)`: `change` doesn't give a value
->> state.in_view 8:16 `run`: this lambda changes something while a value is computed
+>> state.in_view 8:28 `s`: this changes `s` while a value is computed
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 
 ## assigning what can't change
@@ -250,9 +250,9 @@ component A {
   }
 }
 component Lister { property run: () -> void; property name: (int) -> string; Text(name(1), on click => run()) }
->> state.in_view 5:15 `map`: this lambda changes something while views are made
+>> state.in_view 5:28 `next`: `next` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
->> state.in_view 6:21 `filter`: this lambda changes something while views are made
+>> state.in_view 6:33 `next`: `next` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> effect.hidden 7:41 `x => "${next()}"`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
@@ -788,6 +788,62 @@ component A {
 >> syntax.block_value 14:26 `{`: `computed` takes a value, `twice = …`, and this is a block
 >>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
 >>   fix (likely): put the block into `run`: 14:26 `` -> `= run(() => `, 14:72 `` -> `)`
+
+## changing a copy
+struct Point { x: int; tags: List<int> = [] }
+service store {
+  state points: List<Point> = []
+  state one = Point(1)
+  func f(given: Point) {
+    let item = points[0]
+    item.x = 3
+    let tags = one.tags
+    tags.push(1)
+    let count = points.count
+    count += 1
+    let new = Point(3)
+    new.x = 2
+    let mine = given
+    mine.x = 1
+    var first = given
+    let second = first
+    second.x = 1
+  }
+}
+>> assign.target 7:5 `item.x`: `item` is a `let`, so it can't be assigned to
+>>   note: it is a copy, so `points[0]` stays as it is if it changes
+>>   fix (likely): make `item` a `var`: 6:5 `let` -> `var`
+>> assign.mutating 9:5 `tags`: `tags` is a `let`, so it can't be changed by `push`
+>>   note: it is a copy, so `one.tags` stays as it is if it changes
+>>   fix (likely): make `tags` a `var`: 8:5 `let` -> `var`
+>> assign.target 11:5 `count`: `count` is a `let`, so it can't be assigned to
+>>   fix (certain): make `count` a `var`: 10:5 `let` -> `var`
+>> assign.target 13:5 `new.x`: `new` is a `let`, so it can't be assigned to
+>>   fix (certain): make `new` a `var`: 12:5 `let` -> `var`
+>> assign.target 15:5 `mine.x`: `mine` is a `let`, so it can't be assigned to
+>>   fix (certain): make `mine` a `var`: 14:5 `let` -> `var`
+>> assign.target 18:5 `second.x`: `second` is a `let`, so it can't be assigned to
+>>   note: it is a copy, so `first` stays as it is if it changes
+>>   fix (likely): make `second` a `var`: 17:5 `let` -> `var`
+
+## adding to a list with `+=`
+component Names {
+  state names = ["Ana"]
+  Column {
+    Button("Add", on click => names += ["Ben"])
+    Button("Add both", on click => names += ["Ben", "Cleo"])
+    Button("Twice", on click => names += names)
+    Button("Wrong", on click => names += [1])
+    "${names.count}"
+  }
+}
+>> type.operator 4:31 `names += ["Ben"]`: `+` doesn't work on a `List<string>`
+>>   fix (certain): use `push`: 4:31 `names += ["Ben"]` -> `names.push("Ben")`
+>> type.operator 5:36 `names += ["Ben", "Cleo"]`: `+` doesn't work on a `List<string>`
+>>   fix (certain): use `append`: 5:36 `names += ["Ben", "Cleo"]` -> `names.append(["Ben", "Cleo"])`
+>> type.operator 6:33 `names += names`: `+` doesn't work on a `List<string>`
+>>   fix (certain): use `append`: 6:33 `names += names` -> `names.append(names)`
+>> type.operator 7:33 `names += [1]`: `+` doesn't work between a `List<string>` and a `List<int>`
 
 ## the last item of a copy
 

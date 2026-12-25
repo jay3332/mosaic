@@ -157,7 +157,9 @@ fn possible_id(id: &str) -> Option<String> {
             '_' | ' ' => '-',
             c => c,
         });
-        signs.filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
+        signs
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect()
     };
     let parts: Vec<String> = id.split('.').map(part).filter(|p| !p.is_empty()).collect();
     let better = parts.join(".");

@@ -158,7 +158,9 @@ impl Checker<'_> {
             matches!(other.item.kind, ItemKind::App(_)) && !self.modules[other.module].is_std
         })?;
         let name = self.program.services[service].name;
-        let is_it = |c: &&CompInfo<'_>| c.name == implementation && matches!(c.sort, Sort::Service(of) if of == service);
+        let is_it = |c: &&CompInfo<'_>| {
+            c.name == implementation && matches!(c.sort, Sort::Service(of) if of == service)
+        };
         let by = self.comps.iter().find(is_it)?.def?;
         let mut edits = self.reach(app.module, name, self.services[service].place.def)?;
         edits.extend(self.reach(app.module, implementation, by)?);

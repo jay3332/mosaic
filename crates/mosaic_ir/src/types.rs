@@ -286,6 +286,8 @@ pub struct Field {
     pub ty: TyId,
     /// Used when a construction leaves it out. Constructions in the IR always have every field.
     pub default: Option<Code>,
+    /// Only the module of the struct can see it, so a value that is shown to people leaves it out.
+    pub is_private: bool,
 }
 
 /// An enum declaration.
@@ -308,6 +310,15 @@ pub struct Case {
     pub name: Symbol,
     /// Payload parts, with names where written.
     pub payload: Vec<(Option<Symbol>, TyId)>,
+    /// What a part has that JSON leaves out: empty, or one for each part. Values in the IR always have every part.
+    pub defaults: Vec<Option<Code>>,
+}
+
+impl Case {
+    /// What a part has that JSON leaves out.
+    pub fn default_of(&self, part: usize) -> Option<&Code> {
+        self.defaults.get(part)?.as_ref()
+    }
 }
 
 /// A refinement type.

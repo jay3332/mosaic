@@ -14,7 +14,7 @@ mod cells;
 mod expr;
 mod intrinsics;
 mod lengths;
-mod locale;
+pub(crate) mod locale;
 mod loops;
 mod ops;
 mod pattern;
@@ -26,6 +26,7 @@ mod unknown;
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
@@ -34,6 +35,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
+pub(crate) use locale::all_languages;
 pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
@@ -280,6 +282,12 @@ pub struct Machine<'p> {
     waits: Option<Waits>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
+    /// The places of the languages that somebody may have, among those of the program.
+    pub(crate) spoken: Range<usize>,
+    /// Which language goes with which tag, once a text needs to know.
+    speech: OnceCell<Rc<locale::Speech>>,
+    /// Paths of the tags of locales from outside, which are always tags of a language of the program.
+    tags: Vec<Rc<str>>,
 }
 
 impl<'p> Machine<'p> {
@@ -324,6 +332,9 @@ impl<'p> Machine<'p> {
             awaited_calls: 0,
             waits: None,
             languages: OnceCell::new(),
+            spoken: locale::all_languages(program),
+            speech: OnceCell::new(),
+            tags: Vec::new(),
         }
     }
 
@@ -428,7 +439,12 @@ impl<'p> Machine<'p> {
     ) -> (Value, Option<Value>) {
         let func = &self.program.funcs[id];
         let body = match &func.body {
-            FuncBody::Expr(body) => body,
+            FuncBody::Expr(body) => {
+                if let Some(index) = self.language_index(func, &args) {
+                    return (index, None);
+                }
+                body
+            }
             FuncBody::Kernel(kernel) => {
                 let reference = self.program.kernels[*kernel].reference;
                 return self.call_with(reference, captures, args, scope);

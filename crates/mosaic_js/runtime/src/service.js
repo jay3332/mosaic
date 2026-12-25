@@ -53,17 +53,22 @@ export function* send(request) {
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
 // tell. Where the browser forbids it, values last as long as the page.
 export const kept = new Map;
-export const keeping = { _timer: 0 };
+/** `_known` is what the program has read or written last. */
+export const keeping = { _timer: 0, _known: new Map };
 export const getKept = key => {
   if (keeping._timer) keepNow();
+  let value;
   try {
-    return localStorage.getItem(key) ?? undefined;
+    value = localStorage.getItem(key) ?? undefined;
   } catch {
-    return kept.get(key);
+    value = kept.get(key);
   }
+  keeping._known.set(key, value);
+  return value;
 };
 export const setKept = (key, value) => {
   kept.set(key, value);
+  keeping._known.set(key, value);
   if (!keeping._timer) keeping._timer = setTimeout(keepNow), addEventListener('pagehide', keepNow);
 };
 export const removeKept = key => setKept(key);
@@ -81,11 +86,62 @@ export const keepNow = () => {
   });
 };
 
-// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed
-export const fileError = e => e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? { _tag: 0 } : e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? { _tag: 1 } : { _tag: 2, _0: e.message };
+/** Waits until another page of the site has changed a value. */
+export function* keptChanged(key) {
+  const before = keeping._known.get(key), isKnown = keeping._known.has(key);
+  if (getKept(key) !== before && isKnown) return;
+  yield wait(done => {
+    // Without a key, everything was removed.
+    const heard = e => { (e.key === key || e.key === null) && e.storageArea === localStorage && done() };
+    addEventListener('storage', heard);
+    return () => removeEventListener('storage', heard);
+  });
+  getKept(key);
+}
+
+// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
+export const fileError = e => e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? { _tag: 0 } : e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? { _tag: 1 } : e.name === 'AlreadyExists' ? { _tag: 3 } : { _tag: 2, _0: e.message };
+export const stepsOf = path => path.split('/').filter(s => s && s !== '.');
+/** Pages of the site tell each other what they have written. `_known` has how files were when this page read or wrote them last. */
+export const changing = { _pages: undefined, _known: new Map, _waiting: new Set };
+export const otherPages = () => {
+  if (!changing._pages) {
+    changing._pages = new BroadcastChannel('files');
+    changing._pages.onmessage = ({ data }) => {
+      // It is different now from everything that this page has seen. A folder takes all that is in it along.
+      const is = path => path === data || path.startsWith(data + '/');
+      for (const path of changing._known.keys()) is(path) && changing._known.set(path, 0);
+      changing._waiting.forEach(w => is(w._path) && w._done());
+    };
+  }
+  return changing._pages;
+};
+/** Remembers how a file is, or that there is none. */
+export const knowFile = (path, file) => { changing._known.set(stepsOf(path).join('/'), file ? file.lastModified + ' ' + file.size : '') };
+export const wroteFile = (path, file) => (knowFile(path, file), otherPages().postMessage(stepsOf(path).join('/')));
+export const fileNow = path => withFile(path, false, async (folder, name) => (await folder.getFileHandle(name)).getFile());
+/** Waits until another page of the site has changed a file. */
+export function* fileChanged(path) {
+  const plain = stepsOf(path).join('/'), known = changing._known;
+  otherPages();
+  let before = known.get(plain);
+  const look = function* () {
+    const now = yield* fileNow(path);
+    knowFile(path, now._tag ? undefined : now._0);
+  };
+  yield* look();
+  if (before === undefined || before === known.get(plain)) {
+    yield wait(done => {
+      const waiting = { _path: plain, _done: done };
+      changing._waiting.add(waiting);
+      return () => changing._waiting.delete(waiting);
+    });
+    yield* look();
+  }
+}
 /** Runs `f(folder, name)` with the folder that holds something, and gives a `Result`. */
 export function* withFile(path, create, f) {
-  const steps = path.split('/').filter(s => s && s !== '.'), name = steps.pop();
+  const steps = stepsOf(path), name = steps.pop();
   const result = yield* settled((async () => {
     let folder = await navigator.storage.getDirectory();
     for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
@@ -94,7 +150,15 @@ export function* withFile(path, create, f) {
   if (result._tag) result._0 = fileError(result._0);
   return result;
 }
-export const readBytes = path => withFile(path, false, async (folder, name) => [...new Uint8Array(await (await (await folder.getFileHandle(name)).getFile()).arrayBuffer())]);
+export function* readBytes(path) {
+  const result = yield* withFile(path, false, async (folder, name) => {
+    const file = await (await folder.getFileHandle(name)).getFile();
+    knowFile(path, file);
+    return [...new Uint8Array(await file.arrayBuffer())];
+  });
+  if (result._tag && !result._0._tag) knowFile(path);
+  return result;
+}
 export function* readText(path) {
   const result = yield* readBytes(path);
   if (result._tag) return result;
@@ -102,12 +166,24 @@ export function* readText(path) {
   return text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : { _tag: 0, _0: text };
 }
 /** `data` is text or bytes. */
-export const writeFile = (path, data) => withFile(path, true, async (folder, name) => {
-  const file = await (await folder.getFileHandle(name, { create: true })).createWritable();
-  await file.write(typeof data === 'string' ? data : new Uint8Array(data));
-  await file.close();
+export const writeFile = (path, data, overwrite) => withFile(path, true, async (folder, name) => {
+  const write = async () => {
+    const handle = await folder.getFileHandle(name, { create: true }), file = await handle.createWritable();
+    await file.write(typeof data === 'string' ? data : new Uint8Array(data));
+    await file.close();
+    wroteFile(path, await handle.getFile());
+  };
+  if (overwrite) return write();
+  // Only one page of the site at a time makes new files, so that two can't both find that there is none.
+  await navigator.locks.request('new files', async () => {
+    if (await folder.getFileHandle(name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
+    await write();
+  });
 });
-export const removeFile = path => withFile(path, false, (folder, name) => folder.removeEntry(name, { recursive: true }));
+export const removeFile = path => withFile(path, false, async (folder, name) => {
+  await folder.removeEntry(name, { recursive: true });
+  wroteFile(path);
+});
 /** Names in a folder, in order. */
 export const listFiles = path => withFile(path, false, async (folder, name) => {
   const names = [];
@@ -150,10 +226,10 @@ export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
   return !shown._tag && shown._0;
 }
-/** Opens the system's sheet for sharing, or copies the text where there is none. False when the user changed their mind. */
+/** Opens the system's sheet for sharing, or copies the text where there is none. Cases of the std's `ShareResult`: 0 shared, 1 copied, 2 cancelled */
 export function* shareWith(text, title, url) {
-  const done = yield* settled((async () => navigator.share ? navigator.share({ title, text, url: url || undefined }) : navigator.clipboard.writeText([text, url].filter(s => s).join('\n')))());
-  return !done._tag;
+  const sheet = navigator.share, done = yield* settled((async () => sheet ? navigator.share({ title, text, url: url || undefined }) : navigator.clipboard.writeText([text, url].filter(s => s).join('\n')))());
+  return done._tag ? 2 : sheet ? 0 : 1;
 }
 
 /** `log.info` and `print` */
@@ -161,8 +237,8 @@ export const print = message => console.log(message);
 /** `system.language`, `system.platform` */
 export const language = () => navigator.language;
 export const platform = () => 'web';
-/** `zone_offset`, in ms, for a moment in ms since 1970. */
-export const utcOffset = ms => 0 - (new Date(ms).getTimezoneOffset() || 0) * 60000;   // moments that no calendar has are NaN
+/** `zone_offset`, in ms, for a moment in ms since 1970: 0 for one that no calendar has. */
+export const utcOffset = ms => 0 - (new Date(ms).getTimezoneOffset() || 0) * 60000;
 /**
  * Calls `travelled` in a turn when this place has other clocks, as after a journey. Browsers don't tell, so this looks when somebody comes back to the page.
  * How far the clocks are from UTC in winter and in summer tells time zones apart.

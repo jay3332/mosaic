@@ -82,9 +82,14 @@ impl Runtime {
                 self.call_async(callee, to, scope, window(n, v), awaited, &[])
             }
             Op::CallValue { f, n, v, awaited } => {
-                let Value::Func(closure) = self.stack.values[vb + f as usize].clone() else {
-                    let kind = self.stack.values[vb + f as usize].kind();
-                    return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
+                let closure = match self.stack.values[vb + f as usize].clone() {
+                    Value::Func(closure) => closure,
+                    // A view block without parameters is already what a call of it gives.
+                    block @ Value::View(_) if n == 0 => return set(self, v, block),
+                    other => {
+                        let kind = other.kind();
+                        return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
+                    }
                 };
                 match closure.callee {
                     Callee::Func(func) => {
@@ -274,7 +279,9 @@ impl Runtime {
                     span,
                 };
                 let value = match what {
-                    JsonOp::Encode => crate::json::encode(&cx, ty, &value, false)?,
+                    JsonOp::Encode => {
+                        crate::json::encode(&cx, ty, &value, false, Default::default())?
+                    }
                     JsonOp::Decode => {
                         let mosaic_ir::Ty::Enum(id, _) = cx.ty(ty) else {
                             return Err(Trap::new(
@@ -283,7 +290,7 @@ impl Runtime {
                             ));
                         };
                         let ty = cx.program().enums[*id].cases[0].payload[0].1;
-                        crate::json::decode(&mut cx, ty, value.as_str())?
+                        crate::json::decode(&mut cx, ty, value.as_str(), Default::default())?
                     }
                 };
                 set(self, d, value)

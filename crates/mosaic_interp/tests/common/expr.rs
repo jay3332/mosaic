@@ -744,6 +744,14 @@ impl Lower {
             let count = self.library("list.count", &[value.ty], T::INT);
             return make(ExprKind::Call(count, vec![], vec![value]), T::INT);
         }
+        if let (Ty::List(item), "last") = (self.kind(value.ty), name.as_str()) {
+            let count = self.library("list.count", &[value.ty], T::INT);
+            let count = make(ExprKind::Call(count, vec![], vec![value.clone()]), T::INT);
+            let last = builder::binary(BinaryOp::Sub, count, builder::int(1));
+            let found = self.b.ty(Ty::Optional(item));
+            let get = self.library("list.get", &[value.ty, T::INT], found);
+            return make(ExprKind::Call(get, vec![], vec![value, last]), found);
+        }
         if let Ty::Service(_, comp) = self.kind(value.ty) {
             let id = self.infos[comp].cells[&name];
             let ty = self.comp(comp).cells[id].ty;

@@ -233,6 +233,61 @@ scenarios.branches_that_depend_on_the_width = () => [up => {
   (o._u = d => choose(r, known ? width >= 800 ? 0 : 1 : 2, d))(-1);
   return o;
 }];
+scenarios.a_root_that_is_replaced = () => [up => {
+  const o = child(up);
+  let known, width = innerWidth;
+  const Page = (up, name) => {
+    const o = child(up);
+    mount(o, () => { print(`the ${name} page is mounted`), gone(o, () => print(`the ${name} page goes`)) }), o._n = text(line, name);
+    return o;
+  };
+  const size = w => { known = 1, width = w, mark(o, 1) };
+  const measured = (b, wide) => {
+    const n = b._n = box();
+    if (wide) n.style.width = wide + 'px';
+    return watchSize(b, n, size, 1), n;
+  };
+  const root = (wide, name) => b => put(measured(b, wide), Page(b, name), null);
+  o._n = document.createComment('');
+  const last = o._e = document.createComment('');
+  document.createDocumentFragment().append(o._n, last);
+  const r = spot(o, last, undefined, [root(500, 'wide'), root(300, 'middle'), root(200, 'narrow'), b => { measured(b) }]);
+  (o._u = d => choose(r, known ? width >= 800 ? 0 : width >= 400 ? 1 : 2 : 3, d))(-1);
+  return o;
+}, () => frames(5)];
+scenarios.a_height_that_nobody_uses = () => [up => column(up, (o, n) => {
+  let high = 100, wide = 200;
+  const Panel = (up, children) => {
+    const o = child(up), n = o._n = box();
+    let known, width = innerWidth;
+    n.style.width = '100%';
+    watchSize(o, n, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1);
+    put(n, children(o), null);
+    const w0 = watch(o, () => known ? width : unknown, () => print(`panel is ${Math.round(width)} wide`));
+    return o;
+  };
+  const Low = (up, high, told) => {
+    const o = child(up), n = o._n = box();
+    let known, height = innerHeight;
+    n.style.width = '100%';
+    watchSize(o, n, (_, h) => { known = 1, height = h, mark(o, 1), remember(w0) }, 2);
+    const w0 = watch(o, () => known ? height : unknown, () => { print(`low is ${Math.round(height)} high`), emit(o, told) });
+    o._p = v => changed(o, high === (high = v) ? 0 : 1);
+    (o._u = () => { n.style.height = high + 'px' })();
+    return o;
+  };
+  const New = up => {
+    const o = child(up);
+    mount(o, () => print('new is mounted')), o._n = text(line, 'new');
+    return o;
+  };
+  let low;
+  n.append(push('grow', () => { high = 150, mark(o, 1) }));
+  const inner = n.appendChild(box());
+  put(inner, Panel(o, up => low = Low(up, high, () => { wide = 300, mark(o, 2) })), null);
+  const r = spot(o, undefined, n.appendChild(box()), [b => { b._n = New(b)._n }]);
+  (o._u = d => { if (d & 2) inner.style.width = wide + 'px'; if (d & 1) low._p(high), choose(r, high > 100 ? 0 : 1, d) })(-1);
+}), () => click('grow')];
 scenarios.sizes_that_depend_on_sizes = () => [up => column(up, (o, n) => {
   let size = 600;
   const Part = (up, name, children) => {

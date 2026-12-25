@@ -12,6 +12,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, ArgKind, ArgMode};
 
 use super::super::infer::{Arg, Callee, Defaults, Given};
+use super::super::private::without;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
@@ -20,7 +21,7 @@ use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
 use super::template::has_use;
 use crate::checker::Checker;
-use crate::comps::{ViewSig, ViewTarget};
+use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::OtherId;
 use crate::templates::Used;
 
@@ -49,6 +50,9 @@ impl<'a> Body<'_, 'a> {
         let mut children = Vec::new();
         let mut arguments = Styling::default();
         let mut ranked = Ranked::default();
+        // It is reported together with what it should be.
+        let binds_other = self.binds_other(&call);
+        call.is_wrong |= binds_other;
         match call.sig.target {
             ViewTarget::Node(_) | ViewTarget::Every => {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
@@ -57,7 +61,6 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        let binds_other = self.binds_other(&call);
         for value in &call.universal {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
@@ -71,8 +74,6 @@ impl<'a> Body<'_, 'a> {
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
-        // It was reported together with what it should be.
-        call.is_wrong |= binds_other;
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
@@ -130,6 +131,7 @@ impl<'a> Body<'_, 'a> {
         let Some(comp) = call.sig.comp() else {
             return;
         };
+        self.c.uses_comp(comp);
         let props = self.props(&call, &styling.own, slot);
         let mut usage = CompUse {
             comp,
@@ -354,7 +356,8 @@ impl<'a> Body<'_, 'a> {
                     format!("`{name}` has no property `children`, so nothing can stand in it"),
                 );
                 let mut slots = call.sig.sig.params.iter();
-                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW) {
+                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW)
+                {
                     let slot = slot.name;
                     diagnostic = diagnostic.note(format!(
                         "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
@@ -479,6 +482,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr: Expr::new(kind, ty, span),
             deps: Default::default(),
+            needs_size: false,
         })
     }
 
@@ -640,7 +644,23 @@ impl<'a> Body<'_, 'a> {
             }
             out.extend(self.one_handler(call, handled.event, None, Some(handled.ast)));
         }
+        out.extend(self.led_away(call));
         out
+    }
+
+    /// With an `href`, a click has something to do already, so nobody has to handle `click`. An empty handler stands for it.
+    fn led_away(&mut self, call: &Use<'a>) -> Option<Handler> {
+        let mut values = call.own.iter().chain(&call.universal);
+        if !values.any(|v| v.name == "href") {
+            return None;
+        }
+        let needs = |e: &EventSig| e.sig.name == "click" && e.sig.params.is_empty() && !e.optional;
+        let event = EventOf::Own(call.sig.events.iter().position(needs)?);
+        let is_handled = call.handlers.iter().any(|h| h.event == event);
+        if is_handled {
+            return None;
+        }
+        self.one_handler(call, event, None, None)
     }
 
     fn one_handler(
@@ -768,8 +788,15 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+        if let Some(comp) = sig.comp() {
+            self.c.uses_comp(comp);
+        }
+        let Some(hidden) = self.hidden_properties(sig, given) else {
+            return Vec::new();
+        };
+        let known = Rc::new(without(&sig.sig, &hidden));
         let callee = Callee {
-            sig: sig.sig.clone(),
+            sig: known.clone(),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -777,9 +804,11 @@ impl<'a> Body<'_, 'a> {
         };
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
-        self.match_arguments(&sig.sig, &mut args, given, &mut failed);
+        self.match_arguments(&known, &mut args, given, &mut failed);
         let found = self.infer(&callee, args, given, None, failed);
-        let values = sig.cells.iter().copied().zip(found.values);
+        let cells = sig.cells.iter().copied().enumerate();
+        let cells = cells.filter(|(i, _)| !hidden.contains(i)).map(|(_, c)| c);
+        let values = cells.zip(found.values);
         values
             .filter_map(|(cell, value)| Some((cell, value?)))
             .collect()

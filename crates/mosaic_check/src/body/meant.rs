@@ -10,7 +10,7 @@ use super::names::Root;
 use crate::checker::Checker;
 use crate::comps::{Change, InstanceKind};
 use crate::decl::{MemberKind, Owner};
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::suggest::look_value;
 use crate::text::similar;
 
@@ -225,7 +225,9 @@ impl<'a> Body<'_, 'a> {
     /// `.off` for the word `none`, if the expected type has that and calls it so.
     pub(super) fn constant_like(&mut self, ty: TyId, word: &str) -> Option<String> {
         let below = self.c.below_optionals(ty);
-        let names = self.c.member_names(below, false, &self.env);
+        let names = self
+            .c
+            .member_names(below, false, Written::Dotted, &self.env);
         let better = look_value(word, |meant| names.iter().any(|name| name == meant))?;
         self.constant_of(below, better)
     }

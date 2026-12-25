@@ -15,7 +15,8 @@ fn whole(name: &str, source: &str) -> String {
     assert!(checked.is_ok(), "{name}: {:#?}", checked.diagnostics);
     let target = Target::parse("x86_64-linux-gnu").expect("a target");
     let options = Options::release(target, Optimize::Balanced);
-    let output = mosaic_c::whole::translate(checked.program, project.sources(), &options, None).expect("no problems");
+    let output = mosaic_c::whole::translate(checked.program, project.sources(), &options, None)
+        .expect("no problems");
     let mut text = String::new();
     for file in &output.files {
         text.push_str(&format!("// ===== {}\n{}\n", file.name, file.text));
@@ -24,11 +25,13 @@ fn whole(name: &str, source: &str) -> String {
     while !text.contains(&format!("{{[{file}] = ")) {
         file += 1;
     }
-    let text = (text.replace(&format!("MOS_AT({file}, "), "MOS_AT(0, ")).replace(&format!("{{[{file}] = "), "{[0] = ");
+    let text = (text.replace(&format!("MOS_AT({file}, "), "MOS_AT(0, "))
+        .replace(&format!("{{[{file}] = "), "{[0] = ");
     let mut out = String::new();
     let mut is_left_out = false;
     for line in text.lines() {
-        let is_value = line.starts_with("static const") && (line.contains("_tokens[] = ") || line.contains(" c_"));
+        let is_value = line.starts_with("static const")
+            && (line.contains("_tokens[] = ") || line.contains(" c_"));
         if is_value {
             out.push_str(&line[..line.find('=').unwrap_or(line.len())]);
             out.push_str("= {…};\n");

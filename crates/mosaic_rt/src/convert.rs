@@ -47,6 +47,7 @@ pub(crate) unsafe fn font(f: &abi::Font) -> scene::Font {
         tracking: f.tracking as f32,
         italic: f.italic,
         tabular: f.tabular,
+        ligatures: f.ligatures,
     }
 }
 
@@ -116,29 +117,28 @@ pub(crate) unsafe fn paint_value(p: &abi::Paint) -> Value {
     }
 }
 
-/// `Motion`, or nothing for `none`.
-pub(crate) fn motion(m: &abi::Motion) -> Option<scene::Motion> {
+/// `Motion`
+pub(crate) fn motion(m: &abi::Motion) -> scene::Motion {
     let part = |i: usize| m.parts[i] as f32;
     match m.tag {
-        0 => Some(scene::Motion::Instant),
-        1 => Some(scene::Motion::Curve {
+        1 => scene::Motion::Curve {
             duration: part(0),
             points: [part(1), part(2), part(3), part(4)],
             delay: part(5),
-        }),
-        2 => Some(scene::Motion::Spring {
+        },
+        2 => scene::Motion::Spring {
             stiffness: part(0),
             damping: part(1),
             mass: part(2),
             delay: part(3),
-        }),
-        _ => None,
+        },
+        _ => scene::Motion::Instant,
     }
 }
 
-/// The motion that a `Transition` says itself.
+/// `Motion?`
 pub(crate) fn own_motion(t: &abi::Transition) -> Option<scene::Motion> {
-    if t.motion.has { motion(&t.motion.value) } else { None }
+    t.motion.has.then(|| motion(&t.motion.value))
 }
 
 /// `Transition`. `usual` is the motion if it doesn't have its own.
@@ -197,6 +197,14 @@ pub(crate) unsafe fn tracks(t: &abi::Tracks) -> scene::Tracks {
     }
 }
 
+/// `FillRule`
+pub(crate) fn fill_rule(rule: u32) -> scene::FillRule {
+    match rule {
+        1 => scene::FillRule::EvenOdd,
+        _ => scene::FillRule::NonZero,
+    }
+}
+
 /// `IconData`
 ///
 /// # Safety
@@ -209,10 +217,7 @@ pub(crate) unsafe fn icon(i: &abi::Icon) -> scene::Icon {
             size: i.size as f32,
             path: keep(i.path),
             stroke: i.stroke as f32,
-            fill_rule: match i.fill_rule {
-                1 => scene::FillRule::EvenOdd,
-                _ => scene::FillRule::NonZero,
-            },
+            fill_rule: fill_rule(i.fill_rule.into()),
         }
     }
 }
@@ -292,9 +297,7 @@ pub(crate) unsafe fn large(kind: ValueKind, at: *const c_void) -> Value {
             ValueKind::Font => Value::Font(Rc::new(font(&*at.cast()))),
             ValueKind::Paint | ValueKind::Color => paint_value(&*at.cast()),
             ValueKind::Shadow => Value::Shadow(shadow(&*at.cast())),
-            ValueKind::Motion => {
-                motion(&*at.cast()).map_or(Value::Unset, |motion| Value::Motion(Rc::new(motion)))
-            }
+            ValueKind::Motion => Value::Motion(Rc::new(motion(&*at.cast()))),
             ValueKind::Transition => {
                 Value::Transition(Rc::new(transition(&*at.cast(), scene::Motion::default)))
             }

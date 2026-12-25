@@ -111,6 +111,7 @@ pub(crate) fn each_shown(cx: &Cx, plan: &Plan, look: &mut dyn FnMut(&Reads)) {
         in_frame(cx, plan, at, &frame.views, look);
     }
     if let mosaic_ir::CompKind::Layout(func) | mosaic_ir::CompKind::Draw(func) = plan.comp.kind {
+        let func = super::pixel::looks_with(plan.comp, func);
         look(&reads::of_func(cx.program, plan.id, func));
     }
     if matches!(plan.comp.kind, mosaic_ir::CompKind::Platform(_)) {
@@ -146,14 +147,21 @@ fn each_layer(layer: &LayerPiece, look: &mut dyn FnMut(Look)) {
             mosaic_ir::style::Source::SelfWidth(_) => Look::Width,
         });
     }
-    layer.theme.into_iter().for_each(|code| look(Look::Code(code)));
+    layer
+        .theme
+        .into_iter()
+        .for_each(|code| look(Look::Code(code)));
     for gesture in &layer.gestures {
         each_use(gesture, look);
     }
 }
 
 pub(crate) fn each_use(usage: &UsePiece, look: &mut dyn FnMut(Look)) {
-    usage.usage.props.iter().for_each(|(_, code)| look(Look::Code(code)));
+    usage
+        .usage
+        .props
+        .iter()
+        .for_each(|(_, code)| look(Look::Code(code)));
     if let Some(outer) = &usage.outer {
         each_layer(outer, look);
     }
@@ -182,7 +190,10 @@ pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Look)) {
                     }
                     On::Size => look(Look::Width),
                 }
-                choice.branches.iter().for_each(|b| each_piece(&b.views, look));
+                choice
+                    .branches
+                    .iter()
+                    .for_each(|b| each_piece(&b.views, look));
             }
             Piece::For(each) => {
                 look(Look::Code(each.iter));
@@ -192,9 +203,10 @@ pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Look)) {
             Piece::Provide(provide) => {
                 match provide.what {
                     Provides::Context(_, code) => look(Look::Code(code)),
-                    Provides::Service(_, provided) => {
-                        provided.props.iter().for_each(|(_, code)| look(Look::Code(code)))
-                    }
+                    Provides::Service(_, provided) => provided
+                        .props
+                        .iter()
+                        .for_each(|(_, code)| look(Look::Code(code))),
                 }
                 each_piece(&provide.views, look);
             }

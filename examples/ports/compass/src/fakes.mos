@@ -78,15 +78,14 @@ export service FakeTrips for trips {
 export service FakeSession for session {
   property start: string? = none
   property refuses: bool = false
-  /// How long it takes to sign in.
-  property delay: Duration = 0ms
-  consume clock
+  /// What signing in waits for. With a clock of the test: `async () => await clock.sleep(1s)`.
+  property wait: async () -> void = async () => {}
   state token: string? = start
   state times_asked = 0
 
   async func login(form: Login) -> Result<void, Trouble> {
     times_asked += 1
-    await clock.sleep(delay)
+    await wait()
     if refuses { return .error(Trouble("Invalid credentials")) }
     token = "TOKEN"
     return .ok()
@@ -102,7 +101,9 @@ export service Way for router {
   computed can_go_back: bool = history.count > 1
   func push(path: string) { history.push(path) }
   func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
-  func back() { let _ = history.pop() }
+  func back(to: string? = none) {
+    history = if let place = to { [place] } else { history.take(history.count - 1) }
+  }
 }
 
 /// Keeps what is written into it as long as the test runs.
@@ -120,6 +121,7 @@ export service Counting for http {
   state server = DemoServer.sample()
   state asked: List<Request> = []
 
+  func times_asked(path: string) -> int = asked.count_where(r => r.url.ends_with(path))
   async func send(request: Request) -> Result<Response, HttpError> {
     asked.push(request)
     return if broken { .error(.offline) } else { server.answer(request) }
@@ -129,9 +131,10 @@ export service Counting for http {
 /// Remembers what was shared.
 export service Shared for share {
   state texts: List<string> = []
-  async func send(text: string, title: string = "", url: string = "") -> bool {
+  property result: ShareResult = .shared
+  async func send(text: string, title: string = "", url: string = "") -> ShareResult {
     texts.push(text)
-    return true
+    return result
   }
 }
 

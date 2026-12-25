@@ -1,0 +1,56 @@
+//! Mosaic's website.
+
+import brightness.{brightness}
+import catalog.{Catalog, catalog, page_of}
+import document.{Document, Missing}
+import finder.{Finder, finder}
+import first.page.{FirstPage}
+import load.{load}
+import sizes.{first_sizes, page_sizes, sizes}
+import theme.{Site, SiteDark, page_theme}
+
+app Website {
+  id = "org.mosaic.site"
+  title = "Mosaic"
+  theme = Site
+  dark_theme = SiteDark
+  targets { web, macos, windows, linux }
+  route "/" => FirstPage()
+  route "/guide/*rest" => Document()
+  route "/tutorials/*rest" => Document()
+  route "/reference/*rest" => Document()
+  route "/spec/*rest" => Document()
+  route "/examples/*rest" => Document()
+  route "/agents/*rest" => Document()
+  route "/status" => Document()
+  route "/*rest" => Missing()
+  window Main(width: 1280px, min_width: 320px) {
+    Around { Router() }
+  }
+}
+
+/// What all pages have in common: the colors, the sizes, the list of all pages, and the search.
+component Around {
+  property children: View
+  consume brightness, finder, http, router
+  async computed pages = load<Catalog>("data/catalog")
+  computed is_first = page_of(router.path) == "/"
+
+  provide sizes = if is_first { first_sizes(window.width) } else { page_sizes(window.width) } {
+    provide catalog = pages.value ?? Catalog() {
+      Box(
+        theme: page_theme(is_first, brightness.choice ?? dark),
+        background: color.line,
+        color: color.text,
+        on key(k) {
+          let opens = k.shortcut("k") || (k.text == "/" && !k.command)
+          if opens { finder.open() }
+          return opens
+        },
+      ) {
+        children
+        if finder.is_open { Finder() }
+      }
+    }
+  }
+}

@@ -20,7 +20,8 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
     let mut out = String::new();
     let head = format!("{}[{}]", d.severity.name(), d.code);
     let head = paint(d.severity, style, &head);
-    let message = format!(": {}", printable(&d.message));
+    let used = d.severity.name().len() + d.code.len() + 4;
+    let message = format!(": {}", style.fitting(&printable(&d.message), used));
     let _ = writeln!(out, "{head}{}", style.bold(&message));
 
     let shown = &d.fixes[..d.fixes.len().min(FIXES)];
@@ -86,12 +87,13 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
 
 /// `fix: change it to …`
 pub fn title(style: Style, fix: &mosaic_base::Fix, is_other: bool) -> String {
-    let word = match (is_other, fix.status) {
-        (true, _) => style.info("or"),
-        (false, FixStatus::Likely) => style.info("maybe"),
-        (false, _) => style.good("fix"),
+    let (word, painted) = match (is_other, fix.status) {
+        (true, _) => ("or", style.info("or")),
+        (false, FixStatus::Likely) => ("maybe", style.info("maybe")),
+        (false, _) => ("fix", style.good("fix")),
     };
-    format!("{word}: {}", printable(&fix.title))
+    let text = style.fitting(&printable(&fix.title), word.len() + 2);
+    format!("{painted}: {text}")
 }
 
 fn paint(severity: Severity, style: Style, text: &str) -> String {

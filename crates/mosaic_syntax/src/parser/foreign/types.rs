@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::func::Modifiers;
 use super::super::naming::Case;
-use crate::ast::{Func, Ident, Type};
+use crate::ast::{CasePart, Func};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -72,7 +72,7 @@ impl Parser<'_> {
 
     /// `circle { radius: float }`, from Rust, at `{`.
     #[cold]
-    pub(in super::super) fn braces_payload(&mut self) -> Vec<(Option<Ident>, Type)> {
+    pub(in super::super) fn braces_payload(&mut self) -> Vec<CasePart> {
         let from = self.prev.span.end;
         let open = self.tok.span;
         let payload = self.list("a name and type", |p| {
@@ -82,7 +82,11 @@ impl Parser<'_> {
             let name = p.ident();
             p.declare(name, Case::Snake, "payload");
             p.bump();
-            Some((Some(name), p.ty_after("`:`")))
+            Some(CasePart {
+                name: Some(name),
+                ty: p.ty_after("`:`"),
+                default: None,
+            })
         });
         if self.prev.kind == T::RBrace {
             let close = self.prev.span;
@@ -139,8 +143,12 @@ impl Parser<'_> {
             funcs.push(self.func_after_word(docs, Modifiers::default(), span.start));
         } else {
             self.structural(|p| {
+                // In `computed label: string`, the name is the second word.
+                let second = p.nth_token(1);
+                let has_two = second.kind.is_name() && !second.newline_before;
+                let name = p.nth_word(usize::from(has_two));
                 Diagnostic::error("syntax.misplaced", span, "a trait lists functions only")
-                    .note(format!("Ask for a value with `func {}() -> T`.", p.word()))
+                    .note(format!("Ask for a value with `func {name}() -> T`."))
             });
             self.bump();
             self.skip_line();

@@ -1,7 +1,7 @@
 //! Which parameter each argument of a call is for.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::Ty;
+use mosaic_ir::{Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
@@ -22,8 +22,14 @@ impl<'a> Body<'_, 'a> {
         let close = Span::new(parens.file, parens.end - 1, parens.end);
         (self.c.text(open) == format!("{name}(")).then(|| {
             vec![
-                Edit { span: open, text: "[".into() },
-                Edit { span: close, text: format!("].{name}()") },
+                Edit {
+                    span: open,
+                    text: "[".into(),
+                },
+                Edit {
+                    span: close,
+                    text: format!("].{name}()"),
+                },
             ]
         })
     }
@@ -246,6 +252,73 @@ impl<'a> Body<'_, 'a> {
         later
             .find(|(_, p)| !p.has_default && is_free(p) && self.takes_function(p))
             .map(|(i, _)| i)
+    }
+
+    /// Says in one message that some arguments stand in another order than the parameters, if each of them fits just one of
+    /// the others' places: `Border(2px, color.text)`, as in CSS. `marks` is where the messages about the arguments start.
+    pub(super) fn other_order(
+        &mut self,
+        sig: &Sig,
+        args: &[Arg<'a>],
+        types: &[TyId],
+        marks: usize,
+    ) {
+        let messages = &self.c.diagnostics[marks..];
+        let is_wrong =
+            |d: &Diagnostic, arg: &Arg| d.code == "type.mismatch" && d.span == arg.value.span;
+        let wrong = args.iter().filter(|arg| {
+            arg.name.is_none() && arg.param.is_some() && messages.iter().any(|d| is_wrong(d, arg))
+        });
+        let wrong: Vec<&Arg> = wrong.collect();
+        if !(2..=4).contains(&wrong.len()) {
+            return;
+        }
+        let places: Vec<usize> = wrong.iter().filter_map(|arg| arg.param).collect();
+        // For each argument, the only one of these places that it fits.
+        let mut right = Vec::new();
+        for arg in &wrong {
+            let found = self.quietly_expr(arg.value).ty;
+            if self.c.has_error(found) {
+                return;
+            }
+            let mut fits = places.iter().filter(|p| self.fits(found, types[**p]));
+            let (Some(place), None) = (fits.next().copied(), fits.next()) else {
+                return;
+            };
+            if right.contains(&place) {
+                return;
+            }
+            right.push(place);
+        }
+        let spans: Vec<Span> = wrong.iter().map(|arg| arg.value.span).collect();
+        let edits = places.iter().zip(&spans).filter_map(|(place, span)| {
+            let from = right.iter().position(|p| p == place)?;
+            Some(Edit {
+                span: *span,
+                text: self.c.text(spans[from]).to_owned(),
+            })
+        });
+        let edits = edits.collect();
+        let mut names = places.clone();
+        names.sort_unstable();
+        let names = names.iter().map(|p| format!("`{}`", sig.params[*p].name));
+        let names: Vec<String> = names.collect();
+        let message = match &names[..] {
+            [first, second] => format!("`{}` takes {first} before {second}", sig.name),
+            _ => format!("`{}` takes {} in this order", sig.name, names.join(", ")),
+        };
+        let mut place = 0;
+        self.c.diagnostics.retain(|d| {
+            place += 1;
+            place <= marks || !(d.code == "type.mismatch" && spans.contains(&d.span))
+        });
+        self.report(
+            Diagnostic::error("type.mismatch", spans[0], message).fix_edits(
+                FixStatus::Certain,
+                "put them in this order",
+                edits,
+            ),
+        );
     }
 
     /// Reports an argument that stands in the place of another parameter, and names it and those after it.

@@ -100,12 +100,15 @@ pub fn in_terminal(workspace: Workspace) -> Result<Ended, Failure> {
     };
     // The interpreter calls itself for each view in a view, and the first thread has little room on some systems.
     let thread = std::thread::Builder::new().name("program".into());
-    let ended = thread.stack_size(STACK).spawn(run).map(std::thread::JoinHandle::join);
+    let ended = thread
+        .stack_size(STACK)
+        .spawn(run)
+        .map(std::thread::JoinHandle::join);
     match ended {
         Ok(Ok(Ok(ended))) => Ok(ended),
-        Ok(Ok(Err(why))) | Err(why) => {
-            Err(Failure::tool(format!("the program can't be shown in this terminal: {why}")))
-        }
+        Ok(Ok(Err(why))) | Err(why) => Err(Failure::tool(format!(
+            "the program can't be shown in this terminal: {why}"
+        ))),
         // It has told already.
         Ok(Err(panic)) => std::panic::resume_unwind(panic),
     }
@@ -220,7 +223,9 @@ impl Host {
     /// Starts the last program from its beginning.
     fn begin(&mut self, cx: &mut Shell) {
         self.close();
-        let Some(program) = self.program.clone() else { return };
+        let Some(program) = self.program.clone() else {
+            return;
+        };
         let waker = cx.waker();
         self.desk = Desk::new(self.assets.clone());
         let around = Around {
@@ -257,7 +262,9 @@ impl Host {
     }
 
     fn show_title(&mut self, cx: &mut Shell) {
-        let Some(runtime) = &mut self.runtime else { return };
+        let Some(runtime) = &mut self.runtime else {
+            return;
+        };
         let of_window = runtime.windows().any(|window| window == 0);
         let info = of_window.then(|| runtime.window_info(0));
         let title = info.and_then(Result::ok).and_then(|info| {
@@ -266,7 +273,10 @@ impl Host {
                 _ => None,
             })
         });
-        let app = self.program.as_ref().and_then(|program| program.app.as_ref());
+        let app = self
+            .program
+            .as_ref()
+            .and_then(|program| program.app.as_ref());
         let title = title.or_else(|| app.map(|app| app.name.to_string()));
         if title != self.title {
             cx.set_title(title.as_deref().unwrap_or("Mosaic"));
@@ -278,11 +288,11 @@ impl Host {
     fn close(&mut self) {
         if let Some(mut runtime) = self.runtime.take() {
             self.watchdog.during(|| runtime.end());
-            self.keep_warnings(&runtime);
+            self.keep_warnings(&mut runtime);
         }
     }
 
-    fn keep_warnings(&mut self, runtime: &Runtime) {
+    fn keep_warnings(&mut self, runtime: &mut Runtime) {
         for warning in runtime.warnings() {
             let at = self.sources.locate(warning.span);
             let line = format!("mosaic: {at}: {}", warning.message);
@@ -321,7 +331,8 @@ impl Host {
         };
         self.desk.go_on(self.assets.clone());
         let size = self.size.clone();
-        self.watchdog.during(|| runtime.change_program(program, &mut |_| size.clone()));
+        self.watchdog
+            .during(|| runtime.change_program(program, &mut |_| size.clone()));
         self.over = None;
         self.is_stale = true;
         self.show_title(cx);
@@ -359,7 +370,9 @@ impl Host {
     }
 
     fn is_stopped(&self) -> bool {
-        self.runtime.as_ref().is_none_or(|runtime| runtime.stopped().is_some())
+        self.runtime
+            .as_ref()
+            .is_none_or(|runtime| runtime.stopped().is_some())
     }
 
     /// Does something with the program that is running.
@@ -423,7 +436,9 @@ impl Host {
         if !runtime_has_window(self.runtime.as_ref()) {
             return;
         }
-        let Some(runtime) = &mut self.runtime else { return };
+        let Some(runtime) = &mut self.runtime else {
+            return;
+        };
         let asks = runtime.window_scene(0).take_asks();
         for ask in &asks {
             if let Ask::TextInput(field) = ask {
@@ -439,7 +454,10 @@ impl Host {
         };
         cx.set_text_input(self.caret.filter(|(at, _)| !is_hidden(*at)));
         if let Some(trap) = runtime.stopped() {
-            let is_told = self.over.as_ref().is_some_and(|over| over.sheet.hint == Hint::Stopped);
+            let is_told = self
+                .over
+                .as_ref()
+                .is_some_and(|over| over.sheet.hint == Hint::Stopped);
             if !is_told {
                 let mut trouble = Trouble::stop(&self.sources, trap);
                 if trap.code() == Code::Interrupted {
@@ -482,7 +500,7 @@ impl Host {
                 let answer = match request {
                     Request::Share { text, url, .. } => {
                         cx.write_clipboard(&shared_text(&text, &url));
-                        platform::Answer::Agreed(true)
+                        platform::Answer::Shared(platform::Sharing::Copied)
                     }
                     // Nobody can be asked for a file here.
                     Request::ChooseFiles { .. } => platform::Answer::Files(Vec::new()),
@@ -511,7 +529,9 @@ impl Host {
         let is_stopped = self.is_stopped();
         let can_begin = is_stopped && self.program.is_some();
         let window = self.window();
-        let Some(over) = &mut self.over else { return false };
+        let Some(over) = &mut self.over else {
+            return false;
+        };
         let scroll = |sheet: &mut Sheet, lines: f32, time: f64| {
             sheet.input(Input::Wheel {
                 time,
@@ -582,7 +602,9 @@ fn shared_text(text: &str, url: &str) -> String {
 
 impl App for Host {
     fn start(&mut self, cx: &mut Shell) {
-        let Some((workspace, made)) = self.first.take() else { return };
+        let Some((workspace, made)) = self.first.take() else {
+            return;
+        };
         self.fonts = fonts_of(cx);
         if self.is_shown {
             let (to_here, from_thread) = channel();
@@ -644,8 +666,8 @@ impl App for Host {
             && let Some(runtime) = &mut self.runtime
         {
             let scene = runtime.window_scene(0);
-            let surface = scene.backdrop();
-            target.screen().set_surface((surface & 0xff != 0).then_some(surface));
+            let surface = scene.backdrop().filter(|color| color & 0xff != 0);
+            target.screen().set_surface(surface);
             if std::mem::take(&mut self.is_stale) {
                 frame.moves.clear();
                 frame.damage = vec![all];
@@ -675,7 +697,10 @@ impl App for Host {
     }
 
     fn wake(&mut self, cx: &mut Shell) {
-        let newest = self.changes.as_ref().and_then(|(_, made)| made.try_iter().last());
+        let newest = self
+            .changes
+            .as_ref()
+            .and_then(|(_, made)| made.try_iter().last());
         if let Some(made) = newest {
             self.change(cx, made);
         }

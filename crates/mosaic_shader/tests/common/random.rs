@@ -14,7 +14,7 @@ const COMMON: &str = "struct Box {
   xs: List<int>
 
   mutating func take(x: int) -> int {
-    a = wrapping_add(a, x)
+    a = a.wrapping_add(x)
     c = !c
     return a >> 1
   }
@@ -230,11 +230,11 @@ impl Gen {
                         "helper",
                         "min",
                     ]);
-                    format!(
-                        "{name}({}, {})",
-                        self.value(Kind::Int, depth),
-                        self.value(Kind::Int, depth)
-                    )
+                    let (a, b) = (self.value(Kind::Int, depth), self.value(Kind::Int, depth));
+                    match name {
+                        "helper" | "min" => format!("{name}({a}, {b})"),
+                        _ => format!("({a}).{name}({b})"),
+                    }
                 }
                 5 | 6 => format!("s.take({})", self.value(Kind::Int, depth)),
                 7 => format!("s.xs[{}]", self.position()),
@@ -314,7 +314,7 @@ impl Gen {
                 }
                 6 => format!("(-{})", self.value(kind, depth)),
                 7 => format!(
-                    "float(wrapping_add({}, 0)).to_float32()",
+                    "float(({}).wrapping_add(0)).to_float32()",
                     self.value(Kind::Int, depth)
                 ),
                 _ => format!(

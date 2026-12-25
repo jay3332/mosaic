@@ -7,11 +7,11 @@ use mosaic_abi::EventId;
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::Layer;
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, ContextId, Handler,
-    HandlerEvent, Node, Pattern, Provided, ServiceId, View, ViewArm,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, ContextId, Handler, HandlerEvent,
+    Node, Pattern, Provided, ServiceId, View, ViewArm,
 };
 
-use super::reads::{self, Reads};
+use super::reads::Reads;
 use crate::code::Problem;
 use crate::context::Cx;
 
@@ -341,9 +341,7 @@ impl<'p> Plan<'p> {
     /// The sources in what some code reads.
     pub fn sources(&self, reads: &Reads) -> BTreeSet<Source> {
         let mut found: BTreeSet<Source> = (reads.cells.iter().map(CellId::new))
-            .filter(|cell| {
-                !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh)
-            })
+            .filter(|cell| !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh))
             .map(|cell| match self.comp.cells[cell].kind {
                 CellKind::SelfWidth => Source::Width,
                 _ => Source::Cell(cell),
@@ -433,16 +431,8 @@ impl<'p> Plan<'p> {
 }
 
 /// Whether some code of a component can only run when the size of the instance is known.
-pub(crate) fn waits(cx: &Cx, comp: CompId, code: &Code) -> bool {
-    reads::of(cx.program, comp, &code.expr)
-        .cells
-        .iter()
-        .any(|cell| {
-            matches!(
-                cx.program.comps[comp].cells[CellId::new(cell)].kind,
-                CellKind::SelfWidth | CellKind::SelfHeight
-            )
-        })
+pub(crate) fn waits(_: &Cx, _: CompId, code: &Code) -> bool {
+    code.needs_size
 }
 
 pub(super) fn waits_any(cx: &Cx, comp: CompId, props: &[(CellId, Code)]) -> bool {
@@ -489,22 +479,21 @@ pub(crate) fn yield_of_block(
             Yield::One if waits_any(cx, comp, &usage.props) => Yield::Changing,
             found => found,
         },
-        View::If { then, or_else, .. } => {
-            both(&[Some(*then), *or_else].into_iter().flatten().collect::<Vec<_>>())
-        }
+        View::If { then, or_else, .. } => both(
+            &[Some(*then), *or_else]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+        ),
         View::Match { arms, .. } => both(&arms.iter().map(|a| a.body).collect::<Vec<_>>()),
-        View::ProvideContext { value, body, .. } => {
-            match yield_of_block(cx, comp, *body, around) {
-                Yield::One if waits(cx, comp, value) => Yield::Changing,
-                found => found,
-            }
-        }
-        View::ProvideService { value, body, .. } => {
-            match yield_of_block(cx, comp, *body, around) {
-                Yield::One if waits_any(cx, comp, &value.props) => Yield::Changing,
-                found => found,
-            }
-        }
+        View::ProvideContext { value, body, .. } => match yield_of_block(cx, comp, *body, around) {
+            Yield::One if waits(cx, comp, value) => Yield::Changing,
+            found => found,
+        },
+        View::ProvideService { value, body, .. } => match yield_of_block(cx, comp, *body, around) {
+            Yield::One if waits_any(cx, comp, &value.props) => Yield::Changing,
+            found => found,
+        },
         _ => Yield::Many,
     }
 }

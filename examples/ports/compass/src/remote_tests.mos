@@ -1,5 +1,5 @@
-//! What stands between the screens and a server: signing in, and asking only once for what seldom changes. These tests wait for views, so
-//! they can't run before there is something that shows them. The questions themselves are tested in `server_tests.mos`.
+//! What stands between the screens and a server: signing in, and asking only once for what seldom changes. The questions themselves are
+//! tested in `server_tests.mos`.
 
 import activities.{Activities}
 import booking.{BookingScreen, NewBooking}
@@ -10,6 +10,7 @@ import local_trips.{activities_of}
 import models.{Itinerary}
 import results.{Results}
 import search.{Search}
+import server.{Online}
 import server_trips.{ServerTrips}
 import session.{ServerSession, session}
 import trips.{trips}
@@ -23,6 +24,18 @@ const to_alaska: Itinerary = Itinerary(
   destination: "alaska",
   activities: ["glacier-trekking-and-ice-climbing"],
 )
+
+// The whole of it.
+
+test "with a server inside, it begins with the login and then shows the trips" {
+  let router = Way()
+  let clock = TestClock()
+  let view = render Online() with { router, storage: Memory(), clock }
+  expect router.path == "/login"
+  view.find(.button, "Login").click()
+  clock.advance(1s)
+  expect view.has(.heading, "Sofie's Trips")
+}
 
 // Signing in.
 
@@ -103,19 +116,7 @@ test "should delete booking" {
   expect !view.has(.list_item)
 }
 
-// What seldom changes. The same trips behind two screens, one after the other.
-
-/// Shows a screen, and then the same one from the start.
-component Twice {
-  property children: View
-  state is_second = false
-  Column(height: .fill) {
-    Box(height: .fill) {
-      if is_second { children } else { children }
-    }
-    Button("Once more", on click => is_second = true)
-  }
-}
+// What seldom changes. The tests of the cache leave the screen, and come back to it.
 
 test "should get activities for destination" {
   let http = Counting()
@@ -129,13 +130,15 @@ test "should get activities for destination" {
 
 test "should get activities from cache" {
   let http = Counting()
+  let router = Way(start: ["/results", "/activities"])
   let session = FakeSession(start: token)
-  let view =
-    render Planned(to_alaska, children: Twice { Activities() }) with { http, trips: ServerTrips(), session }
-  expect !view.find_all(.checkbox).is_empty
-  view.find(.button, "Once more").click()
-  expect !view.find_all(.checkbox).is_empty
-  expect http.asked.count == 1
+  let view = render Planned(to_alaska, children: Frame()) with { http, router, session, trips: ServerTrips() }
+  expect view.find_all(.checkbox).count == activities_of("alaska").count
+  view.find(.button, "Back").click()
+  expect !view.has(.checkbox)
+  view.find(.button, "Alaska, Mountain, Off-the-beaten-path, Wildlife watching").click()
+  expect view.find_all(.checkbox).count == activities_of("alaska").count
+  expect http.times_asked("/destination/alaska/activity") == 1
 }
 
 test "should get continents" {
@@ -149,12 +152,15 @@ test "should get continents" {
 
 test "should get continents from cache" {
   let http = Counting()
+  let router = Way(start: ["/", "/search"])
   let session = FakeSession(start: token)
-  let view = render Twice { Search() } with { http, trips: ServerTrips(), session }
+  let view = render Frame() with { http, router, session, trips: ServerTrips() }
   expect view.has(.button, "Asia")
-  view.find(.button, "Once more").click()
+  view.find(.button, "Home").click()
+  expect !view.has(.button, "Asia")
+  view.find(.button, "Book New Trip").click()
   expect view.has(.button, "Asia")
-  expect http.asked.count == 1
+  expect http.times_asked("/continent") == 1
 }
 
 test "should get destinations" {
@@ -167,13 +173,15 @@ test "should get destinations" {
 
 test "should get destinations from cache" {
   let http = Counting()
+  let router = Way(start: ["/search", "/results"])
   let session = FakeSession(start: token)
-  let view =
-    render Planned(to_alaska, children: Twice { Results() }) with { http, trips: ServerTrips(), session }
+  let view = render Planned(to_alaska, children: Frame()) with { http, router, session, trips: ServerTrips() }
   expect view.text.contains("ALASKA")
-  view.find(.button, "Once more").click()
+  view.find(.button, "North America - 1 Jan - 12 Feb - Guests: 2").click()
+  expect !view.text.contains("ALASKA")
+  view.find(.button, "Search").click()
   expect view.text.contains("ALASKA")
-  expect http.asked.count == 1
+  expect http.times_asked("/destination") == 1
 }
 
 test "what couldn't be loaded isn't remembered" {

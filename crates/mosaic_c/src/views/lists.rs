@@ -77,7 +77,9 @@ impl<'c, 'p> Views<'c, 'p> {
             .map(|count| format!("mos_free({at}.at, ({at}.items->{count} + 1) * sizeof *{at}.at)"));
         let items = match self.list_of(each) {
             Of::Range(_) => None,
-            _ => self.cx.drop(needs, each.iter.expr.ty, &format!("{at}.items")),
+            _ => self
+                .cx
+                .drop(needs, each.iter.expr.ty, &format!("{at}.items")),
         };
         numbers.into_iter().chain(items).collect()
     }
@@ -199,7 +201,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     t.line(&format!("{c_type}range = {};", value.text));
                     "range".to_owned()
                 };
-                let last = if each.range == Some(false) { " + 1" } else { "" };
+                let last = if each.range == Some(false) {
+                    " + 1"
+                } else {
+                    ""
+                };
                 t.line(&format!(
                     "int64_t from = {pair}._0, end = (int64_t){pair}._1{last};"
                 ));
@@ -268,7 +274,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     }
                     t.line(&format!("{kept} = c, {kept}.dirty = 0;"));
                     let ends = self.views.list_ends(&mut t.needs, each, "old");
-                    let text = t.aside(1, |t| ends.iter().for_each(|end| t.line(&format!("{end};"))));
+                    let text = t.aside(1, |t| {
+                        ends.iter().for_each(|end| t.line(&format!("{end};")))
+                    });
                     if !text.is_empty() {
                         t.braces("if (old.self)", &text);
                     }
@@ -364,7 +372,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let mut t = Text::new(views);
         t.line(&format!(
             "{name} *{var} = mos_item_new(&{name}_kind, {}, {}, c->parent, c->self, i);",
-            outer.as_frame().replace(&format!("&{}->", outer.var()), "&c->self->"),
+            outer
+                .as_frame()
+                .replace(&format!("&{}->", outer.var()), "&c->self->"),
             each.pos
         ));
         t.line(&format!("mos_frame *f = {};", frame.as_frame()));
@@ -375,6 +385,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
         });
         let made = make.out.replace("(parent, ", "(c->parent, ");
+        // A node with an `id` is told which component it belongs to.
+        let around = plan.frames_around(&mut t.needs, self.at, &made);
+        t.out.push_str(&around);
         self.fill(&mut t, &made, has_show);
         t.line("return f;");
         t.needs.extend(&make.needs);

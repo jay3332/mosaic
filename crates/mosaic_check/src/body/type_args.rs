@@ -1,7 +1,7 @@
 //! Type arguments of a call: written, missing, and without the traits that they need.
 
-use mosaic_base::Diagnostic;
-use mosaic_ir::TyId;
+use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_ir::{Ty, TyId};
 
 use super::Body;
 use super::infer::Given;
@@ -41,6 +41,56 @@ impl<'a> Body<'_, 'a> {
         for (slot, ty) in free.into_iter().zip(written) {
             known[slot] = Some(ty);
         }
+    }
+
+    /// After `run(() => …)` where an `int?` is expected: `run` takes its type to be `int`, so the lambda can't give `none`.
+    /// Says how it can, in one message for all places where it does. `marks` is where the messages of the lambdas start.
+    pub(super) fn result_without_none(
+        &mut self,
+        sig: &Sig,
+        want: TyId,
+        given: Given<'a>,
+        marks: usize,
+    ) {
+        if !matches!(self.c.kind(want), Ty::Optional(_)) || sig.generics.len() != 1 {
+            return;
+        }
+        // `return none`, `return maybe` and `() => maybe`
+        let is_none = |d: &Diagnostic| {
+            let text = &self.c.project.sources.file(d.span.file).text;
+            let before = text[..d.span.start as usize].trim_end();
+            let is_result = before.ends_with("return") || before.ends_with("=>");
+            let is_none = match d.code {
+                "type.mismatch" => self.c.text(d.span) == "none",
+                "type.optional" => true,
+                _ => false,
+            };
+            is_result && is_none
+        };
+        let Some(first) = self.c.diagnostics[marks..].iter().position(is_none) else {
+            return;
+        };
+        let first = self.c.diagnostics[marks + first].span;
+        let others = self.c.diagnostics[marks..].iter().filter(|d| !is_none(d));
+        let others: Vec<Diagnostic> = others.cloned().collect();
+        self.c.diagnostics.truncate(marks);
+        self.c.diagnostics.extend(others);
+        let (shown, below) = (self.show(want), self.show(self.c.below_optionals(want)));
+        let name = sig.name;
+        self.report(
+            Diagnostic::error(
+                "type.mismatch",
+                first,
+                format!("`{name}` gives a `{below}` here, which can't be `none`"),
+            )
+            .note(format!("`{name}<{shown}>(…)` can give `none`, too"))
+            .fix(
+                FixStatus::Likely,
+                format!("write `{name}<{shown}>`"),
+                given.name.at_end(),
+                format!("<{shown}>"),
+            ),
+        );
     }
 
     /// Reports that nothing says what a type parameter is.
@@ -84,7 +134,7 @@ impl<'a> Body<'_, 'a> {
                 );
                 let how = self
                     .c
-                    .with_trait(diagnostic, *arg, *of, given.name, &self.env);
+                    .with_trait(diagnostic, *arg, (*of, &args), given.name, &self.env);
                 self.report(how);
                 return;
             }

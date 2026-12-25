@@ -658,17 +658,9 @@ impl<'p> Gen<'p> {
 
     /// Whether a value needs the size of the instance, which nobody knows at first. Gives what tells whether it is known.
     pub(in crate::code) fn waits_for_size(&self, code: &Code) -> Option<js::Expr> {
-        let comp = self.body.cells.comp()?;
         let known = self.body.cells.size()?.known;
-        let is_known = self
-            .views
-            .frames
-            .last()
-            .is_some_and(|frame| frame.knows_size);
-        if is_known {
-            return None;
-        }
-        mosaic_ir::text::needs_size(self.program, comp, &code.expr).map(|_| known.into())
+        let is_known = (self.views.frames.last()).is_some_and(|frame| frame.knows_size);
+        (code.needs_size && !is_known).then(|| known.into())
     }
 
     /// The same for a view that isn't a place, or whose place can't tell what stands in for it.

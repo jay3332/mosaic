@@ -158,11 +158,11 @@ fn keys_accents_and_repetition() {
     output(x.command("setxkbmap").args(["us", "-variant", "intl"]));
     let mut probe = x.probe(&[("PROBE_TEXT", "1")]);
     x.hands(&["key", "a"]);
-    probe.wait_for(&[r#"pressed: true, named: Character, character: "a", text: "a", physical: KeyA, repeat: false"#]);
+    probe.wait_for(&[r#"pressed: true, named: Character, character: "a", base: "a", text: "a", physical: KeyA, repeat: false"#]);
     x.hands(&["key", "shift+a"]);
     probe.wait_for(&["named: Shift"]);
     probe.wait_for(&[
-        r#"character: "A", text: "A", physical: KeyA"#,
+        r#"character: "A", base: "a", text: "A", physical: KeyA"#,
         "shift: true",
     ]);
     // An accent and a letter make one character.
@@ -172,7 +172,8 @@ fn keys_accents_and_repetition() {
     x.hands(&["key", "ctrl+c"]);
     let line = probe.wait_for(&["pressed: true", "physical: KeyC"]);
     assert!(
-        line.contains(r#"character: "c", text: "", "#) && line.contains("shortcut: true"),
+        line.contains(r#"character: "c", base: "c", text: "", "#)
+            && line.contains("shortcut: true"),
         "{line}"
     );
     x.hands(&["key", "Return", "Left", "F5", "BackSpace"]);
@@ -286,6 +287,47 @@ fn displays_with_many_pixels() {
     let mut probe = x.probe(&[("PROBE_SIZE", "200x100"), ("MOSAIC_SCALE", "3")]);
     probe.forget();
     x.shows_probe(Place(LEFT, TOP, 600, 300), None);
+}
+
+#[test]
+fn the_desktop_ends_before_the_program() {
+    let _alone = alone();
+    let Some(mut desktop) = Desktop::start("x-ends", false) else {
+        return;
+    };
+    let bus = installed(&["dbus-daemon"]).then(|| desktop.start_bus());
+    let quiet = desktop.probe(&[]);
+    std::thread::sleep(Duration::from_millis(500));
+    // Without the message bus everything else goes on, and nobody asks for it again and again.
+    drop(bus);
+    std::thread::sleep(Duration::from_millis(200));
+    let before = quiet.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(quiet.sleeps() - before, 0, "it woke up without a reason");
+    let animate = [("PROBE_ANIMATE", "1")];
+    let mut busy = Probe::start(desktop.command(probe_path("")), &animate);
+    busy.wait_for(&["frame 1 "]);
+    drop(desktop);
+    for probe in [quiet, busy] {
+        let error = probe.finish_without_a_desktop();
+        assert!(error.contains("server"), "{error}");
+    }
+}
+
+/// The library goes on with collecting requests then, behind the end of its memory.
+#[test]
+fn the_desktop_ends_while_the_program_talks_to_it() {
+    let _alone = alone();
+    let Some(desktop) = Desktop::start("x-talks", false) else {
+        return;
+    };
+    let mut probe = desktop.probe(&[("PROBE_TOLD", "1")]);
+    probe.tell("titles 200000");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(probe.wait(&["done titles"], Duration::ZERO), None);
+    drop(desktop);
+    let error = probe.finish_without_a_desktop();
+    assert!(error.contains("server"), "{error}");
 }
 
 #[test]

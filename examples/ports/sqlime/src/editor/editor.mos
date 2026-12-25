@@ -6,13 +6,13 @@ import editor.rows.{Line, Rows}
 const row_height = 22px
 /// Between the frame and the text.
 const edge = 8px
+/// It grows with the text up to this number of rows. Then the text moves in it.
+const most_rows = 24
 
 export component CodeEditor {
   property code: Code
   property placeholder: string = ""
   property label: string
-  /// It grows with the text up to this number of rows. Then the text moves in it.
-  property most_rows: int = 24
   event change(code: Code)
   consume clipboard
   consume focus
@@ -120,7 +120,6 @@ export component CodeEditor {
     TextInput(
       id: "keys",
       label: label,
-      value_text: code.text,
       value: "",
       multiline: true,
       caret_color: color.text,
@@ -134,7 +133,12 @@ export component CodeEditor {
       on focus => is_active = true,
       on blur => is_active = false,
     )
+    // Nobody can read a drawing aloud, so it says what is written in it.
     CodeText(
+      id: "code",
+      role: .text,
+      label: code.text,
+      hidden: code.text == "",
       lines: rows.lines.slice(top, top + count),
       from: code.start,
       to: code.end,

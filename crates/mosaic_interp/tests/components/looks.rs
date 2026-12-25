@@ -161,6 +161,7 @@ theme Day: Base {
 theme Warm: Day { color { text = if look.dark { #ffeedd } else { #331100 } } }
 app Main {
   theme = Day
+  dark_theme = Day
   window Main() { App() }
 }
 component Card {
@@ -239,8 +240,8 @@ fn rings() {
     let source = r#"
 component App {
   Column(id: "list", focusable: true, focus_ring: .clear) {
-    Link("inside", to: "/", id: "inside")
-    Column(focus_ring: #ff0000) { Link("red", to: "/", id: "red") }
+    Link("inside", href: "/", id: "inside")
+    Column(focus_ring: #ff0000) { Link("red", href: "/", id: "red") }
   }
 }
 "#;

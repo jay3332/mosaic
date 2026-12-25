@@ -137,7 +137,9 @@ In words: the cell has the new value afterwards. It counts as a change only if t
 
 The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`.
 
-Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs. Bodies of handlers and lambdas count as code of their own.
+Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs: a name counts in a branch that is never taken too. Bodies of handlers and lambdas count as code of their own.
+
+A component _uses_ `self.width` if the name stands anywhere in it, also in handlers, lambdas, conditions of `when` and code that never runs, and in the same way `self.height`. Only the sides that a component uses make a size new for its instances (#sec("execution-layout")).
 
 While the size of an instance is unknown, these wait:
 
@@ -290,7 +292,7 @@ A #term[frame] is what brings the result of turns onto the screen. A frame is ne
   + Move all animations to the time of the frame.
   + Repeat this:
     + Lay out the tree (#sec("layout")).
-    + Find the sizes that are new. An instance with a root view, or with a box in its place, has a new size if it uses `self.width`, and this is unknown or differs from the width of that view, or if the same holds for `self.height`. A node has a new size if it listens to `resize` and has another size than it was told last. Skip those that this step has found before in this frame, not counting the time when it was their first size.
+    + Find the sizes that are new. An instance with a root view, or with a box in its place, has a new size if its component uses `self.width`, and this is unknown or differs from the width of that view, or if the same holds for `self.height`. A node has a new size if it listens to `resize` and has another size than it was told last. Skip those that this step has found before in this frame, not counting the time when it was their first size.
       If there are any, do one turn whose cause is: set `self.width` and `self.height` of all of them, let the watches that waited remember their values, then send `resize` to the nodes, in tree order. Go on with the next repetition.
     + If instances haven't been mounted or nodes haven't been sent `appear`, do one turn whose cause is: go through them in tree order. For an instance, run its `mount`s, in the order of the declarations. Send `appear` to a node. Go on with the next repetition.
     + Otherwise leave the repetition.
@@ -299,6 +301,7 @@ A #term[frame] is what brings the result of turns onto the screen. A frame is ne
 
 In words: before anything is painted, every instance that shows something has got a size, has been mounted, and has been laid out again if this changed something. After its first size, an instance or node is told at most one other in the same frame.
 
+- Only what a component uses counts. If it uses only `self.width`, another height is no new size for its instances: no turn happens because of it, and another width in the same frame is still told. For a node that listens to `resize`, both sides count.
 - The `mount`s of services come before those of components, because services come first in tree order. In a component they come before the `appear` of its nodes, and before the `mount`s of the components in it.
 - An instance or node that was removed before its `mount` or `appear` could run doesn't get it, and doesn't get `disappear` later either.
 - Everything in one repetition of step 3 is one turn. The watches that a `mount` causes to start therefore run after all `mount`s and `appear`s of this repetition.

@@ -1,0 +1,11 @@
+//! paint 354 fit
+
+const paints = ["Blue gray", "Brick red", "Midnight blue", "Ochre", "Pale blue", "Sage green"]
+
+export component Preview {
+  state query = "blue"
+  Column(gap: space.md) {
+    SearchField(label: "Search paints", value: bind query)
+    RowList(items: search(paints, query, p => p), key: p => p, row: p => ListRow(title: p))
+  }
+}

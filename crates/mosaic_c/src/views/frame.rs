@@ -172,7 +172,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let name = self.named(part);
         let start = self.start(&mut t, "f", others);
-        self.add(&format!("static void {name}(mos_frame *f{rest})"), &start, t);
+        self.add(
+            &format!("static void {name}(mos_frame *f{rest})"),
+            &start,
+            t,
+        );
         Some((part.to_owned(), name))
     }
 
@@ -220,7 +224,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if is_item || !t.out.is_empty() {
             let name = self.named("visit");
             let start = self.start(&mut t, "(void *)(uintptr_t)frame", &["v"]);
-            self.add(&format!("static void {name}(const void *frame, mos_visitor *v)"), &start, t);
+            self.add(
+                &format!("static void {name}(const void *frame, mos_visitor *v)"),
+                &start,
+                t,
+            );
             entries.push(("visit".to_owned(), name));
         }
         self.kind(&entries);
@@ -240,7 +248,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!(".name = {}", crate::code::quoted(&name)),
             format!(".size = sizeof({})", frame.name),
         ];
-        parts.extend(entries.iter().map(|(part, name)| format!(".{part} = {name}")));
+        parts.extend(
+            entries
+                .iter()
+                .map(|(part, name)| format!(".{part} = {name}")),
+        );
         self.before.push_str(&format!(
             "static const mos_kind {}_kind = {{{}}};\n",
             frame.name,
@@ -388,6 +400,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let (plan, at) = (self.plan, self.at);
         (0..plan.comp.cells.len())
             .map(CellId::new)
-            .filter(move |cell| plan.cells[*cell].frame == at && !plan.cells[*cell].field.is_empty())
+            .filter(move |cell| {
+                plan.cells[*cell].frame == at && !plan.cells[*cell].field.is_empty()
+            })
     }
 }

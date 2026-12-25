@@ -192,6 +192,17 @@ int mo_saturating_add(int a, int b) {
   return 2147483647;
 }
 
+uint mo_saturating_add_uint(uint a, uint b) {
+  uint r = a + b;
+  if (r < a) { return 4294967295u; }
+  return r;
+}
+
+uint mo_saturating_sub_uint(uint a, uint b) {
+  if (a < b) { return 0u; }
+  return a - b;
+}
+
 int mo_saturating_sub(int a, int b) {
   int r = int(uint(a) - uint(b));
   if (((a ^ b) & (a ^ r)) >= 0) { return r; }
@@ -327,7 +338,7 @@ float mo_pow(float v, float y) {
   if ((x == 0.0) || (x == infinity)) {
     r = infinity;
     if ((x == 0.0) == (y > 0.0)) { r = 0.0; }
-  } else if ((v < 0.0) && !is_whole) {
+  } else if ((v < 0.0) && (is_whole == false)) {
     return mo_float(2143289344u);
   } else if (x != 1.0) {
     if (native_abs(y) == infinity) {
@@ -448,7 +459,7 @@ bool mo_in_range(mo_Lab c) {
 // With less chroma, if the screen can't show the color otherwise.
 uint mo_pack(mo_Lab c, float alpha) {
   mo_Lab light = mo_light(c);
-  if (!mo_in_range(light)) {
+  if (mo_in_range(light) == false) {
     float least = 0.0;
     float most = 1.0;
     for (uint k = 0u; k < 24u; k++) {

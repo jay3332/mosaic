@@ -13,7 +13,17 @@ impl Views<'_, '_> {
     /// The value of a token for code that has `around` around it.
     pub(super) fn token(&self, fun: &mut Fun<'_, '_>, token: TokenId, around: &str) -> Val {
         fun.need(Item::Token(token));
-        let own = if self.cx.layouts.get(self.cx.program.tokens[token].ty).counted {
+        self.token_value(token, around)
+    }
+
+    /// The same for somebody who needs the token already.
+    pub(super) fn token_value(&self, token: TokenId, around: &str) -> Val {
+        let own = if self
+            .cx
+            .layouts
+            .get(self.cx.program.tokens[token].ty)
+            .counted
+        {
             Own::Static
         } else {
             Own::Plain
@@ -84,7 +94,8 @@ const AROUND: &str = "mos_around_at(&user->frame)";
 
 impl Placed<'_, '_, '_> {
     fn service(&self, needs: &mut Needs, service: ServiceId) -> Option<String> {
-        self.0.found(needs, service, "user->frame.up, user->frame.pos")
+        self.0
+            .found(needs, service, "user->frame.up, user->frame.pos")
     }
 }
 
@@ -98,7 +109,8 @@ impl Host for Placed<'_, '_, '_> {
             }
             ExprKind::CallService(service, method, args) => {
                 let pointer = self.service(&mut fun.needs, *service)?;
-                let (text, fx) = (self.0).service_call(fun, *service, *method, args, None, &pointer)?;
+                let (text, fx) =
+                    (self.0).service_call(fun, *service, *method, args, None, &pointer)?;
                 Some(fun.called(text, e.ty, fx))
             }
             _ => self.0.expr(fun, e),
@@ -108,7 +120,9 @@ impl Host for Placed<'_, '_, '_> {
     fn instance(&self, _: &mut Fun<'_, '_>, func: FuncId) -> Option<String> {
         let services = &self.0.cx.services;
         let around = || services.is_themed(func).then(|| AROUND.into());
-        (services.is_placed(func)).then(|| "user".into()).or_else(around)
+        (services.is_placed(func))
+            .then(|| "user".into())
+            .or_else(around)
     }
 
     fn for_function(&self, func: FuncId) -> Option<Box<dyn Host + '_>> {
@@ -141,7 +155,14 @@ impl Host for Placed<'_, '_, '_> {
         out: Option<&str>,
     ) -> Option<(String, Fx)> {
         let pointer = self.service(&mut fun.needs, service)?;
-        (self.0).service_call(fun, service, method, args, Some(out.unwrap_or("")), &pointer)
+        (self.0).service_call(
+            fun,
+            service,
+            method,
+            args,
+            Some(out.unwrap_or("")),
+            &pointer,
+        )
     }
 
     fn intrinsic<'q>(

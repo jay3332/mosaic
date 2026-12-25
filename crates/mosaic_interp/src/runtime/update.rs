@@ -183,6 +183,7 @@ impl Runtime {
                     &Place {
                         level: instance.level.clone(),
                         root,
+                        // With a theme of its own, it isn't that of the place.
                         ..place.clone()
                     },
                 )

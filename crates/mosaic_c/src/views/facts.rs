@@ -3,8 +3,8 @@
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::Idx;
 use mosaic_ir::{
-    Attr, BlockId, CellId, CellKind, CompId, CompUse, Component, FuncBody, HandlerEvent, Node, Provided, Rule,
-    View,
+    Attr, BlockId, CellId, CellKind, CompId, CompUse, Component, FuncBody, HandlerEvent, Node,
+    Provided, Rule, View,
 };
 
 use super::plan::{Yield, yield_of};
@@ -70,7 +70,9 @@ impl Named {
                 for root in roots(comp) {
                     let has = match root {
                         View::Node(node) => gives_id(&node.attrs, &node.rules),
-                        View::Comp(u) => gives_id(&u.outer, &u.outer_rules) || named.inside.contains(&u.comp),
+                        View::Comp(u) => {
+                            gives_id(&u.outer, &u.outer_rules) || named.inside.contains(&u.comp)
+                        }
                         _ => false,
                     };
                     if has {
@@ -92,7 +94,8 @@ impl Named {
     /// Whether `focus.to` in a component could find this node of its code. `root_of` is the component whose root view it is.
     pub fn node(&self, node: &Node, root_of: Option<CompId>) -> bool {
         self.is_used
-            && (gives_id(&node.attrs, &node.rules) || root_of.is_some_and(|comp| self.outside.contains(&comp)))
+            && (gives_id(&node.attrs, &node.rules)
+                || root_of.is_some_and(|comp| self.outside.contains(&comp)))
     }
 
     /// The same for the root view of a component that it uses.
@@ -112,8 +115,8 @@ pub(crate) fn needs_dress(cx: &Cx, named: &Named, usage: &CompUse) -> bool {
         || !usage.outer_rules.is_empty()
         || !usage.outer_handlers.is_empty()
         || !usage.outer_gestures.is_empty();
-    let hears_end = (usage.outer_handlers.iter())
-        .any(|h| h.event == HandlerEvent::Scene(EventId::Disappear));
+    let hears_end =
+        (usage.outer_handlers.iter()).any(|h| h.event == HandlerEvent::Scene(EventId::Disappear));
     has_outer && (!is_one || hears_end || !usage.outer_gestures.is_empty())
         || !is_one && named.usage(usage, None)
 }

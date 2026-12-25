@@ -63,7 +63,10 @@ impl<'c, 'p> Views<'c, 'p> {
         fun.need(Item::Shown(plan.id, at as u32));
         fun.need(Item::Frame(plan.id, at as u32));
         if args.is_empty() {
-            return Some(Val::given(shown_of(frame, &plan.frames[frame.up]), Fx::NONE));
+            return Some(Val::given(
+                shown_of(frame, &plan.frames[frame.up]),
+                Fx::NONE,
+            ));
         }
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Own)).collect();
         let vals = fun.operands(&wants);
@@ -342,7 +345,11 @@ MOS_LOCAL {fn_ty} {name}_function({own}) {{
             _ = writeln!(sets, "  {test}{set}(self, {copy});");
         }
         let used = |body: &str, line: &str| {
-            if body.is_empty() { String::new() } else { line.to_owned() }
+            if body.is_empty() {
+                String::new()
+            } else {
+                line.to_owned()
+            }
         };
         let cast = format!("  {name}_value *v = of;\n");
         let of_unused = "  MOS_UNUSED(of);\n";
@@ -398,7 +405,11 @@ static {head} {{
 
 /// The view that a block without parameters is.
 fn shown_of(frame: &Frame<'_>, outer: &Frame<'_>) -> String {
-    format!("(mos_view){{&{}_view, mos_frame_keep({})}}", frame.name, outer.as_frame())
+    format!(
+        "(mos_view){{&{}_view, mos_frame_keep({})}}",
+        frame.name,
+        outer.as_frame()
+    )
 }
 
 impl Writer<'_, '_, '_> {

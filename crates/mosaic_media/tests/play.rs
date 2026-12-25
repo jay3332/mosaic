@@ -132,6 +132,95 @@ fn a_sound_that_comes_too_late_is_left_out() {
 }
 
 #[test]
+fn sounds_begin_at_their_moment() {
+    let (sound, memory, ..) = desk();
+    let click = part("click", RATE, 0, 2000);
+    let start = memory.now();
+    // The last one comes after the device was closed.
+    let moments = [3037, 37, 537, 20_037];
+    for moment in moments {
+        let at = Some(start + Duration::from_millis(moment));
+        sound.play(
+            &click,
+            How {
+                at,
+                ..How::default()
+            },
+        );
+    }
+    let mut heard = memory.hear(10 * RATE as usize);
+    assert!(!memory.is_open());
+    heard.extend(memory.hear(11 * RATE as usize));
+    for moment in moments {
+        let at = moment as usize * 48;
+        assert_eq!(heard[at - 1000..at], [[0.0; 2]; 1000], "{moment}");
+        assert!(error(&heard[at..at + 1900], 0) < 1e-4, "{moment}");
+    }
+    assert_eq!(memory.now(), start + Duration::from_secs(21));
+}
+
+#[test]
+fn a_short_sound_can_be_ended() {
+    let (sound, memory, ..) = desk();
+    let long = part("long", RATE, 0, 48_000);
+    // One that is heard.
+    let playing = sound.play(&long, How::default());
+    let mut heard = memory.hear(5000);
+    sound.stop(playing, Duration::from_millis(20));
+    heard.extend(memory.hear(2000));
+    assert!(error(&heard[..5000], 0) < 1e-4 && jump(&heard) < 0.03);
+    assert!(heard[5970..].iter().all(|frame| *frame == [0.0; 2]));
+    memory.hear(6 * RATE as usize);
+    wait(|| !memory.is_open());
+
+    // One that waits, for which not even the device is opened.
+    let at = Some(memory.now() + Duration::from_secs(3));
+    let how = How {
+        at,
+        ..How::default()
+    };
+    let playing = sound.play(&long, how);
+    assert!(!memory.is_open());
+    sound.stop(playing, Duration::ZERO);
+    assert_eq!(
+        memory.hear(4 * RATE as usize),
+        vec![[0.0; 2]; 4 * RATE as usize]
+    );
+    assert!(!memory.is_open());
+
+    // One that is still being loaded.
+    let bytes = file(RATE, (0..4000).map(|at| tone(at, RATE)));
+    let slow = Source::new("slow", move || {
+        std::thread::sleep(Duration::from_millis(50));
+        Ok(Box::new(Arc::clone(&bytes)) as Box<dyn Input>)
+    });
+    let playing = sound.play(&slow, How::default());
+    sound.stop(playing, Duration::ZERO);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(memory.hear(5000), vec![[0.0; 2]; 5000]);
+}
+
+#[test]
+fn a_sound_that_comes_after_the_device_was_closed_is_left_out() {
+    let (sound, memory, ..) = desk();
+    let bytes = file(RATE, (0..4000).map(|at| tone(at, RATE)));
+    let slow = Source::new("slow", move || {
+        std::thread::sleep(Duration::from_millis(400));
+        Ok(Box::new(Arc::clone(&bytes)) as Box<dyn Input>)
+    });
+    sound.play(&slow, How::default());
+    memory.hear(6 * RATE as usize);
+    wait(|| !memory.is_open());
+    std::thread::sleep(Duration::from_millis(600));
+    // It isn't heard together with the next one either.
+    let click = part("click", RATE, 80, 2000);
+    sound.play(&click, How::default());
+    let heard = memory.hear(3000);
+    assert!(error(&heard[..1800], 80) < 1e-4);
+    assert_eq!(heard[2000..], [[0.0; 2]; 1000]);
+}
+
+#[test]
 fn a_long_one_plays_to_its_end() {
     let (_sound, memory, mut player, news) = desk();
     player.play(track(5, part("long", RATE, 0, 200_000)), Duration::ZERO);
@@ -171,6 +260,20 @@ fn a_long_one_plays_to_its_end() {
     );
     player.resume();
     assert_eq!(error(&memory.hear(5000)[1000..], 49_000), 0.0);
+}
+
+#[test]
+fn another_one_plays_after_the_device_was_closed() {
+    let (_sound, memory, mut player, _) = desk();
+    for id in 0..3 {
+        player.play(track(id, part("tone", RATE, 0, 48_000)), Duration::ZERO);
+        let heard = memory.hear(1000);
+        assert!(error(&heard, 0) < 1e-4, "{id}");
+        player.stop();
+        // Nobody listens for that long.
+        memory.hear(6 * RATE as usize);
+        wait(|| !memory.is_open());
+    }
 }
 
 #[test]
@@ -467,6 +570,63 @@ fn a_jump_shows_where_it_goes_until_it_is_there() {
     let heard = memory.hear(9600);
     assert_eq!(error(&heard[1000..], 721_000), 0.0);
     assert!((seconds(player.state().position) - 15.2).abs() < 0.001);
+}
+
+/// Counts how often somebody reads.
+struct Counted {
+    bytes: Vec<u8>,
+    count: Arc<AtomicUsize>,
+}
+
+impl Input for Counted {
+    fn read_at(&mut self, at: u64, into: &mut [u8]) -> io::Result<usize> {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        let rest = self.bytes.get(at as usize..).unwrap_or_default();
+        let count = rest.len().min(into.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+
+    fn length(&mut self) -> Option<u64> {
+        Some(self.bytes.len() as u64)
+    }
+}
+
+#[test]
+fn it_decodes_a_lot_at_once_and_then_sleeps() {
+    let (_sound, memory, mut player, _) = desk();
+    let count = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::clone(&count);
+    // Eight channels, so that a second is many bytes and no buffer hides when it reads.
+    let silence = file(RATE, std::iter::repeat_n(0.0, 8 * 10 * RATE as usize));
+    let mut bytes = silence.to_vec();
+    bytes[22] = 8;
+    bytes[28..32].copy_from_slice(&(RATE * 32).to_le_bytes());
+    bytes[32] = 32;
+    let source = Source::new("counted", move || {
+        Ok(Box::new(Counted {
+            bytes: bytes.clone(),
+            count: Arc::clone(&count),
+        }) as Box<dyn Input>)
+    });
+    player.play(track(1, source), Duration::ZERO);
+    memory.hear(RATE as usize);
+    let mut wakes = 0;
+    let mut before = reads.load(Ordering::Relaxed);
+    // Eight seconds.
+    for _ in 0..750 {
+        memory.hear(512);
+        let mut now = reads.load(Ordering::Relaxed);
+        wakes += usize::from(now != before);
+        // Until it sleeps again.
+        while now != before {
+            before = now;
+            std::thread::sleep(Duration::from_millis(3));
+            now = reads.load(Ordering::Relaxed);
+        }
+    }
+    // Half of the ring is 32,768 frames.
+    assert!((8..60).contains(&wakes), "{wakes}");
 }
 
 #[test]

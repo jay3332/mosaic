@@ -135,6 +135,58 @@ fn code_ligatures() {
         },
     );
     assert_near(p.size().width, 6.0 * 10.6);
+    // Nor in a style without them: every sign is the glyph it has on its own.
+    let plain = TextStyle {
+        ligatures: false,
+        ..mono
+    };
+    for text in ["a -> b", "a != b", "a <= b", "--help"] {
+        let ids = |p: &Paragraph| glyphs(p, 0).iter().map(|g| g.0).collect::<Vec<_>>();
+        let alone: Vec<_> = text
+            .chars()
+            .flat_map(|c| ids(&styled(&mut db, &c.to_string(), mono)))
+            .collect();
+        let p = styled(&mut db, text, plain);
+        assert_eq!(ids(&p), alone, "{text}");
+        assert_near(p.size().width, text.len() as f32 * 9.6);
+        assert_ne!(ids(&styled(&mut db, text, mono)), alone, "{text}");
+    }
+}
+
+/// Inter itself has an arrow for `->` and a multiplication sign for the x in `5x5`. The bundled one shows what is written.
+#[test]
+#[cfg(feature = "shaping")]
+fn signs_stay_as_they_are_written() {
+    let mut db = FontDb::bundled();
+    let ids = |p: &Paragraph| glyphs(p, 0).iter().map(|g| g.0).collect::<Vec<_>>();
+    for italic in [false, true] {
+        let style = TextStyle {
+            italic,
+            ..TextStyle::default()
+        };
+        let mut alone = |text: &str| -> Vec<_> {
+            text.chars()
+                .flat_map(|c| ids(&styled(&mut db, &c.to_string(), style)))
+                .collect()
+        };
+        let texts = [
+            "a->b",
+            "-->",
+            "<->",
+            "=>",
+            "<=>",
+            "5x5",
+            "1920 x 1080",
+            "photo-2x3.png",
+        ];
+        let written = texts.map(&mut alone);
+        let colon = alone("12:30");
+        for (text, written) in texts.iter().zip(written) {
+            assert_eq!(ids(&styled(&mut db, text, style)), written, "{text}");
+        }
+        // The colon between digits stands at their height, which is another glyph for the same sign.
+        assert_ne!(ids(&styled(&mut db, "12:30", style)), colon);
+    }
 }
 
 #[test]

@@ -4,8 +4,8 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CompId, FuncId};
 
 use crate::checker::Checker;
-use crate::consts::SERVICE;
 use crate::comps::{CodeRole, Noted, Sort};
+use crate::consts::SERVICE;
 use crate::decl::{Needed, Owner, Source};
 use crate::effects::{Does, Effect, EffectKind};
 use crate::text::list_of_names;
@@ -77,13 +77,21 @@ impl Checker<'_> {
                 continue;
             };
             if is_service(comp) && !info.quiet {
-                found.extend(info.effects.iter().find_map(|e| self.token_through(e, does, SERVICE)));
+                found.extend(
+                    info.effects
+                        .iter()
+                        .find_map(|e| self.token_through(e, does, SERVICE)),
+                );
             }
         }
         for comp in self.comps.indices().filter(|comp| is_service(*comp)) {
             for noted in self.comps[comp].codes.iter().filter(|noted| !noted.quiet) {
                 let effects = noted.effects.iter();
-                found.extend(effects.copied().find_map(|e| self.token_through(&e, does, SERVICE)));
+                found.extend(
+                    effects
+                        .copied()
+                        .find_map(|e| self.token_through(&e, does, SERVICE)),
+                );
             }
         }
         for diagnostic in found {
@@ -137,6 +145,7 @@ impl Checker<'_> {
         if self.has_no_value(effect) {
             return;
         }
+        let effect = &self.in_lambda(*effect, does);
         let found = self.reached(*effect, does);
         if !matches!(found, EffectKind::Write(_) | EffectKind::Emit(_)) {
             let mut diagnostic = self.not_pure(effect, does);
@@ -183,6 +192,22 @@ impl Checker<'_> {
             _ => Diagnostic::error("state.in_view", effect.span, message)
                 .note("change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value"),
         });
+    }
+
+    /// What a lambda does that runs here, at its place in the lambda.
+    fn in_lambda(&self, effect: Effect, does: &[Does]) -> Effect {
+        let mut at = effect;
+        for _ in 0..self.funcs.len() {
+            let EffectKind::Closure(func) = at.kind else {
+                break;
+            };
+            let mut inside = self.funcs[func].effects.iter().copied();
+            let Some(next) = inside.find(|e| self.is_effect(e, does)) else {
+                break;
+            };
+            at = next;
+        }
+        at
     }
 
     /// What an effect is in the end, after all calls.

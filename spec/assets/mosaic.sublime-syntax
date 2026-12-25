@@ -9,7 +9,7 @@ scope: source.mosaic
 
 variables:
   # A declaration at the very beginning of a line, which ends whatever is open.
-  top: '^(?=(?:(?:export|async|pure|intrinsic)[ \t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \t]+[\p{L}_<]|test[ \t]+"|import[ \t]+[\p{L}_]))'
+  top: '^(?=(?:(?:export|async|pure|intrinsic)[ \t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \t]+[\p{L}_<]|test[ \t]+#*"|import[ \t]+[\p{L}_]))'
 
 contexts:
   main:
@@ -98,6 +98,20 @@ contexts:
         - include: block-comment
 
   strings:
+    - match: '(#+)"""'
+      scope: punctuation.definition.string.begin.mosaic
+      push:
+        - meta_scope: string.quoted.other.raw.mosaic
+        - match: '"""\1'
+          scope: punctuation.definition.string.end.mosaic
+          pop: true
+    - match: '(#+)"'
+      scope: punctuation.definition.string.begin.mosaic
+      push:
+        - meta_scope: string.quoted.other.raw.mosaic
+        - match: '"\1|$'
+          scope: punctuation.definition.string.end.mosaic
+          pop: true
     - match: '"""'
       scope: punctuation.definition.string.begin.mosaic
       push:
@@ -284,7 +298,7 @@ contexts:
       captures:
         1: storage.type.function.mosaic
     - include: returns
-    - match: '(?<![\w.$])(struct)[ \t]+(\p{Lu}\w*)(?=[^{]*\{)'
+    - match: '(?<![\w.$])(struct)[ \t]+([\p{L}_]\w*)(?=[^{]*\{)'
       captures:
         1: storage.type.struct.mosaic
         2: entity.name.type.struct.mosaic
@@ -348,7 +362,7 @@ contexts:
                 1: keyword.control.case.mosaic
                 2: variable.other.enummember.mosaic
             - include: main
-    - match: '(?<![\w.$])(struct)[ \t]+(\p{Lu}\w*)'
+    - match: '(?<![\w.$])(struct)[ \t]+([\p{L}_]\w*)'
       captures:
         1: storage.type.struct.mosaic
         2: entity.name.type.struct.mosaic
@@ -644,6 +658,8 @@ contexts:
       captures:
         1: storage.type.consume.mosaic
         2: variable.other.context.mosaic
+    - match: '(?<![\w.$])const(?=[ \t]+func\b)'
+      scope: storage.modifier.mosaic
     - match: '(?<![\w.$])(const)[ \t]+([\p{L}_]\w*)'
       captures:
         1: storage.type.const.mosaic
@@ -728,7 +744,7 @@ contexts:
       scope: keyword.operator.expression.mosaic
     - match: '(?<![\w.$])(?:export|async)\b'
       scope: storage.modifier.mosaic
-    - match: '(?<![\w.$])(?:static|mutating|pure|intrinsic)(?=[ \t]+(?!(?:as|case|else|for|in|is)\b)(?!(?:key|where)[ \t]+[\p{L}_])[\p{L}_])'
+    - match: '(?<![\w.$])(?:private|static|mutating|pure|intrinsic)(?=[ \t]+(?!(?:as|case|else|for|in|is)\b)(?!(?:key|where)[ \t]+[\p{L}_])[\p{L}_])'
       scope: storage.modifier.mosaic
     - match: '(?<![\w.$])(?:bind|raw)(?=[ \t]+(?:(?!(?:as|case|else|for|in|is)\b)[\p{L}_\d"''#(\[]|\.(?!\.)|-(?![\s=>])|!(?!=)))'
       scope: storage.modifier.mosaic

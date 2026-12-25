@@ -28,7 +28,8 @@ pub(crate) struct Sheet {
 
 /// A value that isn't wrapped into types any more.
 pub(super) fn bare(mut e: &Expr) -> &Expr {
-    while let ExprKind::Some(of) | ExprKind::Convert(Conversion::Wrap | Conversion::Refine | Conversion::Retag, of) =
+    while let ExprKind::Some(of)
+    | ExprKind::Convert(Conversion::Wrap | Conversion::Refine | Conversion::Retag, of) =
         &e.kind
     {
         e = of;
@@ -227,12 +228,7 @@ impl Sheet {
         text
     }
 
-    fn props(
-        &self,
-        text: &mut String,
-        name: &str,
-        values: &[(PropId, StyleValue)],
-    ) -> String {
+    fn props(&self, text: &mut String, name: &str, values: &[(PropId, StyleValue)]) -> String {
         if values.is_empty() {
             return "NULL".into();
         }
@@ -284,6 +280,8 @@ impl Sheet {
         }
         let mut text = String::new();
         let mut all = Vec::new();
+        // Kinds whose type was compared with that of the library.
+        let mut compared = Vec::new();
         for (i, (value, kind)) in self.constants.iter().enumerate() {
             let e = value.expr();
             let mut before = Vec::new();
@@ -294,11 +292,15 @@ impl Sheet {
                 all.push(initial);
                 continue;
             }
-            _ = writeln!(
-                text,
-                "static const {} {name} = {initial};",
-                cx.ty(needs, e.ty)
-            );
+            let c_type = cx.ty(needs, e.ty);
+            _ = writeln!(text, "static const {c_type} {name} = {initial};");
+            if let Some((_, library)) = super::nodes::by_pointer(*kind)
+                && is_aggregate(cx.program, e.ty)
+                && !compared.contains(kind)
+            {
+                compared.push(*kind);
+                _ = writeln!(text, "MOS_SAME_LAYOUT({}, {library});", c_type.trim_end());
+            }
             all.push(format!("&{name}"));
         }
         _ = writeln!(
@@ -344,6 +346,11 @@ pub(crate) fn kind_of(program: &Program, ty: mosaic_ir::TyId) -> ValueKind {
     }
 }
 
+/// Whether the library looks into values of a type.
+fn is_aggregate(program: &Program, ty: mosaic_ir::TyId) -> bool {
+    matches!(program.types.get(ty), Ty::Struct(..) | Ty::Enum(..))
+}
+
 fn slot_count(style: &Style) -> usize {
     style.slots()
 }
@@ -379,9 +386,10 @@ fn cond(of: &Cond, out: &mut Vec<String>) {
         format!("{}, {}", float32(f64::from(w.from)), float32(f64::from(w.below)))
     };
     match of {
-        Cond::Interaction(which) => {
-            out.push(format!("{{MOS_WHEN_INTERACTION, {}, 0, 0}}", is_name(*which)))
-        }
+        Cond::Interaction(which) => out.push(format!(
+            "{{MOS_WHEN_INTERACTION, {}, 0, 0}}",
+            is_name(*which)
+        )),
         Cond::Dark => out.push("{MOS_WHEN_DARK, 0, 0, 0}".into()),
         Cond::ReducedMotion => out.push("{MOS_WHEN_REDUCED_MOTION, 0, 0, 0}".into()),
         Cond::SelfWidth(w) => out.push(format!("{{MOS_WHEN_SELF_WIDTH, 0, {}}}", widths(w))),

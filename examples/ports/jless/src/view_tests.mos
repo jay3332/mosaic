@@ -16,8 +16,9 @@ service FakeFiles for files {
   async func read_bytes(path: string) -> Result<Bytes, FileError> =
     if let text = texts[path] { .ok(text.to_bytes()) } else { .error(.not_found) }
 
-  async func write(path: string, text: string) -> Result<void, FileError> {
+  async func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError> {
     if is_locked { return .error(.denied) }
+    if !overwrite && texts[path] != none { return .error(.already_exists) }
     texts[path] = text
     return .ok
   }
@@ -41,7 +42,8 @@ service FakeWindow for window {
 test "asks for a file and shows it" {
   let window = FakeWindow()
   let view = render Main() with { files: FakeFiles(), window } at (640px, 384px)
-  view.find(.text_field, "File").type("data.json")
+  expect view.find(.text_field, "File").focused
+  view.type("data.json")
   view.find(.button, "Open").click()
   expect window.title == "data.json - jless"
   expect view.find_all(.tree_item).map(line => line.label)
@@ -65,7 +67,7 @@ test "says why a file can't be shown" {
   expect view.text.contains("Unable to get input: No such file or directory")
   view.find(.text_field, "File").type("bad.json")
   view.press(.enter)
-  expect view.text.contains("in line 1, column 13 of bad.json")
+  expect view.text.contains("in line 1, column 14 of bad.json")
   view.find(.button, "Choose a file…").click()
   expect view.has(.tree, "JSON of chosen.json")
 }

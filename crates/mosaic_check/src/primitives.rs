@@ -85,6 +85,10 @@ impl<'a> Checker<'a> {
             let ViewTarget::Canvas(comp, _) = sig.target else {
                 continue;
             };
+            // Its code is only checked if the program uses it, and has no mistakes.
+            if self.is_known_right(self.comps[comp].module) {
+                continue;
+            }
             let funcs = self.program.comps[comp].funcs.clone();
             for (name, func) in &funcs {
                 self.no_effects_in_head(comp, *name, *func);
@@ -93,7 +97,10 @@ impl<'a> Checker<'a> {
             match funcs.iter().find(|(own, _)| *own == name) {
                 Some((_, func)) => {
                     self.has_shape(*func, ast, wanted);
-                    self.unused_helpers(comp, ast, wanted);
+                    // Code of the library that waits until something uses it hasn't said yet what it uses itself.
+                    if !self.is_known_right(self.comps[comp].module) {
+                        self.unused_helpers(comp, ast, wanted);
+                    }
                 }
                 None => self.no_function(comp, item, ast, wanted),
             }
@@ -305,6 +312,9 @@ impl<'a> Checker<'a> {
 
     /// Functions that neither the layout or drawing itself nor its other functions use.
     fn unused_helpers(&mut self, comp: CompId, ast: &'a ast::Primitive, wanted: &Wanted) {
+        if self.is_known_right(self.comps[comp].module) {
+            return;
+        }
         for func in &ast.funcs {
             let name = func.name;
             if name.name == wanted.name || self.comps[comp].used.contains(&name.name) {

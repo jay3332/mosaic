@@ -44,8 +44,13 @@ impl Parser<'_> {
     }
 
     fn ty_here(&mut self) -> Type {
+        if self.at(T::Ident) && self.nth(1).is_name() {
+            self.type_words();
+        }
         let start = self.tok.span.start;
         let mut ty = self.primary_type();
+        // A type that is missing stands before the current token.
+        let start = start.min(ty.span.start);
         loop {
             match self.tok.kind {
                 T::Question if self.same_line() => {
@@ -59,6 +64,14 @@ impl Parser<'_> {
                 }
                 T::LBracket if self.touching() && self.nth(1) == T::RBracket => {
                     ty = self.array_suffix(ty, start);
+                }
+                T::LBracket
+                    if self.touching()
+                        && self.prev.kind.is_name()
+                        && self.nth(1).is_name()
+                        && matches!(ty.kind, TypeKind::Named(..)) =>
+                {
+                    ty = self.bracketed_args(ty, start);
                 }
                 T::Pipe if matches!(self.nth(1), T::None | T::Ident) => {
                     ty = self.union(ty, start);
@@ -173,6 +186,21 @@ impl Parser<'_> {
             }
             Some(Generic { name, bounds })
         })
+    }
+
+    /// Reports `<S>` behind the name of something that has none, `what`, and goes on after it.
+    pub(super) fn no_type_params(&mut self, what: &str) {
+        if !(self.at(T::Lt) && self.same_line()) {
+            return;
+        }
+        let start = self.tok.span;
+        self.generics();
+        let span = start.to(self.prev.span);
+        self.report(Diagnostic::error(
+            "syntax.unexpected",
+            span,
+            format!("{what} has no type parameters"),
+        ));
     }
 
     /// Like [`Self::list`] for `<…>`, which are not brackets elsewhere.
@@ -360,7 +388,7 @@ impl Parser<'_> {
         }
     }
 
-    fn generic_type(&mut self, name: &'static str, args: Vec<Type>, start: u32) -> Type {
+    pub(super) fn generic_type(&mut self, name: &'static str, args: Vec<Type>, start: u32) -> Type {
         let span = self.span_from(start);
         let part = crate::ast::Ident {
             name: name.into(),
@@ -409,7 +437,7 @@ impl Parser<'_> {
 
     /// Reports the type that ends here with the edits collected for it.
     #[cold]
-    fn report_type_edits(&mut self, start: u32) {
+    pub(super) fn report_type_edits(&mut self, start: u32) {
         let mut edits = self.recovery.type_edits.take().unwrap_or_default();
         edits.sort_by_key(|e| (e.span.start, e.span.end));
         let span = self.span_from(start);
@@ -434,6 +462,8 @@ impl Parser<'_> {
     /// `T | null`, from TypeScript.
     #[cold]
     fn union(&mut self, ty: Type, start: u32) -> Type {
+        // The type may end before the `)` around it.
+        let end = self.prev.span.end;
         let bar = self.tok.span;
         self.bump();
         let empty = matches!(self.word(), "none" | "null" | "undefined" | "nil" | "None");
@@ -444,7 +474,7 @@ impl Parser<'_> {
         }
         self.bump();
         let span = bar.to(self.prev.span);
-        let edit = self.edit(ty.span.end, span.end, "?");
+        let edit = self.edit(end, span.end, "?");
         self.report(
             Diagnostic::error("syntax.type", span, "an optional type is written `T?`").fix_edits(
                 FixStatus::Certain,
@@ -467,6 +497,12 @@ impl Parser<'_> {
         let span = self.span_from(start);
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(start, end, "");
+        // What is behind another one than `&T` can change, or be missing.
+        let status = if self.slice(span) == "&" {
+            FixStatus::Certain
+        } else {
+            FixStatus::Likely
+        };
         self.report(
             Diagnostic::error(
                 "syntax.reference",
@@ -474,7 +510,7 @@ impl Parser<'_> {
                 "there are no references or pointers",
             )
             .note("Every value is passed by value; copies are cheap.")
-            .fix_edits(FixStatus::Certain, "remove it", vec![edit]),
+            .fix_edits(status, "remove it", vec![edit]),
         );
         self.ty()
     }

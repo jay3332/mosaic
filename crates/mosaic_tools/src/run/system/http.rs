@@ -91,7 +91,10 @@ impl Call {
         option("url", &self.url);
         option("proto", "=http,https");
         option("proto-redir", "=http,https");
-        option("write-out", &format!("%{{stderr}}{MARK}%{{size_header}}\\n"));
+        option(
+            "write-out",
+            &format!("%{{stderr}}{MARK}%{{size_header}}\\n"),
+        );
         if self.timeout.is_finite() {
             let seconds = self.timeout.clamp(1.0, 1e9) / 1000.0;
             option("max-time", &format!("{seconds:.3}"));
@@ -190,7 +193,10 @@ fn reason(told: &str) -> String {
     let mut lines = told.lines().filter(|line| !line.starts_with(MARK));
     let line = lines.next().unwrap_or("the request failed").trim();
     let line = line.strip_prefix("curl: ").unwrap_or(line);
-    match line.strip_prefix('(').and_then(|rest| rest.split_once(") ")) {
+    match line
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(") "))
+    {
         Some((number, rest)) if number.bytes().all(|b| b.is_ascii_digit()) => rest.to_owned(),
         _ => line.to_owned(),
     }
@@ -324,14 +330,21 @@ mod tests {
             "HTTP/1.1 302 Found\r\nLocation: /b\r\nX-Old: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
             "HTTP/1.1 201 Created\r\nX-A: 1\r\nx-a: 2\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nHTTP/1.1 \"grüße\"\n",
         ]);
-        let reply = send(&call("GET", &format!("{address}/a?b=[1]")), &UnderWay::default());
+        let reply = send(
+            &call("GET", &format!("{address}/a?b=[1]")),
+            &UnderWay::default(),
+        );
         let reply = reply.unwrap();
         assert_eq!(reply.status, 201);
         assert_eq!(reply.body, "HTTP/1.1 \"grüße\"\n");
         let header = |name: &str| reply.headers.iter().find(|h| h.0 == name).map(|h| &*h.1);
         assert_eq!((header("x-a"), header("x-old")), (Some("1, 2"), None));
         let asked = asked.join().unwrap();
-        assert!(asked[0].starts_with("GET /a?b=[1] HTTP/1.1\r\n"), "{}", asked[0]);
+        assert!(
+            asked[0].starts_with("GET /a?b=[1] HTTP/1.1\r\n"),
+            "{}",
+            asked[0]
+        );
         assert!(asked[1].starts_with("GET /b HTTP/1.1\r\n"), "{}", asked[1]);
     }
 
@@ -349,8 +362,18 @@ mod tests {
             ("X-Empty".into(), String::new()),
         ];
         assert_eq!(send(&put, &UnderWay::default()).unwrap().status, 204);
-        assert_eq!(send(&call("DELETE", &address), &UnderWay::default()).unwrap().status, 204);
-        assert_eq!(send(&call("HEAD", &address), &UnderWay::default()).unwrap().status, 204);
+        assert_eq!(
+            send(&call("DELETE", &address), &UnderWay::default())
+                .unwrap()
+                .status,
+            204
+        );
+        assert_eq!(
+            send(&call("HEAD", &address), &UnderWay::default())
+                .unwrap()
+                .status,
+            204
+        );
         let asked = asked.join().unwrap();
         let (head, sent) = asked[0].split_once("\r\n\r\n").unwrap();
         assert!(head.starts_with("PUT / HTTP/1.1\r\n"), "{head}");

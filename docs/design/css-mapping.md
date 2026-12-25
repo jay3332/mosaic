@@ -48,6 +48,7 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
+.limit > *:empty { display: none; }
 .cl { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
@@ -143,7 +144,8 @@ img.ratio { width: fit-content; }
 
 /* Canvases: the view itself, or `.over` in it. `.rel` is what elements that don't take part in layout are placed in. */
 .rel { position: relative; }
-canvas { display: block; contain: size; }
+canvas { display: block; }
+canvas:not(.pic) { contain: size; }
 .over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
 .B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
 
@@ -288,7 +290,7 @@ Words used in the tables:
 | `.fit(min: 240px)` | `repeat(auto-fill, minmax(min(240px, 100%), 1fr))` |
 | `[200px, .hug, 2fr]` | `200px max-content minmax(0, 2fr)` |
 
-A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`.
+A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`. While it is empty it isn't shown, because its lower edge would count as the baseline instead of that of the view.
 
 ### What cuts
 

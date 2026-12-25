@@ -1,7 +1,8 @@
 //! Functions of `programs.mos` for pixels, and scenes with them. They need nothing that makes shaders, so that they work in browsers too.
 
 use mosaic_paint::{
-    Affine, Backdrop, Blend, Color, Computed, Layer, Painter, PixelShader, Point, RRect, Rect,
+    Affine, Backdrop, Blend, Color, Computed, Image, Layer, Numbers, Painter, PixelShader, Pixmap,
+    Point, RRect, Rect, Reference as Asked, Sampled,
 };
 
 pub const WIDTH: u32 = 320;
@@ -15,15 +16,41 @@ pub struct Function {
     pub is_effect: bool,
     pub values: Vec<f32>,
     pub reference: Reference,
+    pub pictures: Option<Pictures>,
+}
+
+/// The pictures of `Pictured`.
+pub struct Pictures {
+    heights: Numbers,
+    colors: Image,
+}
+
+impl Pictures {
+    /// Those for a shader, if it reads any.
+    pub fn of(fragment: &str) -> Option<Self> {
+        if !fragment.contains("mo_load(") {
+            return None;
+        }
+        let heights = (0..11 * 7).map(|i| (i * i % 17) as f32 / 10.0 - 0.4);
+        let colors = (0..9 * 5 * 4).map(|i| (i * 37 % 256) as u8);
+        Some(Self {
+            heights: Numbers::new(11, heights.collect())?,
+            colors: Image::new(Pixmap::from_straight(9, 5, &colors.collect::<Vec<_>>())?),
+        })
+    }
 }
 
 pub type Reference = fn(Point, Rect, &Backdrop) -> Color;
 
 impl Function {
     pub fn paint(&self, p: &mut dyn Painter, rect: Rect) {
+        self.paint_faint(p, rect, 1.0);
+    }
+
+    pub fn paint_faint(&self, p: &mut dyn Painter, rect: Rect, opacity: f32) {
         let [vertex, fragment] = &self.glsl;
         let reference = |at: Point, behind: &Backdrop| (self.reference)(at, rect, behind);
-        let mut computed = Computed::new(rect, &reference);
+        let mut computed = Computed::new(rect, Asked::Shared(&reference));
         computed.shader = Some(PixelShader {
             key: self.key,
             glsl: [vertex, fragment],
@@ -31,7 +58,13 @@ impl Function {
             runner: &mosaic_gpu::SHADERS,
         });
         computed.values = &self.values;
+        let pictures = self
+            .pictures
+            .as_ref()
+            .map(|all| [Sampled::Numbers(&all.heights), Sampled::Colors(&all.colors)]);
+        computed.pictures = pictures.as_ref().map_or(&[], |all| all);
         computed.is_effect = self.is_effect;
+        computed.opacity = opacity;
         p.computed(&computed);
     }
 }
@@ -68,12 +101,24 @@ fn larger(at: Point, _: Rect, behind: &Backdrop) -> Color {
     behind.at(Point::new(at.x / 3.0, at.y / 3.0))
 }
 
+fn pictured(at: Point, rect: Rect, seen: &Backdrop) -> Color {
+    let (heights, colors) = (seen.picture(0), seen.picture(1));
+    let x = at.x / rect.width() * 1.17 - 0.11;
+    let y = at.y / rect.height() * 1.17 - 0.11;
+    let smooth = at.x < rect.width() / 2.0;
+    if at.y < 20.0 {
+        return heights.at(x, y * 3.0, smooth);
+    }
+    colors.at(x + heights.value(x, y, smooth) * 0.1, y, smooth)
+}
+
 /// Names in the source, and the functions in Rust.
-pub const FUNCTIONS: [(&str, Reference); 4] = [
+pub const FUNCTIONS: [(&str, Reference); 5] = [
     ("Places.pixel", places),
     ("stops", stops),
     ("mirror", mirror),
     ("larger", larger),
+    ("Pictured.pixel", pictured),
 ];
 
 /// The functions with the texts in `programs.glsl`, in the same order.
@@ -99,6 +144,7 @@ pub fn functions() -> Vec<Function> {
                 .filter_map(|v| v.parse().ok())
                 .collect(),
             reference: *reference,
+            pictures: Pictures::of(fragment),
         });
     }
     all
@@ -140,7 +186,7 @@ type Draw<'a> = Box<dyn Fn(&mut dyn Painter) + 'a>;
 
 /// Pictures in which functions paint between other things.
 pub fn scenes(functions: &[Function]) -> Vec<(&'static str, Draw<'_>)> {
-    let [places, stops, mirror, larger] = functions else {
+    let [places, stops, mirror, larger, pictured] = functions else {
         return Vec::new();
     };
     let large = Rect::new(30.0, 20.0, 200.0, 150.0);
@@ -206,7 +252,31 @@ pub fn scenes(functions: &[Function]) -> Vec<(&'static str, Draw<'_>)> {
                 p.pop_layer();
             }),
         ),
+        (
+            "faint",
+            Box::new(move |p| {
+                p.clip_rrect(&round);
+                places.paint_faint(p, large, 0.3);
+                stops.paint_faint(p, Rect::new(100.0, 60.0, 200.0, 150.0), 0.7);
+            }),
+        ),
+        ("pictures", Box::new(move |p| pictured.paint(p, large))),
+        (
+            "pictures_turned",
+            Box::new(move |p| {
+                p.transform(&turned);
+                pictured.paint_faint(p, large, 0.8);
+                pictured.paint(p, Rect::new(5.0, 180.0, 60.0, 40.0));
+            }),
+        ),
         ("mirror", Box::new(move |p| mirror.paint(p, large))),
+        (
+            "mirror_faint",
+            Box::new(move |p| {
+                p.transform(&turned);
+                mirror.paint_faint(p, large, 0.6);
+            }),
+        ),
         (
             "mirror_turned",
             Box::new(move |p| {

@@ -79,7 +79,13 @@ fn blocks(document: &str) -> Vec<(usize, String, String, String)> {
                 let mut words = rest.split_whitespace().map(str::to_owned);
                 let (language, name) = (words.next(), words.next());
                 let (language, name) = (language.unwrap_or_default(), name.unwrap_or_default());
-                open = Some((number + 2, format!("{indent}{fence}"), language, name, String::new()));
+                open = Some((
+                    number + 2,
+                    format!("{indent}{fence}"),
+                    language,
+                    name,
+                    String::new(),
+                ));
             }
             None => {}
             Some((first, fence, language, name, text)) => {
@@ -89,7 +95,11 @@ fn blocks(document: &str) -> Vec<(usize, String, String, String)> {
                 } else {
                     let indent = fence.len() - fence.trim_start().len();
                     let is_indented = line.get(..indent).is_some_and(|s| s.trim().is_empty());
-                    text.push_str(if is_indented { &line[indent..] } else { trimmed });
+                    text.push_str(if is_indented {
+                        &line[indent..]
+                    } else {
+                        trimmed
+                    });
                     text.push('\n');
                 }
             }
@@ -181,7 +191,9 @@ fn what_new_packages_start_with() {
         let read = |path: &PathBuf| {
             let text = std::fs::read_to_string(path).unwrap();
             let text = text.replace("__name__", "first_try");
-            let text = text.replace("__Name__", "FirstTry").replace("__title__", "First try");
+            let text = text
+                .replace("__Name__", "FirstTry")
+                .replace("__title__", "First try");
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             (name, text)
         };

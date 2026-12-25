@@ -6,8 +6,8 @@ use std::slice::from_ref;
 use mosaic_abi::{Extent, NodeKind, PropId};
 use mosaic_paint::{Cap, Path, Pixmap, Point as PathPoint, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Host, Input, NodeId, Paint, Point, Rect, Scene, Size, Stop,
-    Str, Stroke, StyleDef, StyleValue,
+    ArrangeCx, Canvas, EventData, FillRule, Font, Host, Input, NodeId, Paint, Point, Rect, Scene,
+    Size, Stop, Str, Stroke, StyleDef, StyleValue,
 };
 
 use super::*;
@@ -170,6 +170,7 @@ fn every_step_of_a_canvas() {
         1.0.into(),
         true.into(),
         false.into(),
+        false.into(),
     ]);
     let scene_font = || Font {
         family: Str::new("sans"),
@@ -179,6 +180,7 @@ fn every_step_of_a_canvas() {
         tracking: 1.0,
         italic: true,
         tabular: false,
+        ligatures: false,
     };
     let commands = vec![
         case(0, vec![floats(&[10.0, 10.0])]),
@@ -293,6 +295,7 @@ fn every_step_of_a_canvas() {
                 vec![
                     shape.clone(),
                     case(3, vec![0.5.into(), 0.25.into(), 90.0.into(), stops()]),
+                    case(1, vec![]),
                 ],
             )],
             Box::new(|c| {
@@ -304,7 +307,18 @@ fn every_step_of_a_canvas() {
                         angle: 90.0,
                         stops: scene_stops(),
                     },
+                    FillRule::EvenOdd,
                 )
+            }),
+        ),
+        (
+            vec![
+                ("clip_path", vec![shape.clone(), case(1, vec![])]),
+                painted(),
+            ],
+            Box::new(|c| {
+                c.clip_path(scene_shape(), FillRule::EvenOdd);
+                fill_all(c);
             }),
         ),
         (
@@ -328,7 +342,7 @@ fn every_step_of_a_canvas() {
             }),
         ),
         (
-            vec![("clip", vec![area.clone(), 8.0.into()]), painted()],
+            vec![("clip_rect", vec![area.clone(), 8.0.into()]), painted()],
             Box::new(|c| {
                 c.clip(rect, 8.0);
                 fill_all(c);
@@ -433,6 +447,22 @@ fn pictures_have_numbers() {
     assert_eq!(known(1).map(Value::Image), Some(picture_of("a")));
     assert_eq!(known(2).map(Value::Image), Some(picture_of("b")));
     assert_eq!(known(3).map(Value::Image), None);
+}
+
+#[test]
+fn what_is_behind_only_while_an_effect_paints() {
+    let at = Value::structure([0.0, 0.0].map(Value::Float));
+    let args = vec![Value::Handle(Rc::new(Handle::Behind)), at];
+    let behind = mosaic_paint::Backdrop::NONE;
+    let color = call_with(
+        &mut no_library(),
+        Outside::Pixel(&behind, &[]),
+        "layer.at",
+        args.clone(),
+    );
+    assert_eq!(color, Ok(Value::Color(0)));
+    let nothing = call_with(&mut no_library(), Outside::Nothing, "layer.at", args);
+    assert_eq!(stop(nothing), Code::Unsupported);
 }
 
 #[test]

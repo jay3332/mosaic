@@ -27,7 +27,9 @@ impl Archiver {
         if compiler.is_msvc() {
             return Self::Lib;
         }
-        if matches!(compiler.target.system, System::MacOs | System::Ios { .. }) && cfg!(target_os = "macos") {
+        if matches!(compiler.target.system, System::MacOs | System::Ios { .. })
+            && cfg!(target_os = "macos")
+        {
             // `xcrun --sdk iphoneos clang …`
             path.truncate(path.iter().position(|part| part == "clang").unwrap_or(0));
             path.push("libtool".into());
@@ -38,11 +40,17 @@ impl Archiver {
             path.push("ar".into());
             return Self::Ar(path);
         }
-        let own = path[0].strip_suffix("gcc").or_else(|| path[0].strip_suffix("clang"));
+        let own = path[0]
+            .strip_suffix("gcc")
+            .or_else(|| path[0].strip_suffix("clang"));
         let is_there = |name: &str| Command::new(name).arg("--version").output().is_ok();
         let names = own.map(|start| format!("{start}ar")).into_iter();
         let mut names = names.chain(["llvm-ar".to_owned(), "ar".to_owned()]);
-        Self::Ar(vec![names.find(|name| is_there(name)).unwrap_or_else(|| "ar".into())])
+        Self::Ar(vec![
+            names
+                .find(|name| is_there(name))
+                .unwrap_or_else(|| "ar".into()),
+        ])
     }
 }
 
@@ -56,7 +64,11 @@ impl Build<'_> {
         rust: &rust::Crate,
         made: &Path,
     ) -> Result<Done, Error> {
-        let given = self.link.iter().map(Path::new).filter(|path| path.is_file());
+        let given = self
+            .link
+            .iter()
+            .map(Path::new)
+            .filter(|path| path.is_file());
         let archives: Vec<&Path> = given.chain(rust.archive.as_deref()).collect();
         let command = |path: &[String]| {
             let mut command = Command::new(&path[0]);
@@ -67,12 +79,16 @@ impl Build<'_> {
         match Archiver::of(compiler) {
             Archiver::Lib => {
                 let mut command = Command::new("lib");
-                command.arg("/nologo").arg(format!("/OUT:{}", made.display()));
+                command
+                    .arg("/nologo")
+                    .arg(format!("/OUT:{}", made.display()));
                 output(command.args(archives).args(objects))
             }
             Archiver::Libtool(path) => {
                 let mut command = command(&path);
-                command.args(["-static", "-no_warning_for_no_symbols", "-o"]).arg(made);
+                command
+                    .args(["-static", "-no_warning_for_no_symbols", "-o"])
+                    .arg(made);
                 output(command.args(archives).args(objects))
             }
             Archiver::Ar(path) => {
@@ -81,7 +97,10 @@ impl Build<'_> {
                 std::fs::create_dir_all(&folder).map_err(|e| Error::file(&folder, &e))?;
                 let mut script = "CREATE made.a\n".to_owned();
                 let files = archives.into_iter().map(|path| (path, "a", "ADDLIB"));
-                for (i, (from, end, word)) in files.chain(objects.map(|path| (path, "o", "ADDMOD"))).enumerate() {
+                for (i, (from, end, word)) in files
+                    .chain(objects.map(|path| (path, "o", "ADDMOD")))
+                    .enumerate()
+                {
                     let name = format!("m{i}.{end}");
                     let to = folder.join(&name);
                     std::fs::hard_link(from, &to)
@@ -108,17 +127,32 @@ impl Build<'_> {
 
     /// Changes the arguments for the linker so that they make a library that is loaded, with only the names of the header. `folder` is for files that
     /// the linker reads.
-    pub(super) fn share(&self, compiler: &Compiler, folder: &Path, args: &mut Vec<String>) -> Result<(), Error> {
+    pub(super) fn share(
+        &self,
+        compiler: &Compiler,
+        folder: &Path,
+        args: &mut Vec<String>,
+    ) -> Result<(), Error> {
         let empty = Vec::new();
-        let names = self.output.header.as_ref().map_or(&empty, |header| &header.symbols);
+        let names = self
+            .output
+            .header
+            .as_ref()
+            .map_or(&empty, |header| &header.symbols);
         let write = |name: &str, text: String| {
             let path = folder.join(name);
             std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
             Ok::<_, Error>(path.to_string_lossy().into_owned())
         };
-        let own = self.program.file_name().map_or(String::new(), |name| name.to_string_lossy().into_owned());
+        let own = self
+            .program
+            .file_name()
+            .map_or(String::new(), |name| name.to_string_lossy().into_owned());
         let lines = |start: &str, end: &str| -> String {
-            names.iter().map(|name| format!("{start}{name}{end}\n")).collect()
+            names
+                .iter()
+                .map(|name| format!("{start}{name}{end}\n"))
+                .collect()
         };
         match compiler.target.system {
             System::MacOs | System::Ios { .. } => {
@@ -141,7 +175,10 @@ impl Build<'_> {
                 }
             }
             _ => {
-                let list = write("exports.map", format!("{{\nglobal:\n{}local:\n  *;\n}};\n", lines("  ", ";")))?;
+                let list = write(
+                    "exports.map",
+                    format!("{{\nglobal:\n{}local:\n  *;\n}};\n", lines("  ", ";")),
+                )?;
                 args.retain(|arg| arg != "-shared");
                 args.extend([
                     "-shared".to_owned(),

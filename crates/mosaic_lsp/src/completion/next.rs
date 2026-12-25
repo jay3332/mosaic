@@ -57,7 +57,8 @@ impl Probe {
             TokenKind::Keep => return Some(Next::Keep),
             _ => {}
         }
-        if self.around.starts_line {
+        // `private` is a name, too, but a member goes on behind it.
+        if self.around.starts_line || last == TokenKind::Private {
             return None;
         }
         let ends_value = last.is_name()

@@ -362,6 +362,23 @@ fn says_when_it_scrolled() {
     assert_eq!(told(&mut world), [at(20.0)]);
 }
 
+#[test]
+fn a_page_as_high_as_the_window_scrolls() {
+    let whole = |spec: Spec| {
+        spec.p(PropId::Width, Value::Extent(Extent::Ratio(1.0)))
+            .p(PropId::Height, Value::Extent(Extent::Ratio(1.0)))
+    };
+    let mut world = World::new(300.0, 400.0);
+    let page = world.add(
+        whole(view(NodeKind::Box))
+            .with([whole(view(NodeKind::Scroll)).with([block(20.0, 960.0, RED)])]),
+    );
+    let scroll = world.child(page, 0);
+    world.check();
+    assert_eq!(world.at(page), [0.0, 0.0, 300.0, 400.0]);
+    assert_eq!(world.at(scroll), [0.0, 0.0, 300.0, 400.0]);
+}
+
 /// Only one that starts somewhere else than at 0 has an event for its first layout.
 #[test]
 fn where_a_scroll_starts() {

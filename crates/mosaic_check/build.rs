@@ -1,4 +1,8 @@
 //! Writes the list of files of the standard library, which `src/project.rs` includes.
+//!
+//! `MOSAIC_STD_TEXT` makes the texts smaller, for a compiler that people load with a page. With `code` they have no comments,
+//! and with `names` the icons have no drawings either, which nobody misses until a program is shown. Everything that is left
+//! stays where it was, line by line, so messages are the same.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -7,20 +11,62 @@ use std::{env, fs, io};
 fn main() -> io::Result<()> {
     let root = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../../std");
     let mut files = Vec::new();
-    collect(&root, &root, &mut files)?;
+    // Blaze lets a build script read only its own package. It checks the code without the library: see
+    // `docs/work/fast-builds.md`.
+    match collect(&root, &root, &mut files) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            println!("cargo::warning=`std` can't be read: this compiler has no standard library");
+        }
+        done => done?,
+    }
     files.sort();
+
+    println!("cargo::rerun-if-env-changed=MOSAIC_STD_TEXT");
+    let kept = env::var("MOSAIC_STD_TEXT").unwrap_or_default();
+    let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
+    if !matches!(&*kept, "" | "code" | "names") {
+        return Err(io::Error::other(format!(
+            "`MOSAIC_STD_TEXT` is `code` or `names`, and not `{kept}`"
+        )));
+    }
 
     let mut list = String::from(
         "/// Every file of the standard library, sorted: its path in `std`, such as `core/math.mos`, and its text.\n\
          static STD: &[(&str, &str)] = &[\n",
     );
-    for (path, place) in &files {
+    for (i, (path, place)) in files.iter_mut().enumerate() {
+        if !kept.is_empty() {
+            let text = smaller(&fs::read_to_string(&*place)?, kept == "names");
+            *place = out.join(format!("{i}.mos"));
+            fs::write(&*place, text)?;
+        }
         writeln!(list, "    ({path:?}, include_str!({place:?})),")
             .expect("a string takes everything");
     }
     list.push_str("];\n");
-    let out = Path::new(&env::var("OUT_DIR").expect("set by cargo")).join("std.rs");
-    fs::write(out, list)
+    fs::write(out.join("std.rs"), list)
+}
+
+/// A text without the lines that are comments, and with `path: ""` in place of drawings if they go too.
+fn smaller(text: &str, without_drawings: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        const DRAWING: &str = "IconData(\"";
+        let drawing = line.find(DRAWING).and_then(|at| {
+            let start = at + line[at..].find("path: \"")? + "path: \"".len();
+            Some(start..start + line[start..].find('"')?)
+        });
+        match drawing {
+            _ if line.trim_start().starts_with("//") => {}
+            Some(drawing) if without_drawings => {
+                out.push_str(&line[..drawing.start]);
+                out.push_str(&line[drawing.end..]);
+            }
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// Adds the path in `root` and the place of each `.mos` file in `folder`. Cargo runs this again when a folder or a file

@@ -39,7 +39,7 @@ Settings have the form `name = e`, with a constant expression:
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
 
-#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have.]
+#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
 #error-rule("app.provide")[`provide` in an `app` names something that isn't a service.]
 
@@ -54,7 +54,8 @@ Settings have the form `name = e`, with a constant expression:
 
 A #term[route] is a pattern for places in the app, and the view that is shown there.
 
-The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it. `push` of the place where the app is already changes nothing, so it isn't in the history twice.
+The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it.
+`push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
 A link whose `href` begins with `/` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 

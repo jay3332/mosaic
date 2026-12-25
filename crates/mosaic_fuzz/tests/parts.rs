@@ -3,20 +3,24 @@
 #![cfg(feature = "interp")]
 
 use mosaic_fuzz::change::changed;
-use mosaic_fuzz::command::on_large_stack;
+use mosaic_fuzz::command::{be_quiet, on_large_stack};
 use mosaic_fuzz::compare::corpus::{folder, programs};
 use mosaic_fuzz::compare::interp::Interpreter;
+use mosaic_fuzz::compare::mistakes::mistakes;
 use mosaic_fuzz::compare::parts::{Pair, Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
+use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without a feature with which there is often a mistake that isn't corrected yet:
-/// `corpus/open/unsigned_minus.mos`.
+/// Without the feature in which there are often mistakes that aren't corrected yet. They are in
+/// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    assert!(set.allowed.set("unsigned_minus", false));
+    for name in ["nested_none", "none_entries", "refined_blocks"] {
+        assert!(set.allowed.set(name, false));
+    }
     set
 }
 
@@ -116,6 +120,22 @@ fn both_forms_of_a_program_do_the_same() {
     });
 }
 
+/// The tables of mistakes and the checker agree: each code is said, at its place, and nothing else.
+#[test]
+fn every_mistake_of_the_tables_is_found() {
+    on_large_stack(|| {
+        let kept: Vec<Rule> = (rules().into_iter())
+            .filter(|rule| rule.finder == Finder::Checker && !rule.is_open)
+            .collect();
+        let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
+        let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
+            .flatten()
+            .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
+            .collect();
+        assert!(found.is_empty(), "{}", found.join("\n\n"));
+    });
+}
+
 /// The interpreter with a mistake.
 #[derive(Default)]
 struct Wrong(Interpreter);
@@ -137,6 +157,7 @@ impl Backend for Wrong {
 #[test]
 fn a_mistake_of_a_backend_is_found_and_made_small() {
     on_large_stack(|| {
+        be_quiet();
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
         let cases: Vec<Case> = (0..8).map(|seed| pure(seed, settings())).collect();
         let found = parts.compare(&cases);
