@@ -288,6 +288,8 @@ func f(a: List<int>) -> List<int> = a.map(switch => switch + 1).map((guard, b) =
 ---
 func g(use: int?) -> int? { return h(use?, use.a, use) }
 ---
+const a = 18446744073709551615px + 1e20px + 99999999999999999999.0px
+---
 component A { self.B(1)
  self.B
  selfish.B { } }

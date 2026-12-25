@@ -367,3 +367,7 @@ component C { self.Card { } }
 component C { self.Card(1) { "a" } }
 ---
 component C { self.a.Card { } }
+---
+const a = 99999999999999999999px
+---
+const a = 18446744073709551616%

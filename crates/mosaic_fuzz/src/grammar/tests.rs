@@ -46,6 +46,7 @@ fn some_texts_are_no_programs() {
         ("syntax.number", "const a = 0x"),
         ("syntax.number", "const a = 1_"),
         ("syntax.number", "const a = 18446744073709551616"),
+        ("syntax.number", "const a = 99999999999999999999px"),
         ("syntax.color", "const a = #12345"),
         ("syntax.escape", "const a = \"\\q\""),
         ("syntax.escape", "const a = '\\u{d800}'"),

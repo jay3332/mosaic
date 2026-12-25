@@ -159,6 +159,7 @@ A `-` directly before an integer literal takes part in that check, so `-21474836
 *Other numbers.* A number with a fraction or an exponent and without a unit is a `float`. Its value is the binary64 number closest to what is written; if two are equally close, the one whose last bit is 0. It must be finite.
 
 *Units.* A unit makes the number a value of another type.
+A number without fraction and exponent must be less than 2#super[64] also in front of a unit: `99999999999999999999px` is the error `syntax.number`, and `1e20px` says the same on purpose.
 The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value. Bytes are counted exactly.
 
 #table(
