@@ -474,7 +474,7 @@ app Notes {
   window Main { App() }
   on stop(problem) {
     storage.set("draft", drafts.text)
-    files.write("log.txt", note(problem))
+    let _ = files.write("log.txt", note(problem))
     print(problem.code)
   }
 }
@@ -494,3 +494,21 @@ app Notes {
   }
   on stop => print("b")
 }
+>> event.unknown 5:6 `crash`: an app has the event `stop`, and no `crash`
+>>   fix (likely): write `stop`: 5:6 `crash` -> `stop`
+>> event.unknown 6:6 `start`: an app has the event `stop`, and no `start`
+>>   note: what is to happen at the start belongs into a `mount` of the component in the window, or of a service
+>> event.parameters 7:20 `more`: `stop` brings one value, the problem
+>> async.no_wait 8:5 `await`: `await` can only stand in code that can wait, such as an `async` function
+>> type.unknown_member 8:42 `reason`: `Problem` has no member `reason`
+>> test.outside_test 9:5 `expect`: `expect` can only stand in the block of a `test`
+>>   note: a program that can't go on calls `panic("…")`
+>> warning name.unused 10:9 `view`: nothing uses the name `view`
+>>   fix (likely): use `_` where a value isn't needed: 10:9 `view` -> `_`
+>> test.outside_test 10:16 `render`: `render` can only stand in the block of a `test`
+>>   note: a component is shown by writing it among the views of another one
+>> service.missing 11:5 `cloud.save("a")`: this needs the service `cloud`, and nothing provides it
+>>   1:9 `cloud`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { cloud: FakeCloud() }`
+>> event.duplicate 13:6 `stop`: this app already has `on stop`
+>>   7:6 `stop`: the first one is here

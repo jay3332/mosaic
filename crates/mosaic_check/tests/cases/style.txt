@@ -297,6 +297,11 @@ component Wrong {
   Row(when can_hover == "yes" { set opacity = 50% }, on click => can_hover = false) { "$own" }
 }
 func outside() -> bool = can_hover
+>> name.unknown 10:15 `can_hovr`: there is no name `can_hovr` here
+>> type.operator 11:12 `can_hover == "yes"`: `==` can't compare a `bool` with a `string`
+>> assign.target 11:66 `can_hover`: this is a fact, which the program can't change, so nothing can be assigned to it
+>> name.unknown 13:26 `can_hover`: `can_hover` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
 
 ## mistakes in rules
 component A {

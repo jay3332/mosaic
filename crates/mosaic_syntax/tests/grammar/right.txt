@@ -1,5 +1,7 @@
 const a = - 5 % 3 + b%c
 ---
+type A = (a: int, (b: string) -> bool) -> int
+---
 const a = b<c && d > e
 ---
 const a = f(b < c, d > e)
