@@ -114,10 +114,10 @@ export function builds(base, plan, programs, pictures) {
       return shown([program], {}, async (screen, child, began) => {
         await screen.watch(began, child)
         for (const [what, step] of changes) {
-          await idle(child.pid)
-          put(`after one changed line, ${what}`, (await screen.watch(change(cwd, step), child)).complete)
-          await idle(child.pid)
-          await screen.watch(take_back(cwd, step), child)
+          for (const turn of [change, take_back]) {
+            await idle(child.pid)
+            put(`after one changed line, ${what}`, (await screen.watch(turn(cwd, step), child)).complete)
+          }
         }
       })
     }
@@ -126,8 +126,7 @@ export function builds(base, plan, programs, pictures) {
       put(`after one changed line, ${what}`, (await way.make(false)).time)
       if (isTrial && first.equals(await look(program))) throw new Error(`the program doesn't show the change of ${step.file}`)
       take_back(cwd, step)
-      // The next change is one to what was there at first.
-      await way.make(false)
+      put(`after one changed line, ${what}`, (await way.make(false)).time)
     }
   }
 

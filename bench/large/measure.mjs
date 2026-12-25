@@ -172,6 +172,12 @@ async function editor({ at, command }, put) {
   }
 }
 
+/** After each turn, so that nothing is lost when somebody stops this. */
+function save(result) {
+  result.date = new Date().toISOString()
+  if (out) writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`)
+}
+
 /** Every tool once in each round, in another order each time. The first turn of each only fills the caches, and looks whether all is well. */
 async function turns(part, { tools, run }) {
   const result = (adds && results.parts[part]) || { rounds: {}, samples: {} }
@@ -193,11 +199,11 @@ async function turns(part, { tools, run }) {
       if (!round) continue
       for (const [what, value] of found) ((result.samples[what] ??= {})[name] ??= []).push(value)
       result.rounds[name] = (result.rounds[name] ?? 0) + 1
+      save(result)
     }
     if (round) console.error(`${part}: round ${round} of ${rounds}`)
   }
-  result.date = new Date().toISOString()
-  if (out) writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`)
+  save(result)
   compare(part, result, tools)
 }
 
