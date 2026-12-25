@@ -128,6 +128,8 @@ export component Notes {
 test "every note is there" { expect (render Notes()).text.contains("two moons") }
 ```
 
+Every file of the list is read, also one that an `if` in the `for` leaves out. If a folder has other files too, `filter` the list: `asset.names("notes").filter(name => name.ends_with(".md"))`.
+
 A path can't be made of a `state` or a property, because these only have a value when the program runs. Give a component the text instead of its name, or the picture: `property cover: image`. To choose one while the program runs, make a constant with all of them: `const all = names.map(name => asset.text("notes/$name"))`.
 
 Files that several packages share lie outside of yours. Give their folder a name in `mosaic.toml`, and paths can begin with that:

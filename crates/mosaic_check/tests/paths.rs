@@ -276,8 +276,72 @@ const names = ["a.md", "b.md"]
 export const pages = names.map(name => parse(asset.text(name)).title).map(title => asset.text(title))
 "#
     );
-    let checked = checked(&["a.md", "b.md"], &main);
-    let messages = checked.diagnostics.iter().map(|d| d.message.as_str());
     let message = "this path can't be computed while the program is built: it is too much work";
-    assert_eq!(messages.collect::<Vec<_>>(), [message]);
+    assert_eq!(messages(&["a.md", "b.md"], &main), [message]);
+
+    // Each one alone could be computed, and all of them together would take minutes.
+    let main = r#"
+func heavy(i: int) -> int { var sum = i; for k in 0..<900_000 { sum = (sum + k) % 7 }; return sum }
+component Page { Column { for i in 0..<1000 { Text(asset.text("${heavy(i) * 0}.md")) } } }
+"#;
+    assert_eq!(messages(&["0.md"], main), [message]);
+}
+
+/// A call opens files for 200,000 combinations of values, and no more.
+#[test]
+fn many_combinations() {
+    let main = |to: i32| {
+        format!(
+            r#"
+export func texts() -> int {{
+  var n = 0
+  for i in 0..<{to} {{ let k = i % 2; for j in 0..<200 {{ n += asset.text("${{(k + j) % 2}}.md").count }} }}
+  return n
+}}
+"#
+        )
+    };
+    let files = ["0.md", "1.md"];
+    let (program, _) = right(&files, &main(1000));
+    assert_eq!(tables(&program), [files]);
+    let message = "this path can't be computed while the program is built: there are too many";
+    assert_eq!(messages(&files, &main(1001)), [message]);
+    let nothing = "component Page { Column { for i in 0..<2_000_000_000 { for j in 0..<i / 2_000_000_000 { Text(asset.text(\"$j.md\")) } } } }";
+    assert_eq!(messages(&files, nothing), [message]);
+}
+
+fn messages(files: &[&str], main: &str) -> Vec<String> {
+    let diagnostics = checked(files, main).diagnostics;
+    diagnostics.into_iter().map(|d| d.message).collect()
+}
+
+/// What was looked at for the calls before one can be gone by then, and must not be taken for what is looked at for this one.
+#[test]
+fn a_call_after_others() {
+    let function = |i| {
+        format!(
+            r#"
+func texts_{i}() -> List<string> {{
+  var found: List<string> = []
+  for folder in ["photos"] {{ for name in asset.names(folder) {{ found.push(asset.text("$folder/$name")) }} }}
+  return found
+}}
+"#
+        )
+    };
+    for (functions, before) in (0..4).flat_map(|i| (0..3).map(move |j| (i, j))) {
+        let functions: String = (0..functions).map(function).collect();
+        let before = "  expect names.count == 2\n".repeat(before);
+        let main = format!(
+            r#"
+const names = asset.names("photos").filter(name => name.ends_with(".png"))
+{functions}
+test "all" {{
+{before}  let all: List<image> = names.map(name => asset("photos/$name"))
+}}
+"#
+        );
+        let (_, assets) = right(PICTURES, &main);
+        assert_eq!(assets, ["photos/cat.png", "photos/dog.png"], "{main}");
+    }
 }

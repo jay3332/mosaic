@@ -15,7 +15,7 @@ mod index;
 mod reach;
 mod run;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::Span;
@@ -23,10 +23,21 @@ use mosaic_base::Span;
 use self::index::{Index, Kind, Mention, Name, Owner, Piece, Source, Wanted};
 pub(super) use self::reach::Reach;
 use super::evaluate::{Evaluator, Files};
-use crate::{CellId, CompId, FuncId, GlobalId, LocalId, effects::Effects};
+use crate::{CellId, CompId, Expr, FuncId, GlobalId, LocalId, effects::Effects};
 
 /// How many combinations of values one call is evaluated for.
 const MOST: u32 = 200_000;
+
+/// How much work all of them may be together, as a multiple of what a single constant may be.
+const WORK: u64 = 3;
+
+/// What may still be done for one call.
+struct Left {
+    /// Combinations of values.
+    values: u32,
+    /// Calls and rounds of loops.
+    work: u64,
+}
 
 /// Something in a path that isn't known before the program runs.
 #[derive(Clone, Debug)]
@@ -58,15 +69,19 @@ pub enum What {
     Other,
     /// It has a mistake, or a file isn't there, which is reported elsewhere.
     Wrong,
-    /// It is too much work, or something in it can't be evaluated here.
+    /// It is too much work.
     Work,
+    /// It depends on the language of whoever uses the program.
+    Language,
+    /// Something in a function that it calls can't be evaluated here, such as a token.
+    Inside,
 }
 
 /// Opens everything that the program can open with a path that is computed, and gives what isn't known. `effects` are those of the program.
 pub fn find(evaluator: &mut Evaluator<'_>, files: &dyn Files, effects: &Effects) -> Vec<Unknown> {
     let mut index = Index::new(evaluator.program, files);
     let mut search = Search {
-        done: HashSet::new(),
+        done: HashMap::new(),
         unknown: Vec::new(),
     };
     let reach = index.reach();
@@ -77,8 +92,8 @@ pub fn find(evaluator: &mut Evaluator<'_>, files: &dyn Files, effects: &Effects)
 }
 
 struct Search {
-    /// What was evaluated already for all values that it can have, by its place in memory.
-    done: HashSet<*const crate::Expr>,
+    /// What was evaluated already for all values that it can have, by its place in memory. It is kept, so that nothing else gets this place.
+    done: HashMap<*const Expr, Rc<Expr>>,
     unknown: Vec<Unknown>,
 }
 
@@ -160,11 +175,15 @@ impl Search {
         site: &Rc<Piece>,
     ) {
         let call = site.e.span;
-        let mut left = MOST;
+        let mut left = Left {
+            values: MOST,
+            work: evaluator.most.saturating_mul(WORK),
+        };
         let mut plans = vec![Plan::new(site.clone(), Vec::new())];
         while let Some(mut plan) = plans.pop() {
             if plan.steps.is_empty() && plan.open.is_empty() {
-                if !self.done.insert(Rc::as_ptr(&plan.root.e)) {
+                let root = &plan.root.e;
+                if self.done.insert(Rc::as_ptr(root), root.clone()).is_some() {
                     continue;
                 }
                 match index.names(&plan.root, effects) {
@@ -309,6 +328,13 @@ fn look(plan: &mut Plan, index: &mut Index<'_>, effects: &Effects, wanted: Wante
         return Next::Stop(span, What::Other);
     }
     if let Some(step) = plan.given(func) {
+        if let How::Given(mention, _) = &plan.steps[step].how
+            && !mention.gives(local)
+        {
+            // The lambda has captured something else in the path, and gets this one when it is called.
+            let what = What::Given(func, local);
+            return Next::Around(mention.around(), mention.piece.e.span, what);
+        }
         return give(plan, index, effects, step, local);
     }
     if local.0 >= declared.captures && index.is_run(func) {

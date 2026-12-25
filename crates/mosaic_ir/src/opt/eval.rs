@@ -70,6 +70,8 @@ pub(super) struct Eval<'a> {
     pub running: Vec<Span>,
     /// A file couldn't be opened.
     pub is_missing: bool,
+    /// The language that is read was asked for, and isn't known.
+    pub asks_language: bool,
     /// What can be skipped, if only the files are wanted.
     pub skip: Option<Skip<'a>>,
     /// Where a pattern puts what it binds to cells. Without this, one that does isn't evaluated.
@@ -127,6 +129,7 @@ impl<'a> Eval<'a> {
             files: None,
             running: Vec::new(),
             is_missing: false,
+            asks_language: false,
             skip: None,
             bound: None,
             fuel,
@@ -203,6 +206,7 @@ impl<'a> Eval<'a> {
 
     fn rounds_of(&mut self, count: u64) -> Result<()> {
         let Some(left) = self.rounds.checked_sub(count) else {
+            self.rounds = 0;
             self.too_much = true;
             return Err(Stop::Unknown);
         };
@@ -286,7 +290,11 @@ impl<'a> Eval<'a> {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
                     ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
-                    (name, _) => intrinsic::call(self, name, args, ret),
+                    (name, _) => {
+                        let result = intrinsic::call(self, name, args, ret);
+                        self.asks_language |= result.is_err() && name == crate::locale::CURRENT;
+                        result
+                    }
                 };
                 self.explain(name.as_str(), result)
             }
@@ -474,7 +482,8 @@ impl<'a> Eval<'a> {
         let found = files.open(&opening);
         let found = found.and_then(|found| from_file(self.program, &found));
         self.is_missing |= found.is_none();
-        Some(found.ok_or(Stop::Unknown))
+        // Where only the files are wanted, the others are still opened.
+        Some(self.or_skipped(found.ok_or(Stop::Unknown)))
     }
 
     fn expr(&mut self, e: &Expr, locals: &mut Locals) -> Result {

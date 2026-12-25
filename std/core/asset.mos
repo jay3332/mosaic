@@ -7,6 +7,8 @@
 //! ```mosaic
 //! const photos = asset.names("photos").map(name => asset("photos/$name"))
 //! ```
+//!
+//! Every path that can come out is read, also one that an `if` leaves out. To leave files out, `filter` the list.
 
 /// The text of a file, in UTF-8 and at most 1 MB long.
 ///

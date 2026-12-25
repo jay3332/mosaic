@@ -46,7 +46,9 @@ What the parameters of a lambda are depends on what is done with it. There the c
 
 `asset.value<T>(path)` is the value that `json.decode<T>` gives for the data in a JSON or TOML file, where an `image` is the path of a picture seen from that file. Its path is a string without computed parts, and `T` holds no type parameter.
 
-#error-rule("asset.constant")[The path of a file isn't known while compiling, or an evaluation that it needs is one that an implementation may give up on. The path of `asset.value` isn't written out.]
+#limit("Paths of one call", "200,000 combinations, 2 million rounds")[An implementation finds the paths of a call for up to 200,000 combinations of the values that the names in it can have, if the evaluations for all of them together need at most 2 million calls and rounds of loops.]
+
+#error-rule("asset.constant")[The path of a file isn't known while compiling, or an implementation may give up on finding it. The path of `asset.value` isn't written out.]
 
 ```mosaic-part
 const names = asset.names("photos")

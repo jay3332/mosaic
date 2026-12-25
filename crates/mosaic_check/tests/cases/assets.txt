@@ -52,8 +52,10 @@ component Gallery {
 >> asset.kind 7:37 `"photos/$name"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
 >>   note: `asset.text("photos/cat.txt")` is the text of a file
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.missing 9:77 `"photos/${photo.file}"`: the package has no file `photos/dog.png`
 >>   note: there is `photos/cat.png`
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 
 ## a `for` through something that changes
 // file: main.mos
@@ -157,6 +159,7 @@ component Page { state count = 0; Column { for page in pages() { Text(page) }; T
 // file: 2.md
 >> asset.missing 4:45 `"$i.md"`: the package has no file `3.md`
 >>   note: there is `1.md`
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.constant 9:90 `count`: this path is only known when the program runs: `count` is state
 >>   9:85 `down(count)`: it goes to `down` here
 >>   7:69 `asset.text("$i.md")`: the file is opened here
@@ -204,3 +207,44 @@ One.
 >>   8:11 `photo(name)`: it goes to `photo` here
 >>   1:43 `asset("photos/$name")`: the file is opened here
 >>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
+
+## a path in an `if`, and one in a lambda, are read for every item
+// file: main.mos
+const names = asset.names("photos")
+const photos: List<image> = names.map(name => asset("photos/$name"))
+component Gallery {
+  Column {
+    for name in names { if name.ends_with(".png") { Image(asset("photos/$name"), label: name) } }
+  }
+}
+// file: photos/cat.png
+// file: photos/cat.txt
+// file: photos/dog.txt
+>> asset.kind 2:53 `"photos/$name"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: `asset.text("photos/cat.txt")` is the text of a file
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
+>> asset.kind 2:53 `"photos/$name"`: `photos/dog.txt`: no kind of asset has the ending `.txt`
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: `asset.text("photos/dog.txt")` is the text of a file
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
+
+## a path that depends on the language
+// file: main.mos
+const day = Date(year: 2026, month: 12, day: 25)
+const label = 1000.text()
+const a = asset.text("texts/${1000.text()}.md")
+const b = asset.text("texts/${day.text(.long)}.md")
+const c = asset.text("texts/$label.md")
+func gap() -> string = "${space.sm}"
+component Page { Column { Text(asset.text("texts/${gap()}.md")); Text(asset.text("texts/${space.md}.md")) } }
+>> asset.constant 3:11 `asset.text("texts/${1000.text()}.md")`: this path is only known when the program runs: it depends on the language
+>>   note: a text for people, such as `n.text()`, is in the language of whoever reads it; in a path, `"$n"` is the same everywhere
+>> asset.constant 4:11 `asset.text("texts/${day.text(.long)}.md")`: this path is only known when the program runs: it depends on the language
+>>   note: a text for people, such as `n.text()`, is in the language of whoever reads it; in a path, `"$n"` is the same everywhere
+>> asset.constant 5:11 `asset.text("texts/$label.md")`: this path can't be computed while the program is built: the constant `label` is too much work, or depends on the language
+>>   note: a constant with nothing but the names is little work; keep it apart from what is made of the files
+>> asset.constant 7:32 `asset.text("texts/${gap()}.md")`: this path is only known when the program runs
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.text(name)))`
+>> asset.constant 7:97 `md`: this path is only known when the program runs
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.text(name)))`

@@ -17,8 +17,11 @@ impl Checker<'_> {
         let calls = unknown.way.iter().map(|(_, call)| *call);
         let mut places = [unknown.at].into_iter().chain(calls);
         let at = places.find(is_own).unwrap_or(unknown.at);
-        let is_heavy = matches!(unknown.what, What::Work | What::Constant(_));
-        if is_heavy && self.diagnostics.iter().any(Diagnostic::is_error) {
+        let is_inside = matches!(
+            unknown.what,
+            What::Work | What::Constant(_) | What::Language | What::Inside
+        );
+        if is_inside && self.diagnostics.iter().any(Diagnostic::is_error) {
             // A mistake elsewhere can be the reason.
             return None;
         }
@@ -53,12 +56,15 @@ impl Checker<'_> {
                 (!name.is_empty()).then(|| format!("it is made of `{name}`"))
             }
             What::Func(func) => Some(format!("it is made with `{}`", self.func_name(*func))),
-            What::Other => None,
+            What::Language => Some("it depends on the language".to_owned()),
+            What::Other | What::Inside => None,
             What::Constant(_) | What::Many | What::Work => {
                 let why = match what {
                     What::Constant(id) => {
                         let name = self.program.globals[*id].name;
-                        format!("the constant `{name}` is too much work")
+                        format!(
+                            "the constant `{name}` is too much work, or depends on the language"
+                        )
                     }
                     What::Many => "there are too many".to_owned(),
                     _ => "it is too much work".to_owned(),
@@ -99,6 +105,9 @@ impl Checker<'_> {
         match what {
             What::Constant(_) | What::Work | What::Many => {
                 "a constant with nothing but the names is little work; keep it apart from what is made of the files".to_owned()
+            }
+            What::Language => {
+                "a text for people, such as `n.text()`, is in the language of whoever reads it; in a path, `\"$n\"` is the same everywhere".to_owned()
             }
             _ if is_choice => format!(
                 "files are read when the program is built; to choose between several, write each: `if … {{ {call}(\"{one}\") }} else {{ {call}(\"{other}\") }}`"
