@@ -277,6 +277,7 @@ impl Shown {
             look: wanted.look,
             // `pixel` of a drawing runs in the interpreter.
             shaders: None,
+            checks_proofs: false,
             places: Some(Rc::new(move |span| places.locate(span))),
         };
         let outside = Box::new(Outside::new(wanted));
