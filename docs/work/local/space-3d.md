@@ -1,6 +1,6 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 12:08 UTC
+Updated: 2026-12-25 12:54 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
@@ -25,18 +25,31 @@ What there is now, by the numbers of the list:
 **What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
 
 ## How it was tested
-`cargo test --profile quick -p mosaic_3d --no-fail-fast` on the NVIDIA card, at 12:05 UTC, with `cargo fmt --check` and clippy quiet: 107 tests passed, among them 40 random scenes that both painters paint alike, with groups in groups that are partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures. **Three failed**, all of them new: `hits_are_what_every_triangle_says`, `boxes_are_what_every_corner_says` and `seen_places_are_what_every_triangle_says`, which compare with a slow search over all triangles.
+`cargo test --profile quick -p mosaic_3d --no-fail-fast` on the NVIDIA card, at 12:46 UTC, with `cargo fmt --check` and clippy quiet: 107 tests passed, among them 40 random scenes that both painters paint alike, with groups in groups that are partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures.
+
+**Three failed**, which compare with a slow search over all triangles (`src/scene/slow.rs`). None of the 18,000 rays and 7,349 places differed any more, but the tests ask for more rays that meet something and more places that are hidden. Of the boxes of 1,949 things in 400 scenes, four were too large: things of less than half a pixel, where painters round the corners of all triangles so far that any side of them may be seen. The tests know this now, aim at things, and are shorter; that isn't compiled yet.
 
 The pictures of `tests/looks.rs` were looked at, in both painters: nothing of the inside shows through what is partly there, and with few corners everything looks like with many.
 
 What the new tests found, all corrected:
 
 - **The box of many things that face the viewer was too small**, if their mesh isn't around its middle or if they are stretched. So rays missed them. It was so before the nine points, too.
+- Something that is turned in something flat is only flat up to rounding. Rays missed it, because the way back into the mesh isn't exact enough. `Matrix::inverse` gives nothing now if something is as flat as that, and rays look at its triangles in the world.
 - On cards, something that shows only shadows and ignores light was painted with its color.
 - A picture was only stopped after everything that casts shadows was sorted, which takes long for hundreds of thousands of things.
 - Two tests expected too much: the same byte from both painters, and a tenth of the triangles where a quarter is right.
 
-## To go on
-Written since 12:05 UTC, but not compiled yet, because of a long queue for builds: something turned in something flat is only flat up to rounding, and then the way back into the mesh isn't exact enough for rays. This is probably why the three tests fail: `Matrix::inverse` gives nothing now if something is as flat as that, and rays look at its triangles in the world. The slow search says now for which scenes it fails.
+## Numbers
+Before (`74892b6a`) and now, in turns, the middle of all rounds; Xeon w5-2465X, others used the computer too.
 
-Then: the numbers before and after, and the README.
+- **Paint on the processor**, `speed` with 6 threads for the program (`calm`), 3 rounds: with one thread all 24 numbers are from 4 % less to 6 % more, with four threads they vary by 20 % in both directions.
+- **What this crate needs for a frame on a card**, `speed card`, 11 rounds, in ms, when nothing changes and when something moves: 1,024 boxes 0.314 and 0.416, now 0.313 and 0.421; 10,000 boxes 5.58 and 6.89, now 5.26 and 6.36; fire, smoke and an arm 0.161 and 0.160, now 0.149 and 0.148. The boxes have 307,200 triangles in the picture and the shadows instead of 2,076,672. The first picture of something took up to 3 ms longer, because all smaller meshes were made at once; now each is made when it is needed (not measured yet).
+- **Hits**, `speed find`, 14 rounds, in µs: one ray after a change in 10,000 boxes 276, now 261; each of 256 rays 167, now 23. In 1,024 boxes 24.4, now 23.9, and 15.3, now 2.1.
+- **Stopping**, `speed stop` with four threads: 3 to 14 ms after it was told to, and 41 ms at the longest of 360 pictures.
+- **Size** with `opt-level = "s"`, in kB: a scene 82.9, now 95.2; `Painter` on top of it 199.4, now 211.7; `GpuPainter` on top of both 58.7, now 60.2. Which functions that is isn't looked at yet.
+
+## To go on
+1. The tests as they are now, and then with 400 to 500 scenes.
+2. Look at what became larger. Measure first pictures again, and `speed driver` before and after.
+3. The numbers in the README.
+4. Take in what is new on `local/nvidia` and the shared branch.

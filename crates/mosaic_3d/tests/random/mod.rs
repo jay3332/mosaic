@@ -330,6 +330,13 @@ pub fn cloth(seed: u64) -> Arc<Model> {
     Arc::new(Random(seed).cloth())
 }
 
+/// Which scenes a test looks at: as many as `SCENES` says, beginning with that of `SEED`.
+pub fn numbers(usually: u64) -> std::ops::Range<u64> {
+    let number = |name, other| std::env::var(name).map_or(other, |v| v.parse().unwrap());
+    let first = number("SEED", 0);
+    first..first + number("SCENES", usually)
+}
+
 /// The scene with this number.
 pub fn scene(seed: u64) -> (Scene, View) {
     let r = &mut Random(seed);

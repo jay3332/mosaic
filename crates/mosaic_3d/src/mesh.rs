@@ -83,9 +83,9 @@ pub struct Mesh {
     pub(crate) forms: Vec<Form>,
     /// How many bones a skeleton has to have for it.
     pub(crate) bones_needed: usize,
-    /// How it was made, if it can be made with fewer corners, and those with fewer and fewer.
+    /// How it was made, if it can be made with fewer corners, and those with fewer and fewer, made when they are needed.
     pub(crate) recipe: Option<Recipe>,
-    levels: OnceLock<Box<[Self; LEVELS]>>,
+    smaller: [OnceLock<Box<Self>>; LEVELS],
     /// No outer side of it is ever behind another one, from wherever one looks at it.
     pub(crate) bulges: bool,
     bounds: Bounds,
@@ -412,7 +412,7 @@ impl Mesh {
             #[cfg(feature = "gpu")]
             colored: !parts.colors.is_empty(),
             recipe: None,
-            levels: OnceLock::new(),
+            smaller: Default::default(),
             bulges: false,
             tree: OnceLock::new(),
             closed: OnceLock::new(),
@@ -517,12 +517,11 @@ impl Mesh {
         if level == 0 {
             return self;
         }
-        let levels = self.levels.get_or_init(|| {
-            let mut all = recipe.smaller();
-            all.iter_mut().for_each(|m| m.bulges = self.bulges);
-            Box::new(all)
-        });
-        &levels[level - 1]
+        self.smaller[level - 1].get_or_init(|| {
+            let mut mesh = recipe.smaller(level);
+            mesh.bulges = self.bulges;
+            Box::new(mesh)
+        })
     }
 
     /// For finding triangles, made when it is needed for the first time.

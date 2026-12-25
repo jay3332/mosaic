@@ -250,11 +250,9 @@ fn clear_things_in_a_row() {
 /// Scenes from numbers: as many as `SCENES` says, beginning with `SEED`.
 #[test]
 fn random_scenes_are_the_same() {
-    let number = |name, other| std::env::var(name).map_or(other, |v| v.parse().unwrap());
-    let (first, count) = (number("SEED", 0), number("SCENES", 40));
     let Some(gpu) = gpu() else { return };
     let mut wrong = Vec::new();
-    for seed in first..first + count {
+    for seed in random::numbers(40) {
         let (mut scene, view) = random::scene(seed);
         wrong.extend(check(
             &gpu,

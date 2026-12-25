@@ -42,9 +42,9 @@ impl Recipe {
         mesh
     }
 
-    /// The same shape with fewer and fewer corners.
-    pub fn smaller(self) -> [Mesh; LEVELS] {
-        std::array::from_fn(|i| (self.make)(self.sizes, AROUND >> (i + 1)))
+    /// The same shape, whose number of corners was halved so often.
+    pub fn smaller(self, level: usize) -> Mesh {
+        (self.make)(self.sizes, AROUND >> level)
     }
 
     /// How often the number of corners can be halved, if the shape is placed like this and a unit takes so many pixels.

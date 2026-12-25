@@ -1,8 +1,8 @@
 # mosaic_3d
 
 Scenes in space, for product viewers, data, maps and games: meshes, glTF 2.0 with movement, materials that follow physics, lights with soft shadows,
-light from all around, particles, and what is at a point. `GpuPainter` paints them with `mosaic_gpu`'s `Device`, and `Painter` without a graphics card. Both
-give the same picture.
+light from all around, particles, what is at a point, and where a thing is in the picture. `GpuPainter` paints them with `mosaic_gpu`'s `Device`, and
+`Painter` without a graphics card. Both give the same picture.
 
 ```rust
 let mut scene = Scene::new();
@@ -17,24 +17,34 @@ let view = View::new(width, height, Camera::looking(vec3(0.0, 1.2, 3.0), Vec3::Z
 let picture = painter.paint(&mut scene, &view);             // Painter, or
 gpu_painter.paint(device, &mut scene, &view, texture)?;     // GpuPainter, after `begin_frame` once in every frame
 let hit = scene.hit_in(&view, x, y);                        // which object, where, its normal, which part of a model
+let area = scene.area_in(chair, &view);                     // the rectangle around it in the picture
 scene.set_place(chair, Place { turn: Turn::y(30.0), ..Place::ORIGIN });
+scene.set_opacity(chair, 0.5);
 ```
 
 Lengths have no unit, though those of lights and of glTF are meant as meters. Y is up, angles are in degrees, and what looks ahead looks towards -Z.
 
 ## What there is
 
-- **Scene**: things are kept and changed. Each one is in another or in the scene, and moves, turns and grows with it. A thing is a mesh with a material, one
-  mesh in many places, a light, a model with its clips, particles, or a group. Meshes, materials and textures are shared with `Arc`.
-- **Meshes** from numbers, or a plane, panel, box with or without round edges, ball, cylinder, cone, capsule, ring or disc. `Parts` computes missing normals.
+- **Scene**: things are kept and changed. Each one is in another or in the scene, and moves, turns, grows and fades with it. A thing is a mesh with a
+  material, one mesh in many places, a light, a model with its clips, particles, or a group. Meshes, materials and textures are shared with `Arc`.
+- **Opacity** is that of a thing with everything in it, as if a picture without it were mixed with one that has it: what is inside doesn't show through.
+- **Meshes** from numbers, or a plane, panel, box with or without round edges, ball, cylinder, cone, capsule, ring, or disc with or without a hole. `Parts`
+  computes missing normals. One ball with a radius of 1 is enough for all balls: `set_own_place` gives a thing three sizes without changing what is in it,
+  and `Place::rod` puts a cylinder between two points. Round shapes that are small in the picture take fewer corners, as long as nobody can see it.
 - **Materials** as in glTF: color, roughness, metal, reflection, varnish, light of their own, and textures for color, relief, roughness, metal, occlusion and
-  light. They cover all, are cut out, cover partly, are glass, or add light. `plain` ones ignore light, for labels and data.
-- **Lights**: sun, point, spot and rectangle. Each has a size, which makes shadows soft and reflections large. At most 32 count for one picture, the
-  strongest ones. A sun has up to four shadows for different distances, and a point six. All shadows of a picture together can show 4 million things; lights
-  beyond that cast none.
+  light. They cover all, are cut out, cover partly, are glass, add light, or show only the shadows that fall on them, to put a thing on a page. `plain` ones
+  ignore light, for labels and data.
+- **Lights**: sun, point, spot and rectangle. Each has a size, which makes shadows soft and reflections large. Points and spots get weaker with the distance,
+  or stay as strong as they are (`without_fading`). At most 32 count for one picture, the strongest ones. A sun has up to four shadows for different
+  distances, and a point six. All shadows of a picture together can show 4 million things; lights beyond that cast none.
 - **Environments**: a studio, a sky, one color, or a panorama in Radiance's format (`.hdr`).
 - **Particles** are computed from the time and a number alone. Any moment can be shown, also backwards, and tests see the same ones each time.
 - **Movement**: bones and forms, clips that are mixed and faded, steps, lines and curves.
+- **Finding**: what a ray meets first, also past some things (`hit_where`), and as another thing sees that place (`Hit::within`); where a place is in the
+  picture and how far ahead (`View::point`), and whether something is before it (`is_seen`); the box around a thing in the world (`bounds_of`), and the
+  rectangle around what can be seen of it (`area_in`). A picture may be larger than the box that its lens is for (`View::content`).
+- **Another thread** can paint a copy of the scene, which shares everything large, and `Painter::paint_until` gives up as soon as it is told to.
 
 The strength of lights is that of glTF, but without a camera's exposure: a white surface that faces a sun of strength 3.14 is white. Files whose sun has
 100,000 lux need an `exposure` that is as small. Colors up to 0.8 stay what they are, and brighter ones go gently to white (Khronos PBR Neutral), so a
@@ -64,7 +74,7 @@ chose, so check them.
   bends for itself, so a model that is read can also be painted.
 - An object of the text may have 256 names. `extras` and unknown extensions may have more.
 - How long a picture takes isn't limited. A file of less than 1 kB can ask for 30,000 see-through triangles over each other. On a processor they took 25
-  seconds for a picture of 160 by 120 pixels, so paint models of strangers where this can be stopped.
+  seconds for a picture of 160 by 120 pixels, so paint models of strangers with `Painter::paint_until`, which can be told to stop.
 - Panoramas may have 67 million pixels, and fewer if they are very narrow.
 
 ## How it paints
@@ -74,10 +84,14 @@ so numbers stay exact far away from the origin. The formulas are in `shade.rs`, 
 
 - Reflections follow GGX, with the light that bounces more than once inside of rough surfaces. Tables for this are made by `examples/tables.rs`.
 - Rectangles are exact integrals (linearly transformed cosines). What is around is averaged for six roughnesses into one texture, folded from an octahedron.
-- All shadows share one texture. Closed meshes paint their far sides into it, and what is looked up is compared with the plane of the surface, so nothing
-  shadows itself and nothing floats. Shadows are painted again only when something changed that casts them.
-- On cards, the same mesh with the same material in many places is one draw call, also if they are things of their own. `mosaic_gpu` needs nothing beyond
-  OpenGL ES 3.0 or WebGL 2 for it.
+- All shadows share one texture. Closed meshes paint their far sides into it, open ones the sides that can be seen, and what is looked up is compared with
+  the plane of the surface, so nothing shadows itself and nothing floats. Shadows are painted again only when something changed that casts them. Where
+  something is only partly there, as many texels are left out as light gets through.
+- Something with an opacity is painted when it is its turn among what can be seen through: first the distances of what is solid in it, and then only the
+  surfaces that are nearest. What can be seen through in it comes after that, and there it is only nearly like a mixture of two pictures.
+- Rays go through boxes in boxes: around the triangles of each mesh, those of a mesh that was bent, and around all things after 16 rays without a change.
+- On cards, the same mesh with the same textures in many places is one draw call, also if they are things of their own, and up to four if some of them are
+  so small that they take fewer corners. `mosaic_gpu` needs nothing beyond OpenGL ES 3.0 or WebGL 2 for it.
 - On the processor, a picture is divided into squares of 64 pixels for as many threads as there are, up to eight. Edges have four samples, and each pixel of a
   triangle is shaded once. The result is the same for every number of threads and on every system.
 
@@ -152,13 +166,15 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 
 | Test | What it does |
 | --- | --- |
-| Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
-| `same` | Paints scenes with both painters and compares them |
+| Next to the code | Compares formulas with integrals computed by brute force, and shadows with rays. In random scenes, what rays meet, what can be seen, and the boxes around things in the world and in the picture are compared with a slow search over all triangles (`src/scene/slow.rs`). Pictures are stopped at any moment |
+| `same` | Paints scenes with both painters and compares them, also random ones: everything there is, in groups that are turned, squashed, mirrored and partly there |
+| `looks` | What pictures have to show, in both painters: opacity is a mixture of two pictures, a page shows only shadows, and with fewer corners nothing looks different |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
 | `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |
 
-- `PICTURES=<folder>` saves what `same` paints.
+- `PICTURES=<folder>` saves what `same` and `looks` paint.
+- `SCENES=<count>` looks at so many random scenes instead of 40 to 80, beginning with number `SEED`.
 - `MODELS=<folder>` lets it compare every model in a folder, such as Khronos's `glTF-Sample-Assets`.
 - `FILES=<count>` damages more files.
 - `PACKED=<file>` compares more lists, which `tools/packed.mjs` makes, and says how fast that is.
