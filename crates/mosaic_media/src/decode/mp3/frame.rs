@@ -272,7 +272,8 @@ fn read_numbers(bits: &mut High, end: usize, part: &Part, gains: &[f32; 40], lin
             let gain = gains[band];
             band_end = at + usize::from(part.widths[band]);
             band += 1;
-            for pair in lines[at..band_end.min(pairs_end)].chunks_exact_mut(2) {
+            let (pairs, _) = lines[at..band_end.min(pairs_end)].as_chunks_mut::<2>();
+            for pair in pairs {
                 let mut size = 5;
                 let mut code = codes[(bits.look() >> 27) as usize];
                 while code < 0 {
@@ -440,8 +441,9 @@ pub(super) fn reorder(part: &Part, lines: &mut Lines) {
         .iter()
         .map(|width| usize::from(*width))
         .sum();
-    for widths in part.widths[part.long..part.long + part.short].chunks_exact(3) {
-        let width = usize::from(widths[0]);
+    let (blocks, _) = part.widths[part.long..part.long + part.short].as_chunks::<3>();
+    for [width, ..] in blocks {
+        let width = usize::from(*width);
         for index in 0..width {
             for block in 0..3 {
                 lines[at + index * 3 + block] = source[at + block * width + index];

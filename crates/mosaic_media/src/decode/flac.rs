@@ -71,8 +71,9 @@ pub(super) fn open(reader: &mut Reader) -> Result<Stream, Error> {
             3 => {
                 if let Some(table) = reader.exactly(size as usize)? {
                     let number = |b: &[u8]| b.iter().fold(0, |n, byte| n << 8 | u64::from(*byte));
-                    let places = table.chunks_exact(18);
+                    let (places, _) = table.as_chunks::<18>();
                     seeks = places
+                        .iter()
                         .map(|b| (number(&b[..8]), number(&b[8..16])))
                         .collect();
                     seeks.retain(|(sample, _)| *sample != u64::MAX);

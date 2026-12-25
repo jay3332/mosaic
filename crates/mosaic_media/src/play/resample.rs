@@ -73,14 +73,15 @@ impl Resampler {
         while let Some(near) = all.get(start..start + self.width) {
             let parts = &self.parts[self.place * self.width..][..self.width];
             let mut sums = [[0.0f32; 8]; 2];
-            for (near, parts) in near.chunks_exact(8).zip(parts.chunks_exact(8)) {
+            let ((near_eights, near_rest), (part_eights, part_rest)) =
+                (near.as_chunks::<8>(), parts.as_chunks::<8>());
+            for (near, parts) in near_eights.iter().zip(part_eights) {
                 for at in 0..8 {
                     sums[0][at] += near[at][0] * parts[at];
                     sums[1][at] += near[at][1] * parts[at];
                 }
             }
-            let rest = self.width / 8 * 8;
-            for (near, part) in near[rest..].iter().zip(&parts[rest..]) {
+            for (near, part) in near_rest.iter().zip(part_rest) {
                 sums[0][0] += near[0] * part;
                 sums[1][0] += near[1] * part;
             }
