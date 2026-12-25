@@ -290,6 +290,10 @@ impl Writer {
             let text = self.int(1);
             return self.line(&format!("let _ = {text}"));
         };
+        let is_state = self.vars[var].home == Home::State;
+        if is_state && self.here.route != Some(Route::Direct) && self.rng.chance(15) {
+            return self.change_by_value(var);
+        }
         if self.is_hiding() || self.rng.chance(30) {
             let gives = *self.rng.pick(&Gives::ALL);
             let text = self.change(gives).unwrap_or_else(|| self.number());
@@ -310,6 +314,24 @@ impl Writer {
         };
         self.line(&text);
         self.assigned(var);
+    }
+
+    /// A function value changes a state, and is called by a name that the same block or loop declares. The checker collects what a loop
+    /// changes before it knows such a name.
+    fn change_by_value(&mut self, var: usize) {
+        let Var { name, kind, .. } = self.vars[var].clone();
+        let (act, value) = (self.fresh("act"), self.spoil(kind));
+        let lambda = format!("() => {{ {name} = {value} }}");
+        let mut ways = Ways::NONE;
+        if self.rng.chance(50) {
+            self.line(&format!("let {act}: () -> void = {lambda}"));
+            self.line(&format!("{act}()"));
+        } else {
+            self.line(&format!("let all_{act}: List<() -> void> = [{lambda}]"));
+            self.line(&format!("for {act} in all_{act} {{ {act}() }}"));
+            ways.hidden_in_loops = true;
+        }
+        self.effect(var, ways);
     }
 
     /// An assignment has changed a variable. A field is a part of `self`, so it changes with all others.

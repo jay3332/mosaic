@@ -181,6 +181,36 @@ component App {
 }
 test "0" { let _ = render App() }
 
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    let acts: List<() -> void> = [() => { left = 100 }]
+    for act in acts { act() }
+    return left
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+struct Order { act: () -> void }
+component App {
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    for order in [Order(() => { left = 100 })] { order.act() }
+    return left
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
 === 4.4 function_values
 type Small = int where self < 10
 component App {
