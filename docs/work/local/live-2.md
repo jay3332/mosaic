@@ -1,14 +1,17 @@
 # Agents see and use a program that is running, second part
 Status: working
-Updated: 2026-12-25 14:42 UTC
+Updated: 2026-12-25 15:12 UTC
 Paths: as [`live`](live.md)
 
-This goes on from `local/live`, which is handed in by itself. Its report has the design, how everything was tested, and the questions. This branch has all of it.
+This goes on from `local/live`, which is handed in by itself. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
 
 ## Done
+Only speed until now. Nothing that a command prints is different.
+
 - **The views of an answer are read one by one from its text.** `mosaic_base::json` has a `Reader` now, which reads objects and arrays part by part, and `Json::parse` is made of it. So a tool no longer makes a `Json` of the whole answer first. The first words, questions and answers all read their own text (`Question::read(&str)`, `Lost::read(&str)`, …).
 - **Whether a view has a place is asked once.** `Scene::is_placed` walks up to the layer once, where `rect` had walked three times. Names of views are found faster by that, in `mosaic test` too.
 - **`tree` doesn't ask how names find each view** any more, because only `try` has a use for that: it says what there is instead of a button that isn't there. A question has a word for it, `named`.
+- **Contrasts are measured on two pictures instead of three.** The third one shows where letters are when something is in front of them, or when they have nearly the color of what is behind them. It is painted only if the first two can't tell that at some place (`crates/mosaic_scene/src/dump/contrast.rs`). A test goes through 400,000 pairs of colors to show that the first two never say something else than the third would.
 
 ## Next
 In this order, because each needs the one before it or less than the one after it:
@@ -20,4 +23,19 @@ In this order, because each needs the one before it or less than the one after i
 6. **Terminals**: a picture and contrasts by the cells, and not by the pixels of the same program in a window.
 7. `mosaic mcp`, native programs, pages (the server of `mosaic run --target web` is there), `record`, the attack, and the comparison with Slint.
 
+## Speed
+Commands that GitHub built from `e0d794b9` (the first part) and `703fcec5` (this one) in the same way, on a Xeon w5-2465X, measured under limits. A column of 248 rows with a text and a button each, 999 views, in a window of 960x640 of `mosaic run --hidden`. The middle of 30 whole commands under `strace`, two rounds:
+
+| | First part | Now |
+| --- | --- | --- |
+| **`tree 1`: from the question until the answer begins** | 8.4 and 7.9 ms | **4.9 and 5.0 ms** |
+| `tree 1`, the whole command with the start of its process | 14.3 and 13.9 ms | 9.3 and 9.6 ms |
+| `try 1 'click button "Add"'`: from the click until the answer with all views after it begins | 2.9 and 2.7 ms | 1.9 and 1.9 ms |
+| `try 1 'click button "Add"'`, the whole command | 17.3 and 16.5 ms | 11.6 and 12.6 ms |
+
+- So `tree` of 1,000 views is just at the 5 ms that the task asks for. What is left of it: two pictures, the lines, the tree of assistive technology (made once for the lines and once for the problems), and 150 KB of JSON.
+- With 1,335 views, `tree` has its answer after 6.3 to 6.4 ms, where the first part needed 9.3 to 9.4 ms.
+- What could come next, not tried: keep the memory of the pictures from one question to the next, make the tree of assistive technology only once, and paint only where letters are.
+
 ## How it was tested
+- **What commands print is the same.** `tree`, `render` and `try` for 41 programs of `examples`, in text and JSON, light and dark, two sizes, from right to left, with `--source`, and with four lists of actions each: 486 answers with both commands. 483 were the same, byte for byte. The other three took longer than the 120 s that a command had, and are being repeated.
