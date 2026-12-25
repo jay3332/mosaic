@@ -12,8 +12,8 @@ use super::code::{self, Code};
 use super::comment::Comment;
 use super::cross::{
     At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, HOOK, Holds, KEPT,
-    KIND, LIFTED, MIXED, NAME, NOWHERE, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body,
-    field_name, has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
+    KIND, LESS, LIFTED, MIXED, NAME, NOWHERE, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access,
+    body, field_name, has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Fields, Form, Head, Object, Prop, Seen, T, Types, What};
@@ -1140,6 +1140,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         me: Option<&(String, Type)>,
         object: &Object<'a>,
     ) {
+        self.types.refuel();
         let comment = Comment::new(prop.docs);
         if prop.name.starts_with('_')
             || comment.is_hidden()
@@ -2541,9 +2542,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .copied()
             .filter(|i| matches!(self.cross.things[*i], Thing::Struct(_)))
             .collect();
-        for (keys, index) in self.cross.pairs(&structs) {
-            if !self.equal(index.0, index.1, &mut Vec::new()) {
-                out.both.extend(keys);
+        for ([taken, given], index) in self.cross.pairs(&structs) {
+            if self.equal(index.0, index.1, &mut Vec::new()) {
+                continue;
+            }
+            // Options with all that somebody can say in them are worth more than a way to read them again.
+            if self.cross.rich.contains(&index.0) {
+                out.failed.insert((given, Way::Out), LESS);
+            } else {
+                out.both.extend([taken, given]);
             }
         }
         if out != *self.facts {

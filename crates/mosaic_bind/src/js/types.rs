@@ -14,9 +14,12 @@ use super::tree::{
 };
 use super::world::{Entity, Scope, Symbol, World};
 
-/// How deep types are looked into at once, and how many steps one declaration can take.
+/// How deep types are looked into at once, how many steps one declaration can take, and how many all of them. Whoever
+/// comes after that still gets a few.
 const DEEPEST: u32 = 90;
-const FUEL: u32 = 50_000;
+const FUEL: u32 = 200_000;
+const ALL_FUEL: u64 = 60_000_000;
+const LEAST_FUEL: u32 = 2_000;
 
 /// How many members a union can have that is computed.
 const WIDEST: usize = 600;
@@ -256,6 +259,7 @@ pub(super) struct Types<'a, 'w> {
     pub world: &'w World<'a>,
     depth: Cell<u32>,
     fuel: Cell<u32>,
+    all_fuel: Cell<u64>,
     objects: RefCell<HashMap<Symbol<'a>, Rc<Object<'a>>>>,
     /// Whether an interface has fields only. A union of all nodes of a tree asks that for each of them.
     pub data: RefCell<HashMap<Symbol<'a>, bool>>,
@@ -276,7 +280,8 @@ impl<'a, 'w> Types<'a, 'w> {
         Self {
             world,
             depth: Cell::new(0),
-            fuel: Cell::new(FUEL),
+            fuel: Cell::new(0),
+            all_fuel: Cell::new(ALL_FUEL),
             objects: RefCell::default(),
             data: RefCell::default(),
             known: RefCell::default(),
@@ -382,7 +387,10 @@ impl<'a, 'w> Types<'a, 'w> {
 
     /// Allows the next declaration as many steps as the ones before.
     pub fn refuel(&self) {
-        self.fuel.set(FUEL);
+        let all = self.all_fuel.get() + u64::from(self.fuel.get());
+        let next = u32::try_from(all).map_or(FUEL, |all| all.min(FUEL));
+        self.all_fuel.set(all - u64::from(next));
+        self.fuel.set(next.max(LEAST_FUEL));
     }
 
     /// Before everything is looked at again: what was found while there were fewer files may be only a part.
@@ -1557,6 +1565,10 @@ impl<'a, 'w> Types<'a, 'w> {
         if matches!(of.head, Head::Any) || is_generic && matches!(of.head, Head::AnyObject) {
             return Head::String.into();
         }
+        // `keyof HTMLElementEventMap`
+        if matches!(of.head, Head::Own(name, _) if name.ends_with("Map") && name.len() > 3) {
+            return Head::String.into();
+        }
         let Some(object) = self.object(of) else {
             return Head::Computed.into();
         };
@@ -1598,6 +1610,13 @@ impl<'a, 'w> Types<'a, 'w> {
         let is_number = matches!(at.head, Head::Number | Head::IsNumber(_));
         match (&of.head, &at.head) {
             (Head::Any, _) => return Head::Any.into(),
+            // `HTMLElementTagNameMap["div"]`, `HTMLElementEventMap["click"]`
+            (Head::Own(name, _), _) if name.ends_with("ElementTagNameMap") => {
+                return Head::Own("Element", Vec::new()).into();
+            }
+            (Head::Own(name, _), _) if name.ends_with("EventMap") => {
+                return Head::Own("Event", Vec::new()).into();
+            }
             (Head::List(of), _) if is_number => return self.see(of),
             (Head::Tuple(parts), Head::IsNumber(n)) => {
                 let part = n.parse::<usize>().ok().and_then(|n| parts.get(n));
@@ -1689,6 +1708,14 @@ impl<'a, 'w> Types<'a, 'w> {
                 Head::Any => Head::Any,
                 _ => Head::Computed,
             };
+        }
+        // `Partial<CanvasGradient>` is one.
+        if let Some(Seen {
+            head: Head::Own(name, args),
+            ..
+        }) = &source
+        {
+            return Head::Own(name, args.clone());
         }
         let source = source.and_then(|it| self.object(&it));
         let keys = self.see(&T::Written(&it.from, env.clone()));
@@ -2069,6 +2096,8 @@ impl<'a, 'w> Types<'a, 'w> {
                 }
                 true
             }
+            // `CanvasGradient`, since arrays aren't here.
+            (Head::Own(..), Head::List(_) | Head::Tuple(_)) => false,
             (Head::Object(_) | Head::Named(..), Head::List(_) | Head::Tuple(_)) => {
                 // `class Points extends Array<Point>`
                 let object = self.object(a)?;

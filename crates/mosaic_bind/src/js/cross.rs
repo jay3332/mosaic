@@ -41,6 +41,8 @@ pub(super) const NOWHERE: Why = "is in the declarations, and not in the code of 
 pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
+pub(super) const LESS: Why =
+    "gives options that have a field as JSON here, which only works for giving them";
 pub(super) const LONG: Why = "needs so many changes to its values that nobody would read them";
 
 /// How many functions of an object become parameters of their own.
@@ -48,6 +50,9 @@ pub(super) const LIFTED: usize = 8;
 
 /// How long an adapter can be. What needs more is no declaration that somebody would write.
 const LONGEST: usize = 600;
+
+/// How long the adapters of all fields of a struct can be. One inside of another gets less, so that both can be read.
+const LONG_FIELDS: usize = 400;
 
 /// How many levels a type can have.
 const DEEPEST: usize = 14;
@@ -241,6 +246,8 @@ pub(super) struct Facts<'a> {
 }
 
 pub(super) struct Crossing<'a, 'w, 'o> {
+    /// Structs with a field as JSON, which can't be the same when JavaScript gives one.
+    pub rich: BTreeSet<usize>,
     pub types: &'o Types<'a, 'w>,
     pub facts: &'o Facts<'a>,
     pub docs: Docs,
@@ -250,8 +257,8 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     known: HashMap<(String, Way), Result<usize, Why>>,
     /// The structs that are being made, from the outside to the inside.
     making: Vec<(String, usize)>,
-    /// The names of unions and lists that are being looked into.
-    aliases: Vec<Symbol<'a>>,
+    /// The names of unions and lists that are being looked into, with the number of structs around them.
+    aliases: Vec<(Symbol<'a>, usize)>,
     /// How many types are looked into right now.
     depth: usize,
     /// What `this` is.
@@ -302,6 +309,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             is_direct: false,
             direct: BTreeSet::new(),
             failed: BTreeMap::new(),
+            rich: BTreeSet::new(),
             roots: HashMap::new(),
         }
     }
@@ -522,8 +530,20 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     fn cross_alias(&mut self, name: Symbol<'a>, seen: &Seen<'a>, at: At<'_>) -> Crosses {
         // `Maybe<{ a: Maybe<string> }>` isn't a part of itself.
         let is_generic = self.types.is_generic(name);
-        let inside = self.aliases.iter().filter(|it| **it == name).count();
-        if inside > if is_generic { 3 } else { 0 } {
+        let structs = self.making.len();
+        let inside = |least: usize| {
+            let all = self.aliases.iter();
+            all.filter(|(it, at)| *it == name && *at >= least).count()
+        };
+        // `DeepPartial<Options>` has another one in each of its fields, which says nothing against the ones outside.
+        if is_generic && inside(0) > 5 && inside(structs) <= 3 {
+            let object = self.types.object(seen);
+            return match at.way {
+                Way::In => self.json(name.name, object.as_deref(), at),
+                Way::Out => Err(DEEP),
+            };
+        }
+        if inside(if is_generic { structs } else { 0 }) > if is_generic { 3 } else { 0 } {
             // `interface Result { best?: Omit<Result, "best"> }` is a struct without that.
             if self.types.is_alias(name) {
                 self.json.insert(name);
@@ -548,7 +568,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 Err(_) => {}
             }
         }
-        self.aliases.push(name);
+        self.aliases.push((name, structs));
         let out = self.cross_now(seen, at);
         self.aliases.pop();
         match out {
@@ -891,12 +911,13 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             // `null | Filter` in `Filter` goes around in a circle too.
             let of = part.of.filter(|of| name != Some(*of));
             if let Some(of) = of {
-                if self.aliases.contains(&of) && !self.types.is_generic(of) {
+                let is_inside = self.aliases.iter().any(|(it, _)| *it == of);
+                if is_inside && !self.types.is_generic(of) {
                     self.json.insert(of);
                     why.get_or_insert(DEEP);
                     continue;
                 }
-                self.aliases.push(of);
+                self.aliases.push((of, self.making.len()));
             }
             let crossed = self.cross(part, at);
             if of.is_some() {
@@ -1156,7 +1177,10 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         Ok(Crossed {
             how: (!fixes.is_empty()).then(|| format!("{{ ...$, {} }}", fixes.join(", "))),
-            says: (at.way == Way::In).then(|| format!("`$` is the package's `{name}`, as JSON.")),
+            says: (at.way == Way::In).then(|| match name {
+                "" => "`$` is given as JSON.".to_owned(),
+                name => format!("`$` is the package's `{name}`, as JSON."),
+            }),
             ..self.handle(Holds::Own("any"), at.way)?.into()
         })
     }
@@ -1555,6 +1579,18 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             if is_needed {
                 return Err(why);
             }
+            // `scales?: { [id: string]: ScaleOptions }`, where only some of that needs JavaScript.
+            if way == Way::In
+                && !is_both
+                && (is_sayable(why) || why == FUNCTION)
+                && self.has_data(&self.types.prop_type(prop), 0)
+                && let Thing::Struct(data) = &self.things[index]
+                && names::is_usable(&prop.name)
+                && !data.fields.iter().any(|it| it.name == prop.name)
+            {
+                self.as_json(index, name, prop, &comment)?;
+                continue;
+            }
             // Something that nothing takes isn't missed.
             if let Thing::Struct(data) = &mut self.things[index]
                 && why != USELESS
@@ -1565,6 +1601,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 });
             }
         }
+        self.shorten(index, name, object, way, is_both)?;
         let Thing::Struct(data) = &self.things[index] else {
             return Ok(());
         };
@@ -1573,6 +1610,141 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             return Err(EMPTY);
         }
         Ok(())
+    }
+
+    /// Fields whose values need the most changes become JSON, until somebody can read the rest. What comes from JavaScript
+    /// is left out instead.
+    fn shorten(
+        &mut self,
+        index: usize,
+        name: &str,
+        object: &Object<'a>,
+        way: Way,
+        is_both: bool,
+    ) -> Result<(), Why> {
+        let most = LONG_FIELDS / self.making.len().max(1);
+        loop {
+            let Thing::Struct(data) = &self.things[index] else {
+                return Ok(());
+            };
+            let all: usize = data.fixes.iter().map(|(_, how)| how.len()).sum();
+            let adapted = data.fixes.iter().filter(|(_, how)| how.contains('$'));
+            let longest = adapted.max_by_key(|(_, how)| how.len());
+            let Some((field, _)) = longest.filter(|_| all > most) else {
+                return Ok(());
+            };
+            let field = field.clone();
+            let Thing::Struct(data) = &mut self.things[index] else {
+                return Ok(());
+            };
+            data.fixes.retain(|(name, _)| *name != field);
+            let Some(place) = data.fields.iter().position(|it| it.name == field) else {
+                continue;
+            };
+            data.fields.remove(place);
+            match object.prop(&field) {
+                Some(prop) if way == Way::In && !is_both => {
+                    self.as_json(index, name, prop, &Comment::new(prop.docs))?;
+                    let Thing::Struct(data) = &mut self.things[index] else {
+                        return Ok(());
+                    };
+                    data.fields[place..].rotate_right(1);
+                }
+                _ => data.left_out.push(LeftOut {
+                    name: format!("{name}.{field}"),
+                    reason: LONG.into(),
+                }),
+            }
+        }
+    }
+
+    /// Whether somebody could write a value of a type as JSON: nothing that has to be there is a function or a class.
+    fn has_data(&self, seen: &Seen<'a>, depth: usize) -> bool {
+        let is_data = |ty: &T<'a>| self.has_data(&self.types.see(ty), depth + 1);
+        let is_known = |prop: &Prop<'a>| match &prop.what {
+            What::Value(ty) => is_data(ty),
+            What::Method(_) => false,
+        };
+        // Whoever nests that deep has data.
+        depth > 3
+            || self.types.parts(seen).iter().any(|part| match &part.head {
+                Head::String
+                | Head::Number
+                | Head::Bool
+                | Head::IsText(_)
+                | Head::IsNumber(_)
+                | Head::IsBool(_) => true,
+                Head::Computed => depth > 0,
+                Head::List(of) => is_data(of),
+                Head::Tuple(all) => all.iter().all(|it| is_data(&it.ty)),
+                Head::Named(symbol, _) if self.is_class(*symbol) => false,
+                Head::Object(_) | Head::Named(..) => {
+                    self.types.object(part).is_some_and(|object| {
+                        let index = object.index.as_ref();
+                        let mut needed = object.props.iter().filter(|prop| !prop.is_optional);
+                        let is_function = |prop: &&Prop<'a>| self.is_function(prop);
+                        // Of a plugin with an `id` and twenty hooks, JSON can only say the `id`.
+                        2 * object.props.iter().filter(is_function).count() <= object.props.len()
+                            && object.calls.is_empty()
+                            && object.news.is_empty()
+                            && index.is_none_or(|(_, value)| is_data(value))
+                            && needed.all(is_known)
+                            && (index.is_some() || object.props.iter().any(is_known))
+                    })
+                }
+                _ => false,
+            })
+    }
+
+    /// A field that a struct can't say, but JSON can.
+    fn as_json(
+        &mut self,
+        index: usize,
+        name: &str,
+        prop: &Prop<'a>,
+        comment: &Comment,
+    ) -> Result<(), Why> {
+        let seen = self.types.prop_type(prop);
+        let of = match seen.head {
+            Head::Named(symbol, _) => Some(symbol),
+            _ => seen.name,
+        };
+        let at = At {
+            way: Way::In,
+            name,
+            is_top: false,
+        };
+        let crossed = self.json(of.map_or("", |of| of.name), None, at)?;
+        let field = Field {
+            name: prop.name.clone().into_owned(),
+            can_leave_out: prop.is_optional,
+            ty: if prop.is_optional {
+                Type::Optional(Box::new(crossed.ty))
+            } else {
+                crossed.ty
+            },
+            docs: self.with_says(comment, crossed.says.as_deref(), &prop.name),
+        };
+        if let Thing::Struct(data) = &mut self.things[index] {
+            data.fields.push(field);
+        }
+        self.rich.insert(index);
+        Ok(())
+    }
+
+    /// The words about a field, and what somebody has to know who gives it.
+    fn with_says(&self, comment: &Comment, says: Option<&str>, name: &str) -> String {
+        let docs = comment.text(self.docs);
+        let Some(says) = says.filter(|_| self.docs != Docs::None) else {
+            return docs;
+        };
+        let says = says.replace('$', name);
+        // Only if nobody has said it already.
+        match &*docs {
+            "" => says,
+            docs if docs.contains(['`', '\'']) && !says.contains("JSON") => docs.to_owned(),
+            docs => format!("{docs}\n\n{says}"),
+        }
     }
 
     fn field(
@@ -1700,18 +1872,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if prop.is_optional || self.is_any(&crossed.ty) {
             crossed = crossed.optional();
         }
-        let mut docs = comment.text(self.docs);
-        if let (Some(says), true) = (&crossed.says, self.docs != Docs::None) {
-            let says = says.replace('$', &prop.name);
-            // Only if nobody has said it already.
-            if !docs.contains('`') && !docs.contains('\'') {
-                docs = if docs.is_empty() {
-                    says
-                } else {
-                    format!("{docs}\n\n{says}")
-                };
-            }
-        }
+        let docs = self.with_says(comment, crossed.says.as_deref(), &prop.name);
         let field = Field {
             name: prop.name.clone().into_owned(),
             can_leave_out: matches!(crossed.ty, Type::Optional(_)) && prop.is_optional,

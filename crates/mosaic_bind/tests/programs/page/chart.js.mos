@@ -1,6 +1,7 @@
 import chart_js.{
   chart_destroy, chart_get_dataset_meta, chart_get_visible_dataset_count, chart_register, chart_set_dataset_visibility,
   chart_to_base64_image, chart_update, chart_width, js_value, new_chart, registerables, ChartConfiguration, ChartData,
+  ChartOptions, DeepPartialAnimation,
 }
 
 func run_chart() -> string {
@@ -9,7 +10,12 @@ func run_chart() -> string {
   let line = js_value("""{"type": "line", "label": "b", "data": [2, 2, 2]}""")
   let labels = [js_value("1"), js_value("2"), js_value("3")]
   let data = ChartData(labels: labels, datasets: [bars, line])
-  let chart = new_chart("canvas", ChartConfiguration(type: "bar", data: data))
+  let options = ChartOptions(
+    responsive: false,
+    animation: DeepPartialAnimation(duration: 0.0),
+    scales: ["y": js_value("""{"beginAtZero": true}""")],
+  )
+  let chart = new_chart("canvas", ChartConfiguration(type: "bar", data: data, options: options))
   let before = chart_get_visible_dataset_count(chart)
   chart_set_dataset_visibility(chart, 1, false)
   chart_update(chart, "none")
