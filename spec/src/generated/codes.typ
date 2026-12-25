@@ -19,7 +19,7 @@
   ("files.save_as", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("float.parse", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("gpu.too_long", false, [Only in the design, in #raw("gpu.md"), for something that this text doesn't cover.]),
-  ("gpu.unsupported", false, []),
+  ("gpu.unsupported", false, [The function #raw("pixel") of a #raw("draw") runs on the graphics card, for each pixel anew, and so does everything that it calls. There are numbers, #raw("bool"), #raw("Color"), enums whose cases hold nothing, structs and tuples of these, lists whose number of items is known, and #raw("for"). There is no #raw("while"), no function that calls itself, no text and nothing that grows. What is behind an effect can only be asked for a color.]),
   ("image.broken", false, []),
   ("image.missing", false, []),
   ("language.plain", false, [Only in the design, in #raw("languages.md"), for something that this text doesn't cover.]),
@@ -67,6 +67,7 @@
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),
   ("test.picture", false, []),
   ("test.slow", false, []),
+  ("text.cells", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("type.whole_division", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("view.announced", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
 )
