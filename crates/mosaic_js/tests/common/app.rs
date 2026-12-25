@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use mosaic_base::json::Json;
-use mosaic_check::{check, load, start};
+use mosaic_check::{Project, check, load, start};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
@@ -23,12 +23,18 @@ pub fn repository() -> &'static Path {
     own.ancestors().nth(2).expect("crates/mosaic_js")
 }
 
-/// Compiles a file or the folder of a package, given from the folder of the project, and writes what a browser needs.
+/// Compiles a file or the folder of a package, given from the folder of the project, and writes what a browser needs. `std` is the library alone.
 pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
     let (program, output) = compile(path, entry, is_dev);
     let kind = if *entry == Entry::App { "app" } else { "tests" };
     let level = if is_dev { "dev" } else { "release" };
-    let folder = super::folder(&format!("{kind}_{level}/{}", path.replace(['/', '.'], "_")));
+    // Tests that run at the same time can build the same program.
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("main")
+        .replace("::", "_");
+    let path = path.replace(['/', '.'], "_");
+    let folder = super::folder(&format!("{kind}_{level}/{test}/{path}"));
     for file in &output.files {
         let to = folder.join(&file.path);
         std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
@@ -43,7 +49,10 @@ pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
 /// The same without files.
 pub fn compile(path: &str, entry: &Entry, is_dev: bool) -> (Program, Output) {
     let file = repository().join(path);
-    let project = load(file.to_str().expect("a path that is text")).project;
+    let project = match path {
+        "std" => Project::new(),
+        _ => load(file.to_str().expect("a path that is text")).project,
+    };
     let mut checked = check(&project);
     let is_app = *entry == Entry::App;
     if is_app {

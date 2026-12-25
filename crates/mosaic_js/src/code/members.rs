@@ -132,6 +132,7 @@ impl<'p> Gen<'p> {
             asks_theme: Cell::default(),
             services: RefCell::default(),
             followed: RefCell::default(),
+            seen: RefCell::default(),
         };
         let body = Body {
             owner: Some(owner.into()),
@@ -280,8 +281,12 @@ impl<'p> Gen<'p> {
                     false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),
                 };
                 self.declare_functions();
-                self.out.extend(stmts);
                 let var = self.changing_var(name);
+                let (stmts, value) = match self.lasting(comp, id) {
+                    Some(shape) => (Vec::new(), self.kept_state(name, &shape, var, stmts, value)),
+                    None => (stmts, value),
+                };
+                self.out.extend(stmts);
                 self.out.push(Stmt {
                     kind: Stmt::variable(var, Some(value)).kind,
                     at: cell.span,
@@ -457,10 +462,18 @@ impl<'p> Gen<'p> {
 
     /// The holder of a context's value for an owner.
     pub(super) fn context(&mut self, owner: js::Expr, id: ContextId) -> js::Expr {
+        // Also where nothing in the program provides it.
+        self.uses(crate::runtime::Part::SCOPE);
         let context = &self.program.contexts[id];
         let name = self.context_name(id);
         let found = js::Expr::Member(Box::new(owner.member("_scope")), name, false);
-        let default = self.outside(|g| g.code(None, &context.default, Want::Keep));
+        let (mut stmts, mut default) =
+            self.outside(|g| g.apart(|g| g.code(None, &context.default, Want::Keep)));
+        if !stmts.is_empty() {
+            stmts.push(Stmt::new(Js::Return(Some(default))));
+            let compute = js::Func::arrow(Vec::new(), stmts).into();
+            default = js::Expr::call(compute, Vec::new(), context.span);
+        }
         let holder = js::Expr::Object(vec![js::tree::Prop::Named(Name::new("_v"), default)]);
         js::Expr::binary(Binary::Or, found, holder)
     }

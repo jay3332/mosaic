@@ -1,6 +1,6 @@
 //! What is written for a few small pages, word for word.
 
-use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
+use mosaic_abi::{Align, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
 use mosaic_ir::builder::{boolean, color, float, int, make, string};
 use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
@@ -436,6 +436,24 @@ fn values_that_are_missing_are_those_of_mosaic() {
         unset,
         [(&variable, true, "cover"), (&variable, true, "solid")]
     );
+
+    // Without a thickness an icon has that of its data, so nothing about it is said then.
+    let mut css = Css::new(&program, Options::default());
+    let thick = style(vec![(PropId::StrokeWidth, StyleValue::Slot(0))], vec![]);
+    let view = css.view(
+        NodeKind::Icon,
+        (&thick, &[slot]),
+        None,
+        Meaning::default(),
+        "view",
+    );
+    css.put_in_window(view);
+    let sheet = css.finish();
+    let [toggle] = sheet.views[view].toggles.as_slice() else {
+        panic!("{:?}", sheet.views[view].toggles);
+    };
+    let rule = format!(".{}{{stroke-width:", toggle.class);
+    assert!(own(&sheet).contains(&rule), "{}", own(&sheet));
 }
 
 /// The height of an icon that is as wide as what it is in comes from `::before`, and that has to know the size too when a condition brings it.
@@ -502,4 +520,26 @@ fn a_ring_can_be_clear_in_one_theme_only() {
     // The first rule is for light pages only.
     let rules = ".a{--ring:red}}@media(prefers-color-scheme:dark){.a{outline-color:#0000}}";
     assert!(own(&text).ends_with(rules), "{}", own(&text));
+}
+
+/// The value of a token can be all in a page that depends on the direction.
+#[test]
+fn a_token_can_depend_on_the_direction() {
+    let origins = [Align::TopStart, Align::TopEnd].map(|align| variant(align as u32, Vec::new()));
+    let program = program(&[("origin", origins)]);
+    let origin = vec![(PropId::TransformOrigin, StyleValue::Token(TokenId(0)))];
+    let style = Style {
+        base: origin,
+        rules: Vec::new(),
+    };
+    let views = [(NodeKind::Column, style)];
+    let mirrored = Options {
+        can_mirror: true,
+        ..Options::default()
+    };
+    let text = sheet(&program, mirrored, &views);
+    let rule = "[dir=rtl]{--dir:-1;";
+    assert!(own(&text).contains(rule), "{}", own(&text));
+    let text = sheet(&program, Options::default(), &views);
+    assert!(!own(&text).contains("--dir"), "{}", own(&text));
 }

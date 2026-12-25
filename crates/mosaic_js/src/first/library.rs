@@ -712,17 +712,11 @@ impl<'a> Browser<'a> {
             "parseInt" => {
                 let text = first.map(|v| self.text(v)).transpose()?.unwrap_or_default();
                 let text = text.trim_start();
-                let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
-                let count = digits.bytes().take_while(u8::is_ascii_digit).count();
-                let end = text.len() - digits.len() + count;
-                if args.len() > 1 || digits.starts_with("0x") {
-                    return asks("a number in another base");
+                let base = args.get(1).map(|v| self.number(v)).transpose()?;
+                match whole(text, base.unwrap_or(0.0)) {
+                    Some(number) => V::Num(number),
+                    None => return asks("a long number in another base"),
                 }
-                V::Num(if count == 0 {
-                    f64::NAN
-                } else {
-                    text[..end].parse().unwrap_or(f64::NAN)
-                })
             }
             "parseFloat" => {
                 let text = first.map(|v| self.text(v)).transpose()?.unwrap_or_default();
@@ -787,5 +781,40 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
         "imul" => f64::from(int32(x).wrapping_mul(int32(y))),
         "clz32" => f64::from((int32(x) as u32).leading_zeros()),
         _ => return None,
+    })
+}
+
+/// `parseInt`. `None` if the number has to be rounded, which only base 10 does here.
+fn whole(text: &str, base: f64) -> Option<f64> {
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let in_16 = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"));
+    let (digits, base) = match (in_16, base as u32) {
+        (Some(digits), 0 | 16) => (digits, 16),
+        (_, 0) => (digits, 10),
+        (_, base) => (digits, base),
+    };
+    if !(2..=36).contains(&base) {
+        return Some(f64::NAN);
+    }
+    let count = digits.bytes().take_while(|b| char::from(*b).is_digit(base));
+    let digits = &digits[..count.count()];
+    let number = if digits.is_empty() {
+        f64::NAN
+    } else if base == 10 {
+        digits.parse().unwrap_or(f64::NAN)
+    } else {
+        let values = digits.chars().filter_map(|c| c.to_digit(base));
+        let number = values.fold(0.0, |sum, digit| sum * f64::from(base) + f64::from(digit));
+        if number > 9_007_199_254_740_991.0 {
+            return None;
+        }
+        number
+    };
+    Some(if text.starts_with('-') {
+        -number
+    } else {
+        number
     })
 }

@@ -487,3 +487,149 @@ test "a function that shows views is given again when something else has changed
   view.find(.button, "more").click()
   expect view.text.contains("number 1\nnumber 2\nnumber 3\nlarge 7")
 }
+
+component Panel {
+  property name: string
+  property children: View
+  Row { name; children }
+}
+
+component Called {
+  property what: () -> View
+  Column { what() }
+}
+
+component Kept {
+  state names = ["a", "b"]
+  state open = false
+  let all = names
+  let loud = all.map(name => "$name!")
+  Column {
+    Button(on click => names.push("c")) { "in a button ${all.count}" }
+    Button(on click => open = !open) { Row { Box { "deep ${loud.first.or("")}" } } }
+    Panel("given ${all.count}") { "in a panel ${all.count}" }
+    Called(what: () => Text("from a function ${loud.count}"))
+    if open {
+      let here = all.count + 1
+      Button(on click => names = []) { "in a block $here ${all.count}" }
+      for name in names {
+        let long = "$name$here"
+        Panel(name) { "in a list ${long.count}" }
+      }
+    }
+  }
+}
+
+test "the content of a component reads a `let` that changes" {
+  let view = render Kept()
+  print(view.text)
+  for i in 0..3 {
+    view.find_all(.button)[i].click()
+    print(view.text)
+  }
+}
+
+theme Tower { space { md = 14px } }
+theme Wide { space { md = 30px } }
+
+component Aware {
+  property name: string
+  property size: px = space.md
+  property children: View? = none
+  computed inside = space.md
+  watch inside { print("$name is $inside now") }
+  Row(on click => print("$name $inside $size ${look.dark}")) { "$name $inside"; if let some = children { some } }
+}
+
+component Themes {
+  state at = 0
+  Column {
+    Aware("a", size: space.md, theme: if at == 0 { Tower } else if at == 1 { Wide.dark } else { Tower.dark })
+    Aware("b", theme: Tower) { Aware("c", size: space.md); Aware("d", theme: Wide) }
+    Aware("e")
+    if at > 0 { Aware("f", theme: Wide) }
+    Button("Next", on click => at += 1)
+  }
+}
+
+test "the theme that a component is given is there for its own code" {
+  let view = render Themes()
+  for _ in 0..3 {
+    print(view.text)
+    for part in view.find_all(.button) { part.click() }
+  }
+}
+
+component Pressed {
+  state rows = [1, 2, 3]
+  Column(pad: space.md, on pointer_down(p) => print("around ${p.clicks}"), on key(k) => print("${k.named.name} ${k.text}")) {
+    Box(id: "in", width: 120px, height: 40px, on double_click(_) => print("twice"), on hover(inside) => print("hover $inside"), on drag(d) => print(d.phase.name))
+    Box(id: "still", width: 200px, height: 60px, label: "still", on click => print("still"))
+    for row in rows key row {
+      Checkbox(label: "row", value: false, on focus => print("focus $row"), on change(_) => rows[0] += 10)
+    }
+    Button("Off", disabled: true, on click => print("off"))
+    Button("End", on focus => print("focus end"), on click => print("end"))
+  }
+}
+
+test "presses are counted, and a drag can leave what it began on" {
+  let view = render Pressed()
+  view.by_id("in").double_click()
+  view.by_id("in").double_click()
+  view.by_id("in").drag(by: Point(30px, 0px))
+  view.by_id("in").drag(by: Point(100px, 0px))
+  view.by_id("in").hover()
+  view.by_id("still").drag(by: Point(0px, 10px))
+  view.by_id("still").drag(by: Point(0px, 100px))
+}
+
+test "Tab goes on where the focus was" {
+  let view = render Pressed()
+  view.find_all(.checkbox)[0].click()
+  view.press(.tab)
+  view.find_all(.checkbox)[0].click()
+  view.press(.tab, Modifiers(shift: true))
+  view.find(.button, "Off").click()
+  view.press(.tab)
+  view.find(.button, "Off").click()
+  view.press(.tab, Modifiers(shift: true))
+  view.type("a👍🏽")
+}
+
+component Asked {
+  state open = false
+  Column {
+    Button("Ask", on click => open = true)
+    if open {
+      Layer(anchor: .window_top, modal: true, on dismiss => open = false) {
+        Column(on focus => print("goes in"), on blur => print("goes out")) { Button("Yes", on click => open = false) }
+      }
+    }
+  }
+}
+
+test "a layer that is still there at the end gives nothing back" {
+  let view = render Asked()
+  view.find(.button, "Ask").click()
+  view.find(.button, "Yes").click()
+  view.find(.button, "Ask").click()
+}
+
+component Counted {
+  state from: int64 = 2
+  state to: int64 = 4
+  Column {
+    for n in from..<to { Text("n $n") }
+    for n in from..to key n { Text("k $n") }
+    for n in 0..<to { Text("z $n") }
+    Button(on click { from -= 1; to += 1 }) { "More" }
+  }
+}
+
+test "a view for each number of a range of int64" {
+  let view = render Counted()
+  print(view.text)
+  view.find(.button).click()
+  print(view.text)
+}
