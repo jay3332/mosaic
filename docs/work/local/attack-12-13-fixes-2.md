@@ -1,6 +1,6 @@
 # Serious findings about text and input
-Status: working
-Updated: 2026-12-25 21:10 UTC
+Status: ready
+Updated: 2026-12-25 21:43 UTC
 Paths: `crates/mosaic_scene/src/{input,access,paint,present,scene,geometry}`, `crates/mosaic_interp/src/runtime/events.rs`, `crates/mosaic_interp/src/testing/hands.rs`, `crates/mosaic_check/src/body/view/text.rs`, `crates/mosaic_check/src/comps/rules/labels.rs`, tests beside them, chapter 13
 
 From [chapter-12-13.md](../findings/chapter-12-13.md), what the list in [`attack-12-13-fixes`](attack-12-13-fixes.md) left.
@@ -28,7 +28,11 @@ Each has its sentence in chapter 13 and a test: `mosaic_scene/src/tests` and `mo
 
 ## How it was tested
 
-RESULTS
+- All tests of `mosaic_check`, `mosaic_scene` and `mosaic_interp` before the shared branch was taken in: 1,080 pass, 3 fail. One was an example that the new rule about names found (`ports/sqlime`, corrected). The other two failed on the shared branch as well.
+- With the shared branch of 21:30 UTC: the unit tests of the three crates, the components and `library` of `mosaic_interp`, and `library` of `mosaic_check`: all pass but `what_nobody_uses_may_be_impossible`, which `attack-fix-2` corrects. `golden` and `examples` passed with the shared branch of 20:55. Clippy says nothing about the three crates.
+- Not run: `mosaic_prove`, `mosaic_js`, `mosaic_c`, `mosaic_tools`, `mosaic_cli`, `mosaic_lsp`, the ports' own tests, and anything on Linux or Windows.
+
+Two tests of the shared branch that failed here are corrected: `names_of_files` wrote `B.md` and `b.md` into one folder, which are one file on macOS, and `stops.mos` expected texts on one line to be read as two.
 
 ## Questions
 
