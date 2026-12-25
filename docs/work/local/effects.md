@@ -1,6 +1,6 @@
 # Effects: `pixel` in the program, the scene, the interpreter and both painters
 Status: ready
-Updated: 2026-12-25 06:50 UTC
+Updated: 2026-12-25 06:55 UTC
 Paths: `mosaic_ir` (views), `mosaic_check/src/shaders.rs` and its cases, `mosaic_scene` (painting), `mosaic_interp` (pixels, frames, drawing), `mosaic_paint`, `mosaic_gpu`, `mosaic_shader`, `mosaic_compute`, chapters 11 and 17, `gpu.md`, `examples/glass.mos`
 
 ## Done
@@ -50,13 +50,14 @@ On an Apple M1 Max, after the shared branch at `abdc710d` was taken in. "Before"
 | `mosaic_js` (`--lib`) | 37 | 5 | four of `css::rules`, `parts_are_those_of_the_runtime` |
 | `mosaic_c` (`--lib`) | 15 | 0 | |
 
+- Then I took in `28728d8d`. There everything compiles, and these ran again: `mosaic_shader` 26 passed, `mosaic_gpu` 67, `mosaic_compute` 27, `mosaic_paint` 134, `mosaic_interp` 152 with `seams` failing as before, and of `mosaic_check` the tests of the library and the cases of `drawing`, 5. The other suites of the table didn't run again.
 - `mosaic_rt`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_preview` and `mosaic_cli` were compiled with their tests, which didn't run.
 - **Both painters**: 20 pictures with shaders are compared, also turned, clipped, in layers and with pictures that are read. No channel is off by more than 2 of 255.
 - **Kernels** with whole lists run on Metal against the interpreter. Their GLSL and WGSL were only read by `naga`, and ran on no driver. `clipPath` in JavaScript was only checked for its syntax.
 - `check_grammar.py`, `diagnostics.py --check` and `properties.py --check` have no problems, and the specification compiles.
 
 ## Questions
-1. 149 says that `image.pixels` also takes a `List<float32>`. I made `image.values(numbers, width: …)` of it: in `image.pixels([255, 0, 0, 255], width: 1)` nothing would say which of the two lists is meant. Is that right?
+None. The one about `image.values(numbers, width: …)` in the place of a second `image.pixels` is answered: yes.
 
 ## To go on
 Nothing of the task itself is missing. What could follow:
@@ -69,5 +70,6 @@ Nothing of the task itself is missing. What could follow:
 - **Interface in C**: `mos_canvas_clip_rect` and `mos_canvas_clip_path` stand for `mos_canvas_clip`, and `mos_canvas_fill_path` has the rule. In JavaScript `fillPath` has it as well, and there is `clipPath`.
 - **Windows with the interpreter**: give `Options.shaders = Some(&mosaic_gpu::SHADERS)`, and `Renderer::stops()` to `Runtime::shader_stopped`.
 - A `theme:` on a view or a component changes nothing in the IR.
+- **The shell on the Mac** didn't compile with `accent` and `text_scale` in `Appearance`. It has their defaults now, so `accent` is `none` there until somebody reads `NSColor.controlAccentColor`.
 - One of 20,000 random pictures (seed 12143) is different on the card, because of a strong `backdrop_blur` that was there before.
 
