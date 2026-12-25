@@ -186,20 +186,15 @@ impl Job {
                         let mut out = vec![0; self.kernel.shader.result];
                         (self.kernel.reference)(at..at + 1, columns, &mut out)
                     });
+                    let Err((at, code)) = stop else {
+                        // The card has 32 bits for numbers with a point, and rounds in another way. What the processor gives is right.
+                        all.report(format!("only the card stopped: item {at}, reason {why}"));
+                        self.kernel.is_unfit.set(true);
+                        self.fall_back();
+                        continue;
+                    };
                     self.phase = Phase::Done;
-                    return Err(match stop {
-                        Err((at, code)) => Error::Stopped {
-                            at,
-                            code,
-                            place: Place::Processor,
-                        },
-                        // Floating-point numbers that are rounded in another way.
-                        Ok(()) => Error::Stopped {
-                            at,
-                            code: why,
-                            place: Place::Card,
-                        },
-                    });
+                    return Err(Error::Stopped { at, code });
                 }
                 Phase::Bring(data) => {
                     let data = data.clone();
@@ -327,11 +322,7 @@ impl Job {
         let time = clock() - before;
         if let Err((at, code)) = done {
             self.phase = Phase::Done;
-            return Err(Error::Stopped {
-                at,
-                code,
-                place: Place::Processor,
-            });
+            return Err(Error::Stopped { at, code });
         }
         let each = time / count as f64;
         if threads > 1 {
@@ -374,7 +365,7 @@ impl Job {
                 let why = answer.words.first().copied().unwrap_or(0);
                 if why & 7 == TOO_LONG {
                     // Of the items on the processor, the first one that stops is the right one, too.
-                    self.kernel.is_long.set(true);
+                    self.kernel.is_unfit.set(true);
                     self.fall_back();
                 } else {
                     self.phase = Phase::Stopped(at, why);

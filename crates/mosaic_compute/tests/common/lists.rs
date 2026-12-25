@@ -124,14 +124,10 @@ pub async fn the_first_item_that_stops(
             assert!(all.iter().all(|x| *x == 2));
             return;
         }
-        let (at, place) = (first as usize, Place::Processor);
+        let at = first as usize;
         assert_eq!(
             result.err(),
-            Some(Error::Stopped {
-                at,
-                code: 42,
-                place
-            }),
+            Some(Error::Stopped { at, code: 42 }),
             "{name}"
         );
     }
