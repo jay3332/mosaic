@@ -296,7 +296,7 @@ impl Walk<'_, '_> {
                         let methods = &log.points[point].methods;
                         !methods.is_empty() && !methods.iter().any(|f| is_clock(program, *f))
                     }
-                    Waits::Outside | Waits::Tasks => false,
+                    Waits::Outside | Waits::Work | Waits::Tasks => false,
                 }
             }
             Cause::Answer | Cause::Outside => false,

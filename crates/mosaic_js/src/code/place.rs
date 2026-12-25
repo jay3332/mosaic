@@ -184,6 +184,7 @@ impl<'p> Gen<'p> {
                 | ExprKind::Reload(_)
                 | ExprKind::Spawn(_)
                 | ExprKind::Await(_)
+                | ExprKind::Background(..)
                 | ExprKind::Closure(..) => false,
                 _ => true,
             };

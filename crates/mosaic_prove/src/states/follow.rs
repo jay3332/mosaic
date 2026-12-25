@@ -275,6 +275,7 @@ impl Follow {
             Waits::Time => "time",
             Waits::Tasks => "other tasks",
             Waits::Outside => "something outside",
+            Waits::Work => "work in the background",
             Waits::Service => "a service",
         };
         if waits != Waits::Service {
@@ -537,6 +538,8 @@ impl Effects for Follow {
             m.arrive(&now);
             return match waits {
                 Waits::Tasks => m.any("what a task gives", ret),
+                // What it was given can't have changed since.
+                Waits::Work => value,
                 _ => {
                     let path = self.name("answer");
                     let value = m.outside_value(&path, ret);
@@ -545,7 +548,7 @@ impl Effects for Follow {
                 }
             };
         }
-        if matches!(waits, Waits::Time | Waits::Outside) {
+        if matches!(waits, Waits::Time | Waits::Outside | Waits::Work) {
             self.log(m, Act::Wait(point));
             m.cut();
             return Value::Void;
@@ -662,6 +665,7 @@ pub(super) fn is_quiet(program: &Program, code: Code<'_>) -> bool {
         | ExprKind::Reload(_)
         | ExprKind::Await(_)
         | ExprKind::Spawn(_)
+        | ExprKind::Background(..)
         | ExprKind::MakeService(..)
         | ExprKind::CallValue(..) => true,
         ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
@@ -727,7 +731,10 @@ impl visit::read::Visitor for Finder<'_> {
             return;
         }
         match &e.kind {
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
+            ExprKind::Call(func, ..)
+            | ExprKind::CallMut(func, ..)
+            | ExprKind::Closure(func, _)
+            | ExprKind::Background(func, _) => {
                 self.func(*func);
             }
             _ => {}

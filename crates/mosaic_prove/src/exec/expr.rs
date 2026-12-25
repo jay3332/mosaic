@@ -244,6 +244,18 @@ impl Machine<'_> {
                     frame.scope.clone(),
                 )))
             }
+            ExprKind::Background(func, captures) => {
+                let captures = self.all(captures, frame);
+                if is_false(&self.path) {
+                    return Value::Void;
+                }
+                // It has the values of now, so it gives the same as if it ran here. It stops for the same values, too.
+                let value = self.call_with(*func, &captures, Vec::new(), None).0;
+                self.waits = Some(Waits::Work);
+                value
+            }
+            // It is always right that nothing is known: the work computes the same itself.
+            ExprKind::Known(_) => Value::none(),
             ExprKind::Block(stmts, value) => self.block(stmts, value.as_deref(), frame),
             ExprKind::If(cond, then, otherwise) => {
                 let when = self.on_side(None, |m| m.condition(cond, frame));
