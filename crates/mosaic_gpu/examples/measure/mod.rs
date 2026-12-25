@@ -1,8 +1,8 @@
 //! What the examples of `mosaic_gpu`, `mosaic_3d` and `mosaic_compute` measure with.
 //!
 //! The clock on the wall also counts the way to a card and back, and every pause that the system makes. What a card does is timed by the card itself
-//! where the driver has a way to ask for that: [`Timer`]. A card also changes its frequency with what there is to do, so that the same work can take ten
-//! times as long when there is little of it: [`Watch`] says how fast it was.
+//! where the driver has a way to ask for that: [`Timer`]. Other programs that use the card at the same time still make everything slower, so [`Watch`] says
+//! whether there were any.
 #![allow(dead_code)]
 
 use std::fmt;
@@ -210,86 +210,114 @@ mod timer {
     }
 }
 
-/// What `nvidia-smi` saw at a moment: megahertz, percent of the time that the card was busy with anything, and its state, where P0 is the fastest.
-struct Look {
-    at: Instant,
-    clock: f64,
-    busy: f64,
-    state: String,
+/// What `nvidia-smi` saw.
+#[derive(Default)]
+struct Seen {
+    /// Megahertz, and the state of the card, where P0 is the fastest.
+    clocks: Vec<(Instant, f64, String)>,
+    /// Percent of a second that the card worked for another program.
+    others: Vec<(Instant, f64)>,
 }
 
-/// Looks ten times in a second how fast the card is. Only cards of NVIDIA say that, and without one there is nothing to see.
+/// Looks at the card while something is measured. Only cards of NVIDIA can be seen in this way.
+///
+/// The frequency is that of the moment of a look, which is mostly between two pieces of work: a card that has little to do seems slower than it is.
 pub struct Watch {
-    child: Option<Child>,
-    seen: Arc<Mutex<Vec<Look>>>,
+    children: Vec<Child>,
+    seen: Arc<Mutex<Seen>>,
 }
 
 impl Watch {
     pub fn new() -> Self {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut child = Command::new("nvidia-smi")
-            .args(["-i", "0", "-lms", "100"])
-            .arg("--query-gpu=clocks.gr,utilization.gpu,pstate")
-            .arg("--format=csv,noheader,nounits")
+        let mut watch = Self {
+            children: Vec::new(),
+            seen: Arc::default(),
+        };
+        let clocks = "-lms 100 --query-gpu=clocks.gr,pstate --format=csv,noheader,nounits";
+        watch.follow(clocks, |seen, line| {
+            if let Some((clock, state)) = line.split_once(", ")
+                && let Ok(clock) = clock.parse()
+            {
+                seen.clocks.push((Instant::now(), clock, state.into()));
+            }
+        });
+        // The number of the card, that of the process, its kind, and how much of the last second the card worked for it.
+        let own = std::process::id().to_string();
+        watch.follow("pmon -s u -d 1", move |seen, line| {
+            let parts: Vec<_> = line.split_whitespace().collect();
+            if let &[_, process, _, busy, ..] = &parts[..]
+                && process != own
+                && let Ok(busy) = busy.parse()
+                && busy > 0.0
+            {
+                seen.others.push((Instant::now(), busy));
+            }
+        });
+        watch
+    }
+
+    /// Takes the lines that `nvidia-smi` writes until this ends.
+    fn follow(&mut self, arguments: &str, mut take: impl FnMut(&mut Seen, &str) + Send + 'static) {
+        let child = Command::new("nvidia-smi")
+            .args(arguments.split(' '))
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()
-            .ok();
-        if let Some(out) = child.as_mut().and_then(|child| child.stdout.take()) {
-            let seen = seen.clone();
-            // It ends with the other program.
+            .spawn();
+        let Ok(mut child) = child else { return };
+        if let Some(out) = child.stdout.take() {
+            let seen = self.seen.clone();
             std::thread::spawn(move || {
                 for line in BufReader::new(out).lines().map_while(Result::ok) {
-                    let parts: Vec<_> = line.split(',').map(str::trim).collect();
-                    if let &[clock, busy, state] = &parts[..]
-                        && let (Ok(clock), Ok(busy), Ok(mut seen)) =
-                            (clock.parse(), busy.parse(), seen.lock())
-                    {
-                        seen.push(Look {
-                            at: Instant::now(),
-                            clock,
-                            busy,
-                            state: state.into(),
-                        });
+                    if let Ok(mut seen) = seen.lock() {
+                        take(&mut seen, &line);
                     }
                 }
             });
         }
-        Self { child, seen }
+        self.children.push(child);
     }
 
-    /// The clock and the state since then, for a table.
+    /// What there was since then, in words.
     pub fn since(&self, start: Instant) -> String {
         let Ok(seen) = self.seen.lock() else {
             return String::new();
         };
-        let (mut clock, mut busy) = (Samples::default(), Samples::default());
+        let mut clock = Samples::default();
         let mut states: Vec<&str> = Vec::new();
-        for look in seen.iter().filter(|look| look.at > start) {
-            clock.add(look.clock);
-            busy.add(look.busy);
-            if !states.contains(&&look.state[..]) {
-                states.push(&look.state);
+        for (_, megahertz, state) in seen.clocks.iter().filter(|(at, ..)| *at > start) {
+            clock.add(*megahertz);
+            if !states.contains(&&state[..]) {
+                states.push(state);
             }
         }
         if clock.len() == 0 {
-            return String::new();
+            return "nobody has looked at the card".into();
         }
         states.sort_unstable();
+        let mut others = Samples::default();
+        for (_, busy) in seen.others.iter().filter(|(at, _)| *at > start) {
+            others.add(*busy);
+        }
+        let others = match others.len() {
+            0 => "no other program used it".into(),
+            count => format!(
+                "other programs were seen {count} times, with {:.0}% of a second at most",
+                others.at(1.0)
+            ),
+        };
         format!(
-            "{:.0} MHz ({:.0}-{:.0}), {}, {:.0}% busy",
+            "{:.0} MHz ({:.0}-{:.0}), {}; {others}",
             clock.middle(),
             clock.at(0.0),
             clock.at(1.0),
-            states.join(" "),
-            busy.middle()
+            states.join(" ")
         )
     }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        if let Some(child) = &mut self.child {
+        for child in &mut self.children {
             // It may have ended by itself.
             let _ = child.kill();
             let _ = child.wait();
