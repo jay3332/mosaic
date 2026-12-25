@@ -121,9 +121,11 @@ impl<'p> Gen<'p> {
         }
         let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
         if captures.is_empty() {
-            let is_written = matches!(func.body, FuncBody::Expr(_));
-            if is_written && !needs_owner && !(outlives && self.reads_changing(id)) {
-                return self.func_var(id).into();
+            if !needs_owner && matches!(func.body, FuncBody::Expr(_)) {
+                return match outlives && self.reads_changing(id) {
+                    true => self.wrapper(id).into(),
+                    false => self.func_var(id).into(),
+                };
             }
             if matches!(func.body, FuncBody::Extern(..)) {
                 return self.func_var(id).into();
