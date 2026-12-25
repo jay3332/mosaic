@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 09:18 UTC
+Updated: 2026-12-25 09:26 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -101,10 +101,7 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 - `mosaic_cli`: 51 tests pass. 7 of them run `tree` in temporary folders, one on all 35 examples: each has a tree, or as many errors as `check` reports. 9 of the ports have errors on the shared branch.
 - By hand: every example, 16 components of `std/ui`, loops without an end, a list of 20,000 rows, a view that is a million px high.
 - **`try`**: 5 tests in `stage/trying/tests.rs`, and 8 that run `mosaic try` in `crates/mosaic_cli/tests/program/trying.rs`. One of these plays 12 stories of people on 11 examples: counter, todo, settings (two), sketch, pomodoro, chat, mail, board, sheet, player and notes. All pass.
-- **The joined state at `95c186f7`**, 08:55 UTC: `mosaic_cli` passes all 72 tests of `program` and 30 of 31 of `terminal`. `mosaic_tools` passes 160 of 164 and the 9 of the documentation. Clippy and the format of `mosaic_tools`, `mosaic_cli` and `mosaic_interp` are clean. `mosaic_interp` passed all its tests at `aa6dae1f`, and wasn't run after that.
-- **Red at `95c186f7`**, none of them about `try`, and none was run on the shared branch by itself:
-  - `gallery::sizes` in `terminal`: the text on the screen isn't as expected after the size changes. The parts for `run` and `render` changed `mosaic_tui` and these tests, so look there first.
-  - `a_component_has_everything_about_it` and `a_package_comes_before_the_library` in `docs`: they want older sentences about `Button`. `every_component_can_be_shown` in `docs`: `Calendar`, `DetailLayout` and `ListBox` aren't in the gallery. `certain_fixes_do_no_harm_together` in `fix`: "a link with href". This branch changed neither `docs`, `fix` nor `std`.
+- **After the last merge, `008e0d9a4`**, 09:26 UTC: all 72 tests of `program` and all 37 of `stage` pass. The whole of `mosaic_tools` ran last at `13f8ad5d`: 165 of 170. One of the five was `PhotoViewer` in `stage`, which is corrected; the other four are those in `docs` and `fix` below. Clippy and the format of `mosaic_tools`, `mosaic_cli` and `mosaic_interp` were clean at `95c186f7`, and `mosaic_interp` passed all its tests at `aa6dae1f`.
 - `every_example` allows a view without a place now if it can't be seen: the layout of the sections in jetsnack places only one of them.
 - `mosaic_check`: `golden`, `examples` and `lowered` fail. The shared branch at `2a2d88f` fails in `golden` with the same output and in `lowered` at the same place, which was tried there. `examples` was not run there; what it reports are errors in the ports.
 - `mosaic_scene`: 457 tests pass. `mosaic_interp`: all pass but `a_shader_is_painted_without_a_graphics_card` in `sessions`, which stops with "no type Layer". It does the same on the shared branch at `2a2d88f`.
