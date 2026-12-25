@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: handed over
-Updated: 2026-12-25 18:39 UTC
+Updated: 2026-12-25 18:47 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
@@ -13,11 +13,11 @@ All five points are written for all systems and pushed. The shared branch is in 
 | System | Last run of its tests, run 51826036287 on `00ac88caa` |
 | --- | --- |
 | Linux (Ubuntu 26.04), macOS 26, Windows Server 2025, Android 7 and 15 | Green. After it only the test of iOS, the README and this report have changed |
-| iPhone, iPad | **Stopped after 25 minutes, the limit.** The test `testClipboard` hung, see below |
+| iPhone, iPad | **Stopped after 25 minutes, the limit**, so there is no list of what passed. `testClipboard`, `testKeyboard` and `testKeys` hung, see below. `testWindow` didn't run, and on the iPad `testNotifications`, `testPictures` and `testTurning` didn't either |
 
-**What was red on iOS, and why.** The last part of `testClipboard` let another program promise a picture and never give it. The program that read it got its answer, none, at once (seen on the iPhone). But this stayed on the clipboard, and every program with a text field that started after it got no first frame, so `testKeyboard` and `testKeys` failed, too (run 51823302806, both devices). A sample of the hanging program shows the place: `TextView::set_field` calls `becomeFirstResponder`, and there the keyboard of UIKit asks the clipboard whether it has a picture (`_supportsImagePaste`), and waits, for longer than the minute that the test gave it. So the system waits, not our code. Whether a program with a field of UIKit hangs in the same way was not tried.
+**What was red on iOS, and why.** The last part of `testClipboard` let another program promise a picture and never give it. The program that read it got its answer, none, at once (seen on the iPhone). But this stayed on the clipboard, and every program with a text field that started after it got no first frame, so `testKeyboard` and `testKeys` failed, too (run 51823302806, both devices). A sample of the hanging program shows the place: `TextView::set_field` calls `becomeFirstResponder`, and there the keyboard of UIKit asks the clipboard whether it has a picture (`_supportsImagePaste`), and waits: on both devices for four minutes, until the test ended the program. So the system waits, not our code. Whether a program with a field of UIKit hangs in the same way was not tried.
 
-That part of the test is taken out, because it spoils the tests after it. All the rest of `testClipboard` passed on both devices in run 51823302806. `testKeyboard` and `testKeys` passed on the iPhone in run 51820901716, where the test ended before that part.
+That part of the test is taken out, because it spoils the tests after it. **The test without it has not run**, and Swift could not be compiled where it was written. All the rest of `testClipboard` passed on both devices in run 51823302806. `testKeyboard` and `testKeys` passed on the iPhone in run 51820901716, where the test ended before that part.
 
 **The next three steps**
 
@@ -121,7 +121,7 @@ Point 4. In each test another program pastes all forms of what the probe has cop
 | X11, sway, GNOME, KDE | With `xclip`, `wl-copy` and `wl-paste`; GNOME 46 and KWin 5.27 here, GNOME 50.1 and KWin 6.6 on GitHub. In X11 also a program of ours that never answers, stops in the middle, never ends, or says nonsense, and `MULTIPLE`. GNOME keeps a picture after the program has ended. By hand with GTK 3 in X11: text, HTML, files, a picture of 1200 x 900 that is made later, and one of 1.9 MB from there |
 | Windows Server 2025 | With .NET (`System.Windows.Forms.Clipboard`), and with calls of the system, also from a program that promises something and hangs. Tests of the functions give them broken pictures and lists of files. The answer comes after 30 s then, because Windows itself gives up, and meanwhile the window works |
 | macOS 26 | With `NSPasteboard` in JavaScript of `osascript`, also a program that promises something and never gives it: the answer comes after 20 s. What is promised is made on the main thread, because the system asks there |
-| iOS 26 | With `UIPasteboard` in the tests. Looking at the forms asks nobody, reading asks the user once. iOS asks for everything right after the copy, so nothing is made later there. A program that never gives what it has promised: the answer was none, but see *Handed over* |
+| iOS 26 | With `UIPasteboard` in the tests. Looking at the forms asks nobody, reading may ask the user (the tests press "Allow Paste" if it comes, and don't say whether it came). iOS asks for everything right after the copy, so nothing is made later there. A program that never gives what it has promised: the answer was none, but see *Handed over* |
 | Android 7 and 15 | With `ClipboardManager` and `ContentResolver` in the tests: pictures without an end, that never come, or that are none. On Android 7 the system gives nobody the right to read what was copied, so the program gives it to all |
 | Not used | `hello` has 929,440 bytes on Linux instead of 906,496: text alone goes through the same code, with its limits and with pieces in X11. On Windows it has 365,568 instead of 363,008, on Android 580,952 instead of 579,640, on macOS and iOS the same but for 20 bytes. Nothing of it runs |
 
@@ -130,7 +130,7 @@ Point 4. In each test another program pastes all forms of what the probe has cop
 | `cargo clippy -p mosaic_shell --all-targets --no-deps -- -D warnings` | Clean with the shared branch of 17:41 UTC, for Linux, Windows, macOS, iOS and Android. FreeBSD, 32-bit x86, only X11 and only Wayland were checked before that, with the one of 15:51 |
 | `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here | All pass: in two parts, because it takes more than ten minutes, with the shared branch of 15:51 and of 17:05. With the shared branch of 17:41 only `--lib`, `--test forms` and `--test android` ran again, and pass. The last merge changed only how tests say what they leave out |
 | `cargo test -p mosaic_rt --lib`, `cargo test -p mosaic_bundle --lib` | All pass, 31 and 73, with the shared branch of 17:05 and 15:51. The other tests of `mosaic_rt` didn't run after point 4 |
-| `cargo check -p mosaic_preview -p mosaic_tui -p mosaic_rt -p mosaic_bundle --all-targets` | Being compiled when this was written |
+| `cargo check -p mosaic_preview -p mosaic_tui -p mosaic_rt -p mosaic_bundle --all-targets` | Clean, with the shared branch of 17:41 |
 | Left out on GitHub | `text_is_copied_in_kde` (no klipper there; it passes here), a display that goes away in KWin 6.6, and on Windows the Japanese input method in the first round and `compositions`, which is for Wine |
 
 Nobody has tried: the clipboard with programs of Microsoft, Apple or Google, with a real phone, and on Windows 10; what a program on macOS older than 26 gets; a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS; a toast on the screen of Windows, and its buttons.
