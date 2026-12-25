@@ -55,7 +55,7 @@ component GroupPart {
       on click => toggle(),
     ) {
       Icon(
-        .chevron_right,
+        .chevron_forward,
         size: 18px,
         color: color.text_muted,
         rotate: if is_open { 90deg } else { 0deg },

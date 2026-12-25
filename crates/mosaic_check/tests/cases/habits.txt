@@ -812,6 +812,7 @@ func a(x: float, n: int, xs: List<int>, items: List<Item>, s: string) -> float {
 >>   fix (likely): call it on the `List<int>`: 5:12 `reversed(xs)` -> `xs.reversed()`
 >> name.unknown 5:26 `sorted`: there is no name `sorted` here
 >>   note: it is `items.sorted()` in Mosaic
+>>   fix (likely): call it on the `List<int>`: 5:26 `sorted(xs)` -> `xs.sorted()`
 >> name.unknown 6:12 `trim`: there is no name `trim` here
 >>   fix (likely): call it on the `string`: 6:12 `trim(s)` -> `s.trim()`
 >> name.unknown 6:21 `uppercased`: there is no name `uppercased` here
@@ -836,6 +837,7 @@ component Page {
 >> type.unknown_implied 6:28 `web`: `() -> string` has nothing named `.web`
 >>   note: a function without `()` after it isn't called
 >> type.operator 7:8 `system.platform == "web"`: `==` can't compare a `() -> string` with a `string`
+>>   fix (likely): call it: 7:23 `` -> `()`
 >> type.unknown_implied 8:30 `web`: `string` has nothing named `.web`
 >>   fix (likely): texts stand in quotes: 8:29 `.web` -> `"web"`
 >> name.unknown 9:8 `isWeb`: there is no name `isWeb` here
