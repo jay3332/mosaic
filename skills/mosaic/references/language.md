@@ -71,7 +71,9 @@ func first_even(numbers: List<int>) -> int? {
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
 - A lambda has its own copies of the `var`s around it. What it changes for good is a `state`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
+- `text.map(int.parse)` on a `string?` is an `int?`: there is only one "nothing", also when the function gives an optional itself.
 - `xs.find_last(test)`, `Map.from(pairs)`, and `a.union(b)`, `a.intersection(b)`, `a.minus(b)`, `filter`, `map`, `any`, `all` of sets.
+- `var random = Random(seed: 7)`, then `random.int(1, 6)`: the same numbers each time. The service `random` has others each time.
 - `bytes.base64()`, `Bytes.from_base64(text)`, `bytes.hex()`, `Bytes.from_hex(text)`; `text.to_bytes()`, `string.from_bytes(bytes)`.
 - Angles are `deg`: `angle.sin()`, `dy.atan2(dx)`. `angle.radians()` and `deg.radians(x)` are for numbers of radians.
 - `match` takes several values at once, and an optional says "nothing yet". This is a table that people can read:

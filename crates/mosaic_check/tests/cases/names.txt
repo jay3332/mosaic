@@ -245,6 +245,19 @@ func fine(h: Hidden) -> int = h.x
 import json
 func f(n: int) -> string = json.encode(n)
 
+## importing url
+import url
+func f(text: string) -> string = url.encode(text)
+
+## url without import
+func f(text: string) -> string? = url.decode(url.encode(text))
+
+## a value with the name of a module of the library
+func f(url: string) -> string = url.upper()
+func g(url: string) -> string = url.encode(url)
+func h(json: string) -> string = json.encode(json)
+func i(text: string) -> string = text.encode()
+
 ## json without import
 func f(n: int) -> string = json.encode(n)
 

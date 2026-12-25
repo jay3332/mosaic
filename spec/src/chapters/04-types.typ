@@ -258,6 +258,7 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`b.base64()`, `b.hex()`], [bytes as Base64 by RFC 4648, section 4, with `=` at the end, and as two digits for each byte in lower case],
   [`Bytes.from_base64(s)`], [the bytes of a text in Base64, or `none`. It also reads `-` and `_` in place of `+` and `/`, and texts without `=`. It reads no white space, and ignores bits that are left over at the end],
   [`Bytes.from_hex(s)`], [the bytes of a text with two digits for each, in upper or lower case, or `none`],
+  [`url.encode(s)`, `url.decode(s)`], [$s$ as a piece of an address, and the way back, see #sec("async-addresses")],
   [`list.join(p)`], [the texts of a list with $p$ between each two],
 )
 
@@ -327,6 +328,9 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
 #infer(name: "T-None", $Gamma tack code("none") arrow.l.double T#code("?")$)
 
 There are several ways to get at the value: `if let` and `let … else` (#sec("expressions-conditions")), `??`, `?.` and `?` (#sec("expressions-operators")), `match`, and the functions `or`, `map` and `ok_or` of the library.
+
+`x.map(f)` is `none` if $x$ is, and otherwise what $f$ gives for its value. If $f$ gives a `U?`, then so does `map`, and not a `U??`: `words.get(1).map(n => int.parse(n))` is an `int?`, which is `none` without a second word and also if that is no number.
+
 Comparing with `none` doesn't change the type of a name:
 
 #error-rule("type.optional")[A member of `T` is used on a `T?`, or a `T?` is given where a `T` is expected. The message suggests `?.`, `??` or `if let`.]

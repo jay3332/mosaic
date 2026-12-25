@@ -171,6 +171,21 @@ fn bytes() {
 }
 
 #[test]
+fn addresses() {
+    check("url.mos", include_str!("library/url.mos"), "");
+}
+
+#[test]
+fn random() {
+    check("random.mos", include_str!("library/random.mos"), "");
+}
+
+#[test]
+fn optionals() {
+    check("optionals.mos", include_str!("library/optionals.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }

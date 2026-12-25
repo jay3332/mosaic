@@ -431,6 +431,14 @@ impl<'a> Checker<'a> {
             }
             None => {}
         }
+        // `url.encode(url)`: the value has the name of the module, and the nearer name counts.
+        let module = self.text(object);
+        if ["json", "url"].contains(&module) && [sym().encode, sym().decode].contains(&name.name) {
+            self.report(diagnostic.note(format!(
+                "a value here has the name `{module}`, so the `{module}` of the library can't be reached: give the value another name"
+            )));
+            return;
+        }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let used = if values { Use::Member } else { Use::Constant };
