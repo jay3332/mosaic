@@ -502,11 +502,17 @@ struct ContentView: View {
 ---
 1:1 error syntax.component at `struct`: a view is written `component ContentView { … }`
     fix (Certain): make it a component
-2:3 error syntax.attribute at `@State`: `@State` is written `state`
+2:3 error syntax.attribute at `@State private var`: `@State private var` is written `state`
     fix (Certain): write `state`
-2:18 error syntax.missing_value at `var`: `state` needs a value: `private = …`
 3:3 error syntax.component at `var body: some View`: a component shows its views directly in its braces
     fix (Certain): remove what is around them
+---
+component ContentView {
+  state count = 0
+  
+    Text("Hi")
+  
+}
 
 === interface with fields
 interface Props { title: string; size?: int; }
