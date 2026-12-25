@@ -190,6 +190,7 @@ impl Parser<'_> {
         let diagnostics = &mut self.diagnostics;
         diagnostics.retain(|d| d.code != DROPPED);
         for fix in diagnostics.iter_mut().flat_map(|d| &mut d.fixes) {
+            keep_apart(fix, self.text, &self.tokens);
             if fix.status == FixStatus::Certain && loses_comment(fix, &self.comments) {
                 fix.status = FixStatus::Likely;
             }
@@ -981,6 +982,43 @@ fn shorten(message: &mut String) {
     message.push('…');
     if message.matches('`').count() % 2 == 1 {
         message.push('`');
+    }
+}
+
+/// Puts a space where a fix would make one word of two, because there was a sign between them and no space:
+/// `return!a?b:c` starts with `return if` then, and not with `returnif`.
+fn keep_apart(fix: &mut Fix, text: &str, tokens: &[Token]) {
+    let is_word = |c: Option<char>| c.is_some_and(|c| c == '_' || c.is_alphanumeric());
+    let before = |at: u32| text[..at as usize].chars().next_back();
+    let after = |at: u32| text[at as usize..].chars().next();
+    // In a word or in the text of a string, where nobody wants another space.
+    let is_inside = |at: u32| {
+        let token = tokens.get(tokens.partition_point(|t| t.span.end <= at));
+        is_word(before(at)) && is_word(after(at))
+            || token.is_some_and(|t| t.span.start < at && matches!(t.kind, T::Str | T::StrText))
+    };
+    fix.edits.sort_by_key(|e| (e.span.start, e.span.end));
+    // The end of what is written so far, and where that ends in the source.
+    let (mut last, mut end) = (None, 0);
+    for at in 0..fix.edits.len() {
+        let next = fix.edits.get(at + 1).map(|e| e.span.start);
+        let Edit { span, text: new } = &mut fix.edits[at];
+        if span.start > end {
+            last = before(span.start);
+        }
+        // `my-name` becomes `my_name`.
+        if is_word(last) && is_word(new.chars().next()) && new != "_" && !is_inside(span.start) {
+            new.insert(0, ' ');
+        }
+        last = new.chars().next_back().or(last);
+        end = span.end;
+        // To take away a space or something that nobody sees is meant to join.
+        let old = &text[span.start as usize..end as usize];
+        let joins = new == "_" || new.is_empty() && !old.contains(|c: char| c.is_ascii_graphic());
+        if next != Some(end) && !joins && is_word(last) && is_word(after(end)) && !is_inside(end) {
+            new.push(' ');
+            last = Some(' ');
+        }
     }
 }
 

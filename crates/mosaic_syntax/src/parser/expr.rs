@@ -190,7 +190,8 @@ impl Parser<'_> {
         let mut last = 0;
         loop {
             let Some((op, strength, len)) = self.operator() else {
-                if matches!(self.tok.kind, T::Ident | T::As | T::If)
+                // In Python all of `a + b` is the value in `a + b if c else d`.
+                if (matches!(self.tok.kind, T::Ident | T::As) || self.at(T::If) && least == 0)
                     && self.same_line()
                     && self.foreign_suffix(&mut left)
                 {

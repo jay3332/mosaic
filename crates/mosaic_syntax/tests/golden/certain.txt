@@ -1499,3 +1499,41 @@ func f() {
 func f() { for i in 0:3 { g(i) } }
 ---
 1:22 error syntax.expected at `:`: expected `{`, but found `:`
+
+=== a comma without a space, between cases and between imports
+import a,b, c
+enum A { red,green,blue(int),grey }
+enum B { case red,green, blue }
+---
+1:9 error syntax.import at `,b, c`: each `import` names one module
+    fix (Certain): import each on a line of its own
+2:10 error syntax.case at `red`: each case of an enum starts with `case`
+    fix (Certain): add `case`
+3:18 error syntax.case at `,`: each `case` declares one case
+    fix (Certain): write `case` before each
+---
+import a
+import b
+import c
+enum A { case red case green case blue(int)case grey }
+enum B { case red case green case blue }
+
+=== the choice of Python has all of a sum in it
+func a() { let x = a + 1 if c else d; let y = a or b if c else d + 1 }
+func b() -> bool { return a == b if -c < 1 else f(a + b if c else d) }
+---
+1:26 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+1:49 error syntax.operator at `or`: `or` is written `||`
+    fix (Certain): write `||`
+1:54 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+2:57 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+---
+func a() { let x = if c { a + 1 } else { d }; let y = a || b if c else d + 1 }
+func b() -> bool { return a == b if -c < 1 else f(if c { a + b } else { d }) }
+1:62 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+2:34 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
