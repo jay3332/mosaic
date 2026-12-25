@@ -150,7 +150,7 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
   [`hovered`], [a pointer that can hover is over the view, or something that is dragged can be dropped on it (#sec("input-hit"))],
   [`pressed`], [the view or something in it is pressed (#sec("input-controls"))],
   [`focused`], [the view or something in it has the keyboard focus (#sec("input-focus"))],
-  [`focus_visible`], [the view itself has the keyboard focus, and the last input that moved it was a key],
+  [`focus_visible`], [the view itself has the keyboard focus, and got it by a key or before anything was pressed (#sec("input-focus"))],
   [`disabled`], [the view, or one around it, is disabled],
   [`selected`], [the view's property `selected` is `true`],
   [`checked`], [the view's property `checked` is `.on`],
