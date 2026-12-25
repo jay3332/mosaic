@@ -15,8 +15,11 @@
 //!   stopped. Metal and CUDA have no variables that each run has for itself, so they pass a reference. The others have one, and `RUN` is
 //!   nothing.
 //!
-//! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. Where NaN can
-//! be, `mo_less`, `mo_most` and `mo_same` compare numbers with a point: see `mo_compared` in `library.txt`.
+//! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. For the same
+//! reason, two loops of one function have variables with different names. Where NaN can be, `mo_less`, `mo_most` and `mo_same` compare numbers with
+//! a point: see `mo_compared` in `library.txt`.
+
+use std::collections::BTreeSet;
 
 /// A language that graphics cards are programmed in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -73,6 +76,41 @@ fn tokens<'t>(mut text: &'t str) -> Vec<Token<'t>> {
         text = rest;
     }
     all
+}
+
+/// The variables of a function with an item that changes at a computed position. The function begins with its `{`, and others may follow.
+fn changed_at_positions<'t>(function: &[Token<'t>]) -> BTreeSet<&'t str> {
+    let mut depth = 0;
+    let end = function.iter().position(|token| {
+        match token {
+            Token::Sign("{") => depth += 1,
+            Token::Sign("}") => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    let statements = function[..end.unwrap_or(function.len())]
+        .split(|token| matches!(token, Token::Sign("{" | "}" | ";")));
+    statements
+        .filter_map(|statement| {
+            let mut statement = statement;
+            while let [Token::Space(_), rest @ ..] = statement {
+                statement = rest;
+            }
+            // Nothing but an assignment begins like this.
+            let [Token::Word(name), path @ ..] = statement else {
+                return None;
+            };
+            if !matches!(path, [Token::Sign("." | "["), ..]) {
+                return None;
+            }
+            let path = path.split(|token| *token == Token::Sign("=")).next()?;
+            let is_computed = path
+                .windows(2)
+                .any(|two| two[0] == Token::Sign("[") && !matches!(two[1], Token::Number(_)));
+            is_computed.then_some(*name)
+        })
+        .collect()
 }
 
 impl Language {
@@ -184,6 +222,9 @@ impl Language {
     }
 
     /// Writes text of the [dialect](self) in this language. For entry points that are the same everywhere but for the words.
+    ///
+    /// In HLSL, a variable is an array of one if a function changes something in it at a computed position. Microsoft's older compiler keeps
+    /// structures in registers, and those have no such positions: it refuses the text. An array is in memory that has them.
     pub fn spell(self, text: &str) -> String {
         let tokens = tokens(text);
         // The token after `i` that isn't space, and where it is.
@@ -199,6 +240,8 @@ impl Language {
         let (mut depth, mut in_struct, mut in_header) = (0u32, false, false);
         // In WGSL, the type of the result comes after the parameters.
         let mut result = None;
+        // The variables of a function in HLSL that are arrays of one.
+        let mut arrays = BTreeSet::new();
         let mut i = 0;
         while i < tokens.len() {
             match tokens[i] {
@@ -251,6 +294,13 @@ impl Language {
                                 out.push_str(&format!("var {name}: {ty}"));
                             }
                         }
+                        Some((at, name)) if arrays.contains(name) => {
+                            out.push_str(&format!("{word} {name}[1]"));
+                            if let Some((_, Token::Sign("="))) = next(at) {
+                                out.push_str(&format!("; {name}[0]"));
+                            }
+                            i = at;
+                        }
                         _ => {
                             if is_function {
                                 out.push_str(match self {
@@ -260,6 +310,9 @@ impl Language {
                                 });
                             }
                             out.push_str(&self.word(word));
+                            if arrays.contains(word) {
+                                out.push_str("[0]");
+                            }
                         }
                     }
                 }
@@ -271,6 +324,9 @@ impl Language {
                         "{" => {
                             if in_header {
                                 in_header = false;
+                                if self == Self::Hlsl {
+                                    arrays = changed_at_positions(&tokens[i..]);
+                                }
                             }
                             depth += 1;
                         }
@@ -409,6 +465,52 @@ static void h(thread mo_Run& run) { run.stop = as_type<uint>(2.0f); }
         assert!(cuda.contains("__device__ static inline int f(mo_Run& run, float a, A b) {"));
         assert!(cuda.contains("int(floorf(a))"));
         assert_eq!(Language::Cuda.spell("native_sqrt(a)"), "__fsqrt_rn(a)");
+    }
+
+    #[test]
+    fn items_that_change_in_hlsl() {
+        let text = "L0 make_L0(int item) {
+L0 r;
+for (int i = 0; i < 3; i++) { r.at[i] = item; }
+return r;
+}
+int f(L0 a, int i) {
+L0 x = a;
+L0 y = a;
+S1 z;
+y.at[2] = x.at[i];
+z.b.at[0].at[i] = y.at[i];
+if (same(z.b.at[i], a) == false) { z = g(y, z); }
+x = z.b.at[1];
+return z.b.at[0].at[2];
+}
+int h(L0 z) { return z.at[1]; }
+";
+        assert_eq!(
+            Language::Hlsl.spell(text),
+            "L0 make_L0(int item) {
+L0 r[1];
+for (int i = 0; i < 3; i++) { r[0].at[i] = item; }
+return r[0];
+}
+int f(L0 a, int i) {
+L0 x = a;
+L0 y = a;
+S1 z[1];
+y.at[2] = x.at[i];
+z[0].b.at[0].at[i] = y.at[i];
+if (same(z[0].b.at[i], a) == false) { z[0] = g(y, z[0]); }
+x = z[0].b.at[1];
+return z[0].b.at[0].at[2];
+}
+int h(L0 z) { return z.at[1]; }
+"
+        );
+        assert_eq!(
+            Language::Hlsl.spell("void f(int i) { L0 x = y; x.at[i] = 1; }"),
+            "void f(int i) { L0 x[1]; x[0] = y; x[0].at[i] = 1; }"
+        );
+        assert_eq!(Language::Glsl.spell(text), text);
     }
 
     #[test]

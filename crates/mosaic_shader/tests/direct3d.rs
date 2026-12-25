@@ -5,9 +5,6 @@
 
 mod common;
 
-use std::collections::BTreeMap;
-use std::time::Instant;
-
 use common::entries;
 use common::kernels::{self, Given, Kernels};
 use common::random::{random_cases, seeds};
@@ -16,8 +13,7 @@ use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::Fxc::{
-    D3DCOMPILE_IEEE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCOMPILE_WARNINGS_ARE_ERRORS,
-    D3DCompile,
+    D3DCOMPILE_IEEE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile,
 };
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0, ID3DBlob,
@@ -34,8 +30,12 @@ use windows::core::{PCSTR, s};
 /// `/Gis`, without which the compiler assumes that no number is NaN and may change the order of arithmetic.
 const ALWAYS: u32 = D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
 
+/// What the compiler warns about where nothing is wrong: a loop that does nothing or ends at once, `pow` of what could be negative if there were no
+/// comparison before it, a result that is given inside of a branch or a loop, and hundreds of items for each of 64 runs, which may be slow.
+const FALSE_ALARMS: [&str; 4] = ["X3557", "X3571", "X4000", "X4714"];
+
 /// The bytes of a program for shader model 5.0, or what the compiler says about the text.
-fn compile(text: &str, flags: u32) -> Result<Vec<u8>, String> {
+fn compile(text: &str) -> Result<Vec<u8>, String> {
     let bytes = |blob: ID3DBlob| {
         // SAFETY: that is how long it is.
         let bytes = unsafe {
@@ -54,18 +54,32 @@ fn compile(text: &str, flags: u32) -> Result<Vec<u8>, String> {
             None,
             s!("mo_main"),
             s!("cs_5_0"),
-            flags,
+            ALWAYS,
             0,
             &raw mut code,
             Some(&raw mut says),
         )
     };
-    match (done, code) {
-        (Ok(()), Some(code)) => Ok(bytes(code)),
-        (done, _) => {
-            let says = says.map(bytes).unwrap_or_default();
-            Err(format!("{done:?} {}", String::from_utf8_lossy(&says)))
-        }
+    let says = says.map(bytes).unwrap_or_default();
+    let says = String::from_utf8_lossy(&says);
+    let is_false = |line: &str| FALSE_ALARMS.iter().any(|kind| line.contains(kind));
+    let lines = says.trim_end_matches('\0').lines();
+    let problems: Vec<_> = lines
+        .filter(|line| !line.is_empty() && !is_false(line))
+        .collect();
+    match code {
+        Some(code) if done.is_ok() && problems.is_empty() => Ok(bytes(code)),
+        _ => Err(format!("{done:?} {}", problems.join("\n"))),
+    }
+}
+
+/// What Direct3D promises: `+ - *` give the nearest number and NaN where they should, but numbers near zero count as zero, and other functions may
+/// be further off than elsewhere. The compiler takes `-0.0` for `0.0`, too, whatever the options are.
+fn judge() -> Judge {
+    Judge {
+        near: false,
+        flushes: true,
+        ..Judge::new("HLSL with Direct3D", true)
     }
 }
 
@@ -228,66 +242,9 @@ impl Card {
     }
 }
 
-/// What the compiler said, by kind.
-#[derive(Default)]
-struct Says {
-    all: BTreeMap<String, (usize, String)>,
-    slowest: Vec<(f64, String)>,
-}
-
-impl Says {
-    /// The program for a text, with what the compiler warned about noted.
-    fn compile(&mut self, name: &str, text: &str) -> Option<Vec<u8>> {
-        let start = Instant::now();
-        let strict = compile(text, ALWAYS | D3DCOMPILE_WARNINGS_ARE_ERRORS);
-        self.slowest
-            .push((start.elapsed().as_secs_f64() * 1000.0, name.into()));
-        let says = match strict {
-            Ok(code) => return Some(code),
-            Err(says) => says,
-        };
-        for line in says.lines().filter(|line| line.contains(" X")) {
-            let kind = line.split(": ").nth(1).unwrap_or(line);
-            let place = line
-                .split(['(', ',', ')'])
-                .nth(1)
-                .and_then(|n| n.parse::<usize>().ok());
-            let source = place.and_then(|n| text.lines().nth(n - 1)).unwrap_or("");
-            let one = self
-                .all
-                .entry(kind.into())
-                .or_insert_with(|| (0, format!("{name}: {line}\n    {source}")));
-            one.0 += 1;
-        }
-        compile(text, ALWAYS)
-            .inspect_err(|error| {
-                self.all
-                    .insert(format!("error in {name}"), (1, error.clone()));
-            })
-            .ok()
-    }
-
-    fn finish(mut self) {
-        self.slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let all: f64 = self.slowest.iter().map(|(ms, _)| ms).sum();
-        println!(
-            "{} texts in {all:.0} ms, the slowest: {:.0?}",
-            self.slowest.len(),
-            &self.slowest[..self.slowest.len().min(12)]
-        );
-        for (kind, (count, example)) in &self.all {
-            println!("{kind}: {count} times, {example}");
-        }
-        assert!(self.all.is_empty(), "the compiler complains");
-    }
-}
-
 fn functions(cards: &[Card], program: &Program, cases: &[Case]) {
-    let mut says = Says::default();
-    let mut judges: Vec<_> = cards
-        .iter()
-        .map(|_| Judge::new("HLSL with Direct3D", true))
-        .collect();
+    let mut problems = Vec::new();
+    let mut judges: Vec<_> = cards.iter().map(|_| judge()).collect();
     for case in cases {
         let module = translate(program, &[case.func], Language::Hlsl).expect("it could be");
         let columns = case.kinds.len().max(1);
@@ -295,8 +252,12 @@ fn functions(cards: &[Card], program: &Program, cases: &[Case]) {
         let results = entries::results(&module, 0);
         let mut input = case.inputs.concat();
         input.resize(columns * rows, 0);
-        let Some(code) = says.compile(&case.name, &entries::hlsl(&module, columns)) else {
-            continue;
+        let code = match compile(&entries::hlsl(&module, columns)) {
+            Ok(code) => code,
+            Err(says) => {
+                problems.push(format!("{}: {says}", case.name));
+                continue;
+            }
         };
         let given = [
             Given::Value(&[0, rows as u32, 0, 0]),
@@ -309,13 +270,11 @@ fn functions(cards: &[Card], program: &Program, cases: &[Case]) {
             judge.compare(case, &module, 0, &words[1]);
         }
     }
-    let problems = judges.iter().zip(cards).flat_map(|(judge, card)| {
-        println!("{}: {:.1?}", card.name, judge.worst);
-        judge.problems.clone()
-    });
-    let problems: Vec<_> = problems.collect();
-    println!("{}", problems.join("\n"));
-    says.finish();
+    for (card, judge) in cards.iter().zip(&judges) {
+        let wrong = judge.problems.iter();
+        problems.extend(wrong.map(|problem| format!("{}: {problem}", card.name)));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
     judges.into_iter().for_each(Judge::finish);
 }
 
@@ -343,24 +302,17 @@ fn random_functions_do_the_same() {
 
 fn whole(kernels: fn() -> Kernels) {
     let kernels = kernels();
-    let mut says = Says::default();
     let codes: Vec<_> = kernels
         .kernels
         .iter()
-        .enumerate()
-        .map(|(i, kernel)| says.compile(&format!("kernel {i}"), &kernel.hlsl))
+        .map(|kernel| compile(&kernel.hlsl).unwrap_or_else(|says| panic!("{says}")))
         .collect();
-    if codes.iter().any(Option::is_none) {
-        says.finish();
-        return;
-    }
     for card in Card::all() {
         println!("{}", card.name);
-        kernels.check("HLSL with Direct3D", &|i, count, given| {
-            card.run(codes[i].as_ref().expect("it is there"), count, given)
+        kernels.check(judge(), &|i, count, given| {
+            card.run(&codes[i], count, given)
         });
     }
-    says.finish();
 }
 
 #[test]

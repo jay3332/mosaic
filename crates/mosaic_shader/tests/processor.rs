@@ -206,8 +206,7 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
     .unwrap();
     compile(&compiler, folder, &text);
     let words = start(folder, cases.iter().flat_map(|case| case.inputs.concat()));
-    let mut judge = Judge::new(language.name(), true);
-    judge.exact = true;
+    let mut judge = Judge::exact(language.name());
     let mut rest = &words[..];
     for (i, case) in cases.iter().enumerate() {
         let (own, after) = rest.split_at(case.inputs.len() * results(i));
@@ -351,7 +350,7 @@ return fclose(file) != 0;
     );
     in_folder(name, |folder| {
         compile(&compiler, folder, &text);
-        kernels.check(says, &|i, count, given| {
+        kernels.check(Judge::exact(says), &|i, count, given| {
             let mut words = vec![
                 i as u32,
                 count.div_ceil(group) as u32,
