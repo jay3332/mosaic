@@ -6,7 +6,6 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::os::windows::ffi::OsStrExt;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -29,8 +28,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::clipboard::{Open, bytes_of, files, from_text, put, text};
 use super::{Delivery, State, WAKE, Wake, create_hidden, picture, wide};
-use crate::clipboard::{Content, Form, MAX_BYTES, Offer, Source, is_png};
-use crate::event::{Notice, RequestId};
+use crate::clipboard::{Content, Form, MAX_BYTES, Offer, Order, Source, is_png};
+use crate::event::Notice;
 
 /// How often the clipboard is tried: for about a second. Programs of the system look into it after every change.
 const TRIES: u32 = 200;
@@ -39,18 +38,6 @@ const MOST_FORMS: usize = 256;
 /// How long the end of the program waits for the thread, and how long when something still has to be made for those who paste it later.
 const LAST: Duration = Duration::from_secs(1);
 const LAST_MAKING: Duration = Duration::from_secs(10);
-
-/// What the thread is told.
-pub(super) enum Order {
-    Offer(Vec<Offer>),
-    /// Text, for the notice that is for text alone.
-    Text(RequestId),
-    Forms(RequestId),
-    Read(RequestId, Form),
-}
-
-/// Tells the thread. Programs that only use text don't have the code behind it.
-pub(super) type Board = Rc<dyn Fn(Order)>;
 
 /// Whether something on the clipboard still has to be made.
 static OWES: AtomicBool = AtomicBool::new(false);
@@ -222,19 +209,12 @@ fn render(is_wanted: impl Fn(u32) -> bool) {
         owed.filter(|(_, formats)| !formats.is_empty()).collect()
     });
     for (offer, formats) in wanted {
-        if let Some(content) = make(&offer) {
+        if let Some(content) = offer.content() {
             for format in formats {
                 give(&content, format);
             }
         }
     }
-}
-
-/// A mistake in the program mustn't reach the system, which has called us.
-fn make(offer: &Offer) -> Option<Arc<Content>> {
-    catch_unwind(AssertUnwindSafe(|| offer.content()))
-        .ok()
-        .flatten()
 }
 
 fn is_ours(window: HWND) -> bool {
@@ -374,7 +354,7 @@ fn read(window: HWND, form: &Form) -> Option<Content> {
             offers.find(|o| o.form == *form).cloned()
         };
         let offer = OFFERED.with_borrow(find)?;
-        return make(&offer).map(Arc::unwrap_or_clone);
+        return offer.content().map(Arc::unwrap_or_clone);
     }
     let get = |format: u32| {
         let bytes = |bytes: &[u8]| (bytes.len() <= MAX_BYTES).then(|| bytes.to_vec());

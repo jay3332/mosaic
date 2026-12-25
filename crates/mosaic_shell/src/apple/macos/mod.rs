@@ -4,6 +4,7 @@
 
 mod cursor;
 mod dialog;
+mod forms;
 mod keys;
 pub(super) mod link;
 mod menu;
@@ -35,6 +36,7 @@ use objc2_foundation::{
 use super::run_loop::{Timer, Wake};
 use super::{language, notes};
 use crate::app::App;
+use crate::clipboard::{Board, Content, Form, Offer, Order};
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
@@ -62,6 +64,8 @@ struct State {
     /// What takes the system longer, during which it may want to call the program.
     later: RefCell<Vec<(Rc<Window>, Later)>>,
     appearance: RefCell<Appearance>,
+    /// The thread that has the clipboard, once the program has used it for more than text.
+    board: RefCell<Option<Board>>,
     /// Waits for the start.
     app: RefCell<Option<Box<dyn App>>>,
 }
@@ -368,6 +372,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         closed: RefCell::new(Vec::new()),
         later: RefCell::new(Vec::new()),
         appearance: RefCell::new(read_appearance(mtm)),
+        board: RefCell::new(None),
         app: RefCell::new(Some(app)),
     });
     STATE.set(Some(state.clone()));
@@ -375,11 +380,30 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     unsafe { ns.run() };
     reactor::end();
     notes::finish();
+    drop(state.board.take());
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.close());
     state.timer.set(None);
     STATE.set(None);
     Ok(())
+}
+
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    order(Order::Offer(offers));
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    order(Order::Forms(request));
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    order(Order::Read(request, form));
+}
+
+fn order(order: Order) {
+    if let Some(state) = state() {
+        forms::order(&state, order);
+    }
 }
 
 extern "C-unwind" fn turn(_: *mut std::ffi::c_void) {
@@ -400,6 +424,7 @@ impl State {
         if self.session.get() == Session::Ended {
             // It has heard of the end now, which the system waits for.
             reactor::end();
+            drop(self.board.take());
             // SAFETY: a method with this type. It doesn't return.
             unsafe { msg_send![&application(self.mtm), replyToApplicationShouldTerminate: true] }
         }
@@ -649,6 +674,10 @@ impl Backend for Native {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Text(request));
+        }
         // SAFETY: a plain query.
         let board = unsafe { NSPasteboard::generalPasteboard() };
         let text = view::text(&board);
@@ -656,6 +685,10 @@ impl Backend for Native {
     }
 
     fn write_clipboard(&mut self, text: &str) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Offer(vec![Content::Text(text.into()).into()]));
+        }
         // SAFETY: a constant of the system, and text.
         unsafe {
             let board = NSPasteboard::generalPasteboard();

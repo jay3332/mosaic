@@ -73,6 +73,29 @@ pub(super) fn wait(seconds: f64) {
     unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 1) };
 }
 
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(
+        queue: *const c_void,
+        context: *mut c_void,
+        work: extern "C-unwind" fn(*mut c_void),
+    );
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Does something on the main thread, when it is free.
+pub(super) fn on_main(work: impl FnOnce() + Send + 'static) {
+    extern "C-unwind" fn run(context: *mut c_void) {
+        // SAFETY: made below, and used only once.
+        let work = unsafe { Box::from_raw(context.cast::<Work>()) };
+        work();
+    }
+    let work: Box<Work> = Box::new(Box::new(work));
+    // SAFETY: the queue exists as long as the process, and the function takes what it gets.
+    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(work).cast(), run) };
+}
+
 /// Reaches the main thread from others. There is one for the program.
 pub(crate) struct Wake {
     source: Ref,

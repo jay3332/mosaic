@@ -43,7 +43,7 @@ use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, She
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::App;
-use crate::clipboard::{Content, Form, Offer};
+use crate::clipboard::{Board, Content, Form, Offer, Order};
 use crate::event::{Appearance, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
@@ -51,7 +51,6 @@ use crate::options::{
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
-use forms::Order;
 use window::Window;
 
 /// Posted by other threads to the hidden window.
@@ -126,7 +125,7 @@ struct State {
     /// For what was started at its first use. Programs that never use it don't have the code to end it, either.
     finish: Cell<Option<fn()>>,
     /// The thread that has the clipboard, once the program has used it for more than text.
-    board: RefCell<Option<forms::Board>>,
+    board: RefCell<Option<Board>>,
     options: Options,
     wake: Arc<Wake>,
     wake_at: Cell<Option<f64>>,

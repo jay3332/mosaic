@@ -13,6 +13,7 @@ use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2::{ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSString};
 
+use super::run_loop::on_main;
 use crate::event::{Notice, NotificationEvent, RequestId};
 use crate::options::Notification;
 use crate::reactor::{self, Item};
@@ -30,27 +31,7 @@ const DISMISS: &str = "com.apple.UNNotificationDismissActionIdentifier";
 const LAST: std::time::Duration = std::time::Duration::from_millis(1000);
 
 unsafe extern "C" {
-    static _dispatch_main_q: c_void;
-    fn dispatch_async_f(
-        queue: *const c_void,
-        context: *mut c_void,
-        work: extern "C-unwind" fn(*mut c_void),
-    );
     fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
-}
-
-type Work = Box<dyn FnOnce() + Send>;
-
-/// Does something on the main thread, when it is free.
-fn on_main(work: impl FnOnce() + Send + 'static) {
-    extern "C-unwind" fn run(context: *mut c_void) {
-        // SAFETY: made below, and used only once.
-        let work = unsafe { Box::from_raw(context.cast::<Work>()) };
-        work();
-    }
-    let work: Box<Work> = Box::new(Box::new(work));
-    // SAFETY: the queue exists as long as the process, and the function takes what it gets.
-    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(work).cast(), run) };
 }
 
 /// A notification that isn't gone yet.

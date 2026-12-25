@@ -163,6 +163,188 @@ fn the_clipboard_goes_both_ways() {
     copy.wait().unwrap();
 }
 
+/// Another program that uses the clipboard, with the parts of the system for that.
+struct Board(Folder);
+
+impl Board {
+    fn run(&self, script: &str) -> Command {
+        let mut command = Command::new("osascript");
+        let start = "ObjC.import('AppKit'); const board = $.NSPasteboard.generalPasteboard; \
+                     const file = name => $.NSData.dataWithContentsOfFile(name);";
+        command.args(["-l", "JavaScript", "-e", &format!("{start} {script}")]);
+        command.current_dir(self.0.join("."));
+        command
+    }
+
+    fn types(&self) -> Vec<String> {
+        let script = "ObjC.deepUnwrap(board.pasteboardItems.valueForKey('types')).join().replace(/,/g, '\\n')";
+        output(&mut self.run(script))
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// What is there in this type.
+    fn paste(&self, kind: &str) -> Vec<u8> {
+        let to = self.0.join("pasted");
+        let _ = std::fs::remove_file(&to);
+        let data = format!("board.dataForType('{kind}').writeToFileAtomically('pasted', false)");
+        output(&mut self.run(&data));
+        std::fs::read(to).unwrap_or_default()
+    }
+
+    fn copy(&self, kind: &str, bytes: &[u8]) {
+        std::fs::write(self.0.join("copied"), bytes).unwrap();
+        let script = format!("board.clearContents; board.setDataForType(file('copied'), '{kind}')");
+        output(&mut self.run(&script));
+    }
+}
+
+/// The number that the probe says for these bytes.
+fn sum(bytes: &[u8]) -> String {
+    let add = |sum: u32, &b: &u8| sum.wrapping_mul(31).wrapping_add(b as i8 as u32);
+    let sum = bytes.iter().fold(1, add);
+    format!("content {} bytes, sum {sum}", bytes.len())
+}
+
+#[test]
+fn many_forms_go_both_ways() {
+    let _alone = alone();
+    let other = Board(Folder::new("board"));
+    let mut probe = probe(&[("PROBE_TOLD", "1")]);
+    probe.tell("offer html=<b>Größe</b> 语|later:700:png=64x48|text=Größe 语|files=/tmp/a b;/c|application/x-own=1\\02");
+    probe.wait_for(&["done offer"]);
+    let mut types = Vec::new();
+    until("it is there", || {
+        types = other.types();
+        types.iter().any(|t| t == "public.png")
+    });
+    let own = types
+        .iter()
+        .find(|t| t.starts_with("dyn."))
+        .expect("own type");
+    assert_eq!(other.paste(own), b"1\x002");
+    let html = other.paste("public.html");
+    assert!(
+        String::from_utf8(html)
+            .unwrap()
+            .ends_with("utf-8\"><b>Größe</b> 语")
+    );
+    assert_eq!(other.paste("public.utf8-plain-text"), "Größe 语".as_bytes());
+    let files = "ObjC.deepUnwrap(board.pasteboardItems.js.map(i => i.stringForType('public.file-url'))).join(' ')";
+    assert_eq!(
+        output(&mut other.run(files)).trim(),
+        "file:///tmp/a%20b file:///c"
+    );
+    // Nobody wanted the picture yet, so nobody has made it.
+    let lines = probe.lines().join("\n");
+    assert!(!lines.contains("makes"), "{lines}");
+    let png = other.paste("public.png");
+    println!("{}", probe.wait_for(&["makes png on"]));
+    assert!(png.starts_with(b"\x89PNG") && png.ends_with(b"IEND\xae\x42\x60\x82"));
+    // What we have copied ourselves.
+    for (form, content) in [
+        ("html", r#"Some(Html("<b>Größe</b> 语"))"#),
+        ("text", r#"Some(Text("Größe 语"))"#),
+        ("files", r#"Some(Files(["/tmp/a b", "/c"]))"#),
+        ("application/x-own", &sum(b"1\x002")),
+        ("png", &sum(&png)),
+        ("image/jpeg", "None"),
+    ] {
+        probe.tell(&format!("read {form}"));
+        probe.wait_for(&["ontent", content]);
+    }
+    // Text alone goes the same way from now on.
+    probe.tell("copy alone");
+    until("the text", || {
+        other.paste("public.utf8-plain-text") == b"alone"
+    });
+
+    // What others have copied.
+    other.copy("public.html", "<i>é</i>".as_bytes());
+    for (what, answer) in [
+        ("forms", "[Html]"),
+        ("read html", r#"Html("<i>é</i>")"#),
+        ("read png", "None"),
+        ("read files", "None"),
+        ("read text", "None"),
+    ] {
+        probe.tell(what);
+        let notice = if what == "forms" { "Forms" } else { "ontent" };
+        probe.wait_for(&[notice, answer]);
+    }
+    for (kind, form, bytes, content) in [
+        ("public.png", "png", &png[..], &*sum(&png)),
+        // Not what its name says.
+        ("public.png", "png", b"nonsense", "None"),
+        ("public.tiff", "png", b"nonsense", "None"),
+        ("public.jpeg", "image/jpeg", b"\xff\xd8", &sum(b"\xff\xd8")),
+        (own, "application/x-own", b"own", &sum(b"own")),
+    ] {
+        other.copy(kind, bytes);
+        probe.tell(&format!("read {form}"));
+        probe.wait_for(&["ontent", content]);
+    }
+    // As the programs of the system copy pictures and files.
+    std::fs::write(other.0.join("a.png"), &png).unwrap();
+    output(&mut other.run(
+        "const picture = $.NSImage.alloc.initWithContentsOfFile('a.png'); board.clearContents; \
+         board.setDataForType(picture.TIFFRepresentation, 'public.tiff')",
+    ));
+    probe.tell("forms");
+    probe.wait_for(&["ClipboardForms", "[Png]"]);
+    probe.tell("read png");
+    probe.wait_for(&["ClipboardContent", "Some(Png("]);
+    output(&mut other.run(
+        "board.clearContents; board.writeObjects($([$.NSURL.fileURLWithPath('/usr/bin'), $.NSURL.fileURLWithPath('/etc')]))",
+    ));
+    probe.tell("read files");
+    probe.wait_for(&[r#"Files(["/usr/bin", "/etc"])"#]);
+
+    // What was still to be made when the program ended.
+    probe.tell("offer later:1200:png=64x48");
+    probe.wait_for(&["done offer"]);
+    probe.tell("q");
+    probe.finish();
+    assert!(other.paste("public.png") == png);
+}
+
+/// Another program that has copied something, and doesn't give it.
+#[test]
+fn nobody_can_hold_the_program_up() {
+    let _alone = alone();
+    let other = Board(Folder::new("board"));
+    let mut probe = probe(&[("PROBE_TOLD", "1")]);
+    let mut command = other.run(
+        "ObjC.registerSubclass({name: 'Owner', methods: {'pasteboard:provideDataForType:': \
+         {types: ['void', ['id', 'id']], implementation: () => {}}}}); \
+         const owner = $.Owner.alloc.init; board.declareTypesOwner($(['public.png']), owner); \
+         $.NSFileManager.defaultManager.createFileAtPathContentsAttributes('ready', $(), $()); \
+         $.NSThread.sleepForTimeInterval(300)",
+    );
+    let owner = Running::start(&mut command);
+    until("it has copied something", || other.0.join("ready").exists());
+    let start = std::time::Instant::now();
+    probe.tell("forms");
+    probe.wait_for(&["ClipboardForms", "[Png]"]);
+    probe.tell("read png");
+    probe.wait_for(&["done read"]);
+    probe.tell("title still there");
+    probe.wait_for(&["done title"]);
+    assert!(start.elapsed() < Duration::from_secs(3));
+    let answer = |probe: &Probe| probe.lines().iter().any(|l| l.contains("ClipboardContent"));
+    while !answer(&probe) && start.elapsed() < Duration::from_secs(90) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    println!(
+        "the answer has come after {:?}: {}",
+        start.elapsed(),
+        answer(&probe)
+    );
+    drop(owner);
+    probe.wait_for(&["ClipboardContent", "None"]);
+}
+
 /// The probe in the usual place, with the focus. None when nobody may type and click.
 fn used(variables: &[(&str, &str)]) -> Option<Probe> {
     if !mac::allowed() {

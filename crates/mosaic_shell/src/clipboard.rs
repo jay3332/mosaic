@@ -1,8 +1,12 @@
 //! What can be on the clipboard besides text: the same thing in several forms at once.
 
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+#[cfg(any(windows, target_os = "macos"))]
+use crate::event::RequestId;
 
 /// A form in which something is on the clipboard.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -104,7 +108,10 @@ impl Offer {
     pub(crate) fn content(&self) -> Option<Arc<Content>> {
         match &self.source {
             Source::Ready(content) => Some(content.clone()),
-            Source::Later(make) => make()
+            // Often the system has called us, which a mistake in the program mustn't reach.
+            Source::Later(make) => catch_unwind(AssertUnwindSafe(|| make()))
+                .ok()
+                .flatten()
                 .filter(|content| content.form() == self.form)
                 .map(Arc::new),
         }
@@ -128,6 +135,20 @@ impl fmt::Debug for Offer {
         }
     }
 }
+
+/// What the thread is told that has the clipboard, on Windows and macOS.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) enum Order {
+    Offer(Vec<Offer>),
+    /// Text, for the notice that is for text alone.
+    Text(RequestId),
+    Forms(RequestId),
+    Read(RequestId, Form),
+}
+
+/// Tells the thread. Programs that only use text don't have the code behind it.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) type Board = std::rc::Rc<dyn Fn(Order)>;
 
 /// More than anybody means to paste. Whoever offers more is broken, or means harm.
 pub(crate) const MAX_BYTES: usize = 256 << 20;
@@ -177,6 +198,7 @@ mod tests {
         assert_eq!(made(Form::Html), None);
         assert_eq!(Offer::from(text()).form, Form::Text);
         assert_eq!(Offer::later(Form::Png, || None).content(), None);
+        assert_eq!(Offer::later(Form::Png, || panic!("a test")).content(), None);
     }
 
     #[test]
