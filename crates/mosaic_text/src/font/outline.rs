@@ -307,7 +307,7 @@ fn spread(points: &[(f32, f32)], by: f32, side: f32) -> Vec<(f32, f32)> {
             let (from, to) = (points[i], points[(i + k * step) % n]);
             let (x, y) = (to.0 - from.0, to.1 - from.1);
             let len = x.hypot(y);
-            (len > 0.0).then(|| (x / len, y / len, len))
+            (len > 0.0).then_some((x / len, y / len, len))
         })
     };
     (0..n)

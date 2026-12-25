@@ -256,7 +256,7 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     /// Looks for the shortest run that gets to one of these places.
-    pub fn to_any(&mut self, spots: &[Spot]) -> Result<Found, Lost> {
+    pub fn reach(&mut self, spots: &[Spot]) -> Result<Found, Lost> {
         // The nearest ones first. None can be nearer than the graph says.
         let mut order: Vec<(usize, usize)> = Vec::new();
         for (index, spot) in spots.iter().enumerate() {

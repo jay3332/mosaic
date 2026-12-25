@@ -20,6 +20,7 @@ mod pointer;
 #[cfg(test)]
 mod tests;
 mod texts;
+mod told;
 
 use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
 use mosaic_paint::IRect;
@@ -238,11 +239,24 @@ pub(crate) fn compose(
     scene: &mut Scene,
     ix: u32,
     text: &Str,
+    over: Option<(u32, u32)>,
     selection: Option<(u32, u32)>,
     host: &mut dyn Host,
 ) {
     scene.edit.dragging = None;
-    change::compose(scene, ix, text, selection, host);
+    change::compose(scene, ix, text, over, selection, host);
+}
+
+/// An input method puts text in the place of a part of the `TextInput` with the focus. See [`crate::Input::Replace`].
+pub(crate) fn insert_over(
+    scene: &mut Scene,
+    ix: u32,
+    over: (u32, u32),
+    text: &Str,
+    host: &mut dyn Host,
+) {
+    scene.edit.dragging = None;
+    change::insert_over(scene, ix, over, text, host);
 }
 
 /// An input method selects something in the `TextInput` with the focus. See [`crate::Input::Select`].
