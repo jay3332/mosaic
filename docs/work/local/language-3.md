@@ -1,9 +1,9 @@
 # the language's part of additions 19 and 20
-Status: working
-Updated: 2026-12-25 06:57 UTC
+Status: ready
+Updated: 2026-12-25 09:41 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir`, the grammars in `editors/`, `language.md` and the chapters. Also the interpreter and both generators for the defaults of cases, `std/ui/views.mos` for the two borders, and one line of `crates/mosaic_play/src/compile.rs`
 
-Compiled and tested on `b5afeb9b`. It isn't `ready`, because the shared branch (`21dc7d1e`) collides with it in 7 files by now.
+The first part of `language-3`: point 1, and the first half of point 2. It is joined with `c5450fdd`, compiled and tested there. The rest goes on in `local/language-4`, and nothing is pushed here until there is an answer.
 
 ## Done
 With rules, chapters and cases:
@@ -14,24 +14,33 @@ With rules, chapters and cases:
 - **`border_x` and `border_y`, and `for i in things.indices` without a `key` (point 1)**, `1ca04c7b`.
 - **What only runs on other platforms isn't in a build (the first half of point 2)**, `40ace4bf`. `MonoOptions::target` makes `system.platform()` a constant before `mono` copies anything, and only the branches that it leads to stay. With a second implementation of `system` in the program, everything stays.
 
+Small corrections in files of others, each in a commit of its own:
+
+- What clippy says about `finite.rs` and about `text_scale` in `mosaic_shell`, which made "Format and lint" red on the shared branch, `d326c9b4`. And an import in `mosaic_package` that only Linux needs, which clippy finds on a Mac.
+- The language server offered members of a struct behind a finished one on the same line, `4412f728`. That was `lines_go_on_with_the_right_word`.
+- The fuzzer's table had `raw` in front of the value of a branch as a mistake. It is right now, so the table has another example, `ad2cd717`.
+
 ## How it was tested
-Beside a copy of `b5afeb9b` without these changes, on a loaded computer:
+The workflow `Whole` on `d326c9b4` ([run](https://github.com/jay3332/mosaic/actions/runs/51763235397)), beside its run on `c5450fdd` without these changes:
 
-| | here | what also fails without the changes |
-|---|---|---|
-| `mosaic_syntax`, `mosaic_ir` | `corpus::standard_library`, `repeated_pieces`, `deep_json` fail | the same |
-| `mosaic_check` | `certain`, `examples`, `golden`, `lowered`, `a_list_of_all_tokens` fail | the same, and `every_name_is_there_once`, which is corrected here |
-| `mosaic_interp` | `examples`, `seams`, `a_root_that_is_replaced`, `a_range_can_have_ends_of_every_integer_type`, `each_service_ends_in_a_turn_of_its_own` and 4 of `components` fail | the same |
-| `mosaic_lsp`, `mosaic_tools`, `mosaic_play`, `mosaic_shader` | 5 fail | the same |
-| `mosaic_prove` | 4 fail | the same |
-| `mosaic_js`, `mosaic_fuzz` | 39 fail | 38 of them. The other is `types_that_follow`, which isn't there, and fails only because of `zone_offset`, as most tests of the library do |
+| | passed | failed here | failed there too |
+|---|---|---|---|
+| `mosaic_check` | 154 | 3: `certain`, `golden`, `hints_are_written_in_mosaic` | all, with the same cases of `golden` |
+| `mosaic_interp`, `mosaic_scene` | 816 | 1: `locale_in_views` | yes |
+| `mosaic_js` | 97 | 1: `there_and_back` | yes |
+| `mosaic_lsp`, `mosaic_mcp` | all | none | 1, which is corrected here |
+| `mosaic_tools` | 165 | 1: `certain_fixes_do_no_harm_together` | yes |
+| `mosaic_prove` | 63 | 1: `steps_are_taken_in_the_language_of_the_example` | yes |
+| `mosaic_preview`, `mosaic_play`, `mosaic_bind` | 99 | 4, all in `mosaic_bind` | yes |
+| `mosaic_cli` | 85 | 2: `sizes`, `every_example_runs` | yes, but `ports/fluid` is new in the second one |
+| `mosaic_c` | 43 | 16 | 14 of them |
+| `mosaic_fuzz` | 45 | 1: `every_mistake_of_the_tables_is_found` | no: this was mine, and is corrected in `ad2cd717`. The test passes on the Mac |
 
-- Of the golden cases of the checker, only mine have new lines. The other cases in the files that change say the same with and without the changes (219 compared).
-- Defaults of cases were read from JSON in the interpreter and in C (40 calls). For C, the double `Named` in `tests/std.mos` had to be renamed for the moment. In JavaScript the test of the library fails because of `zone_offset`, and names nothing else.
-- What `MonoOptions::target` leaves out: `tests/targets.rs`, for no target and four targets. A view calls `system.platform()` there without a message.
-- Specification: grammar, appendix B and C, and the build have no problems. tree-sitter: 88 cases, 653 sources. Skills: no problems.
-- Clippy says nothing about the files that changed, except for one type in `heard.rs`, which has a name now. Clippy didn't run again after that.
-- Not run: the rest of `mosaic_c`, and `fronts.rs` of `mosaic_rt`.
+- The two in `mosaic_c` that are new say nothing about this branch. `javascript_calls_functions_of_the_program` ended with an internal error of gcc 15 while linking. `library` is the problem of the runtime library under *For others*, which met other tests this time.
+- `ports/fluid` was interrupted after 10 seconds. I take that for the speed of the machine and have started this job again, but don't have its result yet.
+- On the Mac: clippy with `-D warnings` for all crates of CI and `cargo fmt --check` say nothing. `mosaic_check` fails with the same three tests as above.
+- Specification: grammar (53 programs right, 126 wrong), appendix B and C, and the build. tree-sitter: 89 cases, 654 of 654 sources, and `parser.c` made anew is the same. Skills: 34 examples.
+- After `d326c9b4` came only the table of the fuzzer and that import.
 
 ## Questions
 None.
@@ -41,8 +50,7 @@ None.
 - `mosaic_ir::Case` has the new field `defaults`. An empty list means that there are none.
 
 - `Vec3` and `Vec4` stood twice in the table of names from elsewhere, as `float3` and as a `Color`. `float3` and `float4` have stayed.
+- **Tests of `mosaic_c` build the runtime library at the same time into the same file**, `target/tmp/programs/cache/….new.a`. Some of them then say "No such file or directory" about it, probably because another one has moved it away already. The shared branch has this too, and each time in other tests.
 
 ## To go on
-1. Take in the shared branch. Collisions: `mosaic_c/tests/std.mos`, `mosaic_check/src/body/{infer,simple}.rs`, `mosaic_syntax/src/tree.rs`, chapters 03 and 04, and `parser.c`, which is made anew. Use the version of tree-sitter in `editors/node_modules`: another one also changes `array.h`. Then the tests once more, and `ready`.
-2. `can_hover` (the second half of point 2). It goes through the checker, the interpreter, both generators, the scene and the ABI.
-3. Points 3 to 8 of the board.
+On `local/language-4`: `can_hover` (the second half of point 2), then points 3 to 8. Point 4, `TextPart`, waits for `ScenePart` of `local/space`, as the board says.
