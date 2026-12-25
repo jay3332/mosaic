@@ -25,6 +25,9 @@ pub struct Look<'a> {
     pub stop: Option<&'a AtomicBool>,
     /// How much of the library's code is checked when [`Look::files`] says nothing.
     pub library: LibraryCode<'a>,
+    /// Nothing is taken from what is kept for the whole process. This only takes longer: tests find out with it that nothing is kept that
+    /// makes a difference.
+    pub is_anew: bool,
 }
 
 /// How much of the code of the standard library is checked. What can be seen from outside is always known.

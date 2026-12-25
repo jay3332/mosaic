@@ -86,7 +86,8 @@ impl<'a> Checker<'a> {
         let has_notes = Notes::are_needed(project);
         // Somebody can have changed the library, or ask about a place in it.
         let at = look.at.filter(|at| project.is_std(at.file));
-        let mut checker = match project.has_usual_library() && at.is_none() {
+        let is_kept = !look.is_anew && at.is_none() && project.has_usual_library();
+        let mut checker = match is_kept {
             true => KEPT[usize::from(has_notes)].clone(),
             false => Self::with_library(project, at, has_notes),
         };

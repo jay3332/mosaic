@@ -21,6 +21,7 @@ pub(super) struct Constant {
 }
 
 /// Where the value of a [`Constant`] goes.
+#[derive(Clone)]
 pub(super) enum Goal {
     Nowhere,
     Setting(Symbol, Code),
