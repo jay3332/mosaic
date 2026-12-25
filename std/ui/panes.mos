@@ -13,7 +13,9 @@ export enum SplitKeep {
 /// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
 /// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
 export component SplitPane {
+  /// At the start of the row, or at the top. It keeps its size when the window gets another one.
   property first: View
+  /// At the end of the row, or at the bottom. It gets the rest.
   property second: View
   /// `.horizontal` puts them side by side.
   property axis: Axis = .horizontal
@@ -24,7 +26,7 @@ export component SplitPane {
   /// Neither part gets smaller than this by dragging.
   property least: px = 120px
   property greatest: px = if keep is .share { .unlimited } else { 720px }
-  /// The person let go of the line.
+  /// The line was moved, and let go. A key and a double click move it, too.
   event change?(size: px)
   state now = size ?? 280px
   /// Of the first part.
@@ -336,9 +338,13 @@ component PaneLine {
 
 /// Something with things inside it, for a `Tree`.
 export struct TreeItem {
+  /// What tells it from all others in the tree.
   id: string
+  /// Its name.
   title: Words
+  /// Before the name.
   icon: IconData? = none
+  /// What is in it. If there is something, it can be opened.
   children: List<TreeItem> = []
 }
 
@@ -352,11 +358,15 @@ struct TreeRow {
 
 /// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
 export component Tree {
+  /// What it shows, for screen readers.
   property label: Words
+  /// The outermost ones, in this order.
   property items: List<TreeItem>
+  /// The `id` of the chosen one, which stands out.
   property selected: string = ""
   /// Ids of the items that are open at first.
   property open: Set<string> = []
+  /// One was pressed. This is its `id`.
   event select(id: string)
   consume focus
   state opened = open
@@ -475,7 +485,9 @@ export component Tree {
 export component Pagination {
   /// The page shown, from 1.
   property page: int
+  /// How many pages there are.
   property count: int
+  /// Another page was chosen, from 1. `page: bind page` stores it.
   event change(page: int)
 
   PageRow(gap: space.xxs, role: .navigation, label: "Pages") {
@@ -591,6 +603,7 @@ layout EqualCells(gap: px, count: int) {
 /// With `numbered: true`, each step has its number, and a check when it is finished. They stand below each other where there is no room beside
 /// each other, so all titles can be read on a phone too. That is for a page of its own, and the plain ones for the top of a form.
 export component Steps {
+  /// One for each step, in order.
   property titles: List<Words>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
@@ -904,12 +917,17 @@ component TimeTile {
 
 /// Stars from 1 to `high`.
 export component Rating {
+  /// What is rated, for screen readers.
   property label: Words = "Rating"
+  /// How many stars, or 0 for none yet. `value: bind stars` stores a press.
   property value: int = 0
   /// What all people gave together, such as 4.3. It is shown with parts of stars, and can only be read.
   property average: float? = none
+  /// How many stars there can be.
   property high: int = 5
+  /// Shows it only: nobody can change it.
   property read_only: bool = false
+  /// This many stars were chosen, with a press or an arrow key.
   event change?(value: int)
   consume focus
 
@@ -1431,10 +1449,13 @@ component PhotoTab {
 
 /// Takes files that are dropped on it, or chosen with its button.
 export component DropZone {
+  /// What to do.
   property title: Words = "Drop files here"
+  /// More about it, such as which files are right.
   property text: Words = ""
   /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
   property children: View? = none
+  /// Files were dropped or chosen, with all that is in them. Text that was dropped comes here, too.
   event files(items: List<DropItem>)
   /// The pointer is over it without files. Nothing happens then, but the view is `hovered`.
   state idle = false
