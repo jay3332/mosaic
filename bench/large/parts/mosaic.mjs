@@ -613,7 +613,7 @@ const main = code`
     title = "Ledger"
     theme = Ledger
 
-    window Main(title: "Ledger", width: 1200px, height: 800px) { Shell() }
+    window Main(title: "Ledger", width: 1200px, height: 800px, min_width: 1200px, min_height: 800px) { Shell() }
   }
 `
 

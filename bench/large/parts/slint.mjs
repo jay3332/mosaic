@@ -818,8 +818,8 @@ const window = code`
   /// A program for the work of an office, to measure how the tools do with many files.
   export component AppWindow inherits Window {
       default-font-family: "DejaVu Sans";
-      preferred-height: 800px;
-      preferred-width: 1200px;
+      min-height: 800px;
+      min-width: 1200px;
       title: "Ledger";
 
       Shell { }

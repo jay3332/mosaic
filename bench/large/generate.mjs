@@ -11,6 +11,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mosaic } from './parts/mosaic.mjs'
+import { plan } from './parts/plan.mjs'
 import { slint } from './parts/slint.mjs'
 import { area, chance, day, facts, feature, happened, hints, most_areas, most_features, sample, statuses } from './parts/words.mjs'
 
@@ -113,6 +114,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const program = design(count)
   write(mosaic(program), join(out, 'mosaic'), ['mosaic', 'src'])
   write(slint(program), join(out, 'slint'), ['slint', 'ui'])
+  writeFileSync(join(out, 'plan.json'), `${JSON.stringify(plan(program), null, 2)}\n`)
   console.log(`${count} components: ${program.features.length} features in ${program.areas.length} areas`)
   for (const [name, folder, ending] of [['Mosaic', 'mosaic/src', '.mos'], ['Slint', 'slint/ui', '.slint']]) {
     const { files, lines: all } = lines(join(out, folder), ending)
