@@ -162,6 +162,12 @@ A call of an event runs like this:
 Events can be called from handlers, functions, `watch`, `mount` and tasks, but not while a value is computed or views are made (#sec("statements-purity")).
 The name of an event without a call is a function value, as in `run: retry`. Calling that function calls the event.
 
+`back != none` and `back == none` say whether an event declared with `?` is handled. The value is a `bool` that belongs to the call of the component, and can be read wherever a property can, except in the default of one.
+
+- It is `true` if the call has a handler for the event, whatever that handler does.
+- A handler that does nothing but call an optional event of the component that it is written in, as `on back => back()` does, only counts if that event is handled. So a component can pass an event on without claiming that somebody listens.
+- An event without `?` is never `none`, and asking is an error.
+
 #error-rule("event.unhandled")[A call of a component has no handler for an event that isn't optional.]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
 #error-rule("event.duplicate")[Two handlers for the same event are in one call.]

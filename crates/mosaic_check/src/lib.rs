@@ -21,6 +21,7 @@ mod externs;
 mod finish;
 mod functions;
 mod hash;
+mod heard;
 mod idle;
 mod index;
 mod kept;

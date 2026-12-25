@@ -321,7 +321,7 @@ component TrackList {
 |---|---|
 | `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required, except for a `View`, which is empty then |
 | `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site. Only `click()` needs no handler where `href` is given |
-| `event name?(p: T)` | Optional event; calling it with no handler does nothing |
+| `event name?(p: T)` | Optional event; calling it with no handler does nothing. `name != none` says whether there is one; `on name => name()` hands on an event of the component around it, and counts only if that one is handled |
 | `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
 | `computed name[: T] = e` | Pure and cached; always up to date when read |
 | `async computed name = e` | `e` is a call to an async function. Gives `Load<T, E>` (`E` is `never` if the function returns no `Result`). Reruns when its inputs change, cancelling the old run. Has `.value` (the last `ready` value, kept while reloading) and `.reload()` |

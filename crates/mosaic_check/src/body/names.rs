@@ -165,6 +165,14 @@ impl<'a> Body<'_, 'a> {
         self.find(name).is_some()
     }
 
+    /// The member of the component that a name stands for by itself.
+    pub(super) fn member_named(&mut self, name: Symbol) -> Option<InstanceName> {
+        match self.find(name)? {
+            Named::Instance(member) => Some(member),
+            _ => None,
+        }
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;

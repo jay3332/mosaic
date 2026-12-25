@@ -744,6 +744,9 @@ impl<'a> Body<'_, 'a> {
             if !is_none(none) || is_none(value) {
                 continue;
             }
+            if let Some(handled) = self.is_handled(value) {
+                return if op == Op::Eq { not(handled) } else { handled };
+            }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);

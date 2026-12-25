@@ -293,7 +293,7 @@ component Panel {
 
 ## event
 
-What a component tells its parent, called like a function. With `?` nobody has to listen. An event gives no answer, so what a `key` handler returns is decided in the component.
+What a component tells its parent, called like a function. With `?` nobody has to listen, and `if remove != none` asks whether somebody does. An event gives no answer, so what a `key` handler returns is decided in the component.
 
 ```mosaic
 component Chip {

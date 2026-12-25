@@ -666,3 +666,39 @@ async func known(key: Key) -> bool needs {} = key.text == "a"
 component Page {
   Box(on key(k) => await known(k)) { "" }
 }
+
+## whether somebody handles an event
+component Title {
+  property text: string
+  event back?()
+  event open?(at: int)
+  computed has_back = self.back != none
+  func can_open() -> bool = (open) != none && none == back
+  Row(cursor: if back == none { .default } else { .pointer }) {
+    if back != none { Button(on click => back()) { "Back" } }
+    text
+    if has_back || can_open() { "…" }
+  }
+}
+component Page {
+  event back?()
+  Title("a", on back => back(), on open(at) => print(at))
+}
+
+## asking about events in the wrong way
+component Title {
+  event back()
+  event open?()
+  property is_wide: bool = open != none
+  Row {
+    if back != none { "a" }
+    if open { "b" }
+    if open != back { "c" }
+    if is_wide { Button(on click { back(); open() }) { "d" } }
+  }
+}
+component Page {
+  state open: int? = none
+  Title(on back { })
+  if open != none { "a" }
+}
