@@ -116,7 +116,8 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether a name means a variable or a member of the component around the code, before anything else.
     pub(super) fn is_near(&self, name: Symbol) -> bool {
-        self.names.iter().any(|(n, _)| *n == name) || self.instance_name(name).is_some()
+        let member = self.instance_name(name);
+        self.names.iter().any(|(n, _)| *n == name) || member.is_some_and(|m| !self.is_kept(&m))
     }
 
     /// Whether a name belongs to the standard library, and not to the code around.
@@ -211,7 +212,10 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Instance(param));
             }
             // It can have the name of a group. `names_token` says when the group is meant.
-            if !is_default && let Some(found) = self.instance_name(name) {
+            if !is_default
+                && let Some(found) = self.instance_name(name)
+                && !self.is_kept(&found)
+            {
                 return Some(Named::Instance(found));
             }
             // A service has no tokens, so they hide nothing there.
@@ -244,8 +248,12 @@ impl<'a> Body<'_, 'a> {
             return Some(Named::Entry(entry));
         }
         // Functions see the tokens of the place that calls them.
-        let is_group = self.c.knows_group(module, name);
-        is_group.then_some(Named::Group(name))
+        if self.c.knows_group(module, name) {
+            return Some(Named::Group(name));
+        }
+        // Nobody sees the private names of another module, so they take nothing away from the ones here.
+        let kept = self.instance_name(name).filter(|found| self.is_kept(found));
+        kept.map(Named::Instance)
     }
 
     /// Whether `group.name` is a token, also if a member of the component has the name of the group. A service has no tokens, so its own members are meant.
@@ -525,7 +533,7 @@ impl<'a> Body<'_, 'a> {
             },
             Def::Service(_) if self.test.is_some() => Target::NotAValue(entry.def),
             Def::Service(id) => {
-                if !self.names_itself(id, name, false) {
+                if !self.names_itself(id, name, None) {
                     self.not_consumed(name, "service");
                 }
                 Target::Error
@@ -606,7 +614,7 @@ impl<'a> Body<'_, 'a> {
                     }
                     Named::Group(group) => Some(Prefix::Group(group)),
                     Named::Window => Some(Prefix::Window),
-                    Named::Entry(entry) => self.entry_prefix(entry, name),
+                    Named::Entry(entry) => self.entry_prefix(entry, name, e.span),
                     _ => None,
                 }
             }
@@ -630,7 +638,7 @@ impl<'a> Body<'_, 'a> {
                     let Some(entry) = self.c.module_item(module, *name, self.env.module) else {
                         return Some(Prefix::Error);
                     };
-                    self.entry_prefix(entry, *name)
+                    self.entry_prefix(entry, *name, e.span)
                 }
                 _ => None,
             },
@@ -656,13 +664,16 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn entry_prefix(&mut self, entry: Entry, name: Ident) -> Option<Prefix> {
+    fn entry_prefix(&mut self, entry: Entry, name: Ident, whole: Span) -> Option<Prefix> {
         let prefix = match entry.def {
             Def::Module(module) => Prefix::Module(module),
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
             Def::Service(id) if self.test.is_some() => Prefix::Service(id),
-            Def::Service(id) if self.names_itself(id, name, true) => Prefix::Error,
+            Def::Service(id) if self.names_itself(id, name, Some(whole)) => {
+                // Then other mistakes in what the code does with it are found at once.
+                Prefix::Instance
+            }
             Def::Service(id) => {
                 self.not_consumed(name, "service");
                 // Then other mistakes in what the code does with it are found at once.

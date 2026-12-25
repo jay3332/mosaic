@@ -746,6 +746,38 @@ service Louder for store { consume store; func get() -> int = store.get() + 1 }
 component App { consume store, open; Text("${store.get() + open.twice()}") }
 app Main { provide store = Louder(); provide open = Open(); window Main { App() } }
 
+## two members of a service with one name
+service store {
+  state x = 1
+  state x = 2
+  property y: int = 1
+  func y() -> int = 2
+}
+service Own for store { state z = 1; state z = 2 }
+service open { func a() -> int; func a() -> int }
+
+## a member with the name of what is consumed
+context title: string = "from the context"
+service counter { func next() -> int = 1 }
+component First { consume title; state title = "the state"; Text(title) }
+component Second { state title = "the state"; consume title; Text(title) }
+service store { consume counter; func counter() -> int = 1 }
+service log { consume counter; func at() -> int = counter.next() }
+service Own for log { state counter = 5 }
+
+## a `consume` behind the function that needs the same
+component Editor {
+  Button("save", on click => save())
+  async func save() needs { clock } { await clock.sleep(1s) }
+  consume clock
+}
+component Idle {
+  Button("save", on click => save())
+  func save() needs { clock } { print("saved") }
+  consume clock
+}
+component App { Column { Editor(); Idle() } }
+
 ## the code of a service that leaves something open is checked by itself
 service log { func write(line: string) { print(line) } }
 service store {

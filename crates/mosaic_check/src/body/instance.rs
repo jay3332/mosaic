@@ -261,6 +261,13 @@ impl<'a> Body<'_, 'a> {
         self.is_in_sight(name).then(|| found.clone())
     }
 
+    /// A member of the component around the code that another module keeps to itself: an implementation of a service has those of its service.
+    pub(super) fn is_kept(&self, member: &InstanceName) -> bool {
+        member
+            .private_in
+            .is_some_and(|home| home != self.env.module)
+    }
+
     /// The place of a service or context among those that the component consumes.
     pub(super) fn consumed(&self, name: Symbol) -> Option<usize> {
         let comp = self.comp()?;

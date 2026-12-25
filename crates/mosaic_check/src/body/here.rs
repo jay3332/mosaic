@@ -142,7 +142,7 @@ impl<'a> Body<'_, 'a> {
         let members = self.c.comps[comp].members.clone();
         let mut found = Vec::new();
         for (name, member) in members.iter() {
-            if member.private_in.is_some_and(|m| m != self.env.module) {
+            if self.is_kept(member) {
                 continue;
             }
             let (kind, ty) = match &member.kind {

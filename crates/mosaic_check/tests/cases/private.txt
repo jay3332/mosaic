@@ -243,6 +243,24 @@ service Here for session {
 >> export.private_member 26:19 `prefix`: `prefix` of `session` is private, so only the module `a` knows it
 >>   a.mos:2:20 `prefix`: declared here
 
+## private members of a service hide nothing in other modules
+// file: main.mos
+import a.{store}
+const limit = 5
+func helper() -> int = 2
+service Own for store {
+  func left() -> int = limit + helper()
+  func all() -> int = self.limit
+}
+component App { consume store; Text("${store.left()}") }
+// file: a.mos
+export service store {
+  private state limit = "100"
+  private func helper() -> string = limit
+  func left() -> int = limit.count
+  func all() -> int = helper().count
+}
+
 ## what a service keeps open and to itself
 // file: main.mos
 import a.{store, door}

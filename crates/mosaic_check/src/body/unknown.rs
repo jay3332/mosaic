@@ -13,8 +13,13 @@ use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 impl<'a> Body<'_, 'a> {
-    /// Reports the name of a service in the code of this service, which can't have itself.
-    pub(super) fn names_itself(&mut self, id: ServiceId, name: Ident, has_member: bool) -> bool {
+    /// Reports the name of a service in the code of this service, where `self` is meant. `object` is what stands in front of a member.
+    pub(super) fn names_itself(
+        &mut self,
+        id: ServiceId,
+        name: Ident,
+        object: Option<Span>,
+    ) -> bool {
         let is_own = self.of_service == Some(id)
             || (self.comp()).is_some_and(|comp| self.c.is_made_of(comp, id));
         if !is_own || self.role == Some(CodeRole::Default) {
@@ -29,14 +34,13 @@ impl<'a> Body<'_, 'a> {
                     name.name
                 ),
             );
-            if has_member {
-                // It is right behind a parameter with the name of the member too.
+            if let Some(object) = object {
+                // Right too where a parameter has the name of the member.
                 let title = "write `self`".to_string();
-                diagnostic =
-                    diagnostic.fix(FixStatus::Certain, title, name.span, "self".to_string());
+                diagnostic = diagnostic.fix(FixStatus::Certain, title, object, "self".to_string());
             }
             self.report(diagnostic);
-        } else if has_member {
+        } else if object == Some(name.span) {
             self.c.fix_again(name);
         }
         true

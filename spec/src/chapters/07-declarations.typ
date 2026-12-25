@@ -161,7 +161,7 @@ In other modules, for a struct $S$ with private fields:
 
 Two members with the same name don't clash if one is private and the other one can't be seen in its module (#sec("declarations-extend")).
 
-An implementation of a service in another module has the private members of the service, as the service declares them. It can't use them or have its own instead, and it can't implement a service that leaves a private member open. A member of an implementation that belongs to the interface can't be private.
+An implementation of a service in another module has the private members of the service, as the service declares them. A name in its own code never means one of them, and it can't use them with `self.` or have its own instead, and it can't implement a service that leaves a private member open. A member of an implementation that belongs to the interface can't be private.
 
 #error-rule("export.private_member")[A private member is used in another module, or something is made or implemented there that needs one. Or another module gives `Codable` to a struct with a private field.]
 
