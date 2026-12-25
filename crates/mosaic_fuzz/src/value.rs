@@ -223,7 +223,20 @@ impl Value {
             Self::Int(_, n) => n.to_string(),
             Self::Float(x) => float_text(*x),
             // The digits that identify it, which are those of a `float`, too.
-            Self::Float32(x) => float_text(format!("{x:e}").parse().unwrap_or(f64::NAN)),
+            Self::Float32(x) => {
+                let text = format!("{x:e}");
+                // Of two texts that are as near, the even one, which is how exact numbers are rounded here.
+                let after = text.split_once('.').map_or(0, |(_, rest)| {
+                    rest.bytes().take_while(u8::is_ascii_digit).count()
+                });
+                let even = format!("{:.after$e}", f64::from(*x));
+                let is_same = even.parse::<f32>().is_ok_and(|even| even == *x);
+                float_text(
+                    if is_same { even } else { text }
+                        .parse()
+                        .unwrap_or(f64::NAN),
+                )
+            }
             Self::Dim(Dim::Ratio, x) => format!("{}%", shifted_text(*x, 2)),
             Self::Dim(dim, x) => {
                 let unit = match dim {
