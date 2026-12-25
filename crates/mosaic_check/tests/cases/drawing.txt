@@ -443,7 +443,7 @@ func first(x: float, other: () -> float = () => light(sample)) -> float = if x >
 func more(x: float, by: float = light(sample)) -> float = x + by
 component Given { Text("${first(1.0, other: () => 1.0)} ${more(1.0, by: 2.0)}") }
 component Missing { Text("${more(1.0)}") }
->> gpu.unsupported 4:33 `light(sample)`: pictures can only be read in `pixel`
+>> gpu.unsupported 6:29 `more(1.0)`: pictures can only be read in `pixel`
 >>   2:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
@@ -471,10 +471,10 @@ component Level { property level: float; Text("$level") }
 explore Level { vary level in [light(sample), 1.0] }
 app A { title = "a"  provide lamp = Real(at: light(sample))  window Main(title: "Main") { Page("", sky: sample) } }
 test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", sky: sample); print(page.text) }
->> gpu.unsupported 4:44 `light(sample)`: pictures can only be read in `pixel`
+>> gpu.unsupported 4:29 `level`: pictures can only be read in `pixel`
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
->> gpu.unsupported 5:37 `light(sample)`: pictures can only be read in `pixel`
+>> gpu.unsupported 5:22 `level`: pictures can only be read in `pixel`
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 17:13 `Lit.from(sky)`: pictures can only be read in `pixel`
