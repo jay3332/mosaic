@@ -1,7 +1,7 @@
 # The first steps of web sites made of files
 
 Status: working
-Updated: 2026-12-25 12:39 UTC
+Updated: 2026-12-25 14:05 UTC
 Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`
 
 On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design](../../design/websites.md#21-in-which-order). Steps 1 and 6 come on a branch of their own.
@@ -37,12 +37,13 @@ On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design]
 | GitHub's additions | 16 of 23 the same, 7 differ on purpose |
 | 95 nasty texts of up to several 100,000 characters | None stops the program, none is slow |
 | Random texts against pandoc, 48,500 | 91 differ. Those that were looked at are pandoc's mistakes or decided on purpose |
-| Tests of `Code` and the module `code` | 25 pass |
+| Tests of `Code` and the module `code` | 26 |
 | 5,400 random or damaged programs in all 17 languages | The parts always give the text back |
 | Contrast of all colors of `code` on three grounds, 288 looks | At least 5.04 to 1 |
 | Tree-sitter's own tests, and all files of the library | 33 of 33, 661 sources |
 | All tests on GitHub, as `Whole` runs them, before the last joins ([51777918204](https://github.com/jay3332/mosaic/actions/runs/51777918204)) | One new failure against the shared branch that this stood on ([51771277357](https://github.com/jay3332/mosaic/actions/runs/51771277357)): `questions_get_the_expected_answers` of the prover. The test looked for a function `typed` in the whole program, and the module `markdown` has one with that name. It looks only in its own file now |
 | The same with the shared branch of 11:50 ([51781585317](https://github.com/jay3332/mosaic/actions/runs/51781585317)), against its own run ([51777532051](https://github.com/jay3332/mosaic/actions/runs/51777532051)) | Three new failures. `no_compiler_warns`: a mistake of the generator for C that a function of the module `markdown` brought to light, see *For others*. `every_example_runs`: `ports/fluid`, which fails by chance on all branches. *Programs, guide and skills*: two files weren't formatted. The first and the last are corrected |
+| The same with the shared branch of 12:40 ([51790332876](https://github.com/jay3332/mosaic/actions/runs/51790332876)), against its own run ([51789000707](https://github.com/jay3332/mosaic/actions/runs/51789000707)) | Two new failures, both corrected. `certain_fixes_are_what_was_meant`: its list had an advice that no longer exists, because a member may now be called like a group of tokens. *Programs, guide and skills*: the site has a ground of indigo, on which the colors of code couldn't be read. `Base` moves them now until they can |
 
 Each module had a second look by somebody who hadn't built it: 18 and 5 corrections, each with a test where one is possible.
 
