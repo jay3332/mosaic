@@ -345,7 +345,8 @@ fn says_all(text: &str) -> bool {
         }
         has_any = true;
     }
-    has_any
+    // A package with types alone can have an empty file.
+    has_any || trimmed(text).is_empty()
 }
 
 /// Whether a name is in `a, b: c, 'd': e }`. What stands behind the first value that isn't a name is never seen.
@@ -439,6 +440,7 @@ mod tests {
         assert!(!says_all("module.exports = { a }"));
         assert!(!says_all("module.exports.a = 1; add(exports)"));
         assert!(!says_all("let a = 1"));
+        assert!(says_all("// Only types.\n"));
     }
 
     /// What `Object.keys(await import(…))` says in Node.

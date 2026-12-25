@@ -561,6 +561,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if is_generic && inside(0) > 5 && inside(structs) <= 3 {
             let object = self.types.object(seen);
             return match at.way {
+                _ if self.types.is_function(seen) => Err(FUNCTION),
                 Way::In => self.json(name.name, object.as_deref(), at),
                 Way::Out => Err(DEEP),
             };
@@ -572,12 +573,25 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             }
             return Err(DEEP);
         }
-        // `type Names = string | Names[]` can just be a text.
+        // `type Names = string | Names[]` can just be a text, but `string | { [key: string]: Json }` is meant to be more.
         let has_text = || {
             let parts = self.types.parts(seen);
-            at.way == Way::In && parts.iter().any(|it| matches!(it.head, Head::String))
+            let has_index = |it: &Seen<'a>| match it.head {
+                Head::Object(_) | Head::Named(..) => {
+                    let object = self.types.object(it);
+                    object.is_some_and(|object| object.index.is_some())
+                }
+                _ => false,
+            };
+            at.way == Way::In
+                && parts.iter().any(|it| matches!(it.head, Head::String))
+                && !parts.iter().any(has_index)
         };
         let is_known = self.facts.json.contains(&name) || self.json.contains(&name);
+        if is_known && self.types.is_function(seen) {
+            // `type Step = (step: Step) => Step`
+            return Err(FUNCTION);
+        }
         if is_known && !has_text() {
             let object = self.types.object(seen);
             return self.json(name.name, object.as_deref(), at);
@@ -2506,7 +2520,7 @@ pub(super) fn number_called(name: &str) -> Type {
             | "millisecond"
     );
     // `closestIndexTo`, `lastIndexOf`
-    let is_place = ["IndexOf", "IndexTo"].iter().any(|end| name.ends_with(end));
+    let is_place = ["ndexOf", "ndexTo"].iter().any(|end| name.ends_with(end));
     // `liveMaxLatencyDurationCount` is infinite if nobody sets it.
     let is_time = name.ends_with("DurationCount");
     if is_date || is_place || !is_time && ends.iter().any(|end| name.ends_with(end)) {
