@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::common::{Folder, MOSAIC};
 use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
-use super::session::Session;
+use super::session::{PROMPT, Session};
 
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,10 +241,12 @@ impl Play {
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
+        // What was there before is there again, or a part of it if the window was smaller for a while.
+        let text = text.strip_prefix(PROMPT).unwrap_or(&text).trim_start();
         self.session.has_system_modes();
         let screen = self.screen();
         assert!(!screen.is_on_other_page() && screen.title == "sh");
-        (text, self.data)
+        (text.to_owned(), self.data)
     }
 }
 

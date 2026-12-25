@@ -22,7 +22,7 @@ impl Page {
     fn each(source: &str, is_still: bool, check: impl Fn(&mut Self)) {
         let project = Project::single("app.mos", source);
         let checked = mosaic_check::check(&project);
-        if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+        if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
             panic!(
                 "{}",
                 mosaic_base::render::text(project.sources(), found, false)
@@ -112,13 +112,13 @@ impl Page {
 fn borders() {
     let source = r#"
 component Tag {
-  property wide = false
+  property wide: bool = false
   Box(id: "tag", size: 40px, border: Border(#ff0000, 4px), border_end: Border(#00ff00, 2px, .dashed),
     when wide { set border_start = Border(#0000ff, 8px) })
 }
 component App {
   state wide = false
-  Column(id: "all", on click => wide = !wide) {
+  Column(id: "all", label: "Wider", on click => wide = !wide) {
     Tag(wide: wide, border_bottom: Border(#ffff00, 1px, .dotted))
   }
 }
@@ -153,9 +153,10 @@ component App {
 fn themes_of_parts() {
     let source = r#"
 theme Day: Base { color { text = #111111  surface = #fefefe } }
-theme Night: Base { color { text = #eeeeee  surface = #222222 } }
+theme Night: Base { look { dark = true }  color { text = #eeeeee  surface = #222222 } }
 app Main {
   theme = Day
+  dark_theme = Day
   window Main() { App() }
 }
 component Card {
@@ -204,12 +205,12 @@ component App {
   state lines: int? = none
   let words = "one two three four five six seven eight nine ten eleven twelve"
   Column(width: 100px) {
+    Button(on click => lines = if lines == none { 3 } else { none }) { "More" }
     Text(words, id: "all")
     Text(words, id: "one", overflow: .ellipsis)
     Text(words, id: "any", overflow: .ellipsis, max_lines: 0)
     Text(words, id: "two", max_lines: 2)
     Heading(words, id: "head", font: font.body, overflow: .ellipsis, max_lines: lines)
-    Button(on click => lines = if lines == none { 3 } else { none }) { "More" }
   }
 }
 "#;

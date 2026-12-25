@@ -31,7 +31,7 @@ const KNOWN: [(&str, &str); 4] = [
 
 fn compile(project: &Project) -> Rc<Program> {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         panic!(
             "{}",
             mosaic_base::render::text(project.sources(), found, false)
