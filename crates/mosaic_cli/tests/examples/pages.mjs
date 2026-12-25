@@ -18,10 +18,11 @@ const serve = folder =>
     else answer.writeHead(404).end();
   });
 
-// A page that never gives its thread back answers nothing, and can't be closed either.
+// A page that never gives its thread back answers nothing, and can't be closed either. Where there is no graphics card, `glass` computes its first pictures
+// for a while: two seconds on a quick computer, and more than twenty on those of GitHub.
 const inTime = (work, else_) => {
   let timer;
-  const late = new Promise(done => (timer = setTimeout(() => done(else_()), 20_000)));
+  const late = new Promise(done => (timer = setTimeout(() => done(else_()), 120_000)));
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 };
 
@@ -29,7 +30,12 @@ const browser = await chromium.launch();
 const open = async name => {
   const server = serve(join(root, name));
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const page = await browser.newPage();
+  const page = await inTime(browser.newPage(), () => null);
+  if (!page) {
+    server.close();
+    console.log(JSON.stringify([name, "the browser doesn't answer"]));
+    return;
+  }
   const wrong = [];
   page.on('pageerror', error => wrong.push(error.message));
   page.on('response', answer => {

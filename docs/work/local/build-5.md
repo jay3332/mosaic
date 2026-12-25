@@ -1,7 +1,7 @@
 # `mosaic build` for phones and other systems
 
 Status: working
-Updated: 2026-12-25 13:22 UTC
+Updated: 2026-12-25 13:48 UTC
 Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/android` and `src/services`, `adjust_layout` in `crates/mosaic_scene/src/restyle.rs`
 
 ## Done
@@ -30,3 +30,6 @@ Nothing for phones. After it: state that a page keeps while it changes, and web 
 - `effects-4` has two finds from here: a picture that is written directly in a view isn't shown natively, and an SVG is blurred when it is shown larger than its own size.
 - `rows-first`: its goal is met here, so I leave it alone. The scene needs 3.4 ms from the call to pixels for 1,000 rows with five views each, and 4.5 ms with two pixels in each px (goal: 5 ms). A whole program from `mosaic build` makes 1,000 rows with a circle and two texts, paints them, removes them and paints again in 4.3 ms together, with 69 million instructions.
 - `whole`: `render::files_have_names_of_their_own` in `mosaic_cli` is red with the shared branch: the names have the size, `PersonRow-390x68-name-A-B`.
+- `run.py` hung on Windows until the job was cancelled: `glass` took longer than its page got, and Python then waited for a pipe that Chromium kept open. Now it ends in three and a half minutes.
+- **`glass` without a graphics card** blocks its page for two seconds on a quick computer, and for more than twenty on those of GitHub with three others beside it. `runPixels` needs 10 µs for each pixel of the glass, nearly all of it in `colorAt`, which makes closures and lists for each of the four neighbors. Whoever works in `mosaic_js/runtime/src/shader.js` can make it several times as fast with plain numbers.
+- Small correction, a commit of its own: `Editors` in `CI` was red on the shared branch, because `typing.md` shows `on key(k) if …`, which belongs to a later step. The compiler doesn't read it either, so the test of the grammar leaves out designs of which only some steps are built.
