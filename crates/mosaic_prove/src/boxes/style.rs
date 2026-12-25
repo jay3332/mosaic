@@ -262,6 +262,10 @@ pub struct Style {
     pub axis: Cases<Axis>,
     pub anchor: Cases<Anchor>,
     pub sticky: Cases<Sticky>,
+    /// What doesn't fit is cut, so the node can be smaller than its content.
+    pub clip: Formula,
+    /// A layer that belongs to a view or the pointer, and so doesn't fill the window because something in it fills.
+    pub beside: Formula,
     /// Moves the node and what is inside, after layout.
     pub offset_x: Term,
     pub offset_y: Term,
@@ -291,6 +295,8 @@ impl Default for Style {
             axis: Cases::one(Axis::Vertical),
             anchor: Cases::one(Anchor::Window),
             sticky: Cases::one(Sticky::Off),
+            clip: Formula::FALSE,
+            beside: Formula::FALSE,
             offset_x: Term::zero(),
             offset_y: Term::zero(),
         }

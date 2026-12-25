@@ -11,6 +11,7 @@ component Asks {
       let before = await files.read("a.txt")
       say(match before { case ok(_) => "there"  case error(e) => if e is .not_found { "not found" } else { "?" } })
       await files.write("a.txt", "one")
+      say(match await files.write("a.txt", "two", overwrite: false) { case ok => "?"  case error(e) => e.message })
       say((await files.read("a.txt")).or("?"))
       say((await files.read_bytes("a.txt")).map(b => "${b.count} bytes").or("?"))
       await files.remove("a.txt")

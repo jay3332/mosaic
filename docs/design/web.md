@@ -69,7 +69,7 @@ task is cancelled.
 - Changes of size and look, and repeating motion, are CSS transitions and animations. Springs become `linear()` easings computed at build time; interrupted ones continue from the current speed.
 - `enter`, `exit`, `shared` and moving among siblings use the Web Animations API. All of it is read and started once per frame, however many turns there were: from what the last frame showed to what the next one will.
   What `exit` and `animate` cost grows with the list in which something changes, because places have to be known before the change: about 1 µs for each view in it, and one or two more layouts of the page in that frame. For 1,000 views that is 5 to 13 ms instead of 1.4, so long lists should be `lazy`.
-- A `Layer` is a `<dialog>` that is opened with `showModal` when it is modal, and otherwise an element with `popover=manual`, so it is above everything without `z-index`. Its position is computed as on every other target.
+- A `Layer` is an element with `popover=manual`, so it is above everything without `z-index`. A modal one is a `<dialog>`, but it isn't opened with `showModal`: that would also shut out what lies in front of it, such as a message. An empty popover behind it catches what the pointer does, and the runtime keeps the focus inside. Layers with a higher `z` are shown again after a new one, as browsers know no other order. Its position is computed as on every other target.
 
 ### States
 

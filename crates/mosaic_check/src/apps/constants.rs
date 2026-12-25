@@ -1,6 +1,6 @@
 //! Constants in an app or exploration: settings, sizes of windows, arguments of routes, and lists of values to try.
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome};
 use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
 
@@ -116,9 +116,14 @@ impl Checker<'_> {
             _ => None,
         };
         if let Some(why) = wrong {
-            self.report(Diagnostic::error("app.setting", span, why).note(
+            let mut diagnostic = Diagnostic::error("app.setting", span, why).note(
                 "it is the name of the app for devices and stores, such as `com.example.notes`",
-            ));
+            );
+            if let Some(better) = possible_id(&text) {
+                let title = format!("use `{better}`");
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, span, format!("{better:?}"));
+            }
+            self.report(diagnostic);
         }
         let Some(app) = &mut self.program.app else {
             return;
@@ -143,6 +148,22 @@ impl Checker<'_> {
             _ => {}
         }
     }
+}
+
+/// The `id` that was most likely meant by a wrong one.
+fn possible_id(id: &str) -> Option<String> {
+    let part = |part: &str| -> String {
+        let signs = part.trim().chars().map(|c| match c {
+            '_' | ' ' => '-',
+            c => c,
+        });
+        signs
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect()
+    };
+    let parts: Vec<String> = id.split('.').map(part).filter(|p| !p.is_empty()).collect();
+    let better = parts.join(".");
+    wrong_id(&better).is_none().then_some(better)
 }
 
 /// What is wrong with an `id`: parts of letters, digits and `-`, joined by dots.

@@ -603,6 +603,7 @@ impl Stage {
         let key = Key {
             named,
             text: text.into(),
+            base: text.into(),
             modifiers,
             repeated: one_in(r, 5),
             command,
@@ -717,7 +718,7 @@ impl crate::Host for Quiet<'_> {
     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
         Heard::once(again)
     }
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {

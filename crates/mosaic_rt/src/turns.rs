@@ -1,16 +1,19 @@
 //! What every front does with the program: opening windows, input, frames, time and results that arrive, always in the same order.
 
+use mosaic_abi::Address;
 #[cfg(any(feature = "desktop", target_family = "wasm"))]
 use mosaic_scene::{DropItem, Str};
 use mosaic_scene::{Frame, Input, Scene, Size, System};
 
 use crate::abi::{self, Surroundings};
 use crate::core::{
-    mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_open, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_open,
+    take, turn,
 };
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival};
 use crate::runtime::{Window, at_work, with};
+use crate::services::clock;
 
 /// Layouts of one frame that may make the program do something. A program that needs more never comes to an end.
 const ROUNDS: u32 = 100;
@@ -159,9 +162,75 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
             tell_around(frame, &around);
         }
     }
-    let used = at_work(window, |scene| scene.input(input, &mut Program { window }));
+    let (used, places) = at_work(window, |scene| {
+        let used = scene.input(input, &mut Program { window });
+        (used, scene.take_places())
+    });
+    for place in places {
+        open_place(&place);
+    }
     with(|rt| rt.tidy());
     used
+}
+
+/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it. False if the address isn't one of a place, or the
+/// program has no routes.
+pub(crate) fn open_place(address: &str) -> bool {
+    let Some(Address::Inside(path)) = Address::read(address) else {
+        return false;
+    };
+    let Some(push) = with(|rt| rt.app.push) else {
+        return false;
+    };
+    let path = give_new(path);
+    // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
+    unsafe {
+        push(path);
+        drop(take(path));
+    }
+    settle();
+    true
+}
+
+/// Which clocks this place has: how far they are from UTC in the winter and in the summer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Zone {
+    /// Two moments that are half a year apart.
+    moments: [f64; 2],
+    offsets: [f64; 2],
+    /// When to look again.
+    next: f64,
+}
+
+/// Tells the program when this place has other clocks, as after a journey. While anything happens, it looks once in a second.
+fn follow_clocks(now: f64) {
+    const HALF_A_YEAR: f64 = 182.0 * 86_400_000.0;
+    let travelled = with(|rt| {
+        let travelled = rt.app.travelled?;
+        if rt.zone.is_some_and(|zone| now < zone.next) {
+            return None;
+        }
+        let before = rt.zone;
+        let moments = before.map_or_else(
+            || {
+                let now = clock::since_1970();
+                [now, now + HALF_A_YEAR]
+            },
+            |zone| zone.moments,
+        );
+        let offsets = rt.offsets(moments);
+        rt.zone = Some(Zone {
+            moments,
+            offsets,
+            next: now + 1000.0,
+        });
+        (before?.offsets != offsets).then_some(travelled)
+    });
+    if let Some(travelled) = travelled {
+        // SAFETY: nothing of the program runs.
+        unsafe { travelled() };
+        settle();
+    }
 }
 
 /// Makes the next picture of a window.
@@ -202,6 +271,7 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
 /// Runs what waits for a time that has come, each in a turn.
 pub(crate) fn timers() {
     let now = with(|rt| rt.time);
+    follow_clocks(now);
     // SAFETY: nothing of the program runs.
     if unsafe { mos_wake_at() } <= now {
         unsafe { mos_wake(now) };

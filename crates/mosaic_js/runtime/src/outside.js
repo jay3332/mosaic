@@ -66,7 +66,7 @@ export const below = path => {
   return path ? paths.filter(p => p.startsWith(path + '/')).map(p => p.slice(path.length + 1)) : paths;
 };
 export const isFolder = path => !path || below(path).length > 0;
-/** Cases of the std's `FileError`: 0 not_found, 2 failed */
+/** Cases of the std's `FileError`: 0 not_found, 2 failed, 3 already_exists */
 export const noFile = path => ({ _tag: 1, _0: isFolder(path) ? { _tag: 2, _0: `"${path}" is a folder` } : { _tag: 0 } });
 export const fileResult = value => ({ _tag: 0, _0: value });
 export function* testReadBytes(path) {
@@ -78,8 +78,9 @@ export function* testRead(path) {
   return yield later(!data ? noFile(path) : text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : fileResult(text));
 }
 /** `data` is text or bytes. */
-export function* testWrite(path, data) {
+export function* testWrite(path, data, overwrite) {
   path = pathOf(path);
+  if (!overwrite && (inside._files.has(path) || isFolder(path))) return yield later({ _tag: 1, _0: { _tag: 3 } });
   const steps = path.split('/'), file = steps.map((_, i) => steps.slice(0, i).join('/')).find(p => inside._files.has(p));
   if (isFolder(path)) return yield later(noFile(path));
   if (file !== undefined) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${file}" is a file, not a folder` } });
@@ -98,6 +99,9 @@ export function* testList(path) {
 export function* testChoose() { return yield later([]) }
 /** Whoever is asked for something says no. */
 export function* testRefuse() { return yield later(false) }
+/** Nobody else is there who could change something. */
+export function* testNever() { yield wait(() => {}) }
+export function* testShare() { return yield later(2) }
 export function* testPaste() { return yield later(inside._copied) }
 export const testCopy = text => { inside._copied = text };
 export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);

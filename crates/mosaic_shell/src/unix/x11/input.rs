@@ -11,8 +11,8 @@ use crate::event::{
 };
 use crate::geometry::Point;
 use crate::key::{
-    Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical,
-    shortcut_character,
+    Modifiers, NamedKey, base_character, dead_character, from_evdev, named_from_keysym,
+    named_from_physical,
 };
 use crate::platform::event_time;
 
@@ -420,8 +420,8 @@ impl Input {
             _ => {}
         }
         // The character on the key: with Shift and AltGr, but not Control.
-        let plain = |mut e: XKeyEvent| {
-            e.state &= !(ControlMask | Mod1Mask | Mod4Mask);
+        let symbol = |mut e: XKeyEvent, held: u32| {
+            e.state &= held;
             // Only asking for the symbol works for any keyboard and locale.
             e.any.type_ = KeyPress;
             let mut sym: c_ulong = 0;
@@ -437,7 +437,7 @@ impl Input {
             };
             sym
         };
-        let sym = plain(e);
+        let sym = symbol(e, !(ControlMask | Mod1Mask | Mod4Mask));
         let mut named = named_from_keysym(sym as u32);
         let mut character = String::new();
         match named {
@@ -452,6 +452,14 @@ impl Input {
             NamedKey::Dead => character.extend(dead_character(sym as u32)),
             _ => {}
         }
+        let base = if matches!(named, NamedKey::Character | NamedKey::Dead) {
+            // Num Lock, and which of the layouts it is.
+            const LAYOUT: u32 = Mod2Mask | 0x6000;
+            let plain = c.character(symbol(e, LAYOUT));
+            base_character(&plain.map(String::from).unwrap_or_default(), physical)
+        } else {
+            String::new()
+        };
         self.set_modifiers(now, out);
         let bit = 1 << (code & 7);
         let slot = &mut self.keys[(code as usize >> 3) & 31];
@@ -468,13 +476,11 @@ impl Input {
             };
             text.retain(|ch| !ch.is_control());
         }
-        if shortcut && named == NamedKey::Character {
-            character = shortcut_character(&character, physical);
-        }
         out(Event::Key(Key {
             pressed,
             named,
             character,
+            base,
             text,
             physical,
             repeat,

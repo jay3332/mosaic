@@ -43,14 +43,14 @@ pub(crate) enum Call {
     Event(NodeId, EventId, EventData),
     Draw(NodeId, Size),
     Resized(NodeId, Size),
-    Items(NodeId, Range<u32>),
+    Items(NodeId, Vec<Range<u32>>),
     Settle,
     Mounted,
     Image(ImageRef),
 }
 
 type OnEvent = Box<dyn FnMut(&mut Scene, NodeId, EventId, &EventData)>;
-type OnItems = Box<dyn FnMut(&mut Scene, NodeId, Range<u32>)>;
+type OnItems = Box<dyn FnMut(&mut Scene, NodeId, &[Range<u32>])>;
 type OnResized = Box<dyn FnMut(&mut Scene, NodeId, Size, bool) -> Heard>;
 type OnSettle = Box<dyn FnMut(&mut Scene)>;
 type OnDraw = Box<dyn FnMut(NodeId, &mut Canvas<'_>, Size)>;
@@ -120,10 +120,10 @@ impl Host for Fake {
         heard
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
-        self.calls.push(Call::Items(node, range.clone()));
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
+        self.calls.push(Call::Items(node, ranges.to_vec()));
         if let Some(mut f) = self.items.take() {
-            f(scene, node, range);
+            f(scene, node, ranges);
             self.items = Some(f);
         }
     }
@@ -475,7 +475,13 @@ impl Spec {
         ]
         .into_iter()
         .fold(self, |s, p| s.f(p, width))
-        .p(PropId::BorderColor, Value::Color(color))
+        .lines(color)
+    }
+
+    /// The color of the border at every edge.
+    pub fn lines(self, color: u32) -> Self {
+        let edges = PropId::BORDER_COLORS.into_iter();
+        edges.fold(self, |s, p| s.p(p, Value::Color(color)))
     }
 
     pub fn font(self, size: f32, line: f32, weight: u16) -> Self {

@@ -52,7 +52,7 @@ fn files() {
         Ok(Value::error(case(0, vec![])))
     );
     assert_eq!(
-        call("files.write", &[path.clone(), "hé".into()]),
+        call("files.write", &[path.clone(), "hé".into(), true.into()]),
         Ok(Value::ok(Value::Void))
     );
     assert_eq!(
@@ -70,9 +70,13 @@ fn files() {
     assert_eq!(
         call(
             "files.write_bytes",
-            &[path.clone(), Value::bytes(vec![0xff])]
+            &[path.clone(), Value::bytes(vec![0xff]), true.into()]
         ),
         Ok(Value::ok(Value::Void))
+    );
+    assert_eq!(
+        call("files.write", &[path.clone(), "x".into(), false.into()]),
+        Ok(Value::error(case(3, vec![])))
     );
     let wrong = call("files.read", from_ref(&path)).unwrap();
     assert_eq!(
@@ -117,6 +121,14 @@ fn chosen_files() {
         wait_for(&mut world, "files.choose", &mut args),
         Ok(vec![item("a.png")].into())
     );
+    memory(&mut world)
+        .change_file("a.txt", Some(b"by others".to_vec()))
+        .unwrap();
+    memory(&mut world).change_stored("key", Some("by others"));
+    for (function, name) in [("files.changed", "a.txt"), ("storage.changed", "key")] {
+        let changed = wait_for(&mut world, function, &mut [name.into()]);
+        assert_eq!(changed, Ok(Value::Void));
+    }
     let mut message = ["Done".into(), "".into()];
     assert_eq!(
         wait_for(&mut world, "notifications.show", &mut message),

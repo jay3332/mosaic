@@ -117,4 +117,5 @@ export func reason(e: FileError) -> string = match e {
   case not_found => "no such file or directory"
   case denied => "permission denied"
   case failed(message) => message
+  case already_exists => "file exists"
 }

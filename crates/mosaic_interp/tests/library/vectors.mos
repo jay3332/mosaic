@@ -1,0 +1,92 @@
+//! `+`, `-`, `*`, `/` and a sign with `Point`, `float2`, `float3` and `float4`.
+
+const corner: Point = Point(4px, 2px) * 2 - Point(1px, 1px)
+const warm: float3 = float3(1, 0.5, 0.25) * 0.5
+
+struct Ball {
+  at: Point
+  speed: Point
+
+  mutating func step(time: float) {
+    at += speed * time
+    if at.y > 10px { speed = -speed }
+  }
+}
+
+struct Trace {
+  said: List<string> = []
+
+  mutating func value(name: string, of: float) -> float {
+    said = said.concat([name])
+    return of
+  }
+  mutating func vector(name: string, of: float2) -> float2 {
+    said = said.concat([name])
+    return of
+  }
+}
+
+func middle(a: Point, b: Point) -> Point = (a + b) * 0.5
+func on_curve(a: Point, b: Point, c: Point, t: float) -> Point = middle(a, b) * (1 - t) + c * t
+func count_of(n: int) -> int = n
+
+test "points" {
+  let (a, b) = (Point(1px, 2px), Point(3px, 6px))
+  expect a + b == Point(4px, 8px)
+  expect b - a == Point(2px, 4px)
+  expect -a == Point(-1px, -2px)
+  expect -a + a == Point.zero
+  expect a * 2 == Point(2px, 4px)
+  expect 2 * a == a * 2
+  expect b / 4 == Point(0.75px, 1.5px)
+  expect a * 50% == Point(0.5px, 1px)
+  expect a * count_of(3) == Point(3px, 6px)
+  expect middle(a, b) == Point(2px, 4px)
+  expect on_curve(a, b, Point.zero, 0.5) == Point(1px, 2px)
+  expect corner == Point(7px, 3px)
+  expect (a + b).x == 4px
+}
+
+test "vectors" {
+  let (a, b) = (float3(1, 2, 3), float3(4, -5, 6))
+  expect a + b == float3(5, -3, 9)
+  expect a - b == float3(-3, 7, -3)
+  expect a * b == float3(4, -10, 18)
+  expect a * 2 + 0.5 * b == float3(4, 1.5, 9)
+  expect a / 2 == float3(0.5, 1, 1.5)
+  expect -a == float3(-1, -2, -3)
+  expect a.dot(b) == 12
+  expect float2(3, 4).length == 5
+  expect float2(3, 4).normalized == float2(0.6, 0.8)
+  expect float2.zero.normalized == float2.zero
+  expect float4(1, 1, 1, 1).length == 2
+  expect a.mix(b) == float3(2.5, -1.5, 4.5)
+  expect float4(0, 0, 0, 4).mix(float4(4, 8, 0, 0), 0.25) == float4(1, 2, 0, 3)
+  expect warm == float3(0.5, 0.25, 0.125)
+}
+
+test "a place that changes" {
+  var at = Point(1px, 2px)
+  at += Point(3px, 4px)
+  at *= 2
+  at -= Point(1px, 1px)
+  at /= 0.5
+  expect at == Point(14px, 22px)
+  var all = [float2(1, 2), float2(3, 4)]
+  all[1] *= float2(2, 3)
+  all[0].x += 1
+  expect all == [float2(2, 2), float2(6, 12)]
+  var ball = Ball(at: Point.zero, speed: Point(2px, 8px))
+  ball.step(0.5)
+  ball.step(1)
+  ball.step(1)
+  expect ball == Ball(at: Point(1px, 4px), speed: Point(-2px, -8px))
+}
+
+test "each side is computed once and in order" {
+  var trace = Trace()
+  let one = trace.value("a", 2) * trace.vector("b", float2(1, 2))
+  let two = trace.vector("c", one) / trace.value("d", 4) + trace.vector("e", one)
+  expect two == float2(2.5, 5)
+  expect trace.said == ["a", "b", "c", "d", "e"]
+}

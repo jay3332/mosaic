@@ -2,6 +2,7 @@
 // the browser's. Every entry of the browser's history has the whole list as its state, so that going back and loading the page again find it.
 import { turn } from './tree.js';
 import { watch } from './watch.js';
+import { viewWith } from './block.js';
 
 export const currentPlace = () => location.pathname + location.search + location.hash;
 /** The first value of `router.history`. */
@@ -70,4 +71,10 @@ export const route = (patterns, place) => {
       })) return [i, values];
     } catch {}
   }
+};
+/** The view of a place: `pages` has the views for the patterns, whose arguments are the values of the names. Nothing for a place that no pattern fits. */
+export const routeView = (patterns, pages, place) => {
+  const found = route(patterns, place);
+  if (found) return viewWith(pages[found[0]], found[1]);
+  console.warn(`no route fits \`${place}\``);                  //?DEV
 };

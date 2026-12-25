@@ -3,13 +3,29 @@
 
 use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::compare::corpus::{folder, programs};
+use mosaic_fuzz::compare::parts::Parts;
 
 #[test]
 fn old_mistakes_stay_away() {
     on_large_stack(|| {
+        #[cfg_attr(
+            not(any(feature = "js", feature = "c")),
+            allow(unused_mut, reason = "this build has no generators")
+        )]
+        let mut parts = Parts::default();
+        #[cfg(feature = "js")]
+        for is_dev in [false, true] {
+            use mosaic_fuzz::compare::js::JavaScript;
+            parts = parts.with(JavaScript::new(is_dev).expect("Node.js is there"));
+        }
+        #[cfg(feature = "c")]
+        {
+            use mosaic_fuzz::compare::c::{C, Way};
+            parts = parts.with(C::new(Way::Checked).expect("clang is there"));
+        }
         let mut wrong = String::new();
         for (path, entry) in programs(&folder()).expect("the files can be read") {
-            for finding in entry.findings() {
+            for finding in entry.findings(&mut parts) {
                 wrong.push_str(&format!(
                     "{}: {}\n{}\n",
                     path.display(),

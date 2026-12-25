@@ -68,7 +68,7 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         let params = fun.params(shape, true);
         fun.indent = 3;
         // What it captured stays as long as it runs.
-        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+        if let (Some(ty), true) = (shape.value, shape.has_data()) {
             let slot = fun.slots.len();
             fun.slots.push(super::Slot {
                 ty,
@@ -80,6 +80,15 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
             if let Some(scope) = fun.scopes.first_mut() {
                 scope.ends.insert(0, super::End::Slot(slot));
             }
+        }
+        let own = shape.instance.as_ref().filter(|_| shape.value.is_none());
+        if let (Some(instance), Some(scope)) = (own.filter(|i| i.is_block), fun.scopes.first_mut())
+        {
+            scope.ends.insert(0, super::End::Frame);
+            fun.frame_end = Some(format!(
+                "mos_frame_drop({});",
+                instance.frame_of(&format!("f->{}", instance.name))
+            ));
         }
         fun.eval_to(body, &Dest::Return);
         while !fun.scopes.is_empty() {
@@ -94,8 +103,11 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         if has_result {
             _ = writeln!(text, "  {result} result;");
         }
-        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+        if let (Some(ty), true) = (shape.value, shape.has_data()) {
             _ = writeln!(text, "  {} fn;", cx.ty(&mut fun.needs, ty));
+        }
+        if let Some(instance) = own {
+            _ = writeln!(text, "  {};", instance.param());
         }
         for (ty, name) in &task.fields {
             _ = writeln!(
@@ -106,9 +118,11 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         }
         _ = writeln!(text, "}} {frame};");
         _ = writeln!(text, "static bool {name}_run(mos_task *task) {{");
-        if mentions(&fun.out, "f") {
+        let around = fun.frames_around(shape, &fun.out.clone());
+        if mentions(&fun.out, "f") || mentions(&around, "f") {
             _ = writeln!(text, "  {frame} *f = ({frame} *)task;");
         }
+        text.push_str(&around);
         fun.out = tidy::unread(&fun.out).into_owned();
         let ends = if fun.is_dead { "" } else { "  return true;\n" };
         if task.ends.is_empty() {
@@ -123,7 +137,7 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
                     }
                 })
                 .collect();
-            if !mentions(&body, "task") && !mentions(&fun.out, "f") {
+            if !mentions(&body, "task") && !mentions(&fun.out, "f") && !mentions(&around, "f") {
                 text.push_str("  MOS_UNUSED(task);\n");
             }
             _ = writeln!(text, "{body}{ends}}}");
@@ -139,7 +153,9 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
                 }
             );
         }
-        let cancel = write_cancel(&mut text, name, &frame, &task.ends);
+        let ends_text: String = task.ends.iter().map(|(end, _)| end.as_str()).collect();
+        let around = fun.frames_around(shape, &ends_text);
+        let cancel = write_cancel(&mut text, name, &frame, &around, &task.ends);
         let drop = drop_result(&mut fun, shape.ret);
         let (at, size) = if has_result {
             (
@@ -173,13 +189,19 @@ fn kind_name(shape: &Shape) -> String {
 }
 
 /// Writes the function that ends what is alive at each wait, and gives its name.
-fn write_cancel(text: &mut String, name: &str, frame: &str, ends: &[(String, bool)]) -> String {
+fn write_cancel(
+    text: &mut String,
+    name: &str,
+    frame: &str,
+    around: &str,
+    ends: &[(String, bool)],
+) -> String {
     if ends.iter().all(|(end, _)| end.is_empty()) {
         return "NULL".into();
     }
     _ = write!(
         text,
-        "static void {name}_cancel(mos_task *task) {{\n  {frame} *f = ({frame} *)task;\n  switch (task->state) {{\n"
+        "static void {name}_cancel(mos_task *task) {{\n  {frame} *f = ({frame} *)task;\n{around}  switch (task->state) {{\n"
     );
     let mut written = vec![false; ends.len()];
     for (i, (end, declares)) in ends.iter().enumerate() {
@@ -221,6 +243,28 @@ fn drop_result(fun: &mut Fun, ty: TyId) -> String {
 }
 
 impl<'p> Fun<'_, 'p> {
+    /// Declares the frames that a part of the task names, from the one that is in its struct.
+    fn frames_around(&mut self, shape: &Shape<'p>, body: &str) -> String {
+        let Some(instance) = &shape.instance else {
+            return String::new();
+        };
+        let host = self.host;
+        let around = host.prologue(&mut self.needs, body);
+        if !mentions(body, &instance.name) && !mentions(&around, &instance.name) {
+            return around;
+        }
+        let from = if shape.value.is_some() {
+            format!("((const {}_data *)f->fn)", shape.name)
+        } else {
+            "f".to_owned()
+        };
+        format!(
+            "  {} = {from}->{};\n{around}",
+            instance.param(),
+            instance.name
+        )
+    }
+
     /// The function that others call: puts the arguments into the struct and runs until the first wait.
     fn write_start(
         &mut self,
@@ -231,12 +275,24 @@ impl<'p> Fun<'_, 'p> {
         has_result: bool,
     ) {
         let mut fields = format!(".task = {{.kind = &{}}}", kind_name(shape));
-        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+        if let (Some(ty), true) = (shape.value, shape.has_data()) {
             let ty = self.cx.ty(&mut self.needs, ty).to_owned();
             _ = write!(fields, ", .fn = {ty}_keep(({ty})fn)");
         }
+        if let (Some(instance), None) = (&shape.instance, shape.value) {
+            let name = &instance.name;
+            if instance.is_block {
+                _ = write!(
+                    fields,
+                    ", .{name} = mos_frame_keep({})",
+                    instance.frame_of(name)
+                );
+            } else {
+                _ = write!(fields, ", .{name} = {name}");
+            }
+        }
         let mut unused = String::new();
-        if shape.value.is_some() && shape.captures == 0 {
+        if shape.value.is_some() && !shape.has_data() {
             unused.push_str("  MOS_UNUSED(fn);\n");
         }
         for (p, (id, name)) in params.iter().enumerate() {
@@ -575,7 +631,7 @@ impl<'p> Fun<'_, 'p> {
     /// `spawn f()`: a task that belongs to the instance.
     pub(crate) fn spawn(&mut self, of: &'p Expr, e: &'p Expr) -> Val {
         let host = self.host;
-        let Some(owner) = host.task_owner(self) else {
+        let Some(owner) = host.task_owner(self, of) else {
             self.problem(e.span, "`spawn` needs a component that the task belongs to");
             return Val::constant("0", Own::Plain);
         };

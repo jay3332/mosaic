@@ -16,6 +16,8 @@ fn shape(parsed: &Parsed) -> String {
     for import in tree.children.iter_mut().filter(|item| is_import(item)) {
         for names in import.children.iter_mut().filter(|t| t.label == "names") {
             names.children.sort_by_cached_key(Tree::to_string);
+            // The formatter takes away what is there twice.
+            names.children.dedup_by_key(|name| name.to_string());
         }
     }
     tree.children.sort_by_cached_key(|item| {

@@ -8,7 +8,7 @@ use super::row;
 use crate::canvas::{Drawing, Replay};
 use crate::fill::Filler;
 use crate::glyphs::Glyphs;
-use crate::place::{Grid, Place};
+use crate::place::{Grid, Place, round_cells};
 use crate::{ImageRef, Paint, Picture};
 
 /// What a terminal is given to paint, back to front. Rectangles are in cells, from the top left corner of the window.
@@ -70,10 +70,18 @@ pub struct CellsLines {
     pub widths: [f32; 4],
     /// Which of them have cells of their own. A box that is one line high has no room for those above and below it.
     pub room: [bool; 4],
-    /// `0xRRGGBBAA`
-    pub color: u32,
-    /// Dashes.
-    pub style: LineStyle,
+    /// `0xRRGGBBAA` for each of them.
+    pub colors: [u32; 4],
+    /// Dashes of each of them.
+    pub styles: [LineStyle; 4],
+}
+
+impl CellsLines {
+    /// Whether any of them has a color.
+    pub fn is_seen(&self) -> bool {
+        let sides = self.widths.iter().zip(self.colors);
+        sides.into_iter().any(|(w, c)| *w > 0.0 && c & 0xff != 0)
+    }
 }
 
 /// A color over some cells.
@@ -184,9 +192,7 @@ impl CellsText<'_> {
 
     fn column(&self, x: f32) -> i32 {
         let (left, rest) = self.left;
-        // Halves go to the right, like everywhere, also after a little rounding.
-        let column = ((rest + x) / self.cell + 0.5 + 1.0 / 64.0).floor();
-        left.saturating_add(column as i32)
+        left.saturating_add(round_cells((rest + x) / self.cell))
     }
 
     /// Where the cluster at a position ends: where the next one starts, or the run ends.
@@ -214,6 +220,9 @@ pub struct CellsIcon<'a> {
     pub name: &'a str,
     /// The cells it has.
     pub area: IRect,
+    /// Where it starts and ends from the left, in cells. It can be between them, where something as wide as the icon isn't
+    /// in the middle of something else, but a single character is.
+    pub exact: [f32; 2],
     /// The cells that can be painted.
     pub clip: IRect,
     /// Times that of the color.

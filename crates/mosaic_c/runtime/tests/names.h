@@ -37,8 +37,8 @@ static const struct {
     {"border_end_width", KIND_F32},
     {"border_bottom_width", KIND_F32},
     {"border_start_width", KIND_F32},
-    {"border_color", KIND_COLOR},
-    {"border_style", KIND_ENUM},
+    {"border_top_color", KIND_COLOR},
+    {"border_top_style", KIND_ENUM},
     {"radius_top_start", KIND_F32},
     {"radius_top_end", KIND_F32},
     {"radius_bottom_end", KIND_F32},
@@ -106,6 +106,14 @@ static const struct {
     {"focus_ring", KIND_COLOR},
     {"hover_only", KIND_BOOL},
     {"stick_to_end", KIND_BOOL},
+    {"inert", KIND_BOOL},
+    {"border_end_color", KIND_COLOR},
+    {"border_bottom_color", KIND_COLOR},
+    {"border_start_color", KIND_COLOR},
+    {"border_end_style", KIND_ENUM},
+    {"border_bottom_style", KIND_ENUM},
+    {"border_start_style", KIND_ENUM},
+    {"theme", KIND_ENUM},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};

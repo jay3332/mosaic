@@ -69,14 +69,8 @@ test "get url returns the parts of a valid address" {
 
 test "get url returns nothing for an invalid address" {
   for text in [
-    "not a url",
-    "example",
-    "https://",
-    "http:///path",
-    "ftp://example.com",
-    "https://a b.com",
-    "http://a:99999",
-    "http://a:b",
+    "not a url", "example", "https://", "http:///path", "ftp://example.com", "https://a b.com",
+    "http://a:99999", "http://a:b",
   ] {
     expect Address.parse(text) == none
   }

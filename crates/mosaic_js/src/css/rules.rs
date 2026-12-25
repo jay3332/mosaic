@@ -534,10 +534,8 @@ pub(crate) fn longhands(name: &str, value: &str) -> Vec<Decl> {
             let mut out: Vec<Decl> = BORDER_WIDTHS
                 .map(|name| (name.to_string(), words[0].to_string()))
                 .into();
-            out.push((
-                "border-style".into(),
-                (*words.get(1).unwrap_or(&"none")).into(),
-            ));
+            let style = *words.get(1).unwrap_or(&"none");
+            out.extend(BORDER_STYLES.map(|name| (name.into(), style.into())));
             out
         }
         "grid-template" => match value.split_once('/') {
@@ -563,6 +561,20 @@ pub(crate) const BORDER_WIDTHS: [&str; 4] = [
     "border-inline-end-width",
     "border-block-end-width",
     "border-inline-start-width",
+];
+
+pub(crate) const BORDER_COLORS: [&str; 4] = [
+    "border-block-start-color",
+    "border-inline-end-color",
+    "border-block-end-color",
+    "border-inline-start-color",
+];
+
+pub(crate) const BORDER_STYLES: [&str; 4] = [
+    "border-block-start-style",
+    "border-inline-end-style",
+    "border-block-end-style",
+    "border-inline-start-style",
 ];
 
 #[cfg(test)]
