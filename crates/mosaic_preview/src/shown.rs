@@ -163,9 +163,15 @@ impl Shown {
         self.has_other_windows = true;
         self.at = 0;
         self.each(|shown| {
-            let resize = shown.pane().resize.clone();
-            if let (Some(program), Some(resize)) = (&mut shown.program, resize) {
+            let (resize, is_away) = (shown.pane().resize.clone(), shown.pane().is_away);
+            let Some(program) = &mut shown.program else {
+                return;
+            };
+            if let Some(resize) = resize {
                 program.input(resize);
+            }
+            if is_away {
+                program.input(Input::WindowFocus(false));
             }
         });
     }
@@ -238,6 +244,9 @@ impl Shown {
         }
         if let Some(resize) = &self.pane().resize {
             over.input(resize.clone());
+        }
+        if self.pane().is_away {
+            over.input(Input::WindowFocus(false));
         }
         if let Some(program) = &mut self.program {
             // Nothing happens there meanwhile.

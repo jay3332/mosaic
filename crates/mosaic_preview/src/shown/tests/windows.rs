@@ -199,6 +199,17 @@ fn each_window_has_its_state_and_all_share_the_services() {
     assert_eq!(desk.has("main 1 and 1"), [true, false]);
     assert_eq!(desk.has("side 0 and 1"), [false, true]);
     assert!(desk.to("Side").shown.asks().iter().any(is_field));
+
+    // Its caret blinks only while the keyboard is there, also in a changed program.
+    let blinks = |desk: &mut Desk| desk.to("Side").shown.next().is_some();
+    assert!(blinks(&mut desk));
+    desk.to("Side").event(Event::Focus(false));
+    desk.after();
+    assert!(!blinks(&mut desk));
+    desk.change(&folder, TWO);
+    assert!(!blinks(&mut desk));
+    desk.to("Side").event(Event::Focus(true));
+    assert!(blinks(&mut desk));
 }
 
 #[test]

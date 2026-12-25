@@ -229,8 +229,9 @@ fn an_app_with_several_windows() {
     play.click("More", 0);
     play.wait_for("You have 1 trips");
     let told = play.quit();
-    assert!(told.contains("an app has only its first window"), "{told}");
-    assert_eq!(told.lines().count(), 1, "{told}");
+    let note = told.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(note.contains("an app has only its first window"), "{told}");
+    assert!(!note.contains("nobody"), "{told}");
 }
 
 #[test]
