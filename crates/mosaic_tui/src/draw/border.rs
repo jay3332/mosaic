@@ -8,7 +8,7 @@ use super::lines::{Arms, DOUBLE, DOWN, LEFT, RIGHT, THICK, THIN, UP};
 use super::{Drawer, common, contains};
 use crate::color::{Depth, OWN, brightness, is_near, is_tinted};
 use crate::grid::{Cell, attr};
-use crate::screen::{CELL_HEIGHT, CELL_WIDTH};
+use crate::screen::{CELL_HEIGHT, CELL_WIDTH, is_same_behind};
 
 /// From this thickness in px on, lines are made of blocks.
 pub(super) const BLOCKS: f32 = 4.0;
@@ -224,7 +224,7 @@ impl Drawer<'_> {
 
     /// The color next to something that is one line high.
     fn beside(&self, e: &IRect) -> u32 {
-        match self.beside_cell(e) {
+        match self.beside_cell(e).bg {
             OWN => self.look.bg,
             color => color,
         }
@@ -279,11 +279,13 @@ impl Drawer<'_> {
     fn draw_box(&mut self, area: &CellsBox, color: u32) {
         let e = area.edges;
         let (first, last) = (e.left, e.right - 1);
-        let inside = self
-            .grid
-            .get(first, e.top)
-            .map_or(0, |cell| self.behind(cell));
-        let is_filled = is_near(inside, color) && self.look.depth > Depth::None;
+        let outside = self.beside_cell(&e);
+        let middle = self.grid.get(first, e.top).copied().unwrap_or_default();
+        // A faded one on something that is marked can be the same gray of few colors, and is seen by its brackets then.
+        let is_filled = is_near(self.behind(&middle), color)
+            && self.look.depth > Depth::None
+            && !(self.look.depth == Depth::Ansi
+                && is_same_behind(&middle, &outside, &self.look, *self.page));
         if is_filled && last - first < 2 {
             return;
         }
@@ -294,7 +296,6 @@ impl Drawer<'_> {
                     right: x + 1,
                     ..e
                 };
-                let outside = Cell::blank(self.beside_cell(&e));
                 for x in [first, last] {
                     let part = common(&end(x), &area.clip, self.grid.bounds());
                     if !part.is_empty() {
@@ -322,20 +323,22 @@ impl Drawer<'_> {
         }
     }
 
-    /// What the cells next to something have behind them, which can be [`OWN`].
-    fn beside_cell(&self, e: &IRect) -> u32 {
-        let next = |x: i32| self.grid.get(x, e.top).map(|cell| cell.bg);
-        next(e.left - 1).or_else(|| next(e.right)).unwrap_or(OWN)
+    /// An empty cell like those next to something.
+    fn beside_cell(&self, e: &IRect) -> Cell {
+        let next = |x: i32| self.grid.get(x, e.top);
+        let beside = next(e.left - 1).or_else(|| next(e.right));
+        beside.map_or(Cell::blank(OWN), |cell| Cell {
+            attrs: cell.attrs & attr::MARK,
+            ..Cell::blank(cell.bg)
+        })
     }
 
     /// Gives cells the color of what is next to them.
     fn unfill(&mut self, e: IRect, clip: &IRect) {
-        let bg = self.beside_cell(&e);
+        let outside = self.beside_cell(&e);
         let part = common(&e, clip, self.grid.bounds());
         for y in part.top..part.bottom {
-            self.grid
-                .row_mut(y, part.left, part.right)
-                .fill(Cell::blank(bg));
+            self.grid.row_mut(y, part.left, part.right).fill(outside);
         }
     }
 

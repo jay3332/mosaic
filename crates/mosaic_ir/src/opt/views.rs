@@ -8,19 +8,23 @@ use super::facts::Facts;
 use super::shape::{as_bool, binds, binds_cells, boolean};
 use super::value::from_expr;
 use crate::{
-    Attr, Block, BlockId, CellId, Code, CompId, CompUse, Component, Expr, ExprKind, Handler,
-    HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View, mono,
+    Attr, Block, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind,
+    Handler, HandlerEvent, Node, Pattern, PatternVar, Program, Rule, StyleCond, Ty, View, mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
 /// [`super::cells::remove_unused`].
 pub(super) fn simplify(program: &mut Program, facts: &Facts) {
+    let given = Given {
+        is_left_to_right: program.is_left_to_right(),
+        read: read_contexts(program),
+    };
     // Where the contents of a block have moved, by component.
     let mut moved: Vec<Vec<BlockId>> = Vec::with_capacity(program.comps.len());
     for id in program.comps.indices() {
         let empty = mono::empty_component(&program.comps[id]);
         let mut comp = std::mem::replace(&mut program.comps[id], empty);
-        moved.push(component(program, facts, id, &mut comp));
+        moved.push(component(program, facts, &given, id, &mut comp));
         program.comps[id] = comp;
     }
     for func in program.funcs.iter_mut() {
@@ -32,10 +36,35 @@ pub(super) fn simplify(program: &mut Program, facts: &Facts) {
     }
 }
 
-fn component(program: &Program, facts: &Facts, id: CompId, comp: &mut Component) -> Vec<BlockId> {
+/// What the whole program says about its views.
+struct Given {
+    /// Nothing in it runs from right to left, so a view needs no direction.
+    is_left_to_right: bool,
+    /// The contexts that somebody reads.
+    read: BitSet,
+}
+
+fn read_contexts(program: &Program) -> BitSet {
+    let cells = program.comps.iter().flat_map(|comp| &comp.cells);
+    cells
+        .filter_map(|cell| match cell.kind {
+            CellKind::Context(id) => Some(id.index()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn component(
+    program: &Program,
+    facts: &Facts,
+    given: &Given,
+    id: CompId,
+    comp: &mut Component,
+) -> Vec<BlockId> {
     let mut views = Views {
         program,
         facts,
+        given,
         comp: id,
         moved: comp.blocks.indices().collect(),
         blocks: std::mem::take(&mut comp.blocks.raw),
@@ -81,6 +110,7 @@ fn component(program: &Program, facts: &Facts, id: CompId, comp: &mut Component)
 struct Views<'a> {
     program: &'a Program,
     facts: &'a Facts,
+    given: &'a Given,
     comp: CompId,
     /// The blocks of the component. One that has moved is left empty.
     blocks: Vec<Block>,
@@ -188,6 +218,13 @@ impl Views<'_> {
                 ExprKind::Map(entries) if entries.is_empty() => Chosen::Nothing,
                 _ => Chosen::Itself,
             },
+            View::ProvideContext {
+                context,
+                value,
+                body,
+            } if !self.given.read.contains(context.index()) && self.droppable(value) => {
+                Chosen::Block(*body)
+            }
             _ => Chosen::Itself,
         }
     }
@@ -203,6 +240,7 @@ impl Views<'_> {
 
     fn node(&mut self, id: BlockId, node: &mut Node) {
         self.list(id, &mut node.children);
+        self.direction(&mut node.attrs);
         self.rules(&mut node.attrs, &mut node.rules);
         for usage in node
             .comp
@@ -215,7 +253,15 @@ impl Views<'_> {
     }
 
     fn usage(&self, usage: &mut CompUse) {
+        self.direction(&mut usage.outer);
         self.rules(&mut usage.outer, &mut usage.outer_rules);
+    }
+
+    /// Where all runs from left to right, a view doesn't have to say it.
+    fn direction(&self, attrs: &mut Vec<Attr>) {
+        if self.given.is_left_to_right {
+            attrs.retain(|attr| attr.prop != PropId::Direction || !self.droppable(&attr.value));
+        }
     }
 }
 
