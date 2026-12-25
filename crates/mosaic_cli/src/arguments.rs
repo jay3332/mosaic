@@ -89,7 +89,10 @@ impl Value {
             Self::Path => "path".into(),
             Self::Folder => "folder".into(),
             Self::Choice(words) => words.join("|"),
-            Self::Word(name, _) | Self::PathOr(name, _) | Self::Several(name, _) | Self::Maybe(name) => (*name).into(),
+            Self::Word(name, _)
+            | Self::PathOr(name, _)
+            | Self::Several(name, _)
+            | Self::Maybe(name) => (*name).into(),
         }
     }
 
@@ -239,7 +242,11 @@ impl Call {
                 );
             }
             (Some(Value::Maybe(only)), Some(given)) if given != *only => {
-                return Err(not_among(&format!("`--{}`", option.name), given.as_ref(), &[only]));
+                return Err(not_among(
+                    &format!("`--{}`", option.name),
+                    given.as_ref(),
+                    &[only],
+                ));
             }
             (Some(_), Some(given)) => Some(OsString::from(given)),
             (Some(Value::Maybe(only)), None) => words.next_if(|word| word == only),
@@ -272,7 +279,8 @@ impl Call {
             name => {
                 let mut value = value;
                 if let Some(Value::Several(..)) = option.value
-                    && let Some((_, Some(before))) = self.options.iter().find(|(known, _)| *known == name)
+                    && let Some((_, Some(before))) =
+                        self.options.iter().find(|(known, _)| *known == name)
                     && let Some(more) = &mut value
                 {
                     let mut all = before.clone();
@@ -381,8 +389,14 @@ impl Call {
 
     /// All options that were given, with their values as text, which are empty for those that have none.
     pub fn options(&self) -> impl Iterator<Item = (&'static str, String)> {
-        let text = |value: &Option<OsString>| value.as_ref().map_or(String::new(), |v| v.to_string_lossy().into_owned());
-        self.options.iter().map(move |(name, value)| (*name, text(value)))
+        let text = |value: &Option<OsString>| {
+            value
+                .as_ref()
+                .map_or(String::new(), |v| v.to_string_lossy().into_owned())
+        };
+        self.options
+            .iter()
+            .map(move |(name, value)| (*name, text(value)))
     }
 
     /// The first argument as a path, or the current folder.

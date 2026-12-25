@@ -64,7 +64,10 @@ fn candidates(commands: &'static [Command], words: &[String]) -> Vec<(String, St
     let mut only_arguments = false;
     for word in before {
         let own = command.map_or(&[][..], |command| command.options);
-        if expected.take().is_some_and(|value| value.takes(word.as_ref())) {
+        if expected
+            .take()
+            .is_some_and(|value| value.takes(word.as_ref()))
+        {
             continue;
         }
         if word == "--" && !only_arguments {
@@ -95,7 +98,9 @@ fn candidates(commands: &'static [Command], words: &[String]) -> Vec<(String, St
             _ => "",
         };
         let found = values(&value).into_iter();
-        found.map(|(word, about)| (format!("{before}{word}"), about)).collect()
+        found
+            .map(|(word, about)| (format!("{before}{word}"), about))
+            .collect()
     } else if let Some((option, _)) = last.split_once('=').filter(|_| last.starts_with("--")) {
         let found = own
             .iter()

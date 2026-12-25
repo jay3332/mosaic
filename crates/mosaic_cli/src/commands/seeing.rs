@@ -28,7 +28,11 @@ pub const fn options<const N: usize, const M: usize>(own: [Opt; N]) -> [Opt; M] 
     let mut all = [option(Setting::ALL[0]); M];
     let mut at = 0;
     while at < M {
-        all[at] = if at < N { own[at] } else { option(Setting::ALL[at - N]) };
+        all[at] = if at < N {
+            own[at]
+        } else {
+            option(Setting::ALL[at - N])
+        };
         at += 1;
     }
     all
@@ -71,13 +75,19 @@ pub fn open(call: &Call) -> Result<(Workspace, Subject), Failure> {
 
 /// What the options say about what is around the program: several for several sizes, or for light and dark.
 pub fn surroundings(call: &Call) -> Result<Vec<Surroundings>, Failure> {
-    let given = call.options().filter(|(name, _)| Setting::ALL.iter().any(|s| s.name == *name));
+    let given = call
+        .options()
+        .filter(|(name, _)| Setting::ALL.iter().any(|s| s.name == *name));
     let given: Vec<(&str, String)> = given.collect();
     Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))
 }
 
 /// Says why something can't be shown.
-pub fn refused(refusal: Refusal, workspace: &Workspace, output: &mut Output) -> Result<Exit, Failure> {
+pub fn refused(
+    refusal: Refusal,
+    workspace: &Workspace,
+    output: &mut Output,
+) -> Result<Exit, Failure> {
     match refusal {
         Refusal::Failure(failure) => Err(failure),
         Refusal::Errors(view) => output.answer(&workspace.report(view)),
