@@ -4,7 +4,7 @@ use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{CompId, Expr, FuncBody, FuncId, Local, LocalId, PlaceRoot, StmtKind};
 use mosaic_ir::{ExprKind, visit};
 
-use super::{Instance, Lower, Origin};
+use super::{Instance, Loops, Lower, Origin};
 use crate::Site;
 use crate::shape::{Shape, plain};
 
@@ -86,7 +86,7 @@ pub(super) struct Body<'a, 'l> {
     pub span: Span,
     /// Constant lists that this function uses, by the function that makes them.
     pub constants: Vec<(String, String)>,
-    pub rounds: u32,
+    pub loops: Loops,
     ret: Option<Shape>,
     /// The first parameter, if its last value is part of the result.
     this: Option<Shape>,
@@ -112,7 +112,7 @@ impl<'a, 'l> Body<'a, 'l> {
             dead: false,
             span: Span::default(),
             constants: Vec::new(),
-            rounds: 0,
+            loops: Loops::default(),
             ret: None,
             this: None,
             temps: 0,
@@ -193,7 +193,7 @@ impl<'a, 'l> Body<'a, 'l> {
             ret,
             whole,
             uses_run,
-            rounds: self.rounds,
+            loops: self.loops,
         };
         Some((instance, text))
     }
@@ -233,12 +233,14 @@ impl<'a, 'l> Body<'a, 'l> {
             format!("return {text};")
         };
         self.emit(&text);
+        self.loops.left = true;
         self.dead = true;
     }
 
     /// Ends the function after something has stopped.
     pub fn leave_stopped(&mut self) {
         self.emit(&format!("return {NO_RESULT};"));
+        self.loops.left = true;
         self.dead = true;
     }
 
