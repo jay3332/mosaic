@@ -3,7 +3,7 @@
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::const_intrinsics::{JsonNames, json_name};
 use mosaic_ir::json::JsonForm;
-use mosaic_ir::{Dim, Field, IntTy, Ty, TyId};
+use mosaic_ir::{Dim, IntTy, Ty, TyId};
 
 use super::{Gen, Helper, Want};
 use crate::js::tree::{Binary, Binding, Let, StmtKind as Js, Unary};
