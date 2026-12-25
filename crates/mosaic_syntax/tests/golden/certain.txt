@@ -2926,3 +2926,85 @@ struct D {
 }
 12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
     fix (Likely): use braces
+
+=== several values for one argument, from CSS
+component A {
+  Column {
+    Box(size: 10px 20px, pad: 8px 4px)
+    Box(pad: 1px 2px 3px, radius: 4px 4px 0 0)
+    Box(pad: raw 1px 0 3px 4px, border: 1px solid red)
+    Box(border: 2px dashed #333333, shadow: 0 1px 2px rgba(0, 0, 0, 0.2))
+    Box(shadow: 1px 1px 0 black, margin: 0 auto)
+    Box(pad: space.sm space.md, border: color.line 1px)
+    Box(pad: 8px width: 3px)
+    f(a: 1 2)
+  }
+}
+---
+?
+
+=== arguments behind a view on its line
+component A {
+  Column {
+    Text("Add") on click { n += 1 }
+    Card { "block" } footer: { Text("footer") }
+    Row(gap: 1px,) { "a" } pad: 2px, on hover(h) => over = h
+    Text("a") background: red blue
+    Box()
+    on click => n += 1
+  }
+  Text("b") on click { n += 1 }
+}
+---
+?
+
+=== themes and templates between braces
+theme Night { look { dark = true } }
+template Primary for Button { set radius = radius.lg }
+component A {
+  Column { use Night; Text("a") }
+  Button("a") { use Primary; use Big }
+  Button("a", use "Primary", use "Big"(2))
+}
+---
+?
+
+=== rules in other words
+component A {
+  Box(size: 3px, set width = 4px, set = 1)
+  Box(size: 9px) { when hovered && !busy { Text("x") } }
+  Text("a", if hovered { set opacity = 50% })
+  Box(on hover { set width = 4px }, on focus { set open = true })
+  Box(when hovered { set width = 4px } else { set width = 5px })
+  Box(when a || b { set width = 4px } else if c { set width = 5px } else { set width = 6px })
+  state open = false
+}
+template B for Box {
+  when hovered { set width = 4px } else { set width = 5px }
+}
+---
+?
+
+=== templates that take over another one
+template Large: Primary for Button { set pad = space.lg }
+template Larger: Primary for Button {
+  set pad = space.lg
+}
+template Same: Primary for Button { }
+template Other: Button { }
+---
+?
+
+=== small things around components
+component A {
+  consume a.size, b
+  property tint: Color = raw #0000ff
+  semantics { label = "a" }
+  provide size: 5 { Show() }
+}
+gesture Hold {
+  when .idle { on pointer_down => go held }
+  when held { on pointer_up => go idle }
+}
+---
+?

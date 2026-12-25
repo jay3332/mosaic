@@ -121,6 +121,12 @@ impl Parser<'_> {
     fn misplaced_mode(&mut self) -> Expr {
         let span = self.tok.span;
         let word = self.word();
+        if self.at(T::Raw) && self.prev.kind == T::Eq {
+            // The default of a property, or the value of a name.
+            let message = "`raw` is for arguments and styles; anything else has its value as it is";
+            self.drop_word("syntax.mode", message.to_owned(), None);
+            return self.expr();
+        }
         self.report(
             Diagnostic::error(
                 "syntax.mode",

@@ -3,6 +3,7 @@
 //! People and models bring the syntax they know. Where the meaning is clear, the parser reports it once, offers the
 //! exact edit, and continues with the tree the fixed program would have.
 
+mod args;
 mod arm;
 mod block;
 mod decl;
@@ -22,6 +23,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 
 pub(super) use block::Stray;
 pub(super) use expr::Leaving;
+pub(super) use own::DECLARING;
 
 use super::Parser;
 use crate::ast::{Block, Condition, ConditionPart, Expr, ExprKind, If, Stmt, StmtKind};

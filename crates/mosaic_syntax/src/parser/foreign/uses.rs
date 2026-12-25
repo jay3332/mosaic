@@ -1,13 +1,18 @@
-//! `use` with a condition in it, which has to stand around it.
+//! Templates and rules as other languages write them.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::super::Parser;
-use crate::ast::{Block, ConditionPart, Expr, ExprKind, Path, StmtKind, Style, StyleKind, Use};
+use crate::ast::{
+    Block, ConditionPart, Expr, ExprKind, Ident, Path, StmtKind, Style, StyleKind, Use,
+};
 use crate::token::TokenKind as T;
 
-/// How many tokens a condition in front of `?` has at most.
+/// How many tokens a condition in front of `?` or of the braces of a rule has at most.
 const CONDITION: usize = 32;
+
+/// What the condition of a rule can ask about the view, and `self` about a whole component.
+const STATES: &[&str] = &["hovered", "pressed", "focused"];
 
 impl Parser<'_> {
     /// At `use`: whether `if c { A } else { B }` or `c ? A : B` follows.
@@ -107,6 +112,196 @@ impl Parser<'_> {
         let kind = StyleKind::Use(Use { name, args });
         let span = value.span;
         Some((self.slice(span), Style { span, kind }))
+    }
+
+    /// At `use`: whether the name of a template follows in quotes.
+    pub(in super::super) fn at_use_in_quotes(&self) -> bool {
+        let next = self.nth_token(1);
+        let text = self.slice(next.span).trim_matches('"');
+        !next.newline_before
+            && text.starts_with(char::is_uppercase)
+            && text.chars().all(char::is_alphanumeric)
+    }
+
+    /// `use "Primary"`, at `use`.
+    #[cold]
+    pub(in super::super) fn use_in_quotes(&mut self) -> Use {
+        self.bump();
+        let quoted = self.tok.span;
+        self.bump();
+        let span = Span::new(self.file, quoted.start + 1, quoted.end - 1);
+        let name = self.names.get(self.slice(span));
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                quoted,
+                "a template is used by its name, without quotes",
+            )
+            .fix(
+                FixStatus::Certain,
+                "remove the quotes",
+                quoted,
+                name.to_string(),
+            ),
+        );
+        let args = match self.at(T::LParen) && self.same_line() {
+            true => self.deeper(Self::args),
+            false => None,
+        };
+        let parts = vec![Ident { name, span }];
+        Use {
+            name: Path { parts },
+            args,
+        }
+    }
+
+    /// `template Large: Primary for Button { … }`, at the colon.
+    #[cold]
+    pub(in super::super) fn used_template(&mut self) {
+        let from = self.prev.span.end;
+        let colon = self.tok.span;
+        self.bump();
+        let used = self.slice(self.tok.span);
+        let mut diagnostic = Diagnostic::error(
+            "syntax.for_colon",
+            colon.to(self.tok.span),
+            format!("a template takes over another one in its braces, with `use {used}`"),
+        );
+        let mut rest = self.tokens[self.pos..].iter().take(CONDITION);
+        if let Some(open) = rest.find(|t| t.kind == T::LBrace)
+            && let Some(first) = rest.next()
+        {
+            let end = open.span.end;
+            let space = &self.text[end as usize..first.span.start as usize];
+            let text = match space.rfind('\n') {
+                Some(line) if first.kind != T::RBrace => format!("{}use {used}", &space[line..]),
+                _ if first.kind == T::RBrace => format!(" use {used}"),
+                _ => format!(" use {used};"),
+            };
+            let edits = vec![
+                self.edit(from, self.tok.span.end, ""),
+                self.edit(end, end, text),
+            ];
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "move it there", edits);
+        }
+        self.report(diagnostic);
+        self.bump();
+    }
+
+    /// At `if`: whether what stands in its braces belongs to a rule.
+    pub(in super::super) fn holds_rules(&self) -> bool {
+        let rest = self.tokens[self.pos + 1..].iter().take(CONDITION);
+        let mut inside = rest.skip_while(|t| t.kind != T::LBrace).skip(1);
+        inside
+            .next()
+            .is_some_and(|t| matches!(t.kind, T::Set | T::Use))
+            && inside
+                .next()
+                .is_some_and(|t| t.kind.is_word() && !t.newline_before)
+    }
+
+    /// `when c { … } else { … }`, at `else`. `between` separates two rules.
+    #[cold]
+    pub(in super::super) fn else_of_rule(&mut self, cond: &Expr, between: &str) {
+        let from = self.prev.span.end;
+        let span = self.tok.span;
+        let cond = opposite(self.slice(cond.span));
+        self.bump();
+        let mut diagnostic = Diagnostic::error(
+            "syntax.keyword",
+            span,
+            "a rule has no `else`; another one says what holds otherwise",
+        );
+        if self.at(T::LBrace) {
+            let edit = self.edit(from, self.tok.span.start, format!("{between}when {cond} "));
+            diagnostic = diagnostic.fix_edits(
+                FixStatus::Certain,
+                format!("write `when {cond}`"),
+                vec![edit],
+            );
+        }
+        self.report(diagnostic);
+        while matches!(self.tok.kind, T::If | T::When) && self.same_line() {
+            self.bump();
+            self.head(|p| p.expr_after("`when`"));
+            self.style_block();
+            if !self.eat(T::Else) {
+                return;
+            }
+        }
+        self.style_block();
+    }
+
+    /// At `on`: whether `on hover { set … }` is meant as a rule. `set` can also be somebody's word for changing a state.
+    pub(in super::super) fn at_handler_with_rules(&self) -> bool {
+        self.nth(2) == T::LBrace
+            && matches!(self.nth_word(1), "hover" | "press" | "focus")
+            && self.nth(5) == T::Eq
+            && !self.is_declared(&[T::State, T::Var], self.nth_word(4))
+    }
+
+    /// `on hover`, at `on`: the condition of the rule that is meant.
+    #[cold]
+    pub(in super::super) fn state_of_handler(&mut self) -> Expr {
+        let start = self.tok.span.start;
+        self.bump();
+        let state = match self.word() {
+            "hover" => "hovered",
+            "press" => "pressed",
+            _ => "focused",
+        };
+        self.bump();
+        let span = self.span_from(start);
+        let message = format!("how a view looks meanwhile is a rule: `when {state} {{ set … }}`");
+        self.report(Diagnostic::error("syntax.handler", span, message).fix(
+            FixStatus::Certain,
+            format!("write `when {state}`"),
+            span,
+            format!("when {state}"),
+        ));
+        Expr {
+            span,
+            kind: ExprKind::Name(self.names.get(state)),
+        }
+    }
+
+    /// `when hovered { Text("a") }` in a block, at `when`. False if it asks for nothing that only a rule knows.
+    #[cold]
+    pub(super) fn views_in_rule(&mut self) -> bool {
+        let when = self.tok.span;
+        let head = self.tokens[self.pos..].windows(2).take(CONDITION);
+        let asked: Vec<Span> = head
+            .take_while(|pair| pair[1].kind != T::LBrace)
+            .filter(|pair| pair[0].kind != T::Dot)
+            .map(|pair| pair[1].span)
+            .filter(|word| STATES.contains(&self.slice(*word)))
+            .collect();
+        let Some(first) = asked.first().map(|word| self.slice(*word)) else {
+            return false;
+        };
+        if self.is_declared(&[T::State, T::Property, T::Let, T::Computed], first) {
+            return false;
+        }
+        let mut edits = vec![self.edit(when.start, when.end, "if")];
+        edits.extend(
+            asked
+                .iter()
+                .map(|word| self.edit(word.start, word.start, "self.")),
+        );
+        let message = "a rule changes how a view looks; which views there are is chosen with `if`";
+        self.report(
+            Diagnostic::error("syntax.keyword", when, message)
+                .note(format!(
+                    "`self.{first}` is about the whole component. For a part of it, make a component of the part."
+                ))
+                .fix_edits(
+                    FixStatus::Likely,
+                    format!("write `if self.{first}`"),
+                    edits,
+                ),
+        );
+        self.tok.kind = T::If;
+        true
     }
 }
 

@@ -47,7 +47,7 @@ const VALUES: &[&str] = &[
 ];
 
 /// Keywords in front of a name that they declare.
-const DECLARING: &[T] = &[
+pub(in super::super) const DECLARING: &[T] = &[
     T::Let,
     T::Var,
     T::For,
@@ -171,6 +171,13 @@ impl Parser<'_> {
             }
         }
         own
+    }
+
+    /// Whether one of these keywords stands in front of `name` somewhere in the file.
+    #[cold]
+    pub(in super::super) fn is_declared(&self, by: &[T], name: &str) -> bool {
+        let mut pairs = self.tokens.windows(2);
+        pairs.any(|pair| by.contains(&pair[0].kind) && self.slice(pair[1].span) == name)
     }
 
     /// Whether the token before `at` declares a name, also in another language: its fix writes `func`.

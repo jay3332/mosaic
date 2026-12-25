@@ -632,10 +632,7 @@ impl Parser<'_> {
             self.expected(&format!("a name after {word}"));
             self.missing_pattern()
         };
-        if let Some(name) = Self::bound_name(&pattern) {
-            let span = pattern.span;
-            self.declare(crate::ast::Ident { name, span }, Case::Snake, "variable");
-        }
+        self.declare_names(&pattern);
         let ty = if self.at(T::Colon) && self.nth(1) != T::Eq {
             self.bump();
             Some(self.beside(|p| p.ty_after("`:`")))
@@ -722,6 +719,7 @@ impl Parser<'_> {
         if self.at(T::Comma) {
             pattern = self.unparenthesized_pair(pattern, first, "`for (a, b) in …`");
         }
+        self.declare_names(&pattern);
         if self.at(T::Ident) && self.word() == "of" {
             self.foreign_of();
         } else {
@@ -776,7 +774,12 @@ impl Parser<'_> {
     /// `name = value` of `provide`.
     fn provided(&mut self) -> (Path, Expr) {
         let name = self.path();
-        let value = if self.expect(T::Eq) {
+        // `provide size: 5 { … }`
+        let has_colon = self.at(T::Colon) && self.same_line();
+        if has_colon {
+            self.colon_equals(self.pos, "a context gets its value with `=`");
+        }
+        let value = if has_colon || self.expect(T::Eq) {
             self.beside(|p| p.head(|p| p.expr_after("`=`")))
         } else {
             self.missing_expr()
