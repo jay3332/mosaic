@@ -39,10 +39,13 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 - NVRTC refuses an option that is given twice.
 - **Warnings:** 177 (`declared but never referenced`), 550 (`set but never used`) and 186 (`pointless comparison of unsigned integer with zero`), because
   a program may have such things. Clang says the same with other words. The test turns these off and fails for any other.
-- **Which cards and drivers:** NVRTC and `nvcc` 12.8 write PTX 8.7, which only a driver for CUDA 12.8 takes. What they write for `compute_52` also loads
-  with any other version from 4.1 on in its first line (`.version`), and with 120 only 8.7 does. An older driver wasn't there to try.
-- **Time:** all 158 functions of `cases.mos` take 1.3 s with NVRTC, as long with clang and three times as long with `nvcc`, and the driver 1.2 s to load them. One small kernel
-  takes 17 ms and 5 ms, with `float32.sin` 42 and 22, with `float32.pow` 101 and 80.
+- **Which compilers:** NVRTC 11.7 (2022), 12.0, 12.8, 13.0 and 13.5 (December 2026), `nvcc` 12.8 and clang 21.1.8. All of them say nothing and give the same.
+- **A driver refuses PTX of a newer compiler**, only because of the version in its first line: `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, 222. With an older version
+  there, such as `.version 9.0`, this driver takes what NVRTC 13.5 writes, and the results are right. Programs for `compute_52` load with every version from 4.1 on,
+  for `compute_75` from 6.3 on, and for `compute_120` from 8.7 on. If nobody says for which card, NVRTC writes for `compute_52`, from CUDA 13 on for
+  `compute_75`. So a program that makes PTX on the computer of somebody else should write the oldest version there. The tests do so if they have to.
+- **Time:** all 169 functions of `cases.mos` together take 1.6 s with NVRTC, 2.1 s with `nvcc` and 2.2 s with clang, and the driver needs 1.5 s to load them. One
+  small kernel takes 17 ms and 5 ms, with `float32.sin` 42 and 22, with `float32.pow` 101 and 80.
 
 ## How far the card's own functions are off
 `float` takes them, and `float32` too except for `sin`, `exp` and `pow`. This is for all 2³² arguments, or 2³² random pairs with `a` from 2⁻⁸ to 2⁸ and `b` the

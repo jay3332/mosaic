@@ -414,8 +414,26 @@ impl Card {
         loaded
     }
 
-    /// Has the driver make a program of PTX.
+    /// Has the driver make a program of PTX. It refuses what a newer compiler has written, but only because of the version in the first line:
+    /// these programs have nothing in them that is new.
     pub fn load(&self, ptx: &str) -> Result<Program<'_>, String> {
+        let mut words = ptx.split_whitespace().skip_while(|word| *word != ".version");
+        let own = words.nth(1).unwrap_or_default();
+        let mut loaded = self.load_as_it_is(ptx);
+        let is_new = |loaded: &Result<_, String>| {
+            let problem = loaded.as_ref().err();
+            problem.is_some_and(|problem| problem.contains("UNSUPPORTED_PTX_VERSION"))
+        };
+        for older in ["9.0", "8.7", "7.0", "6.3"] {
+            if is_new(&loaded) {
+                let [from, to] = [own, older].map(|version| format!(".version {version}"));
+                loaded = self.load_as_it_is(&ptx.replacen(&from, &to, 1));
+            }
+        }
+        loaded
+    }
+
+    fn load_as_it_is(&self, ptx: &str) -> Result<Program<'_>, String> {
         let text = CString::new(ptx).map_err(|e| e.to_string())?;
         let mut log = vec![0u8; 16_384];
         // Where errors go, and how much room there is.
