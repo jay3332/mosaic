@@ -71,8 +71,6 @@ None. The three from before are answered: small commits in the generators are fi
 
 **A message has changed:** where `animate` gets something else, it says "a `Motions` is expected" and not "a `Motion`" (three lines in `habits.txt`, under "animations").
 
-**Taken over from other branches**, as the same commits: `8e039fe4` from `local/hunt` (a `raw` in a test of `std/ui/overlays.mos`: without it, the library has a warning, and nearly every test of the checker fails; and gradients twice in the suggestions), the change of `certain.rs` in `d8e02b32`, and the rule for icons in the three examples of the web's runtime.
-
 **How step 2 is made**, also in motion.md now:
 
 - `length` is written in Mosaic and isn't an intrinsic. The functions that it needs give the same bits on every target, and so no generator has to know it.
