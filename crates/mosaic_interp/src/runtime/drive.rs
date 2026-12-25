@@ -375,6 +375,38 @@ impl Runtime {
         itself.into_iter().chain(calls).collect()
     }
 
+    /// The calls whose outermost view a node is, the innermost first, and the view itself: what is called, and where.
+    pub fn calls_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> (Vec<(CompId, mosaic_base::Span)>, Option<mosaic_base::Span>) {
+        let Some(view) = self.view_of(window, node) else {
+            return Default::default();
+        };
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let calls = calls.filter_map(|root| root.usage.as_ref());
+        let calls = calls.map(|usage| (usage.comp, usage.span)).collect();
+        (calls, view.plan.as_ref().map(|plan| plan.span))
+    }
+
+    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written.
+    pub fn cell_for(
+        &mut self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+        comp: CompId,
+        cell: mosaic_ir::CellId,
+    ) -> Option<Value> {
+        let view = self.view_of(window, node)?;
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let mut scopes = calls.filter_map(|root| root.site.as_ref());
+        let is_it = |scope: &&std::rc::Rc<crate::instance::Scope>| scope.plan.comp == comp;
+        let scope = Some(&view.scope).filter(is_it);
+        self.read_cell(scope.or_else(|| scopes.find(is_it))?, cell)
+            .ok()
+    }
+
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.
     pub(crate) fn evaluate_code(&mut self, code: &mosaic_ir::Code) -> Result<Value, Trap> {
         self.enter();

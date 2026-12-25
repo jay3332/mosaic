@@ -113,16 +113,7 @@ pub fn has_its_own(call: &Call) -> Result<(), Failure> {
 
 /// What the options say if there can be only one of each.
 pub fn one(call: &Call) -> Result<Surroundings, Failure> {
-    match &surroundings(call)?[..] {
-        [one] => Ok(one.clone()),
-        many => {
-            let message = format!(
-                "a program is tried in one window, and these are {}",
-                many.len()
-            );
-            Err(Failure::usage(message).hint("Give one `--size`, and `--dark` without `both`."))
-        }
-    }
+    one_window(call, "a program is tried")
 }
 
 /// What the options say about what is around the program: several for several sizes, or for light and dark.
@@ -132,6 +123,20 @@ pub fn surroundings(call: &Call) -> Result<Vec<Surroundings>, Failure> {
         .filter(|(name, _)| Setting::ALL.iter().any(|s| s.name == *name));
     let given: Vec<(&str, String)> = given.collect();
     Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))
+}
+
+/// The same for a command that needs one window: `doing` is what it does there, for the message.
+pub fn one_window(call: &Call, doing: &str) -> Result<Surroundings, Failure> {
+    match &surroundings(call)?[..] {
+        [one] => Ok(one.clone()),
+        many => {
+            let failure = Failure::usage(format!(
+                "{doing} in one window, and these are {}",
+                many.len()
+            ));
+            Err(failure.hint("Give one `--size`, and `--dark` without `both`."))
+        }
+    }
 }
 
 /// Says why something can't be shown.

@@ -7,6 +7,7 @@ mod bind;
 mod build;
 mod check;
 mod dependencies;
+mod diff;
 mod languages;
 mod live;
 mod lsp;
@@ -15,8 +16,10 @@ mod prove;
 mod render;
 mod run;
 mod seeing;
+mod states;
 mod test;
 mod trying;
+mod why;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -94,6 +97,13 @@ const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
         value: Some(Value::Path),
     },
 ]);
+
+const WHY: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+    name: "updates",
+    letter: Some('u'),
+    about: "Does this instead, and says which views were updated and what caused it: `click button \"More\"`",
+    value: Some(Value::Each("actions")),
+}]);
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -271,6 +281,28 @@ pub const COMMANDS: &[Command] = &[
         run: prove::prove,
     },
     Command {
+        name: "states",
+        about: "Lists the states that a component can be in, and what leads from one to another",
+        details: "They are found without running the program, so these are all that there are, or the answer says where there may be \
+                  more. States that are alike in what the program asks for are one. `perhaps` is a way that isn't there in each of \
+                  them, or of which that isn't known. It also says out of which states nothing leads.",
+        arguments: &[Argument {
+            name: "component",
+            about: "A component, `file.mos:Component`, or a file with only one",
+            value: Value::PathOr("component", complete::components),
+            needed: true,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "as",
+            letter: None,
+            about: "Writes a drawing for Graphviz, or for Mermaid, which Markdown can have",
+            value: Some(Value::Choice(&["dot", "mermaid"])),
+        }],
+        example: "mosaic states examples/checkout.mos",
+        run: states::states,
+    },
+    Command {
         name: "fix",
         about: "Makes every fix that is certain",
         details: "Checks and fixes until nothing is left that has a certain fix. Files that others changed in the meantime are left \
@@ -409,6 +441,62 @@ pub const COMMANDS: &[Command] = &[
         options: &TRY,
         example: "mosaic try examples/todo.mos 'type \"New item\" \"Buy milk\"; press enter; click checkbox \"Buy milk\"'",
         run: trying::try_out,
+    },
+    Command {
+        name: "why",
+        about: "Says why a view looks as it does: what decides each value, and where that is written",
+        details: "Lists everything that is said about a property, the strongest first: arguments, templates, the component's own root, \
+                  the theme. For `width` and `height` it shows how the layout comes to them. Without a property, each that something \
+                  is said about gets a line.\n\n\
+                  A place in a file is enough: `mosaic why src/app.mos:41:12`. It shows the component that is written there, or what \
+                  stands before the place: `mosaic why App src/row.mos:12`. A view is named as in `mosaic try`. What decides can \
+                  depend on the size, on `--dark`, and on what is done before: `--after 'hover #save'`.",
+        arguments: &[
+            Argument {
+                name: "what",
+                about: "A place such as `src/app.mos:41:12`, or what to show, as in `mosaic tree`",
+                value: Value::PathOr("what", complete::components),
+                needed: true,
+                many: false,
+            },
+            Argument {
+                name: "view",
+                about: "`#save`, `button \"Save\"` or a place, and then a property such as `background`. Without it, the outermost view",
+                value: Value::Word("view", Vec::new),
+                needed: false,
+                many: true,
+            },
+        ],
+        options: &WHY,
+        example: "mosaic why examples/todo.mos 'button \"Add\"' background",
+        run: why::why,
+    },
+    Command {
+        name: "diff",
+        about: "Says what behaves differently since a commit",
+        details: "Runs both versions and compares what they do, and not their text: properties and events, how each component looks at \
+                  390, 768 and 1280 px in light and dark, with other values for its properties, and after what people can do there. \
+                  Specs that promise less are a problem, and so is what stops now.\n\n\
+                  First comes what is different although nobody has changed its source, because those are the accidents. \
+                  Nothing in the repository is changed: the older version is in a folder for temporary files for a moment.",
+        arguments: &[Argument {
+            name: "since",
+            about: "A commit, as Git names it: `main`, `v1.0.0`, `HEAD~2`. Without it, `HEAD`, which is the last commit",
+            value: Value::Word("commit", Vec::new),
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "component",
+                letter: None,
+                about: "Only this component, with everything that is different: `Card` or `src/cards.mos:Card`",
+                value: Some(Value::Word("name", complete::components)),
+            },
+            IN,
+        ],
+        example: "mosaic diff main",
+        run: diff::diff,
     },
     Command {
         name: "add",

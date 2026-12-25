@@ -1,10 +1,13 @@
-//! What a program looks like: as text with `tree`, and as pictures with `render`.
+//! What a program looks like: as text with `tree`, as pictures with `render`, with `why` what decides it, and with `diff` what is
+//! different than it was.
 
 use mosaic_base::base64;
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_base::{Diagnostic, Severity};
-use mosaic_tools::stage::{Extent, Play, Refusal, Seen, Stage, Subject, Surroundings};
+use mosaic_tools::diff::{Diff, Options};
+use mosaic_tools::stage::{Extent, Play, Refusal, Seen, Stage, Steps, Subject, Surroundings};
+use mosaic_tools::why::{Question, Updates, Why};
 use mosaic_tools::{Answer, Failure, Style, View, Workspace};
 
 use crate::problems;
@@ -65,6 +68,38 @@ pub const SCALE: Parameter = Parameter {
     needed: false,
 };
 
+pub const VIEW: Parameter = Parameter {
+    name: "view",
+    about: "`#save`, `button \"Save\"`, or a line of the file `path`: `41`, `41:12`. Default: the outermost",
+    kind: Kind::Text,
+    needed: false,
+};
+pub const PROPERTY: Parameter = Parameter {
+    name: "property",
+    about: "Such as `background`. Default: all, in short",
+    kind: Kind::Text,
+    needed: false,
+};
+pub const AFTER: Parameter = Parameter {
+    name: "after",
+    about: "Actions before: `hover #save; press tab`",
+    kind: Kind::Text,
+    needed: false,
+};
+pub const UPDATES: Parameter = Parameter {
+    name: "updates",
+    about: "Instead: actions. Says which views they update, and which state caused it",
+    kind: Kind::Text,
+    needed: false,
+};
+
+pub const SINCE: Parameter = Parameter {
+    name: "since",
+    about: "A commit, a branch or a tag. Default: `HEAD`, the last commit",
+    kind: Kind::Text,
+    needed: false,
+};
+
 /// Everything that is shown, as `mosaic tree` writes it.
 pub fn tree(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
     let all = surroundings(arguments)?;
@@ -82,6 +117,72 @@ pub fn tree(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Fail
         out = problems.collect::<String>() + &out;
     }
     Ok(text(&out))
+}
+
+/// What decides how a view looks, or what makes views update, as `mosaic why` writes it.
+pub fn why(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
+    let all = surroundings(arguments)?;
+    let [around] = &all[..] else {
+        let message = format!(
+            "a view is looked at in one window, and these are {}",
+            all.len()
+        );
+        return Err(Failure::usage(message).hint("Give one `size`, and `dark` without `both`."));
+    };
+    let (view, property) = (arguments.text("view"), arguments.text("property"));
+    let answer = if let Some(actions) = arguments.text("updates") {
+        let steps = Steps::read(actions)?;
+        let (workspace, subject) = shown(project, arguments)?;
+        let updates = Updates::of(workspace, &subject, around, &steps);
+        updates
+            .map_err(|refusal| refused(refusal, workspace))?
+            .text(Style::default())
+    } else if let Some(line) = view.filter(|view| view.starts_with(|c: char| c.is_ascii_digit())) {
+        let Asked { workspace, file } = project.ask(arguments.text("path"))?;
+        let workspace: &Workspace = workspace;
+        let Some(file) = file else {
+            return Err(
+                Failure::usage(format!("line {line} of which file?")).hint("Name it with `path`.")
+            );
+        };
+        let subject = arguments
+            .text("component")
+            .map(|name| Subject::find(workspace, name));
+        let place = format!("{}:{line}", workspace.sources().file(file).path);
+        let question = Question::find_at(workspace, subject.transpose()?, &place, property)?;
+        explained(workspace, &question, around)?
+    } else {
+        let (workspace, subject) = shown(project, arguments)?;
+        let question = Question::of(workspace, subject, view, property)?;
+        explained(workspace, &question, around)?
+    };
+    Ok(text(&answer))
+}
+
+/// What behaves differently than in an older version, as `mosaic diff` writes it.
+pub fn diff(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
+    let mut options = Options {
+        component: arguments.text("component").map(str::to_owned),
+        within: Some(project.root().to_owned()),
+        ..Options::default()
+    };
+    if let Some(since) = arguments.text("since") {
+        since.clone_into(&mut options.since);
+    }
+    let Asked { workspace, .. } = project.ask(arguments.text("path"))?;
+    let workspace: &Workspace = workspace;
+    let diff = Diff::of(workspace, &options).map_err(|refusal| refused(refusal, workspace))?;
+    Ok(text(&diff.text(Style::default())))
+}
+
+fn explained(
+    workspace: &Workspace,
+    question: &Question,
+    around: &Surroundings,
+) -> Result<String, Failure> {
+    let why = Why::of(workspace, question, around);
+    let why = why.map_err(|refusal| refused(refusal, workspace))?;
+    Ok(why.text(Style::default()))
 }
 
 /// A picture of each window with each of the surroundings, and before it what it shows and what people have to know about it.
@@ -167,7 +268,7 @@ fn title(name: &str, around: &Surroundings, width: f32, height: Option<f32>) -> 
 /// What is around the program: several for several sizes, or for light and dark.
 fn surroundings(arguments: &Arguments) -> Result<Vec<Surroundings>, Failure> {
     let mut given = Vec::new();
-    for parameter in [SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE, SCALE] {
+    for parameter in [SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE, SCALE, AFTER] {
         let value = match arguments.get(parameter.name) {
             None | Some(Json::Bool(false)) => continue,
             Some(Json::Str(text)) if parameter.kind == Kind::Dark && text == "false" => continue,
