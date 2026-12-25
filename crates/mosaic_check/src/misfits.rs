@@ -52,11 +52,25 @@ impl<'a> Checker<'a> {
         }
         for (module, typed) in found {
             let is_misfit = !typed.values.is_empty()
-                && typed.values.iter().all(|value| fits_nowhere(value, &wrong));
+                && typed.values.iter().all(|value| fits_nowhere(value, &wrong))
+                && !typed.values.iter().any(|value| self.is_only_quoted(value));
             if is_misfit && let Some(ty) = self.type_that_is_there(typed.values[0], &wrong) {
                 self.leave_out_uses(module, &typed, ty);
             }
         }
+    }
+
+    /// Whether a value of the right type stands in quotes, as in `let pause: Duration = "3s"`.
+    fn is_only_quoted(&self, value: &ast::Expr) -> bool {
+        let inner = self.text(value.span).strip_prefix('"');
+        let Some(inner) = inner.and_then(|text| text.strip_suffix('"')) else {
+            return false;
+        };
+        let mut about = self.diagnostics.iter().filter(|d| d.span == value.span);
+        about.any(|d| {
+            let edits = d.fixes.iter().flat_map(|fix| &fix.edits);
+            edits.into_iter().any(|edit| edit.text == inner)
+        })
     }
 
     /// The type that a value has where it doesn't fit.
@@ -93,6 +107,8 @@ impl<'a> Checker<'a> {
             self.kind(ty),
             Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_)
         );
+        let written = self.text(typed.ty);
+        let is_written_number = matches!(written, "int" | "float" | "float32" | "px" | "Duration");
         let head = self.head(ty);
         let sources = self.project.sources();
         let fits = |d: &Diagnostic| match d.code {
@@ -100,7 +116,7 @@ impl<'a> Checker<'a> {
                 let name = Symbol::new(sources.slice(d.span));
                 head.is_some_and(|head| self.by_name.contains_key(&(head, name)))
             }
-            "type.operator" if is_number && d.message.contains("has no negative") => true,
+            "type.operator" if is_number && !is_written_number => true,
             _ => d.message.contains(&quoted),
         };
         let is_about = |d: &Diagnostic, used: &Span| {

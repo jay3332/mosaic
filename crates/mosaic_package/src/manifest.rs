@@ -31,7 +31,78 @@ pub struct Manifest {
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
     pub links: Vec<Link>,
+    /// `[publish]`: what people read about the program before they have it.
+    pub publish: Publish,
 }
+
+/// What packages for systems and stores say about a program. Everything can be left out until something needs it.
+///
+/// ```toml
+/// [publish]
+/// publisher = "Example"
+/// maintainer = "Ada Example <ada@example.com>"
+/// summary = "Keeps lists of what is left to do"
+/// website = "https://example.com/todo"
+/// category = "productivity"
+///
+/// [publish.permissions]
+/// camera = "To scan the codes of parcels."
+/// ```
+///
+/// What an `app` says itself isn't here: its title, icon, identifier and version. Permissions that follow from the program aren't either.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Publish {
+    /// Who makes it: a person or a company.
+    pub publisher: Option<String>,
+    /// Name and address for mail of whoever takes care of the package. Debian wants to know.
+    pub maintainer: Option<(String, String)>,
+    /// What it is, in a few words.
+    pub summary: Option<String>,
+    /// What it is, in some sentences.
+    pub description: Option<String>,
+    /// Its web site.
+    pub website: Option<String>,
+    /// `© 2026 Example`
+    pub copyright: Option<String>,
+    /// One of [`CATEGORIES`].
+    pub category: Option<String>,
+    /// Each of [`PERMISSIONS`] that it asks people for, with the reason that they read.
+    pub permissions: Vec<(String, String)>,
+}
+
+/// Where menus and stores put programs.
+pub const CATEGORIES: &[&str] = &[
+    "business",
+    "developer-tools",
+    "education",
+    "entertainment",
+    "finance",
+    "games",
+    "graphics",
+    "health",
+    "music",
+    "news",
+    "photography",
+    "productivity",
+    "reference",
+    "social",
+    "travel",
+    "utilities",
+    "video",
+    "weather",
+];
+
+/// What people are asked for.
+pub const PERMISSIONS: &[&str] = &[
+    "bluetooth",
+    "calendars",
+    "camera",
+    "contacts",
+    "location",
+    "microphone",
+    "notifications",
+    "photos",
+];
 
 /// A package that imports find under a name.
 #[derive(Clone, PartialEq, Debug)]
@@ -158,6 +229,7 @@ impl Reader<'_> {
             language: None,
             dependencies: Vec::new(),
             links: Vec::new(),
+            publish: Publish::default(),
         };
         let (mut name, mut version) = (false, false);
         for entry in &table.entries {
@@ -200,6 +272,11 @@ impl Reader<'_> {
                         manifest.links = read.collect();
                     }
                 }
+                "publish" => {
+                    if let Some(table) = self.table(value, "`[publish]`") {
+                        manifest.publish = self.publish(table);
+                    }
+                }
                 // Everything stands in a table, as in the files of other languages.
                 "package" | "project" if value.as_table().is_some() => {
                     (name, version) = (true, true);
@@ -222,6 +299,7 @@ impl Reader<'_> {
                         "language",
                         "dependencies",
                         "link",
+                        "publish",
                     ],
                 ),
             }
@@ -571,6 +649,122 @@ impl Reader<'_> {
             self.wrong(value, &format!("a table such as {example}"));
         }
         table
+    }
+
+    fn publish(&mut self, table: &Table) -> Publish {
+        let mut publish = Publish::default();
+        for entry in &table.entries {
+            let value = &entry.value;
+            let place = match &*entry.key {
+                "publisher" => &mut publish.publisher,
+                "summary" => &mut publish.summary,
+                "description" => &mut publish.description,
+                "website" => &mut publish.website,
+                "copyright" => &mut publish.copyright,
+                "category" => {
+                    publish.category = self.one_of(value, CATEGORIES);
+                    continue;
+                }
+                "maintainer" => {
+                    publish.maintainer = self.maintainer(value);
+                    continue;
+                }
+                "permissions" => {
+                    let example = "`camera = \"To scan codes.\"`";
+                    for entry in self
+                        .table(value, example)
+                        .iter()
+                        .flat_map(|table| &table.entries)
+                    {
+                        if !PERMISSIONS.contains(&&*entry.key) {
+                            self.unknown(entry, PERMISSIONS);
+                        } else if let Some(reason) = self.said(&entry.value) {
+                            publish.permissions.push((entry.key.clone(), reason));
+                        }
+                    }
+                    continue;
+                }
+                _ => {
+                    let known = [
+                        "publisher",
+                        "maintainer",
+                        "summary",
+                        "description",
+                        "website",
+                        "copyright",
+                        "category",
+                        "permissions",
+                    ];
+                    self.unknown(entry, &known);
+                    continue;
+                }
+            };
+            *place = self.said(value);
+        }
+        publish
+    }
+
+    /// A text that says something.
+    fn said(&mut self, value: &Value) -> Option<String> {
+        let text = self.string(value)?.trim();
+        if text.is_empty() {
+            let message = "this is empty; leave it out if there is nothing to say";
+            self.errors
+                .push(Diagnostic::error(CODE, value.span, message));
+            return None;
+        }
+        Some(text.to_owned())
+    }
+
+    fn one_of(&mut self, value: &Value, all: &[&str]) -> Option<String> {
+        let text = self.string(value)?;
+        if all.contains(&text) {
+            return Some(text.to_owned());
+        }
+        let mut error = Diagnostic::error(CODE, value.span, format!("there is no `{text}` here"));
+        if let Some(better) = closest(text, all.iter().copied()) {
+            error = error.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                value.span,
+                quote(better),
+            );
+        }
+        let all: Vec<String> = all.iter().map(|name| format!("`{name}`")).collect();
+        self.errors
+            .push(error.note(format!("There are {}.", all.join(", "))));
+        None
+    }
+
+    /// `Ada Example <ada@example.com>`
+    fn maintainer(&mut self, value: &Value) -> Option<(String, String)> {
+        let text = self.string(value)?;
+        let parts = text
+            .trim()
+            .strip_suffix('>')
+            .and_then(|text| text.rsplit_once('<'));
+        if let Some((name, mail)) = parts {
+            let is_mail = mail
+                .split_once('@')
+                .is_some_and(|(name, host)| !name.is_empty() && host.contains('.'));
+            let is_plain = |text: &str| !text.contains(['<', '>', '\n', ',']);
+            if is_mail
+                && !name.trim().is_empty()
+                && is_plain(name)
+                && is_plain(mail)
+                && !mail.contains(' ')
+            {
+                return Some((name.trim().to_owned(), mail.to_owned()));
+            }
+        }
+        let error = Diagnostic::error(
+            CODE,
+            value.span,
+            "this should be a name with an address for mail",
+        );
+        self.errors
+            .push(error.note("It looks like `\"Ada Example <ada@example.com>\"`."));
+        None
     }
 
     /// A path to something in the package.

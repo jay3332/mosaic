@@ -24,12 +24,11 @@ pub(crate) struct Facts {
     pub named: Named,
 }
 
-/// Which views somebody can look for with `focus.to`. Nothing, when no code does it.
+/// Which views somebody can look for with `focus.to`. Nothing, when no code does it. An `id` belongs to the component that writes it, so the root
+/// view of a component has one for its user only if the user gives it.
 #[derive(Default)]
 pub(crate) struct Named {
     is_used: bool,
-    /// Components whose root view can get an `id` in their own code, or in that of components that are their root view.
-    inside: HashSet<CompId>,
     /// Components that get one from somebody who uses them.
     outside: HashSet<CompId>,
 }
@@ -65,27 +64,18 @@ impl Named {
         read::walk_program(&mut find, program);
         named.outside = find.0;
         loop {
-            let before = named.inside.len() + named.outside.len();
+            let before = named.outside.len();
             for (id, comp) in program.comps.iter_enumerated() {
+                if !named.outside.contains(&id) {
+                    continue;
+                }
                 for root in roots(comp) {
-                    let has = match root {
-                        View::Node(node) => gives_id(&node.attrs, &node.rules),
-                        View::Comp(u) => {
-                            gives_id(&u.outer, &u.outer_rules) || named.inside.contains(&u.comp)
-                        }
-                        _ => false,
-                    };
-                    if has {
-                        named.inside.insert(id);
-                    }
-                    if let View::Comp(u) = root
-                        && named.outside.contains(&id)
-                    {
+                    if let View::Comp(u) = root {
                         named.outside.insert(u.comp);
                     }
                 }
             }
-            if named.inside.len() + named.outside.len() == before {
+            if named.outside.len() == before {
                 return named;
             }
         }
@@ -102,7 +92,6 @@ impl Named {
     pub fn usage(&self, usage: &CompUse, root_of: Option<CompId>) -> bool {
         self.is_used
             && (gives_id(&usage.outer, &usage.outer_rules)
-                || self.inside.contains(&usage.comp)
                 || root_of.is_some_and(|comp| self.outside.contains(&comp)))
     }
 }
