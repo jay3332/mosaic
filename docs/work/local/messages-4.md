@@ -1,7 +1,7 @@
 # Messages of the checker, fourth round
 
-Status: working
-Updated: 2026-12-25 08:46 UTC
+Status: ready
+Updated: 2026-12-25 09:08 UTC
 Paths: in `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes`, `src/unused.rs`, `src/circles.rs`, `src/unheard.rs` (new), `src/problems` (new), `tests/cases` and `tests/certain.*`; `crates/mosaic_syntax/src/parser` and `src/format`; `crates/mosaic_tools/src/fix.rs` and `src/fix`; in `crates/mosaic_base` how messages are written for people; the lines about patterns in `language.md` and chapter 5; the rules of new codes in `spec/src/chapters`
 
 On [the third machine](machine-3.md), from the state of [`messages-3`](messages-3.md), with the shared branch of 08:19 UTC (`8d041192`) in it. The numbers are those of [`site`](site.md) and [`ports-4`](ports-4.md).
@@ -64,3 +64,35 @@ Nothing is half done. From the list, this isn't begun:
 - 56, the rest: whether what `layout.cyclic` proposes still leads into another mistake
 - L 58: `size / 1b` and `0b` work on the shared branch now. `data.size: ByteSize` isn't in the library yet, so `data.count > 10mb` only gets "`>` can't compare an `int` with a `ByteSize`". The message can propose `data.size` once it is there
 
+## How it was tested
+
+On the third machine (4 cores, 16 GB), one test command at a time with 2 jobs, on this branch with the shared branch of 08:19 UTC (`8d041192`) in it. What fails was tried on that shared branch, too, in a folder and with a build folder of its own.
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt -p … --check` for `mosaic_check`, `mosaic_syntax`, `mosaic_tools`, `mosaic_prove` and `mosaic_fuzz` | Fine |
+| `cargo clippy -p … --all-targets --no-deps -- -D warnings` for `mosaic_check`, `mosaic_syntax`, `mosaic_tools` and `mosaic_fuzz` | Fine. `mosaic_prove` had findings before the last join, in files that this branch doesn't touch |
+| `cargo test -p mosaic_check` | Three fail: `every_name_is_there_once`, `certain_fixes_are_what_was_meant` and `golden`, see below. All others pass |
+| `cargo test -p mosaic_syntax` | Passes |
+| `cargo test -p mosaic_tools` | Three fail: `everything_with_other_words_exists`, `certain_fixes_do_no_harm_together` and `components_of_the_library_are_whole`. They fail on the shared branch, too |
+| `cargo test -p mosaic_prove --lib --test messages --test spec` | `messages` and `spec` fail, on the shared branch, too. The other tests of this crate passed on the state before `d20460e6` |
+| `cargo test -p mosaic_fuzz --test codes` | Passes |
+| `cargo test -p mosaic_interp --features check --test blocks -- examples` | Passes: the tests in all examples |
+| `diagnostics.py --check`, `build.py --check` and `check_grammar.py` in `spec/` | Fine |
+| `mosaic check` for each program in `examples/apps` and `examples/ports`, `examples/mail` and each file in `examples` | No message |
+
+**What is red in `mosaic_check` is corrected on `local/hunt`:** `LinearGradient` twice in `suggest/values.rs`; in `golden`, *a member hides a function that is imported* (`files`), *a link with href* (`habits`) and *labels* (`style`); in `certain`, *a link with href* and `0.5` that becomes `50%` in *colors in all forms*. On the shared branch alone, `golden` and `certain` can't run at `8d041192`: they stop at a warning in `std/ui/overlays.mos`, which is corrected here and on `local/hunt` in the same way.
+
+`messages` of the prover fails for everybody, because the files with the expected words aren't in the repository.
+
+## Questions
+
+1. In a program whose `app` names `terminal` among its `targets`, a control of 16px is high enough for `access.small_target`, because that is one line there. Without this, `examples/ports/jless` has an error now that the checker looks for it. Is that right? The rule in chapter 16 says so.
+
+## For others
+
+- `docs/design/proving.md`, the table of what is always checked: `access.small_target` is found by the checker now, and no longer by the prover. I propose to say so there
+- `whole`: `src/unused.rs` has a new part for packages without an `app`, `kept_for_nothing`
+- `crates/mosaic_check/src/themes/check.rs` calls `problems` with the values of all themes, at the end of `evaluate_themes`
+- `src/body/meant.rs` of the shared branch and `src/body/better.rs` of this one are about the same kind of mistakes. No message or fix comes twice, but they could be one file
+- Small changes outside of the paths: `skills/mosaic/references/state.md` (`export` before `CartButton`), `examples/apps/stack`, `examples/ports/sonner` and `examples/ports/sqlime` (what the new warnings found), `std/ui/overlays.mos` (one word), and the prover's sample `targets.mos`, which was about the check that has moved
