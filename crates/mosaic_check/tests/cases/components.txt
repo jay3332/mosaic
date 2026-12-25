@@ -940,6 +940,8 @@ component Watching {
   watch twice { print("$twice") }
 }
 component App { Column { Background()  Watching(count: 1, padding: space.md)  "a" } }
+>> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
+>>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
 
 ## a component that works and shows none of its views
 component Other {

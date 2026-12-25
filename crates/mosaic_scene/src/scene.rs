@@ -863,13 +863,6 @@ impl Scene {
         }
     }
 
-    /// Whether this holds for a node: `hovered`, `focused` and so on.
-    pub fn is(&self, node: NodeId, what: Interaction) -> bool {
-        self.nodes
-            .find(node)
-            .is_some_and(|ix| self.nodes[ix].is(what))
-    }
-
     /// Lets the program know at the next moment it can run, if it wants to know.
     pub(crate) fn tell_state(&mut self, ix: u32) {
         let id = self.nodes.id(ix);

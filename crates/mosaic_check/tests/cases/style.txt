@@ -357,13 +357,13 @@ component A {
   Column { if hovered { "x" }; Text("a", on click => print("$focused")); "$over $open" }
 }
 >> style.condition 2:16 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 3:19 `pressed`: `pressed` is only known in the condition of a `when`
->>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 >> style.condition 4:15 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 4:62 `focused`: `focused` is only known in the condition of a `when`
->>   note: `when focused { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when focused { set … }` changes how a view looks, and `self.focused` is about the whole component
 
 ## names that hide what rules know
 component A {
@@ -712,6 +712,10 @@ component Card {
     Button(on click => print("${self.focused}")) { "a" }
   }
 }
+>> warning style.literal 4:108 `2px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 4:108 `2px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 4:108 `` -> `raw `
 
 ## `self.hovered` where there is no such thing
 service looks { func a() -> bool = self.hovered }
@@ -725,6 +729,31 @@ component A {
   }
 }
 func outside() -> bool = self.hovered
+>> type.unknown_member 1:41 `hovered`: `looks` has no member `hovered`
+>> style.condition 2:46 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 2:86 `hovered`: `hovered` is about the view with this rule, and not about `self`
+>>   fix (certain): leave out `self.`: 2:81 `self.` -> ``
+>> warning style.literal 2:106 `1px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 2:106 `` -> `raw `
+>> component.default 4:28 `self.hovered`: the default of a property can't use what people do with it, `self.hovered`
+>>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
+>> style.condition 5:32 `focus_visible`: `focus_visible` is about the view with this rule, and not about `self`
+>>   fix (certain): leave out `self.`: 5:27 `self.` -> ``
+>> warning style.literal 5:58 `1px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
+>> type.unknown_member 5:75 `hoverd`: `A` has no member `hoverd`
+>>   fix (likely): use `hovered`: 5:75 `hoverd` -> `hovered`
+>> warning style.literal 5:94 `2px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 5:94 `2px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 5:94 `` -> `raw `
+>> style.condition 7:8 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
+>> assign.target 8:26 `self.hovered`: this is a fact, which the program can't change, so nothing can be assigned to it
+>> name.self 11:26 `self`: there is no `self` here, because this isn't part of a type
 
 ## limits that aren't lengths
 component Page {
@@ -745,6 +774,9 @@ component Page {
     Text("c", min_width: true)
   }
 }
+>> style.limit 5:40 `2fr`: `max_height` can't be a share of the space that is left
+>>   note: a limit is a length, a percentage or `.hug`. To take the space that is left, write `height: .fill`
+>> type.mismatch 6:26 `true`: this is a `bool`, and an `Extent` is expected
 
 ## the size of a component that isn't narrower than its content
 component Half {
@@ -756,3 +788,5 @@ component Part {
 component Around {
   Part(min_width: .hug)
 }
+>> layout.cyclic 2:49 `self.width`: `self.width` is only known if the width of `Half` doesn't depend on what it shows
+>>   2:33 `.hug`: the width depends on what is inside here
