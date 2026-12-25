@@ -225,7 +225,7 @@ fn a_view_is_shown_with_all_around_it() {
     assert_eq!(world.scene.moving_views().collect::<Vec<_>>(), [new]);
     // Where it is without motion.
     let [there, first] = [new, first].map(|node| {
-        let look = |scene: &crate::Scene| scene.rect(node).expect("it is there");
+        let look = |scene: &mut crate::Scene| scene.rect(node).expect("it is there");
         world.scene.at_rest(&mut world.host, look)
     });
     assert_eq!((there.0.x, there.0.y), (first.0.x, first.0.y + 10.0));
@@ -265,7 +265,7 @@ fn at_rest_around_a_size() {
     world.scene.frame(world.now + 50.0, &mut world.host);
     let now = [next, inside].map(|node| world.at(node));
     let rest = [next, inside].map(|node| {
-        let look = |scene: &crate::Scene| scene.rect(node).expect("it is there");
+        let look = |scene: &mut crate::Scene| scene.rect(node).expect("it is there");
         let (at, size) = world.scene.at_rest(&mut world.host, look);
         [at.x, at.y, size.width, size.height]
     });

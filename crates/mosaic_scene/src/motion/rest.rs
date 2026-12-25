@@ -65,8 +65,9 @@ impl Scene {
     /// Calls `look` with every view where it is without motion: values at their goals, nothing coming or going, scrolls
     /// where they come to rest, and what repeats at its start. Conditions about widths stay as they are at the moment.
     ///
-    /// Call it between frames. It takes the time of two layouts if something moves.
-    pub fn at_rest<R>(&mut self, host: &mut dyn Host, look: impl FnOnce(&Self) -> R) -> R {
+    /// Call it between frames. It takes the time of two layouts if something moves. `look` may paint, which changes nothing that a person
+    /// sees, and must do nothing else to the scene.
+    pub fn at_rest<R>(&mut self, host: &mut dyn Host, look: impl FnOnce(&mut Self) -> R) -> R {
         if self.motion.active.is_empty() {
             return look(self);
         }

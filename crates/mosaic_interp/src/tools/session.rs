@@ -572,9 +572,10 @@ impl Session {
     }
 
     /// The same as values, to give it another form. `name` gets the components whose outermost view something is, from the
-    /// outermost to the innermost.
-    pub fn lines(&self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
-        self.runtime.lines_of(self.window, name)
+    /// outermost to the innermost. Everything is where it comes to rest, and what is on its way out is gone, so this doesn't depend on
+    /// how far a motion is.
+    pub fn lines(&mut self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
+        self.runtime.lines_at_rest(self.window, name)
     }
 
     /// Every view that a target could mean, in the order of the screen. An action needs exactly one.
@@ -592,9 +593,10 @@ impl Session {
         testing::items(self.scene())
     }
 
-    /// What people will have trouble with. With `touch`, controls have to be large enough for fingers.
+    /// What people will have trouble with once nothing moves anymore. With `touch`, controls have to be large enough for fingers.
     pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
-        self.scene().problems(Checks { touch })
+        let look = |scene: &mut Scene| scene.problems(Checks { touch });
+        self.runtime.at_rest(self.window, look)
     }
 
     /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
@@ -609,13 +611,13 @@ impl Session {
         paint(scene, scale)
     }
 
-    /// The same down to a height in px, for a window with nothing below it.
+    /// The same down to a height in px, for a window with nothing below it, and with everything where it comes to rest.
     pub fn picture_down_to(&mut self, height: f32) -> Pixmap {
-        let scene = self.scene();
-        let whole = scene.window_size();
-        let size = Size::new(whole.width, height.min(whole.height));
-        let scale = scene.scale();
-        paint_part(scene, size, scale)
+        self.runtime.at_rest(self.window, |scene| {
+            let whole = scene.window_size();
+            let size = Size::new(whole.width, height.min(whole.height));
+            paint_part(scene, size, scene.scale())
+        })
     }
 
     /// The same as a PNG file.

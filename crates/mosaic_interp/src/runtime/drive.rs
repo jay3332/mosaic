@@ -1,5 +1,6 @@
 //! Running a program at a pace that somebody else sets: for tools, which have neither a display nor a clock of their own.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::Symbol;
@@ -385,6 +386,35 @@ impl Runtime {
             let comps = self.components_at(window, node);
             if comps.is_empty() { None } else { name(&comps) }
         })
+    }
+
+    /// The same with everything where it comes to rest, and without what is on its way out: what a window says as soon as nothing moves.
+    pub(crate) fn lines_at_rest(&mut self, window: u32, name: Namer<'_>) -> Vec<Line> {
+        // While the scene is lent, nobody can ask which component a view belongs to.
+        let mut names = HashMap::new();
+        if let Some(scene) = self.scene_ref(window) {
+            let mut work = vec![scene.root()];
+            while let Some(node) = work.pop() {
+                let comps = self.components_at(window, node);
+                let called = (!comps.is_empty()).then(|| name(&comps)).flatten();
+                names.extend(called.map(|called| (node, called)));
+                work.extend(scene.children(node));
+            }
+        }
+        let mut lines = self.at_rest(window, |scene| {
+            scene.dump_lines(scene.root(), &mut |node| names.remove(&node))
+        });
+        lines.retain(|line| !line.states.contains(&"leaving"));
+        lines
+    }
+
+    /// Calls `look` with the scene of a window while everything in it is where it comes to rest: see [`Scene::at_rest`].
+    pub(crate) fn at_rest<R>(&mut self, window: u32, look: impl FnOnce(&mut Scene) -> R) -> R {
+        self.enter();
+        let is_stale = self.windows[window as usize].is_stale;
+        let result = self.with_host(window, |scene, host| scene.at_rest(host, look));
+        self.windows[window as usize].is_stale = is_stale;
+        result
     }
 
     /// Whether a component has views, so that it can be shown.
