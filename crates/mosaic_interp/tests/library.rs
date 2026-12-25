@@ -383,6 +383,11 @@ fn states_that_may_not_be() {
 }
 
 #[test]
+fn written_beside_equals() {
+    check("written.mos", include_str!("library/written.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");

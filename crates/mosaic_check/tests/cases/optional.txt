@@ -397,3 +397,21 @@ component Line {
 func state(of: Map<string, bool>) -> Tristate = of["a"]
 func number(n: int?) -> Tristate = n
 func twice(b: bool??) -> Tristate = b
+
+## written lists beside `==`
+struct P { average: float?; tags: Set<string>; at: (float, int?) }
+func f(points: List<P>) -> bool = points.map(p => p.average) == [0.5, 1.5]
+func g(points: List<P>) -> bool = [0.5, none] == points.map(p => p.average)
+func h(p: P) -> bool = p.tags == ["a", "b"] && ["a"] != p.tags
+func i(p: P) -> bool = p.at == (1.5, 2) && (1, none) == p.at
+func j(all: Map<string, float?>, x: int) -> bool = all == ["a": 0.5, "b": none] && all == ["a": x]
+func k(all: List<List<float32>>?) -> bool = all == [[0.5], []]
+func l(a: string, b: string?) -> bool = (a, b) == ("a", "b") && [a, "b"] == ["c", a]
+
+## what isn't alike beside `==`
+struct Q { tags: Set<string>; at: (float, int) }
+func f(q: Q) -> bool = q.tags == [1, 2]
+func g(q: Q) -> bool = q.at == (1.5, 2, 3)
+func h(name: string) -> bool = name == ["a"]
+func i(q: Q) -> bool = q.tags == ["a": "b"]
+func j(q: Q, x: float) -> bool = q.at == (x, x)

@@ -292,7 +292,7 @@ No other struct has operators, and none can be declared.
   $Gamma tack a code("==") b => code("bool")$,
 )
 
-In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first.
+In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
 
 #table(
   columns: (auto, 1fr),

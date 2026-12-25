@@ -114,7 +114,7 @@ points don't, because the product of two lengths is no length. `dot`, `length`, 
 `never → T`; and the style conversions `px | Ratio | fr → Extent`, `px → Insets`, `px → Corners`, `Color → Paint`,
 `Color → Border` (1px), `bool → Tristate`, `bool? → Tristate` (`none` is `.unset`), `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
 Also `int` and `List<Extent>` → `Tracks` (`columns: 3`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
-Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5.
+Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5. So does what stands in a written list, map or tuple beside `==`: `names == ["a"]` also compares a `Set<string>`, and `averages == [0.5, 1]` a `List<float?>`. If both sides are written out, the right one takes the type of the left one.
 Calling a type converts without loss: `float(n)`, `int64(n)`, `px(x)`. Everything lossy has its own name: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
 overflow; every integer type has `I.from(x)`, which returns `I?`.
 
