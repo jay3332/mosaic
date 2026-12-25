@@ -336,3 +336,34 @@ fn columns_that_are_known_are_constants() {
         none + 2,
     );
 }
+
+/// A component covers columns of a grid whose number is another one in each theme, also when others of its kind are in the same grid.
+#[test]
+fn columns_of_a_theme_are_covered() {
+    let program = program(
+        "theme Few: Base { cells { columns: Tracks = .fill(min: 90px) } }
+theme Many: Few { cells { columns = [.hug, 1fr, 60px] } }
+component Cell { Box(height: 20px) }
+export component App {
+  Column(theme: Many) {
+    Grid(columns: cells.columns) {
+      Cell(column_span: 2)
+      Cell()
+    }
+  }
+}
+app Main { theme = Few  window Main { App() } }",
+    );
+    let mut themes = program.themes.iter_enumerated();
+    let many = themes.find(|(_, theme)| theme.name.as_str() == "Many");
+    let options = Options {
+        is_readable: true,
+        themes: vec![many.expect("the theme").0],
+        ..Options::default()
+    };
+    let text = sheet(&program, options).text;
+    for (theme, says) in [("not", "--col: 1/-1"), ("is", "--in: 3")] {
+        let start = format!(":{theme}([data-theme=Many], [data-theme=Many] *) {{ {says}; }}");
+        assert!(text.contains(&start), "no `{start}` in\n{text}");
+    }
+}
