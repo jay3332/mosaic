@@ -300,10 +300,10 @@ impl Engine {
         self.facts.silent.store(0, Ordering::Relaxed);
         let (device, is_real) = self.output.open(&self.name, fill);
         let rate = device.rate();
-        if self.facts.rate.swap(rate, Ordering::Relaxed) != rate {
-            for lane in &self.lanes {
-                lane.orders.send(Order::Rate(rate));
-            }
+        self.facts.rate.store(rate, Ordering::Relaxed);
+        // Also if it is the rate of the last device: who began while none was open hasn't heard of it.
+        for lane in &self.lanes {
+            lane.orders.send(Order::Rate(rate));
         }
         self.open = Some(Open {
             device,
