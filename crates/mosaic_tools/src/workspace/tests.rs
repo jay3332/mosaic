@@ -288,11 +288,11 @@ fn files_that_are_read_while_compiling() {
     assert!(!workspace.refresh().unwrap());
     assert_eq!(checked, workspace.checked() as *const Checked);
 
-    let text = |workspace: &Workspace| {
+    let has_the_text = |workspace: &Workspace| {
         let mut globals = workspace.checked().program.globals.iter();
-        let notes = globals.find(|global| global.name.as_str().ends_with("own_notes"));
-        format!("{:?}", notes.unwrap().value.expr.kind)
+        globals.any(|global| format!("{:?}", global.value.expr.kind).contains("Str(`three`)"))
     };
+    assert!(!has_the_text(&workspace));
     for (path, noticed) in [
         ("notes.md", "notes.md"),
         ("chapters/b.md", "chapters"),
@@ -303,7 +303,7 @@ fn files_that_are_read_while_compiling() {
         assert_eq!(watcher.changes(), [folder.join(noticed)]);
         assert!(workspace.refresh().unwrap(), "{path}");
         watcher.follow(&workspace);
-        assert!(text(&workspace).contains("three"));
+        assert!(has_the_text(&workspace), "{path}");
         assert!(!workspace.refresh().unwrap(), "{path}");
         assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
     }

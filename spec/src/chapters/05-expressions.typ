@@ -28,28 +28,6 @@ const b: int = a - 1
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
 
-=== Calls that are computed while compiling <expressions-const-calls>
-
-A function with the modifier `const` asks for its calls to be constant expressions wherever they can. This holds for a call that names it directly, outside of a constant, if
-
-- every argument, also the value in front of the dot, is made only of literals, constants, operators, lambdas and calls without effects, and none of them needs something from around the call: a variable, a parameter, a property, a state, a context, a service, a token, or `await`, `?` or `return`;
-- no type in it depends on a type parameter of the code around it.
-
-Such a call is evaluated while compiling and only once, as if a constant with it stood in its place. If it stops, that is an error where the call stands, also in code that would never run. A call that isn't like this runs when the program gets there, and so does one that takes more work than a constant may, or whose value is too large to be written into the program.
-The value is the same in all cases.
-
-A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
-
-```mosaic-part
-const func share(of: int) -> int = 100 / of
-
-func a() -> int = share(3)         // 33 is in the program
-func b() -> int = share(0)         // error const.stops: divides by zero
-func c(n: int) -> int = share(n)   // runs, and stops for 0
-```
-
-#choice[How large a value may be to be written into the program.]
-
 === Files of the package <expressions-files>
 
 `asset(path)` is a picture that comes with the program, `asset.text(path)` the text of a file, `asset.bytes(path)` its bytes, and `asset.names(path)` a list with the files in a folder and in those below it.
@@ -83,6 +61,29 @@ component Page {
   }
 }
 ```
+
+=== Calls that are computed while compiling <expressions-const-calls>
+
+A function with the modifier `const` asks for its calls to be constant expressions wherever they can. This holds for a call that names it directly, outside of a constant, if
+
+- every argument, also the value in front of the dot, is made only of literals, constants, operators, lambdas and calls without effects, and none of them needs something from around the call: a variable, a parameter, a property, a state, a context, a service, a token, or `await`, `?` or `return`;
+- no type in it depends on a type parameter of the code around it.
+
+Such a call is evaluated while compiling and only once, as if a constant with it stood in its place. If it stops, that is an error where the call stands, also in code that would never run. A call that isn't like this runs when the program gets there, and so does one that takes more work than a constant may, or whose value is too large to be written into the program.
+The value is the same in all cases.
+
+A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
+It can open files of the package. Their paths are found first, for all calls of the function, also for those that run.
+
+```mosaic-part
+const func share(of: int) -> int = 100 / of
+
+func a() -> int = share(3)         // 33 is in the program
+func b() -> int = share(0)         // error const.stops: divides by zero
+func c(n: int) -> int = share(n)   // runs, and stops for 0
+```
+
+#choice[How large a value may be to be written into the program.]
 
 == Order of evaluation <expressions-order>
 
