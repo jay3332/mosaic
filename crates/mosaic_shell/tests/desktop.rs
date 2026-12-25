@@ -19,8 +19,12 @@ fn script(name: &str) -> PathBuf {
 }
 
 /// Starts the portal of the tests on this bus.
-fn play_portal(mut command: Command) -> Probe {
-    command.arg(script("portal.py"));
+fn play_portal(command: Command) -> Probe {
+    play_portal_as(command, &[])
+}
+
+fn play_portal_as(mut command: Command, how: &[&str]) -> Probe {
+    command.arg(script("portal.py")).args(how);
     let mut portal = Probe::run(command);
     portal.wait_for(&["ready"]);
     portal
@@ -152,6 +156,27 @@ fn only_the_portal_is_believed() {
     portal.tell("answer 0 file:///good");
     probe.wait_for(&["notice Dialog", r#"["/good"]"#]);
     portal.tell(light);
+    probe.wait_for(&["appearance Appearance { dark: false"]);
+}
+
+/// As when a developer or an update starts the portal anew: there never is a moment without one.
+#[test]
+fn dialogs_end_with_the_portal_that_has_opened_them() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal("replace") else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1")]);
+    probe.tell("choose Something");
+    portal.wait_for(&["OpenFile"]);
+    let python = python(&script("portal.py")).unwrap();
+    let mut next = play_portal_as(x.command(&python), &["replace"]);
+    probe.wait_for(&["notice Dialog", "[]"]);
+    probe.tell("choose Something");
+    next.wait_for(&["OpenFile"]);
+    next.tell("answer 0 file:///one");
+    probe.wait_for(&["notice Dialog", r#"["/one"]"#]);
+    next.tell("set org.freedesktop.appearance color-scheme uint32 2");
     probe.wait_for(&["appearance Appearance { dark: false"]);
 }
 

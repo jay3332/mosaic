@@ -349,10 +349,9 @@ impl Portal {
                         queue.push_back(Item::Notice(Notice::Dialog(request, files)));
                     }
                 } else if let Some((PORTAL, owner)) = new_owner(message) {
+                    // Another one doesn't know the dialogs of the last.
                     owner.clone_into(&mut self.owner);
-                    if owner.is_empty() {
-                        self.portal_ended(queue);
-                    }
+                    self.portal_ended(queue);
                 } else {
                     #[cfg(feature = "accessibility")]
                     self.accessibility_signal(message);

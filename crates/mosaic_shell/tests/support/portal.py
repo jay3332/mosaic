@@ -5,7 +5,7 @@
 - `end` ends it, whatever is open.
 - `stranger <line>` lets another program on the bus try to do the same. `stranger lost` says that the portal is gone.
 
-It also gives files for keys that are dropped: for `key` the two that the tests ask for.
+With the argument `replace` it takes the place of the one that runs. It also gives files for keys that are dropped: for `key` the two that the tests ask for.
 """
 
 import os
@@ -132,6 +132,9 @@ for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
 bus.register_object("/org/freedesktop/portal/documents", Gio.DBusNodeInfo.new_for_xml(TRANSFER).interfaces[0], transferred)
 Gio.bus_own_name_on_connection(bus, DOCUMENTS, Gio.BusNameOwnerFlags.NONE, None, None)
 loop = GLib.MainLoop()
-Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.NONE, lambda *_: say("ready"), lambda *_: loop.quit())
+flags = Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT
+if "replace" in sys.argv:
+    flags |= Gio.BusNameOwnerFlags.REPLACE
+Gio.bus_own_name_on_connection(bus, NAME, flags, lambda *_: say("ready"), lambda *_: loop.quit())
 GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, lines)
 loop.run()
