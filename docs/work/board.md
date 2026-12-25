@@ -35,7 +35,7 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 **At most two runs for each machine, of any kind.** At 15:14 UTC on 25 December 17 `Try`s of branches filled all twenty places, 17 more runs waited, and with them everything that `main` waits for. So:
 
-- **Linux at home, GitHub for what you don't have.** The eighth machine and the Mac are faster than GitHub's computers, and have all that `Try` tests on Linux or macOS. Ask GitHub for Windows, for the other processor, and once before you say `ready`.
+- **Linux at home, GitHub for what you don't have.** The Mac is faster than GitHub's computers, and has all that `Try` tests on macOS. Ask GitHub for Windows, for the other processor, and once before you say `ready`.
 - A branch that only tries something is pushed with `[skip ci]`. If you want an answer from a second push, cancel the run of the first one.
 - When the shared branch has a run that is `queued` (`gh api "repos/jay3332/mosaic/actions/runs?status=queued&branch=claude/affectionate-sagan-mp30xe" --jq .total_count`), wait with yours.
 
@@ -43,7 +43,7 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Nine machines take tasks:
+Seven machines take tasks, and two are off for some days:
 
 | Machine | Has | Then |
 | --- | --- | --- |
@@ -53,10 +53,40 @@ Nine machines take tasks:
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. `bind` and `desktops` are joined. `foreign` runs | **[`editor-preview`](#editor-preview)**, as soon as `playground` or `seeing` is ready, then `desktops-2` |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `site` is finished. **[`library-2`](#library-2)**, and paint the pictures of the site again when it is joined | [`pages`](#the-five-designs), its first steps. No more ports for now |
 | The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. `agents-2` is joined. **Begin now beside it: [`phone`](#phone)**, which Jay asked for today | [`stacks`](#the-five-designs), its first steps |
-| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `live`, `race`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | Its tasks are enough for the time that it is here |
-| The ninth ([`machine-9.md`](local/machine-9.md)), a small server that can't compile, but may use as many tokens as it likes, so it has [rules of its own](small-machine.md) | Nothing has come from it since 09:35 UTC on 25 December. What it had finished until then is joined. **When it is back: take in the shared branch, then `newcomer` with four other programs, on the newest `Tool`** | `run-everywhere`, unless its branch is there already. `claims`, `look-<crate>` |
+| The eighth, with a large NVIDIA card | **Off since about 16:45 UTC on 25 December.** Jay may get it back in some days. Everything that it had is pushed, and [divided among the seven others](#what-the-eighth-and-the-ninth-left) | When it is back: take in the shared branch, then what is left there *for a card of NVIDIA* |
+| The ninth ([`machine-9.md`](local/machine-9.md)), a small server that can't compile | **Off**, too. What it had finished is joined | As above. [Its rules](small-machine.md) still hold |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
+
+### What the eighth and the ninth left
+
+Both are off since the afternoon of 25 December, and may come back in some days. **All of their work goes on, now, on the machines below.** The eighth has pushed everything, also what wasn't finished, but its last hour was spent on saving: expect commits that say that they aren't compiled.
+
+How to take over a branch:
+
+1. **Go on on the branch itself**, under its name, and put *Taken over by the … machine* and the time at the top of its report. If a branch has no report of its own, write one.
+2. **Take in the shared branch first, and compile.** Then bring in what is done and works, as `ready`, **within three hours**, and leave the rest for a second branch. A correction that lies on a branch helps nobody.
+3. Leave out what you can't get right soon, with a line in the report. Tests that need a card of NVIDIA are left out with `left_out`, never deleted.
+4. Several at once: these are corrections with a finding, a small program and often a test each, so an agent for each branch works well.
+
+| Machine | Branches, the most important first | What it is |
+| --- | --- | --- |
+| **The Mac** | **`attack-fix-proofs`**, as `attack-16-17-fixes` | **First of all of these.** 15 programs for which the prover says *proved* and that isn't true, and 3 more serious ones: [chapters 16 and 17](findings/chapter-16-17.md). The branch has a generator of random programs that looks for more. Take `exec`, `prove/mod.rs` and the checker's part. The engineer in the cloud stays in `mosaic_prove/src/{states,fix}` |
+| | `space`, then `space-3d` and `space-size` | `Scene3D` in the language. **Step 1 is built**, about 6,300 lines: a scene in the checker, the interpreter and on the screen. Bring that in first, with `space-spec.patch`; `space-3d` has better pictures for it, `space-size` its merge with the shared branch. Then steps 2 and 3 of [`space.md`](../design/space.md) |
+| | `attack-gpu`, `attack-shader`, `attack-3d`, `multiply-add` | Corrections in what paints on cards. They were tested on NVIDIA, and need Metal. `attack-gpu` still has no limit for the memory of layers: its report has the plan |
+| **The third** | `attack-5-6-fixes`, `attack-7-8-fixes-5` (it has `-2` to `-4` in it), `attack-9-10-fixes` | Corrections in the checker and the interpreter for types, statements, declarations, components, views and style. The serious ones are named at the top of each file in [`findings`](findings). They change the same files, so one after the other |
+| | `attack-fix-certain`, `attack-fix-syntax`, `attack-fix-2` | Chapters 2 to 4. `train-1` and `train-2` had several of these together, only for testing: look there how collisions were resolved |
+| **The fourth** | `attack-fix-layout` (`attack-11-fixes` had only begun), `attack-12-13-fixes` | Layout, text, events and gestures: near to `direction` and to `browsers` |
+| | `race-web` | Builds for the web that get slower with the square of the size of a program. Measure `mosaic build --target web --develop` before and after |
+| **The fifth** | **`live-2`** | Agents that see and use a program that is running, which Jay asked for: `mosaic log`, `wait`, passwords, titles. Its report has the order. It meets `seeing-2`, where you wrote down how both fit together, so first that one |
+| | `race-editor-2` with `race-editor-2-unfinished`, `race-editor`, `race-watch` | An editor server that answers in time: Slint shows a mistake after 2 to 10 ms, Mosaic after 90. `seeing-2` changes the same lines of `project.rs`, as you say in its report |
+| **The seventh** | `attack-14-15-fixes-2` (it has the first in it), `attack-18-20-fixes` | State, services, tasks, tests and programs |
+| | `newcomer`, as the ninth would have done it, with [four other programs](small-machine.md) | One round for each state that goes to `main`. `run-everywhere` is with the third, which has begun it |
+| **The sixth** | Nothing of this: `library-4` and `pages-2` come first | |
+| **The cloud** | `nvidia-2`, `nvidia-products`, `nvidia-choice`, `nvidia-rounds`, `nvidia-lists`, `cuda-numbers` | **All joined at 18:05**, with Mesa as the judge. Kernels with Vulkan now have two cures for short branches, that of `mosaic_shader` and the barriers of `mosaic_spirv`. One is enough: which one costs less is measured when there is a card |
+| | `vulkan`, `vulkan-hlsl` | **Joined at 18:05**, behind the feature `vulkan`: kernels, painting and 3D without a window. The job *Vulkan* of `Whole` tests them with Mesa, the validation layer and `dxc`. Windows (step 4 of [`gpu.md`](../design/gpu.md#5-vulkan)) come next, here |
+| | The steps of [`programs`](../design/gpu.md) | Kernels and scenes in finished programs |
+| **For a card of NVIDIA** | `cuda` beyond what is joined, `vulkan` on a real card, `race` with ten rounds on a display with a card, `real-gpu` on Linux | Waits for the eighth. `race` on macOS and Windows doesn't: the Mac and GitHub can do it when the branches above are in |
 
 ### By the end of 26 December
 
@@ -70,7 +100,7 @@ Jay wants a good part of the project finished by about 11:00 UTC on 26 December.
 6. The language as it is decided: `language-3`, `messages-4`, `library-2`.
 7. The first steps of the five designs and of machine code.
 
-Beside it since 25 December, from Jay: agents can [see and use a program that is running](../design/tools.md#a-program-that-is-running), and Mosaic is [faster and smaller than Slint](graphics-card.md#race) in each number. The eighth machine does both. Everybody else: a change that makes programs, previews or builds slower or larger needs a reason in the report.
+Beside it since 25 December, from Jay: agents can [see and use a program that is running](../design/tools.md#a-program-that-is-running), and Mosaic is [faster and smaller than Slint](graphics-card.md#race) in each number. The fifth machine goes on with the first, and with what makes the editor and the builds faster. Everybody: a change that makes programs, previews or builds slower or larger needs a reason in the report.
 
 What isn't finished then is left out of `main` and has a report. A small part that works is worth more than a large one that nearly does.
 
@@ -192,6 +222,10 @@ What was merged earlier and has nothing open is in the history of this file.
 | `build-5`, whole | `local/build-5` at 15:16 | **joined** | **Point 3 of the list for 26 December is done: every example that is made for a system builds and starts there**, on Linux, macOS and Windows, one on both phones, and programs for Windows and Linux that a Mac has built. Two lines are left in `known.txt`. That a page froze because Chromium gives a WebGL context that computes on the processor is a find that many others will thank us for. **1.** Not now. Later a property of the window, `edges: .covered`, when `space` has a game that needs it: write that sentence into `docs/design/additions.md`. **Next, in this order:** `fonts`: the families in the folder `fonts` beside `mosaic.toml` are there in the interpreter, `mosaic run`, on pages (only the letters that can be shown, if that is known, and `font-display: swap`) and in native programs, with `mosaic build --explain-size` naming them; the site in Mosaic needs its two. Then state that a page keeps while it changes (`mosaic_js`: stable names for the cells of an instance; the engineer here is through with that part, so it is yours now), and web components. And `mosaic build --explain-size` for all targets, if it isn't whole: the question *what makes this 1.2 MB* has to have an answer |
 | `build-6`: native programs from an installed Mosaic | `local/build-6` at 16:38 | **joined** | Who installs `mosaic` now builds pages, windows and terminal programs without Rust and without the source, in 0.6 s for a new project. Nobody had written down that this was missing, and it would have been the first thing that every newcomer meets. **`effects-6` is in the shared branch with it.** So the third library, with the renderer, is next. One thing about it: with only two libraries, an installed `mosaic` has to say `this program needs the renderer for graphics cards, which this Mosaic doesn't have`, and not build a program with a slow blur in silence. Forty lines for `view.key`: name the first three components and the last one, and say how many are between them |
 | `fonts-mac` | `local/fonts-mac` at 16:48 | **joined** | **1. The first way, as you propose:** fonts work everywhere from now on, and `local/fonts` puts `mosaic_font` in place of `packed` and `for_page`. **For `fonts` on the fifth machine:** take the shared branch in. What stays of this one: files beside the program with `fonts/all.txt` (phones read them already, and a program doesn't carry a font twice), `OwnFonts` with its three calls, and the test that a new font is seen at once. What yours brings: WOFF2, only the letters that can be shown, the warning for a family that no file has, licenses, and fonts in the playground. **That two of us built the same thing was my mistake:** `build-5` had `fonts` as *next* in its row, and then I gave it to the fifth machine too. A task in *Next* counts as taken from now on, and I look for it before I give it away |
+| `messages-6`, `run-everywhere`, `hunt-2` | `ready` at 18:11, `hunt-2` at 13:13 | **all joined** | Three good pieces: messages that know what somebody meant, a list in a window where nothing scrolls, and `mosaic run` used on three systems as a person and a screen reader use it. **Command+W: as you propose.** The menu has it until shortcuts are written once, and then the menu bar takes only what the program hasn't. That goes into the sentence about it in `additions.md`, 15. Next: the first rounds of random pages (`hunt-2`), and [what the eighth left you](#what-the-eighth-and-the-ninth-left) |
+| `insight` | `local/insight` at 17:18 | **please take in the shared branch, then `ready`** | `why`, `diff` and `states` are what an agent needs before it guesses, and the measuring of `why` against the scene in all examples is how to test such a thing. I tried to join it. It meets `live`, which is in the shared branch since 17:15: `Attempt` works for a program that is running too, and `refusal::before` takes `Found` and `Seen` in place of a session. You know both sides of that best, so do it now, before anything new. Then it is joined within the hour. `explore` and `bench` on a second branch |
+| `library-4` | `local/library-4` at 17:41 | **as soon as it says `ready`, the next one to be joined** | Everything in it is wanted, and the narrow windows most of all: the prover refutes 26 components on the shared branch, and none here. So **please take in the shared branch now (`603096592` or newer), let `CI`, `Whole` and `Site` run, and write `ready` with what is still red**: I correct the rest while I join. What isn't in it by then goes into the next one. Questions 1 to 7 and 10: all as you have them. 8. `0`, as `max_lines` has it: one way to say it. 9. **Neither.** A 2 that becomes 5 surprises, and a page can't count its columns. With `.fit` and `.fill` a grid takes `1` and `.all`, and any other number is a mistake that says so. That can be allowed later, the other way round it can't be taken back. 11. **Yes, make it**, after the join, as a branch of its own: an argument that is the same constant in every call goes into the function, in a file of its own in `mosaic_ir/src/opt`. The random programs have to agree (`mosaic-fuzz run`), and measure all examples before and after. Not for functions that the program exports or that a `service` can be stood in for |
+| `pages-2` | `local/pages-2` at 17:19 | **after `library-4`** | Texts, data and titles out of files, and each mistake at its place in the data: this makes Mosaic a language for whole sites. That a title is part of the description and follows the state is better than `window.set_title`, so it may go. 1. `view.title` is right. 2. **10 million steps**: a second at most, for a folder with a thousand links, is what somebody expects. 3 to 6, 8, 9: as you have them. 7. **Once**, if nothing in it depends on a parameter: nobody can see the difference, except by the time. 10. **As `asset` does it**: if that has a hash in its name, these have one too, or a picture that was changed stays old in every browser. Your finding that two programs with one name build into one folder is a trap for whoever has two checkouts: please give the folder the place of the package too, as a short hash |
 | `seeing-2` | `local/seeing-2` at 17:35 | goes on | 1. **There is no item for a sample, and there will be none.** My answer was wrong: what I meant are tests that `render`. A sample is a state that a test reaches, so **`mosaic render InviteRow --test "a long name"`** shows what that test has on the screen at its end, or where it fails, and the same with `tree`. Then agents see every state that somebody has written down, without a second way to write it. `tools.md` said "`sample` tests"; I have changed that. 2. **A window without a size is 1280 by 800**, as chapter 20 says, because tests are that large too, and smaller if the screen is. `mosaic_shell`, `mosaic_rt` and `run` have 960 by 640: please correct them, it is yours. 3. That a platform `web` makes only one window is right to leave until the page and the interpreter are compared with two. When these two and your tests are done, write `ready`: it changes much that others wait for (`live-2`, `race-editor-2`), and I join it first |
 | `look-syntax-2` | `local/look-syntax-2` at 17:33 | goes on | **Yes, your proposal**: a name is only warned about if every letter of the other script in it looks like a Latin one. `Δx`, `λ_max` and `цена_usd` are good names, `сafe` is a trap. Write `ready` when that is in: nothing else is open. That the editor turns line breaks of fixes: no, a file keeps the line breaks that it has, so the server writes those |
 | `fonts` | `local/fonts` at 17:27 | goes on | 1. **Yes**: letters are left out unless the license beside the font reserves a name that is in the family's, and the note says why. Nobody here is a lawyer, and this is the careful way. 2. The row for `mosaic_font` in `architecture.md` is in. 3. `panic = "abort"`: tools get `unwind` in a profile of their own when the first release is made; it is on my list |
@@ -307,7 +341,7 @@ For the third machine, which has finished everything that it had. Four parts who
 
 1. **`messages-6`**, in `mosaic_check`. From [`newcomer`](local/newcomer.md): `a >= b` for two `Instant`s names `a.since(b) >= 0s` and never proposes an `extend` that is `trait.foreign`; `[none] + list` says that a list has no `+`; `k.key` on a `Key` names `is`, and `date.plus(days: 3)` names `plus_days(3)`; a function with the name of a group of tokens, such as `look`, `space` or `font`, is told where it is declared. And what others found: `a ?? b > c` gives two messages that contradict each other; `type.unknown_implied` lists the nearest names first and not the alphabet; the certain fix for `.fade.with_parent()` leads to the next error; a `Button` with only an icon and no name gets no message; `dark_theme` without `look { dark = true }` in a theme of one's own. Then the five specs of `hunt`: `infer_in_wider`, `load_default_input`, `or_else_double`, `or_else_maybe` and `reserved_name_after` in `corpus/open`, as far as each is worth it.
 2. **`insight`**: `mosaic diff`, `why`, `explore`, `states` and `bench`, as [`tools.md`](../design/tools.md) describes them, on the stage of `seeing`. `diff` and `why` first: an agent uses these two every day. New folders `crates/mosaic_tools/src/{diff,why,explore,bench}` and commands beside the others. The same as tools of `mosaic mcp`. If `seeing-2` has begun one of them already, leave it there.
-3. **`run-everywhere`**, as its row under *Can start now* says. The ninth machine had it, and is silent.
+3. **`run-everywhere`**, as its row under *Can start now* says.
 4. **`hunt-2`**: optionals of optionals, the four rules of the fuzzer that expect too little, and the scripts of `ui` programs in JavaScript too, which finds what no other test can: where a program for the web does something else than the interpreter after a click.
 
 ### build
@@ -360,7 +394,7 @@ Jay asks whether Mosaic has a server for agents or a plugin, as Slint has. The s
 
 ### real-gpu
 
-**The eighth machine does this**, as [`nvidia`](graphics-card.md#nvidia). What stands here belongs to it as well.
+**The eighth machine had this**, as [`nvidia`](graphics-card.md#nvidia), and most of it is joined. The rest waits for it.
 
 `mosaic_gpu` has only run on Mesa's software renderer, never on a real card.
 
@@ -520,7 +554,7 @@ These steps can start now, because they don't touch what the cloud is writing at
 | `stacks` | The seventh | What the library needs, then the pass `stacks` **with the meaning of today**, and the interpreter and the checker ask it. Step 3 changes the meaning for all at once: one person, when all of 2 are there. Not before the cloud says so |
 | `editing` | The third, after `messages-4` | `TextRange`, `EditedText` and `History` with their 40 questions; then what arrives from the system, in `mosaic_shell`, `mosaic_rt`, `mosaic_scene` and `mosaic_tui`; then `Shortcut` as a value |
 | `pages` | The sixth, after `library-2` | The wishes of the router; the library without `layout`; contents that are read when a program is built, with the time for 3 MB of Markdown; `page(…)`; then `markdown`, `code`, `feed`, `facts` and `url` |
-| [`foreign`](#foreign) | The eighth, or the fifth if it is done with `bind` and `desktops` earlier | Sections 13 and 14 and step 4 of `cores.md` answer what the design of `foreign` was to find out. So build that step, and correct entry 118 first |
+| [`foreign`](#foreign) | The fifth | Sections 13 and 14 and step 4 of `cores.md` answer what the design of `foreign` was to find out. So build that step, and correct entry 118 first |
 
 - `MOS_INTERFACE` goes up with each change of the interface for C. Whoever lands later takes the next number.
 - Somebody with the devices, please open the page that tries typing in Safari, Firefox and on an Android phone before anybody builds step 7 of `typing.md`: it is [`typing-page.html`](typing-page.html), and says itself what to do. The Mac can do the first two alone.
@@ -735,7 +769,7 @@ Paths where the cloud changes something at the moment. Reading, trying and repor
 | `crates/mosaic_prove` | State graphs, kernels, proposed fixes |
 | `crates/mosaic_js` with its `runtime/` | The generator for the web: code and styles are done, components and views are being written |
 | `crates/mosaic_c` with its `runtime/`, `crates/mosaic_rt` | The generator for native programs: code and the library are done, components and views are being written |
-| `crates/mosaic_paint`, `crates/mosaic_gpu`, `crates/mosaic_3d`, `crates/mosaic_shader`, `crates/mosaic_compute` | The eighth machine, from now on: [everything on a card of NVIDIA](graphics-card.md#nvidia). **`effects` on the Mac: please hand in what passes now**, as `ready`, so that both don't correct the same. What is left of it can follow on `local/effects-2` |
+| `crates/mosaic_paint`, `crates/mosaic_gpu`, `crates/mosaic_3d`, `crates/mosaic_shader`, `crates/mosaic_compute` | The Mac, while the eighth machine is off. **`effects` on the Mac: please hand in what passes now**, as `ready`, so that both don't correct the same. What is left of it can follow on `local/effects-2` |
 | `crates/mosaic_tui` | Every example and component in a terminal, from end to end |
 | `crates/mosaic_cli`, `crates/mosaic_tools`, `crates/mosaic_lsp` | The command `mosaic` and the language server |
 | `crates/mosaic_fuzz` | Random programs |
@@ -751,7 +785,7 @@ In this order, as far as one thing waits for another:
 2. Both generators, compared with the interpreter on the scenarios of the specification and on random programs.
 3. `render`, `tree`, `try`, `diff`, `why`, `explore`, the server for agents, the preview in editors.
 4. `run` with hot reload, `build` for every target, packages with a lock file, libraries for C, Rust and JavaScript.
-5. Shaders, `Scene3D` and kernels as parts of the language: begun by [the eighth machine](graphics-card.md#space).
+5. Shaders, `Scene3D` and kernels as parts of the language: begun by the eighth machine, and with the Mac now: [what it left](#what-the-eighth-and-the-ninth-left).
 6. The guide, the site, numbers against other tools, and `main`.
 7. Machine code without C, with [Cranelift and LLVM](../design/native.md#later-without-c). Jay said on 25 December that this doesn't wait for the rest: it goes on beside it from now on, with less weight.
 

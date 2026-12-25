@@ -518,6 +518,12 @@ impl<'a> Contrasts<'_, 'a, '_> {
                 worst.pair.least()
             ),
         );
+        if c.is_light_in_the_dark(theme) {
+            diagnostic = diagnostic.note(format!(
+                "nothing in {} says that it is dark, so the other colors are those of a light theme",
+                c.theme_shown(theme)
+            ));
+        }
         if let Some(cause) = say.instead_of {
             let made = [worst.pair.front, worst.pair.behind];
             let made = made.iter().copied().find(|token| {
