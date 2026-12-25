@@ -2157,3 +2157,31 @@ struct Edge {
 struct Corner {
   a: int
 }
+
+=== `range` and `enumerate` around operators
+func f(n: int?, a: List<int>?) {
+  for i in range(n ?? 3) { print("$i") }
+  for i in range(-1, n + 1) { print("$i") }
+  for i, x in enumerate(a ?? []) { print("$x") }
+  for i, x in enumerate(a.b) { print("$x") }
+}
+---
+2:12 error syntax.range at `range(n ?? 3)`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Certain): write `0..<(n ?? 3)`
+3:12 error syntax.range at `range(-1, n + 1)`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Certain): write `-1..<n + 1`
+4:7 error syntax.pattern at `i, x`: several names take parentheses: `for (a, b) in …`
+    fix (Certain): add parentheses
+4:15 error syntax.range at `enumerate(a ?? [])`: items with their positions are `xs.enumerated()`
+    fix (Certain): write `(a ?? []).enumerated()`
+5:7 error syntax.pattern at `i, x`: several names take parentheses: `for (a, b) in …`
+    fix (Certain): add parentheses
+5:15 error syntax.range at `enumerate(a.b)`: items with their positions are `xs.enumerated()`
+    fix (Certain): write `a.b.enumerated()`
+---
+func f(n: int?, a: List<int>?) {
+  for i in 0..<(n ?? 3) { print("$i") }
+  for i in -1..<n + 1 { print("$i") }
+  for (i, x) in (a ?? []).enumerated() { print("$x") }
+  for (i, x) in a.b.enumerated() { print("$x") }
+}
