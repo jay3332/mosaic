@@ -1,7 +1,7 @@
 # Sound for native programs
 
-Status: working
-Updated: 2026-12-25 00:33 UTC
+Status: ready
+Updated: 2026-12-25 00:58 UTC
 Paths: `crates/mosaic_media`
 
 On [the third machine](machine-3.md): a container with x86-64 Linux and without a sound card. Sound servers run in it with a device that only records.
@@ -43,12 +43,12 @@ Linux with x86-64, 4 cores, other work running at the same time. *Tried* means t
 | Controls | tried with `playerctl`, `gdbus` and `busctl` | tried in Wine, which shows no lock screen | compiled | Java part tried on an ordinary JVM with stand-ins for the classes of Android 6, 11 and 14 |
 | What the system decodes | tried: GStreamer 1.24.2 | tried: Media Foundation on GitHub's Windows, and Wine, which uses GStreamer inside | compiled | tried on Linux with a stand-in for `libmediandk.so`, made with the libraries of `ffmpeg` |
 
-- `cargo test -p mosaic_media`: 29 tests in the code, 1 of the controls, 8 of the decoders, 15 of the player, 5 of what the system decodes. The player's tests ran 80 times with eight at once on four cores, and 40 times in Wine: all passed.
+- `cargo test -p mosaic_media`: 29 tests in the code, 1 of the controls, 8 of the decoders, 15 of the player, 6 of what the system decodes. The player's tests ran 80 times with eight at once on four cores, and 40 times in Wine: all passed.
 - **Decoders against `ffmpeg` 6.1**: WAV and FLAC are equal to the last bit. MP3 differs by at most 5·10⁻⁶, also in 300 files with random settings. Vorbis differs by at most 4.8·10⁻⁷ in 13 files. One more, made by `ffmpeg`'s own encoder, sounds different in `ffmpeg`'s decoder, and `libvorbis` agrees with ours within 6·10⁻⁵.
 - **Damaged files**: 220,000 in release and 82,500 in debug, without a panic or a hang. For what the system decodes, 180 with GStreamer.
 - **Jumps** in what the system decodes: 40 random ones in each of M4A, AAC, Opus, ALAC, MP4, six channels and AIFF arrive at the right frame, with GStreamer, in Wine and with the stand-in for Android. Exceptions: WebM is up to 1 ms off, and with the stand-in Opus and WebM are too, which says nothing about real phones.
 - **Recordings of a tone** while it paused, went on, jumped, changed its speed, and while the server was ended and started with another rate: no step is larger than the tone's own. The only one was where the program itself was ended in the middle of the tone.
-- **On a real Windows** (`windows-latest` of GitHub, twice) all tests pass, without a sound card. It showed two mistakes that Wine doesn't have. In M4A, Windows gives the silence that the encoder put before the sound the same time as the sound itself, so every jump was 1024 frames off. And in `.aac` without a file around it, Windows guesses the place of a jump and was wrong by up to 1,400 frames. Both are corrected and have tests. With seven more files (stereo, six channels, ALAC, Opus in WebM, WMA, `.aac`, M4A) I read what times it gives after a jump: the rest agrees with what the code expects, except that WMA's own times are off by up to 20 frames.
+- **On a real Windows** (`windows-latest` of GitHub, two runs) all tests pass, without a sound card. On its Ubuntu they do too. It showed two mistakes that Wine doesn't have. In M4A, Windows gives the silence that the encoder put before the sound the same time as the sound itself, so every jump was 1024 frames off. And in `.aac` without a file around it, Windows guesses the place of a jump and was wrong by up to 1,400 frames. Both are corrected and have tests. With seven files (stereo, six channels, ALAC, Opus in WebM, WMA, `.aac`, M4A) I read what times it gives after a jump: the rest agrees with what the code expects, except that WMA's own times are off by up to 20 frames.
 - `cargo clippy` with Rust 1.97 and 1.101 for Linux, Windows, macOS, iOS and Android, and with six sets of features.
 - In Wine, about one of four runs of the test with damaged files never ends: all threads wait for each other inside Wine's own `winegstreamer`. None is in our code.
 
