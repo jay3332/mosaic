@@ -105,6 +105,30 @@ fn preferences_and_dialogs_come_from_the_portal() {
     probe.wait_for(&["notice Dialog", "[]"]);
 }
 
+/// A desktop where the portal runs. The bus comes last, because the others end with it.
+fn with_portal(name: &str) -> Option<(x11::Desktop, Probe, Running)> {
+    let mut x = x11::Desktop::start(name, false)?;
+    let python = python(&script("portal.py")).filter(|_| installed(&["dbus-daemon"]))?;
+    let bus = x.start_bus();
+    let portal = play_portal(x.command(&python));
+    Some((x, portal, bus))
+}
+
+#[test]
+fn a_zero_byte_in_a_title_is_harmless() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal("zero") else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1")]);
+    for _ in 0..2 {
+        probe.tell("choose A\\0B");
+        portal.wait_for(&["OpenFile", "title=A\u{fffd}B"]);
+        portal.tell("answer 0 file:///one");
+        probe.wait_for(&["notice Dialog", r#"["/one"]"#]);
+    }
+}
+
 #[test]
 fn our_own_title_bar_follows_the_theme() {
     let _alone = alone();

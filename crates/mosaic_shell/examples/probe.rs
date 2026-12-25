@@ -15,6 +15,8 @@
 //! - `PROBE_LIVE=1`: also tell assistive programs how many letters there are, in a slider and in a text that speaks for itself.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_FOLDER=path`: where dialogs start.
+//! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `title text`, `write text` into the text field, `choose title` for a dialog,
+//!   `limits 300x200 400x300`, or one of the letters below. `\0` stands for a zero byte.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -33,6 +35,7 @@ use mosaic_shell::gpu::{
     mosaic_paint::{self, Pixmap},
 };
 use mosaic_shell::*;
+use std::sync::{Arc, Mutex};
 
 const TILE: u32 = 16;
 
@@ -62,6 +65,8 @@ struct Probe {
     text: String,
     input: bool,
     save: bool,
+    /// Lines of standard input that nobody has acted on yet.
+    told: Arc<Mutex<Vec<String>>>,
     /// Which of `SHAPES` the pointer has everywhere.
     shape: Option<usize>,
     #[cfg(feature = "accessibility")]
@@ -116,6 +121,12 @@ fn flag(name: &str) -> bool {
 
 fn number(name: &str) -> Option<f64> {
     variable(name)?.parse().ok()
+}
+
+/// `400x300`.
+fn size(text: &str) -> Option<Size> {
+    let (width, height) = text.split_once('x')?;
+    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
 }
 
 macro_rules! log {
@@ -180,9 +191,7 @@ fn pack([r, g, b]: [u8; 3], alpha: u8, format: PixelFormat) -> u32 {
 
 impl Probe {
     fn open(&mut self, cx: &mut Shell) {
-        let size = variable("PROBE_SIZE");
-        let size = size.as_deref().and_then(|s| s.split_once('x'));
-        let size = size.and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
+        let size = variable("PROBE_SIZE").as_deref().and_then(size);
         let options = WindowOptions {
             title: variable("PROBE_TITLE")
                 .unwrap_or_else(|| format!("Probe {}", self.windows.len() + 1)),
@@ -353,6 +362,36 @@ impl Probe {
         }
     }
 
+    /// Does what a line of standard input says.
+    fn obey(&mut self, cx: &mut Shell, line: &str) {
+        let Some(id) = self.windows.first().map(|w| w.id) else {
+            return;
+        };
+        let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let text = rest.replace("\\0", "\0");
+        match word {
+            "copy" => cx.write_clipboard(&text),
+            "title" => cx.set_title(id, &text),
+            "write" => {
+                self.text = text;
+                self.field(cx, id);
+            }
+            "choose" => {
+                let dialog = Dialog {
+                    title: text,
+                    ..Dialog::default()
+                };
+                log!("dialog {:?}", cx.open_dialog(Some(id), dialog));
+            }
+            "limits" => {
+                let mut sizes = rest.split(' ').map(size);
+                cx.set_limits(id, sizes.next().flatten(), sizes.next().flatten());
+            }
+            letter => self.shortcut(cx, id, letter),
+        }
+        log!("done {line}");
+    }
+
     fn close(&mut self, cx: &mut Shell, id: WindowId) {
         log!("closed {}", id.0);
         if self.windows.len() > 1 {
@@ -470,6 +509,15 @@ impl App for Probe {
         }
         if flag("PROBE_PASTE") {
             log!("paste {:?}", cx.read_clipboard());
+        }
+        if flag("PROBE_TOLD") {
+            let (told, waker) = (self.told.clone(), cx.waker());
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    told.lock().unwrap().push(line);
+                    waker.wake();
+                }
+            });
         }
         if let Some(ms) = number("PROBE_THREAD") {
             let waker = cx.waker();
@@ -657,6 +705,10 @@ impl App for Probe {
         #[cfg(feature = "gpu")]
         if let Some(graphics) = &mut self.graphics {
             graphics.wake(cx);
+        }
+        let told = std::mem::take(&mut *self.told.lock().unwrap());
+        for line in told {
+            self.obey(cx, &line);
         }
         if flag("PROBE_THREAD") {
             self.windows.iter().for_each(|w| cx.request_frame(w.id));
