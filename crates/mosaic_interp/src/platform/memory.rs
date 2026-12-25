@@ -207,7 +207,8 @@ impl Memory {
         if let Ok(response) = &mut answer
             && response.url.is_empty()
         {
-            response.url = Str::new(url);
+            // As a server's answer has it: what stands behind `#` isn't sent.
+            response.url = Str::new(url.split('#').next().unwrap_or_default());
         }
         Ok(Answer::Http(answer))
     }
@@ -648,6 +649,36 @@ mod tests {
                 Answer::Http(page("one")),
                 Answer::Http(Err(HttpFailure::Offline)),
                 Answer::Http(Err(HttpFailure::Offline))
+            ]
+        );
+    }
+
+    #[test]
+    fn an_answer_says_its_address() {
+        let mut memory = Memory::default();
+        let answer = |url: &str| {
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: Str::default(),
+                url: Str::new(url),
+            })
+        };
+        memory.answer_http("GET", "https://a.example/?b=1#c", answer(""));
+        memory.answer_http(
+            "GET",
+            "https://a.example/old",
+            answer("https://a.example/new"),
+        );
+        let requests = vec![
+            get("https://a.example/?b=1#c"),
+            get("https://a.example/old"),
+        ];
+        assert_eq!(
+            answers(&mut memory, requests),
+            [
+                Answer::Http(answer("https://a.example/?b=1")),
+                Answer::Http(answer("https://a.example/new"))
             ]
         );
     }
