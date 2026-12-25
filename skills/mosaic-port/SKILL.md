@@ -36,7 +36,7 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 - **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there.
 - **JSON from a server**: a field has the name that stands in the text. Don't follow the advice to rename `tagList` to `tag_list`, or nothing is read any more.
 - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
-- **What comes from people**: escape a name before it goes into an address or a path. Give `href` only addresses that begin with `https://`, `http://` or `mailto:`. Try a name of 80 letters in each title, row and button.
+- **What comes from people**: escape a name before it goes into an address or a path. A link follows only places in the program and addresses with `https:`, `http:`, `mailto:`, `tel:` or `sms:`, so an address from a stranger does no harm. Try a name of 80 letters in each title, row and button.
 - **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
 - **Compare with something that you didn't write**: the examples of a specification, files of expected output, or the original itself with random input. Your own tests only ask what you have thought of.
 
