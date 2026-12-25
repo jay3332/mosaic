@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 
 use mosaic_ir::const_intrinsics as shared;
 use mosaic_ir::{BinaryOp, Dim};
-use mosaic_scene::Str;
 
 use crate::code::{Class, Path, Step, Text, V};
 use crate::value::{compare, room_for};
@@ -34,17 +33,36 @@ pub(super) fn extend(v: &mut [Value], list: V, at: V, count: u16) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn concat(parts: &mut [Value]) -> Result<Value, Trap> {
-    let size = parts.iter().map(|part| part.as_str().len()).sum();
+/// Joins texts, and integers as their digits. `text` is only for work, so that not every call needs memory for that.
+pub(super) fn concat(parts: &mut [Value], text: &mut String) -> Result<Value, Trap> {
+    let size = |part: &Value| match part {
+        Value::Int(value) => {
+            let digits = value.unsigned_abs().checked_ilog10().unwrap_or(0) + 1;
+            digits as usize + usize::from(*value < 0)
+        }
+        other => other.as_str().len(),
+    };
+    let size = parts.iter().map(size).sum();
     room_for(size, 1)?;
-    let mut text = String::with_capacity(size);
+    text.clear();
+    text.reserve(size);
     for part in parts {
-        text.push_str(part.take().as_str());
+        match part {
+            Value::Int(value) => text.push_str(decimal(&mut [0; 20], *value)),
+            other => text.push_str(other.take().as_str()),
+        }
     }
-    Ok(Value::Str(Str::new(&text)))
+    let joined = Value::str(text);
+    if size > MOST_KEPT {
+        *text = String::new();
+    }
+    Ok(joined)
 }
 
-pub(super) fn to_text(how: Text, bits: u64) -> Value {
+/// How long a text can be for which the memory stays with the runtime.
+const MOST_KEPT: usize = 1 << 12;
+
+pub(crate) fn to_text(how: Text, bits: u64) -> Value {
     let float = f64::from_bits(bits);
     let dimension = |dim| shared::dimension_to_string(dim, float);
     let mut digits = [0; 20];

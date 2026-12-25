@@ -369,7 +369,13 @@ impl Runtime {
         let theme = level
             .as_ref()
             .map(|level| std::mem::replace(&mut self.theme_now, InForce::on(level)));
-        let inside = Place::inside(level.as_ref().unwrap_or(&place.level), window);
+        // Everything in it is new, as the node is for whatever is around it, so both have the same to say about what has changed.
+        let inside = Place {
+            level: level.as_ref().unwrap_or(&place.level).clone(),
+            root: None,
+            window,
+            moved: place.moved.clone(),
+        };
         let inner = match &plan.inner {
             Some(usage) => {
                 Some(self.make_instance(usage, Some(scope), None, Some(scope), &inside)?)
@@ -415,6 +421,9 @@ impl Runtime {
     }
 
     fn listen(&mut self, window: u32, node: NodeId, layer: &LayerPlan) {
+        if layer.events.is_empty() && layer.gestures.is_empty() {
+            return;
+        }
         let scene = self.scene_of(window);
         for event in layer.events.iter() {
             scene.listen(node, event);
@@ -620,11 +629,13 @@ impl Runtime {
     ) -> Result<Option<(u32, Rc<Scope>)>, Trap> {
         match view {
             ViewPlan::If(plan) => {
-                let block = self.new_block(scope, plan.then, scope, level);
-                let home = if plan.binds { &block } else { scope };
+                // Without names in the condition, the block is only needed if it holds.
+                let block = |rt: &Self| rt.new_block(scope, plan.then, scope, level);
+                let with_names = plan.binds.then(|| block(self));
+                let home = with_names.as_ref().unwrap_or(scope);
                 let holds = self.evaluate_for(&plan.cond, home, scope)?.as_bool();
                 Ok(match plan.or_else {
-                    _ if holds => Some((0, block)),
+                    _ if holds => Some((0, with_names.unwrap_or_else(|| block(self)))),
                     Some(other) => Some((1, self.new_block(scope, other, scope, level))),
                     None => None,
                 })
