@@ -195,7 +195,9 @@ pub const COMMANDS: &[Command] = &[
         about: "Makes a picture of a component or the app",
         details: "Several sizes, or light and dark, come into one picture with labels. It is at most 1568 pixels wide and high, which \
                   is what coding agents see well, unless `--scale` says how large it is. Without `--out`, it goes into the folder \
-                  `.mosaic` of the package, which Git leaves alone. Everything else is as in `mosaic tree`.",
+                  `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, \
+                  Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
+                  one picture as it begins, and one with the mouse on the button. Everything else is as in `mosaic tree`.",
         arguments: &[seeing::WHAT],
         options: &RENDER,
         example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",
