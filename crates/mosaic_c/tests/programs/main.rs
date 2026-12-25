@@ -284,6 +284,9 @@ fn library() {
     cases.push(Case::new(
         &root().join("crates/mosaic_js/tests/from_the_right"),
     ));
+    cases.push(Case::new(
+        &root().join("crates/mosaic_js/tests/programs/both_ways.mos"),
+    ));
     try_all(&cases);
 }
 
