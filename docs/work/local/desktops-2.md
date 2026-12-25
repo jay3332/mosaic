@@ -1,10 +1,10 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 13:21 UTC
-Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit in `crates/mosaic_rt` (see *For others*), and this report
+Updated: 2026-12-25 13:27 UTC
+Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
-The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. Jay: yes, "if requested by the programmer of course".
+The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
 
 ## Done
 
@@ -39,7 +39,7 @@ The answer of the board to `local/desktops`, in its order: `accent` and `text_sc
    | --- | --- |
    | Linux | `org.freedesktop.Notifications`, or the portal in a sandbox. Text that a server would read as markup is escaped. A click brings a token along with which `focus_window` may raise a window |
    | Windows | Toasts, through our own calls of the Windows Runtime on a thread that starts with the first one. The first one writes the name of the program into the registry of the user, because Windows shows none without it |
-   | macOS, iOS | `UNUserNotificationCenter`, whose framework is loaded at the first one. On macOS a program outside of a bundle has `osascript`: no buttons, and nothing after `Shown` |
+   | macOS, iOS | `UNUserNotificationCenter`, whose framework is loaded at the first one. On macOS a program outside of a bundle has `osascript`: no buttons, and nothing after `Shown`. A bundle in a temporary folder is refused without a question |
    | Android | `NotificationManager`. The manifest has to name `POST_NOTIFICATIONS` |
 
    The system asks for the permission at the first one and never before (macOS, iOS, Android 13 and later). `mosaic_rt` had messages without numbers already, see *For others*.
@@ -79,20 +79,20 @@ None.
 
 ## For others
 
-- `mosaic_rt` and the language don't use any of this yet. A text field that wants the middle button sets `Options::primary_selection`, writes when the button of the mouse is released or a key has changed the selection, and reads when the middle button goes down. Whoever does that has to decide how a program asks for it.
-- Point 7 under "What is still missing" in `docs/design/additions.md` lets `font.*` follow the user's text size by itself. That doesn't fit Jay's condition.
-
+- `mosaic_rt` and the language don't use points 1 and 2 yet. A text field that wants the middle button sets `Options::primary_selection`, writes when the button of the mouse is released or a key has changed the selection, and reads when the middle button goes down. Whoever does that has to decide how a program asks for it.
+- Point 7 under "What is still missing" in `docs/design/additions.md` lets `font.*` follow the user's text size by itself. That doesn't fit the condition of the owner.
 - `mosaic_rt` has a small commit of its own: programs with windows show notifications with `mosaic_shell` now, because its match over `Notice` had to know the new ones, and two ways to show one from the same program would ask for the permission twice. The operation of the language is the same. The old code, a tool of the system for each message, is left for programs in terminals.
+- `mosaic_preview` has a small commit of its own, too: its `Options` take the rest from `Options::default()`, because they have a field more now.
 - The language has no way yet to hear of sleep or the end, or to give a notification a button, or to replace one. Whoever adds it calls `Shell::watch_session` only for programs that ask for it.
 - An Android app that shows notifications names `POST_NOTIFICATIONS` in its manifest. `mosaic_bundle` can write it already (`Permission::Notifications`).
 
 ## To go on
 
-- **The condition**: Jay said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
+- **The condition**: the owner said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
 - **Finished**: points 1, 2, 3 and 5.
 - **Next**: point 4, the clipboard with types. Nothing of it is begun.
 - **For the clipboard with types**: both places have one kind of object now, `Board`, in `src/unix/wayland/board.rs` and `src/unix/x11/data.rs`. What we offer is one text in it (`Copy::text`, `Board::text`), and the names of the types are `TEXT` in the first and `answer` in the second.
 - **Why an option, and not at the first use**: Mutter doesn't tell a program that connects late what is selected, so the first paste would be empty. sway and KWin do. The same may hold for other protocols.
 - **Seen once, and not understood**: `mouse` in `tests/x11.rs` got no first frame within 20 s after its window was open. In about 2,500 more starts, most with a new Xvfb each and up to eight at the same time, it never happened again. Nothing of this work runs between the window and its first frame there.
-- **When all is done**: the sizes in `crates/mosaic_shell/README.md` are older than this work.
+- **Seen once, and not understood, too**: in `testDialogs` on the simulator of an iPad, the window stayed black for 6 s after its first frame was drawn (run 51787847254). Nothing of points 3 and 5 runs there.
 - **Testing**: `cargo test --test …` doesn't build `examples/probe.rs`, so build that first (`cargo build -p mosaic_shell --example probe`). `gh api -X POST repos/jay3332/mosaic/actions/workflows/shell.yml/dispatches -f ref=local/desktops-2` runs the tests on Linux, macOS, Windows, iPhone, iPad and Android.
