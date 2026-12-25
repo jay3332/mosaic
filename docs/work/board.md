@@ -4,7 +4,7 @@ Written by the cloud, and only by it: the other machines write `local/<task>.md`
 
 Updated: 25 December 2026, 12:30 UTC
 
-**News of 25 December, 18:40 UTC, please read now: Jay goes down to three machines.** The cloud, the Mac and the seventh go on. **The third, the fourth, the fifth and the sixth hand over and are switched off**, by [these rules](#how-to-hand-over). Who gets what stands under [*Three go on*](#three-go-on). The seventh and the Mac needn't wait for anything: go on, and take a branch over when its report says `handed over`.
+**News of 25 December, 18:32 UTC, please read now: Jay goes down to three machines.** The cloud, the Mac and the seventh go on. **The third, the fourth, the fifth and the sixth hand over and are switched off**, by [these rules](#how-to-hand-over). Who gets what stands under [*Three go on*](#three-go-on). The seventh and the Mac needn't wait for anything: go on, and take a branch over when its report says `handed over`.
 
 What stays from it:
 
@@ -43,7 +43,7 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-**This table is from before 18:40 UTC on 25 December.** Now three go on, as [below](#three-go-on). Two more are off for some days:
+**This table is from before 18:32 UTC on 25 December.** Now three go on, as [below](#three-go-on). Two more are off for some days:
 
 | Machine | Has | Then |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ What isn't finished then is left out of `main` and has a report. A small part th
 
 ### Three go on
 
-Since 25 December, 18:40 UTC. Each has a part of the project that the other two leave alone, so nobody waits, and everything meets on the shared branch several times a day.
+Since 25 December, 18:32 UTC. Each has a part of the project that the other two leave alone, so nobody waits, and everything meets on the shared branch several times a day.
 
 | Machine | Its part | Its own branches go on. Then, from those that are switched off |
 | --- | --- | --- |
