@@ -420,8 +420,16 @@ impl Place {
     pub fn from_matrix(m: &Matrix) -> Self {
         let mirror = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
         let scale = vec3(m.x.length() * mirror, m.y.length(), m.z.length());
-        let y = m.y.normalized_or(Vec3::Y);
-        let z = (m.x * mirror).cross(y).normalized_or(y.across().0);
+        let (x, z) = (m.x * mirror, m.z);
+        // In something flat, one of the axes has no length, but follows from the others.
+        let other = match x.normalized_or(z.normalized()) {
+            Vec3::ZERO => Vec3::Y,
+            other => other.across().0,
+        };
+        let y = m.y.normalized_or(z.cross(x).normalized_or(other));
+        let z = x
+            .cross(y)
+            .normalized_or((z - y * y.dot(z)).normalized_or(y.across().0));
         Self {
             at: m.at,
             turn: Turn::from_axes(y.cross(z), y, z),

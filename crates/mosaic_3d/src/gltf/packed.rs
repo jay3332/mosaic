@@ -181,7 +181,7 @@ fn attributes(bytes: &[u8], count: usize, stride: usize) -> Option<Vec<u8>> {
     for block in out.chunks_mut(in_block * stride) {
         let count = block.len() / stride;
         let modes = input.take(kinds.len())?;
-        for (four, last) in last[..stride].chunks_exact_mut(4).enumerate() {
+        for (four, last) in last[..stride].as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let mut columns = [[0_u8; 256]; 4];
             for (i, column) in columns.iter_mut().enumerate() {
                 let sizes = match modes.get(four).map(|mode| mode >> (i * 2) & 3) {
