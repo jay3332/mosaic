@@ -585,28 +585,42 @@ test "no time" {
   }
 }
 
-component Early {
-  consume clock
-  state steps: List<string> = []
-  async func load() -> Result<int, string> {
-    await clock.sleep(0ms)
-    return .ok(steps.count)
-  }
-  async computed count = load()
-  mount { steps.push("mount") }
-  "${count.value ?? -1}"
-}
-
-test "no time is after the first frame" {
-  print(render Early().text)
-}
-
 /* log
 0ms done done
 later done done
 1ms none none
 later done none
-1
+*/
+"#,
+    );
+}
+
+#[test]
+fn waiting_for_no_time_ends_after_the_first_frame() {
+    check(
+        "no_time_first",
+        r#"
+component Early {
+  consume clock
+  async computed count = load()
+  mount { print("mount") }
+  "early"
+  async func load() -> int {
+    await clock.sleep(0ms)
+    print("load")
+    return 1
+  }
+}
+
+test "no time is after the first frame" {
+  let view = render Early()
+  print(view.text)
+}
+
+/* log
+mount
+load
+early
 */
 "#,
     );
