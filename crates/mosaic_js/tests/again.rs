@@ -89,21 +89,27 @@ const CHANGES: &[(&str, &str, &str)] = &[
         "B: ",
         "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
     ),
-    // A struct with another field, a type with another condition, items in another order, and a component around everything.
+    // What is new in a struct has its default, and a case can stand at another place.
     (
         "tags: List<string> = [] }",
-        "tags: List<string> = []  more: int = 0 }",
-        "B: | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+        "tags: List<string> = []  more: int = 7 }",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
     ),
+    (
+        "case dot\n  case circle(radius: float)",
+        "case circle(radius: float)\n  case dot",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+    ),
+    // The value is still one of those that the type is for. Items stand in another order.
     (
         "self <= 9",
         "self <= 8",
-        "B: | it 9000000000000000000, true, here, 9000000000000000001, 1 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | one | two | open",
     ),
     (
         "[\"one\", \"two\"]",
         "[\"two\", \"three\", \"one\"]",
-        "B: | it 9000000000000000000, true, here, 9000000000000000001, 1 | some, true, 0.3333333333333333, at first | item c, 2 | Go | two | open | three | one",
+        "B: n0@0t+t,n1@1 | it 9000000000000000000, true, here, 9000000000000000001, 7 | some, true, 0.3333333333333333, at first | item c, 2 | Go | two | open | three | one",
     ),
     // There is no third item any more, so the old state ends the program, and it starts again without.
     (
@@ -134,7 +140,11 @@ fn state_stays_where_it_has_a_place() {
             .collect();
         assert!(checked.is_ok(), "{shown}");
         mosaic_check::start(&project, &mut checked).expect("an app");
-        let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+        let keep = MonoOptions {
+            defaults: true,
+            ..MonoOptions::app()
+        };
+        let program = mono_with(checked.program, &keep).expect("a program that ends");
         let options = Options {
             keeps_state: true,
             ..Options::dev(Entry::App)

@@ -320,3 +320,56 @@ trait Marker { }
 extend int: Marker { func half() -> int = self / 2 }
 >> trait.missing_function 2:27 `half`: the trait `Marker` has no function `half`
 >>   note: it has no functions; other members go into an `extend int` without a trait
+
+## moments have no order, but there is something between them
+struct Shot { at: Instant }
+func late(a: Instant, b: Instant) -> bool = a >= b
+func soon(a: Shot, b: Shot?) -> bool = a.at + 3s < (b?.at ?? a.at)
+func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at > one)
+>> type.not_comparable 2:45 `a >= b`: values of type `Instant` have no order, because it isn't `Comparable`
+>>   fix (likely): write `a.since(b) >= 0s`: 2:45 `a >= b` -> `a.since(b) >= 0s`
+>> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Instant` have no order, because it isn't `Comparable`
+>>   fix (likely): write `(a.at + 3s).since(b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `(a.at + 3s).since(b?.at ?? a.at) < 0s`
+>> type.not_comparable 4:75 `x.at > one`: values of type `Instant` have no order, because it isn't `Comparable`
+>>   fix (likely): write `x.at.since(one) > 0s`: 4:75 `x.at > one` -> `x.at.since(one) > 0s`
+
+## types of the library and traits of the library
+func newest(all: List<Instant>) -> Instant? = all.max()
+func newer(a: Instant, b: Instant) -> Instant = max(a, b)
+func corner(a: Point, b: Point) -> bool = a < b
+func day(a: Weekday, b: Weekday) -> bool = a < b
+func now(at: Instant) -> string = "at $at"
+func place(at: Point) -> string = "at $at"
+func weekday(of: Weekday) -> string = "on $of"
+func longest(all: List<List<int>>) -> List<int>? = all.max()
+>> generic.missing 1:51 `max`: `max` needs the trait `Comparable`, which `Instant` doesn't have
+>>   note: `ms` of an `Instant` has it
+>>   note: `max_by(x => x.ms)` works without it
+>> generic.bound 2:49 `max`: `max` needs a type with the trait `Comparable` for `T`, and `Instant` doesn't have it
+>>   note: `ms` of an `Instant` has it
+>> type.not_comparable 3:43 `a < b`: values of type `Point` have no order, because it isn't `Comparable`
+>>   note: `x` and `y` of a `Point` have one
+>> type.not_comparable 4:44 `a < b`: values of type `Weekday` have no order, because it isn't `Comparable`
+>>   note: neither `Weekday` nor `Comparable` is declared in this package, so it can't give one to the other; a struct of your own around `Weekday` can have the trait
+>> type.not_describable 5:40 `at`: an `Instant` has no text
+>>   note: `at.iso` and `at.text()` give one
+>> type.not_describable 6:40 `at`: a `Point` has no text
+>>   note: `x` and `y` of a `Point` have one
+>> type.not_describable 7:44 `of`: a `Weekday` has no text
+>>   fix (likely): use the name of the case: 7:44 `of` -> `{of.name}`
+>> generic.missing 8:56 `max`: `max` needs the trait `Comparable`, which `List<int>` doesn't have
+>>   note: neither `List<int>` nor `Comparable` is declared in this package, so it can't give one to the other; a struct of your own around `List<int>` can have the trait
+>>   note: `max_by(x => …)` works without it
+
+## types of the program and traits of the library
+struct Size { width: int, height: int }
+func bigger(a: Size, b: Size) -> bool = a > b
+func biggest(all: List<Size>) -> Size? = all.max()
+func shown(size: Size) -> string = "$size"
+>> type.not_comparable 2:41 `a > b`: values of type `Size` have no order, because it isn't `Comparable`
+>>   note: `extend Size: Comparable { func compare(other: Size) -> Order … }` gives them one
+>> generic.missing 3:46 `max`: `max` needs the trait `Comparable`, which `Size` doesn't have
+>>   note: `extend Size: Comparable { … }` gives it
+>>   note: `max_by(x => …)` works without it
+>> type.not_describable 4:38 `size`: a `Size` has no text
+>>   note: `extend Size: Describable { … }` gives it

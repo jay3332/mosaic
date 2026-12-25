@@ -7,6 +7,7 @@
 mod around;
 mod contrast;
 mod lines;
+mod overflow;
 mod pictures;
 mod rings;
 mod silent;
@@ -94,6 +95,11 @@ impl Checker<'_> {
                 found.append(&mut look.found);
             }
         }
+        let is_library = |span: Span| self.project.is_std(span.file);
+        found.append(&mut overflow::lists_without_scroll(
+            &self.program,
+            &is_library,
+        ));
         self.diagnostics.append(&mut found);
     }
 }

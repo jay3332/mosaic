@@ -34,7 +34,7 @@ export const tell = (nodes, handler, e) => nodes.forEach(n => { if (handler(n)) 
 export const isHere = n => n.isConnected && !n.closest('[inert]');
 
 /** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. */
-export const press = { _over: false, _of: new Map };
+export const press = { _over: false, _of: new Map, _last: undefined };
 
 /** Whether an element is a link. One with controls in it can't be an `<a>`. */
 export const isLink = el => el.localName === 'a' || el.role === 'link' && el.hasAttribute('href');
@@ -266,8 +266,19 @@ export const pointer = (e, el) => {
     $pressure: e.pressure || (click ? 1 : 0),
     $modifiers: modifiers(e),
     $id: e.pointerId || 0,
-    $clicks: Math.max(e.detail, 1),
+    $clicks: clicksOf(e),
   };
+};
+/** Browsers count only clicks, so `on pointer_down` and `on pointer_up` ask the press: it follows the one before if that was the same button, near and a moment ago. */
+export const clicksOf = e => {
+  const p = press._of.get(e.pointerId), old = press._last;
+  if (e.detail || !p) return e.detail || 1;
+  if (!p._clicks) {
+    const { button, timeStamp } = p._from;
+    p._clicks = old && old._button === button && timeStamp - old._time <= 500 && !isFar(p, old, 10) ? old._clicks + 1 : 1;
+    press._last = { _button: button, _time: timeStamp, _clicks: p._clicks, clientX: p._from.clientX, clientY: p._from.clientY };
+  }
+  return p._clicks;
 };
 
 /** `wheel`, on the element itself, so that the rest of the page scrolls without waiting for the program. A `Scroll` inside that can still move comes first. */
@@ -308,7 +319,7 @@ export const isApple = () => /Mac|iP/.test(navigator.platform);
 /** The number of a key in the std's `NamedKey`. */
 export const keyNumber = key =>
   'Enter,Tab,Space,Escape,Backspace,Delete,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Home,End,PageUp,PageDown,Insert,ContextMenu,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12'
-    .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || ([...key].length === 1 ? 0 : 29);
+    .split(',').indexOf(key === ' ' ? 'Space' : key) + 1 || (/^[A-Z]\w+$/.test(key) ? 29 : 0);
 /** What an American keyboard has where the name of the key doesn't say it. */
 export const SIGNS = {
   Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',

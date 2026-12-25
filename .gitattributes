@@ -2,6 +2,7 @@
 *.png binary
 *.ttf binary
 *.woff2 binary
+*.spv binary
 # GitHub doesn't know Mosaic yet; Swift is the closest it can highlight.
 *.mos linguist-language=Swift
 std/icons/*.mos linguist-generated

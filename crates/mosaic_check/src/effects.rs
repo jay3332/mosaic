@@ -233,9 +233,10 @@ impl<'a> Checker<'a> {
                 prints: false,
                 reads: true,
             },
-            // An `intrinsic` function of a service that has its own implementation.
+            // An `intrinsic` function of a service that has its own implementation. Others without code are only there while
+            // nothing implements the service.
             Owner::Component(comp)
-                if matches!(info.source, Source::Func(_))
+                if info.source.func().is_some_and(|ast| ast.is_intrinsic)
                     && !has_code
                     && matches!(self.comps[comp].sort, Sort::Service(_)) =>
             {

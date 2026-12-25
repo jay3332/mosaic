@@ -57,7 +57,22 @@ impl<'a> Body<'_, 'a> {
             });
             found = Some(value);
         }
-        let place = self.value(s, want);
+        let place = match (&found, want) {
+            // `-2` in `small in [-2, 5]` isn't a `uint8`. By themselves, the items have a type that holds what is looked for.
+            (Some(value), Some(own)) if own != TypeTable::ERROR => {
+                let looked_for = value.ty;
+                self.first_right(
+                    s.span,
+                    &[&|b| b.value(s, Some(own)), &|b| {
+                        let item = b.items_of(s);
+                        let item = item.filter(|item| b.fits(looked_for, *item));
+                        let place = item.map_or(own, |item| b.c.list(item));
+                        b.value(s, Some(place))
+                    }],
+                )
+            }
+            _ => self.value(s, want),
+        };
         let place = self.without_refinement(place);
         let (item, needed) = match self.c.kind(place.ty) {
             Ty::Error => {

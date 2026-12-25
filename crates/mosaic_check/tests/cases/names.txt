@@ -555,6 +555,30 @@ component Card {
 >> call.not_callable 10:8 `title`: `title` is a `string`, not a function
 >>   note: here, `title` is the property of `Card`, which hides the function in this module, so one of the two needs another name
 
+## a reserved name still means the type after it
+func main() {
+  let int = 1
+  let string = (x: int) => x
+  print("${int(2.5.round())} $int ${int + 1} ${string(3)}")
+}
+>> name.reserved 2:7 `int`: `int` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `int` -> `int_value`, 4:31 `int` -> `int_value`, 4:37 `int` -> `int_value`
+>> name.reserved 3:7 `string`: `string` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 3:7 `string` -> `string_value`, 4:48 `string` -> `string_value`
+
+## the static members of a type whose name a variable has taken
+func main() {
+  let int = 1
+  print("${int.parse("red") ?? int} ${int.from(2.0) ?? 0} ${int.abs()}")
+  if let float = float.parse("1.5") {
+    print("${float} ${float.infinity} ${float.round()}")
+  }
+}
+>> name.reserved 2:7 `int`: `int` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `int` -> `int_value`, 3:32 `int` -> `int_value`, 3:61 `int` -> `int_value`
+>> name.reserved 4:10 `float`: `float` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 4:10 `float` -> `float_value`, 5:14 `float` -> `float_value`, 5:41 `float` -> `float_value`
+
 ## a function of a type with the name of a built-in type
 struct Layout {
   func all() -> List<int> = image(2)
@@ -753,3 +777,36 @@ export component App {
   func turned() -> string = "$dark ${direction()}"
   Text("${turned()} $dark ${direction()} $window", hidden: reduced_motion)
 }
+
+## a function with the name of a group of tokens
+func look(code: int) -> string = "$code"
+func font() -> string = "x"
+const radius = 3
+export func space(n: int) -> string = "$n"
+func outside() -> string = "${look(1)} ${font()} $radius ${space(2)}"
+component App {
+  state shadow = 3
+  Column {
+    Text(look(3))
+    Text("${look(4)} and $radius")
+    Text(font())
+    Text(space(3))
+    Text("$shadow ${shadow}")
+  }
+}
+>> name.not_a_value 9:10 `look`: `look` is a group of tokens here, not the function with this name
+>>   1:6 `look`: the function needs another name
+>>   theme.mos `look`: the group is declared here
+>>   10:13 `look`: the same here
+>>   fix (likely): give the function another name: 1:6 `look` -> `look_of`, 5:31 `look` -> `look_of`, 9:10 `look` -> `look_of`, 10:13 `look` -> `look_of`
+>> name.not_a_value 10:27 `radius`: `radius` is a group of tokens here, not the constant with this name
+>>   3:7 `radius`: the constant needs another name
+>>   theme.mos `radius`: the group is declared here
+>>   fix (likely): give the constant another name: 3:7 `radius` -> `radius_value`, 5:51 `radius` -> `radius_value`, 10:27 `radius` -> `radius_value`
+>> name.not_a_value 11:10 `font`: `font` is a group of tokens here, not the function with this name
+>>   2:6 `font`: the function needs another name
+>>   theme.mos `font`: the group is declared here
+>>   fix (likely): give the function another name: 2:6 `font` -> `font_of`, 5:42 `font` -> `font_of`, 11:10 `font` -> `font_of`
+>> name.not_a_value 12:10 `space`: `space` is a group of tokens here, not the function with this name
+>>   4:13 `space`: the function needs another name
+>>   theme.mos `space`: the group is declared here

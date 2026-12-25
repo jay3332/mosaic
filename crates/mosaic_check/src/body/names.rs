@@ -1,6 +1,6 @@
 //! What a name in code stands for.
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{CellId, Expr, ExprKind, FuncId, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
@@ -289,14 +289,56 @@ impl<'a> Body<'_, 'a> {
             .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
     }
 
+    /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
+    /// A call of a service makes one, so it doesn't need a `consume`.
+    pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
+        if crate::collect::is_reserved(name.name)
+            && let Some(Named::Var(var)) = self.find(name.name)
+            && !matches!(self.c.kind(self.vars[var].ty), Ty::Func { .. })
+            && let Some(entry) = self.c.lookup(self.env.module, name.name)
+        {
+            return self.entry(entry, name);
+        }
+        self.meaning(name, true)
+    }
+
+    /// The type before the `.` in `int.parse(text)` after `let int = 1`, if only the type has the member.
+    pub(super) fn type_with_taken_name(
+        &mut self,
+        object: &ast::Expr,
+        name: Ident,
+    ) -> Option<TypeOrName> {
+        let ast::ExprKind::Name(symbol) = object.kind else {
+            return None;
+        };
+        if !crate::collect::is_reserved(symbol) {
+            return None;
+        }
+        let Some(Named::Var(var)) = self.find(symbol) else {
+            return None;
+        };
+        let ty = self.vars[var].ty;
+        if !self.c.value_members(ty, name.name, &self.env).is_empty() {
+            return None;
+        }
+        let entry = self.c.lookup(self.env.module, symbol)?;
+        let Def::Type(def) = entry.def else {
+            return None;
+        };
+        let of = self.type_named(def);
+        let found = self.c.type_members(of, name.name, &self.env);
+        if found.is_empty() {
+            return None;
+        }
+        if let Some(def) = self.c.definition_of(entry.def) {
+            self.c.index.refer(object.span, def);
+        }
+        Some(of)
+    }
+
     /// What a name by itself stands for.
     pub(super) fn named(&mut self, name: Ident) -> Target<'a> {
         self.meaning(name, false)
-    }
-
-    /// What the name of something that is called stands for. A call of a service makes one, so it doesn't need a `consume`.
-    pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
-        self.meaning(name, true)
     }
 
     fn meaning(&mut self, name: Ident, is_called: bool) -> Target<'a> {
@@ -421,12 +463,51 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("`{group}` is a group of tokens, not a value"),
         );
-        let tokens = self.c.tokens.groups[&group].keys();
-        let diagnostic = match tokens.map(|n| n.as_str()).min() {
-            Some(first) => diagnostic.note(format!("a token is written as `{group}.{first}`")),
-            None => diagnostic,
+        let diagnostic = if let Some(hidden) =
+            self.c.modules[self.env.module].names.get(&group).copied()
+        {
+            self.hidden_by_group(group, hidden, span)
+        } else {
+            let tokens = self.c.tokens.groups[&group].keys();
+            match tokens.map(|n| n.as_str()).min() {
+                Some(first) => diagnostic.note(format!("a token is written as `{group}.{first}`")),
+                None => diagnostic,
+            }
         };
         self.report(diagnostic);
+    }
+
+    /// `look(3)` in a component, where the module has a function with the name of a group.
+    fn hidden_by_group(&mut self, group: Symbol, hidden: Entry, span: Span) -> Diagnostic {
+        let what = self.c.what(hidden.def);
+        let what = what.split_once(' ').map_or(what, |(_, what)| what);
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            span,
+            format!("`{group}` is a group of tokens here, not the {what} with this name"),
+        );
+        let def = self.c.definition_of(hidden.def);
+        if let Some(def) = def {
+            // Another name is for all uses, and this is one.
+            self.c.index.refer(span, def);
+            let declared = self.c.index.definitions[def].span;
+            diagnostic = diagnostic.label(declared, format!("the {what} needs another name"));
+        }
+        if let Some(origin) = self.c.origin_of_group(self.env.module, group) {
+            diagnostic = diagnostic.label(origin, "the group is declared here");
+        }
+        // Elsewhere an `import` would have the old name.
+        let new = match hidden.def {
+            Def::Func(_) => format!("{group}_of"),
+            _ => format!("{group}_value"),
+        };
+        let new = Symbol::new(&new);
+        let is_free = !self.c.modules[self.env.module].names.contains_key(&new);
+        if hidden.import.is_none() && !hidden.exported && is_free {
+            let title = format!("give the {what} another name");
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, hidden.span, new.as_str());
+        }
+        diagnostic
     }
 
     /// `color.accent`

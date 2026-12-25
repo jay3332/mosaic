@@ -265,7 +265,6 @@ impl<'a> Checker<'a> {
                     || dead.iter().any(|dead| is_inside(at, *dead)));
             !(follows || missing_import || may_be_lost || in_broken && !d.is_error() || is_moot)
         });
-        self.rename_uses();
         let sources = &self.project.sources;
         for diagnostic in &mut self.diagnostics {
             with_articles(diagnostic);
@@ -282,6 +281,7 @@ impl<'a> Checker<'a> {
         self.diagnostics
             .dedup_by(|a, b| a.code == b.code && a.span == b.span && a.message == b.message);
         self.once_for_each_fix();
+        self.rename_uses();
     }
 
     /// Two errors that the same change repairs are one mistake, such as a `let` that is assigned twice. The first one shows
@@ -320,16 +320,15 @@ impl<'a> Checker<'a> {
     /// Another name for a definition is written at all of its uses too.
     fn rename_uses(&mut self) {
         for diagnostic in &mut self.diagnostics {
-            if diagnostic.code != "name.reserved" {
+            if !matches!(diagnostic.code, "name.reserved" | "name.not_a_value") {
                 continue;
             }
-            let at = diagnostic.span;
-            let definitions = &self.index.definitions;
-            let Some((def, _)) = definitions.iter_enumerated().find(|(_, d)| d.span == at) else {
-                continue;
-            };
             for fix in &mut diagnostic.fixes {
-                let Some(new) = fix.edits.first().map(|e| e.text.clone()) else {
+                let Some((at, new)) = fix.edits.first().map(|e| (e.span, e.text.clone())) else {
+                    continue;
+                };
+                let mut definitions = self.index.definitions.iter_enumerated();
+                let Some((def, _)) = definitions.find(|(_, d)| d.span == at) else {
                     continue;
                 };
                 let uses = self

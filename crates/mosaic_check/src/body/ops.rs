@@ -496,12 +496,17 @@ impl<'a> Body<'_, 'a> {
         if matches!(op, Op::Shl | Op::Shr) {
             return self.shift(op, a, b, span, want);
         }
+        let reported = self.c.diagnostics.len();
         let (left, right) = self.numbers(a, b, want);
         let (left, right) = (
             self.without_refinement(left),
             self.without_refinement(right),
         );
         if self.c.has_error(left.ty) || self.c.has_error(right.ty) {
+            if op == Op::Add {
+                let sides = [(left.ty, a_ast), (right.ty, b)];
+                self.sum_with_unknown(reported, sides, span, want);
+            }
             return self.error(span);
         }
         if left.ty == TypeTable::NEVER || right.ty == TypeTable::NEVER {
