@@ -34,7 +34,7 @@ use crate::themes::Themes;
 use crate::tokens::Tokens;
 
 /// What checking a [`Project`] gives.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Checked {
     /// The program, still with type parameters. Without errors among the diagnostics it is valid, and ready for
     /// [`mosaic_ir::mono`].
@@ -222,10 +222,10 @@ pub(crate) struct Checker<'a> {
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
     pub unclear_with: Set<Span>,
-    /// Unknown names that were reported, so that one missing import is one error.
-    pub reported: Set<(ModuleId, Symbol)>,
-    /// Type parameters that nothing declares, each with the item in which it was reported.
-    pub undeclared: Set<(Span, Symbol)>,
+    /// Unknown names that an import makes known, and where each was reported, so that one missing import is one error.
+    pub reported: Map<(ModuleId, Symbol), Span>,
+    /// Type parameters that nothing declares, each with the item that should, and where it was reported.
+    pub undeclared: Map<(Span, Symbol), Span>,
     /// Facts at each place are only followed when there is a refinement type to prove something for.
     pub follow_facts: bool,
     /// Values as proofs see them.
@@ -340,8 +340,8 @@ impl<'a> Checker<'a> {
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
-            reported: Set::default(),
-            undeclared: Set::default(),
+            reported: Map::default(),
+            undeclared: Map::default(),
             follow_facts: false,
             terms: crate::refine::Terms::new(),
             refinements: Map::default(),

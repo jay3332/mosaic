@@ -194,7 +194,7 @@ impl<'a> Body<'_, 'a> {
                 self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
-            Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Over(kernel, value) => self.call_over(kernel, *value, given, want),
             Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>

@@ -214,11 +214,15 @@ fn scene_in(program: &Program, target: &str) -> Option<Diagnostic> {
 }
 
 /// That these programs can't paint what this one shows in space, if it does.
-pub(crate) fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
+pub fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
     let at = first_scene(program)?;
     let message = format!("{what} can't show things in space yet");
     let found = Diagnostic::error("program.unsupported", at, message);
-    Some(found.note("`mosaic tree` shows what is in them, and `mosaic test` paints them and compares the pictures"))
+    Some(
+        found.note(
+            "`mosaic run` shows them in a window, and `mosaic render` makes pictures of them",
+        ),
+    )
 }
 
 /// What is built, and what the app names and can't be built. An app that names nothing is for everything.
