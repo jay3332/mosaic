@@ -44,10 +44,11 @@ pub(crate) struct Module<'a> {
 }
 
 impl Module<'_> {
-    /// Its path as a program writes it: `cards.track_row`, and `json` for the one of the library.
+    /// Its path as a program writes it: `cards.track_row`, and `json` or `std.icons.all` for the library.
     pub fn written_path(&self) -> String {
         match self.path.strip_prefix("core.") {
             Some(name) if self.is_std => name.to_owned(),
+            None if self.is_std => format!("std.{}", self.path),
             _ => self.path.clone(),
         }
     }

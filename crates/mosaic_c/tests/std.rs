@@ -335,7 +335,7 @@ func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
 func empty() -> string = asset.text(\"texts/empty.txt\")
 func names() -> List<string> = asset.names(\"texts\")
 const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
-func joined() -> string = both.joined(\", \")
+func joined() -> string = both.join(\", \")
 ";
     let mut project = Project::new();
     let app = project.add_package("app", "");

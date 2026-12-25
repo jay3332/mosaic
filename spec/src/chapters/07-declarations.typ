@@ -122,7 +122,7 @@ So a new version of a dependency or of the library never changes which module an
 === The prelude <declarations-prelude>
 
 The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
-In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
+`json` and `std.icons.all` are the only standard modules with a name. `import json` is allowed and changes nothing. `std.icons.all` isn't part of the prelude: it has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list. The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>
 
