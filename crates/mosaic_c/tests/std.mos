@@ -43,6 +43,7 @@ func shares(a: Ratio, b: float) -> (Ratio, float) = (a + 5%, b * (a / 1%))
 func sizes(a: ByteSize, b: ByteSize) -> (ByteSize, bool) = (a + b, a < b)
 
 // Texts.
+func letters(n: int, text: string) -> string = "a${if n > 0 { "a" } else { "b" }}b${if n > 1 { text } else { "a" }}"
 func joined(a: string, b: string, n: int, x: float, ok: bool, c: char) -> string = "$a, $b: ${n + 1} $x $ok $c ${a.count}"
 func built(parts: List<string>, n: int) -> string {
   var out = ""
@@ -285,3 +286,26 @@ func number_json(a: float, b: int64, c: uint64, d: float32) -> string = json.enc
 func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r  case error(_) => false }
 func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message} ${e.path}" }
+
+/// One branch gives the list away, and the others, which are an `if` themselves, have to end it.
+func given_in_one_branch(xs: List<int>, n: int) -> int {
+  var all = xs.concat([n])
+  var total = 0
+  if n < 0 { total = all.concat([1, 2]).count } else if n % 2 == 0 { all.push(-2) } else { all.push(97) }
+  return total + n % 10
+}
+
+/// Sets are compared the same way by `==` and as items of a set.
+func sets_of_sets(xs: List<float>, ys: List<float>) -> (bool, int, int) {
+  let a = Set.from(xs)
+  let b = Set.from(ys)
+  return (a == b, Set.from([a, b, a]).count, [a: 1, b: 2].count)
+}
+
+/// What is never reached must not make a C compiler warn.
+func unreached(n: int) -> int {
+  var out = 0
+  for _ in ['a'] { out += 1 }
+  let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
+  return x + n % 10
+}

@@ -36,7 +36,12 @@ impl<'p> Prover<'p> {
     }
 
     /// Looks at everything that a component can do, as far as it matters for these statements.
-    pub(crate) fn explore(&self, comp: CompId, givens: &[Code], statements: &[&Code]) -> Explored<'p> {
+    pub(crate) fn explore(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statements: &[&Code],
+    ) -> Explored<'p> {
         let case = |may_stop: bool| self.case_that(comp, givens, may_stop);
         Explored::new(&case, givens, statements)
     }

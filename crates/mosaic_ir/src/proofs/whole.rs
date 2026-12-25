@@ -14,6 +14,7 @@ use super::facts::State;
 use super::record::Record;
 use super::scan::{self, Scan};
 use super::value::{Loose, Types, Val};
+use super::views::Goes;
 use crate::{
     BinaryOp, CellId, Code, CompId, EnumId, Expr, FuncBody, FuncId, Local, LocalId, Program,
     StructId, TyId,
@@ -383,8 +384,8 @@ struct Body<'p> {
     /// The function it is, with how many of the locals have values from the start.
     func: Option<(FuncId, u32)>,
     ret: TyId,
-    /// Where its value goes.
-    slot: Option<Slot>,
+    /// What its value is for.
+    goes: Goes<'p>,
 }
 
 /// Finds out everything about a program.
@@ -404,7 +405,7 @@ pub(super) fn analyze(program: &Program) -> Record<'_> {
                     expr,
                     func: Some((*func, f.captures + f.params)),
                     ret: f.ret,
-                    slot: None,
+                    goes: Goes::Nowhere,
                 });
             }
         }
@@ -418,17 +419,17 @@ pub(super) fn analyze(program: &Program) -> Record<'_> {
             expr: &global.value.expr,
             func: None,
             ret: global.ty,
-            slot: None,
+            goes: Goes::Nowhere,
         });
     }
-    super::views::each_code(program, &mut |comp, code, slot| {
+    super::views::each_code(program, &mut |comp, code, goes| {
         bodies.push(Body {
             comp,
             locals: &code.locals,
             expr: &code.expr,
             func: None,
             ret: code.expr.ty,
-            slot,
+            goes,
         });
     });
 
@@ -556,9 +557,7 @@ impl<'p> Walker<'p> {
             parted: start.symbols,
         };
         let value = self.settle(ways);
-        if let Some(slot) = body.slot {
-            self.write_slot(slot, &value);
-        }
+        self.hand_on(body.goes, &value, body.ret);
         if is_recording {
             self.record.finish();
         }

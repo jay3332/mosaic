@@ -1,0 +1,20 @@
+//! Fernweh, an app for booking trips. This one needs no server: places and activities lie in the app, and somebody is signed in.
+//! `server.mos` is the same app with a server.
+
+import frame.{Frame}
+import local_trips.{LocalTrips}
+import session.{LocalSession, session}
+import theme.{Ink}
+import trips.{trips}
+
+app Fernweh {
+  id = "com.example.fernweh"
+  title = "Fernweh"
+  theme = Ink
+  provide session = LocalSession()
+  provide trips = LocalTrips()
+
+  route "/*rest" => Frame()
+
+  window Main(width: 1080px, height: 820px, min_width: 320px) { Router() }
+}

@@ -1,5 +1,5 @@
 # the small changes of the language
-Status: ready
+Status: working
 Updated: 2026-12-25 01:48 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, and tests of the interpreter, of both generators and of the shaders
 

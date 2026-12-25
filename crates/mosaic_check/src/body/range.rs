@@ -11,6 +11,7 @@ use super::call::after;
 use super::infer::is_inert;
 use super::{Body, Part, Want};
 use crate::decl::Structural;
+use crate::text::char_as_text;
 
 impl<'a> Body<'_, 'a> {
     pub(super) fn contained_in(&mut self, x: &'a ast::Expr, s: &'a ast::Expr, span: Span) -> Expr {
@@ -51,6 +52,9 @@ impl<'a> Body<'_, 'a> {
             Ty::List(item) => (*item, Structural::Equatable),
             Ty::Set(item) | Ty::Map(item, _) => (*item, Structural::Hashable),
             _ => {
+                let marks = self.c.diagnostics.len();
+                let value = found.unwrap_or_else(|| self.value(x, None));
+                let later = self.c.diagnostics.split_off(marks);
                 let shown = self.show(place.ty);
                 let mut diagnostic = Diagnostic::error(
                     "type.operator",
@@ -60,16 +64,16 @@ impl<'a> Body<'_, 'a> {
                     ),
                 );
                 if place.ty == TypeTable::STR {
-                    let (part, text) = (self.c.text(x.span), self.c.text(s.span));
-                    diagnostic = diagnostic.fix(
-                        FixStatus::Likely,
-                        "use `contains`",
-                        span,
-                        format!("{text}.contains({part})"),
-                    );
+                    let part = self.c.text(x.span);
+                    let part = match value.ty {
+                        TypeTable::CHAR => char_as_text(part),
+                        _ => part.to_owned(),
+                    };
+                    let new = format!("{}.contains({part})", self.as_object(s.span));
+                    diagnostic = diagnostic.fix(FixStatus::Likely, "use `contains`", span, new);
                 }
                 self.report(diagnostic);
-                self.value(x, None);
+                self.c.diagnostics.extend(later);
                 return failed;
             }
         };

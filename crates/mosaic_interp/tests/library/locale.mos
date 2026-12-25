@@ -1,0 +1,58 @@
+test "numbers as people write them" {
+  expect (1234).text() == "1,234" && (1234.5).text() == "1,234.5" && (0.30000000000000004).text() == "0.3"
+  expect (1234.5).text(digits: 2) == "1,234.50" && (2.0).text(digits: 0) == "2" && (-0.0004).text() == "0"
+  expect int64.from(5e12).map(n => n.text()) == "5,000,000,000,000"
+  expect (1234567).compact() == "1.2M" && (999.0).compact() == "999"
+  expect (45%).text() == "45%" && (12.34%).text() == "12.3%" && (12.34%).text(digits: 2) == "12.34%"
+  expect (12.5).money("EUR") == "€12.50" && (12).money("JPY") == "¥12" && (-3.456).money("USD") == "-$3.46"
+}
+
+test "units and sizes" {
+  expect (80.0).unit(.kilometer_per_hour) == "80 km/h" && (1).unit(.meter, length: .long) == "1 meter"
+  expect (3.14159).unit(.liter) == "3.142 L" && (3.14159).unit(.liter, digits: 1) == "3.1 L"
+  expect (0.5kb).text() == "500 byte" && (1.2kb).text() == "1.2 kB" && (12mb).text() == "12 MB"
+  expect Measure.cases.map(u => u.key).unique().count == Measure.cases.count
+  expect Measure.cases.all(u => (2.5).unit(u) != "2.5")
+}
+
+test "durations and lists" {
+  expect (2h + 5min).text() == "2 hr, 5 min" && (90s).text(units: 1) == "2 min"
+  expect (1500ms).text(length: .long) == "1.5 seconds" && (2h + 5min).text(length: .narrow) == "2h 5m"
+  expect ["A", "B", "C"].listed() == "A, B, and C" && ["A", "B"].listed(.or) == "A or B" && [""].slice(1).listed() == ""
+}
+
+test "dates" {
+  // Thin spaces are around the line from one to another.
+  let line = "\u{2009}–\u{2009}"
+  let (day, last) = (Date(2026, 12, 24), Date(2027, 1, 6))
+  let written = [
+    "12/24/26", "Dec 24, 2026", "December 24, 2026", "Thursday, December 24, 2026", "December 24", "Dec 24",
+    "Thursday, December 24", "Thu, Dec 24", "December 2026", "Dec 2026", "2026",
+  ]
+  expect DateStyle.cases.map(style => day.text(style)) == written
+  expect day.text_to(day.plus_days(2)) == "Dec 24${line}26, 2026" && day.text_to(last) == "Dec 24, 2026${line}Jan 6, 2027"
+  expect day.ago(day) == "today" && day.ago(day.plus_days(1)) == "yesterday" && last.ago(day) == "in 1 week"
+  expect Weekday.monday.text() == "Monday" && Weekday.sunday.text(.short) == "Sun" && Weekday.sunday.text(.narrow) == "S"
+  expect Date.month_name(3) == "March" && Date.month_name(3, length: .short) == "Mar"
+}
+
+test "times and moments" {
+  let time = Time(18, 5, 9)
+  expect time.text() == "6:05 PM" && time.text(seconds: true) == "6:05:09 PM" && time.iso == "18:05"
+  expect Time(9).text_to(Time(11, 30)) == "9:00\u{2009}–\u{2009}11:30 AM"
+  let moment = Date(2026, 12, 24).start().plus(18h + 5min)
+  expect moment.text() == "Dec 24, 2026, 6:05 PM" && moment.text(.long, offset: 1h) == "December 24, 2026 at 7:05 PM"
+  expect ago(moment, moment.plus(5min)) == "5 minutes ago" && ago(moment.plus(3h), moment, length: .short) == "in 3 hr."
+  expect ago(moment, moment.plus(20h)) == "yesterday" && ago(moment, moment) == "now"
+}
+
+test "what is known about a locale" {
+  let here = Locale.current()
+  expect here.tag == "en" && here.language == "en" && here.region == none && here.name == "English"
+  expect !here.right_to_left && !here.has_24_hours && here.first_weekday == .sunday && here.is_weekend(.saturday)
+  expect here.number("1,234.5") == 1234.5 && here.number("many") == none
+  // English for somebody in Austria.
+  let near = Locale.of("de-AT")
+  expect near.tag == "en-AT" && near.region == "AT" && near.has_24_hours && near.first_weekday == .monday
+  expect Locale.of("en-US-u-hc-h23").has_24_hours && Locale.of("en-US-u-hc-h23").region == "US"
+}

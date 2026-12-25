@@ -3,10 +3,10 @@
 //! Functions are translated first, each on its own and many at the same time. A file starts with the functions that belong to it; what they
 //! need goes before them, and what that needs before that. So everything is there exactly when it is used, and nothing else is in the file.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use crate::maps::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::{ExternId, FuncBody, FuncId, GlobalId, StructId};
@@ -17,9 +17,8 @@ use crate::code::function::{self, Made};
 use crate::context::Cx;
 use crate::host::Host;
 use crate::items::{Item, Needs};
+use crate::parallel::for_each;
 
-/// Room for the calls of the generator, which follow how deep the program is.
-const STACK: usize = 512 << 20;
 /// How many functions of one source file go into the same C file while a program is being written.
 const IN_ONE_FILE: usize = 48;
 
@@ -43,13 +42,13 @@ impl Homes {
     /// Functions of one source file stay together, and where a function goes depends on its name alone, so that a change of one leaves the other
     /// files as they are.
     fn of(cx: &Cx, funcs: &[FuncId]) -> Self {
-        let mut counts: HashMap<u32, usize> = HashMap::new();
+        let mut counts: HashMap<u32, usize> = HashMap::default();
         for func in funcs {
             *counts
                 .entry(cx.program.funcs[*func].span.file.0)
                 .or_default() += 1;
         }
-        let mut files: HashMap<(u32, u64), u32> = HashMap::new();
+        let mut files: HashMap<(u32, u64), u32> = HashMap::default();
         let mut names = Vec::new();
         let mut place = |file: mosaic_base::FileId, name: &str| {
             let parts = counts
@@ -123,14 +122,14 @@ impl<'a> Pieces<'a> {
             host,
             problems: Vec::new(),
             text: String::new(),
-            done: HashSet::new(),
-            circles: HashSet::new(),
+            done: HashSet::default(),
+            circles: HashSet::default(),
             lowered,
             homes,
-            funcs: HashMap::new(),
-            declared: HashSet::new(),
+            funcs: HashMap::default(),
+            declared: HashSet::default(),
             wires: Vec::new(),
-            foreign_names: HashSet::new(),
+            foreign_names: HashSet::default(),
             foreign: BTreeMap::new(),
         }
     }
@@ -216,6 +215,7 @@ impl<'a> Pieces<'a> {
                 let text = cx.define_text(text);
                 self.push(&text);
             }
+            Item::Languages => self.push(crate::code::locale::PLACE),
             Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
             Item::ClosureKind(func) => cx.define_closure_kind(self, func),
@@ -224,6 +224,7 @@ impl<'a> Pieces<'a> {
             Item::Wide(func) => self.widen(cx, func),
             Item::Accepts(id) => cx.define_accepts(self, id),
             Item::Extern(func) => cx.define_extern(self, func),
+            Item::Callback(ty) => cx.define_callback(self, ty),
             Item::Close(of) => cx.define_close(self, of),
             Item::Operation(ty) => cx.define_operation(self, ty),
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
@@ -355,53 +356,6 @@ impl<'a> Pieces<'a> {
     }
 }
 
-/// Runs `work` with enough stack for programs that are very deep.
-pub fn with_stack<R: Send>(work: impl FnOnce() -> R + Send) -> R {
-    std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(scope, work);
-        match thread.expect("a thread").join() {
-            Ok(result) => result,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    })
-}
-
-/// Translates functions, on all processors when there are many.
-fn lower_all(cx: &Cx, host: &dyn Host, funcs: &[FuncId], lowered: &Lowered) {
-    let count = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZero::get)
-        .min(8)
-        .min(funcs.len() / 64 + 1);
-    let next = AtomicUsize::new(0);
-    let work = || {
-        loop {
-            let at = next.fetch_add(16, Ordering::Relaxed);
-            let Some(some) = funcs.get(at..) else { return };
-            for func in some.iter().take(16) {
-                lowered[*func].get_or_init(|| function::lower(cx, host, *func));
-            }
-        }
-    };
-    std::thread::scope(|scope| {
-        let threads: Vec<_> = (1..count)
-            .map(|_| {
-                std::thread::Builder::new()
-                    .stack_size(STACK)
-                    .spawn_scoped(scope, work)
-                    .expect("a thread")
-            })
-            .collect();
-        work();
-        for thread in threads {
-            if let Err(panic) = thread.join() {
-                std::panic::resume_unwind(panic);
-            }
-        }
-    });
-}
-
 /// All files of a program.
 pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item]) -> Output {
     let written = |f: &FuncId| matches!(cx.program.funcs[*f].body, FuncBody::Expr(_));
@@ -412,36 +366,49 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
     );
     funcs.retain(written);
     let lowered: Lowered = cx.program.funcs.iter().map(|_| OnceLock::new()).collect();
-    lower_all(cx, host, &funcs, &lowered);
-    let mut problems = Vec::new();
-    let mut files = Vec::new();
-    if !cx.options.develop {
-        let mut pieces = Pieces::new(host, &lowered, None);
-        for item in extra {
-            pieces.need(cx, *item);
-        }
-        for func in roots {
-            pieces.need(cx, Item::Func(crate::analysis::target(cx.program, *func)));
-        }
-        if cx.options.show_results {
-            pieces.write_cases(cx, roots);
-        }
-        problems.append(&mut pieces.problems);
-        files.push(File {
-            name: "program.c".into(),
-            text: finish(cx, "program.c", &pieces.text),
-        });
-        return Output {
-            files,
-            libraries: cx.libraries(&pieces.foreign),
-            problems,
-        };
+    for_each(funcs.len(), 64, |i| {
+        lowered[funcs[i]].get_or_init(|| function::lower(cx, host, funcs[i]));
+    });
+    if cx.options.develop {
+        return assemble_parts(cx, host, roots, extra, &funcs, &lowered);
     }
-    let homes = Homes::of(cx, &funcs);
-    let mut foreign = Used::new();
+    let mut pieces = Pieces::new(host, &lowered, None);
+    for item in extra {
+        pieces.need(cx, *item);
+    }
+    for func in roots {
+        pieces.need(cx, Item::Func(crate::analysis::target(cx.program, *func)));
+    }
+    if cx.options.show_results {
+        pieces.write_cases(cx, roots);
+    }
+    Output {
+        files: vec![File {
+            name: "program.c".into(),
+            text: finish(cx, &[], "program.c", &pieces.text),
+        }],
+        libraries: cx.libraries(&pieces.foreign),
+        problems: pieces.problems,
+    }
+}
+
+/// The files of a program that is being written, by where its functions come from.
+fn assemble_parts(
+    cx: &Cx,
+    host: &dyn Host,
+    roots: &[FuncId],
+    extra: &[Item],
+    funcs: &[FuncId],
+    lowered: &Lowered,
+) -> Output {
+    let homes = Homes::of(cx, funcs);
+    let mut funcs_of: Vec<Vec<FuncId>> = vec![Vec::new(); homes.names.len()];
+    for func in funcs {
+        funcs_of[homes.funcs[func.index()] as usize].push(*func);
+    }
     // The constants that need a function are asked for by functions of other files too, so each file writes its own.
     let mut lazy: Vec<Vec<GlobalId>> = vec![Vec::new(); homes.names.len()];
-    let mut asked = HashSet::new();
+    let mut asked = HashSet::default();
     let mut waiting: Vec<Item> = funcs
         .iter()
         .filter_map(|f| lowered[*f].get())
@@ -454,40 +421,52 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
             waiting.extend(function::lazy(cx, host, id).needs.iter());
         }
     }
-    for (file, name) in homes.names.iter().enumerate() {
-        let file = file as u32;
-        let mut pieces = Pieces::new(host, &lowered, Some((&homes, file)));
+    let paths: Vec<String> = cx
+        .sources
+        .iter()
+        .map(|(_, file)| crate::code::quoted(&file.path))
+        .collect();
+    // The last one has the table of results.
+    let count = homes.names.len() + usize::from(cx.options.show_results);
+    let parts = for_each(count, 4, |file| {
+        let mut pieces = Pieces::new(host, lowered, Some((&homes, file as u32)));
+        let name = match homes.names.get(file) {
+            Some(name) => name.as_str(),
+            None => {
+                pieces.write_cases(cx, roots);
+                "cases.c"
+            }
+        };
         if file == 0 {
-            for item in extra {
-                pieces.need(cx, *item);
+            extra.iter().for_each(|item| pieces.need(cx, *item));
+        }
+        if let (Some(globals), Some(funcs)) = (lazy.get(file), funcs_of.get(file)) {
+            let mut globals = globals.clone();
+            globals.sort_unstable();
+            for id in globals {
+                pieces.need(cx, Item::Global(id));
+            }
+            for func in funcs {
+                pieces.need(cx, Item::Func(*func));
             }
         }
-        let globals = &mut lazy[file as usize];
-        globals.sort_unstable();
-        for id in globals {
-            pieces.need(cx, Item::Global(*id));
-        }
-        for func in funcs.iter().filter(|f| homes.funcs[f.index()] == file) {
-            pieces.need(cx, Item::Func(*func));
-        }
-        problems.append(&mut pieces.problems);
-        for (library, funcs) in std::mem::take(&mut pieces.foreign) {
+        let text = if pieces.text.is_empty() {
+            String::new()
+        } else {
+            finish(cx, &paths, name, &pieces.text)
+        };
+        let name = name.to_owned();
+        (File { name, text }, pieces.problems, pieces.foreign)
+    });
+    let (mut files, mut problems, mut foreign) = (Vec::new(), Vec::new(), Used::new());
+    for (file, new, used) in parts {
+        problems.extend(new);
+        for (library, funcs) in used {
             foreign.entry(library).or_default().extend(funcs);
         }
-        if !pieces.text.is_empty() {
-            files.push(File {
-                name: name.clone(),
-                text: finish(cx, name, &pieces.text),
-            });
+        if !file.text.is_empty() {
+            files.push(file);
         }
-    }
-    if cx.options.show_results {
-        let mut pieces = Pieces::new(host, &lowered, Some((&homes, u32::MAX)));
-        pieces.write_cases(cx, roots);
-        files.push(File {
-            name: "cases.c".into(),
-            text: finish(cx, "cases.c", &pieces.text),
-        });
     }
     Output {
         files,
@@ -496,8 +475,8 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
     }
 }
 
-/// Adds the first lines, and turns marks into `#line`.
-fn finish(cx: &Cx, name: &str, text: &str) -> String {
+/// Adds the first lines, and turns marks into `#line` with one of the `paths`.
+fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 256);
     out.push_str(
         "// Made by the Mosaic compiler. Changes are lost.\n#include \"mosaic/program.h\"\n",
@@ -511,11 +490,6 @@ fn finish(cx: &Cx, name: &str, text: &str) -> String {
         return out;
     }
     let mut own_line = out.lines().count() as u32 + 1;
-    let paths: Vec<String> = cx
-        .sources
-        .iter()
-        .map(|(_, file)| crate::code::quoted(&file.path))
-        .collect();
     // Where the compiler believes to be: `None` in this file.
     let mut at: Option<(u32, u32)> = None;
     let mut wanted = None;

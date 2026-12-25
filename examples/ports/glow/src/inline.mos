@@ -1,0 +1,372 @@
+//! Reads Markdown: what is inside of a paragraph.
+
+import addresses.{has_scheme}
+import block_starts.{tag_name}
+import blocks.{Target, reference_name}
+import escapes.{entity, is_escapable, unescaped}
+import marks.{Bracket, Inline, Mark, Node, plain_text, resolved}
+
+/// Reads the text of a block.
+export func parse_inline(text: string, references: Map<string, Target>) -> List<Inline> {
+  var scanner = Scanner(
+    text,
+    chars: text.chars(),
+    references: references,
+    may_have_addresses: text.contains("://") || text.contains("www.") || text.contains("@"),
+  )
+  while scanner.at < scanner.chars.count { scanner.step() }
+  scanner.end_text()
+  return resolved(scanner.nodes)
+}
+
+const signs: Set<char> = ['\\', '`', '*', '_', '~', '[', ']', '!', '<', '&', '\n']
+
+struct Scanner {
+  text: string
+  chars: List<char>
+  references: Map<string, Target>
+  at: int = 0
+  /// Where the text begins that isn't a node yet.
+  start: int = 0
+  nodes: List<Node> = []
+  /// Most texts have no addresses, and then nobody needs to look for them at each word.
+  may_have_addresses: bool
+
+  func char_at(i: int) -> char = chars.get(i) ?? ' '
+
+  func part(start: int, end: int) -> string = string.from_chars(chars.slice(start, end))
+
+  /// Where `part` comes next, from `from` on.
+  func find(part: string, from: int) -> int? = text.index_of(part, from: from)
+
+  mutating func add(node: Inline) {
+    end_text()
+    nodes.push(.done(node))
+  }
+
+  /// What came since the last node is a text.
+  mutating func end_text() {
+    if start < at { nodes.push(.done(.text(part(start, at)))) }
+  }
+
+  /// Goes on at `to`, with nothing from before it as text.
+  mutating func go_to(to: int) {
+    at = to
+    start = to
+  }
+
+  mutating func step() {
+    let c = chars[at]
+    if signs.contains(c) {
+      match c {
+        case '\\' => backslash()
+        case '`' => code()
+        case '*' | '_' | '~' => mark("$c")
+        case '[' => bracket(is_image: false)
+        case '!' if char_at(at + 1) == '[' => bracket(is_image: true)
+        case ']' => close_bracket()
+        case '<' => angle()
+        case '&' => ampersand()
+        case '\n' => new_line()
+        case _ => at += 1
+      }
+    } else if may_have_addresses && is_word_start() && !nodes.any(n => n is .bracket) {
+      address()
+    } else {
+      at += 1
+    }
+  }
+
+  func is_word_start() -> bool = at == 0 || " \n*_~(".contains("${chars[at - 1]}")
+
+  mutating func backslash() {
+    let next = char_at(at + 1)
+    if next == '\n' {
+      add(.line_break)
+      go_to(at + 2)
+    } else if is_escapable(next) {
+      add(.text("$next"))
+      go_to(at + 2)
+    } else {
+      at += 1
+    }
+  }
+
+  mutating func new_line() {
+    let line = part(start, at)
+    let trimmed = "x$line".trim().slice(1)
+    let is_meant = line.ends_with("  ")
+    if trimmed != "" { nodes.push(.done(.text(trimmed))) }
+    nodes.push(.done(if is_meant { .line_break } else { .text("\n") }))
+    go_to(at + 1)
+    while char_at(at) == ' ' && at < chars.count { go_to(at + 1) }
+  }
+
+  func run_at(i: int) -> int {
+    var end = i
+    while end < chars.count && chars[end] == chars[i] { end += 1 }
+    return end - i
+  }
+
+  mutating func code() {
+    let count = run_at(at)
+    var end = at + count
+    while end < chars.count {
+      if chars[end] != '`' {
+        end += 1
+        continue
+      }
+      let run = run_at(end)
+      if run == count { break }
+      end += run
+    }
+    if end >= chars.count {
+      at += count
+      return
+    }
+    let code = part(at + count, end).replace("\n", with: " ")
+    let is_padded = code.starts_with(" ") && code.ends_with(" ") && code.trim() != ""
+    add(.code(if is_padded { code.slice(1, code.count - 1) } else { code }))
+    go_to(end + count)
+  }
+
+  mutating func mark(sign: string) {
+    let count = run_at(at)
+    let before = if at == 0 { ' ' } else { chars[at - 1] }
+    let after = char_at(at + count)
+    let is_left = !after.is_space() && (!is_sign(after) || before.is_space() || is_sign(before))
+    let is_right = !before.is_space() && (!is_sign(before) || after.is_space() || is_sign(after))
+    end_text()
+    // `_` inside of a word is a part of it, as in `snake_case`.
+    let is_word = sign == "_" && is_left && is_right
+    nodes.push(.mark(Mark(
+      sign,
+      count,
+      total: count,
+      opens: is_left && (!is_word || is_sign(before)),
+      closes: is_right && (!is_word || is_sign(after)),
+    )))
+    go_to(at + count)
+  }
+
+  mutating func bracket(is_image: bool) {
+    end_text()
+    let width = if is_image { 2 } else { 1 }
+    nodes.push(.bracket(Bracket(is_image, start: at + width)))
+    go_to(at + width)
+  }
+
+  mutating func close_bracket() {
+    end_text()
+    start = at
+    let reversed = nodes.reversed().find_index(n => n is .bracket) else {
+      at += 1
+      return
+    }
+    let i = nodes.count - 1 - reversed
+    if let .bracket(open) = nodes[i] {
+      let found = if open.can_be_link || open.is_image { target_after(open) } else { none }
+      if let (target, end) = found {
+        let parts = resolved(nodes.slice(i + 1))
+        nodes = nodes.slice(0, i)
+        if open.is_image {
+          nodes.push(.done(.image(text: plain_text(parts), target: target)))
+        } else {
+          nodes.push(.done(.link(parts, target: target)))
+          nodes = nodes.map(node => match node {
+            case bracket(outer) => .bracket(Bracket(outer.is_image, start: outer.start, can_be_link: false))
+            case _ => node
+          })
+        }
+        go_to(end)
+        return
+      }
+      nodes[i] = .done(.text(if open.is_image { "![" } else { "[" }))
+    }
+    at += 1
+  }
+
+  /// Where the text in brackets leads that ends at `at`, and where all of it ends.
+  func target_after(open: Bracket) -> (Target, int)? {
+    if char_at(at + 1) == '(' {
+      if let found = target_in_parens(at + 2) { return found }
+    }
+    var name = part(open.start, at)
+    var end = at + 1
+    if char_at(at + 1) == '[' {
+      let close = find("]", from: at + 2)
+      if let close = close {
+        // `[text][]` has the text as its name.
+        if close > at + 2 { name = part(at + 2, close) }
+        end = close + 1
+      }
+    }
+    let target = references[reference_name(name)] else { return none }
+    return (target, end)
+  }
+
+  /// `https://example.com "Title")`, or `<a b>)`.
+  func target_in_parens(from: int) -> (Target, int)? {
+    var i = after_spaces(from)
+    var url = ""
+    if char_at(i) == '<' {
+      let end = find(">", from: i) else { return none }
+      url = part(i + 1, end)
+      if url.contains("\n") { return none }
+      i = end + 1
+    } else {
+      let begin = i
+      var open = 0
+      while i < chars.count && !chars[i].is_space() {
+        if chars[i] == '\\' && is_escapable(char_at(i + 1)) {
+          i += 2
+          continue
+        }
+        if chars[i] == '(' { open += 1 }
+        if chars[i] == ')' {
+          if open == 0 { break }
+          open -= 1
+        }
+        i += 1
+      }
+      url = part(begin, i)
+    }
+    let behind = after_spaces(i)
+    if behind < chars.count && chars[behind] == ')' { return (Target(unescaped(url)), behind + 1) }
+    if behind == i { return none }
+    let sign = char_at(behind)
+    if !"\"'(".contains("$sign") { return none }
+    let close = if sign == '(' { ')' } else { sign }
+    var end = behind + 1
+    while end < chars.count && chars[end] != close {
+      end += if chars[end] == '\\' { 2 } else { 1 }
+    }
+    let last = after_spaces(end + 1)
+    if last >= chars.count || chars[last] != ')' { return none }
+    return (Target(unescaped(url), title: unescaped(part(behind + 1, end))), last + 1)
+  }
+
+  func after_spaces(from: int) -> int {
+    var i = from
+    while i < chars.count && chars[i].is_space() { i += 1 }
+    return i
+  }
+
+  /// `<https://example.com>`, `<name@example.com>` or a tag.
+  mutating func angle() {
+    if part(at, at + 4) == "<!--" {
+      if let end = find("-->", from: at + 4) {
+        add(.html(part(at, end + 3)))
+        go_to(end + 3)
+        return
+      }
+    }
+    let end = tag_end() else {
+      at += 1
+      return
+    }
+    let inner = part(at + 1, end)
+    let has_space = inner.contains(" ") || inner.contains("\n")
+    if !has_space && has_scheme(inner) {
+      add(.address(inner))
+    } else if !has_space && email_end(at + 1) == end {
+      add(email_link(inner))
+    } else if tag_name("<$inner>") != "" {
+      add(.html("<$inner>"))
+    } else {
+      at += 1
+      return
+    }
+    go_to(end + 1)
+  }
+
+  /// The next `>` that isn't in quotes.
+  func tag_end() -> int? {
+    var quote = '>'
+    for (i, c) in chars.slice(at + 1).enumerated() {
+      if quote != '>' {
+        if c == quote { quote = '>' }
+      } else if c == '>' {
+        return at + 1 + i
+      } else if c == '<' {
+        return none
+      } else if c == '"' || c == '\'' {
+        quote = c
+      }
+    }
+    return none
+  }
+
+  mutating func ampersand() {
+    let end = chars.slice(at, at + 34).index_of(';') ?? 0
+    let sign = entity(part(at + 1, at + max(end, 1))) else {
+      at += 1
+      return
+    }
+    add(.text(sign))
+    go_to(at + end + 1)
+  }
+
+  /// An address without any signs around it, if there is one here.
+  mutating func address() {
+    for start in ["https://", "http://", "ftp://", "www."] {
+      if part(at, at + start.count).lower() != start { continue }
+      let end = address_end(at + start.count - (if start == "www." { 4 } else { 0 })) else { break }
+      let address = part(at, end)
+      add(.address(if start == "www." { "http://$address" } else { address }))
+      go_to(end)
+      return
+    }
+    if let end = email_end(at) {
+      add(email_link(part(at, end)))
+      go_to(end)
+      return
+    }
+    at += 1
+  }
+
+  /// Where an address ends whose host begins at `from`. The host needs a dot, and signs at the end belong to the sentence.
+  func address_end(from: int) -> int? {
+    var end = from
+    while end < chars.count && !chars[end].is_space() && chars[end] != '<' { end += 1 }
+    let host = part(from, end).split("/")[0]
+    let dot = host.index_of(".") ?? -1
+    if dot < 1 || !(host.chars().get(dot + 1) ?? ' ').is_letter() { return none }
+    while true {
+      let last = chars[end - 1]
+      let address = part(from, end)
+      if "?!.,:*_~'\"".contains("$last") {
+        end -= 1
+      } else if last == ')' && address.split(")").count > address.split("(").count {
+        end -= 1
+      } else if last == ';' {
+        // `&copy;` at the end is a sign and not a part of the address.
+        let parts = address.split("&")
+        end -= if parts.count == 1 { 1 } else { parts[parts.count - 1].count + 1 }
+      } else {
+        return end
+      }
+    }
+  }
+
+  func email_end(from: int) -> int? {
+    var i = from
+    while i < chars.count && is_mail_sign(chars[i]) { i += 1 }
+    if i == from || char_at(i) != '@' || i >= chars.count { return none }
+    let host = i + 1
+    i = host
+    while i < chars.count && (is_word_sign(chars[i]) || chars[i] == '-' || chars[i] == '.') { i += 1 }
+    while i > host && chars[i - 1] == '.' { i -= 1 }
+    if !part(host, i).contains(".") || "-_".contains("${chars[i - 1]}") { return none }
+    return i
+  }
+}
+
+func email_link(address: string) -> Inline = .link([.text(address)], target: Target("mailto:$address"))
+
+func is_word_sign(c: char) -> bool = c < '\u{80}' && (c.is_letter() || c.is_digit()) || c == '_'
+
+func is_mail_sign(c: char) -> bool = is_word_sign(c) || ".!#$%&'*+/=?^`{|}~-".contains("$c")
+
+/// Anything that is no letter, no digit and no space.
+func is_sign(c: char) -> bool = !c.is_letter() && !c.is_digit() && !c.is_space()

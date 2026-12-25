@@ -141,7 +141,9 @@ impl Explored<'_> {
     /// The graph for tools. Classes that look alike to a person, and from which the same can happen, are one node.
     pub fn graph(&mut self) -> Graph {
         let comp = self.turns.case.scope.instance().comp;
-        let all: Vec<State> = (0..self.classes.len()).map(|class| self.state(class)).collect();
+        let all: Vec<State> = (0..self.classes.len())
+            .map(|class| self.state(class))
+            .collect();
         let groups = self.alike(&all);
         let mut states: Vec<State> = Vec::new();
         for (state, group) in all.into_iter().zip(&groups) {
@@ -188,7 +190,11 @@ impl Explored<'_> {
     /// Puts classes into groups, so that the same turns lead from those of a group to the same groups. Groups are numbered in the order of
     /// their first classes.
     fn alike(&self, states: &[State]) -> Vec<usize> {
-        let mut groups = numbered(states.iter().map(|state| (&state.cells, &state.waits, state.is_new)));
+        let mut groups = numbered(
+            states
+                .iter()
+                .map(|state| (&state.cells, &state.waits, state.is_new)),
+        );
         loop {
             let next = numbered((0..groups.len()).map(|class| {
                 let out = self.out[class].iter().map(|edge| &self.edges[*edge]);
@@ -315,9 +321,9 @@ impl Explored<'_> {
                 None => from.push((edge.from, vec![ends])),
             }
         }
-        let ways = from.into_iter().map(|(class, ends)| {
-            self.is_in(&self.classes[class].options) & Formula::or(ends)
-        });
+        let ways = from
+            .into_iter()
+            .map(|(class, ends)| self.is_in(&self.classes[class].options) & Formula::or(ends));
         let mut known = self.happens(turn);
         known.push(Formula::or(ways));
         known
@@ -368,10 +374,13 @@ impl Explored<'_> {
 fn numbered<T: PartialEq>(all: impl Iterator<Item = T>) -> Vec<usize> {
     let mut known: Vec<T> = Vec::new();
     all.map(|one| {
-        known.iter().position(|other| *other == one).unwrap_or_else(|| {
-            known.push(one);
-            known.len() - 1
-        })
+        known
+            .iter()
+            .position(|other| *other == one)
+            .unwrap_or_else(|| {
+                known.push(one);
+                known.len() - 1
+            })
     })
     .collect()
 }
@@ -423,7 +432,11 @@ impl Step {
         }
         for call in &self.calls {
             let is_answered = self.at_once.contains(call);
-            let how = if is_answered { ", answered at once" } else { "" };
+            let how = if is_answered {
+                ", answered at once"
+            } else {
+                ""
+            };
             write!(text, "\ncalls {call}{how}").expect("text takes everything");
         }
         for event in &self.emits {

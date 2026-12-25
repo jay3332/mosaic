@@ -47,8 +47,14 @@ export const followHistory = (o, read, write) => {
     turn(write, known.slice());
   });
 };
-/** An address of this site, which the router can show. */
-export const isInternal = href => /^\/(?!\/)/.test(href);
+/**
+ * Whether an address is a place in the program, which the router can show, or something that the system opens. No link leads anywhere else, whoever has written
+ * the address: the rule is `Address` in `mosaic_abi`, for all targets, with `addresses.txt` as its test.
+ */
+export const isInternal = href => /^ *\/(?![/\\])[^\0-\x1f\x7f-\x9f]*$/.test(href);
+export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i.test(href);
+/** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
+export const setLink = (n, href) => isInternal(href) || isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
 /**
  * The first of some patterns such as `/notes/:id` and `/files/*rest` that matches a place, as `[number, values of its names]`. A rest that is empty may come
  * without its slash.

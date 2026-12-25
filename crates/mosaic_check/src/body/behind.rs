@@ -78,6 +78,14 @@ struct Back {
     place: Place,
 }
 
+impl Behind {
+    /// Whether the outermost optional is in a state.
+    pub fn is_in_state(&self) -> bool {
+        let last = self.back.last();
+        last.is_some_and(|back| matches!(back.place.root, PlaceRoot::Cell(_)))
+    }
+}
+
 impl<'a> Body<'_, 'a> {
     /// The link of a chain that has its value in a local.
     pub(super) fn link_with(&self, local: LocalId) -> Option<usize> {

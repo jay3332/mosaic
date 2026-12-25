@@ -1,0 +1,230 @@
+//! The questions of `api.mos` with the answers of the demo server: everything on the way to a server and back, without a network.
+
+import api.{
+  Ask, account, articles, author, comments, create, delete_article, delete_comment, edit, follow, like,
+  post_comment, save_settings, sign_in, sign_up, story, tags,
+}
+import demo_server.{Backend}
+import forms.{Checked, Draft, SettingsForm, SignInForm, SignUpForm, problems_of}
+import models.{Cred, Shelf, Slug, Source, Token, Username}
+
+const noon: Instant = Date(2019, 11, 8).start().plus(12h)
+const ines: Username = Username("Inês Duarte")
+const tides: Slug = Slug("how-to-read-a-tide-table")
+
+/// A server that remembers what was asked before.
+struct Talk {
+  server: Backend = Backend.sample(noon)
+
+  mutating func ask<T>(ask: Ask<T>) -> Result<T, HttpError> =
+    ask.understand(server.answer(ask.request, now: noon))
+
+  mutating func get<T>(ask: Ask<T>) -> T = self.ask(ask).value ?? panic("refused: ${ask.request.url}")
+
+  /// What is wrong with what was sent.
+  mutating func faults<T>(ask: Ask<T>) -> List<string> = match self.ask(ask) {
+    case ok(_) => []
+    case error(e) => problems_of(e).map(p => p.text)
+  }
+
+  mutating func signed_in(email: string = "ana@example.com", password: string = "tidepool") -> Cred =
+    get(sign_in(Checked(SignInForm(email, password: password)))).cred
+}
+
+func shelf(source: Source, page: int = 1) -> Shelf = Shelf(source, page: page)
+
+test "a request says what it wants" {
+  let cred = Cred(Username("ana"), token: Token("abc"))
+  let list = articles(shelf(.tag("low tide"), page: 3), per_page: 10, cred: none).request
+  expect list.url == "https://conduit.productionready.io/api/articles?tag=low%20tide&limit=10&offset=20"
+  expect list.headers == [:]
+  expect articles(
+    shelf(.yours),
+    per_page: 10,
+    cred: cred,
+  ).request.url.contains("/articles/feed?limit=10&offset=0")
+  expect articles(
+    shelf(.written_by(ines)),
+    per_page: 5,
+    cred: none,
+  ).request.url.contains("?author=In%C3%AAs%20Duarte&")
+  expect articles(shelf(.liked_by(ines)), per_page: 5, cred: none).request.url.contains("?favorited=In")
+  let on = follow(ines, on: true, cred: cred).request
+  expect on.url.ends_with("/profiles/In%C3%AAs%20Duarte/follow")
+  expect on.method is .post
+  expect on.headers["authorization"] == "Token abc"
+  expect like(tides, on: false, cred: cred).request.method is .delete
+}
+
+test "a new article is sent as the server expects it" {
+  let cred = Cred(Username("ana"), token: Token("abc"))
+  let draft = Draft(title: "A", body: "say \"tag_list\"", tags: "sea  moon\nsky")
+  expect create(Checked(draft), cred).request.body
+    == "{\"article\":{\"title\":\"A\",\"description\":\"\",\"body\":\"say \\\"tag_list\\\"\",\"tagList\":[\"sea\",\"moon\",\"sky\"]}}"
+  // The tags of an article can't be changed any more
+  expect !edit(tides, checked: Checked(draft), cred: cred).request.body.contains("tagList")
+}
+
+test "a picture that is taken away is sent as null" {
+  let cred = Cred(Username("ana"), token: Token("abc"))
+  let sent = save_settings(Checked(SettingsForm(username: "ana", email: "a@b.c")), cred).request.body
+  expect sent == "{\"user\":{\"username\":\"ana\",\"email\":\"a@b.c\",\"bio\":\"\",\"image\":null}}"
+}
+
+test "strangers read articles" {
+  var talk = Talk()
+  let first = talk.get(articles(shelf(.global), per_page: 10, cred: none))
+  expect first.articles.count == 10
+  expect first.pages == 2
+  expect first.articles[0].title == "How to read a tide table"
+  expect first.articles.all(a => a.author.bond is .stranger && !a.favorited)
+  let second = talk.get(articles(shelf(.global, page: 2), per_page: 10, cred: none))
+  expect second.articles.count == 6
+  expect !second.articles.any(a => first.articles.contains(a))
+  expect talk.get(story(tides, cred: none)).body.contains("rule of twelfths")
+  expect talk.get(comments(tides, cred: none)).count == 3
+  expect talk.get(tags()).first == "sea"
+}
+
+test "lists by tag, author and heart" {
+  var talk = Talk()
+  let repair = talk.get(articles(shelf(.tag("repair")), per_page: 10, cred: none))
+  expect repair.articles.count == 2
+  expect repair.pages == 1
+  let written = talk.get(articles(shelf(.written_by(ines), page: 2), per_page: 5, cred: none))
+  expect written.pages == 2
+  expect written.articles.all(a => a.author.username == ines)
+  expect talk.get(articles(shelf(.liked_by(Username("ana"))), per_page: 5, cred: none)).articles.count == 4
+  expect talk.get(articles(shelf(.tag("nothing")), per_page: 10, cred: none)).pages == 0
+}
+
+test "signing in" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  expect ana.username == Username("ana")
+  let wrong = SignInForm("ana@example.com", password: "tidepools")
+  expect talk.faults(sign_in(Checked(wrong))) == ["email or password is invalid"]
+  let feed = talk.get(articles(shelf(.yours), per_page: 10, cred: ana))
+  expect feed.articles.all(a => a.author.bond is .following)
+  expect talk.get(author(ana.username, cred: ana)).bond is .me
+}
+
+test "a new account" {
+  var talk = Talk()
+  let form = SignUpForm(username: "Ana", email: "ana@example.com", password: "1234567")
+  expect talk.faults(sign_up(Checked(form)))
+    == ["username has already been taken", "email has already been taken"]
+  let zoe = talk.get(sign_up(Checked(form.with(username: "zoë/k", email: "zoe@example.com")))).cred
+  // A name with a slash and an accent is one part of an address
+  expect talk.get(author(zoe.username, cred: none)).username == Username("zoë/k")
+  expect talk.get(articles(shelf(.yours), per_page: 10, cred: zoe)).articles.is_empty
+}
+
+test "without a token nothing changes" {
+  var talk = Talk()
+  let nobody = Cred(Username("ana"), token: Token("guess"))
+  for refused in [like(tides, on: true, cred: nobody).request, delete_article(tides, cred: nobody).request] {
+    expect talk.server.answer(refused, now: noon) is .error(.status(401, _))
+  }
+  expect talk.server == Backend.sample(noon)
+}
+
+test "hearts" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  expect talk.get(like(tides, on: true, cred: ana)).favorites == 34
+  expect talk.get(like(tides, on: true, cred: ana)).favorites == 34
+  let off = talk.get(like(tides, on: false, cred: ana))
+  expect off.favorites == 33 && !off.favorited
+}
+
+test "following fills the feed" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  let before = talk.get(articles(shelf(.yours), per_page: 10, cred: ana)).articles.count
+  expect talk.get(follow(Username("kofi"), on: true, cred: ana)).bond is .following
+  expect talk.get(articles(shelf(.yours), per_page: 10, cred: ana)).articles.count == before + 2
+  expect talk.get(follow(Username("kofi"), on: false, cred: ana)).bond is .stranger
+}
+
+test "an article from its first word to its end" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  let draft = Draft(title: "Low, and lower!", description: "d", body: "*b*", tags: "sea sand")
+  let made = talk.get(create(Checked(draft), cred: ana)).article
+  expect made.slug == Slug("low-and-lower")
+  expect made.tags == ["sea", "sand"]
+  expect made.created == noon
+  expect talk.get(create(Checked(draft), cred: ana)).article.slug == Slug("low-and-lower-2")
+  let changed =
+    talk.get(edit(made.slug, checked: Checked(draft.with(title: "High", tags: "air")), cred: ana)).article
+  expect changed.slug == Slug("high")
+  expect changed.tags == ["sea", "sand"]
+  expect talk.ask(story(made.slug, cred: ana)) is .error(.status(404, _))
+  let ruth = talk.signed_in("ruth@example.com", password: "marginalia")
+  expect talk.ask(delete_article(changed.slug, cred: ruth)) is .error(.status(403, _))
+  expect talk.get(delete_article(changed.slug, cred: ana))
+  expect talk.ask(story(changed.slug, cred: ana)) is .error(_)
+}
+
+test "every title gets an address of its own" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  let titles: List<(string, string)> =
+    [("Feed", "feed-2"), ("!!!", "article"), ("潮汐 表", "潮汐-表"), ("!!!", "article-2")]
+  for (title, slug) in titles {
+    let _ = talk.get(create(Checked(Draft(title: title, body: "b")), cred: ana))
+    expect talk.get(story(Slug(slug), cred: none)).article.title == title
+  }
+}
+
+test "an empty article comes back" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  expect talk.faults(create(Checked(Draft(title: " ")), cred: ana))
+    == ["title can't be blank", "body can't be blank"]
+}
+
+test "comments" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  let mine = talk.get(post_comment(tides, body: "Wet \"feet\"\nagain", cred: ana))
+  expect mine.body == "Wet \"feet\"\nagain"
+  expect mine.author.bond is .me
+  expect talk.get(comments(tides, cred: ana)).first == mine
+  expect talk.get(delete_comment(tides, id: mine.id, cred: ana))
+  expect talk.get(comments(tides, cred: ana)).count == 3
+  // The one of somebody else
+  expect talk.ask(delete_comment(tides, id: 2, cred: ana)) is .error(.status(403, _))
+}
+
+test "settings" {
+  var talk = Talk()
+  let ana = talk.signed_in()
+  let form = SettingsForm.of(talk.get(account(ana)))
+  expect form.email == "ana@example.com"
+  let picture = "https://example.com/ana.png"
+  let viewer = talk.get(save_settings(Checked(form.with(avatar: picture, username: "anna")), cred: ana))
+  expect viewer.avatar == picture
+  expect viewer.cred.username == Username("anna")
+  // Articles and hearts go with the new name
+  expect talk.get(articles(shelf(.written_by(Username("anna"))), per_page: 5, cred: none)).articles.count == 1
+  expect talk.get(articles(shelf(.liked_by(Username("anna"))), per_page: 5, cred: none)).articles.count == 4
+  expect talk.get(save_settings(Checked(form.with(username: "anna")), cred: viewer.cred)).avatar == none
+  let taken = form.with(username: "ruth")
+  expect talk.faults(save_settings(Checked(taken), cred: viewer.cred)) == ["username has already been taken"]
+}
+
+test "the demo has what it promises" {
+  let server = Backend.sample(noon)
+  let names = server.people.map(p => p.username)
+  let slugs = server.posts.map(p => p.slug)
+  expect slugs.unique().count == slugs.count
+  expect server.posts
+    .map(p => p.created)
+    .zip(server.posts.drop(1).map(p => p.created))
+    .all(p => p.0.ms > p.1.ms)
+  expect server.posts.all(p => names.contains(p.author) && p.liked_by.all(l => names.contains(l)))
+  expect server.remarks.all(r => names.contains(r.author) && slugs.contains(r.slug))
+  expect server.people.all(p => p.follows.all(f => names.contains(f)))
+}

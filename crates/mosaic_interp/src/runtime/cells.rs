@@ -142,6 +142,7 @@ impl Runtime {
             Some(Environment::Dark) => Value::Bool(self.is_dark(Some(scope))?),
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
+            Some(Environment::Locale) => self.locale(),
             None => Value::Void,
         })
     }

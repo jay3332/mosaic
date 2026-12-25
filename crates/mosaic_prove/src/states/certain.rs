@@ -238,11 +238,9 @@ impl Explored<'_> {
                     if is_typed && !can_be_typed(&typed) {
                         return None;
                     }
-                    let same = m.texts.equal(
-                        &mut m.g.cx,
-                        text,
-                        &crate::text::Text::constant(&typed),
-                    );
+                    let same =
+                        m.texts
+                            .equal(&mut m.g.cx, text, &crate::text::Text::constant(&typed));
                     all.push(same);
                 }
                 _ => {}
@@ -304,4 +302,3 @@ fn is_as_in(model: &Model, formula: &Formula) -> Formula {
 fn can_be_typed(text: &str) -> bool {
     text.chars().count() <= LONGEST_TEXT && !text.chars().any(char::is_control)
 }
-

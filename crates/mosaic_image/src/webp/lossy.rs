@@ -206,7 +206,8 @@ impl<'a> Decoder<'a> {
         // Segments have a base for the factors and a level of smoothing.
         let has_segments = bools.flag();
         let mut segment_tree = None;
-        let mut is_absolute = false;
+        // Without data for the segments, they have factors and levels of zero, and those of the picture don't count.
+        let mut is_absolute = true;
         let mut bases = [0i32; 4];
         let mut levels = [0i32; 4];
         if has_segments {

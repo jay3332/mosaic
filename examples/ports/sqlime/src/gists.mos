@@ -1,0 +1,131 @@
+//! Databases as gists on GitHub: a private one for each, with the files `schema.sql` and `query.sql`.
+
+import json
+
+const api = "https://api.github.com/gists"
+const prefix = "gist"
+
+export struct Account {
+  username: string
+  token: string
+}
+
+export struct Gist {
+  id: string
+  name: string
+  owner: string
+  schema: string
+  query: string
+}
+
+/// What is sent to GitHub.
+export struct Draft {
+  name: string
+  schema: string
+  query: string
+
+  /// A gist can't have an empty file, so an empty text is written as `--`.
+  func body() -> string = json.encode(GistRequest(
+    name,
+    files: ["schema.sql": GistFile(filled(schema)), "query.sql": GistFile(filled(query))],
+  ))
+}
+
+struct GistFile { content: string }
+struct GistOwner { login: string }
+struct GistRequest { description: string, files: Map<string, GistFile> }
+struct GistAnswer {
+  id: string
+  description: string? = none
+  owner: GistOwner? = none
+  files: Map<string, GistFile>
+}
+
+func filled(text: string) -> string = if text == "" { "--" } else { text }
+func emptied(text: string) -> string = if text == "--" { "" } else { text }
+
+/// The gist in an answer of GitHub. `none` if it is one that this playground didn't write.
+func read_gist(body: string) -> Gist? {
+  let answer = json.decode<GistAnswer>(body).value?
+  let schema = answer.files["schema.sql"]?
+  let query = answer.files["query.sql"]?
+  return Gist(
+    id: answer.id,
+    name: answer.description ?? "",
+    owner: answer.owner?.login ?? "",
+    schema: emptied(schema.content),
+    query: emptied(query.content),
+  )
+}
+
+/// The id in `gist:12345`.
+func gist_id(address: string) -> string? {
+  let parts = address.split(":")
+  return if parts[0] == prefix { parts.get(1) } else { none }
+}
+
+export func gist_address(id: string) -> string = "$prefix:$id"
+
+export service github {
+  consume http
+  consume storage
+
+  /// Asked for each time, so what was changed in the settings holds at once.
+  func account() -> Account? {
+    let username = storage.get("github.username") ?? ""
+    let token = storage.get("github.token") ?? ""
+    return if username == "" || token == "" { none } else { Account(username, token) }
+  }
+
+  /// The page of a gist, for people.
+  func page(id: string) -> string = "https://gist.github.com/${storage.get("github.username") ?? ""}/$id"
+
+  async func load(address: string) -> Result<Gist?, string> {
+    let id = gist_id(address) else { return .ok(none) }
+    return .ok(read_gist(await request(.get, "$api/$id")?))
+  }
+
+  /// Makes a gist, or changes the one with this id.
+  async func save(draft: Draft, id: string? = none) -> Result<Gist?, string> {
+    let url = if let id = id { "$api/$id" } else { api }
+    return .ok(read_gist(await request(.post, url, draft.body())?))
+  }
+
+  async func request(method: Method, url: string, body: string = "") -> Result<string, string> {
+    var headers = ["Accept": "application/json", "Content-Type": "application/json"]
+    if let token = storage.get("github.token"), token != "" { headers["Authorization"] = "Token $token" }
+    return match await http.send(Request(url, method: method, headers: headers, body: body)) {
+      case ok(response) => .ok(response.body)
+      case error(.status(code, _)) => .error("got $code status code")
+      case error(e) => .error(e.message)
+    }
+  }
+}
+
+test "an empty text is sent as two dashes, and comes back empty" {
+  let body = Draft("a.db", schema: "", query: "select 1").body()
+  expect body
+    == "{\"description\":\"a.db\",\"files\":{\"schema.sql\":{\"content\":\"--\"},\"query.sql\":{\"content\":\"select 1\"}}}"
+  let answer = "{\"id\":\"42\",\"owner\":{\"login\":\"test\"},${body.slice(1)}"
+  expect read_gist(answer) == Gist("42", name: "a.db", owner: "test", schema: "", query: "select 1")
+}
+
+test "reads only gists that a playground wrote" {
+  expect read_gist("{\"id\":\"42\",\"description\":\"a\",\"files\":{\"readme.md\":{\"content\":\"hi\"}}}")
+    == none
+  expect read_gist("{\"message\":\"Not Found\"}") == none
+  expect read_gist("nothing like it") == none
+}
+
+test "what GitHub says beside it doesn't matter" {
+  let file = "{\"filename\":\"x\",\"size\":2,\"truncated\":false,\"content\":\"a\"}"
+  let answer =
+    "{\"id\":\"42\",\"description\":null,\"public\":false,\"owner\":{\"login\":\"test\",\"id\":7},\"files\":{\"schema.sql\":$file,\"query.sql\":$file}}"
+  expect read_gist(answer) == Gist("42", name: "", owner: "test", schema: "a", query: "a")
+}
+
+test "the id of a gist" {
+  expect gist_id("gist:42") == "42"
+  expect gist_id("paste:42") == none
+  expect gist_address("42") == "gist:42"
+}

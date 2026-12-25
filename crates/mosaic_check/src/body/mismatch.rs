@@ -6,6 +6,10 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
+use crate::text::{char_as_text, in_text};
+
+/// The fix for a division that has lost its rest.
+const DIVIDE: &str = "divide with a fraction";
 
 impl<'a> Body<'_, 'a> {
     /// Reports that a value doesn't fit its place, with the call that converts it if there is one.
@@ -17,7 +21,16 @@ impl<'a> Body<'_, 'a> {
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
             && self.fits(inner, to)
         {
-            self.report(self.optional_mismatch(span, &from, &wanted));
+            let mut diagnostic = self.optional_mismatch(span, &from, &wanted);
+            if let Some(leaving) = self.leaving_instead(span) {
+                let of = match self.frames.len() {
+                    1 => "function",
+                    _ => "lambda",
+                };
+                let note = format!("`{leaving}` leaves the {of} with `none` in that case");
+                diagnostic = diagnostic.note(note);
+            }
+            self.report(diagnostic);
             return;
         }
         if value.ty == TypeTable::VOID {
@@ -35,14 +48,25 @@ impl<'a> Body<'_, 'a> {
         );
         let is_share = self.c.below_optionals(to) == TypeTable::RATIO;
         let diagnostic = match self.whole_division(value) {
-            Some((a, b)) if is_share => self.share(diagnostic, a, b, span),
-            _ => self.with_conversion(diagnostic, value.ty, to, span),
+            Some([a, _, _]) if is_share && self.is_percent(a) => {
+                let new = format!("{} * 1%", self.c.text(span));
+                diagnostic.fix(FixStatus::Likely, "say that it counts percent", span, new)
+            }
+            Some([a, b, division]) if is_share => {
+                let new = format!("{} * 1x", self.with_fraction(a, b));
+                self.no_fraction(division)
+                    .fix(FixStatus::Likely, DIVIDE, span, new)
+            }
+            _ => match self.lost_fraction(value, self.c.below_optionals(to)) {
+                Some(lost) => lost,
+                None => self.with_conversion(diagnostic, value.ty, to, span),
+            },
         };
         self.report(diagnostic);
     }
 
-    /// The sides of a division of whole numbers, also if its result was converted.
-    fn whole_division<'e>(&self, mut value: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
+    /// The sides of a division of whole numbers, also if its result was converted, and the division itself.
+    fn whole_division<'e>(&self, mut value: &'e Expr) -> Option<[&'e Expr; 3]> {
         while let ExprKind::Convert(_, inner) = &value.kind {
             value = inner;
         }
@@ -50,25 +74,70 @@ impl<'a> Body<'_, 'a> {
             ExprKind::Binary(BinaryOp::Div, a, b)
                 if matches!(self.c.kind(self.c.underlying(a.ty)), Ty::Int(_)) =>
             {
-                Some((a, b))
+                Some([a, b, value])
             }
             _ => None,
         }
     }
 
-    /// How a share is made of two whole numbers.
-    fn share(&self, diagnostic: Diagnostic, a: &Expr, b: &Expr, span: Span) -> Diagnostic {
-        // `done * 100 / count`
-        let hundred = matches!(&a.kind, ExprKind::Binary(BinaryOp::Mul, x, y)
-            if [x, y].iter().any(|side| self.c.text(side.span) == "100"));
-        if hundred {
-            let new = format!("{} * 1%", self.c.text(span));
-            return diagnostic.fix(FixStatus::Likely, "say that it counts percent", span, new);
+    /// Whether this is `done * 100`, as in `done * 100 / count`.
+    fn is_percent(&self, e: &Expr) -> bool {
+        matches!(&e.kind, ExprKind::Binary(BinaryOp::Mul, x, y)
+            if [x, y].iter().any(|side| self.c.text(side.span) == "100"))
+    }
+
+    /// Says that a division has lost its rest.
+    fn no_fraction(&self, division: &Expr) -> Diagnostic {
+        let text = self.c.text(division.span);
+        let shown = match text.contains('\n') {
+            true => "this".to_owned(),
+            false => format!("`{text}`"),
+        };
+        let ty = self.show(division.ty);
+        Diagnostic::error(
+            "type.whole_division",
+            division.span,
+            format!("{shown} has no fraction: between `{ty}`s, 2 / 3 is 0"),
+        )
+    }
+
+    /// For `0.85 * (a / b)`, where `other` is the type of 0.85.
+    pub(super) fn lost_fraction(&self, value: &Expr, other: TyId) -> Option<Diagnostic> {
+        let [a, b, division] = self.whole_division(value)?;
+        let mut new = self.with_fraction(a, b);
+        match self.c.kind(other) {
+            Ty::Float => {}
+            Ty::Float32 => new = format!("({new}).to_float32()"),
+            _ => return None,
         }
-        let new = format!("{} * 1x", self.with_fraction(a, b));
-        diagnostic
-            .note("whole numbers divide without a fraction, so 1 of 3 would be 0%")
-            .fix(FixStatus::Likely, "divide with a fraction", span, new)
+        let mut diagnostic = self.no_fraction(division);
+        if let Some(whole) = self.as_float(division.ty, other, division.span) {
+            let note = format!("if the whole number is meant, write `{whole}`");
+            diagnostic = diagnostic.note(note);
+        }
+        Some(diagnostic.fix(FixStatus::Likely, DIVIDE, division.span, new))
+    }
+
+    /// The conversion of a number to `float` or `float32`, which is the nearest one if it doesn't fit exactly.
+    pub(super) fn as_float(&self, from: TyId, to: TyId, span: Span) -> Option<String> {
+        let from = self.c.kind(self.c.underlying(from));
+        let object = self.as_object(span);
+        let mut text = self.c.text(span);
+        if text.starts_with('(') && text.ends_with(')') && !text[1..].contains(['(', '"']) {
+            text = &text[1..text.len() - 1];
+        }
+        let float = match from {
+            Ty::Int(IntTy::I64 | IntTy::U64) => format!("{object}.to_float()"),
+            Ty::Int(_) => format!("float({text})"),
+            Ty::Float => object,
+            _ => return None,
+        };
+        match (self.c.kind(to), from) {
+            (Ty::Float, _) => Some(float),
+            (Ty::Float32, Ty::Int(int)) if int.bits() < 32 => Some(format!("float32({text})")),
+            (Ty::Float32, _) => Some(format!("{float}.to_float32()")),
+            _ => None,
+        }
     }
 
     /// `float(a) / float(b)`, for `a / b` with whole numbers.
@@ -82,18 +151,8 @@ impl<'a> Body<'_, 'a> {
             if is_literal(e) && !is_literal(beside) {
                 return text.to_owned();
             }
-            match self.c.kind(self.c.underlying(e.ty)) {
-                Ty::Int(IntTy::I64 | IntTy::U64) => {
-                    format!("{}.to_float()", self.as_object(e.span))
-                }
-                _ => match text
-                    .strip_prefix('(')
-                    .and_then(|text| text.strip_suffix(')'))
-                {
-                    Some(inner) if !inner.contains([')', '"']) => format!("float({inner})"),
-                    _ => format!("float({text})"),
-                },
-            }
+            let float = self.as_float(e.ty, TypeTable::FLOAT, e.span);
+            float.unwrap_or_else(|| text.to_owned())
         };
         format!("{} / {}", side(a, b), side(b, a))
     }
@@ -117,21 +176,20 @@ impl<'a> Body<'_, 'a> {
         ) {
             return;
         }
-        let Some((a, b)) = self.whole_division(value) else {
+        let Some([a, b, division]) = self.whole_division(value) else {
             return;
         };
         let new = self.with_fraction(a, b);
-        let division = a.span.to(b.span);
-        let shown = self.c.text(division);
+        let shown = self.c.text(division.span);
         let diagnostic = Diagnostic::warning(
             "number.whole_share",
-            division,
+            division.span,
             format!("`{shown}` has no fraction, so this is 0% until it is 100%"),
         );
         self.report(
             diagnostic
                 .note("both are whole numbers, and so is what their division gives")
-                .fix(FixStatus::Likely, "divide with a fraction", value.span, new),
+                .fix(FixStatus::Likely, DIVIDE, value.span, new),
         );
     }
 
@@ -166,7 +224,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The source of an expression, in a form that a `.` can follow.
-    fn as_object(&self, span: Span) -> String {
+    pub(super) fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
         let simple = text
             .chars()
@@ -175,7 +233,9 @@ impl<'a> Body<'_, 'a> {
             || text.starts_with('(') && text.ends_with(')') && text.matches('(').count() == 1;
         // Calls and indexes bind as tightly as the `.` that follows.
         let postfix = !text.contains([' ', '\n', '"', '-', '!']) && text.ends_with([')', ']']);
-        if simple || postfix {
+        let literal =
+            text.starts_with('"') && text.ends_with('"') && text.matches('"').count() == 2;
+        if simple || postfix || literal {
             text.to_string()
         } else {
             format!("({text})")
@@ -201,6 +261,9 @@ impl<'a> Body<'_, 'a> {
         let digits = text.trim_start_matches('-').replace('_', "");
         let is_literal =
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
+        if let Some(look) = self.look_of(base, target, span) {
+            return look.say(diagnostic, span);
+        }
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
                 let whole = text.split('.').next().unwrap_or_default().to_string();
@@ -240,6 +303,21 @@ impl<'a> Body<'_, 'a> {
                 "take the nearest `float`".into(),
                 format!("{object}.to_float()"),
             ),
+            (Ty::Int(_) | Ty::Float, Ty::Float32) => {
+                let diagnostic = match self.c.kind(base) {
+                    Ty::Int(_) => {
+                        diagnostic.note("a `float32` holds whole numbers up to 2^24 exactly")
+                    }
+                    _ => diagnostic,
+                };
+                match self.as_float(base, target, span) {
+                    Some(new) => {
+                        let title = "take the nearest `float32`".into();
+                        replace(diagnostic, FixStatus::Likely, title, new)
+                    }
+                    None => diagnostic,
+                }
+            }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Int(_)) => {
                 match self.fallible(base, target, span) {
                     Some(new) => {
@@ -293,12 +371,9 @@ impl<'a> Body<'_, 'a> {
                 replace(diagnostic, FixStatus::Likely, title, new)
             }
             (_, Ty::Str | Ty::View) if self.c.is_describable(base, &self.env) => {
-                let plain = text.chars().all(|c| c.is_alphanumeric() || c == '_')
-                    && text.starts_with(|c: char| c.is_lowercase());
-                let new = if plain {
-                    format!("\"${text}\"")
-                } else {
-                    format!("\"${{{text}}}\"")
+                let new = match base {
+                    TypeTable::CHAR => char_as_text(&text),
+                    _ => in_text(&text),
                 };
                 if text.contains(['"', '\n']) {
                     return diagnostic.note("a value becomes a text inside of one: `\"${…}\"`");
@@ -311,8 +386,15 @@ impl<'a> Body<'_, 'a> {
                 )
             }
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
-                let note = self.how_to_read(span);
-                diagnostic.note(note)
+                let diagnostic = diagnostic.note(self.how_to_read(span));
+                let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
+                match loaded.and_then(|ty| self.loaded_or_empty(ty, span)) {
+                    Some(new) => {
+                        let title = "use what is loaded, and something empty before that";
+                        replace(diagnostic, FixStatus::Likely, title.into(), new)
+                    }
+                    None => diagnostic,
+                }
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => diagnostic.note(format!(
                 "`{name}.parse({text})` reads a number, and gives `none` for other texts"

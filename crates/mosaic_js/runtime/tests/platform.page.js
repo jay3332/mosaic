@@ -62,6 +62,8 @@ test('links inside the app do not load a page', async () => {
   listen();
   page('<div><a id=in href="/notes/1">in</a><a id=hash href="https://example.com/">out</a></div>', (o, find) => { find('#in')._go = href => log.push(href) });
   same([m.isInternal('/a'), m.isInternal('//a.b'), m.isInternal('https://a.b')], [true, false, false]);
+  const a = document.createElement('a');
+  m.setLink(a, 'https://a.b/'), same(a.href, 'https://a.b/'), m.setLink(a, 'javascript:x'), same(a.hasAttribute('href'), false);
   await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
 });
 

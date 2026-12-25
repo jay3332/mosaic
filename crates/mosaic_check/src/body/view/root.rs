@@ -268,6 +268,21 @@ impl<'a> Body<'_, 'a> {
                 (node.attrs, node.rules) = (sheet.attrs, sheet.rules);
                 true
             }
+            View::Comp(usage) if self.c.is_router(usage.comp) => {
+                let (comp, _) = self.here();
+                // A window has no look of its own that would need a view.
+                let is_right = self.c.apps.windows.contains(&comp);
+                if !is_right {
+                    let diagnostic = Diagnostic::error(
+                        "component.root",
+                        usage.span,
+                        "`Router` has no root view of its own, and a component has one",
+                    );
+                    let diagnostic = self.in_column(diagnostic, usage.span, "Column");
+                    self.report(diagnostic);
+                }
+                is_right
+            }
             View::Comp(usage) => {
                 let mut sheet = Sheet {
                     attrs: std::mem::take(&mut usage.outer),
@@ -358,17 +373,8 @@ impl<'a> Body<'_, 'a> {
         let (comp, around) = self.here();
         let c = &*self.c;
         // Everything in it has been reported and noted.
-        let before = (
-            c.diagnostics.len(),
-            c.index.references.len(),
-            c.index.types.len(),
-            c.index.definitions.len(),
-            c.pending_unused.len(),
-            c.passed.len(),
-            c.pending_proofs.len(),
-            c.comps[comp].codes.len(),
-            c.funcs.len(),
-        );
+        let before = c.before();
+        let (codes, funcs) = (c.comps[comp].codes.len(), c.funcs.len());
         let names = std::mem::take(&mut self.names);
         let needs = self.c.funcs[func].needs.clone().unwrap_or_default();
         for (i, need) in needs.iter().enumerate() {
@@ -410,15 +416,9 @@ impl<'a> Body<'_, 'a> {
         }
         self.inside = Some((comp, around));
         let c = &mut *self.c;
-        c.diagnostics.truncate(before.0);
-        c.index.references.truncate(before.1);
-        c.index.types.truncate(before.2);
-        c.index.definitions.raw.truncate(before.3);
-        c.pending_unused.truncate(before.4);
-        c.passed.truncate(before.5);
-        c.pending_proofs.truncate(before.6);
-        c.comps[comp].codes.truncate(before.7);
-        for made in (before.8..c.funcs.len()).map(|i| FuncId(i as u32)) {
+        c.take_back(before, ast.span);
+        c.comps[comp].codes.truncate(codes);
+        for made in (funcs..c.funcs.len()).map(|i| FuncId(i as u32)) {
             c.funcs[made].needs_wrong = true;
         }
         if !is_right {

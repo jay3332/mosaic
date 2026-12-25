@@ -256,6 +256,22 @@ impl Runtime {
         if same.is_empty() {
             keeping.instances.remove(&path);
         }
+        if let Some(found) = &found {
+            let cells = &self.program.comps[scope.plan.comp].cells;
+            let is_there = |old: &CellState| {
+                let mut states = cells
+                    .iter()
+                    .filter(|cell| matches!(cell.kind, CellKind::State(_)));
+                states.any(|cell| cell.name == old.name)
+            };
+            let states = found.cells.iter().filter(|c| c.kind == CellRole::State);
+            let gone = states.filter(|old| !is_there(old)).map(|old| Lost {
+                path: path.clone(),
+                cell: Some(old.name),
+                why: "there is no such state any more".to_owned(),
+            });
+            keeping.restored.lost.extend(gone);
+        }
         found
     }
 

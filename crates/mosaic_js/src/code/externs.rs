@@ -484,7 +484,7 @@ impl<'p> Gen<'p> {
                     false
                 }
                 E::Binary(_, a, _) | E::Unary(_, a) => {
-                    self.types.int(a.ty).is_some() && !self.facts.proofs.is_safe(e)
+                    self.types.int(a.ty).is_some() && !self.facts.is_safe(e)
                 }
                 E::Call(id, ..) => match &self.program.funcs[*id].body {
                     FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).stops,

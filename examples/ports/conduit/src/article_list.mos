@@ -1,0 +1,116 @@
+//! Lists of articles: on the first page and in profiles.
+
+import api.{articles, like, load}
+import buttons.{HeartButton}
+import models.{Article, ArticlePage, Shelf}
+import optimistic.{Optimistic}
+import people.{Byline}
+import places.{Place}
+import session.{session}
+import waiting.{Loaded}
+
+/// The articles of a shelf. Another shelf loads its own, and an answer that comes too late is dropped.
+export component ArticleList {
+  property shelf: Shelf
+  property per_page: int
+  event turn(page: int)
+  consume http
+  consume session
+  async computed page = load(articles(shelf, per_page: per_page, cred: session.cred))
+
+  Loaded<ArticlePage>(
+    page.value,
+    failed: page is .failed,
+    what: "feed",
+    rows: 9,
+    on retry => page.reload(),
+    view: shown => ArticlePageView(
+      shown,
+      opacity: if page is .loading { 60% } else { 100% },
+      animate: motion.settle,
+      on turn(n) => turn(n),
+    ),
+  )
+}
+
+component ArticlePageView {
+  property shown: ArticlePage
+  event turn(page: int)
+  consume focus
+
+  Column(width: .fill) {
+    if shown.articles.is_empty {
+      EmptyState(title: "No articles are here... yet.", icon: .book_open)
+    } else {
+      Column(
+        id: "articles",
+        role: .list,
+        label: "Articles",
+        focusable: true,
+        tab_index: -1,
+        // Only a place to begin at, not a control. What is inside gets the color of the ring from here, so the rows set it again.
+        focus_ring: .clear,
+      ) {
+        for article in shown.articles key article.slug.text {
+          ArticleRow(article, border_bottom: Border(color.line), focus_ring: color.focus)
+        }
+      }
+    }
+    if shown.pages > 1 {
+      Pagination(
+        page: shown.page,
+        count: shown.pages,
+        align_self: .center,
+        pad_top: space.xl,
+        on change(n) {
+          turn(n)
+          // What has the focus is scrolled into sight, so the new page begins at its first article.
+          focus.to("articles")
+        },
+      )
+    }
+  }
+}
+
+component ArticleRow {
+  property article: Article
+  consume session
+
+  Column(role: .list_item, pad_y: space.xl, gap: space.md) {
+    Row(gap: space.md) {
+      Byline(article.author, date: article.created, fill: true, min_width: 0px)
+      // Without an account there is nothing to press.
+      if session.cred != none {
+        Optimistic<Article>(
+          article,
+          next: a => a.liked(!a.favorited),
+          ask: (a, cred) => like(a.slug, on: a.favorited, cred: cred),
+          trouble: "Your heart for “${article.title}” didn't arrive.",
+          view: (a, press) => HeartButton(a, on click => press()),
+          width: .hug,
+        )
+      }
+    }
+    Column(
+      gap: space.xs,
+      href: Place.article(article.slug).path,
+      role: .link,
+      label: article.title,
+      cursor: .pointer,
+    ) {
+      Heading(article.title, level: 2, font: font.heading, when hovered { set color = color.text_accent })
+      if article.description != "" { Text(article.description, color: color.text_muted) }
+    }
+    if !article.tags.is_empty { Tags(article.tags) }
+  }
+}
+
+/// The tags of an article. They are only read here, as in the original.
+export component Tags {
+  property tags: List<string>
+  Flow(gap: space.md, line_gap: space.xs, role: .list, label: "Tags") {
+    for tag in tags key tag {
+      Text("#$tag", role: .list_item, font: font.caption, color: color.text_muted, overflow: .ellipsis)
+    }
+  }
+}

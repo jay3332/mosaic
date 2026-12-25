@@ -12,8 +12,8 @@ An app that keeps daily stand-up meetings and runs them: everybody has the same 
 | --- | --- | --- | --- |
 | Original, app | 11 `.swift` files in `SyncUps/` | 1,738 | 1,567 |
 | Original, tests | 5 `.swift` files in `SyncUpsTests/` and `SyncUpsUITests/` | 855 | 726 |
-| Mosaic, app | 14 files in `src/`, without the `test` blocks | 1,360 | 1,067 |
-| Mosaic, tests | the `test` blocks in the same files | 571 | 570 |
+| Mosaic, app | 13 files in `src/`, without the `test` blocks | 1,342 | 1,056 |
+| Mosaic, tests | the `test` blocks in the same files | 555 | 554 |
 
 The colors, which are 16 JSON files in the original, aren't counted there. In Mosaic they are in `models.mos`.
 
@@ -34,6 +34,7 @@ The colors, which are 16 JSON files in the original, aren't counted there. In Mo
 | `AppModel.Path` | `route` in `app`, in `main.mos` | Every screen has an address |
 | `onMeetingStarted`, `isDismissed` | Events of the components: `start_meeting`, `finish`, `discard` | The screens don't know about addresses, so tests look at `view.events` |
 | `SpeakerArc: Shape` | `draw SpeakerArcs`, with `arc_of` as a function of its own | The angles can be tested without drawing |
+| `duration.formatted(.units())`, `Text(meeting.date, style: .date)` | `duration.text(units: 3)`, `Date.at(meeting.date, offset).text(.long)` | Both write in the language of the person |
 | `CardView`, `TrailingIconLabelStyle` | `SyncUpCard` | A row with the icon at its end needs no style |
 | `MeetingProgressViewStyle` | Two boxes in `MeetingHeader` | `Progress` of the library is lower and takes the colors of the theme |
 | `Picker` with `ThemeView` | `ThemePicker`, a group of radio buttons | `Select` can only show words |
@@ -67,7 +68,7 @@ Kept, although it surprises: only a new sync-up loses the attendees without a na
 ## How it was tested
 
 - `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into tests, themes, `use` and `app` yet.
-- There are 60 tests. **17 have run and pass:** the rules of a meeting, themes and their contrast, attendees, lengths and dates, reading and writing.
+- There are 58 tests. **15 have run and pass:** the rules of a meeting, themes and their contrast, attendees, reading and writing.
 - **43 haven't run, because they render, and Mosaic can't run such tests yet.** 23 of them are all tests of the original, with their names: 18 from `SyncUpsTests` and 5 from `SyncUpsUITests`. Names and types in them were checked in a copy where each test is a function, except for what only a fake has, such as `advance` of the test clock.
 - The app was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: the list, a sync-up, the form, a meeting that runs, all questions, a past meeting, and a disk that is full. Two things don't work there yet, both in the engine: the form opens without the cursor in "Title", and the cursor doesn't go to a new attendee.
 

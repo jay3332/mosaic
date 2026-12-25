@@ -1,0 +1,381 @@
+//! The list on the screen: the logo or the filter, the sections, the documents of one page, the pages and the help.
+
+import actions.{name_of_key}
+import cells.{cells, truncated}
+import documents.{Document, relative_time}
+import fuzzy.{find_fuzzy, plain_letters}
+import help.{Entry, help_groups, help_height, short_help}
+import library.{library}
+import line_view.{kept}
+import look.{cell_height, cell_width}
+import pager_view.{Logo}
+import stash.{Stash, edges, item_height}
+
+export component StashView {
+  property stash: Stash
+  /// How the folder is called, for people who hear the list.
+  property folder: string
+  event press(key: string)
+  event type_filter(text: string)
+  event open(document: Document)
+  event go_to(page: int)
+  event choose_section(section: int)
+  event read_guide()
+  event choose_file()
+  consume clock
+  consume focus
+
+  state now = clock.now()
+  state offset = clock.utc_offset(at: now)
+  mount {
+    while true {
+      await clock.sleep(20s)
+      now = clock.now()
+    }
+  }
+
+  computed glow = color.glow
+
+  /// True for keys that end the filter, and don't write into it.
+  func press_typed(k: Key) -> bool {
+    let key = name_of_key(k)
+    let is_ending = ending_keys.contains(key)
+    if is_ending { press(key) }
+    return is_ending
+  }
+
+  if stash.opening != none {
+    Row(pad_top: cell_height, pad_start: cell_width * 2, role: .status, label: "Loading document") {
+      SpinnerView()
+      Text(kept(" Loading document..."), color: glow.normal)
+    }
+  } else {
+    Column(
+      width: .fill,
+      height: .fill,
+      pad_y: cell_height,
+      clip: true,
+      on pointer_down => if stash.is_typing { focus.to("find") },
+    ) {
+      Row(height: cell_height, pad_start: cell_width) {
+        Box(width: cell_width) {
+          if !stash.is_loaded { SpinnerView() }
+        }
+        Row(pad_start: cell_width, fill: true) {
+          if stash.is_typing {
+            Text(kept("Find: "), color: glow.prompt)
+            TextInput(
+              id: "find",
+              label: "Find",
+              value: stash.filter_text,
+              autofocus: true,
+              focus_ring: .clear,
+              caret_color: glow.fuchsia,
+              color: glow.normal,
+              fill: true,
+              on change(text) => type_filter(text),
+              on key(k) => press_typed(k),
+            )
+          } else {
+            Logo()
+          }
+        }
+      }
+      Column(pad_y: cell_height, pad_start: cell_width * 3) {
+        HeaderView(stash: stash, on choose(i) => choose_section(i))
+      }
+      Column(width: .fill, fill: true, clip: true) {
+        // See `PagerView`: what doesn't fit is cut off, and the help stays in the window.
+        Column(height: 0px, width: .fill) {
+          if stash.visible.is_empty {
+            EmptyView(
+              stash: stash,
+              on ask => press("o"),
+              on read_guide => read_guide(),
+              on choose_file => choose_file(),
+            )
+          } else {
+            Column(role: .list, label: "Documents in $folder", width: .fill) {
+              for (i, document) in stash.on_page.enumerated() key document.path {
+                DocumentRow(
+                  document: document,
+                  stash: stash,
+                  index: i,
+                  now: now,
+                  offset: offset,
+                  on open => open(document),
+                )
+              }
+            }
+          }
+        }
+      }
+      Row(height: cell_height, pad_start: cell_width * 3) {
+        if stash.pages > 1 { PagesView(stash: stash, on go_to(page) => go_to(page)) }
+      }
+      Column(
+        pad_top: cell_height,
+        pad_start: cell_width * 3,
+        height: cell_height * (1 + help_height(stash)),
+      ) {
+        if stash.has_full_help {
+          FullHelp(stash: stash)
+        } else {
+          ShortHelp(stash: stash)
+        }
+      }
+    }
+  }
+}
+
+/// The original turns a line, ten times a second.
+export component SpinnerView {
+  consume clock
+  state frame = 0
+  mount {
+    while true {
+      await clock.sleep(100ms)
+      frame = (frame + 1) % 4
+    }
+  }
+  Text(["|", "/", "-", "\\"][frame], color: color.glow.gray, hidden: true)
+}
+
+/// How many documents there are, and with a filter also how many it has found.
+component HeaderView {
+  property stash: Stash
+  event choose(section: int)
+  computed glow = color.glow
+  computed count = stash.documents.count
+  computed all = "$count ${if count == 1 { "document" } else { "documents" }}"
+
+  Row(height: cell_height, role: if stash.sections.count > 1 { .tab_list } else { .generic }) {
+    if stash.is_typing {
+      Text(if count == 0 { "Nothing found." } else { "$count local" }, color: glow.gray, role: .status)
+    } else {
+      for (i, section) in stash.sections.enumerated() key i {
+        let is_chosen = i == stash.section && stash.sections.count > 1
+        if i > 0 { Text(kept(" │ "), color: glow.dark_gray, hidden: true) }
+        if stash.sections.count == 1 {
+          Text(all, color: glow.gray, role: .status)
+        } else {
+          Text(
+            if section.is_filtered { "${stash.found.count} “${stash.filter_text}”" } else { all },
+            role: .tab,
+            selected: is_chosen,
+            focusable: false,
+            cursor: .pointer,
+            color: if is_chosen { glow.selected_tab } else { glow.gray },
+            on click => choose(i),
+          )
+        }
+      }
+    }
+  }
+}
+
+component EmptyView {
+  property stash: Stash
+  event ask()
+  event read_guide()
+  event choose_file()
+
+  Column(pad_start: cell_width * 3, align: .start) {
+    if !stash.current.is_filtered {
+      Text(
+        if stash.is_loaded { "No files found." } else { "Looking for local files..." },
+        color: color.glow.gray,
+        role: .status,
+      )
+      if stash.is_loaded && !stash.is_typing {
+        Box(height: cell_height)
+        Offer("Read the guide", on click => read_guide())
+        Offer("Choose a file…", on click => choose_file())
+        Offer("Open an address or a folder (o)", on click => ask())
+      }
+    }
+  }
+}
+
+/// One line that can be clicked.
+export component Offer {
+  property text: string
+  event click()
+  Text(
+    text,
+    color: color.glow.normal,
+    underline: true,
+    focus_ring: .clear,
+    cursor: .pointer,
+    on click => click(),
+    when hovered || focused { set color = color.glow.fuchsia },
+  )
+}
+
+component DocumentRow {
+  property document: Document
+  property stash: Stash
+  property index: int
+  property now: Instant
+  property offset: Duration
+  event open()
+  consume library
+
+  async computed title = library.title(document)
+
+  computed glow = color.glow
+  computed is_only_one = stash.is_typing && stash.visible.count == 1
+  computed is_chosen = index == stash.current.cursor && !stash.is_typing || is_only_one
+  computed is_untouched = stash.is_typing && stash.filter_text == ""
+  computed name = truncated(document.name, max(stash.width - edges * 2, 1))
+  computed letters =
+    if is_chosen { glow.fuchsia } else if is_untouched { glow.normal_dim } else { glow.normal }
+  computed marks_found = !is_chosen || is_only_one || stash.current.is_filtered
+  /// The original shows when the file was written. That can't be asked here, so the title stands in for it.
+  computed note = if let written_at = document.written_at {
+    relative_time(written_at, now, offset: offset)
+  } else {
+    title.value ?? ""
+  }
+
+  Column(
+    role: .list_item,
+    label: document.name,
+    selected: is_chosen,
+    focusable: false,
+    width: .fill,
+    height: cell_height * item_height,
+    pad_start: cell_width,
+    cursor: .pointer,
+    on click => open(),
+  ) {
+    Row(height: cell_height) {
+      Gutter(is_shown: is_chosen)
+      if marks_found {
+        MarkedText(text: name, letters: stash.filter_text, color: letters)
+      } else {
+        Text(kept(name), color: letters)
+      }
+    }
+    Row(height: cell_height) {
+      Gutter(is_shown: is_chosen)
+      Text(
+        kept(truncated(note, max(stash.width - edges * 2, 1))),
+        color: if is_chosen {
+          glow.dim_fuchsia
+        } else if is_untouched {
+          glow.dim_bright_gray
+        } else {
+          glow.gray
+        },
+      )
+    }
+  }
+}
+
+component Gutter {
+  property is_shown: bool
+  Text(
+    if is_shown { "│" } else { "" },
+    width: cell_width * 2,
+    clip: true,
+    color: color.glow.dull_fuchsia,
+    hidden: true,
+  )
+}
+
+/// Text with lines below the letters that a filter has found.
+component MarkedText {
+  property text: string
+  property letters: string
+  computed places = Set.from(find_fuzzy(letters, [plain_letters(text)]).first?.places ?? [])
+
+  Row {
+    for (is_marked, part) in runs(text, places) {
+      Text(kept(part), underline: is_marked, width: cell_width * cells(part), overflow: .clip)
+    }
+  }
+}
+
+/// Pieces of a text in which all letters are marked, or none.
+func runs(text: string, places: Set<int>) -> List<(bool, string)> {
+  var found: List<(bool, string)> = []
+  for (i, c) in text.chars().enumerated() {
+    let is_marked = places.contains(i)
+    let last = found.last
+    if last != none && last?.0 == is_marked {
+      found[found.count - 1].1 += "$c"
+    } else {
+      found.push((is_marked, "$c"))
+    }
+  }
+  return found
+}
+
+/// A dot for each page, or numbers when there is no room for them.
+component PagesView {
+  property stash: Stash
+  event go_to(page: int)
+  computed glow = color.glow
+
+  if stash.pages > stash.width - edges {
+    Text("${stash.page + 1}/${stash.pages}", color: glow.subtle)
+  } else {
+    Row(label: "Page ${stash.page + 1} of ${stash.pages}", role: .group) {
+      for page in 0..<stash.pages key page {
+        Text(
+          "•",
+          label: "Page ${page + 1}",
+          width: cell_width,
+          color: if page == stash.page { glow.bright_gray } else { glow.dark_gray },
+          focusable: false,
+          cursor: .pointer,
+          on click => go_to(page),
+        )
+      }
+    }
+  }
+}
+
+component ShortHelp {
+  property stash: Stash
+  computed help = short_help(stash)
+  Row {
+    for (i, entry) in help.0.enumerated() key entry.key {
+      if i > 0 {
+        Text(kept(" • "), color: color.glow.dark_gray, hidden: true)
+      }
+      EntryView(entry: entry)
+    }
+    if help.1 {
+      if !help.0.is_empty {
+        Text(kept(" • "), color: color.glow.dark_gray, hidden: true)
+      }
+      Text("…", color: color.glow.subtle)
+    }
+  }
+}
+
+component FullHelp {
+  property stash: Stash
+  Row(gap: cell_width * 4, align: .start) {
+    for group in help_groups(stash) {
+      let widest = group.map(entry => cells(entry.key)).max()
+      Column {
+        for entry in group key entry.key { EntryView(entry: entry, key_width: widest + 1) }
+      }
+    }
+  }
+}
+
+component EntryView {
+  property entry: Entry
+  /// Cells for the key, when they stand below each other.
+  property key_width: int = 0
+  Row(height: cell_height) {
+    Text(kept(entry.key), min_width: cell_width * key_width, color: color.glow.gray)
+    Text(kept(" ${entry.text}"), color: color.glow.mid_gray)
+  }
+}
+
+const ending_keys = ["esc", "enter", "tab", "shift+tab", "ctrl+k", "up", "ctrl+j", "down", "ctrl+c"]

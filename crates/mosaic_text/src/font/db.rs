@@ -1,7 +1,7 @@
 //! The fonts an app can use: its own, and those of the machine.
 
 use super::{
-    Font, FontData, FontId, Generic, GlyphFormat, Setup,
+    Font, FontData, FontId, Generic, GlyphFormat, Half, Ink, Setup,
     cascade::{self, Signs},
     info::{self, Coverage, FaceInfo},
     system::{self, Candidate},
@@ -154,6 +154,8 @@ pub struct FontDb {
     fallbacks: Map<Missing, Option<FontId>>,
     /// The faces of the families that a platform has for others.
     candidates: Map<&'static str, Box<[u32]>>,
+    /// What [`Font::half`] returned for the signs that were in a text.
+    halves: Map<(FontId, u32), (Ink, Option<Half>)>,
     generation: u32,
     /// Set when this stands for the one font of a terminal.
     cells: Option<Cells>,
@@ -192,6 +194,7 @@ impl FontDb {
             found: Map::default(),
             fallbacks: Map::default(),
             candidates: Map::default(),
+            halves: Map::default(),
             generation: 0,
             cells: None,
             shaper: Shaper::default(),
@@ -475,6 +478,16 @@ impl FontDb {
             self.fonts.get(id.index()).unwrap_or(&self.fonts[0]),
             self.languages.split(',').next().unwrap_or("").trim(),
         )
+    }
+
+    /// Where the ink of a glyph is, and how it gets half as wide; see [`Font::half`].
+    pub(crate) fn half(&mut self, id: FontId, glyph: u32) -> (Ink, Option<Half>) {
+        if let Some(known) = self.halves.get(&(id, glyph)) {
+            return *known;
+        }
+        let half = self.font(id).half(glyph);
+        self.halves.insert((id, glyph), half);
+        half
     }
 
     // Choosing a face.

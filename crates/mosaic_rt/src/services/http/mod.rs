@@ -50,6 +50,18 @@ fn is_one_line(text: &str) -> bool {
 }
 
 impl Call {
+    fn has(&self, name: &str) -> bool {
+        self.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name))
+    }
+
+    /// A text that nobody has given a type is one, as browsers say. Some systems would call it a form.
+    fn say_what_it_is(&mut self) {
+        if !self.body.is_empty() && !self.has("content-type") {
+            let text = "text/plain;charset=UTF-8";
+            self.headers.push(("Content-Type".into(), text.into()));
+        }
+    }
+
     /// What is wrong with it, if something is.
     fn problem(&self) -> Option<&'static str> {
         let scheme = self.url.split_once("://").map_or("", |(scheme, _)| scheme);
@@ -116,10 +128,10 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
             format!("{}/{}", c_text(app.name), c_text(app.version)),
         )
     };
-    let has = |name: &str| call.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
-    if !has("user-agent") && agent.bytes().all(|c| c.is_ascii_graphic()) {
+    if !call.has("user-agent") && agent.bytes().all(|c| c.is_ascii_graphic()) {
         call.headers.push(("User-Agent".to_owned(), agent));
     }
+    call.say_what_it_is();
     if let Some(problem) = call.problem() {
         let answer = Answer::Http(Err(HttpProblem::Failed(problem.to_owned())));
         return crate::ops::answer_later(op, answer);
@@ -179,6 +191,21 @@ mod tests {
         for header in [("", "x"), ("A: b", "x"), ("A", "x\r\nB: c"), ("A\n", "x")] {
             assert!(call("http://a", header).problem().is_some(), "{header:?}");
         }
+    }
+
+    #[test]
+    fn a_text_without_a_type_is_a_text() {
+        let types = |header, body: &str| {
+            let mut call = call("http://a", header);
+            call.body = body.into();
+            call.say_what_it_is();
+            let is_type = |h: &(String, String)| h.0.eq_ignore_ascii_case("content-type");
+            let types = call.headers.into_iter().filter(is_type).map(|h| h.1);
+            types.collect::<Vec<_>>()
+        };
+        assert_eq!(types(("X-A", "b"), "hi"), ["text/plain;charset=UTF-8"]);
+        assert_eq!(types(("content-TYPE", "a/b"), "hi"), ["a/b"]);
+        assert!(types(("X-A", "b"), "").is_empty());
     }
 
     #[test]

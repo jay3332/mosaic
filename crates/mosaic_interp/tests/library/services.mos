@@ -49,3 +49,37 @@ test "the same random numbers each time" {
   expect x == y && x != z && x != a.float()
   expect x >= 0.0 && x < 1.0
 }
+
+component Beat {
+  consume clock
+  state passed: List<string> = []
+
+  Column {
+    Button(on click {
+      let start = clock.now()
+      for i in 1..3 {
+        await clock.until(start.plus(1s * i))
+        // Something that takes a while, which the next beat doesn't add to.
+        await clock.sleep(300ms)
+        passed.push("${clock.now().since(start)}")
+      }
+      await clock.until(start)
+      passed.push("at once")
+    }) { "start" }
+    for text in passed { Text(text) }
+  }
+}
+
+test "a beat that is never late" {
+  let clock = TestClock()
+  let view = render Beat() with { clock }
+  view.find(.button, "start").click()
+  clock.advance(3300ms)
+  expect view.text.contains("1300ms") && view.text.contains("2300ms") && view.text.contains("3300ms")
+  clock.advance(0ms)
+  expect view.text.contains("at once")
+}
+
+test "errors of files say what happened" {
+  expect FileError.failed("full").message == "full" && FileError.not_found.message != FileError.denied.message
+}

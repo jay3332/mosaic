@@ -345,7 +345,7 @@ pub enum MemberKind {
     },
     /// `consume locale, cart`
     Consume(Vec<Ident>),
-    /// `watch e needs { … } { … }`
+    /// `watch e needs { … } { … }` or `watch e needs { … } => s`
     Watch {
         /// The value watched.
         value: Expr,
@@ -736,6 +736,13 @@ pub struct Block {
     pub span: Span,
     /// Statements in order.
     pub stmts: Vec<Stmt>,
+}
+
+impl Block {
+    /// Whether this is the statement after a `=>`, without braces.
+    pub fn is_bare(&self) -> bool {
+        matches!(&self.stmts[..], [stmt] if stmt.span == self.span)
+    }
 }
 
 /// A statement or a view.

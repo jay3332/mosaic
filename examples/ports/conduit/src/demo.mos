@@ -1,0 +1,23 @@
+//! Puts the demo server in the place of the network.
+
+import demo_server.{Backend}
+import json
+
+/// Where the demo keeps its accounts, articles and hearts, so that a new account is still there tomorrow.
+const key = "demo"
+
+/// Takes the place of `http`. Everything above it stays as it is with a real server.
+export service DemoHttp for http {
+  /// How long an answer takes.
+  property delay: Duration = 250ms
+  consume clock
+  consume storage
+  state backend = json.decode<Backend>(storage.get(key) ?? "").value ?? Backend.sample(clock.now())
+
+  async func send(request: Request) -> Result<Response, HttpError> {
+    await clock.sleep(delay)
+    let answer = backend.answer(request, now: clock.now())
+    if !(request.method is .get) { storage.set(key, json.encode(backend)) }
+    return answer
+  }
+}

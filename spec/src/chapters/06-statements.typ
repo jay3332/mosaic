@@ -115,6 +115,10 @@ For `m[k] = e` on a `Map<K, V>`, $T$ is `V`. The entry is added or replaced (#se
   + Give $x$ the value that differs from this one only at the end of $pi$, where it has $w$.
 ]
 
+So if `e` waits (#sec("async-tasks")), `t += e` writes what $t$ was before the wait, and what has changed $t$ in the meantime is lost.
+
+#error-rule("async.old_value", severity: "warning")[The value that is assigned to a state is made from what that state was before an `await` in the same assignment, as in `t += await f()` and `t = t + await f()`.]
+
 *Behind `?.`.* `page?.count = 3` changes what is in the optional `page`, and the optional then has the changed value. If there is no value, nothing happens. So step 1 goes along $pi$ and looks at the optional in front of each `?.`: at the first `none`, the assignment ends, and neither the indexes behind it nor `e` are evaluated.
 Evaluating `e` can take away what was there, or wait while other code does. Therefore step 5 looks at the optionals again, and at a `none` the assignment ends there, without a change.
 

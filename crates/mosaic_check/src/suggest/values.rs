@@ -262,6 +262,8 @@ const PLAIN: &str =
     "Lists are used as they are: nothing has to be turned into an iterator and back.";
 const SORT: &str = "`sorted(by: x => x.title)` gives a sorted copy, and `sorted()` one of values that have an order themselves.";
 const MODIFIER: &str = "Views have no modifiers. What they look like and do is written in their parentheses: `Text(\"Hi\", pad: 8px, on click => open())`.";
+const BOTTOM_CORNER: &str = "A layer can't lie in this corner by itself. `anchor: .window_bottom, width: 100%` gives it the whole edge, and `align_self: .bottom_start` puts a view in it into the corner.";
+const TOP_CORNER: &str = "A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.";
 const UNWRAP: &str = "`x ?? other` gives another value when there is none, and `if let value = x { … }` runs only with one.";
 const AWAIT: &str =
     "Write `await` in front of the call, in an `async func`, and go on in the next line.";
@@ -607,6 +609,11 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("withValues", "faded"),
     same("lighten", "lighter"),
     same("darken", "darker"),
+    // Anchors
+    gone("window_bottom_start", BOTTOM_CORNER),
+    gone("window_bottom_left", BOTTOM_CORNER),
+    gone("window_top_start", TOP_CORNER),
+    gone("window_top_left", TOP_CORNER),
     // Modifiers
     gone("padding", MODIFIER),
     gone("frame", MODIFIER),

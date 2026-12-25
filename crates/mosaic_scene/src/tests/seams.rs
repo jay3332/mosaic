@@ -8,6 +8,7 @@ use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Repeat};
 use mosaic_text::FontDb;
 
 use super::{Call, Spec, World, block, column, fonts, string, text, view};
+use crate::node::Extra;
 use crate::{
     Cond, EventData, Input, Key, Modifiers, Motion, NodeId, Point, PointerAction, PointerKind,
     Scene, Size, Transition, Value,
@@ -819,4 +820,44 @@ fn next_to_an_edge_within_a_pixel() {
     world.set(child, 0, Value::F32(0.0));
     world.check();
     assert_eq!(super::difference(&before, &world.whole()), None);
+}
+
+/// On whole pixels, a box can be larger than it is by almost a pixel, and much more so after it was scaled.
+#[test]
+fn whole_pixels_of_what_is_scaled() {
+    let mut world = World::new(200.0, 200.0);
+    for part in 0..10 {
+        let part = part as f32 / 10.0;
+        for scale in [0.5, 2.0, 5.0, 12.0] {
+            let one = block(10.0 + part, 10.7 - part, RED)
+                .slot(PropId::Background, 0)
+                .f(PropId::OffsetX, 95.5 + part)
+                .f(PropId::OffsetY, 95.0 - part)
+                .f(PropId::Scale, scale);
+            let node = world.add(one);
+            for color in [RED, BLUE, 0] {
+                world.set(node, 0, Value::Color(color));
+                world.check();
+            }
+            world.scene.remove(node);
+            world.check();
+        }
+    }
+}
+
+/// A box is painted in whole pixels, and what it is rounded by is stretched with it.
+#[test]
+fn a_stretched_box_goes_away_completely() {
+    let mut world = World::new(200.0, 60.0);
+    world.resize(200.0, 60.0, 1.5);
+    let node = world.add(column().pad(40.0).with([block(3.0, 9.0, RED)]));
+    let ix = world.scene.nodes.find(world.child(node, 0)).expect("alive");
+    for wide in [10.8, 1.0, 21.6, 1.0] {
+        let extra = Extra {
+            stretch: (wide, 1.0),
+            ..Extra::default()
+        };
+        world.scene.set_extra(ix, Some(extra));
+        world.check();
+    }
 }

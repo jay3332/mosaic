@@ -3,13 +3,18 @@
 //! Smaller ones are averages over the area that each new pixel covers, computed in linear light, so that fine detail
 //! keeps its brightness. Larger ones are cubic (Catmull-Rom), computed on stored values, where overshoot shows least.
 
+use std::ops::Range;
+
 use crate::color::{Srgb, is_opaque, mul255, srgb, unpremultiply};
-use crate::{Error, Pixels, reserved, zeroed};
+use crate::{Error, MOST_PIXELS, Pixels, reserved, zeroed};
 
 /// Makes a picture smaller while its rows arrive.
 pub(crate) struct Shrink {
-    source: (u32, u32),
+    /// The size of what arrives, in eighths of its columns and rows.
+    source: (u64, u64),
     target: (u32, u32),
+    /// The new rows that are still to come.
+    rows: u32,
     /// The old columns of each new one.
     spans: Vec<Span>,
     /// The incoming row in linear light, premultiplied.
@@ -18,11 +23,20 @@ pub(crate) struct Shrink {
     narrow: Vec<[f32; 4]>,
     /// Sum for the new row that is being filled.
     sum: Vec<[f32; 4]>,
-    /// How much of the new row is still missing, in units of 1 / `target.1` old rows.
-    missing: u32,
+    /// What was in `sum` before the last [`MANY`] rows, if a new row can have more: small numbers get lost in a large sum.
+    total: Vec<[f64; 4]>,
+    /// How many rows are in `sum`.
+    added: usize,
+    /// How much of the new row is still missing, in units of 1 / `target.1` eighths of old rows.
+    missing: u64,
+    /// How much of the first old row belongs to new ones that aren't asked for.
+    skip: u64,
     data: Vec<u8>,
     srgb: &'static Srgb,
 }
+
+/// How many values are added with 32 bits.
+const MANY: usize = 4096;
 
 /// The old columns that a new one covers: some completely, and those before and after them in part.
 struct Span {
@@ -34,32 +48,50 @@ struct Span {
 }
 
 impl Shrink {
-    /// From `source` to `target`, which must not be larger in any direction, and not zero.
-    pub fn new(source: (u32, u32), target: (u32, u32)) -> Result<Shrink, Error> {
-        let (from, to) = (u64::from(source.0), u64::from(target.0));
+    /// From a picture with `columns` and the size `source`, which is in eighths, so that a part of the last column and row can
+    /// be outside of it. `target` must not be larger in any direction, and not zero. Only its `rows` are made, for which
+    /// the old rows from [`first_row`](Self::first_row) on are needed.
+    pub fn new(
+        columns: u32,
+        source: (u64, u64),
+        target: (u32, u32),
+        rows: Range<u32>,
+    ) -> Result<Shrink, Error> {
+        let from = source.0;
+        // An old column, in units of 1 / `target.0` eighths of one, so that everything is a whole number.
+        let one = 8 * u64::from(target.0);
         let mut spans = reserved(target.0 as usize)?;
-        for i in 0..to {
-            // In units of 1 / `to` old columns, so that everything is a whole number.
+        for i in 0..u64::from(target.0) {
             let (start, end) = (i * from, (i + 1) * from);
             spans.push(Span {
-                start: start.div_ceil(to) as usize,
-                end: (end / to) as usize,
-                before: (start.next_multiple_of(to) - start) as f32 / from as f32,
-                after: (end % to) as f32 / from as f32,
+                start: start.div_ceil(one) as usize,
+                end: (end / one) as usize,
+                before: (start.next_multiple_of(one) - start) as f32 / from as f32,
+                after: (end % one) as f32 / from as f32,
             });
         }
-        let (old, new) = (source.0 as usize, target.0 as usize);
+        let new = target.0 as usize;
+        let is_many = source.1 / u64::from(target.1) >= 8 * MANY as u64;
         Ok(Shrink {
             source,
             target,
+            rows: rows.end - rows.start,
             spans,
-            linear: zeroed(old)?,
+            linear: zeroed(columns as usize)?,
             narrow: zeroed(new)?,
             sum: zeroed(new)?,
+            total: zeroed(if is_many { new } else { 0 })?,
+            added: 0,
             missing: source.1,
-            data: reserved(new * target.1 as usize * 4)?,
+            skip: u64::from(rows.start) * source.1 % (8 * u64::from(target.1)),
+            data: reserved(new * (rows.end - rows.start) as usize * 4)?,
             srgb: srgb(),
         })
+    }
+
+    /// The first old row that a new one needs.
+    fn first_row(height: u32, new_height: u32, row: u32) -> usize {
+        (u64::from(row) * u64::from(height) / u64::from(new_height)) as usize
     }
 
     /// Takes the next row of straight RGBA pixels.
@@ -71,14 +103,22 @@ impl Shrink {
             self.narrow_any(pixels);
         }
 
-        let (old, new) = (self.source.1, self.target.1);
-        let mut left = new;
-        while left > 0 {
+        let old = self.source.1;
+        let mut left = 8 * u64::from(self.target.1) - std::mem::take(&mut self.skip);
+        while left > 0 && self.rows > 0 {
             let part = left.min(self.missing);
             let weight = part as f32 / old as f32;
             for (sum, v) in self.sum.iter_mut().zip(&self.narrow) {
                 for i in 0..4 {
                     sum[i] += v[i] * weight;
+                }
+            }
+            self.added += 1;
+            if self.added == MANY {
+                self.added = 0;
+                for (total, sum) in self.total.iter_mut().zip(&mut self.sum) {
+                    let sum = std::mem::take(sum);
+                    *total = std::array::from_fn(|i| total[i] + f64::from(sum[i]));
                 }
             }
             left -= part;
@@ -91,15 +131,18 @@ impl Shrink {
     }
 
     fn narrow_opaque(&mut self, row: &[[u8; 4]]) {
-        let whole = self.target.0 as f32 / self.source.0 as f32;
+        let whole = (8 * u64::from(self.target.0)) as f32 / self.source.0 as f32;
         for (span, out) in self.spans.iter().zip(&mut self.narrow) {
             let mut sum = [0.0; 3];
-            for &[r, g, b, _] in &row[span.start..span.end] {
-                sum[0] += self.srgb.linear(r);
-                sum[1] += self.srgb.linear(g);
-                sum[2] += self.srgb.linear(b);
+            for row in row[span.start..span.end].chunks(MANY) {
+                let mut part = [0.0; 3];
+                for &[r, g, b, _] in row {
+                    part[0] += self.srgb.linear(r);
+                    part[1] += self.srgb.linear(g);
+                    part[2] += self.srgb.linear(b);
+                }
+                sum = std::array::from_fn(|i| sum[i] + part[i] * whole);
             }
-            sum = sum.map(|v| v * whole);
             let mut add = |p: [u8; 4], weight: f32| {
                 for (sum, v) in sum.iter_mut().zip(p) {
                     *sum += self.srgb.linear(v) * weight;
@@ -121,15 +164,18 @@ impl Shrink {
             let [r, g, b] = [p[0], p[1], p[2]].map(|v| self.srgb.linear(v) * alpha);
             *out = [r, g, b, alpha];
         }
-        let whole = self.target.0 as f32 / self.source.0 as f32;
+        let whole = (8 * u64::from(self.target.0)) as f32 / self.source.0 as f32;
         for (span, out) in self.spans.iter().zip(&mut self.narrow) {
             let mut sum = [0.0f32; 4];
-            for p in &self.linear[span.start..span.end] {
-                for i in 0..4 {
-                    sum[i] += p[i];
+            for row in self.linear[span.start..span.end].chunks(MANY) {
+                let mut part = [0.0f32; 4];
+                for p in row {
+                    for i in 0..4 {
+                        part[i] += p[i];
+                    }
                 }
+                sum = std::array::from_fn(|i| sum[i] + part[i] * whole);
             }
-            sum = sum.map(|v| v * whole);
             let mut add = |p: [f32; 4], weight: f32| {
                 for i in 0..4 {
                     sum[i] += p[i] * weight;
@@ -146,6 +192,12 @@ impl Shrink {
     }
 
     fn push_row(&mut self) {
+        for (sum, total) in self.sum.iter_mut().zip(&mut self.total) {
+            let total = std::mem::take(total);
+            *sum = std::array::from_fn(|i| (total[i] + f64::from(sum[i])) as f32);
+        }
+        self.added = 0;
+        self.rows -= 1;
         for sum in &mut self.sum {
             let sum = std::mem::take(sum);
             let alpha = (sum[3] * 255.0 + 0.5) as u8;
@@ -180,7 +232,7 @@ pub fn resample(pixels: &Pixels, width: u32, height: u32) -> Result<Pixels, Erro
         return Err(Error::Corrupt("size and data of the pixels disagree"));
     }
     let (width, height) = (width.max(1), height.max(1));
-    if u64::from(width) * u64::from(height) > (isize::MAX as u64) / 32 {
+    if u64::from(width) * u64::from(height) > MOST_PIXELS {
         return Err(Error::OutOfMemory);
     }
     let small = (width.min(pixels.width), height.min(pixels.height));
@@ -196,10 +248,32 @@ pub fn resample(pixels: &Pixels, width: u32, height: u32) -> Result<Pixels, Erro
 }
 
 fn shrink(pixels: &Pixels, target: (u32, u32)) -> Result<Pixels, Error> {
-    let mut shrink = Shrink::new((pixels.width, pixels.height), target)?;
+    Ok(shrink_rows(pixels, target, 0..target.1)?.finish())
+}
+
+/// Brings a smaller picture up to date after some rows of the large one have changed.
+pub(crate) fn update(small: &mut Pixels, pixels: &Pixels, rows: Range<usize>) -> Result<(), Error> {
+    let (old, new) = (u64::from(pixels.height), u64::from(small.height));
+    let start = (rows.start as u64 * new / old) as u32;
+    let end = (rows.end as u64 * new).div_ceil(old) as u32;
+    if start < end {
+        let part = shrink_rows(pixels, (small.width, small.height), start..end)?;
+        let at = start as usize * small.width as usize * 4;
+        small.data[at..at + part.data.len()].copy_from_slice(&part.data);
+    }
+    Ok(())
+}
+
+fn shrink_rows(pixels: &Pixels, target: (u32, u32), rows: Range<u32>) -> Result<Shrink, Error> {
+    let first = Shrink::first_row(pixels.height, target.1, rows.start);
+    let size = (u64::from(pixels.width) * 8, u64::from(pixels.height) * 8);
+    let mut shrink = Shrink::new(pixels.width, size, target, rows)?;
     let stride = pixels.width as usize * 4;
     let mut straight: Vec<u8> = zeroed(stride)?;
-    for row in pixels.data.chunks_exact(stride) {
+    for row in pixels.data.chunks_exact(stride).skip(first) {
+        if shrink.rows == 0 {
+            break;
+        }
         if is_opaque(row) {
             shrink.row(row);
             continue;
@@ -214,7 +288,7 @@ fn shrink(pixels: &Pixels, target: (u32, u32)) -> Result<Pixels, Error> {
         }
         shrink.row(&straight);
     }
-    Ok(shrink.finish())
+    Ok(shrink)
 }
 
 /// The four old places that a new one is made of, and how much each counts.
@@ -246,7 +320,7 @@ fn cubics(old: u32, new: u32) -> Result<Vec<Cubic>, Error> {
 /// To a size that is not smaller in any direction.
 fn enlarge(pixels: &Pixels, width: u32, height: u32) -> Result<Pixels, Error> {
     if (width, height) == (pixels.width, pixels.height) {
-        return Ok(pixels.clone());
+        return pixels.try_clone();
     }
     let (columns, rows) = (cubics(pixels.width, width)?, cubics(pixels.height, height)?);
     let mut data: Vec<u8> = zeroed(width as usize * height as usize * 4)?;

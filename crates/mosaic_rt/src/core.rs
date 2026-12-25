@@ -6,6 +6,7 @@ use std::ptr::NonNull;
 
 use mosaic_scene::{Str, StrHeader, StrMemory};
 
+pub(crate) use crate::abi::borrow;
 use crate::abi::{
     App, Dict, DictEntry, Frame, List, Map, Op, STATIC, Size, Surroundings, Text, TextRef, Type,
 };
@@ -83,21 +84,6 @@ pub(crate) unsafe fn keep(text: TextRef) -> Str {
 pub(crate) unsafe fn take(text: TextRef) -> Str {
     // SAFETY: see `keep`.
     unsafe { Str::from_raw(text.cast()) }
-}
-
-/// The bytes of a string that the program lends.
-///
-/// # Safety
-/// `text` is a string of the program, or null, which is the empty one. The program keeps it while the result is used.
-pub(crate) unsafe fn borrow<'a>(text: TextRef) -> &'a str {
-    if text.is_null() {
-        return "";
-    }
-    // SAFETY: as many bytes as it says follow the header, and strings of programs are UTF-8.
-    unsafe {
-        let bytes = std::slice::from_raw_parts(text.add(1).cast::<u8>(), (*text).bytes as usize);
-        std::str::from_utf8_unchecked(bytes)
-    }
 }
 
 /// Gives a string to the program.

@@ -1,0 +1,69 @@
+# mosaic_media
+
+Sound for programs: decodes files, mixes short sounds, plays long ones, and shows them on lock screens. It knows nothing of Mosaic.
+
+```rust
+use mosaic_media::{Controls, How, Output, Program, Shown, Sound, Source, Track};
+
+let sound = Sound::new("Needle", Output::System);                 // Opens nothing yet.
+sound.play(&Source::bytes("coin", COIN), How::default());         // A short one, at once, also over others.
+
+let mut player = sound.player(move || wake());                    // `wake` is called when `state` has news.
+player.play(Track { id: 1, source: Source::file("a.mp3") }, Duration::ZERO);
+player.follow(vec![Track { id: 2, source: Source::file("b.flac") }]);  // Without a gap.
+player.seek(Duration::from_secs(60));
+let state = player.state();                                       // Track, place, length, waiting, end, problem.
+
+let mut controls = Controls::new(program, |wish| ask(wish));      // Media keys, headphones, calls.
+controls.show(Some(&Shown { title, by, cover, length, ..Shown::default() }));
+```
+
+No function waits, so the thread that paints may call all of them. The crate has one thread for all sounds and one for each player, and the device brings its own. When nothing has sounded for five seconds the device is closed, and then nothing wakes up any more.
+
+`cargo run --release -p mosaic_media --example play -- a.mp3 b.ogg` is a player for the terminal.
+
+## Files
+
+| Feature | Decodes | How well |
+| --- | --- | --- |
+| `wav` | WAV and RF64: 8 to 32 bits, floats, A-law, µ-law | the same bits as `ffmpeg` |
+| `flac` | FLAC | the same bits as `ffmpeg` |
+| `mp3` | Layer 3 of MPEG 1, 2 and 2.5, with `Xing` and `LAME` headers for exact lengths | within 5·10⁻⁶ of `ffmpeg` |
+| `vorbis` | Ogg Vorbis | within 5·10⁻⁷ of `ffmpeg` |
+| `system` | what the system knows, for all other files: AAC, mostly also Opus, ALAC and the sound of videos | as the system does |
+
+All are on by default. A feature that is off costs nothing. Our own decoders are safe Rust without dependencies. A damaged part of a file is skipped or silent, and how much memory they take doesn't depend on what a file claims.
+
+Not supported by them: layers 1 and 2 of MPEG, MP3 with a free bit rate, Vorbis with floor 0, and several streams one after the other in an Ogg file. The system may know them.
+
+| System | `system` uses | Limits |
+| --- | --- | --- |
+| Linux | GStreamer, if it is installed | jumps in WebM are up to 1 ms off, because its times are |
+| Windows | Media Foundation, which the "N" editions lack | a file whose length nobody knows is read as a whole first, at most 64 MB. AAC without a file around it (`.aac`) has no table of places, so a jump decodes from the beginning |
+| Apple's | AudioToolbox | the same |
+| Android | `AMediaExtractor` and `AMediaCodec` | from Android 9 on |
+
+## Where the sound goes
+
+| System | Outputs | Controls |
+| --- | --- | --- |
+| Linux | PulseAudio, then PipeWire, then ALSA, all loaded when they are needed | MPRIS over D-Bus |
+| Windows | WASAPI | `SystemMediaTransportControls`, which need the program's window |
+| macOS, iOS | CoreAudio | `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, and `AVAudioSession` on phones |
+| Android | AAudio, from Android 8 on | `MediaSession` with a notification, in `android/java/dev/mosaic/Media.java` |
+
+When a device goes or the person chooses another, the sound goes on there from the same frame. Without a device the time runs in silence, and one is looked for every three seconds.
+
+On phones, a player with `Controls` takes the sound from other programs, and gives it back. A player that shall be heard together with others has none.
+
+`Output::Memory` is for tests. `memory.hear(48_000)` lets one second pass and gives what was heard, always the same.
+
+## How it works
+
+- `play/mix.rs` runs in the thread that sounds. It never waits, asks for memory or gives any back. What it no longer needs goes back through a queue.
+- `play/feed.rs` is the thread of a player. It decodes into a ring that is about a second long, and remembers what was heard last, so that a small jump back, another speed or another device needs no decoding.
+- `play/resample.rs` changes the rate, `play/stretch.rs` the speed without the pitch.
+- `play/engine.rs` opens and closes devices and loads short sounds.
+- `threads.rs` has channels of our own: those of the standard library make a program 25 kB larger.
+
+`play/mix.rs` has no `clamp` with limits that aren't constant, because its panic brings in all that is needed to print a number: 14 kB.

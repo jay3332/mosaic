@@ -1,0 +1,179 @@
+//! What travels to the server and back: names, times and addresses in the way that it writes them.
+
+/// JSON of the server with the names that structs have here: `tagList` becomes `tag_list`. `json` takes the names of a struct as they are.
+export func from_server(text: string) -> string = renamed(text, change: snake)
+
+/// JSON of a struct with the names that the server knows: `tag_list` becomes `tagList`.
+export func to_server(text: string) -> string = renamed(text, change: camel)
+
+func snake(name: string) -> string =
+  name.chars().map(c => if c >= 'A' && c <= 'Z' { "_${c.lower()}" } else { "$c" }).join("")
+
+func camel(name: string) -> string {
+  let words = name.split("_")
+  return "${words[0]}${words.drop(1).map(w => w.capitalized()).join("")}"
+}
+
+/// The JSON text with other names in its objects. Texts that are values stay as they are, whatever is in them.
+func renamed(text: string, change: (string) -> string) -> string {
+  let chars = text.chars()
+  var out: List<string> = []
+  var copied = 0
+  var at = 0
+  while at < chars.count {
+    if chars[at] != '"' {
+      at += 1
+      continue
+    }
+    let start = at + 1
+    at = start
+    while at < chars.count && chars[at] != '"' {
+      at += if chars[at] == '\\' { 2 } else { 1 }
+    }
+    let end = min(at, chars.count)
+    at = end + 1
+    var next = at
+    while next < chars.count && chars[next].is_space() { next += 1 }
+    // Only a name is followed by a colon.
+    if chars.get(next) == ':' {
+      out.push(string.from_chars(chars.slice(copied, start)))
+      out.push(change(string.from_chars(chars.slice(start, end))))
+      copied = end
+    }
+  }
+  out.push(string.from_chars(chars.slice(copied)))
+  return out.join("")
+}
+
+/// Reads a moment such as `2018-02-14T09:30:00.250Z` or `2018-02-14T09:30:00+01:00`.
+export func read_time(text: string) -> Instant? {
+  let day = Date.parse(text.slice(0, 10))?
+  if text.count == 10 { return day.start() }
+  if text.slice(10, 11) != "T" { return none }
+  let rest = text.slice(11)
+  let mark = rest.index_of("Z") ?? rest.index_of("+") ?? rest.index_of("-") ?? rest.count
+  let time = clock_time(rest.slice(0, mark))?
+  let offset = match rest.slice(mark, mark + 1) {
+    case "" | "Z" => 0s
+    case "-" => -clock_time(rest.slice(mark + 1))?
+    case _ => clock_time(rest.slice(mark + 1))?
+  }
+  return day.start(offset: offset).plus(time)
+}
+
+/// `09:30`, `09:30:15` or `09:30:15.250`, as the time since midnight.
+func clock_time(text: string) -> Duration? {
+  let parts = text.split(":")
+  if parts.count < 2 || parts.count > 3 || !parts.all(p => p.slice(0, 1).chars().all(c => c.is_digit())) {
+    return none
+  }
+  let hours = int.parse(parts[0])?
+  let minutes = int.parse(parts[1])?
+  let seconds = float.parse(parts.get(2) ?? "0")?
+  if hours > 24 || minutes > 59 || seconds >= 61.0 { return none }
+  return 1h * hours + 1min * minutes + 1s * seconds
+}
+
+/// A moment as the server writes it, to the second.
+export func write_time(moment: Instant) -> string {
+  let time = Time.at(moment)
+  return "${Date.at(moment).iso}T${time.text}:${time.second.padded(2)}.000Z"
+}
+
+/// `February 14, 2018`, where clocks are `offset` from UTC.
+export func long_date(moment: Instant, offset: Duration = 0s) -> string {
+  let date = Date.at(moment, offset: offset)
+  return "${date.month_name} ${date.day}, ${date.year}"
+}
+
+/// A text that can stand between two `/` of an address, or behind a `=`.
+export func escaped(text: string) -> string = text
+  .to_bytes()
+  .map(b => if stays(int(b)) { "${char.from_code(int(b)) ?? '?'}" } else { "%${hex(int(b))}" })
+  .join("")
+
+/// The opposite. A `%` that isn't followed by two digits stays.
+export func unescaped(text: string) -> string {
+  let bytes = text.to_bytes()
+  var out: Bytes = []
+  var at = 0
+  while at < bytes.count {
+    if int(bytes[at]) == 37, let high = digit(bytes.get(at + 1)), let low = digit(bytes.get(at + 2)) {
+      out.push(uint8.clamped(high * 16 + low))
+      at += 3
+    } else {
+      out.push(bytes[at])
+      at += 1
+    }
+  }
+  return string.from_bytes(out) ?? text
+}
+
+/// Letters, digits and `-_.!~*'()`, the same as in a browser.
+func stays(code: int) -> bool =
+  code in 48..57 || code in 65..90 || code in 97..122 || code in [45, 95, 46, 33, 126, 42, 39, 40, 41]
+
+const digits = "0123456789ABCDEF"
+
+func hex(code: int) -> string =
+  "${digits.slice(code / 16, code / 16 + 1)}${digits.slice(code % 16, code % 16 + 1)}"
+
+func digit(code: uint8?) -> int? = digits.index_of("${char.from_code(int(code?))?}".upper())
+
+test "changes the names in objects and nothing else" {
+  expect from_server("{\"tagList\": [\"tagList\", \"a\"], \"createdAt\" : 1}")
+    == "{\"tag_list\": [\"tagList\", \"a\"], \"created_at\" : 1}"
+  expect to_server("{\"tag_list\":[\"tag_list\"],\"a\":{\"favorites_count\":2}}")
+    == "{\"tagList\":[\"tag_list\"],\"a\":{\"favoritesCount\":2}}"
+  // A text that looks like an object, with quotes and backslashes in it
+  let tricky = "{\"body\":\"{\\\"tagList\\\": 1, \\\\\",\"x\":\"\"}"
+  expect from_server(tricky) == tricky
+  // Not JSON at all: whoever reads it says so
+  expect from_server("<h1 class=\"bigTitle\">") == "<h1 class=\"bigTitle\">"
+  expect from_server("\"cut off") == "\"cut off"
+  expect from_server("\"cut off\\") == "\"cut off\\"
+  expect from_server("") == ""
+}
+
+test "reads times" {
+  let day = Date(2018, 2, 14).start()
+  expect read_time("2018-02-14") == day
+  expect read_time("2018-02-14T00:00:00Z") == day
+  expect read_time("2018-02-14T09:30:15.250Z") == day.plus(9h + 30min + 15s + 250ms)
+  expect read_time("2018-02-14T09:30:00+01:30") == day.plus(8h)
+  expect read_time("2018-02-14T23:30:00-01:00") == day.plus(24h + 30min)
+  for bad in [
+    "",
+    "yesterday",
+    "2018-02-30",
+    "2018-02-14 09:30:00Z",
+    "2018-02-14T",
+    "2018-02-14Tab:cdZ",
+    "2018-02-14T-9:30",
+  ] {
+    expect read_time(bad) == none
+  }
+}
+
+test "writes a time so that it can be read" {
+  for ms in [0.0, 1518600615000.0, 1583020799000.0, 951782400000.0, -1000.0] {
+    expect read_time(write_time(Instant(ms))) == Instant(ms)
+  }
+}
+
+test "shows a date where the reader is" {
+  let late = Date(2018, 2, 14).start().plus(23h + 30min)
+  expect long_date(late) == "February 14, 2018"
+  expect long_date(late, offset: 1h) == "February 15, 2018"
+  expect long_date(Date(2019, 12, 1).start(), offset: -5h) == "November 30, 2019"
+}
+
+test "escapes parts of an address" {
+  expect escaped("Inês Duarte") == "In%C3%AAs%20Duarte"
+  expect escaped("a/b?c=d&e#%") == "a%2Fb%3Fc%3Dd%26e%23%25"
+  expect escaped("it's_(all).fine-!~*") == "it's_(all).fine-!~*"
+  for text in ["", "Inês Duarte", "100% sure", "雪/🌱", "a+b"] { expect unescaped(escaped(text)) == text }
+  expect unescaped("50%") == "50%"
+  expect unescaped("%zz%4") == "%zz%4"
+  expect unescaped("%c3%aa") == "ê"
+}

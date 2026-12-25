@@ -18,6 +18,8 @@ mod types;
 mod values;
 mod views;
 
+pub(crate) use views::SHOWN;
+
 #[cfg(test)]
 mod tests;
 

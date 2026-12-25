@@ -1,0 +1,96 @@
+//! From one day to another: the dates of a trip, and how two days are chosen one after the other.
+
+export struct DateRange {
+  start: Date
+  end: Date
+}
+
+/// How far ahead a trip can be planned.
+const furthest = 365
+
+/// The days on which a trip can begin or end.
+export func bookable(today: Date) -> DateRange = DateRange(today, end: today.plus_days(furthest))
+
+/// What is marked in the calendar while somebody chooses.
+export struct Choice {
+  start: Date? = none
+  end: Date? = none
+
+  static func of(range: DateRange?) -> Choice = Choice(range?.start, end: range?.end)
+
+  /// Both days, once there are two.
+  computed range: DateRange? =
+    if let first = start, let last = end { DateRange(first, end: last) } else { none }
+
+  /// After pressing a day. The first press is the start and the second is the end. A day before the start is a new start, and so is
+  /// every day once there are two.
+  func pressed(day: Date) -> Choice {
+    if let first = start, end == none, day >= first { return Choice(first, end: day) }
+    return Choice(day)
+  }
+
+  /// Where a day is in what is chosen.
+  func part(day: Date) -> Part {
+    let first = start else { return .outside }
+    if first == day {
+      return if (end ?? day) == day { .alone } else { .first }
+    }
+    let last = end else { return .outside }
+    return if day == last { .last } else if day > first && day < last { .between } else { .outside }
+  }
+}
+
+export enum Part { case outside  case first  case between  case last  case alone }
+
+/// What a calendar shows of a month: six weeks, with `none` for each day that belongs to another month. No month needs more, and with as
+/// many for all of them, nothing moves when somebody turns the month.
+export func days_of(month: Date) -> List<Date?> = (0..<42).map(i => {
+  let day = month.plus_days(i - month.weekday.number)
+  return if day.first_of_month == month { day } else { none }
+})
+
+test "the first press is the start and the second is the end" {
+  let one = Choice().pressed(Date(2024, 6, 12))
+  expect one.range == none
+  expect one.part(Date(2024, 6, 12)) is .alone
+  let both = one.pressed(Date(2024, 7, 23))
+  expect both.range == DateRange(Date(2024, 6, 12), end: Date(2024, 7, 23))
+  expect both.part(Date(2024, 6, 12)) is .first
+  expect both.part(Date(2024, 7, 1)) is .between
+  expect both.part(Date(2024, 7, 23)) is .last
+  expect both.part(Date(2024, 7, 24)) is .outside
+}
+
+test "a day before the start is a new start, and a third press begins again" {
+  let start = Choice(Date(2024, 6, 12))
+  expect start.pressed(Date(2024, 6, 11)) == Choice(Date(2024, 6, 11))
+  let both = start.pressed(Date(2024, 6, 14))
+  expect both.pressed(Date(2024, 6, 13)) == Choice(Date(2024, 6, 13))
+}
+
+test "a trip can begin and end on the same day" {
+  let day = Date(2024, 6, 12)
+  let choice = Choice(day).pressed(day)
+  expect choice.range == DateRange(day, end: day)
+  expect choice.part(day) is .alone
+}
+
+test "trips are planned at most a year ahead" {
+  let days = bookable(Date(2024, 3, 1))
+  expect days.start == Date(2024, 3, 1)
+  expect days.end == Date(2025, 3, 1)
+}
+
+test "a month begins below its weekday" {
+  // 1 June 2024 is a Saturday
+  let june = days_of(Date(2024, 6, 1))
+  expect june.count == 42
+  expect june[4] == none
+  expect june[5] == Date(2024, 6, 1)
+  expect june[34] == Date(2024, 6, 30)
+  expect june[35] == none
+  // 1 July 2024 is a Monday
+  expect days_of(Date(2024, 7, 1)).first == Date(2024, 7, 1)
+  // The longest that there is: 31 days from a Sunday on
+  expect days_of(Date(2024, 12, 1)).compact_map(d => d).count == 31
+}

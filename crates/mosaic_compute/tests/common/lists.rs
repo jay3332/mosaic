@@ -14,8 +14,8 @@ pub const KERNELS: [(&str, &[bool]); 4] = [
     ("pair", &[true, true]),
 ];
 
-/// The last bits of the reason when a loop has too many rounds: a `mosaic_shader::Stop`.
-pub const TOO_LONG: u32 = 7;
+/// How many rounds a card does for one item: `mosaic_shader::MOST_CARD_ROUNDS`.
+pub const MOST_CARD_ROUNDS: u32 = 1_048_576;
 
 pub const SOURCE: &str = "
 export func step(x: int, by: int) -> int {
@@ -137,7 +137,7 @@ pub async fn the_first_item_that_stops(
     }
 }
 
-/// Loops of a kernel may go on for longer than those of a pixel, but not without end. The processor has no limit, so the card says why.
+/// Loops of a kernel may go on for longer than those of a pixel. What is too long for a card is computed by the processor.
 pub async fn loops_may_be_long(
     name: &str,
     is_card: bool,
@@ -163,32 +163,19 @@ pub async fn loops_may_be_long(
     let result = run(compute, &kernel, &result, 0).await.unwrap();
     assert!(result.is_on_card(), "{name}");
     assert_eq!(words(compute, &result).await.unwrap()[..], counts.map(sum));
-    if compute
-        .card_name()
-        .is_some_and(|name| name.starts_with("WebGL"))
-    {
-        // Browsers take the context away when one picture takes a second. The processor computes it then, but that isn't asked here.
-        return;
-    }
-    // Only one item is this long, so it takes a moment.
-    let most = 16_777_216;
-    for (count, stops) in [(most, false), (most + 1, true)] {
-        let list = compute.list(1, vec![1, count]);
+    for (count, is_on_card) in [(MOST_CARD_ROUNDS, true), (MOST_CARD_ROUNDS + 1, false)] {
+        let list = compute.list(1, vec![1, count, 5]);
         let before = now();
-        let result = run(compute, &kernel, &list, 0).await;
+        let result = run(compute, &kernel, &list, 0).await.unwrap();
         say(&format!(
             "{name}: {count} rounds take {:.1} ms",
             now() - before
         ));
-        match result {
-            Ok(_) => assert!(!stops),
-            Err(Error::Stopped {
-                at: 1,
-                code,
-                place: Place::Card,
-            }) if stops => assert_eq!(code & 7, TOO_LONG),
-            Err(error) => panic!("{error:?} {:?}", compute.reports()),
-        }
+        assert_eq!(result.is_on_card(), is_on_card, "{name}: {count}");
+        assert_eq!(
+            words(compute, &result).await.unwrap()[..],
+            [1, count, 5].map(sum)
+        );
     }
 }
 

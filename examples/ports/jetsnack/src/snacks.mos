@@ -1,0 +1,83 @@
+// Translated from Jetsnack, `model/{Snack,SnackCollection}.kt` and `ui/utils/Currency.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What the shop sells. The pictures are drawn from the names, see `pictures.mos`.
+
+export struct Snack {
+  id: int
+  name: string
+  /// In cents.
+  price: int = 299
+  tagline: string = ""
+}
+
+export const snacks = [
+  Snack(id: 1, name: "Cupcake", tagline: "A cherry on top"),
+  Snack(id: 2, name: "Donut", tagline: "Glazed, with sprinkles"),
+  Snack(id: 3, name: "Eclair", tagline: "Filled with cream"),
+  Snack(id: 4, name: "Froyo", tagline: "Fresh from the machine"),
+  Snack(id: 5, name: "Gingerbread", price: 499, tagline: "Run as fast as you can"),
+  Snack(id: 6, name: "Honeycomb", tagline: "Straight from the hive"),
+  Snack(id: 7, name: "Ice Cream Sandwich", price: 1299, tagline: "Eat it quickly"),
+  Snack(id: 8, name: "Jellybean", tagline: "Every color, every taste"),
+  Snack(id: 9, name: "Kulfi", price: 549, tagline: "Pistachio on a stick"),
+  Snack(id: 10, name: "Lollipop", tagline: "Lasts a whole film"),
+  Snack(id: 11, name: "Marshmallow", tagline: "Bring your own fire"),
+  Snack(id: 12, name: "Nougat", tagline: "With nuts and cherries"),
+  Snack(id: 13, name: "Oatmeal cookie", tagline: "Counts as breakfast"),
+  Snack(id: 14, name: "Pie", tagline: "Cherries under a lattice"),
+  Snack(id: 15, name: "Chips"),
+  Snack(id: 16, name: "Pretzels"),
+  Snack(id: 17, name: "Smoothies"),
+  Snack(id: 18, name: "Popcorn"),
+  Snack(id: 19, name: "Almonds"),
+  Snack(id: 20, name: "Cheese"),
+  Snack(id: 21, name: "Apples", tagline: "One a day"),
+  Snack(id: 22, name: "Apple sauce", tagline: "Nothing but apples"),
+  Snack(id: 23, name: "Apple chips", tagline: "Dried, not fried"),
+  Snack(id: 24, name: "Apple juice", tagline: "Pressed this morning"),
+  Snack(id: 25, name: "Apple pie", tagline: "Best when still warm"),
+  Snack(id: 26, name: "Grapes", tagline: "Seedless"),
+  Snack(id: 27, name: "Kiwi", tagline: "Bring a spoon"),
+  Snack(id: 28, name: "Mango", tagline: "Ripe and sweet"),
+]
+
+export func snack_with(id: int) -> Snack? = snacks.find(s => s.id == id)
+
+export enum CollectionKind { case normal  case highlight }
+
+export struct SnackCollection {
+  /// Stands in addresses, and tells apart pictures of the same snack in two collections.
+  id: string
+  name: string
+  snacks: List<Snack>
+  kind: CollectionKind = .normal
+}
+
+const picks = SnackCollection(id: "picks", name: "Our picks", snacks: snacks.slice(0, 13), kind: .highlight)
+const popular = SnackCollection(id: "popular", name: "Popular on Nibble", snacks: snacks.slice(14, 19))
+
+/// The start page.
+export const collections = [
+  picks,
+  popular,
+  picks.with(id: "home", name: "WFH favourites"),
+  popular.with(id: "new", name: "Newly Added"),
+  picks.with(id: "only", name: "Only on Nibble"),
+]
+
+/// Below the description of a snack.
+export const related =
+  [picks.with(id: "also", name: "Customers also bought"), popular.with(id: "also_popular")]
+
+/// Below the cart.
+export const inspired_by_cart = picks.with(id: "inspired", name: "Inspired by your cart")
+
+/// Cents as dollars: `$2.99`.
+export func format_price(cents: int) -> string {
+  let whole = cents.abs() / 100
+  return "${if cents < 0 { "-" } else { "" }}$${whole.grouped()}.${(cents.abs() % 100).padded(2)}"
+}
+
+/// `1 item`, `3 items`.
+export func count_text(count: int) -> string = if count == 1 { "1 item" } else { "$count items" }

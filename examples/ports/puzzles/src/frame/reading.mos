@@ -1,0 +1,133 @@
+//! Reads the short texts of the games from left to right: parameters, descriptions and moves.
+
+/// A text and the place up to which it is read.
+export struct Reader {
+  chars: List<char>
+  at: int = 0
+
+  static func over(text: string) -> Reader = Reader(chars: text.chars())
+
+  computed is_done: bool = at >= chars.count
+  /// The next character, or a character that stands in no text of a game when there is none.
+  computed next: char = chars.get(at) ?? '\0'
+  /// What is not read yet.
+  computed rest: string = string.from_chars(chars.slice(at))
+
+  /// Takes the next character if it is this one.
+  mutating func take(c: char) -> bool {
+    if is_done || chars[at] != c { return false }
+    at += 1
+    return true
+  }
+
+  mutating func skip() { at += 1 }
+
+  /// Takes the digits that follow. No digits are 0, and what is too large becomes the largest
+  /// number.
+  mutating func number() -> int {
+    var out: int64 = 0
+    while next.is_digit() {
+      out = min(out * 10 + int64(next.code - '0'.code), 2147483647)
+      at += 1
+    }
+    return out.to_int() ?? 0
+  }
+
+  /// Takes a number that may have a sign, or gives `none` when no number follows.
+  mutating func signed() -> int? {
+    let start = at
+    let minus = take('-')
+    if !next.is_digit() {
+      at = start
+      return none
+    }
+    let size = number()
+    return if minus { -size } else { size }
+  }
+
+  /// Takes a decimal number such as `0.25` or `.5`. Everything after a second point is left out.
+  mutating func decimal() -> float {
+    let whole = digits()
+    let part = if take('.') { digits() } else { "" }
+    while next.is_digit() || next == '.' { at += 1 }
+    return float.parse("0$whole.${part}0") ?? 0.0
+  }
+
+  mutating func digits() -> string {
+    let start = at
+    while next.is_digit() { at += 1 }
+    return string.from_chars(chars.slice(start, at))
+  }
+
+  /// Takes `x,y` when both follow.
+  mutating func pair() -> (int, int)? {
+    let start = at
+    if let x = signed() {
+      if take(',') {
+        if let y = signed() { return (x, y) }
+      }
+    }
+    at = start
+    return none
+  }
+}
+
+/// The number at the start of a text, and 0 when there is none.
+export func number_in(text: string) -> int {
+  var reader = Reader.over(text.trim())
+  return reader.signed() ?? 0
+}
+
+/// The decimal number at the start of a text, and 0 when there is none.
+export func decimal_in(text: string) -> float {
+  var reader = Reader.over(text.trim())
+  let minus = reader.take('-')
+  let size = reader.decimal()
+  return if minus { -size } else { size }
+}
+
+/// Takes `8x6` from the front: the width and the height, which is the width when it is missing.
+export func size_at_front(text: string) -> (int, int, Reader) {
+  var reader = Reader.over(text)
+  let width = reader.number()
+  let height = if reader.take('x') { reader.number() } else { width }
+  return (width, height, reader)
+}
+
+test "reads numbers, pairs and signs" {
+  var reader = Reader.over("12,-3;x4")
+  expect reader.pair() == (12, -3)
+  expect reader.take(';')
+  expect !reader.take(';')
+  expect reader.pair() == none
+  expect reader.next == 'x'
+  reader.skip()
+  expect reader.number() == 4
+  expect reader.is_done
+  expect reader.number() == 0
+}
+
+test "a number that is too large becomes the largest one" {
+  expect number_in("99999999999999999999") == 2147483647
+  expect number_in(" 15 points") == 15
+  expect number_in("none") == 0
+}
+
+test "one number is a square" {
+  let (w, h, rest) = size_at_front("7w")
+  expect w == 7 && h == 7
+  expect rest.next == 'w'
+  let (a, b, _) = size_at_front("8x")
+  expect a == 8 && b == 0
+}
+
+test "decimal numbers may be short" {
+  expect decimal_in("0.25") == 0.25
+  expect decimal_in(" .5") == 0.5
+  expect decimal_in("1.") == 1.0
+  expect decimal_in("-1") == -1.0
+  expect decimal_in("much") == 0.0
+  var reader = Reader.over("0.5.7a")
+  expect reader.decimal() == 0.5
+  expect reader.next == 'a'
+}

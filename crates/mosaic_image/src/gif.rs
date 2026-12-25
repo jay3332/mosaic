@@ -148,7 +148,7 @@ fn summarize(bytes: &[u8]) -> Result<Summary, Error> {
     while let Some(block) = blocks.next() {
         match block {
             Block::Control(control) => {
-                summary.has_alpha |= control.transparent.is_some() || control.dispose == 2
+                summary.has_alpha |= control.transparent.is_some() || control.dispose >= 2
             }
             Block::Loops(0) => summary.plays = 0,
             Block::Loops(n) => summary.plays = u32::from(n) + 1,
@@ -192,6 +192,7 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
 
 /// Walks through the frames.
 pub(crate) struct Frames {
+    size: (u32, u32),
     start: usize,
     at: usize,
     palette: Vec<u8>,
@@ -215,6 +216,7 @@ impl Frames {
         };
         Ok((
             Frames {
+                size,
                 start,
                 at: start,
                 palette,
@@ -243,11 +245,18 @@ impl Frames {
         Ok(Some(Patch {
             x: u32::from(picture.x),
             y: u32::from(picture.y),
-            pixels: decode_picture(&picture, &self.palette, control.transparent, options)?,
+            pixels: decode_picture(
+                &picture,
+                self.size,
+                &self.palette,
+                control.transparent,
+                options,
+            )?,
             duration_ms: u32::from(control.delay) * 10,
             dispose: match control.dispose {
                 2 => Dispose::Clear,
-                3 => Dispose::Restore,
+                // 4 isn't in the specification, but in files, and browsers take it for this.
+                3 | 4 => Dispose::Restore,
                 _ => Dispose::Keep,
             },
             blend: Blend::Over,
@@ -258,14 +267,23 @@ impl Frames {
 /// Decodes a picture. When its data ends early, the rows that are missing are left out.
 fn decode_picture(
     picture: &Picture<'_>,
+    canvas: (u32, u32),
     palette: &[u8],
     transparent: Option<u8>,
     options: &Options,
 ) -> Result<Pixels, Error> {
-    let (width, height) = (u32::from(picture.width), u32::from(picture.height));
-    if width == 0 || height == 0 {
+    let width = u32::from(picture.width);
+    // What is outside of the canvas doesn't matter. In interlaced pictures, the rows are in another order.
+    let visible_width = width.min(canvas.0.saturating_sub(picture.x.into()));
+    let visible = u32::from(picture.height).min(canvas.1.saturating_sub(picture.y.into()));
+    if visible_width == 0 || visible == 0 {
         return Ok(Pixels::default());
     }
+    let height = if picture.interlaced {
+        u32::from(picture.height)
+    } else {
+        visible
+    };
     check_size(width, height, options)?;
     let mut data = crate::reserved(picture.data.len())?;
     let mut parts = picture.data;
@@ -301,10 +319,13 @@ fn decode_picture(
         colors[usize::from(i)] = [0; 4];
     }
 
-    let mut pixels: Vec<[u8; 4]> = crate::zeroed(width as usize * rows)?;
+    let shown_rows = rows.min(visible as usize);
+    let shown = visible_width as usize;
+    let mut pixels: Vec<[u8; 4]> = crate::zeroed(shown * shown_rows)?;
     let stored_rows = indices.chunks(width as usize);
     let mut draw = |y: usize, row: &[u8]| {
-        for (p, &i) in pixels[y * width as usize..].iter_mut().zip(row) {
+        let place = pixels.chunks_exact_mut(shown).nth(y).unwrap_or_default();
+        for (p, &i) in place.iter_mut().zip(row) {
             *p = colors[usize::from(i)];
         }
     };
@@ -317,8 +338,8 @@ fn decode_picture(
         stored_rows.enumerate().for_each(|(y, row)| draw(y, row));
     }
     Ok(Pixels {
-        width,
-        height: rows as u32,
+        width: visible_width,
+        height: shown_rows as u32,
         data: pixels.into_flattened(),
     })
 }
@@ -367,9 +388,10 @@ fn decompress(data: &[u8], code_size: u8, limit: usize) -> Result<Vec<u8>, Error
         if let Some((start, len)) = last.filter(|_| next < CODES) {
             strings[next] = (start as u32, len as u32 + 1);
             next += 1;
-            if next == 1 << width && width < 12 {
-                width += 1;
-            }
+        }
+        // Not only after a new code: with a code size of 1, the first ones have more bits already.
+        if next == 1 << width && width < 12 {
+            width += 1;
         }
         let start = out.len();
         out.try_reserve(CODES).map_err(|_| Error::OutOfMemory)?;

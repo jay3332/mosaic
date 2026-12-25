@@ -1,0 +1,114 @@
+//! What a player can set, as a list that one dialog shows for every game: the parameters of a new
+//! game, and the preferences.
+
+/// One thing to set. `word` is what it is called in a file of preferences.
+export struct Setting {
+  name: string
+  value: Value
+  word: string = ""
+}
+
+export enum Value {
+  case text(string)
+  case flag(bool)
+  case choice(List<Option>, picked: int)
+}
+
+/// One of the values of a choice, with its word for the file.
+export struct Option { name: string, word: string = "" }
+
+export extend Setting {
+  computed as_text: string = if let .text(t) = value { t } else { "" }
+  computed is_on: bool = if let .flag(on) = value { on } else { false }
+  computed picked: int = if let .choice(_, i) = value { i } else { 0 }
+}
+
+/// The preferences as lines such as `snap-to-grid=true`.
+export func written(settings: List<Setting>) -> string {
+  let lines = settings.map(s => {
+    let value = match s.value {
+      case text(t) => t.replace("\n", "\n ")
+      case flag(on) => if on { "true" } else { "false" }
+      case choice(options, i) => options[i].word
+    }
+    return "${s.word}=$value\n"
+  })
+  return lines.join("")
+}
+
+export enum PreferenceError {
+  case partial_line
+  case no_equals
+  case not_a_flag
+  case unknown_choice
+
+  computed message: string = match self {
+    case partial_line => "Partial line at end of preferences file"
+    case no_equals => "Expected '=' after keyword"
+    case not_a_flag => "Value for boolean was not 'true' or 'false'"
+    case unknown_choice => "Invalid value for enumeration"
+  }
+}
+
+/// Reads the lines over the settings that are there. Words that nobody knows are left out: they
+/// come from another version.
+export func read(text: string, over: List<Setting>) -> Result<List<Setting>, PreferenceError> {
+  var out = over
+  // A line break before a space belongs to the value.
+  let lines = text.replace("\n ", "\r").split("\n")
+  for (n, line) in lines.enumerated() {
+    if line == "" || line.starts_with("#") { continue }
+    let equals = line.index_of("=") else {
+      return .error(if n == lines.count - 1 { .partial_line } else { .no_equals })
+    }
+    let value = line.slice(equals + 1).replace("\r", "\n")
+    let i = over.find_index(s => s.word == line.slice(0, equals)) else { continue }
+    match out[i].value {
+      case text => out[i].value = .text(value)
+      case flag {
+        if value != "true" && value != "false" { return .error(.not_a_flag) }
+        out[i].value = .flag(value == "true")
+      }
+      case choice(options, _) {
+        let picked = options.find_index(o => o.word == value) else { return .error(.unknown_choice) }
+        out[i].value = .choice(options, picked: picked)
+      }
+    }
+  }
+  return .ok(out)
+}
+
+const examples: List<Setting> = [
+  Setting(name: "Snap points to a grid", value: .flag(false), word: "snap-to-grid"),
+  Setting(
+    name: "Display style for vertices",
+    value: .choice(
+      [Option(name: "Circles", word: "circle"), Option(name: "Numbers", word: "number")],
+      picked: 0,
+    ),
+    word: "vertex-style",
+  ),
+  Setting(name: "Name", value: .text("a\nb"), word: "name"),
+]
+
+test "preferences come back from their lines" {
+  let text = written(examples)
+  expect text == "snap-to-grid=false\nvertex-style=circle\nname=a\n b\n"
+  expect read(text, examples) == .ok(examples)
+  let changed = read("# mine\n\nvertex-style=number\nsnap-to-grid=true", examples)
+  if let .ok(settings) = changed {
+    expect settings[0].is_on
+    expect settings[1].picked == 1
+    expect settings[2].as_text == "a\nb"
+  } else {
+    expect false
+  }
+}
+
+test "words of other versions are left out, and wrong values are told" {
+  expect read("colour=red\n", examples) == .ok(examples)
+  expect read("snap-to-grid=yes\n", examples) == .error(.not_a_flag)
+  expect read("vertex-style=square\n", examples) == .error(.unknown_choice)
+  expect read("snap-to-grid\n", examples) == .error(.no_equals)
+  expect read("snap", examples) == .error(.partial_line)
+}

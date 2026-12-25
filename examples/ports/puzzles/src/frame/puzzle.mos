@@ -1,0 +1,166 @@
+//! What the frame asks of a game: the traits that take the place of `struct game`.
+//!
+//! A game has three types. Its parameters say how big and how hard. A position is what a move
+//! changes, so undo brings it back. The hand is what the player holds and undo leaves alone: the
+//! cursor, a drag that isn't done, and the preferences of the game.
+
+import frame.random.{Random}
+import frame.settings.{Setting}
+
+export trait Params {
+  static func standard() -> Self
+  /// The ones that the menu offers.
+  static func presets() -> List<Self>
+  /// For people, such as `8x8 Tricky`.
+  func title() -> string
+  /// Reads a text over these parameters, so that what it doesn't say stays.
+  func decoded(text: string) -> Self
+  /// As text. What matters only for making a puzzle is left out when it isn't `full`.
+  func encoded(full: bool) -> string
+  func settings() -> List<Setting>
+  func with_settings(settings: List<Setting>) -> Self
+  /// Why there can't be a game with these parameters. `full` when one has to be made.
+  func fault(full: bool) -> string?
+}
+
+/// What a solver says that only draws conclusions and never tries.
+export enum Verdict {
+  case impossible
+  /// There may be more than one solution, or it's too hard for this solver.
+  case open
+  case solved
+}
+
+/// A puzzle that was made: its description, and its solution as only this game reads it.
+export struct Invented { desc: string, solution: string }
+
+export struct About {
+  name: string
+  /// The name in game IDs, files and addresses.
+  word: string
+  /// What to do, in a few words.
+  short: string
+  /// The rules.
+  goal: string
+  /// The keys and the buttons with what they do.
+  controls: List<(string, string)>
+  /// True when the way to the solution is shown as a movement.
+  solves_slowly: bool = false
+}
+
+/// Where the pointer is, in pixels from the top left corner of the picture.
+export struct Spot {
+  x: int
+  y: int
+  /// How many pixels a tile has.
+  tile: int
+  /// A finger has no second button, so the games give it other ways.
+  finger: bool = false
+
+  /// The column and row of tiles that start at this pixel. They can lie outside of the grid.
+  func cell(start: int) -> (int, int) =
+    ((float(x - start) / float(tile)).floor(), (float(y - start) / float(tile)).floor())
+}
+
+export enum Way {
+  case up
+  case down
+  case left
+  case right
+
+  computed dx: int = match self {
+    case left => -1
+    case right => 1
+    case _ => 0
+  }
+
+  computed dy: int = match self {
+    case up => -1
+    case down => 1
+    case _ => 0
+  }
+}
+
+/// What the player does. A press is followed by drags and one release of the same button: the
+/// frame sees to it.
+export enum Input {
+  case press(PointerButton, Spot)
+  case drag(PointerButton, Spot)
+  case release(PointerButton, Spot)
+  case arrow(Way, shift: bool, control: bool)
+  case enter
+  case space
+  case tab(back: bool)
+  case letter(char)
+}
+
+/// What a game says to an input.
+export enum Reply {
+  /// It has no meaning for the game, so it may have one for the frame.
+  case unused
+  /// It has a meaning, but does nothing here.
+  case nothing
+  /// Only the hand changed.
+  case hand
+  /// A move, as text. Texts can be kept, saved and played again.
+  case move(string)
+}
+
+/// What is painted beside the position itself.
+export struct Scene<S, U> {
+  hand: U
+  /// The position before, while the way from there to this one is shown.
+  before: S? = none
+  /// False when the way goes back, because of undo.
+  forward: bool = true
+  /// How far the movement is, and how far the flash that says "solved".
+  moved: Duration = 0s
+  flashed: Duration = 0s
+}
+
+/// One position of a game. `P` are its parameters and `U` is its hand.
+export trait Puzzle<P, U> {
+  static func about() -> About
+
+  /// Makes a new puzzle.
+  static func invent(params: P, random: Random) -> Invented
+  /// Why a description can't be right, for one that came from somewhere else.
+  static func desc_fault(params: P, desc: string) -> string?
+  /// The first position. The description has no fault.
+  static func start(params: P, desc: string) -> Self
+
+  /// The move that solves this first position, seen from the position `now`. `known` is the
+  /// solution when the puzzle was made here.
+  func solve(now: Self, known: string?) -> Result<string, string>
+  /// The position after a move, or `none` for a text that is no move.
+  func after(move: string) -> Self?
+  /// Once it is solved it stays solved, whatever is moved after that.
+  func is_solved() -> bool
+  /// Whether `solve` has been used on the way here.
+  func was_helped() -> bool
+  /// What to say once it is over.
+  func ending() -> string? = if !is_solved() { none } else if was_helped() { "Auto-solved" } else { "Solved" }
+
+  /// A new hand. The seed is for games that need chance while they are played.
+  func hand(seed: string) -> U
+  func press(hand: U, input: Input) -> (U, Reply)
+  /// The hand when the position becomes `to`, for whatever reason.
+  func let_go(hand: U, to: Self) -> U = hand
+  /// The part of the hand that is saved with a game, and back.
+  func hand_text(hand: U) -> string? = none
+  func with_hand_text(hand: U, text: string) -> U = hand
+  func preferences(hand: U) -> List<Setting> = []
+  func with_preferences(hand: U, settings: List<Setting>) -> U = hand
+
+  /// How long the way to another position is shown.
+  func motion(hand: U, to: Self, forward: bool) -> Duration = 0s
+  /// How long the picture flashes when `to` is reached.
+  func flash(to: Self) -> Duration = 0s
+  /// Width and height of the picture, counted in tiles.
+  func extent() -> (float, float)
+  func picture(scene: Scene<Self, U>) -> View
+  /// One line below the picture.
+  func status(hand: U) -> string = ""
+  /// The position as text for a letter, if the game has a way to write it.
+  func text() -> string? = none
+}

@@ -275,3 +275,18 @@ func own() -> string {
   return "${counter?.n ?? -1}"
 }
 const t5 = eq(own(), "14")
+
+## what changes behind `?.` while something is waited for
+struct Page { count: int = 0, name: string = "" }
+async func load() -> int { return 1 }
+component App {
+  state page: Page? = none
+  async func bad() { page?.count += await load() }
+  async func good() { page?.count = await load() }
+  async func better() { let more = await load(); page?.count += more }
+  async func own() { var mine: Page? = Page(); mine?.count += await load(); print("${mine?.count ?? 0}") }
+  Button(on click { bad(); good(); better(); own() }) { "go" }
+}
+>> warning async.old_value 5:22 `page?.count`: `page?.count` is read here, before the `await`, so what changes it while this waits is lost
+>>   5:37 `await load()`: this waits
+>>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`

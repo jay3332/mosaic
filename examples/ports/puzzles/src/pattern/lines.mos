@@ -1,0 +1,191 @@
+//! One row or column of Pattern: what the numbers say about it, and whether they can still be right.
+
+import frame.random.{Random}
+
+export enum Shade {
+  case unknown
+  case black
+  case white
+}
+
+/// The lengths of the black runs, or `none` as long as something is unknown.
+export func runs(line: List<Shade>) -> List<int>? {
+  if line.contains(.unknown) { return none }
+  var out: List<int> = []
+  var is_open = false
+  for shade in line {
+    if shade != .black {
+      is_open = false
+    } else if is_open {
+      out[out.count - 1] += 1
+    } else {
+      out.push(1)
+      is_open = true
+    }
+  }
+  return out
+}
+
+/// What is the same in every way to lay these runs over the line. The line comes back unchanged
+/// when there is no way at all.
+///
+/// The original tries the ways one after the other and cuts off what it has seen. This goes over the
+/// line once from the end, to see which runs still fit behind each place, and once from the start.
+export func concluded(line: List<Shade>, clues: List<int>) -> List<Shade> {
+  let count = line.count
+  // `fits[run][at]` is true when this run and the ones after it have room from here to the end.
+  // There is one place more behind the end, because a run there needs no gap after it.
+  var fits = List.filled(clues.count + 1, List.filled(count + 2, false))
+  for at in (0..count + 1).reversed() {
+    fits[clues.count][at] = at >= count || (line[at] != .black && fits[clues.count][at + 1])
+  }
+  let has_room = (at: int, length: int) =>
+    at + length <= count
+    && (at..<at + length).all(i => line[i] != .white)
+    && (at + length == count || line[at + length] != .black)
+  for run in clues.indices.reversed() {
+    let length = clues[run]
+    for at in (0..<count).reversed() {
+      fits[run][at] =
+        (line[at] != .black && fits[run][at + 1]) || (has_room(at, length) && fits[run + 1][at + length + 1])
+    }
+  }
+
+  var can_be_black = List.filled(count, false)
+  var can_be_white = List.filled(count, false)
+  // The places where a run can be the next one, for one run after the other.
+  var starts = List.filled(count + 2, false)
+  starts[0] = true
+  for run in 0..clues.count {
+    var next = List.filled(count + 2, false)
+    for at in 0..<count {
+      if !starts[at] { continue }
+      if line[at] != .black && fits[run][at + 1] {
+        can_be_white[at] = true
+        starts[at + 1] = true
+      }
+      let length = clues.get(run) ?? 0
+      if length > 0 && has_room(at, length) && fits[run + 1][at + length + 1] {
+        for i in at..<at + length { can_be_black[i] = true }
+        if at + length < count { can_be_white[at + length] = true }
+        next[at + length + 1] = true
+      }
+    }
+    starts = next
+  }
+  return line.enumerated().map(l => {
+    let (at, shade) = l
+    return if can_be_black[at] == can_be_white[at] {
+      shade
+    } else if can_be_black[at] {
+      .black
+    } else {
+      .white
+    }
+  })
+}
+
+/// True when the finished runs can't be right.
+///
+/// This is weak on purpose. Asking whether the line can still be completed would tell the player
+/// about conclusions that weren't drawn yet. So only runs with white or the end on both sides count,
+/// and those without an unknown square between them have to be neighbors in the numbers, too.
+export func is_wrong(line: List<Shade>, clues: List<int>) -> bool {
+  // A run of nothing stands before the first number and after the last one. The first was met.
+  var next = 0
+  var together = 1
+  var run: int? = none
+  for shade in [Shade.white].concat(line).concat([.white]) {
+    match shade {
+      case black => if let length = run { run = length + 1 }
+      case unknown {
+        run = none
+        together = 0
+      }
+      case white {
+        let length = run ?? 0
+        if length > 0 {
+          let at = place(clues, next, together, length) else { return true }
+          next = at + 1
+          together += 1
+        }
+        run = 0
+      }
+    }
+  }
+  return place(clues, next, together, 0) == none
+}
+
+/// Where a run of this length can be in the numbers, together with the runs right before it. That
+/// may move those, too: after 1 and then 2 in the numbers 1 1 2, the 1 was the second one.
+func place(clues: List<int>, from: int, together: int, length: int) -> int? {
+  let clue = (i: int) => if i < 0 || i >= clues.count { 0 } else { clues[i] }
+  return (from..clues.count).find(
+    at => clue(at) == length && (0..<together).all(i => clue(at - i - 1) == clue(from - i - 1)),
+  )
+}
+
+/// A line as text, for the tests: `#` is black, `.` is white, and everything else is unknown.
+func line(text: string) -> List<Shade> = text.chars().map(c => match c {
+  case '#' => .black
+  case '.' => .white
+  case _ => .unknown
+})
+
+test "runs" {
+  expect runs(line("##.#..###")) == [2, 1, 3]
+  expect runs(line("....")) == []
+  expect runs(line("##?")) == none
+}
+
+test "conclusions" {
+  expect concluded(line("     "), [3]) == line("  #  ")
+  expect concluded(line("     "), [3, 1]) == line("###.#")
+  expect concluded(line("     "), []) == line(".....")
+  expect concluded(line("     "), [5]) == line("#####")
+  expect concluded(line("#    "), [2]) == line("##...")
+  expect concluded(line("  .  "), [2, 1]) == line("##.  ")
+  expect concluded(line("     "), [1]) == line("     ")
+  // There is no way, so nothing follows.
+  expect concluded(line("#.#  "), [2]) == line("#.#  ")
+}
+
+/// All lines of this length.
+func all_lines(length: int) -> List<List<Shade>> {
+  var out: List<List<Shade>> = [[]]
+  for _ in 0..<length {
+    out = out.flat_map(l => [l.concat([.black]), l.concat([.white])])
+  }
+  return out
+}
+
+test "conclusions are what all ways have in common" {
+  let lines = all_lines(6)
+  var random = Random.from("lines")
+  for _ in 0..<300 {
+    let end = lines[random.upto(lines.count)]
+    var known = end
+    for i in 0..<6 {
+      if random.upto(2) == 0 { known[i] = .unknown }
+    }
+    let clues = runs(end) ?? []
+    let ways = lines.filter(l => runs(l) == clues && l.zip(known).all(s => s.1 == .unknown || s.0 == s.1))
+    let common = (0..<6).map(i => if ways.all(w => w[i] == ways[0][i]) { ways[0][i] } else { Shade.unknown })
+    expect concluded(known, clues) == common
+  }
+}
+
+test "a line is wrong when its finished runs don't fit" {
+  expect !is_wrong(line("       "), [1, 1, 2])
+  expect !is_wrong(line(".#.#.##"), [1, 1, 2])
+  expect is_wrong(line(".#.##.#"), [1, 1, 2])
+  // The first run may be the second number when something before it isn't known.
+  expect !is_wrong(line("  .#.##"), [1, 1, 2])
+  expect is_wrong(line("...#.##"), [1, 1, 2])
+  expect is_wrong(line(" .###. "), [1, 1, 2])
+  // The end counts as white.
+  expect is_wrong(line("    .#"), [1, 2])
+  expect !is_wrong(line("     #"), [1, 2])
+  // It says nothing about what only a conclusion shows.
+  expect !is_wrong(line("## ####"), [3, 3])
+}

@@ -103,11 +103,12 @@ typedef struct mos_part {
     double f;
   } as;
 } mos_part;
-enum { MOS_PART_STR, MOS_PART_INT, MOS_PART_UINT, MOS_PART_FLOAT, MOS_PART_RATIO, MOS_PART_CHAR, MOS_PART_BOOL, MOS_PART_PX, MOS_PART_FR, MOS_PART_DEG, MOS_PART_MS, MOS_PART_BYTES };
+enum { MOS_PART_STR, MOS_PART_INT, MOS_PART_UINT, MOS_PART_FLOAT, MOS_PART_RATIO, MOS_PART_CHAR, MOS_PART_BOOL, MOS_PART_PX, MOS_PART_FR, MOS_PART_DEG, MOS_PART_MS, MOS_PART_BYTES, MOS_PART_FLOAT32 };
 #define MOS_S(x) {MOS_PART_STR, {.s = (x)}}
 #define MOS_I(x) {MOS_PART_INT, {.i = (x)}} // int and smaller, int64
 #define MOS_U(x) {MOS_PART_UINT, {.u = (x)}}
-#define MOS_F(x) {MOS_PART_FLOAT, {.f = (x)}} // float, float32
+#define MOS_F(x) {MOS_PART_FLOAT, {.f = (x)}}
+#define MOS_F32(x) {MOS_PART_FLOAT32, {.f = (x)}}
 #define MOS_C(x) {MOS_PART_CHAR, {.u = (x)}}
 #define MOS_B(x) {MOS_PART_BOOL, {.u = (x)}}
 #define MOS_RATIO(x) {MOS_PART_RATIO, {.f = (x)}}

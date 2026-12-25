@@ -101,6 +101,17 @@ impl Screen {
         }
     }
 
+    /// Lets the terminal forget all pictures.
+    pub(super) fn drop_pictures(&mut self) {
+        for (number, picture) in (1..).zip(&mut self.pictures.shown) {
+            if std::mem::take(&mut picture.sent) {
+                self.out.text("\x1b_Ga=d,d=I,q=2,i=");
+                self.out.number(number);
+                self.out.text("\x1b\\");
+            }
+        }
+    }
+
     /// Sends a cell with a part of a picture, or notes it for [`place_pictures`](Self::place_pictures).
     pub(super) fn send_part(&mut self, x: i32, y: i32, cell: &Cell, parts: &mut Vec<(u8, IRect)>) {
         let (number, row, column) = text::picture_parts(cell.text);
