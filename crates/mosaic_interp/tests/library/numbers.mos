@@ -207,3 +207,33 @@ test "a float32 has its own shortest text" {
   let wide: float = part
   expect "$wide" == "37.77777862548828"
 }
+
+test "a product and a sum that are rounded once" {
+  expect 0.1.multiply_add(10.0, -1.0) == 5.551115123125783e-17 && 0.1 * 10.0 - 1.0 == 0.0
+  let tenth: float32 = 0.1
+  expect tenth.multiply_add(10.0, -1.0) == 1.4901161193847656e-8 && tenth * 10.0 - 1.0 == 0.0
+  // Each sum is a little less than halfway from the last number to the next one, which rounding twice would give for most.
+  for (x, y, z) in [
+    (1.4901161207725444e-8, 7.450580589984934e-9, 1.0000000000000002),
+    (3.054936366344736e-151, 1.5274681803272367e-151, 4.203045684529538e-286),
+    (2.222758751555183e-162, 1.111379373707486e-162, 5e-324),
+    (2.222758751555183e-162, 1.111379373707486e-162, 2.225073858507201e-308),
+    (9.98959537031471e145, 9.98959535170764e145, 1.7976931348623157e308),
+  ] {
+    expect x.multiply_add(y, z) == z && (-x).multiply_add(y, -z) == -z
+  }
+  for (x, y, z) in [
+    (0.00024414065410383046, 0.00024414059589616954, 1.0000001192092896),
+    (8.881785255792436e-16, 8.881783138210068e-16, 1.3234891378570253e-23),
+    (2.6469782757140506e-23, 2.6469776446253265e-23, 1.401298464324817e-45),
+    (2251800082120704.0, 4503599090499584.0, 3.4028234663852886e38),
+  ] {
+    let (a, b, c) = (x.to_float32(), y.to_float32(), z.to_float32())
+    expect a.multiply_add(b, c) == c && (-a).multiply_add(b, -c) == -c
+  }
+  // The product alone would be too large.
+  expect 1e308.multiply_add(2.0, -1e308) == 1e308 && 1e200.multiply_add(1e200, -1e300) == float.infinity
+  expect 1e200.multiply_add(1e200, -float.infinity) == -float.infinity
+  expect (0.0 / 0.0).multiply_add(1.0, 1.0).is_nan() && float.infinity.multiply_add(0.0, 1.0).is_nan()
+  expect 3.0.multiply_add(0.0, 2.0) == 2.0 && 3.0.multiply_add(2.0, 0.0) == 6.0 && 3.0.multiply_add(2.0, -6.0) == 0.0
+}

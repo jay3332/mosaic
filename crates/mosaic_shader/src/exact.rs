@@ -16,6 +16,7 @@ const SAME: &[&str] = &[
     "float32.compare",
     "float32.exp",
     "float32.floored",
+    "float32.multiply_add",
     "float32.pow",
     "float32.sin",
     "float32.sqrt",

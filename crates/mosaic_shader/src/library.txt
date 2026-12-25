@@ -418,6 +418,132 @@ float mo_hypot(float a, float b) {
   return most * native_sqrt(1.0 + (part * part));
 }
 
+// 64 bits.
+struct mo_Long { uint h; uint l; };
+
+// The number without its last `n` bits, at most 63. The last one that stays is 1 if one of those was, because rounding asks for that.
+mo_Long mo_cut(uint h, uint l, uint n) {
+  mo_Long r;
+  r.h = h;
+  r.l = l;
+  uint by = n;
+  uint lost = 0u;
+  if (by >= 32u) {
+    lost = l;
+    r.l = h;
+    r.h = 0u;
+    by = by - 32u;
+  }
+  if (by > 0u) {
+    lost = lost | (r.l << (32u - by));
+    r.l = (r.l >> by) | (r.h << (32u - by));
+    r.h = r.h >> by;
+  }
+  if (lost != 0u) { r.l = r.l | 1u; }
+  return r;
+}
+
+// `a * b + c`, rounded once. In GLSL, WGSL and HLSL `fma` may round twice, so this computes with whole numbers: the product has 48 bits, and
+// of what is smaller, only 64 count.
+float mo_multiply_add(float a, float b, float c) {
+  uint x = native_as_uint(a);
+  uint y = native_as_uint(b);
+  uint z = native_as_uint(c);
+  uint negative = (x ^ y) & 2147483648u;
+  bool differs = ((x ^ y) ^ z) >= 2147483648u;
+  x = x & 2147483647u;
+  y = y & 2147483647u;
+  z = z & 2147483647u;
+  if ((x >= 2139095040u) || (y >= 2139095040u)) { return (a * b) + c; }
+  if ((z >= 2139095040u) || (((x == 0u) || (y == 0u)) && (z != 0u))) { return c; }
+  if ((x == 0u) || (y == 0u)) {
+    if (differs) { return 0.0; }
+    return mo_float(negative);
+  }
+  // As a `float`, a number that is too small for a first bit gets one.
+  int xe = int(x >> 23u);
+  if (xe == 0) {
+    x = native_as_uint(float(x));
+    xe = int(x >> 23u) - 149;
+  }
+  int ye = int(y >> 23u);
+  if (ye == 0) {
+    y = native_as_uint(float(y));
+    ye = int(y >> 23u) - 149;
+  }
+  int ze = int(z >> 23u);
+  x = (x & 8388607u) | 8388608u;
+  y = (y & 8388607u) | 8388608u;
+  z = z & 8388607u;
+  if (ze == 0) {
+    ze = 1;
+  } else {
+    z = z | 8388608u;
+  }
+  uint x1 = x >> 12u;
+  uint y1 = y >> 12u;
+  uint x0 = x & 4095u;
+  uint y0 = y & 4095u;
+  uint middle = ((x1 * y0) + (x0 * y1)) + ((x0 * y0) >> 12u);
+  uint bottom = x * y;
+  // Both with 62 bits, where the last one is worth 2^(e - 150).
+  mo_Long p;
+  p.h = (((x1 * y1) + (middle >> 12u)) << 6u) | ((bottom >> 18u) & 63u);
+  p.l = bottom << 14u;
+  mo_Long q;
+  q.h = z << 6u;
+  q.l = 0u;
+  int e = (xe + ye) - 164;
+  int apart = (ze - 38) - e;
+  if (apart > 0) {
+    e = ze - 38;
+    if (apart > 63) { apart = 63; }
+    p = mo_cut(p.h, p.l, uint(apart));
+  } else {
+    if (apart < -63) { apart = -63; }
+    q = mo_cut(q.h, q.l, uint(-apart));
+  }
+  uint h = p.h + q.h;
+  uint l = p.l + q.l;
+  if (differs) {
+    if ((p.h < q.h) || ((p.h == q.h) && (p.l < q.l))) {
+      negative = negative ^ 2147483648u;
+      h = q.h - p.h;
+      l = q.l - p.l;
+      if (q.l < p.l) { h = h - 1u; }
+    } else {
+      h = p.h - q.h;
+      l = p.l - q.l;
+      if (p.l < q.l) { h = h - 1u; }
+    }
+  } else if (l < p.l) {
+    h = h + 1u;
+  }
+  if (h == 0u) {
+    if (l == 0u) { return 0.0; }
+    h = l;
+    l = 0u;
+    e = e - 32;
+  }
+  // The place of the first bit: without the bits that follow another one, no `float` is rounded up to the next power of two.
+  int first = int(native_as_uint(float(h - (h & (h >> 1u)))) >> 23u) - 127;
+  // Two bits more than there will be. Below 1.2e-38 there are fewer.
+  int away = first + 9;
+  if (away < (1 - e)) { away = 1 - e; }
+  e = e + away;
+  if (e >= 255) { return mo_float(negative | 2139095040u); }
+  if (away > 65) { away = 65; }
+  mo_Long r = mo_cut(h, l, uint(away - 2));
+  uint bits = (uint(e - 1) << 23u) + (r.l >> 2u);
+  if (((r.l & 3u) + (bits & 1u)) > 2u) { bits = bits + 1u; }
+  return mo_float(negative | bits);
+}
+
+// The same where the language promises that.
+float mo_multiply_add_once(float a, float b, float c) {
+  return native_fma(a, b, c);
+}
+
 // Colors: `mosaic_ir::const_intrinsics::color` with 32 bits and the functions that the graphics card has for powers. A channel can be off
 // by one, where the exact value is close to the middle between two.
 struct mo_Lab { float l; float a; float b; };

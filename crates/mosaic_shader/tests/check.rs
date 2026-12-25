@@ -337,6 +337,14 @@ func half(a: float32) -> float32 = a * 0.5
             false,
             "it(a: float32) -> float32 = (float(a) * 3.0 + 0.1).to_float32()",
         ),
+        (
+            true,
+            "it(a: float32, b: float32) -> float32 = a.multiply_add(b, 0.1)",
+        ),
+        (
+            false,
+            "it(a: float32, b: float32) -> float = float(a).multiply_add(float(b), 0.5)",
+        ),
         // What is made of constants has 64 bits there too, but only until it meets something else.
         (
             true,

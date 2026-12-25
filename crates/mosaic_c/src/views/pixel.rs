@@ -24,6 +24,7 @@ const NATIVE: &[(&str, &str)] = &[
     ("__fsqrt_rn", "sqrtf"),
     ("__mulhi", "mos_mul_high"),
     ("__uint_as_float", "mos_f32_from_bits"),
+    ("fmaf", "mos_fmaf"),
 ];
 
 /// What a shader asks for with `run`, and which function of the library gives it.

@@ -510,3 +510,10 @@ export func constant_numbers(a: int) -> (float, float, float32, float32, float32
 }
 export func constant_part(a: float32) -> (float32, float) = (a + part * 3.0, float(part) - 0.1)
 export func constant_comparisons(a: int) -> (bool, bool, bool) = (large > 16777216.0 && a > 0, 0.1 + 0.2 == 0.3 || a > 0, large != 16777216.0 && a > 1)
+
+// Rounded once, which `a * b + c` isn't.
+
+export func fused(a: float32, b: float32, c: float32) -> float32 = a.multiply_add(b, c)
+export func fused_rest(a: float32, b: float32) -> float32 = a.multiply_add(b, -(a * b))
+export func fused_polynomial(a: float32) -> float32 = a.multiply_add(0.1, 0.7).multiply_add(a, -0.3).multiply_add(a, 1.1)
+export func near_fused(a: float, b: float, c: float) -> float = a.multiply_add(b, c)

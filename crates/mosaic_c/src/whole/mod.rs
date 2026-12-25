@@ -7,7 +7,7 @@ use std::path::Path;
 use std::{error, fmt};
 
 use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
-use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, mono, opt};
+use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, intrinsics, mono, opt};
 
 pub use library::{Front, Library};
 
@@ -198,7 +198,7 @@ fn translate_tests(
         ..mono::MonoOptions::app()
     };
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
-    let mut program = opt::opt(program, &level(options));
+    let mut program = improved(program, options);
     let tests = crate::testing::prepare(&mut program);
     let output = generate_program(&program, sources, options, Roots::tests_of(tests));
     if !output.problems.is_empty() {
@@ -297,7 +297,7 @@ pub fn translate_library(
         ..mono::MonoOptions::app()
     };
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
-    let mut program = opt::opt(program, &level(options));
+    let mut program = improved(program, options);
     let find = |path: &Symbol| {
         program
             .comps
@@ -371,7 +371,17 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
         None => mono::MonoOptions::default(),
     };
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
-    Ok(opt::opt(program, &level(options)))
+    Ok(improved(program, options))
+}
+
+/// Runs the optimizer, after the functions that the C library has are left to it. That of MinGW may round `fma` twice, and WebAssembly has no
+/// instruction for it.
+fn improved(mut program: Program, options: &Options) -> Program {
+    let system = options.target.system;
+    if !matches!(system, System::Wasm | System::Windows { gnu: true }) {
+        intrinsics::leave_to_machine(&mut program);
+    }
+    opt::opt(program, &level(options))
 }
 
 fn level(options: &Options) -> opt::OptOptions {

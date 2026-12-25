@@ -113,6 +113,10 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
         ("float.truncate", [Float(f)]) => whole(c::truncate(*f)),
         ("float.floored", [Float(f)]) => Ok(Float(f.floor())),
         ("float.sqrt", [Float(f)]) => Ok(Float(f.sqrt())),
+        ("float.multiply_add", [Float(a), Float(b), Float(c)]) => Ok(Float(a.mul_add(*b, *c))),
+        ("float32.multiply_add", [Float(a), Float(b), Float(c)]) => {
+            Ok(Float(f64::from((*a as f32).mul_add(*b as f32, *c as f32))))
+        }
         ("float.to_float32", [Float(f)]) => Ok(Float(f64::from(*f as f32))),
         ("float.fixed", [Float(f), Int(digits)]) => {
             text(c::fixed(*f, i32_of(*digits)?).ok_or(Stop::Trap)?)

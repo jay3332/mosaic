@@ -99,6 +99,11 @@ impl Language {
         self.passes_run()
     }
 
+    /// Whether `fma` rounds once. GLSL, WGSL and HLSL let it be a product and a sum.
+    pub(crate) const fn has_fma(self) -> bool {
+        self.passes_run()
+    }
+
     /// Whether compilers keep to the rules for NaN when they rewrite comparisons: with the options above, and because the devices for Metal turn
     /// its fast arithmetic off.
     pub(crate) const fn keeps_nan(self) -> bool {
@@ -140,6 +145,7 @@ impl Language {
             (Self::Cuda, "as_float") => "__uint_as_float".into(),
             (Self::Metal, "mulhi") => "mulhi".into(),
             (Self::Cuda, "mulhi") => "__mulhi".into(),
+            (Self::Metal, "fma") => "fma".into(),
             // Otherwise it depends on the options of the compiler how exact they are.
             (Self::Metal, name) => format!("precise::{name}"),
             (Self::Cuda, "abs") => "fabsf".into(),

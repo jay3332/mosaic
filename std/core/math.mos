@@ -136,10 +136,21 @@ export extend float {
     }
     return (x * x + y * y).sqrt()
   }
+  /// `self * b + c`, rounded once. A product and then a sum are rounded twice, and most processors take longer for them.
+  func multiply_add(b: float, c: float) -> float {
+    let size = (self * b).abs()
+    if size > 1e-270 && size < 1e290 && self.abs() < 1e290 && b.abs() < 1e290 && c.abs() < 1e290 {
+      let (sum, rest, last) = product_plus(self, b, c)
+      return nearest(sum, rest, last)
+    }
+    if !(self.abs() < float.infinity && b.abs() < float.infinity) || self == 0.0 || b == 0.0 { return self * b + c }
+    if !(c.abs() < float.infinity) { return c }
+    return if c == 0.0 { self * b } else { far_product_plus(self, b, c) }
+  }
 }
 
 /// `float32` has functions of its own where one `float` is precise enough on the way, so they need no pairs. They give the nearest `float32`
-/// for all but a few arguments in a billion.
+/// for all but a few arguments in a billion, and `multiply_add` for all.
 export extend float32 {
   /// Sine of an angle in radians.
   func sin() -> float32 {
@@ -205,6 +216,15 @@ export extend float32 {
     }
     return x.pow(exponent).to_float32()
   }
+  /// `self * b + c`, rounded once.
+  func multiply_add(b: float32, c: float32) -> float32 {
+    // The product is exact. If the sum is halfway between two `float32`, what it lost decides. After the largest one, 2^128 would come.
+    let (sum, lost) = plus(float(self) * float(b), float(c))
+    let near = sum.to_float32()
+    let rest = sum - float(near).clamp(-3.402823669209385e38, 3.402823669209385e38)
+    let next = (sum + rest).to_float32()
+    return if have_one_sign(rest, lost) && float(next) == sum + rest { next } else { near }
+  }
 }
 
 export extend deg {
@@ -263,6 +283,49 @@ func pairs_plus(a: (float, float), b: (float, float)) -> (float, float) {
 func pairs_times(a: (float, float), b: (float, float)) -> (float, float) {
   let (product, lost) = times(a.0, b.0)
   return plus(product, lost + (a.0 * b.1 + a.1 * b.0))
+}
+
+/// `a * b + c` as three numbers: the nearest one, what is left, and what is left of that.
+func product_plus(a: float, b: float, c: float) -> (float, float, float) {
+  let (product, lost) = times(a, b)
+  let (low, last) = plus(c, lost)
+  let (high, middle) = plus(product, low)
+  let (rest, least) = plus(middle, last)
+  let (sum, left) = plus(high, rest)
+  return (sum, left, least)
+}
+/// The number nearest to such three. That is `sum`, unless `rest` is half of the way to the next one, and `last` goes there too.
+func nearest(sum: float, rest: float, last: float) -> float {
+  let next = sum + rest * 2.0
+  return if have_one_sign(rest, last) && next - sum == rest * 2.0 { next } else { sum }
+}
+func have_one_sign(a: float, b: float) -> bool = (a > 0.0 && b > 0.0) || (a < 0.0 && b < 0.0)
+/// `a * b + c` for numbers of any size, rounded once. None of them is 0.
+func far_product_plus(a: float, b: float, c: float) -> float {
+  let (x, i) = split_exponent(a.abs())
+  let (y, j) = split_exponent(b.abs())
+  let (z, l) = split_exponent(c.abs())
+  // If one part is more than 2^200 times the other, that one only says to which side a half goes. So all is between 2^-200 and 2^201.
+  let k = max(i + j, l - 200)
+  let part = z * power_of_two(max(l - k, -200))
+  let is_below = (a < 0.0) != (b < 0.0)
+  let (sum, rest, last) = product_plus(x, y, if is_below == (c < 0.0) { part } else { -part })
+  if sum == 0.0 { return 0.0 }
+  let sign = if sum < 0.0 { -1.0 } else { 1.0 }
+  var result = nearest(sum, rest, last) * sign
+  if k < -800 {
+    // Below 2.2e-308, numbers are equally far apart. `large` is so large that the next number after it is that far.
+    let large = power_of_two(-1022 - k)
+    if sum * sign < large {
+      result = (sum * sign + large) - large
+      let half = sum * sign - result
+      if half.abs() * 9007199254740992.0 == large && have_one_sign(half, (rest + last) * sign) { result += half * 2.0 }
+    }
+    result = result * power_of_two(-300) * power_of_two(k + 300)
+  } else {
+    result = scaled(result, k)
+  }
+  return if is_below == (sum < 0.0) { result } else { -result }
 }
 
 /// 2 to the power `k`, for `k` from -1022 to 1023.

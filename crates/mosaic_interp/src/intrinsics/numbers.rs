@@ -17,7 +17,7 @@ macro_rules! math {
     };
 }
 
-/// `math.mos` in Rust, by the names of its functions.
+/// `math.mos` in Rust, by the names of its functions. The standard library of Rust says that `mul_add` rounds once on every system.
 const MATH: &Table = &[
     ("deg.cos", math!(cos_degrees)),
     ("deg.sin", math!(sin_degrees)),
@@ -28,10 +28,26 @@ const MATH: &Table = &[
     ("float.ln", math!(ln)),
     ("float.log10", math!(log10)),
     ("float.log2", math!(log2)),
+    (
+        "float.multiply_add",
+        Now(|_, a| {
+            Ok(a[0]
+                .as_float()
+                .mul_add(a[1].as_float(), a[2].as_float())
+                .into())
+        }),
+    ),
     ("float.pow", math!(pow, 2)),
     ("float.sin", math!(sin)),
     ("float.tan", math!(tan)),
     ("float32.exp", math!(exp_float32)),
+    (
+        "float32.multiply_add",
+        Now(|_, a| {
+            let [x, y, z] = [0, 1, 2].map(|i| a[i].as_float() as f32);
+            Ok(f64::from(x.mul_add(y, z)).into())
+        }),
+    ),
     ("float32.pow", math!(pow_float32, 2)),
     ("float32.sin", math!(sin_float32)),
 ];

@@ -14,9 +14,11 @@
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
+use crate::{FuncBody, Program};
+
 /// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
 /// functions, because a shader is made from what the optimizer leaves.
-pub const ON_CARDS: [&str; 13] = [
+pub const ON_CARDS: [&str; 15] = [
     "float.sin",
     "float.cos",
     "float.tan",
@@ -27,10 +29,24 @@ pub const ON_CARDS: [&str; 13] = [
     "float.pow",
     "float.cbrt",
     "float.hypot",
+    "float.multiply_add",
     "float32.sin",
     "float32.exp",
     "float32.pow",
+    "float32.multiply_add",
 ];
+
+/// Functions of the standard library with a body that is only for machines without an instruction for them.
+const ON_MACHINES: [&str; 2] = ["float.multiply_add", "float32.multiply_add"];
+
+/// Makes intrinsics of functions that the backend has, instead of their bodies.
+pub fn leave_to_machine(program: &mut Program) {
+    for func in &mut program.funcs {
+        if ON_MACHINES.contains(&func.name.as_str()) {
+            func.body = FuncBody::Intrinsic(func.name);
+        }
+    }
+}
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -73,9 +89,11 @@ const TOTAL: &[&str] = &[
     "duration_text",
     "encode",
     "float.floored",
+    "float.multiply_add",
     "float.parse",
     "float.sqrt",
     "float.to_float32",
+    "float32.multiply_add",
     "image.at",
     "image.bytes",
     "image.pixels",
