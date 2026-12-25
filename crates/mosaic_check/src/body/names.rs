@@ -165,6 +165,14 @@ impl<'a> Body<'_, 'a> {
         self.find(name).is_some()
     }
 
+    /// The member of the component that a name stands for by itself.
+    pub(super) fn member_here(&mut self, name: Symbol) -> Option<InstanceName> {
+        match self.find(name)? {
+            Named::Instance(member) => Some(member),
+            _ => None,
+        }
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;
@@ -726,6 +734,7 @@ impl<'a> Body<'_, 'a> {
         let what = match self.default_of {
             _ if name.name == "self" => "`self`".to_string(),
             Some(DefaultOf::Field(..)) => format!("the field `{}`", name.name),
+            Some(DefaultOf::Part(..)) => format!("the part `{}`", name.name),
             _ => format!("the parameter `{}`", name.name),
         };
         self.report(
@@ -756,6 +765,10 @@ impl<'a> Body<'_, 'a> {
             Some(DefaultOf::Field(id, _)) => {
                 let fields = &self.c.program.structs[id].fields;
                 fields.iter().any(|f| f.name == name)
+            }
+            Some(DefaultOf::Part(id, case, _)) => {
+                let parts = &self.c.program.enums[id].cases[case as usize].payload;
+                parts.iter().any(|(part, _)| *part == Some(name))
             }
             None => match self.comp().map(|comp| self.c.comps[comp].sort) {
                 Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {

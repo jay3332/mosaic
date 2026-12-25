@@ -224,7 +224,7 @@ impl Checker<'_> {
                 let mut parts = Vec::new();
                 for (i, case) in self.program.enums[id].cases.iter().enumerate() {
                     let written = ast.map_or(&[][..], |ast| &ast.cases[i].payload);
-                    let spans = (0..).map(|i| written.get(i).map(|(_, ty)| ty.span));
+                    let spans = (0..).map(|i| written.get(i).map(|part| part.ty.span));
                     parts.extend(case.payload.iter().map(|(_, ty)| *ty).zip(spans));
                 }
                 (parts, args)

@@ -586,3 +586,22 @@ component Main {
 >>   fix (likely): write `"https://example.org"`: 27:41 `example.org` -> `https://example.org`
 >> warning link.nowhere 28:40 `"about"`: `"about"` leads nowhere
 >>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+
+## positions need no key
+struct Task { name: string, done: bool }
+struct Own { computed indices: List<int> = [1, 2] }
+component A {
+  state tasks: List<Task> = []
+  computed odd: List<int> = tasks.indices.filter(i => i % 2 == 1)
+  Column {
+    for i in tasks.indices { Checkbox(tasks[i].name, value: bind tasks[i].done) }
+    for i in (tasks.indices) { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in 0..<tasks.count { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in odd { TextField(label: "$i", value: bind tasks[i].name) }
+    for i in Own().indices { TextField(label: "$i", value: bind tasks[i].name) }
+  }
+}
+>> view.key 10:5 `for i in odd`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
+>>   fix (likely): use `i` to tell the items apart: 10:17 `` -> ` key i`
+>> view.key 11:5 `for i in Own().indices`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
+>>   fix (likely): use `i` to tell the items apart: 11:27 `` -> ` key i`

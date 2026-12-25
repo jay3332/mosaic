@@ -122,7 +122,7 @@ impl<'a> Browser<'a> {
             "childNodes" => nodes(dom.children(id).to_vec()),
             "children" => nodes(elements().collect()),
             "firstElementChild" => self.node_or_null(elements().next()),
-            "lastElementChild" => self.node_or_null(elements().last()),
+            "lastElementChild" => self.node_or_null(elements().next_back()),
             "childElementCount" => V::int(elements().count()),
             "isConnected" => V::Bool(self.is_in_page(id)),
             "nodeType" => V::Num(match dom.what(id) {
