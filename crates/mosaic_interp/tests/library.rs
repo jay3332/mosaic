@@ -378,6 +378,11 @@ fn pointers_that_can_hover() {
 }
 
 #[test]
+fn states_that_may_not_be() {
+    check("tristate.mos", include_str!("library/tristate.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");
