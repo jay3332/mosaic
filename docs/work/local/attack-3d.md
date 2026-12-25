@@ -2,7 +2,7 @@
 Taken over by the Mac, 2026-12-25 19:51 UTC
 
 Status: ready
-Updated: 2026-12-25 20:04 UTC
+Updated: 2026-12-25 20:37 UTC
 Paths: `crates/mosaic_3d`
 
 Somebody read all of `mosaic_3d` line by line and listed 44 mistakes. The machine that had this branch corrected them and is off now, without a report. This one is written from its commits and from what the tests say on a Mac, so findings that may have been left out aren't named.
@@ -13,7 +13,7 @@ Somebody read all of `mosaic_3d` line by line and listed 44 mistakes. The machin
 
 | Commit | What it does | Test in the same commit |
 | --- | --- | --- |
-| `8df3a65f7` | Give shadows with few texels an edge instead of stopping the program |  |
+| `8df3a65f7` | Give shadows with few texels an edge instead of stopping the program. Only on the processor, see *For others* |  |
 | `d9990ce59` | Name a texture for everything that a shader could look at, as browsers want it |  |
 | `1a5f451f1` | Give meshes with 65,536 vertices large indices, because browsers keep one of the small ones for themselves |  |
 | `51f6d1923` | Paint shadows again if something went wrong after their texture got another size |  |
@@ -71,6 +71,8 @@ On an Apple M1 Max with Metal, with the shared branch of 18:50 UTC:
 
 The 6 scenes are 695, 1835, 1983, 2871, 3295 and 3478. In 2871, 40 rings are flattened into the same plane, and rounding says which is in front. In the others the edges of textures differ in single pixels.
 
+The first run on GitHub found that `packed.spv`, the shaders for Vulkan, didn't fit their text any more. So one line of `shadow.glsl` is as it was, see below.
+
 Not tested: models of Khronos (`MODELS`), and browsers.
 
 ## Questions
@@ -80,3 +82,5 @@ None.
 
 - `Model::from_gltf` refuses files that don't say their version, or another one than 2.
 - Colored glass that is behind itself could be right on cards too, with two colors for each pixel (*dual-source blending*). WebGL 2 only has that as an extension, so it is left as it is.
+- One line is left for whoever has the SDK of Vulkan, which this Mac doesn't: in `shadow.glsl`, `clamp(wide * h_depth, 1.0, limit)` should be `max(min(wide * h_depth, limit), 1.0)`, and then `ci/spirv.py` has to write
+  `packed.spv` anew. GLSL doesn't say what `clamp` gives if the limit is below 1, which it only is when a light has very few texels. On the processor, where this stopped the program, it is corrected (`8df3a65f7`).
