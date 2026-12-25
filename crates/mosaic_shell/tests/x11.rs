@@ -411,6 +411,13 @@ fn what_is_selected_goes_both_ways() {
             .success()
             .then(|| String::from_utf8(result.stdout).unwrap())
     };
+    // Only programs that have said so take part in it.
+    let mut other = x.probe(&[("PROBE_TOLD", "1")]);
+    other.tell("select mine");
+    other.tell("selected");
+    other.wait_for(&["notice Clipboard", "None"]);
+    assert_eq!(read("primary"), None);
+    drop(other);
     let long = "Größe 1234 ".repeat(60_000);
     let mut probe = x.probe(&[
         ("PROBE_TOLD", "1"),

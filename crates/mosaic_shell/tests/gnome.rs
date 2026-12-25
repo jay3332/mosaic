@@ -320,6 +320,8 @@ fn preferences_come_without_a_portal() {
     probe.wait_for(&["appearance", "dark: true", "high_contrast: true"]);
     set(&desk, "interface", "color-scheme", "default");
     probe.wait_for(&["appearance", "dark: false", "high_contrast: true"]);
+    set(&desk, "interface", "text-scaling-factor", "1.25");
+    probe.wait_for(&["appearance", "text_scale: 1.25"]);
     set(&desk, "wm.preferences", "button-layout", ":minimize,close");
     until("the buttons are on the other side", || {
         buttons(&mut desk, window, 480) == "....xx"
