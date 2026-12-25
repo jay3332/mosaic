@@ -52,6 +52,7 @@ export enum DateStyle {
   /// `2026`
   case year
 
+  /// Its place among the cases, from 0 on.
   computed number: int = match self {
     case short => 0
     case medium => 1
@@ -69,6 +70,7 @@ export enum DateStyle {
 
 /// A day, without a time or a time zone.
 export struct Date {
+  /// Such as 2026.
   year: int
   /// 1 to 12.
   month: int
@@ -105,6 +107,7 @@ export struct Date {
   static func month_name(month: int, length: TextLength = .long) -> string =
     month_text(month, length.number, Locale.current().tag)
 
+  /// Whether February has 29 days in this year.
   static func is_leap(year: int) -> bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
   /// How many days a month has.
@@ -140,9 +143,11 @@ export struct Date {
     return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468
   })
 
+  /// Which day of the week it is.
   computed weekday: Weekday = Weekday.cases[(day_number + 3).modulo(7)]
   /// `2026-03-31`, the same everywhere.
   computed iso: string = "${year.padded(4)}-${month.padded(2)}-${day.padded(2)}"
+  /// The first day of the same month.
   computed first_of_month: Date = Date(year, month, 1)
 
   /// As people write it: `Dec 24, 2026`, `24.12.2026`, `2026/12/24`.
@@ -155,6 +160,7 @@ export struct Date {
   func ago(today: Date, length: TextLength = .long) -> string =
     days_ago_text(year, month, day, today.year, today.month, today.day, length.number, Locale.current().tag)
 
+  /// The day this many days later, or earlier with less than 0.
   func plus_days(days: int) -> Date = Date.from_day_number(day_number + days)
   /// The same day some months later, or the last day of that month when it is shorter.
   func plus_months(months: int) -> Date {
@@ -174,6 +180,7 @@ export struct Time {
   hour: int
   /// 0 to 59.
   minute: int = 0
+  /// 0 to 59.
   second: int = 0
 
   /// The time at a moment, where clocks are `offset` from UTC.

@@ -4,7 +4,9 @@
 //! gives the same bits.
 
 export extend int {
+  /// The least number that an `int` can be.
   const least: int = -2147483648
+  /// The greatest number that an `int` can be.
   const greatest: int = 2147483647
 
   /// Parses a whole number with an optional sign. Gives `none` for anything else, including values out of range.
@@ -81,7 +83,9 @@ export extend int {
 }
 
 export extend int64 {
+  /// The least number that an `int64` can be.
   const least: int64 = -9223372036854775808
+  /// The greatest number that an `int64` can be.
   const greatest: int64 = 9223372036854775807
 
   /// Parses a whole number with an optional sign.
@@ -131,7 +135,9 @@ export extend uint64 {
 }
 
 export extend float {
+  /// Half a turn as an angle in radians, about 3.14159.
   const pi: float = 3.141592653589793
+  /// More than any other number, as `1.0 / 0.0` gives it.
   const infinity: float = 1.0 / 0.0
 
   /// Parses a decimal number, with an optional sign and exponent. `5.` and `.5` are numbers, too, as people type them.

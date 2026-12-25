@@ -5,6 +5,7 @@
 
 /// Why a text could not be read as a value.
 export struct JsonError {
+  /// What is wrong, for people.
   message: string
   /// Where in the value, such as `items.3.price`.
   path: string

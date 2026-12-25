@@ -34,22 +34,35 @@ export extend<E> TestView<E> {
 }
 
 export extend Found {
+  /// Presses it in the middle of the part that can be seen, with a mouse. If something is in front, the test fails.
   intrinsic func click()
+  /// Clicks twice in a row.
   intrinsic func double_click()
+  /// Moves the mouse there.
   intrinsic func hover()
   /// Replaces the text of a field.
   intrinsic func type(text: string)
+  /// Gives it the keyboard focus. If it can't have that, the test fails.
   intrinsic func focus()
+  /// Presses it in the middle, moves by this much in ten steps, and lets go.
   intrinsic func drag(by: Point)
+  /// Turns the wheel over it. More than `0px` in `y` is down.
   intrinsic func scroll(by: Point)
   /// Text inside it.
   intrinsic computed text: string
+  /// Its name for screen readers: the `label`, or the texts inside of a button, a link and the like.
   intrinsic computed label: string
+  /// What screen readers say as its value, such as the text of a field.
   intrinsic computed value: string
+  /// Whether it is on. Partly on is `false`.
   intrinsic computed checked: bool
+  /// Whether it is the chosen one.
   intrinsic computed selected: bool
+  /// Whether it can't be used, also because of a view around it.
   intrinsic computed disabled: bool
+  /// Whether it has the keyboard focus.
   intrinsic computed focused: bool
+  /// Its place in the window, and its size.
   intrinsic computed bounds: Rect
 }
 
@@ -59,20 +72,28 @@ export service TestClock for clock {
   property at: Instant = Instant(0.0)
   /// Lets time pass, running everything that was waiting for it in order.
   intrinsic func advance(time: Duration)
+  /// The time that it shows.
   intrinsic func now() -> Instant
+  /// Goes on when `advance` has let this much time pass.
   async intrinsic func sleep(time: Duration)
+  /// Goes on after 16ms of its time.
   async intrinsic func frame() -> Duration
+  /// Always `0s`.
   intrinsic func utc_offset(at: Instant) -> Duration
 }
 
 /// Remembers what happened, for functions that are given to the tested code.
 export service TestLog {
+  /// What was added, the oldest first.
   state lines: List<string> = []
+  /// Adds a line at the end.
   func add(line: string) { lines.push(line) }
 }
 
 /// `random` numbers that are the same every time.
 export service TestRandom for random {
+  /// Another number gives others.
   property seed: int = 1
+  /// 0 up to but not including 1.
   intrinsic func float() -> float
 }
