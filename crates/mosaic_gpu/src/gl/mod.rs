@@ -156,7 +156,8 @@ impl Gl {
     ///
     /// # Safety
     /// `find` must return null or a function of OpenGL by its name, for a context that is current now and whenever the
-    /// device is used or dropped.
+    /// device is used or dropped. The device remembers what is bound, so whoever else uses that context, such as a second
+    /// device, has to bind everything again afterwards.
     #[cfg(not(target_arch = "wasm32"))]
     pub unsafe fn load(find: &mut dyn FnMut(&CStr) -> *const c_void) -> Result<Self, String> {
         // SAFETY: the caller promises the same.
@@ -273,6 +274,9 @@ impl Gl {
         gl!(gl.glPixelStorei(c::UNPACK_ALIGNMENT, 1));
         gl!(gl.glEnable(c::SCISSOR_TEST));
         gl!(gl.glDisable(c::DITHER));
+        // What went wrong before doesn't matter here.
+        gl.read_errors();
+        (gl.lost, gl.error) = (false, 0);
         Ok(gl)
     }
 
