@@ -103,6 +103,9 @@ fn show(shots: &mut Shots) -> Result<(), Failure> {
         return Ok(());
     };
     let picture = shots.sheet_within(terminal.scale(), terminal.room());
+    if picture.places.iter().all(|place| place.is_blank) {
+        return Ok(());
+    }
     print(&terminal.show(&picture.pixels, &picture.png()))
 }
 

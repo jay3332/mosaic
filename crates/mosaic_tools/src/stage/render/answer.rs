@@ -3,9 +3,8 @@
 use std::path::PathBuf;
 
 use mosaic_base::json::Json;
-use mosaic_paint::IRect;
 
-use super::{Picture, Shot, Shots};
+use super::{Picture, Place, Shot, Shots};
 use crate::answer::{Answer, Exit};
 use crate::files::shown;
 use crate::report::count;
@@ -34,9 +33,7 @@ pub struct File {
     /// Whether it would be larger if there were room.
     pub is_smaller: bool,
     /// What is on it, by its number, and where.
-    pub shots: Vec<(usize, IRect)>,
-    /// For each of these, from which height in px on there is nothing, if that part was left out.
-    pub empty_below: Vec<Option<f32>>,
+    pub shots: Vec<(usize, Place)>,
 }
 
 impl File {
@@ -48,8 +45,7 @@ impl File {
             height: picture.pixels.height(),
             scale: picture.scale,
             is_smaller: picture.is_smaller,
-            shots: (first..).zip(picture.places.iter().copied()).collect(),
-            empty_below: picture.empty_below.clone(),
+            shots: (first..).zip(picture.places.iter().cloned()).collect(),
         }
     }
 
@@ -185,7 +181,8 @@ impl Answer for Rendered {
     fn text(&self, style: Style) -> String {
         let mut out: String = self.files.iter().map(|file| file.text(style)).collect();
         if self.files.len() == 1 && self.shots.len() > 1 {
-            let empty = match self.files[0].empty_below.iter().any(Option::is_some) {
+            let mut places = self.files[0].shots.iter().map(|(_, place)| place);
+            let empty = match places.any(|place| place.empty_below.is_some()) {
                 true => {
                     ". What is empty below the last view is left out, unless there is a `--scale`"
                 }
@@ -193,6 +190,26 @@ impl Answer for Rendered {
             };
             let pictures = count(self.shots.len(), "picture");
             out.push_str(&format!("{pictures} in it{empty}\n"));
+        }
+        let shots = || self.files.iter().flat_map(|file| &file.shots);
+        let has_columns = |(_, place): &&(usize, Place)| place.columns > 1;
+        if shots().any(|shot| has_columns(&shot)) {
+            out.push_str(
+                "What is too high to be read in one piece goes on in the next column, unless there is a `--scale`\n",
+            );
+        }
+        // A program that has stopped says more about it below.
+        let blank = shots()
+            .filter(|(shot, place)| place.is_blank && self.shots[*shot].notes.stop.is_none());
+        let blank: Vec<usize> = blank.map(|(shot, _)| *shot).collect();
+        if !blank.is_empty() {
+            let place = match blank.len() == self.shots.len() {
+                true => String::new(),
+                false => format!(" in {}", names(&blank, &self.shots)),
+            };
+            out.push_str(&format!(
+                "Nothing is to be seen{place}: all of it has one color\n"
+            ));
         }
         out.push_str(&self.problems(style));
         let mut rests: Vec<String> = Vec::new();
@@ -209,14 +226,14 @@ impl Answer for Rendered {
     fn json(&self) -> Json {
         let number = |number: f32| Json::from((f64::from(number) * 1000.0).round() / 1000.0);
         let views = |file: &File| {
-            let views = file.shots.iter().zip(&file.empty_below);
-            let views = views.map(|((shot, place), empty_below)| {
+            let views = file.shots.iter().map(|(shot, place)| {
                 let shot = &self.shots[*shot];
+                let (area, columns) = (place.area, place.columns);
                 let sides = [
-                    place.left,
-                    place.top,
-                    place.right - place.left,
-                    place.bottom - place.top,
+                    area.left,
+                    area.top,
+                    area.right - area.left,
+                    area.bottom - area.top,
                 ];
                 let sides = sides.map(|side| Json::from(f64::from(side)));
                 let mut fields = vec![
@@ -227,7 +244,10 @@ impl Answer for Rendered {
                     ("height".into(), number(shot.size.height)),
                     ("place".into(), Json::Arr(sides.to_vec())),
                 ];
+                let empty_below = place.empty_below;
                 fields.extend(empty_below.map(|from| ("empty_below".into(), number(from))));
+                fields.extend((columns > 1).then(|| ("columns".into(), number(columns as f32))));
+                fields.extend(place.is_blank.then(|| ("blank".into(), true.into())));
                 fields.extend(shot.notes.json());
                 Json::Obj(fields)
             });
