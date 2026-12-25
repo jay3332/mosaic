@@ -443,6 +443,13 @@ mos_strs mos_str_graphemes(mos_str s) {
   return mos_str_split(s, MOS_EMPTY);
 }
 
+int32_t mos_str_cells(mos_str s) {
+  if (!is_ascii(s)) return mos_unicode_cells(s);
+  uint32_t cells = 0;
+  for (uint32_t i = 0; i < s->bytes; i++) cells += s->text[i] >= ' ' && s->text[i] < 127;
+  return (int32_t)cells;
+}
+
 mos_chars mos_str_chars(mos_str s) {
   mos_chars out = mos_chars_new(s->chars);
   uint32_t i = 0;

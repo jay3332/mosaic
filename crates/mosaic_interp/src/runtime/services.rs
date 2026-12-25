@@ -44,12 +44,13 @@ impl Runtime {
 
     fn service_at(&mut self, level: &Rc<Level>, service: ServiceId) -> Result<Rc<Scope>, Trap> {
         if let Some((provided, at)) = level.service(service) {
-            return self.provided(service, &provided, at.without(service));
+            return self.provided(service, &provided, &at, Some(service));
         }
         // An implementation that the program doesn't replace sees everything that the program provides, any other everything but itself.
         let (inside, defaults) = level.defaults();
-        if let Some(provided) = service_in(&defaults.borrow(), service) {
-            return self.provided(service, &provided, inside);
+        let found = service_in(&defaults.borrow(), service);
+        if let Some(provided) = found {
+            return self.provided(service, &provided, inside, None);
         }
         let stand_in = self
             .stand_ins
@@ -67,14 +68,16 @@ impl Runtime {
         defaults
             .borrow_mut()
             .push(Entry::Service(service, provided.clone()));
-        self.provided(service, &provided, inside)
+        self.provided(service, &provided, inside, None)
     }
 
+    /// The instance of what a level provides. It is made if this is the first time, and doesn't see the service `hidden` then.
     fn provided(
         &mut self,
         service: ServiceId,
         provided: &Rc<Provided>,
-        inside: Rc<Level>,
+        level: &Level,
+        hidden: Option<ServiceId>,
     ) -> Result<Rc<Scope>, Trap> {
         if provided.is_making.get() {
             let name = self.program.services[service].name;
@@ -108,7 +111,7 @@ impl Runtime {
             How::Values(comp, values) => (*comp, Props::Values(values)),
             How::Made => unreachable!("it is there"),
         };
-        let instance = self.new_service(comp, inside, window)?;
+        let instance = self.new_service(comp, level.hiding(hidden), window)?;
         match &above {
             Some(scope) => *instance.above.borrow_mut() = Rc::downgrade(scope),
             None => {}

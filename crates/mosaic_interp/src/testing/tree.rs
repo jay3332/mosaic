@@ -301,24 +301,48 @@ pub fn items(scene: &Scene) -> Vec<Item> {
     all
 }
 
-/// Every item with a role.
-pub(crate) fn find_all(scene: &Scene, role: Role) -> Vec<NodeId> {
-    let of_role = items(scene).into_iter().filter(|item| item.role == role);
+/// The items that are inside of a view, without itself. The outermost have the depth 0.
+fn items_in(scene: &Scene, view: NodeId) -> Vec<Item> {
+    let mut all = items(scene);
+    all.retain(|item| {
+        let mut around = scene.parent(item.node);
+        while around.is_some_and(|node| node != view) {
+            around = around.and_then(|node| scene.parent(node));
+        }
+        around.is_some()
+    });
+    let least = all.iter().map(|item| item.depth).min().unwrap_or(0);
+    all.iter_mut().for_each(|item| item.depth -= least);
+    all
+}
+
+/// The items on the screen, or inside of a view.
+fn items_of(scene: &Scene, view: Option<NodeId>) -> Vec<Item> {
+    view.map_or_else(|| items(scene), |view| items_in(scene, view))
+}
+
+/// Every item with a role, on the screen or inside of a view.
+pub(crate) fn find_all(scene: &Scene, view: Option<NodeId>, role: Role) -> Vec<NodeId> {
+    let items = items_of(scene, view).into_iter();
+    let of_role = items.filter(|item| item.role == role);
     of_role.map(|item| item.node).collect()
 }
 
-/// Every item with a role and, unless that is empty, a label.
-pub(crate) fn find(scene: &Scene, role: Role, label: &str) -> Found {
-    let items = items(scene);
+/// Every item with a role and, unless that is empty, a label, on the screen or inside of a view.
+pub(crate) fn find(scene: &Scene, view: Option<NodeId>, role: Role, label: &str) -> Found {
+    let items = items_of(scene, view);
     let fits = |item: &&Item| item.role == role && (label.is_empty() || item.label == label);
     let found = items.iter().filter(fits).map(|item| item.node).collect();
-    Found { found, items }
+    let view = view.map(|view| name(&describe(scene, view)));
+    Found { found, items, view }
 }
 
 /// What a search gave.
 pub(crate) struct Found {
     pub found: Vec<NodeId>,
     items: Vec<Item>,
+    /// What was looked in, if it isn't the screen.
+    view: Option<String>,
 }
 
 impl Found {
@@ -327,7 +351,8 @@ impl Found {
         if let [node] = self.found[..] {
             return Ok(node);
         }
-        Err(not_one(what, self.found.len(), &self.items))
+        let view = self.view.as_deref();
+        Err(not_one(what, self.found.len(), &self.items, view))
     }
 }
 
@@ -347,6 +372,7 @@ pub(crate) fn by_id(scene: &Scene, id: &str) -> Result<NodeId, Trap> {
             &format!("view with the id {id:?}"),
             found.len(),
             &items(scene),
+            None,
         )),
     }
 }
@@ -354,28 +380,43 @@ pub(crate) fn by_id(scene: &Scene, id: &str) -> Result<NodeId, Trap> {
 /// The one view that was found, as [`Found::only`] has it.
 pub(crate) fn only(scene: &Scene, found: Vec<NodeId>, what: &str) -> Result<NodeId, Trap> {
     let items = items(scene);
-    Found { found, items }.only(what)
+    let view = None;
+    Found { found, items, view }.only(what)
 }
 
 /// Most views that a message lists.
 const MOST_LISTED: usize = 100;
 
-fn not_one(what: &str, count: usize, items: &[Item]) -> Trap {
+/// What a message calls an item.
+fn name(item: &Item) -> String {
+    let role = match item.role {
+        Role::None => "view",
+        role => role.name(),
+    };
+    if item.label.is_empty() {
+        role.to_owned()
+    } else {
+        format!("{role} {:?}", item.label)
+    }
+}
+
+fn not_one(what: &str, count: usize, items: &[Item], view: Option<&str>) -> Trap {
     let mut message = match count {
         0 => format!("there is no {what}"),
         _ => format!("there are {count} views where one {what} is meant"),
     };
-    message.push_str(if items.is_empty() {
-        ". Nothing is on the screen"
-    } else {
-        ". On the screen are:"
+    if let Some(view) = view {
+        let _ = write!(message, " in this {view}");
+    }
+    message.push_str(match (items.is_empty(), view) {
+        (true, None) => ". Nothing is on the screen",
+        (true, Some(_)) => ". Nothing is in it",
+        (false, None) => ". On the screen are:",
+        (false, Some(_)) => ". In it are:",
     });
     for item in items.iter().take(MOST_LISTED) {
         let indent = item.depth as usize * 2 + 2;
-        let _ = write!(message, "\n{:indent$}{}", "", item.role.name());
-        if !item.label.is_empty() {
-            let _ = write!(message, " {:?}", item.label);
-        }
+        let _ = write!(message, "\n{:indent$}{}", "", name(item));
     }
     if items.len() > MOST_LISTED {
         let _ = write!(message, "\n  and {} more", items.len() - MOST_LISTED);

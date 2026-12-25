@@ -450,11 +450,14 @@ impl<'a> Body<'_, 'a> {
 
     /// The type of what is returned, and whether the code has to be checked again now that it is known.
     fn result_of(&mut self, returned: &[Returned], returns_none: bool) -> (TyId, bool) {
-        let fixed: Vec<Part> = returned
-            .iter()
-            .filter(|r| r.has_type && !r.is_flexible)
-            .map(|r| r.part)
-            .collect();
+        let parts = |is_wanted: fn(&Returned) -> bool| -> Vec<Part> {
+            let fixed = returned.iter().filter(|r| r.has_type && !r.is_flexible);
+            fixed.filter(|r| is_wanted(r)).map(|r| r.part).collect()
+        };
+        let mut fixed = parts(|r| !r.is_float_literal);
+        if !self.is_all_float32(&fixed) {
+            fixed = parts(|_| true);
+        }
         let void = fixed.iter().find(|p| p.ty == TypeTable::VOID).copied();
         let value = fixed.iter().find(|p| p.ty != TypeTable::VOID).copied();
         if let (Some(void), Some(value)) = (void, value)

@@ -88,6 +88,8 @@ pub struct Cx<'p> {
     pub layouts: Layouts,
     /// Every name that is taken.
     pub(crate) names: Names,
+    /// Types that stand in JSON in a way of their own.
+    pub json_forms: mosaic_ir::json::JsonForms,
     /// Names of functions.
     pub funcs: IndexVec<FuncId, String>,
     /// Names of constants.
@@ -250,6 +252,7 @@ impl<'p> Cx<'p> {
             program,
             sources,
             options,
+            json_forms: mosaic_ir::json::JsonForms::of(program),
             layouts,
             names,
             funcs,

@@ -292,6 +292,8 @@ pub(crate) struct Member {
     pub of: ExtendId,
     pub kind: MemberKind,
     pub def: DefinitionId,
+    /// Only the module of its block knows it.
+    pub is_private: bool,
 }
 
 /// What a function belongs to.

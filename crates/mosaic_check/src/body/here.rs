@@ -141,6 +141,9 @@ impl<'a> Body<'_, 'a> {
         let members = self.c.comps[comp].members.clone();
         let mut found = Vec::new();
         for (name, member) in members.iter() {
+            if member.private_in.is_some_and(|m| m != self.env.module) {
+                continue;
+            }
             let (kind, ty) = match &member.kind {
                 InstanceKind::Cell(cell, change) => {
                     let kind = match change {
@@ -250,6 +253,10 @@ impl<'a> Body<'_, 'a> {
         let members: Vec<(Symbol, ServiceMember)> = self.c.services[id]
             .members
             .iter()
+            .filter(|(name, _)| {
+                let private = self.c.private_of_service(id, **name);
+                private.is_none_or(|(_, home)| home == self.env.module)
+            })
             .map(|(name, member)| (*name, *member))
             .collect();
         let mut out = Vec::new();

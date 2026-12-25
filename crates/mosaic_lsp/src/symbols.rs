@@ -232,7 +232,7 @@ fn method(func: &Func) -> Symbol {
 
 fn type_member(member: &TypeMember) -> Symbol {
     match member {
-        TypeMember::Const(_, it) => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
+        TypeMember::Const { decl: it, .. } => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
         TypeMember::Computed {
             name, ty, value, ..
         } => Symbol::new(
@@ -357,7 +357,7 @@ fn symbols_in(package: &Package, query: &str) -> Vec<(i32, Symbol, String)> {
 
 fn members_of(item: &Item, found: &mut dyn FnMut(Ident)) {
     let type_member = |member: &TypeMember| match member {
-        TypeMember::Const(_, it) => it.name,
+        TypeMember::Const { decl: it, .. } => it.name,
         TypeMember::Computed { name, .. } => *name,
         TypeMember::Func(func) => func.name,
     };

@@ -148,8 +148,10 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
   [`n.to_int64()`], [`int64?`], [for a `uint64`: $n$ if it is in the range of `int64`],
   [`uint8.clamped(n)`], [`uint8`], [for an `int`: 0 below 0, 255 above 255, otherwise $n$],
-  [`wrapping_add` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
-  [`saturating_add` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
+  [`wrapping_add(a, b)` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
+  [`saturating_add(a, b)` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
+  [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every other integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
+  [`a.saturating_add(b)` `_sub`], [`I`], [for every other integer type `I`: the exact result, or the nearest end of `I`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
   [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
   [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
@@ -218,6 +220,28 @@ To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and 
 *Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
 `a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
 Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
+
+== Several numbers in one value <types-vectors>
+
+`float2`, `float3` and `float4` are structs of the library with the fields `x` and `y`, then `z`, then `w`, all of type `float`. They are for directions, for colors in numbers, and for shaders. Their names can't be given to anything else, like those of the number types.
+`Point` is a struct with the fields `x` and `y` of type `px`. #Sec("expressions-arithmetic") says how `+`, `-`, `*` and `/` work on the four.
+
+In this table $v$ and $v'$ are values of the same type out of `float2`, `float3` and `float4`.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [`v.dot(v')`], [`float`], [the products of the fields with the same name, added from `x` on],
+  [`v.length`], [`float`], [`v.dot(v).sqrt()`],
+  [`v.normalized`], [that of $v$], [`v / v.length`, and $v$ itself if its length isn't above 0],
+  [`v.mix(v', n)`], [that of $v$], [`v + (v' - v) * n`; without $n$ it is 0.5],
+)
+
+#example[
+```mosaic
+func brightness(color: float3) -> float = color.dot(float3(0.2126, 0.7152, 0.0722))
+func toward(from: float2, to: float2) -> float2 = (to - from).normalized
+```]
 
 == Text and colors <types-text>
 
@@ -488,7 +512,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
   + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in.
     + If $P$ has no unknowns, check $e arrow.l.double P$.
-    + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$.
+    + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$. Float literals wait until all others are noted, and are flexible if those are `float32`s (#sec("types-join")).
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")).
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
@@ -519,6 +543,7 @@ Where several expressions make one value and no type is expected, their types ar
 
 #algorithm("Join", takes: [the types of expressions, from first to last], gives: [one type])[
   + Leave out `never`, and set flexible expressions aside. If nothing is left, each flexible expression that has a type gives it.
+  + If float literals such as `0.5` and `-1.5` are left, and at least one other expression, and all of the others are a `float32` or a `float32?`, set the literals aside as well.
   + If all types are the same, that is the join.
   + If they are the same after replacing refinement types by their bases, that is the join.
   + If some are optionals, join what is below one `?` of those with the others. The result is that with a `?`.
@@ -526,7 +551,7 @@ Where several expressions make one value and no type is expected, their types ar
   + Check each flexible expression against the join. If one of them is `none` and the join isn't an optional, the join gets a `?` first.
 ]
 
-Nothing else is converted: `[1px, 50%]` has no type by itself, but fits a `List<Extent>`. `[count, 1.5]` has none either, if `count` is an `int`.
+So `min(x, 0.5)` is a `float32` if `x` is one, as `x * 0.5` is. Nothing else is converted: `[1px, 50%]` has no type by itself, but fits a `List<Extent>`. `[count, 1.5]` has none either, if `count` is an `int`.
 
 #error-rule("type.no_join")[Expressions that make one value have different types, and no type is expected.]
 
@@ -575,7 +600,7 @@ These types have the trait without an `extend`:
   [`Describable`], [use in an interpolation], [numbers, dimensions, `char`, `string`, `bool`],
 )
 
-`Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
+A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.

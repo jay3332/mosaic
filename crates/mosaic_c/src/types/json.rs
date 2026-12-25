@@ -2,7 +2,8 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{EnumId, IntTy, Ty, TyId};
+use mosaic_ir::json::JsonForm;
+use mosaic_ir::{EnumId, IntTy, StructId, Ty, TyId};
 
 use super::layout::{Repr, int_suffix, payload_names};
 use super::owners::address;
@@ -98,6 +99,11 @@ impl Cx<'_> {
     /// Reads into a place: an expression that says whether it worked.
     pub(crate) fn json_read_into(&self, needs: &mut Needs, ty: TyId, place: &str) -> String {
         match self.layouts.get(ty).repr {
+            // A `Json` can be `null` itself.
+            Repr::Opt(of) if self.form(of) == JsonForm::Any => {
+                let value = self.json_read_into(needs, of, &format!("{place}.value"));
+                format!("(({place}.has = true), {value})")
+            }
             Repr::Opt(of) if self.layouts.base(ty) == ty => {
                 let value = self.json_read_into(needs, of, &format!("{place}.value"));
                 format!("(!({place}.has = !mos_json_null(r)) || {value})")
@@ -108,6 +114,25 @@ impl Cx<'_> {
                 address(place)
             ),
         }
+    }
+
+    /// How values of a type stand in JSON.
+    fn form(&self, ty: TyId) -> JsonForm {
+        let ty = self.layouts.base(ty);
+        self.json_forms.form(self.program.types.get(ty))
+    }
+
+    /// A call of the runtime's function for an `Instant`, a `Date` or a `Time`, with its fields.
+    fn moment(&self, form: JsonForm, id: StructId, start: [&str; 3]) -> String {
+        let name = match form {
+            JsonForm::Instant => "instant",
+            JsonForm::Date => "date",
+            _ => "time",
+        };
+        let [function, through, before] = start;
+        let fields = 0..self.program.structs[id].fields.len();
+        let fields = fields.map(|i| format!(", {before}{}", self.layouts.field_name(id, i as u32)));
+        format!("{function}{name}({through}{})", fields.collect::<String>())
     }
 
     pub(super) fn json_write(&self, needs: &mut Needs, ty: TyId, op: Op) -> String {
@@ -176,6 +201,13 @@ impl Cx<'_> {
                     self.json_put(needs, *of, "x->value")
                 )
             }
+            Repr::Struct(id) if self.form(ty) != JsonForm::Parts => {
+                let put = self.moment(self.form(ty), *id, ["mos_json_", "w", "x->"]);
+                _ = writeln!(text, "  {put};");
+            }
+            Repr::Enum(id) if self.form(ty) == JsonForm::Any => {
+                self.write_any(needs, &mut text, *id);
+            }
             Repr::Struct(id) => {
                 let fields = self.program.structs[*id].fields.iter().enumerate();
                 let entry = |(i, f): (usize, &mosaic_ir::Field)| {
@@ -226,6 +258,39 @@ impl Cx<'_> {
             );
         }
         _ = writeln!(text, "{indent}mos_json_close(w, '}}');");
+    }
+
+    /// A `Json`: what is in the case, and `null` for the one with nothing.
+    fn write_any(&self, needs: &mut Needs, text: &mut String, id: EnumId) {
+        let cases = &self.program.enums[id].cases;
+        let members = super::layout::members(cases.iter().map(|c| c.name.as_str()));
+        text.push_str("  switch (x->tag) {\n");
+        for (c, case) in cases.iter().enumerate() {
+            let put = match case.payload.as_slice() {
+                [(_, ty)] => self.json_put(needs, *ty, &format!("x->as.{}", members[c])),
+                _ => "MOS_JSON_RAW(w, \"null\")".into(),
+            };
+            let tag = self.layouts.case_name(id, c as u32);
+            _ = writeln!(text, "    case {tag}: {put}; break;");
+        }
+        text.push_str("  }\n");
+    }
+
+    /// Reads a `Json`: the case is the one for the kind of value that is there.
+    fn read_any(&self, needs: &mut Needs, text: &mut String, id: EnumId) {
+        let cases = &self.program.enums[id].cases;
+        let members = super::layout::members(cases.iter().map(|c| c.name.as_str()));
+        text.push_str("  switch (mos_json_kind(r)) {\n");
+        // In the order of `JsonCase`.
+        for (c, kind) in ['n', 'b', '0', '"', '[', '{'].into_iter().enumerate() {
+            let get = match cases[c].payload.as_slice() {
+                [(_, ty)] => self.json_read_into(needs, *ty, &format!("out->as.{}", members[c])),
+                _ => "true".into(),
+            };
+            let tag = self.layouts.case_name(id, c as u32);
+            _ = writeln!(text, "    case '{kind}': out->tag = {tag}; return {get};");
+        }
+        text.push_str("  }\n  return false;\n");
     }
 
     fn write_variant(&self, needs: &mut Needs, text: &mut String, id: EnumId) {
@@ -371,10 +436,10 @@ impl Cx<'_> {
             Repr::OptBox(of) => {
                 let get = self.json_read_into(needs, *of, "value");
                 let (name, boxed) = (self.ty(needs, *of), self.layouts.box_name(*of));
-                _ = writeln!(
-                    text,
-                    "  {name} value;\n  if (mos_json_null(r)) return *out = NULL, true;"
-                );
+                _ = writeln!(text, "  {name} value;");
+                if self.form(*of) != JsonForm::Any {
+                    text.push_str("  if (mos_json_null(r)) return *out = NULL, true;\n");
+                }
                 _ = writeln!(
                     text,
                     "  if (!{get}) return false;\n  return *out = {boxed}_new(&value), true;"
@@ -385,6 +450,13 @@ impl Cx<'_> {
                     .json_read_into(needs, ty, "(*out)")
                     .replace("(*out).", "out->");
                 _ = writeln!(text, "  return {get};");
+            }
+            Repr::Struct(id) if self.form(ty) != JsonForm::Parts => {
+                let get = self.moment(self.form(ty), *id, ["mos_json_read_", "r", "&out->"]);
+                _ = writeln!(text, "  return {get};");
+            }
+            Repr::Enum(id) if self.form(ty) == JsonForm::Any => {
+                self.read_any(needs, &mut text, *id);
             }
             Repr::Struct(id) => {
                 let entry = |(i, f): (usize, &mosaic_ir::Field)| Entry {

@@ -104,7 +104,7 @@ component A {
 >>   fix (likely): use `radius.xs`: 6:31 `4px` -> `radius.xs`
 >>   fix (likely): say that it is meant to be the same in every theme: 6:31 `` -> `raw `
 >> warning style.literal 7:51 `#000000`: this color is written out, so no theme can change it
->>   note: there are `color.line`, `color.line_strong`, `color.accent`, `color.accent_strong`, `color.accent_soft` and others
+>>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
 >> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
 >>   note: there are `shadow.sm`, `shadow.md`, `shadow.lg` and `shadow.focus`
@@ -132,8 +132,8 @@ component A {
 >>   fix (likely): use `space.md`: 3:25 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:25 `` -> `raw `
 >> warning style.literal 3:38 `#7A2048FF`: this color is written out, so no theme can change it
->>   note: the nearest token is `color.brand`, which is `#7a2048`
->>   fix (likely): use `color.brand`: 3:38 `#7A2048FF` -> `color.brand`
+>>   note: the nearest token is `color.on_danger_soft`, which is `#7c2621`
+>>   fix (likely): use `color.on_danger_soft`: 3:38 `#7A2048FF` -> `color.on_danger_soft`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:38 `` -> `raw `
 >> warning style.literal 4:14 `10px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.sm`, which is `8px`
@@ -486,7 +486,7 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `color.line`: 4:18 `1px` -> `color.line`
 >> type.mismatch 4:31 `true`: this is a `bool`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `shadow.md`: 4:31 `true` -> `shadow.md`
 >> type.mismatch 4:45 `50%`: this is a `Ratio`, and a `Corners` is expected
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
@@ -498,7 +498,7 @@ component A {
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
 >>   fix (likely): write `radius.md`: 5:34 `true` -> `radius.md`
 >> type.mismatch 5:48 `false`: this is a `bool`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `.off`: 5:48 `false` -> `.off`
 >> type.mismatch 6:20 `is_open`: this is a `bool`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
@@ -507,7 +507,7 @@ component A {
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
 >>   fix (likely): write `radius.full`: 6:37 `100%` -> `radius.full`
 >> type.mismatch 6:51 `is_open`: this is a `bool`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `if is_open { shadow.md } else { .off }`: 6:51 `is_open` -> `if is_open { shadow.md } else { .off }`
 >> type.mismatch 7:20 `2px`: this is a `px`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
@@ -515,7 +515,7 @@ component A {
 >> type.mismatch 7:33 `50`: this is an `int`, and a `Corners` is expected
 >>   fix (likely): give it the unit `px`: 7:35 `` -> `px`
 >> type.mismatch 7:45 `4px`: this is a `px`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >> type.mismatch 8:20 `width`: this is a `px`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `Border(color.line, width)`: 8:20 `width` -> `Border(color.line, width)`
@@ -528,7 +528,7 @@ component A {
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`

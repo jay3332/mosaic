@@ -94,6 +94,8 @@ impl<'a> Body<'_, 'a> {
             && let Some(fix) = self.start_as(right, x)
         {
             diagnostic.fixes.push(fix);
+        } else if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
+            diagnostic = self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
         } else {
             match (&kx, &ky) {
                 (Ty::List(_), Ty::List(_)) if op == Op::Add => {
@@ -245,7 +247,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The conversion of a whole number at `span` that stands beside a `float` or `float32`.
-    fn with_float(&self, diagnostic: Diagnostic, whole: TyId, to: TyId, span: Span) -> Diagnostic {
+    pub(super) fn with_float(
+        &self,
+        diagnostic: Diagnostic,
+        whole: TyId,
+        to: TyId,
+        span: Span,
+    ) -> Diagnostic {
         let Some(new) = self.as_float(whole, to, span) else {
             return diagnostic;
         };

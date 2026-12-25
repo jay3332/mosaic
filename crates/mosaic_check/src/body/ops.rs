@@ -8,6 +8,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
 use super::expr::dimension;
+use super::flexible::is_float_literal;
 use super::infer::is_inert;
 use super::{Body, VarKind, Want};
 use crate::decl::Structural;
@@ -103,6 +104,9 @@ impl<'a> Body<'_, 'a> {
                     Ty::Error | Ty::Never => return value,
                     Ty::Int(int) if int.signed() => {}
                     Ty::Float | Ty::Float32 | Ty::Dim(_) => {}
+                    _ if let Some(id) = self.vector(ty) => {
+                        return self.negative_vector(id, value, span);
+                    }
                     _ => {
                         let shown = self.show(ty);
                         self.report(Diagnostic::error(
@@ -405,6 +409,7 @@ impl<'a> Body<'_, 'a> {
             Ty::Dim(_) => Some(TypeTable::FLOAT),
             Ty::Error => Some(TypeTable::ERROR),
             _ if self.is_number(base) => Some(base),
+            _ if self.vector(base).is_some() => Some(TypeTable::FLOAT),
             _ => None,
         }
     }
@@ -473,6 +478,10 @@ impl<'a> Body<'_, 'a> {
             self.check_share(&right, a_ast);
         }
         let (left, right) = match self.moments(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => *operands,
+        };
+        let (left, right) = match self.vectors(op, left, right, span) {
             Ok(value) => return value,
             Err(operands) => *operands,
         };
@@ -966,17 +975,6 @@ fn is_none(e: &ast::Expr) -> bool {
     match &e.kind {
         ast::ExprKind::None => true,
         ast::ExprKind::Paren(inner) => is_none(inner),
-        _ => false,
-    }
-}
-
-/// `1.5`, `-1.5`, `(1.5)`
-fn is_float_literal(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::Number(n) => {
-            n.unit.is_none() && matches!(n.value, ast::NumberValue::Float(_))
-        }
-        ast::ExprKind::Paren(e) | ast::ExprKind::Unary(ast::UnaryOp::Neg, e) => is_float_literal(e),
         _ => false,
     }
 }

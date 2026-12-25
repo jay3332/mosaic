@@ -1,0 +1,275 @@
+`private`: what only its module knows of a type or a service.
+
+## private members in their own module
+struct Token {
+  id: int
+  private secret: string
+  private uses: int = 0
+  private const length = 8
+
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  private func check() -> bool = secret.count > 0
+  private computed size: int = secret.count
+  func is_fine() -> bool = check() && size < Token.length
+  mutating func use_it() { uses += 1 }
+}
+component Row {
+  property token: Token
+  Text(token.secret)
+}
+test "it" {
+  var token = Token(1, "a", 2)
+  token.uses = 3
+  expect token.with(secret: "b").secret == "b"
+}
+
+## a private member in another module
+// file: main.mos
+import a.{Token}
+
+func f(token: Token) -> string = token.secret
+func g(token: Token) -> int = token.size + Token.length
+func h(token: Token) -> bool = token.check()
+func i(token: Token) -> Token {
+  var copy = token
+  copy.uses += 1
+  return copy.with(secret: "x")
+}
+func j(token: Token) -> bool = token == i(token) && [token: 1].count == 1
+func k(token: Token) -> string = token.secre
+// file: a.mos
+export struct Token {
+  id: int
+  private secret: string
+  private uses: int = 0
+  private const length = 8
+  private func check() -> bool = secret.count > 0
+  private computed size: int = secret.count
+}
+>> export.private_member 3:40 `secret`: `secret` of `Token` is private, so only the module `a` knows it
+>>   a.mos:3:11 `secret`: declared here
+>> export.private_member 4:37 `size`: `size` of `Token` is private, so only the module `a` knows it
+>>   a.mos:7:20 `size`: declared here
+>> export.private_member 4:50 `length`: `length` of `Token` is private, so only the module `a` knows it
+>>   a.mos:5:17 `length`: declared here
+>> export.private_member 5:38 `check`: `check` of `Token` is private, so only the module `a` knows it
+>>   a.mos:6:16 `check`: declared here
+>> export.private_member 8:8 `uses`: `uses` of `Token` is private, so only the module `a` knows it
+>>   a.mos:4:11 `uses`: declared here
+>> export.private_member 9:20 `secret`: `secret` of `Token` is private, so only the module `a` knows it
+>>   a.mos:3:11 `secret`: declared here
+>> type.unknown_member 12:40 `secre`: `Token` has no member `secre`
+
+## making a struct with private fields elsewhere
+// file: main.mos
+import a.{Token, Page, Box}
+
+func f() -> Token = Token(id: 1, secret: "x")
+func g() -> Page = Page("a")
+func h() -> Page = Page("a", 3)
+func i() -> Page = Page("a", seen: 3)
+func j() -> Page = Page("a", true)
+func k() -> Page = Page(title: "a", wide: true)
+func l() -> Box<int> = Box(value: 3)
+func m() -> Page = Page()
+func n() -> Page = k().with(title: "b", seen: 1)
+// file: a.mos
+export struct Token {
+  id: int
+  private secret: string
+}
+export struct Page {
+  title: string
+  private seen: int = 3
+  wide: bool = false
+}
+export struct Box<T> {
+  private list: List<T> = []
+  value: T
+}
+>> export.private_member 3:21 `Token`: only the module `a` can make a `Token`, because the field `secret` is private and has no default
+>>   a.mos:3:11 `secret`: declared here
+>>   note: a function of `a` can make it for others
+>> type.mismatch 5:30 `3`: this is an `int`, and a `bool` is expected
+>> export.private_member 6:30 `seen`: `seen` of `Page` is private, so only the module `a` knows it
+>>   a.mos:7:11 `seen`: declared here
+>> call.arguments 10:25 `)`: `Page` also needs `title: string`
+>>   a.mos:6:3 `title`: declared here
+>> export.private_member 11:41 `seen`: `seen` of `Page` is private, so only the module `a` knows it
+>>   a.mos:7:11 `seen`: declared here
+
+## private members of enums and extensions
+// file: main.mos
+import a.{Light}
+
+func f(light: Light) -> Light = light.flip()
+func g(n: int) -> int = n.twice() + n.four_times()
+// file: a.mos
+export enum Light {
+  case on
+  case off
+  private func flip() -> Light = if self == .on { .off } else { .on }
+}
+export extend int {
+  private func twice() -> int = self * 2
+  func four_times() -> int = twice().twice()
+}
+>> export.private_member 3:39 `flip`: `flip` of `Light` is private, so only the module `a` knows it
+>>   a.mos:4:16 `flip`: declared here
+>> export.private_member 4:27 `twice`: `twice` of `int` is private, so only the module `a` knows it
+>>   a.mos:7:16 `twice`: declared here
+
+## a name that is private elsewhere is free
+// file: main.mos
+extend int { func twice() -> int = self + self }
+func h(n: int) -> int = n.twice() + n.four_times()
+// file: a.mos
+export extend int {
+  private func twice() -> int = self * 2
+  func four_times() -> int = twice().twice()
+}
+
+## private types in private members
+struct Hidden { a: int }
+export struct Shown {
+  private hidden: Hidden
+  private func give() -> Hidden = hidden
+  func show() -> Hidden = hidden
+}
+export service store {
+  private state hidden: Hidden? = none
+  state shown: Hidden? = none
+}
+>> export.private_type 5:18 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+>> export.private_type 9:16 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+
+## private fields in JSON
+// file: main.mos
+import a.{Token, Open, Box}
+
+func f(token: Token) -> string = json.encode(token)
+func g(open: Open) -> string = json.encode(open)
+func h(box: Box<int>) -> string = json.encode([box])
+func i(box: Box<() -> int>) -> string = json.encode(box)
+extend Token: Codable { }
+// file: a.mos
+export struct Token {
+  private secret: string
+}
+export struct Open {
+  private secret: string
+}
+extend Open: Codable { }
+export struct Box<T> {
+  private value: T
+}
+extend<T> Box<T>: Codable { }
+struct Plain { a: int }
+extend Plain: Codable { }
+struct Button {
+  private action: () -> void
+}
+extend Button: Codable { }
+func j(token: Token) -> string = json.encode(token)
+>> generic.bound 3:39 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Token` doesn't have it
+>>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
+>> generic.bound 6:46 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Box<() -> int>` doesn't have it
+>>   note: a type has `Codable` when all its parts do; functions, views and handles don't
+>> export.private_member 7:15 `Codable`: only the module `a` can say that `Token` is `Codable`, because the field `secret` is private
+>>   a.mos:2:11 `secret`: declared here
+>> trait.overlap a.mos:13:15 `Codable`: `Plain` has `Codable` already, like every type whose parts have it
+>> generic.bound a.mos:17:16 `Codable`: `Button` can't be `Codable`, because it holds a `() -> void`
+>>   note: JSON has nothing for functions, views and handles
+>> generic.bound a.mos:18:39 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Token` doesn't have it
+>>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
+
+## private members of a service
+// file: main.mos
+import a.{session}
+
+component Main {
+  consume session
+  Column {
+    Text("${session.count} ${session.token ?? ""}")
+    Button("in", on click => session.remember("a"))
+    Button("out", on click => session.open("a"))
+  }
+}
+service Fake for session {
+  func open(name: string) {
+    token = name
+    remember(name)
+    count += 1
+  }
+}
+service Own for session {
+  state token: string? = none
+  private func open(name: string) {}
+}
+test "it" {
+  let made = session()
+  made.open("a")
+  expect made.token == none
+  let _ = session(prefix: "x")
+}
+// file: a.mos
+export service session {
+  private property prefix: string = ""
+  private state token: string? = none
+  state count = 0
+  private func remember(name: string) { token = "$prefix$name" }
+  func open(name: string) { remember(name) }
+}
+service Here for session {
+  private state token: string? = "x"
+  func open(name: string) { remember(token ?? prefix) }
+}
+>> export.private_member 6:38 `token`: `token` of `session` is private, so only the module `a` knows it
+>>   a.mos:3:17 `token`: declared here
+>> export.private_member 7:38 `remember`: `remember` of `session` is private, so only the module `a` knows it
+>>   a.mos:5:16 `remember`: declared here
+>> export.private_member 13:5 `token`: `token` of `session` is private, so only the module `a` knows it
+>>   a.mos:3:17 `token`: declared here
+>> export.private_member 14:5 `remember`: `remember` of `session` is private, so only the module `a` knows it
+>>   a.mos:5:16 `remember`: declared here
+>> export.private_member 19:9 `token`: `token` of `session` is private, so only an implementation in the module `a` can have its own
+>>   a.mos:3:17 `token`: declared here
+>> service.signature 20:16 `open`: `open` belongs to the service `session`, where everyone knows it, so it can't be private here
+>>   fix (likely): remove `private`: 20:3 `private ` -> ``
+>> export.private_member 25:15 `token`: `token` of `session` is private, so only the module `a` knows it
+>>   a.mos:3:17 `token`: declared here
+>> export.private_member 26:19 `prefix`: `prefix` of `session` is private, so only the module `a` knows it
+>>   a.mos:2:20 `prefix`: declared here
+
+## what a service keeps open and to itself
+// file: main.mos
+import a.{store, door}
+
+service Fast for store {
+  func load() -> int = 1
+}
+service Red for door { }
+test "it" {
+  let _ = Red()
+}
+// file: a.mos
+export service store {
+  private func fetch() -> int
+  func load() -> int = fetch()
+}
+service Slow for store {
+  private func fetch() -> int = 2
+}
+export service door {
+  private property key: string
+  func open() -> bool = key == "a"
+}
+>> export.private_member 3:9 `Fast`: only the module `a` can implement `store`, because it leaves the private `fetch` open
+>>   a.mos:2:16 `fetch`: declared here
+>> export.private_member 8:11 `Red`: only the module `a` can make a `Red`, because the property `key` is private and has no default
+>>   a.mos:9:20 `key`: declared here
+>>   note: a function of `a` can make it for others

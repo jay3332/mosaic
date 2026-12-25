@@ -116,8 +116,9 @@ impl Gen {
                 } else {
                     list
                 };
-                // It is checked against the type of the items, but has to share its own with the ends of a range.
-                let x = if matches!(list.kind, Kind::Range(..)) {
+                // It is checked against the type of the items, but has to share its own with the ends of a range, and numbers
+                // in a list that is written there take on its type.
+                let x = if matches!(list.kind, Kind::Range(..) | Kind::List(..)) {
                     self.alone_of(&item, d)
                 } else {
                     self.expr(&item, d)
@@ -516,6 +517,18 @@ impl Gen {
                 return Some(value.converted(ty));
             }
             return Some(self.static_call(Some(ty.clone()), "", vec![value], ty));
+        }
+        if self.chance(25) {
+            let name = *self.rng.pick(&[
+                "wrapping_add",
+                "wrapping_sub",
+                "wrapping_mul",
+                "saturating_add",
+                "saturating_sub",
+            ]);
+            let on = self.fixed_of(&ty, d);
+            let other = self.expr(&ty, d.min(1));
+            return Some(self.lib(on, name, vec![other], ty));
         }
         if kind == IntKind::U8 && self.chance(50) {
             let value = self.expr(&INT, d);

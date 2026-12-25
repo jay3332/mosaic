@@ -50,6 +50,7 @@ use crate::platform::Platform;
 use crate::stack::Stack;
 use crate::task::Task;
 use crate::value::Theme;
+use crate::views::NodeView;
 use crate::{Trap, Value};
 
 pub(crate) use self::changes::Changes;
@@ -80,6 +81,8 @@ pub struct Runtime {
 
     // What runs
     pub(crate) stack: Stack,
+    /// For texts that are being joined.
+    pub(crate) joined: String,
     pub(crate) ticks: u32,
     pub(crate) steps: u64,
     pub(crate) step_limit: Option<u64>,
@@ -112,6 +115,8 @@ pub struct Runtime {
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
+    /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
+    going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
 
     // Themes
@@ -286,6 +291,7 @@ impl Runtime {
             stack: Stack::default(),
             ticks: TICKS,
             steps: 0,
+            joined: String::new(),
             step_limit: options.step_limit,
             cancel: options.cancel,
             most_calls: options.most_calls,
@@ -314,6 +320,7 @@ impl Runtime {
             look,
             removed: Vec::new(),
             removed_before: 0,
+            going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),
             themes: Vec::new(),

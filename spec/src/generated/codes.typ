@@ -87,7 +87,6 @@
   ("syntax.ternary", false, [A choice between two values is written #raw("if c { a } else { b }").]),
   ("syntax.try", false, [There are no exceptions. Functions that can fail return a #raw("Result"), and postfix #raw("?") passes the error on.]),
   ("syntax.unwrap", false, [There is no #raw("!") after a value; #raw("if let"), #raw("??") and #raw("?") deal with #raw("none").]),
-  ("syntax.visibility", false, [Everything is private to its file unless it has #raw("export").]),
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),
   ("test.picture", false, []),
   ("test.slow", false, []),

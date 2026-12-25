@@ -134,10 +134,14 @@ impl Runtime {
             let ends = value.as_struct();
             if let Value::UInt64(from) = ends[0] {
                 let to = ends[1].as_uint64();
-                let last = if without_end { to.checked_sub(1) } else { Some(to) };
-                return Ok(last.map_or_else(Vec::new, |last| {
-                    (from..=last).map(Value::UInt64).collect()
-                }));
+                let last = if without_end {
+                    to.checked_sub(1)
+                } else {
+                    Some(to)
+                };
+                return Ok(
+                    last.map_or_else(Vec::new, |last| (from..=last).map(Value::UInt64).collect())
+                );
             }
             let (from, to) = (ends[0].as_int(), ends[1].as_int());
             let items = from..if without_end {

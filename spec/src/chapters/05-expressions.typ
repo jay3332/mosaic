@@ -250,7 +250,29 @@ The rules for `float32` and dimensions are in #sec("types-numbers") and #sec("ty
 
 #error-rule("type.operator")[An operator is used with types that it doesn't work on. For a text next to something else the message suggests an interpolation, for two lists `concat`, and for an `int` next to a `float` `float(…)`.]
 
-Operators can't be declared for other types.
+*Several numbers.* `Point`, `float2`, `float3` and `float4` (#sec("types-vectors")) have operators that work on their fields one by one. $V$ is one of these types, and $n$ an expression that fits `float`, as for dimensions.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [$v #code("+") v'$ #h(0.6em) $v #code("-") v'$ #h(0.6em) $#code("-") v$], [$V$], [each field is the operation on this field of the operands],
+  [$v #code("*") n$ #h(0.6em) $n #code("*") v$ #h(0.6em) $v #code("/") n$], [$V$], [each field is the operation on this field of $v$ and $n$],
+  [$v #code("*") v'$], [$V$], [as for `+`, if $V$ isn't `Point`],
+)
+
+Both operands are evaluated once, the left one first. An integer literal beside a $v$ is a `float`.
+
+#example[
+```mosaic
+func middle(a: Point, b: Point) -> Point = (a + b) * 0.5
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+```
+```mosaic-part
+func area(a: Point, b: Point) -> Point = a * b             // error type.operator
+func moved(a: Point) -> Point = a + 4px                    // error type.operator
+```]
+
+No other struct has operators, and none can be declared.
 
 === Bits and shifts <expressions-bits>
 

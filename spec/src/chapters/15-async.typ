@@ -339,9 +339,10 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
   A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
   What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
+- #Sec("declarations-private") says who can use and implement members with `private`.
 
 #error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open.]
-#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service.]
+#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service, or is private although the one in the service isn't.]
 #error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
 
 *Using a service.* Code uses a service by its name. `payments.charge(5)` calls a function, `cart.items` reads a state. The name must be declared:
