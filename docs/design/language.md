@@ -346,6 +346,8 @@ component TrackList {
 - **`bind`** `value: bind query` passes the value and accepts changes back. A property `p` is bindable when the component declares
   `event change(p: T)` or `event p_change(…: T)`, and `T` fits the target. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
+- `History<T>` of the library is a value that can go back: `step()` before a change, `undo()`, `redo()`, `can_undo`, `can_redo`. `TextRange` and `EditedText` are for texts
+  that a program edits itself (`std/core/editing.mos`).
 - Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, and
   groups an app adds) win over members with the same name; use `self.color` for such a member.
 - Component generics: `component Picker<T: Equatable> { property options: List<T> … }`.
@@ -459,7 +461,7 @@ component SaveBar {
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
 - **Dark.** `look.dark` is `true` in dark themes. When an app sets `theme` but not `dark_theme`, its dark theme is the same theme with `look.dark = true`.
-- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
+- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` and `focus` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
@@ -593,7 +595,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. `Shortcut("s")`, `.types("n")` and `.key(.f5)` are the same as values: `s.fits(k)` asks for one, and `Keys(shortcut: s)` shows it as the system writes it. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
@@ -601,7 +603,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
-- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside.
+- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside. All of that is done before the next key is handed out, so what is typed right after a key that opens a field goes into the field.
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.

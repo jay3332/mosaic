@@ -12,7 +12,7 @@ const GRADIENT: &str = "`gradient([color.accent, color.danger], angle: 90deg)` s
 const VECTORS: &str = "`float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.";
 const MIX: &str = "`a.mix(b, 50%)` is for colors, `a.mix(b, 0.5)` for `float2`, `float3` and `float4`, and `a.lerp(b, 0.5)` for a `float`.";
 const PIXEL: &str = "`func pixel(at: Point, size: Size) -> Color` knows where it is by its parameters: `at.x / size.width` goes from 0 to 1.";
-const SHADER_TIME: &str = "A `draw` gets what changes as a parameter: `draw Waves(time: Duration)`, and an `animate` or `clock.frame()` changes the state that is given.";
+const SHADER_TIME: &str = "A `draw` gets what changes as a parameter: `draw Waves(time: Duration) { … }`, and an `animate` or `clock.frame()` changes the state that is given.";
 const SMOOTH: &str =
     "It is `t * t * (3.0 - 2.0 * t)` for `let t = ((x - low) / (high - low)).clamp(0.0, 1.0)`.";
 const PATH: &str = "a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.";

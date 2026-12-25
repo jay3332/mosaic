@@ -43,11 +43,11 @@ export component TopBar {
     if is_wide {
       Button(use Plain, use Small, on click => playground.choose_file()) {
         "open file"
-        Hint("Open a file", key: "O")
+        Tooltip("Open a file", keys: Shortcut("o"))
       }
       Button(use Plain, use Small, on click => playground.ask_url()) {
         "open url"
-        Hint("Open an address", key: "U")
+        Tooltip("Open an address", keys: Shortcut("u"))
       }
       Button(use Plain, use Small, icon: .sliders_vertical, on click => router.push("/settings")) {
         "settings"
@@ -78,15 +78,6 @@ component MoreButton {
       }
     }
   }
-}
-
-/// What a button does, and its shortcut as the system writes it.
-component Hint {
-  property text: string
-  property key: string
-  consume system
-  state is_apple = system.platform() is "macos" | "ios"
-  Tooltip(text, keys: if is_apple { "⌘$key" } else { "Ctrl+$key" })
 }
 
 /// The name, which a press makes a field. Enter and going elsewhere keep what was typed, and Escape doesn't.
@@ -153,18 +144,18 @@ export component CommandBar {
     if is_wide {
       Button(use Plain, icon: .play, disabled: is_off, on click => playground.run()) {
         "run"
-        Hint("Run the query", key: "Enter")
+        Tooltip("Run the query", keys: Shortcut.key(.enter, command: true))
       }
     } else {
       Button(use Primary, icon: .play, disabled: is_off, fill: true, on click => playground.run()) { "run" }
     }
     Button(use Plain, icon: .star, border: frame, disabled: is_off, on click => playground.save()) {
       "share"
-      Hint("Save and share", key: "S")
+      Tooltip("Save and share", keys: Shortcut("s"))
     }
     Button(use Plain, icon: .table_2, border: frame, disabled: is_off, on click => playground.show_tables()) {
       "tables"
-      Hint("Show the tables", key: "/")
+      Tooltip("Show the tables", keys: Shortcut("/"))
     }
   }
 }

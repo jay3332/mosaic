@@ -749,6 +749,22 @@ export extend Color {
   /// White or nearly black, whichever is easier to read on this color. Always at least 4.5:1.
   func readable() -> Color =
     if contrast(#ffffff) >= 4.5 { #ffffff } else if contrast(#0b0c0e) >= 4.5 { #0b0c0e } else { #000000 }
+  /// This color if it can be read on all of `behind`. Otherwise the nearest one with the same hue that can, darker or lighter. `least` is
+  /// the contrast that it needs: 4.5 for text, and 3.0 for icons and lines. If no color of this hue is enough, it is black or white.
+  func readable_on(behind: List<Color>, least: float = 4.5) -> Color {
+    // How well a color can be read where it is worst.
+    let worst = (front: Color) => behind.fold(21.0, (so_far, back) => min(so_far, back.contrast(front)))
+    if worst(self) >= least { return self }
+    // Both in turn, so that a white that is a little too weak becomes white, and not black.
+    for step in 1..100 {
+      let amount = float(step) / 100.0
+      let below = darker(amount)
+      if worst(below) >= least { return below }
+      let above = lighter(amount)
+      if worst(above) >= least { return above }
+    }
+    return if worst(#000000) > worst(#ffffff) { #000000 } else { #ffffff }
+  }
   /// WCAG contrast with `other`, 1 to 21.
   intrinsic func contrast(other: Color) -> float
   /// `#rrggbb`, or `#rrggbbaa` when not opaque.

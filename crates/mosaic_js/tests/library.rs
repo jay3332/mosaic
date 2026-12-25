@@ -368,6 +368,12 @@ fn collections() {
 }
 
 #[test]
+fn editing() {
+    let source = include_str!(library!("editing.mos"));
+    check("editing", &Project::single("editing.mos", source));
+}
+
+#[test]
 fn positions() {
     let source = functions_of_tests(include_str!(library!("positions.mos")));
     check("positions", &Project::single("positions.mos", source));

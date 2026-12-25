@@ -188,7 +188,7 @@ impl Runtime {
                 answers += 1;
                 frames = 0;
                 if answers > MOMENTS {
-                    return self.endless(
+                    return self.stop_endless(
                         "the program starts one operation after the other, without an end",
                     );
                 }
@@ -203,7 +203,8 @@ impl Runtime {
             }
             frames += 1;
             if frames > FRAMES {
-                return self.endless("the program needs one frame after the other, without an end");
+                return self
+                    .stop_endless("the program needs one frame after the other, without an end");
             }
             if open.is_empty() {
                 // Services can have a `mount` too.
@@ -222,8 +223,8 @@ impl Runtime {
         }
     }
 
-    fn endless<T>(&mut self, message: &str) -> Result<T, Trap> {
-        let trap = Trap::new(Code::TurnEndless, message);
+    fn stop_endless<T>(&mut self, message: &str) -> Result<T, Trap> {
+        let trap = self.endless(message);
         self.stop(trap.clone());
         Err(trap)
     }
@@ -465,7 +466,7 @@ impl Runtime {
             }
             moments = if next <= now { moments + 1 } else { 0 };
             if moments > MOMENTS {
-                return self.endless("things that wait for no time come again and again");
+                return self.stop_endless("things that wait for no time come again and again");
             }
             self.set_time(clock, next.max(now));
             self.fire_timers(Some(clock));

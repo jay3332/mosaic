@@ -219,6 +219,7 @@ The caret is then as far from the end of the text as it was in $t$, but not befo
 `value` can be changed at any time, also to more than `max_length`. This runs no `change`.
 
 *Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends.
+An input method can also compose a word again that is in the text already. The word stays until something else is composed in its place, and if nothing is, nothing has changed. Undo brings back the word as it was.
 Keys that the input method uses reach no handler.
 
 *Caret and selection.* Positions are between grapheme clusters, and a caret moves over a whole cluster. At a place where a line is broken there are two positions on the screen for one in the text. The end of the line is shown after moving to it with End or by a press there, otherwise the start of the next line.
