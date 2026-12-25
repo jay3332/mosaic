@@ -27,11 +27,15 @@ function cell(values) {
 }
 
 /** Prints one part as a table in Markdown. Times are in ms and memory in MB. */
-export function compare(part, rows, tools, failed = {}) {
-  console.log(`\n| ${part} | ${tools.map(({ title }) => title).join(' | ')} |`)
-  console.log(`|---|${tools.map(() => '---').join('|')}|`)
-  for (const [what, values] of Object.entries(rows)) {
-    console.log(`| ${what} | ${tools.map(({ name }) => cell(values[name])).join(' | ')} |`)
+export function compare(part, { samples, rounds, failed }, tools) {
+  const measured = tools.filter(({ name }) => rounds[name])
+  if (measured.length) {
+    console.log(`\n| ${part} | ${measured.map(({ title }) => title).join(' | ')} |`)
+    console.log(`|---|${measured.map(() => '---').join('|')}|`)
+    for (const [what, values] of Object.entries(samples)) {
+      console.log(`| ${what} | ${measured.map(({ name }) => cell(values[name])).join(' | ')} |`)
+    }
+    console.log(`| rounds | ${measured.map(({ name }) => rounds[name]).join(' | ')} |`)
   }
   for (const [name, why] of Object.entries(failed)) {
     console.log(`\n${tools.find((tool) => tool.name === name).title} could not be measured: ${why.split('\n')[0]}`)

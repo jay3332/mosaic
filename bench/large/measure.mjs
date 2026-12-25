@@ -6,7 +6,7 @@
 // README.md says what is measured, and which programs this needs.
 
 import { spawn } from 'node:child_process'
-import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Client, now } from './lib/client.mjs'
 import { idle, memory, Screen } from './lib/screen.mjs'
@@ -20,11 +20,12 @@ const option = (name, otherwise) => {
 }
 const rounds = Number(option('rounds', 10))
 const out = option('out')
+const adds = words.includes('--add') && words.splice(words.indexOf('--add'), 1).length > 0
 const only = option('only')?.split(',')
 const pictures = option('pictures')
 const [folder, ...wanted] = words
 if (!folder) {
-  console.error('usage: node measure.mjs <folder> [preview] [editor] [check] [build] [release] [libraries] [--rounds 10] [--only mosaic,slint] [--out results.json] [--pictures folder]')
+  console.error('usage: node measure.mjs <folder> [preview] [editor] [check] [build] [release] [libraries] [--rounds 10] [--only mosaic,slint] [--out results.json [--add]] [--pictures folder]')
   process.exit(1)
 }
 const base = resolve(folder)
@@ -49,7 +50,9 @@ const servers = [
   { name: 'slint', title: 'Slint', at: 'slint', command: [programs.server] },
 ]
 
-const samples = {}
+/** What was measured, for each part: the rounds, the samples, and what went wrong. Other parts in the file stay there. */
+const before = out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {}
+const results = before.components === plan.count ? before : { components: plan.count, parts: {} }
 
 /** Writes a file anew, as VS Code does it when somebody saves, and gives the time just before. */
 function save(file, text) {
@@ -195,24 +198,30 @@ async function editor(tool, put) {
 
 /** Every tool once in each round, in another order each time. The first turn of each only fills the caches, and looks whether all is well. */
 async function turns(part, { tools, run }) {
-  const failed = {}
+  const result = (adds && results.parts[part]) || { rounds: {}, samples: {} }
+  results.parts[part] = result
+  result.failed = {}
   for (let round = 0; round <= rounds; round++) {
-    for (const tool of shuffled(tools)) {
-      if (failed[tool.name]) continue
-      const put = (what, value) => round && (((samples[part] ??= {})[what] ??= {})[tool.name] ??= []).push(value)
+    for (const { name, title, ...tool } of shuffled(tools)) {
+      if (result.failed[name]) continue
+      const found = []
       try {
-        await run(tool, put, !round)
+        await run({ name, ...tool }, (what, value) => found.push([what, value]), !round)
       } catch (e) {
         // What can't be measured is said below the table, and the others go on.
-        failed[tool.name] = e.message
-        console.error(`${part}: ${tool.title}: ${e.message}`)
+        result.failed[name] = e.message
+        console.error(`${part}: ${title}: ${e.message}`)
+        continue
       }
+      if (!round) continue
+      for (const [what, value] of found) ((result.samples[what] ??= {})[name] ??= []).push(value)
+      result.rounds[name] = (result.rounds[name] ?? 0) + 1
     }
     if (round) console.error(`${part}: round ${round} of ${rounds}`)
   }
-  samples[part] ??= {}
-  compare(part, samples[part], tools, failed)
-  if (Object.keys(failed).length) samples[part].failed = failed
+  result.date = new Date().toISOString()
+  if (out) writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`)
+  compare(part, result, tools)
 }
 
 const parts = {
@@ -220,8 +229,7 @@ const parts = {
   editor: { tools: servers, run: editor },
   ...builds(base, plan, programs, pictures),
 }
-console.log(`${plan.count} components, ${rounds} rounds, ${new Date().toISOString().slice(0, 10)}`)
+console.log(`${plan.count} components, ${new Date().toISOString().slice(0, 10)}`)
 for (const [part, { tools, run }] of Object.entries(parts)) {
   if (!wanted.length || wanted.includes(part)) await turns(part, { tools: tools.filter(({ name }) => !only || only.includes(name)), run })
 }
-if (out) writeFileSync(out, `${JSON.stringify({ count: plan.count, rounds, date: new Date().toISOString(), samples }, null, 2)}\n`)

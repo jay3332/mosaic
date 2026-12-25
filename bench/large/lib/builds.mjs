@@ -2,7 +2,7 @@
 // Mosaic's generator for C with a C compiler.
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { now } from './client.mjs'
 import { Screen } from './screen.mjs'
@@ -91,23 +91,31 @@ export function builds(base, plan, programs, pictures) {
     { name: 'slint-live', title: 'Slint with its live preview', at: 'slint', way: cargo(base, 'slint-live', { live: true }) },
   ]
 
-  /** For development: from nothing but the libraries, and after a change of one line in two files. */
+  /**
+   * For development: from nothing but the libraries, and after a change of one line in two files. The turn that isn't counted looks
+   * whether the program shows these changes, unless it was there before: then somebody only wants more rounds.
+   */
   async function develop({ name, at, way }, put, isTrial) {
     const { end, common } = plan[at]
+    const changes = [['a component at the end', end], ['the one that others use', common]]
     const texts = new Map([end, common].map(({ file }) => [file, readFileSync(join(base, at, file), 'utf8')]))
+    const program = way.program(false)
     let first
     if (isTrial) {
+      const is_there = existsSync(program)
       await way.prepare()
       await way.make(false)
-      first = await look(way.program(false), picture(`${name}-built`))
-    }
-    try {
+      if (is_there) return
+      first = await look(program, picture(`${name}-built`))
+    } else {
       await way.clean(false)
       put('from nothing but the libraries', (await way.make(false)).time)
-      for (const [what, { file, from, to }] of [['a component at the end', end], ['the one that others use', common]]) {
+    }
+    try {
+      for (const [what, { file, from, to }] of changes) {
         writeFileSync(join(base, at, file), texts.get(file).replace(from, to))
         put(`after one changed line, ${what}`, (await way.make(false)).time)
-        if (isTrial && first.equals(await look(way.program(false)))) throw new Error(`the program doesn't show the change of ${file}`)
+        if (isTrial && first.equals(await look(program))) throw new Error(`the program doesn't show the change of ${file}`)
         writeFileSync(join(base, at, file), texts.get(file))
         // The next change is one to what was there at first.
         await way.make(false)
@@ -118,14 +126,17 @@ export function builds(base, plan, programs, pictures) {
   }
 
   async function release({ name, way }, put, isTrial) {
+    const program = way.program(true)
     if (isTrial) {
+      const is_there = existsSync(program)
       await way.prepare()
       await way.make(true)
-      await look(way.program(true), picture(`${name}-release`))
+      if (!is_there) await look(program, picture(`${name}-release`))
+      return
     }
     await way.clean(true)
     put('from nothing but the libraries', (await way.make(true)).time)
-    put('size of the program in MB', statSync(way.program(true)).size / 1e6)
+    put('size of the program in MB', statSync(program).size / 1e6)
   }
 
   /** What somebody waits for once. Everything is downloaded before. */
