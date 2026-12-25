@@ -270,19 +270,12 @@ test "plain text is found as any other pattern" {
 
 test "which patterns are plain text" {
   let plain = (pattern: string) => Regex.parse(pattern).value?.plan.plain?.text
-  expect plain("a b\\.") == "a b."
-    && plain("é") == "é"
-    && plain("(?i)A1ks") == "a1ks"
-    && plain("(?i)é") == none
+  expect plain("a b\\.") == "a b." && plain("é") == "é"
+  expect plain("(?i)A1ks") == "a1ks" && plain("(?i)é") == none && plain("a(?i)b") == none
   expect plain("[aA]") == "a" && plain("[ab]") == none && plain("[a-b]") == none && plain("(?i)[a-b]") == none
-  expect plain("") == none
-    && plain("a*") == none
-    && plain("(a)") == none
-    && plain("^a") == none
-    && plain("a(?i)b") == none
+  expect plain("") == none && plain("a*") == none && plain("(a)") == none && plain("^a") == none
   expect "abcdefghijklmnopqrstuvwxyz".chars().all(c => plain("(?i)$c") == "$c")
-    && plain("a".repeated(100)) != none
-    && plain("a".repeated(101)) == none
+  expect plain("a".repeated(100)) != none && plain("a".repeated(101)) == none
 }
 
 test "a match of plain text" {
