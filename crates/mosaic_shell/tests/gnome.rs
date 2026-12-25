@@ -386,6 +386,11 @@ fn the_pointer_has_the_size_of_the_desktop() {
     look(&mut desk, 1.25, usual * 1.25);
     look(&mut desk, 1.5, usual * 1.5);
     portal.tell(&format!("set {INTERFACE} cursor-size 32"));
+    // From 48 on GNOME draws the usual shapes itself.
+    output(
+        desk.command("gsettings")
+            .args(["set", INTERFACE, "cursor-size", "32"]),
+    );
     look(&mut desk, 1.0, usual * 32.0 / 24.0);
     look(&mut desk, 1.25, usual * 1.25 * 32.0 / 24.0);
 }
