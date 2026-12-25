@@ -24,7 +24,7 @@ impl<'a> Body<'_, 'a> {
         &mut self,
         func: FuncId,
         sig: Rc<Sig>,
-        known: Vec<Option<TyId>>,
+        mut known: Vec<Option<TyId>>,
         given: Given<'a>,
         want: Want,
     ) -> Expr {
@@ -34,6 +34,15 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         });
         let is_lambda = work.is_some_and(|e| matches!(e.kind, ast::ExprKind::Lambda(_)));
+        // The result is just what the lambda gives. So where an `int?` is expected, that can be `none`, and where a type with a condition is
+        // expected, the condition is shown in the lambda. Other functions only take the type below from there.
+        if is_lambda
+            && let ([slot @ None], Some(want)) = (&mut known[..], want)
+            && self.c.underlying(self.c.below_optionals(want)) != want
+            && !self.c.is_open(want)
+        {
+            *slot = Some(want);
+        }
         let is_inside = self.frames.iter().any(|frame| frame.is_work);
         let callee = Callee {
             sig,

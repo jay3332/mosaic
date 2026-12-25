@@ -139,3 +139,30 @@ test "without a time for works they are done with the action" {
   view.find(.button, "more").click()
   expect view.text.contains("last 2, seen 2, ready true")
 }
+
+type Even = int where self % 2 == 0
+
+func half(n: Even) -> int => n / 2
+
+component Near {
+  state points = [3, 8, 11]
+  state limit = 5
+  state found = "none yet"
+  async computed near: int? = in_background(() => points.find((p) => p > limit))
+  async func search() {
+    let first: int? = await in_background(() => points.find((p) => p > 100))
+    let even: Even = await in_background(() => 2 * 6)
+    let maybe: Even? = await in_background(() => if limit > 100 { none } else { 4 })
+    let is_same = even == await in_background(() => points.count)
+    found = "${first ?? -1} ${half(even)} ${maybe ?? 0} $is_same"
+  }
+  Button("search", on click => search())
+  Text("near ${near.value ?? -1}, found $found")
+}
+
+test "a work can give what may be missing" {
+  let view = render Near()
+  expect view.text.contains("near 8, found none yet")
+  view.find(.button, "search").click()
+  expect view.text.contains("found -1 6 4 false")
+}
