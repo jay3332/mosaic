@@ -105,7 +105,10 @@ component Wide {
   Box(fill: true) { Card(content: branch(3)) }
 }
 component Page { Row { Tree(); Wide(); "a" } }
->> layout.cyclic 8:93 `self.width`: `self.width` is only known if the width of `Wide` doesn't depend on what it shows
+>> layout.cyclic 7:93 `self.width`: `self.width` is only known if the width of `Wide` doesn't depend on what it shows
+>>   7:93 `self.width / 2`: this needs `self.width`, and decides how much space the content takes
+>>   10:32 `Wide`: this shares a line with others, and gets at least the space that its content takes
+>>   fix (likely): let it be narrower than its content: 8:17 `` -> `, min_width: 0px`
 
 ## one of two views at the root, both correct with one change
 component Either {

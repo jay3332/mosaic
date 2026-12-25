@@ -483,16 +483,18 @@ component Other {
 >>   note: `extend Instant: Describable { … }` gives it
 
 ## a service behind functions and defaults that show themselves
-service store { func get() -> int }
-service Mem for store { func get() -> int = 1 }
-component Shown { consume store; Text("${store.get()}") }
-component Card { property content: View; Row { content } }
+service store { state n: int; func save() }
+service Kept for store { state n = 1; func save() { } }
+component Shown { consume store; Text("${store.n}") }
+component Card { property children: View; Row { children } }
 component Tree {
-  func branch(n: int) -> View { if n > 0 { Card(content: branch(n - 1)) } else { Shown() } }
-  func alone(n: int) -> View { Card { if n > 0 { alone(n - 1) } } }
-  Column { branch(3); alone(3) }
+  func branch(n: int) -> View { if n > 0 { Card { branch(n - 1) } } else { Shown() } }
+  Column { branch(3) }
 }
 component Own { property content: View = Column { Own(); Shown() }; Row { content } }
-app Main { window Main { Tree(label: "a"); Own(label: "b") } }
-app Right { provide store = Mem(); window Main { Tree(label: "a"); Own(label: "b") } }
->> service.missing 12:5 `Main`: `Shown` needs the service `store`, and nothing provides it
+app Main { window Main { Column { Tree(label: "a"); Own(label: "b") } } }
+test "with a store" { let _ = render Tree() with { store: Kept() } }
+>> service.missing 10:5 `Main`: `Shown` needs the service `store`, and nothing provides it
+>>   3:27 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `Kept` in the app: 10:11 `` -> `\n  provide store = Kept()\n `

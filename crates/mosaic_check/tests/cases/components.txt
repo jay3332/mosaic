@@ -484,8 +484,10 @@ component Tree {
 component Turns {
   func one(n: int) -> View { if n > 0 { two(n - 1) } }
   func two(n: int) -> View { if n > 0 { one(n - 1) } }
-  Button(on click => print("a")) { one(1) }
-  Button(on click => print("b")) { two(1); "b" }
+  Row {
+    Button(on click => print("a")) { one(1) }
+    Button(on click => print("b")) { two(1); "b" }
+  }
 }
 component Card { property content: View; Row { content } }
 component Cards {
@@ -495,12 +497,17 @@ component Cards {
 component Left { property content: View = Right(); Row { content } }
 component Right { property content: View = Left(); Row { content } }
 component Page {
-  Tree(Item("a", [Item("b")]))
-  Turns()
-  Cards()
-  Box(on click => print("a")) { Left() }
+  Column {
+    Tree(Item("a", [Item("b")]))
+    Turns()
+    Cards()
+    Box(on click => print("a")) { Left() }
+  }
 }
->> access.no_label 16:3 `Button`: this can be used, and has no name for people who only hear the program
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 32:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## the instance isn't a value
 component A {
