@@ -1043,3 +1043,28 @@ func f() { if a { try return 1 } else { let b = try } }
     note: Postfix `?` passes an error on: `let text = read(path)?`.
     fix (Likely): remove `try`
 1:23 error syntax.expected at `return`: expected an expression, but found `return`
+
+=== blocks without braces around a list that is taken apart
+func f(x: int):
+    if a:
+        b()
+    match c { case [...d, ...e] => 1 }
+    if d:
+        e()
+---
+1:15 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+4:20 error syntax.pattern at `[...d, ...e]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`. The others are `items.drop(0)`.
+---
+func f(x: int) {
+    if a {
+        b()
+    }
+    match c { case [...d, ...e] => 1 }
+    if d {
+        e()
+    }
+}
+5:20 error syntax.pattern at `[...d, ...e]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`. The others are `items.drop(0)`.

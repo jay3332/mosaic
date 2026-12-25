@@ -23,7 +23,8 @@ pub(crate) const MAX_DIAGNOSTICS: usize = 10_000;
 /// The longest message or title, in bytes. Some repeat what is in the source, which can be anything.
 const MAX_MESSAGE: usize = 400;
 
-/// Instead of the code of a diagnostic that nobody gets to see.
+/// Instead of the code of a diagnostic that nobody gets to see. It is taken out at the end, so that nothing has to move
+/// for each of many.
 const DROPPED: &str = "";
 
 /// What error recovery remembers.
@@ -815,6 +816,10 @@ impl Parser<'_> {
             .rev()
             .take(16)
             .find(|(g, code, _)| *g == group && *code == diagnostic.code)
+            // It may have been dropped, and needs another one then.
+            .filter(|(_, code, index)| {
+                (self.diagnostics.get(*index)).is_some_and(|d| d.code == *code)
+            })
             .map(|(_, _, index)| *index);
         match known {
             Some(index) => {
@@ -832,29 +837,32 @@ impl Parser<'_> {
         }
     }
 
-    /// The first diagnostic with a code that [`Self::grouped`] has for a group.
-    pub(super) fn first_of(&mut self, group: usize, code: &str) -> Option<&mut Diagnostic> {
-        let mut groups = self.recovery.groups.iter();
-        let (_, _, index) = groups.find(|(g, c, _)| *g == group && *c == code)?;
-        self.diagnostics.get_mut(*index)
-    }
-
     /// Puts what the lexer reported in the order of the source, to find it there.
     pub(super) fn expect_lexed(&mut self) {
         self.diagnostics.sort_by_key(|d| d.span.start);
         self.recovery.lexed = self.diagnostics.len();
     }
 
-    /// Forgets what the lexer reported between `start` and `end`, which turned out to be in another notation. The
-    /// parser hasn't been there yet.
+    /// Forgets what the lexer reported between `start` and `end`, which turned out to be in another notation: all with
+    /// this code, if there is one.
     #[cold]
-    pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {
+    pub(super) fn drop_lexed(&mut self, start: u32, end: u32, code: Option<&str>) {
         let count = self.recovery.lexed.min(self.diagnostics.len());
         let lexed = &mut self.diagnostics[..count];
         let first = lexed.partition_point(|d| d.span.start < start);
         for diagnostic in lexed[first..].iter_mut().take_while(|d| d.span.start < end) {
-            if diagnostic.span.end <= end {
-                // Taken out at the end, so that nothing has to move for each of many tags.
+            if diagnostic.span.end <= end && code.is_none_or(|code| diagnostic.code == code) {
+                diagnostic.code = DROPPED;
+            }
+        }
+    }
+
+    /// Forgets the diagnostics after the first `known` that `which` says. All others keep their places, because groups
+    /// know them by those.
+    #[cold]
+    pub(super) fn drop_since(&mut self, known: usize, which: impl Fn(&Diagnostic) -> bool) {
+        for diagnostic in &mut self.diagnostics[known..] {
+            if which(diagnostic) {
                 diagnostic.code = DROPPED;
             }
         }
@@ -867,6 +875,7 @@ impl Parser<'_> {
         // They are in the order of their diagnostics.
         let groups = &mut self.recovery.groups;
         while groups.pop_if(|(_, _, index)| *index >= count).is_some() {}
+        self.naming.reserved.retain(|(_, index)| *index < count);
     }
 
     // Depth.

@@ -291,11 +291,9 @@ impl Parser<'_> {
         if is_tested || rest.is_some() {
             let shown = self.items_by_get(&parts, rest);
             // What is written in it has no other form that would help.
-            let mut i = 0;
-            self.diagnostics.retain(|d| {
-                i += 1;
-                let is_inside = d.span.start >= span.start && d.span.end <= span.end;
-                !(is_inside && (i > known || d.code == "syntax.spread"))
+            self.drop_lexed(span.start, span.end, Some("syntax.spread"));
+            self.drop_since(known, |d| {
+                d.span.start >= span.start && d.span.end <= span.end
             });
             diagnostic = diagnostic.note(shown);
         } else {

@@ -486,7 +486,7 @@ impl Parser<'_> {
             }
             edits[0].text = marks.clone();
             edits.push(self.edit(end, end, &marks));
-            self.drop_diagnostics(start, end);
+            self.drop_lexed(start, end, None);
         }
         true
     }
@@ -518,23 +518,25 @@ impl Parser<'_> {
                 b'(' | b'[' => inner += 1,
                 b')' | b']' => inner = inner.saturating_sub(1),
                 b':' | b'!' if depth == 1 && inner == 0 => {
-                    let rest = &self.text[at as usize + 1..end as usize];
-                    let format = &rest[..rest.find('}').unwrap_or(0)];
-                    if b == b'!' && !matches!(format, "r" | "s" | "a") {
+                    let rest = &self.text.as_bytes()[at as usize + 1..end as usize];
+                    if b == b'!' && !matches!(rest, [b'r' | b's' | b'a', b'}', ..]) {
                         continue;
                     }
                     let value = &self.text[value as usize..at as usize];
                     let is_simple = value
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"_.()".contains(&b));
-                    let digits = format.strip_prefix('.').and_then(|f| f.strip_suffix('f'));
-                    match digits.filter(|d| d.len() == 1 && is_simple) {
-                        Some(digits) => {
-                            let after = at + 1 + format.len() as u32;
-                            edits.push(self.edit(at, after, format!(".fixed({digits})")));
-                            status = status.and(Some(FixStatus::Likely));
+                    match rest {
+                        [b'.', digit @ b'0'..=b'9', b'f', b'}', ..] if is_simple => {
+                            let digits = char::from(*digit);
+                            edits.push(self.edit(at, at + 4, format!(".fixed({digits})")));
+                            status = Some(FixStatus::Likely);
                         }
-                        None => status = None,
+                        // There is no fix, so the rest doesn't matter.
+                        _ => {
+                            status = None;
+                            break;
+                        }
                     }
                 }
                 _ => {}
