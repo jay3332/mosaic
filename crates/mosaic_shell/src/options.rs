@@ -55,7 +55,8 @@ impl Icon {
 pub struct WindowOptions {
     /// The title.
     pub title: String,
-    /// Size of the content.
+    /// Size of the content. It gets less where the desktop has less room for a window with its frame, unless `resizable` is false or `position`
+    /// says where the window is.
     pub size: Size,
     /// The content never gets smaller.
     pub min_size: Option<Size>,
@@ -86,7 +87,7 @@ impl Default for WindowOptions {
     fn default() -> Self {
         Self {
             title: String::new(),
-            size: Size::new(960.0, 640.0),
+            size: Size::new(1280.0, 800.0),
             min_size: None,
             max_size: None,
             position: None,
@@ -99,6 +100,25 @@ impl Default for WindowOptions {
             parent: None,
             presentation: Presentation::Pixels,
         }
+    }
+}
+
+impl WindowOptions {
+    /// The size to open the window with, where there is so much room for its content. Nothing is known about a side of 0.
+    #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
+    pub(crate) fn first_size(&self, room: Size) -> Size {
+        if !self.resizable || self.position.is_some() {
+            return self.size;
+        }
+        let least = self.min_size.unwrap_or_default();
+        let within = |wanted: f32, room: f32, least: f32| match room > 0.0 {
+            true => wanted.min(room.max(least).max(1.0)),
+            false => wanted,
+        };
+        Size::new(
+            within(self.size.width, room.width, least.width),
+            within(self.size.height, room.height, least.height),
+        )
     }
 }
 
@@ -288,5 +308,38 @@ mod tests {
         assert!(!icon(2, 3, 23).is_valid());
         assert!(!icon(0, 3, 0).is_valid());
         assert!(!icon(65536, 65536, 0).is_valid());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_fits_on_a_smaller_screen() {
+        let usual = WindowOptions::default();
+        let first = |options: &WindowOptions, width: f32, height: f32| {
+            let size = options.first_size(Size::new(width, height));
+            (size.width, size.height)
+        };
+        assert_eq!(first(&usual, 1920.0, 1040.0), (1280.0, 800.0));
+        assert_eq!(first(&usual, 1366.0, 700.0), (1280.0, 700.0));
+        assert_eq!(first(&usual, 1024.0, 738.0), (1024.0, 738.0));
+        assert_eq!(first(&usual, 0.0, 0.0), (1280.0, 800.0), "nobody knows");
+        let least = WindowOptions {
+            min_size: Some(Size::new(1100.0, 300.0)),
+            ..usual.clone()
+        };
+        assert_eq!(first(&least, 1024.0, 738.0), (1100.0, 738.0));
+        let fixed = WindowOptions {
+            resizable: false,
+            ..usual.clone()
+        };
+        assert_eq!(first(&fixed, 1024.0, 738.0), (1280.0, 800.0));
+        let placed = WindowOptions {
+            position: Some(Point::new(0.0, 0.0)),
+            ..usual
+        };
+        assert_eq!(first(&placed, 1024.0, 738.0), (1280.0, 800.0));
     }
 }

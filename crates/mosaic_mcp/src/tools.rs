@@ -12,7 +12,7 @@ use mosaic_tools::{Answer, Failure, Style, View};
 
 use crate::problems;
 use crate::project::Project;
-use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEXT_SCALE, WITH};
+use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEST, TEXT_SCALE, WITH};
 use crate::skills;
 
 /// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
@@ -165,7 +165,7 @@ pub const TOOLS: &[Tool] = &[
         name: "tree",
         about: "Runs the app or a component without a window, and shows as text what is on the screen: each view with its place, \
                 size and words, and problems such as low contrast. Answers most questions about layout.",
-        parameters: &[PATH, COMPONENT, SIZE, DARK, PROPS],
+        parameters: &[PATH, COMPONENT, TEST, SIZE, DARK, PROPS],
         silent: &[WITH, LOCALE, TEXT_SCALE],
         only_reads: true,
         run: seeing::tree,
@@ -176,6 +176,7 @@ pub const TOOLS: &[Tool] = &[
         parameters: &[
             PATH.bare(),
             COMPONENT.bare(),
+            TEST.bare(),
             SIZE.bare(),
             DARK.bare(),
             SCALE,

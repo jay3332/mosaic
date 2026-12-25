@@ -159,6 +159,52 @@ impl Session {
         }
     }
 
+    /// Runs a test of the program, and stays where its last line has left everything, or where it has failed: why is in
+    /// [`stopped`](Self::stopped) then. What it has rendered are the windows, of which there may be none.
+    ///
+    /// The test runs as it always does, but with the theme, the tokens and the services of the setup. Whoever wants to see another size or
+    /// other colors changes them afterwards. The session has the time of the test, so [`advance`](Self::advance) is for the clock of the
+    /// window. The platform should be one like [`Memory`](crate::platform::Memory), and a new one each time.
+    ///
+    /// # Errors
+    /// When the setup names something that doesn't exist or doesn't fit.
+    pub fn after_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        let start = || {
+            let mut runtime = Runtime::new(program.clone(), platform(), options.clone());
+            runtime.want_names();
+            surround(&mut runtime, &program, &setup)?;
+            Ok(runtime)
+        };
+        let mut runtime = start()?;
+        runtime.run_test_until_end(test);
+        if runtime.stopped().is_none() && runtime.has_last_words() {
+            // At its end a test removes what is to be seen here, so another one finds out whether that fails.
+            if let Err(trap) = start()?.run_test(test) {
+                runtime.fail_test(trap);
+            }
+        }
+        let window = runtime.windows().next().unwrap_or(0);
+        // That is what windows of tests have.
+        let setup = Setup {
+            scale: 1.0,
+            ..setup
+        };
+        Ok(Self {
+            runtime,
+            program,
+            setup,
+            options,
+            window,
+            steps: None,
+        })
+    }
+
     fn begin(
         program: Rc<Program>,
         platform: Box<dyn Platform>,
@@ -291,7 +337,10 @@ impl Session {
 
     pub(super) fn pass(&mut self, ms: f64) -> Result<(), Trap> {
         self.is_running()?;
-        self.runtime.pass(ms)
+        match self.runtime.has_test() {
+            true => self.runtime.pass_in(self.window, ms),
+            false => self.runtime.pass(ms),
+        }
     }
 
     /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
@@ -611,6 +660,11 @@ impl Session {
         self.runtime.at_rest(self.window, look)
     }
 
+    /// Whether the window has dark colors, because the person prefers them or a test has asked for them.
+    pub fn is_dark(&self) -> bool {
+        self.runtime.is_dark(self.window)
+    }
+
     /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
     pub fn place(&self) -> Option<String> {
         self.runtime.place()
@@ -671,7 +725,7 @@ impl testing::Window for Session {
     }
 
     fn pass(&mut self, by: f64) -> Result<(), Trap> {
-        self.runtime.pass(by)
+        Session::pass(self, by)
     }
 }
 

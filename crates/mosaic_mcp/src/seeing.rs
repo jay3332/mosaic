@@ -22,6 +22,12 @@ pub const COMPONENT: Parameter = Parameter {
     kind: Kind::Text,
     needed: false,
 };
+pub const TEST: Parameter = Parameter {
+    name: "test",
+    about: "What this test shows at its end, or where it fails: its name. With `component`, only that",
+    kind: Kind::Text,
+    needed: false,
+};
 pub const SIZE: Parameter = Parameter {
     name: "size",
     about: "`390x844`, `390` for as high as needed, `390,1280x800` for both",
@@ -107,30 +113,20 @@ fn pictures(
     let mut blocks = Vec::new();
     let mut last: Option<Play> = None;
     for around in all {
-        let mut play = match &last {
+        let play = match &last {
             Some(play) => play.with(workspace, around)?,
             None => Play::new(workspace, subject, around)?,
         };
         let mut stage = Stage::of(play.clone())?;
-        // How high a window is can depend on what is in it, so only now it is known how large the picture gets.
-        let size = stage.session().scene().window_size();
-        let most = SIDE / size.width.max(size.height);
-        if around.scale > most {
-            let smaller = Surroundings {
-                size: Some(Extent {
-                    width: size.width,
-                    height: Some(size.height),
-                }),
-                scale: most,
-                ..around.clone()
-            };
-            play = play.with(workspace, &smaller)?;
-            stage = Stage::of(play.clone())?;
-        }
         last = Some(play);
-        for window in stage.session().windows() {
+        // The end of a test can have others than were asked for.
+        let around = &stage.play().around.clone();
+        for window in stage.windows() {
             stage.session().use_window(window);
-            let mut about = title(&stage.name(), around, size.width, Some(size.height));
+            // How high a window is can depend on what is in it, so only now it is known how large the picture gets.
+            let (width, height) = stage.size();
+            let most = SIDE / width.max(height);
+            let mut about = title(&stage.name(), around, width, Some(height));
             if around.scale > most {
                 about.push_str(&format!(
                     "\nscale {most:.2}, because a picture has at most {SIDE} pixels on a side. For more, take a smaller `size` or a \
@@ -148,8 +144,12 @@ fn pictures(
                 about.push_str("left empty: pictures from files and addresses\n");
             }
             blocks.extend(text(&about));
-            let data = base64::encode(&stage.session().png());
+            let data = base64::encode(&stage.png(around.scale.min(most)));
             blocks.push(obj! { "type" => "image", "mimeType" => "image/png", "data" => data });
+        }
+        if stage.has_failed_test() {
+            // With something else around it, it would only fail again.
+            break;
         }
     }
     Ok(blocks)
@@ -190,7 +190,24 @@ fn shown<'a>(
 ) -> Result<(&'a Workspace, Subject), Failure> {
     let Asked { workspace, file } = project.ask(arguments.text("path"))?;
     let workspace: &Workspace = workspace;
-    let subject = match (arguments.text("component"), file) {
+    let component = arguments.text("component");
+    if let Some(test) = arguments.text("test") {
+        // A component can come with its file, as in `cards.mos:Card`.
+        let (file, component) = match component.and_then(|name| name.rsplit_once(':')) {
+            Some((path, name)) => {
+                let found = workspace.project().find(path);
+                (
+                    found.or_else(|| workspace.file_at(path.as_ref())),
+                    Some(name),
+                )
+            }
+            None => (file, component),
+        };
+        let place = file.and_then(|file| workspace.place(file));
+        let subject = Subject::of_test(workspace, place, component, test)?;
+        return Ok((workspace, subject));
+    }
+    let subject = match (component, file) {
         (None, None) => Subject::of_package(workspace)?,
         (None, Some(file)) => Subject::of_file(workspace, file)?,
         // A name can come with its file, as in `cards.mos:Card`.

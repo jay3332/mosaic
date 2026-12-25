@@ -374,6 +374,8 @@ impl Runtime {
         self.look = look;
         self.turn("a change in the settings of the system", |rt| {
             for window in 0..rt.windows.len() as u32 {
+                let look = rt.look_in(window, look);
+                let rtl = rt.is_right_to_left(look);
                 let around = &mut rt.windows[window as usize].around;
                 let was_dark = std::mem::replace(&mut around.dark, look.dark);
                 (around.reduced_motion, around.rtl) = (look.reduced_motion, rtl);
@@ -394,6 +396,11 @@ impl Runtime {
             }
             Ok(())
         });
+    }
+
+    /// Whether a window has dark colors.
+    pub(crate) fn is_dark(&self, window: u32) -> bool {
+        self.windows[window as usize].around.dark
     }
 
     /// Notes everything that depends on facts about a window.

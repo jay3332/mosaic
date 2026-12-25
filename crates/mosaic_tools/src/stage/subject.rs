@@ -26,6 +26,15 @@ pub enum Subject {
         /// Its name.
         name: String,
     },
+    /// What a test has on the screen at its end, or where it fails.
+    Test {
+        /// The file of the test.
+        file: String,
+        /// Its name.
+        name: String,
+        /// The file and the name of a component, if only the first of these in each window is shown.
+        inside: Option<(String, String)>,
+    },
 }
 
 /// A component of the program or of the library.
@@ -247,14 +256,37 @@ impl Subject {
 
     /// The component with a name, in one file or in the whole program and the library.
     fn named(workspace: &Workspace, file: Option<FileId>, name: &str) -> Result<Self, Failure> {
+        match Self::found(workspace, file, name)? {
+            (_, true) => Err(is_generic(name)),
+            (found, false) => Ok(found),
+        }
+    }
+
+    /// The same for one that a test shows, so it can have type parameters. Gives its file and its name.
+    pub(super) fn component_in_test(
+        workspace: &Workspace,
+        file: Option<FileId>,
+        name: &str,
+    ) -> Result<(String, String), Failure> {
+        match Self::found(workspace, file, name)?.0 {
+            Self::Component { file, name } => Ok((file, name)),
+            _ => unreachable!("only components are looked for"),
+        }
+    }
+
+    /// The component with a name, and whether it has type parameters.
+    fn found(
+        workspace: &Workspace,
+        file: Option<FileId>,
+        name: &str,
+    ) -> Result<(Self, bool), Failure> {
         let own = match file {
             Some(file) => in_files(workspace, [file]),
             None => in_files(workspace, workspace.files()),
         };
         let found: Vec<&Found<'_>> = own.iter().filter(|c| c.name == name).collect();
         match found[..] {
-            [found] if found.generic => return Err(is_generic(name)),
-            [found] => return Ok(found.subject()),
+            [found] => return Ok((found.subject(), found.generic)),
             [] => {}
             [..] => {
                 let places: Vec<_> = found
@@ -272,17 +304,11 @@ impl Subject {
             let others = workspace.loaded().packages.iter().skip(1);
             let others = others.flat_map(|package| workspace.files_of(package));
             let others = in_files(workspace, others);
-            if let Some(found) = others.iter().find(|c| c.name == name && !c.generic) {
-                return Ok(found.subject());
-            }
-            if let Some(found) = in_library(workspace, name) {
-                return Ok(found);
-            }
-            if in_files(workspace, library(workspace))
-                .iter()
-                .any(|c| c.name == name)
-            {
-                return Err(is_generic(name));
+            let library = in_files(workspace, library(workspace));
+            let mut all = others.iter().chain(&library).filter(|c| c.name == name);
+            let generic = all.clone().next();
+            if let Some(found) = all.find(|c| !c.generic).or(generic) {
+                return Ok((found.subject(), found.generic));
             }
         }
         let place = match file {
@@ -311,19 +337,25 @@ impl Subject {
     pub(super) fn file(&self, workspace: &Workspace) -> Option<FileId> {
         match self {
             Self::App(_) => app(workspace),
-            Self::Component { file, .. } => workspace.project().find(file),
+            Self::Component { file, .. } | Self::Test { file, .. } => {
+                workspace.project().find(file)
+            }
         }
     }
 }
 
 impl fmt::Display for Subject {
-    /// `InviteRow`, or `/message/1` for an address of the app.
+    /// `InviteRow`, or `/message/1` for an address of the app, or `InviteRow "a long name"` for one in a test.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::App(None) => "the app",
-            Self::App(Some(path)) => path,
-            Self::Component { name, .. } => name,
-        })
+        match self {
+            Self::App(None) => f.write_str("the app"),
+            Self::App(Some(path)) => f.write_str(path),
+            Self::Component { name, .. } => f.write_str(name),
+            Self::Test { name, inside, .. } => match inside {
+                Some((_, component)) => write!(f, "{component} {name:?}"),
+                None => write!(f, "{name:?}"),
+            },
+        }
     }
 }
 
@@ -366,7 +398,7 @@ pub fn stand_ins(workspace: &Workspace) -> Vec<(String, String)> {
     all.collect()
 }
 
-fn items(
+pub(super) fn items(
     workspace: &Workspace,
     files: impl Iterator<Item = FileId>,
 ) -> impl Iterator<Item = (FileId, &Item)> {
@@ -398,7 +430,7 @@ fn fits(pattern: &str, address: &str) -> bool {
 }
 
 /// Whether a text is written like the name of a component.
-fn is_name(what: &str) -> bool {
+pub(super) fn is_name(what: &str) -> bool {
     what.starts_with(|c: char| c.is_ascii_uppercase())
         && what.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

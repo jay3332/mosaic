@@ -240,6 +240,10 @@ A test may use services directly, without `consume`.
 
 `render App() at (390px, 844px)` makes a screen of the size of a phone. If there are services too, they come first: `render App() with { clock } at (390px, 844px)`. Without a size it is 1280 by 800.
 
+## See what a test sees
+
+`mosaic render --test "a long name" -o out.png` makes a picture of what this test has on the screen at its end, or where it fails, and `mosaic tree --test "a long name"` lists it. So a test is also a sample: `mosaic render BookRow --test "a long name"` shows the row in that state.
+
 ## What not to test
 
 - **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.

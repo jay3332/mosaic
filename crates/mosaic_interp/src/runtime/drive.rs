@@ -50,6 +50,10 @@ impl Runtime {
     /// Lets the program go on until there is nothing more to do at this time.
     pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
         self.enter();
+        if self.has_test() {
+            // Its windows go by the clock of the test.
+            return self.run_until_idle();
+        }
         for _ in 0..MOMENTS {
             let mut went_on = self.go_on_with_known();
             went_on |= self.go_on_with_work(None);

@@ -23,7 +23,7 @@ pub use journal::Journal;
 pub use notation::read_value;
 pub(crate) use outside::request_of;
 pub use outside::{Trace, Watched};
-pub use running::{App, Meant, Running, failure, open};
+pub use running::{App, Meant, Running, failure, is_number, open};
 use views::Views;
 
 use crate::position::{MARK, line_col};

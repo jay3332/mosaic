@@ -58,6 +58,7 @@ What agents need that people don't is in the design from the start: answers that
 | `--with service=Fake` | What takes the place of a service | `http=FakeHttp,clock=FakeClock` for different ones |
 | `--after 'hover button "Save"'` | What to do first, in the words of `try` | given again: `--after '' --after 'press tab'` |
 | `--scale 2` | Pixels for each px in pictures | |
+| `--test "a long name"` | What a test has on the screen at its end, for `tree` and `render`: its name, or a part that no other has | |
 
 Where there are several of something, there is one picture or tree for each combination, at most 200.
 
@@ -96,10 +97,14 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ## Seeing: `render` and `tree`
 
-`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names. With `--test "a long name"` the picture shows what that test has on the screen at its end, or where it fails: so every state that a test reaches can be seen, without another way to write samples. It uses the interpreter and the software renderer, so the result is the same on every machine.
+`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names. It uses the interpreter and the software renderer, so the result is the same on every machine.
 
 - The picture is at most 1568 pixels wide and high, which is what coding agents see well. `--scale` says otherwise.
 - `--out` names a PNG file, a folder that gets one file for each combination, or `-` for standard output. Without it, the picture goes into the folder `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, Ghostty, iTerm2, WezTerm, and those with Sixel.
+- **`--test "a long name"`** shows what that test has on the screen at its end, or where it fails. So every state that a test reaches can be seen, by `render` and `tree`, without another way to write samples. If the test fails, the output says where and why, and the exit code is 1.
+  - The name can be a part of it if only one test has that. `src/cards.mos` with `--test` looks in this file, nothing in the whole package.
+  - If a component is named too, there is only the first such component in each window of the test, in the order of the screen, as if it were the window. Windows without one are left out.
+  - The test runs as with `mosaic test`, alone and with the same limits. Its size, language, time, properties and services are up to the test, so `--props`, `--with`, `--locale` and `--time` are refused. `--theme` and `--text-scale` count from its start. What else is asked for comes after its end: `--size` changes the size of its windows as a person would, `--dark` the colors unless the test itself says some, `--after` goes on from there. A test that has failed is shown as it was then, so they change nothing.
 - `--after` shows states, such as `--after '' --after 'hover button "Save"'` for before and after.
 
 `mosaic tree` answers most questions about layout for a hundredth of the tokens of a picture:

@@ -3,10 +3,14 @@
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uchar, c_ulong, c_void};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 use super::ffi::*;
 use crate::platform::dl::missing;
 use crate::shell::Error;
+
+/// How long a window manager may take to say how large its frames are.
+const PATIENCE: Duration = Duration::from_millis(100);
 
 /// The last error the server reported. Requests whose failure matters look at it after a round trip.
 static LAST_ERROR: AtomicU8 = AtomicU8::new(0);
@@ -71,6 +75,11 @@ atoms! {
     NET_WM_MOVERESIZE = c"_NET_WM_MOVERESIZE",
     NET_ACTIVE_WINDOW = c"_NET_ACTIVE_WINDOW",
     NET_STARTUP_ID = c"_NET_STARTUP_ID",
+    NET_SUPPORTED = c"_NET_SUPPORTED",
+    NET_WORKAREA = c"_NET_WORKAREA",
+    NET_CURRENT_DESKTOP = c"_NET_CURRENT_DESKTOP",
+    NET_REQUEST_FRAME_EXTENTS = c"_NET_REQUEST_FRAME_EXTENTS",
+    NET_FRAME_EXTENTS = c"_NET_FRAME_EXTENTS",
     MOTIF_WM_HINTS = c"_MOTIF_WM_HINTS",
     GTK_THEME_VARIANT = c"_GTK_THEME_VARIANT",
     UTF8_STRING = c"UTF8_STRING",
@@ -341,6 +350,50 @@ impl Connection {
     pub(super) fn ask_manager(&self, window: Window, kind: Atom, data: [c_long; 5]) {
         let mask = SubstructureNotifyMask | SubstructureRedirectMask;
         self.send(self.root, window, kind, data, mask);
+    }
+
+    /// The room that windows have: the desktop without its bars, or everything if no window manager says more. In pixels.
+    pub(super) fn room(&self) -> (i32, i32) {
+        let current = self.property_longs(self.root, self.atoms.NET_CURRENT_DESKTOP);
+        let current = current.first().map_or(0, |desktop| *desktop as usize);
+        let areas = self.property_longs(self.root, self.atoms.NET_WORKAREA);
+        // Left, top, width and height for each desktop.
+        let area = areas.chunks_exact(4).nth(current).or(areas.get(..4));
+        match area {
+            Some([_, _, width, height]) if *width > 0 && *height > 0 => {
+                (*width as i32, *height as i32)
+            }
+            // SAFETY: plain queries about the screen that every display has.
+            _ => unsafe {
+                let screen = (self.x.XDefaultScreen)(self.display);
+                (
+                    (self.x.XDisplayWidth)(self.display, screen),
+                    (self.x.XDisplayHeight)(self.display, screen),
+                )
+            },
+        }
+    }
+
+    /// How much wider and higher the window manager will make a window that isn't shown yet. In pixels.
+    pub(super) fn frame_around(&self, window: Window) -> (i32, i32) {
+        let a = &self.atoms;
+        let supported = self.property_longs(self.root, a.NET_SUPPORTED);
+        if !supported.contains(&a.NET_REQUEST_FRAME_EXTENTS) {
+            return (0, 0);
+        }
+        self.ask_manager(window, a.NET_REQUEST_FRAME_EXTENTS, [0; 5]);
+        let start = Instant::now();
+        loop {
+            if let [left, right, top, bottom] = self.property_longs(window, a.NET_FRAME_EXTENTS)[..]
+            {
+                return ((left + right) as i32, (top + bottom) as i32);
+            }
+            // One that is busy doesn't keep the program waiting.
+            if start.elapsed() > PATIENCE || self.is_broken() {
+                return (0, 0);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 
     /// Device pixels per logical pixel, from the font resolution that desktops set.

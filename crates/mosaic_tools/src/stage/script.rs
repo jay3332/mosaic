@@ -18,9 +18,10 @@ use mosaic_ir::{App, ExprKind, Program, ThemeId};
 use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
-use super::{Extent, Refusal, Subject, Surroundings};
+use super::{Extent, Refusal, Subject, Surroundings, tested};
 use crate::answer::{Failure, there_are};
 use crate::report::View;
+use crate::test;
 use crate::workspace::Workspace;
 
 /// A program that was checked. A [`Workspace`] keeps it until something changes.
@@ -100,6 +101,8 @@ pub struct Play {
     pub assets: Vec<Asset>,
     /// Where the assets are, by name.
     pub(super) places: Rc<HashMap<String, PathBuf>>,
+    /// The folders of the modules, if this is a test.
+    pub(super) folders: Rc<HashMap<FileId, PathBuf>>,
     /// Services that have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
@@ -118,7 +121,7 @@ impl Play {
             }
             return Err(Failure::usage(match subject {
                 Subject::App(_) => format!("{} has no `app`", workspace.name()),
-                Subject::Component { file, name } => format!(
+                Subject::Component { file, name } | Subject::Test { file, name, .. } => format!(
                     "`{name}` is gone: {} has no file `{file}`",
                     workspace.name()
                 ),
@@ -134,6 +137,13 @@ impl Play {
             }
         }
         let mut key = Key::default();
+        let mut folders = HashMap::new();
+        if let Subject::Test { .. } = subject {
+            tested::fits(around)?;
+            key.library.extend(test::GIVEN.map(str::to_owned));
+            let files: Vec<FileId> = workspace.files().collect();
+            folders = test::folders(workspace, &files);
+        }
         key.library
             .extend(around.services.iter().map(|(_, by)| by.clone()));
         if let Subject::Component { name, .. } = subject
@@ -191,6 +201,7 @@ impl Play {
                     })
                     .collect(),
             ),
+            folders: Rc::new(folders),
             assets: script.checked.assets.clone(),
             open_services: open_services(&script.checked.program),
         };
@@ -305,7 +316,10 @@ fn take(
 ) -> Result<(Program, Option<String>), Failure> {
     let mut program = program.clone();
     use_theme(&mut program, around);
-    let mut options = MonoOptions::app();
+    let mut options = MonoOptions {
+        tests: matches!(subject, Subject::Test { .. }),
+        ..MonoOptions::app()
+    };
     let mut component = None;
     let mut routes = Vec::new();
     match subject {
@@ -318,12 +332,22 @@ fn take(
             };
             options.roots.push(comp.path);
             component = Some(comp.path.to_string());
-            if let Some(app) = &mut program.app {
-                // Its theme and services count for the component too.
-                app.windows.clear();
-                routes = std::mem::take(&mut app.routes);
+        }
+        Subject::Test { name, .. } => {
+            let is_it =
+                |test: &mosaic_ir::Test| test.span.file == file && test.name == name.as_str();
+            program.tests.retain(is_it);
+            if program.tests.is_empty() {
+                return Err(Failure::usage(format!("the test `{name}` is gone")));
             }
         }
+    }
+    if !matches!(subject, Subject::App(_))
+        && let Some(app) = &mut program.app
+    {
+        // Its theme and services count for the others too.
+        app.windows.clear();
+        routes = std::mem::take(&mut app.routes);
     }
     for (service, by) in &around.services {
         let services = || program.services.iter().map(|s| s.name.as_str());
@@ -366,7 +390,7 @@ fn take(
     if let Some(mut whole) = whole
         && program.comps.iter().any(|comp| comp.name == "Router")
     {
-        // The component shows the current route, which needs all of them.
+        // Something in it shows the current route, which needs all of them.
         whole
             .app
             .iter_mut()
