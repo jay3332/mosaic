@@ -486,7 +486,7 @@ The size of the window, `dark`, `reduced_motion` and `direction` are cells, whic
 
 It differs from the standard in these points:
 - A `?` or a `#` with nothing behind it is dropped.
-- A host with characters outside of ASCII is only put into lower case. It isn't converted to its form with `xn--`, and it isn't tested whether there could be one.
+- A host with characters outside of ASCII is only put into lower case. It isn't converted to its form with `xn--`, and of these characters only those from U+0080 to U+00A0 are refused.
 - `C:` at the start of the path of a `file` address is an ordinary name.
 - A name or a value in a query whose bytes aren't UTF-8 stays as it is written.
 

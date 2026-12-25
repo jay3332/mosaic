@@ -218,7 +218,10 @@ func parsed_host(text: string, is_special: bool) -> string? {
   }
   let decoded = string.from_bytes(unescaped(text).bytes) else { return none }
   let host = decoded.lower()
-  if host.chars().any(c => c.code <= 32 || c.code == 127) || has_any(host, "#%/:<>?@[\\]^|") { return none }
+  // No spaces and no signs that nobody sees, also not those behind ASCII.
+  if host.chars().any(c => c.code <= 32 || c.code >= 127 && c.code <= 160) || has_any(host, "#%/:<>?@[\\]^|") {
+    return none
+  }
   let parts = host.split(".")
   // A dot at the end belongs to the name, and doesn't count for a number.
   let labels = if parts.count > 1 && parts.last == "" { parts.take(parts.count - 1) } else { parts }
