@@ -28,6 +28,14 @@ test('cancelling: the innermost call first, defers last to first, newest task fi
   kill(o), same(taken(), ['inner b', 'inner a', 'two', 'inner b', 'inner a', 'one']), time.advance(100), same([taken(), timers._list.length], [[], 0]);
 });
 
+test('a function value runs for its own instance, whoever calls it without waiting', () => {
+  const time = testClock(), o = root(), form = child(o), save = m.owned(o, function* (name) { yield* say(name, 10)() });
+  same([m.owned(o, save) === save, m.owned(o, say) === m.owned(o, say), m.owned(form, say) === m.owned(o, say)], [false, true, false]);
+  turn(() => { m.startValue(form, save, 'a'), m.startValue(form, function* () { yield* say('b', 10)() }) });
+  // The one that belongs to nobody runs for its caller.
+  kill(form), same(taken(), ['a1', 'b1', 'b defer']), time.advance(10), same(taken(), ['a2', 'a defer']);
+});
+
 test('a call that waited on nothing finished has no task left', () => {
   testClock();
   const o = root();

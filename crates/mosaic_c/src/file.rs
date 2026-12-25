@@ -237,6 +237,7 @@ impl<'a> Pieces<'a> {
                 self.push(&text);
             }
             Item::Languages => self.push(crate::code::locale::PLACE),
+            Item::LocaleHere(ty) => cx.define_locale_here(self, ty),
             Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
             Item::ClosureKind(func) => cx.define_closure_kind(self, func),
@@ -521,8 +522,31 @@ fn paths(cx: &Cx) -> Vec<String> {
         .collect()
 }
 
+/// Stands for the table with the names of the source files, of which only those are there that the program can name.
+pub(crate) const FILES: &str = "\u{6}\n";
+
+fn with_files(cx: &Cx, text: &str) -> String {
+    let named: std::collections::BTreeSet<usize> = (text.split("MOS_AT(").skip(1))
+        .filter_map(|rest| rest.split(',').next()?.parse().ok())
+        .collect();
+    let paths = paths(cx);
+    let entries: Vec<String> = (named.iter())
+        .filter_map(|n| Some(format!("[{n}] = {}", paths.get(*n)?)))
+        .collect();
+    let table = if entries.is_empty() {
+        "#define source_files NULL\n".to_owned()
+    } else {
+        format!(
+            "static const char *const source_files[] = {{{}}};\n",
+            entries.join(", ")
+        )
+    };
+    text.replacen(FILES, &table, 1)
+}
+
 /// Adds the first lines, and turns marks into `#line` with one of the `paths`.
 fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
+    let text = &with_files(cx, text);
     let mut out = String::with_capacity(text.len() + 256);
     out.push_str(
         "// Made by the Mosaic compiler. Changes are lost.\n#include \"mosaic/program.h\"\n",

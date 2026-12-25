@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use kit::{DARK, column, string, text};
 use mosaic_abi::{EventId, PropId};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Heard, Host, ImageRef, Input, NamedKey, NodeId, Scene, Size,
+    ArrangeCx, Canvas, EventData, Host, ImageRef, Input, NamedKey, NodeId, Scene, Size,
 };
 use mosaic_tui::{App, Event, Notice, Options, Shell, Target};
 
@@ -35,9 +35,7 @@ impl Host for Nobody {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

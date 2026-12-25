@@ -454,13 +454,15 @@ impl<'p> Cx<'p> {
     }
 }
 
-/// Codes that only call a function which isn't written in Mosaic, for those that are used as values.
+/// Codes that only call a function which isn't written in Mosaic, for those that are used as values or are a part of a service.
 pub(crate) fn wrappers(
     program: &mosaic_ir::Program,
     analysis: &crate::analysis::Analysis,
 ) -> crate::maps::HashMap<FuncId, Code> {
     let mut out = crate::maps::HashMap::default();
-    for id in analysis.values.keys().copied() {
+    let implemented = (program.comps.iter()).filter_map(|comp| comp.implements.as_ref());
+    let methods = implemented.flat_map(|i| i.methods.iter());
+    for id in analysis.values.keys().chain(methods).copied() {
         let f = &program.funcs[id];
         if !matches!(f.body, FuncBody::Intrinsic(_) | FuncBody::Extern(..)) {
             continue;
@@ -494,15 +496,19 @@ pub fn lower(cx: &Cx, host: &dyn Host, func: FuncId) -> Made {
     let host = own.as_deref().unwrap_or(host);
     let mut needs = Needs::default();
     let shape = Shape::of(cx, host, &mut needs, func);
-    let FuncBody::Expr(body) = &f.body else {
-        return Made::default();
+    let (body, of) = match (&f.body, cx.wrappers.get(&func)) {
+        (FuncBody::Expr(body), _) => (body, Body::Func(func)),
+        (FuncBody::Intrinsic(_) | FuncBody::Extern(..), Some(code)) => {
+            (&code.expr, Body::Code(None, code))
+        }
+        _ => return Made::default(),
     };
     let mut made = lower_shape(
         cx,
         host,
         &shape,
         body,
-        Body::Func(func),
+        of,
         f.span,
         cx.analysis.recursive[func],
     );
@@ -749,7 +755,10 @@ impl<'p> Fun<'_, 'p> {
             _ = writeln!(text, "  MOS_CHECK_DEPTH({});", self.cx.at(span));
         }
         let host = self.host;
-        let around = host.prologue(&mut self.needs, &self.out);
+        let around = match &shape.instance {
+            Some(_) => host.prologue(&mut self.needs, &self.out),
+            None => String::new(),
+        };
         let own = (shape.instance.as_ref()).map(|i| {
             (
                 i,

@@ -99,6 +99,8 @@ pub enum Item {
     Text(Symbol),
     /// The tables of the program's languages.
     Languages,
+    /// The function that gives the locale of the person, a `Locale` of the library.
+    LocaleHere(TyId),
     /// A function.
     Func(FuncId),
     /// A function as a value without captures.

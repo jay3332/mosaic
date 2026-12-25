@@ -283,6 +283,8 @@ A `Transition` describes a look: `opacity` and `scale` are multiplied with the v
 
 *`exit`* goes from the look that the view has to that of the transition, when the view is removed. It runs only if the view that it is directly in stays, or with `with_parent: true`. Meanwhile the view is painted at the place, relative to its parent, and with the size and contents that it had last. It takes part neither in layout nor in input nor in the accessibility tree. Then it is gone.
 
+The code of `exit` runs once more when the view leaves, with the values that the cells have then. So one handler can say how a view goes and take it away: the view knows it already. The names that a `for`, an `if` or a `match` binds keep the values that they had last, because there is no new item for them.
+
 - The motion is `motion` of the transition. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
 - With `collapse: true`, the view's size along the main axis of its parent, and one gap next to it, are multiplied by the progress, and its contents are clipped. A leaving view with `collapse` keeps its place among its siblings until it is gone. In a parent without a main axis this is the height.
 - With `.forever`, `enter` starts over as soon as it ends. With `.back_and_forth`, it runs forward and backward in turn. It stops when the view is removed.
@@ -301,6 +303,27 @@ component Tasks {
   Column(gap: space.xs) {
     for task in tasks key task {
       Row(enter: .expand, exit: .expand, animate: motion.settle) { task }
+    }
+  }
+}
+```]
+
+#example[What is archived goes to the right, and what is deleted to the left. `goes` is set in the same handler that removes the item.
+```mosaic
+component Inbox {
+  state mails = ["one", "two"]
+  state goes = 0px
+  func remove(mail: string, to: px) {
+    goes = to
+    mails = mails.filter(m => m != mail)
+  }
+  Column {
+    for mail in mails key mail {
+      Row(exit: Transition(offset_x: goes)) {
+        mail
+        Button(on click => remove(mail, 300px)) { "Archive" }
+        Button(on click => remove(mail, -300px)) { "Delete" }
+      }
     }
   }
 }

@@ -27,7 +27,10 @@ impl<'c, 'p> Views<'c, 'p> {
         block: BlockId,
     ) -> Option<Val> {
         let plan = site.plan;
-        let at = plan.frame_of[block];
+        if super::reads::is_empty(&plan.comp.blocks[block]) {
+            return Some(Val::given("MOS_NO_VIEW", Fx::NONE));
+        }
+        let at = plan.frame_with(block);
         let frame = &plan.frames[at];
         let outer = &plan.frames[frame.up];
         fun.need(Item::Shown(plan.id, at as u32));
@@ -55,7 +58,7 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
     ) -> Option<Val> {
         let plan = site.plan;
-        let at = plan.frame_of[block];
+        let at = plan.frame_with(block);
         let frame = &plan.frames[at];
         fun.need(Item::Shown(plan.id, at as u32));
         fun.need(Item::Frame(plan.id, at as u32));

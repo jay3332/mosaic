@@ -38,6 +38,8 @@ pub struct Options {
     pub exports: Vec<FuncId>,
     /// Versions of kernels that measuring has shown to be not worth having: functions of [`mosaic_ir::Kernel::impls`].
     pub without: Vec<FuncId>,
+    /// For WebAssembly: a page runs the program, which paints into a canvas there.
+    pub page: bool,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
 }
@@ -53,6 +55,7 @@ impl Options {
             check_core: false,
             exports: Vec::new(),
             without: Vec::new(),
+            page: false,
             show_results: false,
         }
     }
@@ -117,11 +120,14 @@ pub struct Cx<'p> {
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
     "answer",
+    "appear",
     "arrange",
+    "as_view",
     "ask",
     "at",
     "call",
     "called",
+    "calls",
     "cells",
     "change",
     "close",
@@ -139,6 +145,7 @@ const MADE: &[&str] = &[
     "drop_all",
     "drop_at",
     "drop_entries",
+    "drop_fn",
     "drop_result",
     "drop_some",
     "each",
@@ -149,12 +156,16 @@ const MADE: &[&str] = &[
     "events",
     "fetch",
     "find",
+    "fn",
     "free",
+    "function",
     "get",
+    "given",
     "global",
     "hash",
     "hash_at",
     "insert",
+    "item",
     "item_type",
     "keep",
     "keep_all",
@@ -172,6 +183,7 @@ const MADE: &[&str] = &[
     "names",
     "new",
     "nodes",
+    "of",
     "on",
     "op_kind",
     "open",
@@ -179,6 +191,7 @@ const MADE: &[&str] = &[
     "own",
     "pack",
     "paint",
+    "places",
     "props",
     "provided",
     "push",
@@ -212,6 +225,7 @@ const MADE: &[&str] = &[
     "values",
     "view",
     "visit",
+    "waiting",
     "watch",
     "write",
     "write_key",

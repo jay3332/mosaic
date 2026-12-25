@@ -1,5 +1,7 @@
 //! Taking away what a frame has, and finding the places of its nodes.
 
+use std::fmt::Write;
+
 use mosaic_ir::CompKind;
 
 use super::frame::Writer;
@@ -77,6 +79,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     for usage in node.layer.gestures.iter().rev().chain(&node.inner) {
                         self.remove_use(t, usage, "false", in_branch);
                     }
+                    if in_branch {
+                        self.end_spot(t, &node.layer);
+                    }
                 }
                 Piece::Comp(usage) => self.remove_use(t, usage, with_nodes, in_branch),
                 Piece::Choice(choice) => {
@@ -89,6 +94,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         "mos_{kind}_remove(&{var}->{}, {with_nodes});",
                         each.name
                     ));
+                    if each.lazy {
+                        self.end_list(t, each);
+                    }
                 }
                 Piece::Slot(slot) => t.line(&format!(
                     "mos_slot_remove(&{var}->{}, {with_nodes});",
@@ -129,6 +137,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let remove = format!("mos_frame_remove((mos_frame *){field}, {nodes})");
         if in_branch {
             t.line(&format!("{remove}, {field} = NULL;"));
+            if let Some(outer) = &usage.outer {
+                self.end_spot(t, outer);
+            }
         } else {
             t.line(&format!("{remove};"));
         }
@@ -175,10 +186,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if is_outer {
                 cases.push_str("    case 0:\n");
             }
-            let before = cases.len();
-            self.cases(views, var, &mut cases, &mut Vec::new());
-            _ = before;
-            cases.push_str(&format!("      {end}\n"));
+            if !self.cases(views, var, &mut cases) {
+                jump(&mut cases, end);
+            }
             // Branches are lists too, which go on behind their `if`.
             self.branch_cases(views, var, &mut cases, &mut goes_on);
         }
@@ -206,18 +216,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The cases for the views in a list, each falling through to the next. Ends after the first node, behind which nobody asks.
-    fn cases(&self, views: &[Piece<'p>], var: &str, out: &mut String, _: &mut Vec<u32>) -> bool {
+    fn cases(&self, views: &[Piece<'p>], var: &str, out: &mut String) -> bool {
         let mut is_ended = false;
         for piece in views {
             match piece {
                 Piece::Node(node) => {
-                    let place = if self.has_root() && self.is_top(node) {
-                        ROOT.to_owned()
-                    } else {
-                        node_ref(&node.name, false)
-                    };
+                    let place = self.node_text(node);
                     if !is_ended {
-                        out.push_str(&format!("      return {place};\n"));
+                        jump(out, &format!("return {place};"));
                         is_ended = true;
                     }
                 }
@@ -261,7 +267,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 Piece::Provide(provide) => {
                     if is_ended && has_places(&provide.views) || !is_ended {
-                        is_ended = self.cases(&provide.views, var, out, &mut Vec::new());
+                        is_ended = self.cases(&provide.views, var, out);
                     }
                 }
             }
@@ -276,12 +282,21 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             match first(&branch.views) {
                 None => {}
                 Some(First::Node(node)) => {
-                    out.push_str(&format!("{test}return {};\n", node_ref(&node.name, false)));
+                    out.push_str(&format!("{test}return {};\n", self.node_text(node)));
                 }
                 Some(First::At(pos)) => {
                     out.push_str(&format!("{test}{{ pos = {pos}; continue; }}\n"));
                 }
             }
+        }
+    }
+
+    /// Where a node is kept.
+    fn node_text(&self, node: &NodePiece<'p>) -> String {
+        if self.has_root() && self.is_top(node) {
+            ROOT.to_owned()
+        } else {
+            node_ref(&node.name, false)
         }
     }
 
@@ -293,8 +308,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     for branch in &choice.branches {
                         if has_places(&branch.views) {
                             *goes_on = true;
-                            self.cases(&branch.views, var, out, &mut Vec::new());
-                            out.push_str(&format!("      pos = {}; continue;\n", choice.pos + 1));
+                            if !self.cases(&branch.views, var, out) {
+                                jump(out, &format!("pos = {}; continue;", choice.pos + 1));
+                            }
                         }
                         self.branch_cases(&branch.views, var, out, goes_on);
                     }
@@ -362,11 +378,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
         }
     }
+}
 
-    /// Whether the component is one without nodes of its own.
-    pub(super) fn has_no_nodes(&self) -> bool {
-        !matches!(self.plan.comp.kind, CompKind::View)
+/// Ends a list of cases with a statement that leaves it.
+fn jump(cases: &mut String, how: &str) {
+    if let Some(rest) = cases.strip_suffix("      MOS_FALLTHROUGH;\n") {
+        cases.truncate(rest.len());
     }
+    _ = writeln!(cases, "      {how}");
 }
 
 /// The first thing in a list that can have a node.
@@ -425,9 +444,4 @@ fn top_nodes<'a, 'p>(views: &'a [Piece<'p>]) -> Vec<&'a NodePiece<'p>> {
         }
     }
     found
-}
-
-/// Whether a text names `f`.
-pub(super) fn names_frame(text: &str) -> bool {
-    mentions(text, "f")
 }
