@@ -268,6 +268,12 @@ impl<'p> Eval<'p> {
         all
     }
 
+    /// After each step of a test, everything goes on that waits for no time.
+    pub(super) fn rest(&mut self) -> Result<(), Exit> {
+        self.idle()?;
+        self.advance(0.0)
+    }
+
     /// Frames until none is needed. Only `mount` and `appear` make a difference here.
     pub(super) fn idle(&mut self) -> Result<(), Exit> {
         for _ in 0..FRAMES {
@@ -316,7 +322,7 @@ impl<'p> Eval<'p> {
             this.screen.window = Some(inst);
             this.create(inst, &[], None)
         })?;
-        self.idle()
+        self.rest()
     }
 
     /// The end of the test: the window goes, then the services, the last one first.
