@@ -454,6 +454,8 @@ impl<'p> Gen<'p> {
 
     /// The holder of a context's value for an owner.
     pub(super) fn context(&mut self, owner: js::Expr, id: ContextId) -> js::Expr {
+        // Also where nothing in the program provides it.
+        self.uses(crate::runtime::Part::SCOPE);
         let context = &self.program.contexts[id];
         let name = self.context_name(id);
         let found = js::Expr::Member(Box::new(owner.member("_scope")), name, false);

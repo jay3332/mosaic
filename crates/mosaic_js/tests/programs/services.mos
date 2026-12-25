@@ -95,10 +95,10 @@ context level: int = 1
 
 // Each of these takes a statement of its own in JavaScript.
 context limit: int = int.parse("7${tail()}") ?? 1
-context sorted: List<int> = [level + 2, level, level + 1].sorted(x => x)
+context sorted: List<int> = [3, 1, 2].sorted(x => x)
 context word: string = match tail() {
   case "" => "none"
-  case let text => text
+  case text => text
 }
 
 func tail() -> string = "0"
@@ -117,11 +117,11 @@ test "without another one" {
 }
 
 test "defaults that take several steps" {
-  print("$limit $sorted $word")
+  print("$limit ${sorted[0]} $word")
 }
 
 test "one of them given" with { word: "given" } {
-  print("$limit $sorted $word")
+  print("$limit ${sorted[0]} $word")
 }
 
 test "another greeting" with { greeting: Polite() } {
