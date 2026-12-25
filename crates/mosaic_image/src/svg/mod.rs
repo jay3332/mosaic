@@ -41,6 +41,19 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
+    paint(bytes, options).map(|(pixels, _)| pixels)
+}
+
+pub(crate) fn left_out(bytes: &[u8]) -> Result<Vec<&'static str>, Error> {
+    let options = Options {
+        target: Some((48, 48)),
+        ..Options::default()
+    };
+    paint(bytes, &options).map(|(_, left_out)| left_out)
+}
+
+/// The picture, and the names of elements that belong into it and aren't.
+fn paint(bytes: &[u8], options: &Options) -> Result<(Pixels, Vec<&'static str>), Error> {
     let text = String::from_utf8_lossy(bytes);
     let document = Document::read(&text, false)?;
     let size = size(&document).ok_or(Error::Corrupt("the first element is not svg"))?;
@@ -67,6 +80,7 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
         work: pixels.saturating_mul(16).saturating_add(1 << 28),
         memory: options.max_pixels.saturating_mul(4) - pixels,
         spare: Vec::new(),
+        left_out: Vec::new(),
     };
     let mut canvas = Canvas::new(width as usize, height as usize)?;
     let (view, viewport) = view(&document, 0, size);
@@ -79,11 +93,12 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
         depth: 0,
     };
     painter.draw_children(0, &style, place, &mut canvas)?;
-    Ok(Pixels {
+    let pixels = Pixels {
         width,
         height,
         data: canvas.pixels.into_flattened(),
-    })
+    };
+    Ok((pixels, painter.left_out))
 }
 
 /// Width and height of the picture in its own units, or nothing if it is no SVG.
@@ -197,6 +212,8 @@ struct Painter<'a> {
     memory: u64,
     /// Empty canvases that are not in use.
     spare: Vec<Canvas>,
+    /// Elements that would be seen and aren't drawn, each name once.
+    left_out: Vec<&'static str>,
 }
 
 impl<'a> Painter<'a> {
@@ -228,6 +245,13 @@ impl<'a> Painter<'a> {
     fn style(&mut self, element: usize, parent: &Style<'a>) -> Style<'a> {
         self.work = self.work.saturating_sub(200 + 4 * self.rules.len() as u64);
         parent.of(self.document, self.rules, element)
+    }
+
+    fn leave_out(&mut self, name: &str) {
+        let name = NOT_DRAWN.iter().find(|n| **n == name);
+        if let Some(name) = name.filter(|n| !self.left_out.contains(n)) {
+            self.left_out.push(name);
+        }
     }
 
     fn check_work(&self) -> Result<(), Error> {
@@ -289,11 +313,18 @@ impl<'a> Painter<'a> {
         let name = self.name(element);
         let is_group = matches!(name, "g" | "a" | "switch" | "svg" | "use");
         // An element can contain itself through `use`.
-        if place.depth > MAX_DEPTH || !(is_group || is_shape(name)) {
+        let is_drawn = is_group || is_shape(name);
+        if place.depth > MAX_DEPTH || !(is_drawn || NOT_DRAWN.contains(&name)) {
             return Ok(());
         }
         let style = self.style(element, parent);
         if !style.is_displayed || style.opacity == 0.0 {
+            return Ok(());
+        }
+        if !is_drawn {
+            if style.is_visible {
+                self.leave_out(name);
+            }
             return Ok(());
         }
         let mut place =
@@ -344,12 +375,19 @@ impl<'a> Painter<'a> {
                 let known = |&child: &usize| self.name(child) == "g" || is_shape(self.name(child));
                 match document.children(element).find(known) {
                     Some(child) => self.draw(child, style, place, canvas),
-                    None => Ok(()),
+                    None => {
+                        let mut others = document.children(element).map(|c| self.name(c));
+                        if let Some(name) = others.find(|n| NOT_DRAWN.contains(n)) {
+                            self.leave_out(name);
+                        }
+                        Ok(())
+                    }
                 }
             }
             "svg" => self.draw_viewport(element, element, style, place, canvas),
             "use" => {
                 let Some(target) = self.reference(element) else {
+                    self.leave_out("use");
                     return Ok(());
                 };
                 let [x, y] = self.point(element, ["x", "y"], place.viewport);
@@ -617,6 +655,9 @@ impl<'a> Painter<'a> {
     }
 }
 
+/// Elements that other programs draw. `use` is one of them when what it refers to isn't in the file.
+const NOT_DRAWN: [&str; 4] = ["text", "image", "foreignObject", "use"];
+
 fn is_shape(name: &str) -> bool {
     matches!(
         name,
@@ -638,6 +679,29 @@ fn box_transform([left, top, right, bottom]: [f32; 4]) -> Option<Transform> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_left_out_has_a_name() {
+        let names = |inside: &str| {
+            let file = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'>{inside}<rect id='r' width='4' height='4'/></svg>"
+            );
+            left_out(file.as_bytes()).unwrap()
+        };
+        assert_eq!(names("<g><text>a</text></g><text>b</text>"), ["text"]);
+        assert_eq!(
+            names("<image href='a.png'/><foreignObject/>"),
+            ["image", "foreignObject"]
+        );
+        assert_eq!(names("<use href='other.svg#a'/>"), ["use"]);
+        assert_eq!(
+            names("<switch><foreignObject/><text>a</text></switch>"),
+            ["foreignObject"]
+        );
+        assert!(names("<title>a</title><metadata/><defs><text>a</text></defs>").is_empty());
+        assert!(names("<use href='#r'/><g display='none'><text>a</text></g><text visibility='hidden'>a</text>").is_empty());
+        assert!(names("<switch><g/><text>a</text></switch>").is_empty());
+    }
 
     fn draw(text: &str) -> Result<Pixels, Error> {
         crate::decode(

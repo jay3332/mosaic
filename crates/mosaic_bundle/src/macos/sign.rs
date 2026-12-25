@@ -2,12 +2,10 @@
 
 use crate::Arch;
 use crate::hash::{sha1, sha256};
-use crate::program::{u32_at, u64_at};
+use crate::program::{SEGMENT, SIGNATURE, commands, u32_at, u64_at};
 use crate::tree::{Node, Tree};
 use crate::xml::{Dict, Plist};
 
-const SEGMENT: u32 = 0x19;
-const SIGNATURE: u32 = 0x1d;
 /// The size of the pieces that have a hash each. Not the size of a page of memory.
 const PAGE: usize = 4096;
 
@@ -65,18 +63,63 @@ fn put64(data: &mut [u8], at: usize, value: u64) {
     data[at..at + 8].copy_from_slice(&value.to_le_bytes());
 }
 
-/// The program with a signature that also covers its `Info.plist` and the list of files. A signature that is there is replaced.
-///
+/// Where the header has the line about the signature.
+fn signature(program: &[u8]) -> Option<usize> {
+    let mut all = commands(program)?.into_iter();
+    all.find(|c| c.0 == SIGNATURE).map(|c| c.1)
+}
+
+/// Whether the signature says who has made the program. Linkers write one without that into programs for Apple's processors.
+fn has_identity(signature: &[u8]) -> bool {
+    let word = |at: usize| u32_at(signature, at).map(u32::swap_bytes);
+    let flags = || {
+        let entries = 0..word(8)?.min(16) as usize;
+        let entry = entries
+            .map(|i| 12 + i * 8)
+            .find(|at| word(*at) == Some(0))?;
+        word(word(entry + 4)? as usize + 12)
+    };
+    flags().is_some_and(|flags| flags & 2 == 0)
+}
+
+/// The program with a signature that also covers its `Info.plist` and the list of files. One without an identity that is there is replaced,
+/// and one with an identity only when `is_signed_later`.
+pub(crate) fn program(
+    data: &[u8],
+    id: &str,
+    info: &[u8],
+    resources: &[u8],
+    is_signed_later: bool,
+) -> Result<Vec<u8>, &'static str> {
+    let place =
+        signature(data).and_then(|at| Some((u32_at(data, at + 8)?, u32_at(data, at + 12)?)));
+    if let Some((start, size)) = place {
+        // It has to be the last thing in the file, and everything from there on is replaced.
+        let old = data.get(start as usize..).unwrap_or_default();
+        if old.len() > size as usize {
+            return Err("has data behind its signature, which would be lost");
+        }
+        if has_identity(old) && !is_signed_later {
+            return Err(
+                "is signed by somebody, and in a package it needs another signature. Name the certificate in MOSAIC_MACOS_IDENTITY, or `-` for \
+             none",
+            );
+        }
+    }
+    signed(data, id, info, resources)
+        .ok_or("has no room for a signature. Link it with `-headerpad 0x100`")
+}
+
 /// `None` when there is no room in the header for a line about the signature, or the program is damaged.
-pub(crate) fn program(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8>> {
+fn signed(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8>> {
     let mut data = data.to_vec();
-    let commands = u32_at(&data, 16)?;
+    let count = u32_at(&data, 16)?;
     let end = 32 + u32_at(&data, 20)? as usize;
-    let (mut at, mut link, mut signature) = (32, None, None);
+    let (mut link, mut signature) = (None, None);
     let mut code = (0, 0);
     let mut first = data.len();
-    for _ in 0..commands {
-        match u32_at(&data, at)? {
+    for (kind, at) in commands(&data)? {
+        match kind {
             SEGMENT => {
                 let name = data.get(at + 8..at + 24)?;
                 if name.starts_with(b"__LINKEDIT\0") {
@@ -94,20 +137,22 @@ pub(crate) fn program(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> O
             SIGNATURE => signature = Some(at),
             _ => {}
         }
-        at = at.checked_add(u32_at(&data, at + 4)? as usize)?;
     }
     let link = link?;
     let command = match signature {
-        // It is always the last thing in the file.
         Some(at) => {
-            data.truncate(u32_at(&data, at + 8)? as usize);
+            let start = u32_at(&data, at + 8)? as usize;
+            if start < end {
+                return None;
+            }
+            data.truncate(start);
             at
         }
         None => {
             if end + 16 > first {
                 return None;
             }
-            put32(&mut data, 16, commands + 1);
+            put32(&mut data, 16, count + 1);
             put32(&mut data, 20, (end - 32 + 16) as u32);
             put32(&mut data, end, SIGNATURE);
             put32(&mut data, end + 4, 16);

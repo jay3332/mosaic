@@ -1,0 +1,370 @@
+//! What each letter does. A capital works in every frame, a small letter only beside a bang.
+
+import orca.{Operator, Orca, Port, Use, is_capital, key_of, value_of}
+
+export struct Entry { letter: char, name: string, info: string }
+
+/// Every operator, in the order of the guide.
+export const library: List<Entry> = [
+  Entry('a', "add", "Outputs sum of inputs"),
+  Entry('b', "subtract", "Outputs difference of inputs"),
+  Entry('c', "clock", "Outputs modulo of frame"),
+  Entry('d', "delay", "Bangs on modulo of frame"),
+  Entry('e', "east", "Moves eastward, or bangs"),
+  Entry('f', "if", "Bangs if inputs are equal"),
+  Entry('g', "generator", "Writes operands with offset"),
+  Entry('h', "halt", "Halts southward operand"),
+  Entry('i', "increment", "Increments southward operand"),
+  Entry('j', "jumper", "Outputs northward operand"),
+  Entry('k', "konkat", "Reads multiple variables"),
+  Entry('l', "lesser", "Outputs smallest input"),
+  Entry('m', "multiply", "Outputs product of inputs"),
+  Entry('n', "north", "Moves Northward, or bangs"),
+  Entry('o', "read", "Reads operand with offset"),
+  Entry('p', "push", "Writes eastward operand"),
+  Entry('q', "query", "Reads operands with offset"),
+  Entry('r', "random", "Outputs random value"),
+  Entry('s', "south", "Moves southward, or bangs"),
+  Entry('t', "track", "Reads eastward operand"),
+  Entry('u', "uclid", "Bangs on Euclidean rhythm"),
+  Entry('v', "variable", "Reads and writes variable"),
+  Entry('w', "west", "Moves westward, or bangs"),
+  Entry('x', "write", "Writes operand with offset"),
+  Entry('y', "jymper", "Outputs westward operand"),
+  Entry('z', "lerp", "Transitions operand to target"),
+  Entry('*', "bang", "Bangs neighboring operands"),
+  Entry('#', "comment", "Halts line"),
+  Entry('$', "self", "Sends ORCA command"),
+  Entry(':', "midi", "Sends MIDI note"),
+  Entry('!', "cc", "Sends MIDI control change"),
+  Entry('?', "pb", "Sends MIDI pitch bend"),
+  Entry('%', "mono", "Sends MIDI monophonic note"),
+  Entry('=', "osc", "Sends OSC message"),
+  Entry(';', "udp", "Sends UDP message"),
+]
+
+export func entry_of(letter: char) -> Entry? = library.find(entry => entry.letter == letter)
+
+/// A note as an operator gives it, before it is a number for MIDI.
+export struct Note {
+  channel: int
+  octave: int
+  letter: char
+  /// 0 to 16.
+  velocity: int
+  /// In frames.
+  length: int
+}
+
+/// Something for a synthesizer that isn't a note.
+export enum Control {
+  case knob(channel: int, knob: int, value: int)
+  case bend(channel: int, low: int, high: int)
+  case program(channel: int, bank: int?, sub: int?, number: int?)
+}
+
+/// What an operator wants from the world outside of the grid.
+export enum Call {
+  case midi(Note)
+  case mono(Note)
+  case control(Control)
+  case osc(path: char, text: string)
+  case udp(string)
+  /// A command for the prompt, and the cell below the operator, where it writes.
+  case command(text: string, x: int, y: int)
+}
+
+/// From 0 to 35, spread over what a MIDI value can be: 0 to 127.
+func wide(value: int) -> int = (127 * value + 34) / 35
+
+export extend Orca {
+  /// Reads the grid, and frees all cells, before the operators work one after the other.
+  mutating func begin() {
+    runtime = []
+    for (i, glyph) in cells.enumerated() {
+      if glyph != '.' { runtime.push(Operator.new(glyph, i % width, i / width)) }
+    }
+    locks = List.filled(width * height, false)
+    variables = [:]
+  }
+
+  /// One operator works, unless another one has claimed its cell or it waits for a bang.
+  mutating func step(at: int) -> Call? {
+    let next = runtime[at]
+    if is_locked(next.x, next.y) { return none }
+    op = next
+    return if next.passive || has_bang() { operate(at) } else { none }
+  }
+
+  /// Makes the operator in a cell work now, as Enter does.
+  mutating func trigger(x: int, y: int) -> Call? {
+    let glyph = glyph_at(x, y) ?? '.'
+    if glyph == '.' { return none }
+    let at = runtime.find_index(op => op.x == x && op.y == y) ?? runtime.count
+    op = Operator.new(glyph, x, y)
+    if at == runtime.count { runtime.push(op) }
+    return operate(at, force: true)
+  }
+
+  mutating func operate(at: int, force: bool = false) -> Call? {
+    let call = work(force)
+    runtime[at] = op
+    return call
+  }
+
+  /// A bang above, below or beside the operator.
+  func has_bang() -> bool =
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].any(side => glyph_at(op.x + side.0, op.y + side.1) == '*')
+
+  func listen(x: int, y: int) -> char? = glyph_at(op.x + x, op.y + y)
+
+  /// Claims a cell for the operator, and gives what stands there.
+  mutating func port(label: string, x: int, y: int = 0, use: Use? = none) -> char? {
+    let side = if x < 0 || y < 0 { Use.haste } else { .input }
+    op.ports.push(Port(op.x + x, op.y + y, use: use ?? side, label: "${op.glyph.upper()}-$label"))
+    lock(op.x + x, op.y + y)
+    return listen(x, y)
+  }
+
+  /// A number to read. `or` counts when the cell is free.
+  mutating func input(
+    label: string,
+    x: int,
+    y: int = 0,
+    low: int = 0,
+    high: int = 36,
+    or: char = '.',
+  ) -> int {
+    let found = port(label, x, y)
+    let glyph = if found == '.' || found == '*' { or } else { found }
+    return value_of(glyph).clamp(low, high)
+  }
+
+  /// Writes the result below, or where it belongs. Without a result, the cell is claimed and stays as it is.
+  mutating func output(glyph: char?, x: int = 0, y: int = 1, label: string = "output") {
+    port(label, x, y, .output)
+    if let g = glyph { write(op.x + x, op.y + y, g) }
+  }
+
+  /// Writes a number. It is a capital when the letter to the right of the operator is one.
+  mutating func answer(value: int) {
+    let model = listen(1, 0) ?? '.'
+    output(if is_capital(model) { key_of(value).upper() } else { key_of(value) })
+  }
+
+  mutating func bang(on: bool) {
+    output(if on { '*' } else { '.' })
+  }
+
+  /// Claims the cells to the right from `x` on, up to the first free one, and gives their text.
+  mutating func rest(x: int) -> string {
+    var out: List<char> = []
+    for i in x..36 {
+      lock(op.x + i, op.y)
+      if let glyph = listen(i, 0), glyph != '.' { out.push(glyph) } else { break }
+    }
+    return string.from_chars(out)
+  }
+
+  /// One cell further, or a bang where there is no room.
+  mutating func move(x: int, y: int) {
+    if listen(x, y) != '.' {
+      write(op.x, op.y, '*')
+    } else {
+      write(op.x, op.y, '.')
+      op.x += x
+      op.y += y
+      write(op.x, op.y, op.glyph)
+      lock(op.x, op.y)
+    }
+  }
+
+  /// A number from 0 up to 1, from a row that is the same for the same `seed`.
+  mutating func chance() -> float {
+    seed = seed * 48271 % 2147483647
+    return seed.to_float() / 2147483647.0
+  }
+
+  /// What `op` does.
+  mutating func work(force: bool) -> Call? {
+    match op.letter {
+      case 'a' => answer(input("a", -1) + input("b", 1))
+      case 'b' => answer((input("a", -1) - input("b", 1)).abs())
+      case 'c' {
+        let rate = input("rate", -1, low: 1)
+        let mod = input("mod", 1)
+        if mod == 0 { output(none) } else { answer(frame / rate % mod) }
+      }
+      case 'd' {
+        let rate = input("rate", -1, low: 1)
+        let mod = input("mod", 1, low: 1)
+        bang(frame % (mod * rate) == 0 || mod == 1)
+      }
+      case 'e' => move(1, 0)
+      case 'f' => bang(port("a", -1) == port("b", 1))
+      case 'g' {
+        let x = input("x", -3)
+        let y = input("y", -2) + 1
+        for i in 0..<input("len", -1, low: 1) { output(port("in$i", i + 1), x + i, y, label: "out$i") }
+      }
+      case 'h' => output(none)
+      case 'i' {
+        let step = input("step", -1)
+        let mod = input("mod", 1)
+        let value = value_of(listen(0, 1)).clamp(0, 36)
+        if mod == 0 { output('0') } else { answer((value + step) % mod) }
+      }
+      case 'j' {
+        // The first one of a column of jumpers does the work of all.
+        if listen(0, -1) == 'J' { return none }
+        var y = 1
+        while listen(0, y) == op.glyph { y += 1 }
+        output(port("input", 0, -1), 0, y)
+      }
+      case 'k' {
+        for i in 0..<input("len", -1, low: 1) {
+          lock(op.x + i + 1, op.y)
+          let name = listen(i + 1, 0)
+          if name == '.' { continue }
+          port("in$i", i + 1)
+          output(variables[name] ?? '.', i + 1, 1, label: "out$i")
+        }
+      }
+      case 'l' => answer(min(input("a", -1), input("b", 1)))
+      case 'm' => answer(input("a", -1) * input("b", 1))
+      case 'n' => move(0, -1)
+      case 'o' {
+        let x = input("x", -2)
+        let y = input("y", -1)
+        output(port("read", x + 1, y))
+      }
+      case 'p' {
+        let key = input("key", -2)
+        let len = input("len", -1, low: 1)
+        for i in 0..<len { lock(op.x + i, op.y + 1) }
+        output(port("val", 1), key % len)
+      }
+      case 'q' {
+        let x = input("x", -3)
+        let y = input("y", -2)
+        let len = input("len", -1, low: 1)
+        for i in 0..<len {
+          output(port("in$i", x + i + 1, y), i - len + 1, 1, label: "out$i")
+        }
+      }
+      case 'r' {
+        let a = input("a", -1)
+        let b = input("b", 1)
+        answer(if a == b { a } else { min(a, b) + (chance() * float((a - b).abs() + 1)).floor() })
+      }
+      case 's' => move(0, 1)
+      case 't' {
+        let key = input("key", -2)
+        let len = input("len", -1, low: 1)
+        for i in 1..len { lock(op.x + i, op.y) }
+        output(port("val", key % len + 1))
+      }
+      case 'u' {
+        let step = input("step", -1)
+        let max = input("max", 1, low: 1)
+        bang(step * (frame + max - 1) % max + step >= max)
+      }
+      case 'v' {
+        let name = port("write", -1)
+        let read = port("read", 1)
+        if name != '.' {
+          variables[name] = read ?? '.'
+        } else if read != '.' {
+          output(variables[read] ?? '.')
+        }
+      }
+      case 'w' => move(-1, 0)
+      case 'x' {
+        let x = input("x", -2)
+        let y = input("y", -1) + 1
+        output(port("val", 1), x, y)
+      }
+      case 'y' {
+        if listen(-1, 0) == 'Y' { return none }
+        var x = 1
+        while listen(x, 0) == op.glyph { x += 1 }
+        output(port("input", -1), x, 0)
+      }
+      case 'z' {
+        let rate = input("rate", -1)
+        let target = input("target", 1)
+        let value = value_of(listen(0, 1)).clamp(0, 36)
+        answer(if value <= target - rate {
+          value + rate
+        } else if value >= target + rate {
+          value - rate
+        } else {
+          target
+        })
+      }
+      case '*' => write(op.x, op.y, '.')
+      case '#' {
+        lock(op.x, op.y)
+        for x in op.x + 1..<width {
+          lock(x, op.y)
+          if glyph_at(x, op.y) == '#' { break }
+        }
+      }
+      case _ => return send(banged: force || has_bang())
+    }
+    return none
+  }
+
+  /// Those that talk to the world outside. They claim their cells in each frame, and ask for something only
+  /// when they are complete and there is a bang.
+  mutating func send(banged: bool) -> Call? {
+    match op.letter {
+      case '$' | ';' {
+        let text = rest(1)
+        if !banged || op.letter == '$' && text == "" { return none }
+        op.marked = false
+        return if op.letter == ';' { .udp(text) } else { .command(text, op.x, op.y + 1) }
+      }
+      case '=' {
+        let path = port("path", 1) ?? '.'
+        let text = rest(2)
+        if !banged || path == '.' { return none }
+        op.marked = false
+        return .osc(path, text)
+      }
+      case ':' | '%' {
+        let channel = port("channel", 1)
+        let octave = port("octave", 2)
+        let letter = port("note", 3) ?? '.'
+        let velocity = input("velocity", 4, high: 16, or: 'f')
+        let length = input("length", 5, high: 32, or: '1')
+        if !banged || value_of(channel) > 15 { return none }
+        if channel == '.' || octave == '.' || letter == '.' || letter.is_digit() { return none }
+        op.marked = false
+        let note = Note(max(value_of(channel), 0), value_of(octave).clamp(0, 8), letter, velocity, length)
+        return if op.letter == ':' { .midi(note) } else { .mono(note) }
+      }
+      case '!' {
+        let channel = port("channel", 1)
+        let knob = port("knob", 2)
+        let value = input("value", 3)
+        if !banged || value_of(channel) > 15 || channel == '.' || knob == '.' { return none }
+        op.marked = false
+        return .control(.knob(max(value_of(channel), 0), knob: max(value_of(knob), 0), value: wide(value)))
+      }
+      case '?' {
+        let channel = port("channel", 1)
+        let low = port("lsb", 2)
+        let high = input("msb", 3)
+        if !banged || channel == '.' || low == '.' { return none }
+        op.marked = false
+        return .control(.bend(
+          value_of(channel).clamp(0, 15),
+          low: wide(max(value_of(low), 0)),
+          high: wide(high),
+        ))
+      }
+      case _ => return none
+    }
+  }
+}

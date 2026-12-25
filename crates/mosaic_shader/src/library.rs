@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Language, MOST_ROUNDS};
+use crate::Language;
 
 const TEXT: &str = include_str!("library.txt");
 
@@ -23,8 +23,8 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| word.starts_with("mo_"))
 }
 
-/// The helpers that `text` uses, and those that they use, in the dialect.
-pub(crate) fn needed(text: &str, language: Language) -> String {
+/// The helpers that `text` uses, and those that they use, in the dialect. Loops may take so many rounds together.
+pub(crate) fn needed(text: &str, language: Language, rounds: u32) -> String {
     let blocks: Vec<_> = blocks()
         .map(|(first, text)| {
             // `mo_Lab mo_lab(…)`: the name of a function that gives a type of the library is the second one.
@@ -53,7 +53,7 @@ pub(crate) fn needed(text: &str, language: Language) -> String {
     used.reverse();
     let mut out = used.join("\n");
     out.push('\n');
-    out.replace("MOST_ROUNDS", &MOST_ROUNDS.to_string())
+    out.replace("MOST_ROUNDS", &rounds.to_string())
 }
 
 #[cfg(test)]
@@ -62,16 +62,16 @@ mod tests {
 
     #[test]
     fn only_what_is_used() {
-        let text = needed("mo_mul_int(RUN, a, b, 8u)", Language::Glsl);
+        let text = needed("mo_mul_int(RUN, a, b, 8u)", Language::Glsl, 9);
         assert!(text.starts_with("void mo_stop("), "{text}");
         assert!(text.contains("\nuint mo_size("));
         assert!(text.contains("\nint mo_mul_int("));
         assert_eq!(text.matches("mo_mul_int").count(), 1);
         assert!(!text.contains("mo_add_int"));
-        let text = needed("mo_mul_int(RUN, a, b, 8u)", Language::Metal);
+        let text = needed("mo_mul_int(RUN, a, b, 8u)", Language::Metal, 9);
         assert!(text.contains("\nint mo_mul_int(") && text.contains("native_mulhi"));
         assert!(!text.contains("mo_size"));
-        assert_eq!(needed("x", Language::Glsl).trim(), "");
+        assert_eq!(needed("x", Language::Glsl, 9).trim(), "");
     }
 
     /// The order of the file, and that nothing is used that isn't there.

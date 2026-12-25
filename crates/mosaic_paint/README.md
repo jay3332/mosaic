@@ -21,6 +21,7 @@ canvas.fill_rrect(&card, &Color::WHITE.into());
   AVX2, SSE2, NEON, SIMD of WebAssembly or without any.
 - Shadows of upright shapes are computed, not blurred: a gaussian over a box is a product of two integrals, and rounded corners are cut into slices.
   A few are kept.
+- Pixels that a function computes (`Painter::computed`) are computed in bands, one for each thread. An effect gets a copy of what is behind it.
 - Large blurs work on smaller copies, so they take less time than small ones.
 
 The same calls give the same bytes on every system, with all kernels, in one piece or in parts, with one thread or many. So nothing here uses the math

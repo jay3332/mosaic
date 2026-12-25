@@ -87,6 +87,7 @@ test "adds an item" {
 - Arguments, `on` handlers, `when` rules and `use` templates go inside the parentheses, children in the braces. So conditions can't end in a component: `if Card() { … }`.
 - Only the first property of a component may be positional: `Text("Hi", color: color.text_muted)`.
 - Without a dot, a word in a pattern is a case only at the top of an arm: `case failed(e)`. Elsewhere it is a new name, and a case has its dot: `if let .failed(e) = load`.
+- A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 
 ## Read when needed
 

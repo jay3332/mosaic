@@ -55,8 +55,10 @@ pub fn decode_picture(file: &[u8]) -> Option<Picture> {
     let pixels = decode(file, Options::default()).ok()?;
     let packed = pixels
         .data
-        .chunks_exact(4)
-        .map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]));
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| u32::from_le_bytes(*p));
     let pixmap = Pixmap::from_pixels(pixels.width, pixels.height, packed.collect())?;
     Some(Picture::new(Image::new(pixmap)))
 }

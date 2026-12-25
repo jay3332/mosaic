@@ -71,6 +71,17 @@ What they cost, on Linux for x86-64, with `--optimize size` and the command abov
 
 The second one needs 10.2 MB of memory at most, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
 
+On macOS for ARM 64, with `desktop,accessibility`, the same program has 1,045 kB, and 1,145 kB with `gpu`. `todo.c` has 1,112 kB. Most of the time and
+memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an M1 Max with macOS 26.3 that did other work too:
+
+| | Memory at most | Instructions until the end |
+|---|---:|---:|
+| the smallest program with an empty window, in Objective-C | 20.0 MB | 739 million |
+| `hello.c` | 37.3 MB | 701 million |
+| `hello.c`, with `gpu` | 57.4 MB | 943 million |
+
+What Mosaic adds are two pictures of the window with 9.8 MB each: the one that is shown, and the one that is painted.
+
 Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
 
 ## Where a program runs
@@ -105,6 +116,9 @@ Without a display the clock stands still between commands, it is always the same
 | `storage` | one file | one file | one file | one file | `localStorage` |
 
 The libraries of the system know its proxies, certificates and protocols, and cost a program a few kB. libcurl and libdbus are opened when they are first used. If they aren't there, requests fail and say so, and nothing else changes.
+
+Fonts of the system are mapped, not read (`fonts.rs`): a text with Chinese, Korean and an emoji takes 38 MB on a Mac instead of 352. Those that users
+have installed are read, because a mapped file that somebody shortens would end the program.
 
 Storage is a file to which changes are only added, with a checksum for each. A crash in the middle of a write loses only that write. Files of the app live in one folder, and no path leads out of it.
 
@@ -149,4 +163,7 @@ What has run where, up to now:
 | Linux, ARM 64 | the examples in `qemu-aarch64`, with the same output and the same pixels |
 | Windows, x86-64 | the examples and all services in Wine, without a display and in a window |
 | Web | `todo.c` in Chromium, with the same pixels |
-| macOS, iOS, Android | only compiled. Nothing was linked, because that needs their SDKs |
+| macOS, ARM 64 | everything but the terminal in a real one, a screen reader and input methods |
+| macOS, x86-64 | the example `hello.c`, on ARM 64 with Rosetta |
+| iOS | `todo.c` is linked for the simulator, and hasn't run |
+| Android | only compiled |

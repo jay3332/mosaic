@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::now;
 use crate::reactor::{self, Item};
 
-type Ref = *mut c_void;
+pub(super) type Ref = *mut c_void;
 
 #[repr(C)]
-struct SourceContext {
+pub(super) struct SourceContext {
     version: isize,
     info: Ref,
     retain: Ref,
@@ -21,6 +21,23 @@ struct SourceContext {
     schedule: Ref,
     cancel: Ref,
     perform: extern "C-unwind" fn(Ref),
+}
+
+impl SourceContext {
+    pub(super) fn new(perform: extern "C-unwind" fn(Ref)) -> Self {
+        Self {
+            version: 0,
+            info: null_mut(),
+            retain: null_mut(),
+            release: null_mut(),
+            describe: null_mut(),
+            equal: null_mut(),
+            hash: null_mut(),
+            schedule: null_mut(),
+            cancel: null_mut(),
+            perform,
+        }
+    }
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -60,18 +77,7 @@ unsafe impl Sync for Wake {}
 impl Wake {
     /// `turn` is called on the main thread after each use. The source is never freed, because threads may outlive the program.
     pub(super) fn new(turn: extern "C-unwind" fn(Ref)) -> Self {
-        let mut context = SourceContext {
-            version: 0,
-            info: null_mut(),
-            retain: null_mut(),
-            release: null_mut(),
-            describe: null_mut(),
-            equal: null_mut(),
-            hash: null_mut(),
-            schedule: null_mut(),
-            cancel: null_mut(),
-            perform: turn,
-        };
+        let mut context = SourceContext::new(turn);
         // SAFETY: the context is copied, and the function has the right type.
         let source = unsafe {
             let source = CFRunLoopSourceCreate(null_mut(), 0, &raw mut context);

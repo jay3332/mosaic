@@ -79,8 +79,7 @@ impl Writer {
         place
     }
 
-    /// `None` when it has too many entries.
-    fn folder(&mut self, mut children: Vec<Child>, number: u32, parent: u32) -> Option<(u32, u16)> {
+    fn folder(&mut self, mut children: Vec<Child>, number: u32, parent: u32) -> (u32, u16) {
         children.sort_by(|a, b| a.name.cmp(&b.name));
         let start = self.folders.place();
         let mut size = 0;
@@ -108,13 +107,28 @@ impl Writer {
         }
         let links = 2 + children.iter().filter(|c| c.kind == 1).count() as u32;
         let mut inode = Vec::new();
-        inode.extend(start.0.to_le_bytes());
-        inode.extend(links.to_le_bytes());
         // Three more, for the entries `.` and `..` that aren't there.
-        inode.extend(u16::try_from(size + 3).ok()?.to_le_bytes());
-        inode.extend(start.1.to_le_bytes());
-        inode.extend(parent.to_le_bytes());
-        Some(self.inode(1, 0o755, number, &inode))
+        let size = size as u32 + 3;
+        if let Ok(size) = u16::try_from(size) {
+            inode.extend(start.0.to_le_bytes());
+            inode.extend(links.to_le_bytes());
+            inode.extend(size.to_le_bytes());
+            inode.extend(start.1.to_le_bytes());
+            inode.extend(parent.to_le_bytes());
+            return self.inode(1, 0o755, number, &inode);
+        }
+        // The other form, for large ones, without an index and without further attributes.
+        for v in [
+            links,
+            size,
+            start.0,
+            parent,
+            u32::from(start.1) << 16,
+            NONE as u32,
+        ] {
+            inode.extend(v.to_le_bytes());
+        }
+        self.inode(8, 0o755, number, &inode)
     }
 }
 
@@ -186,7 +200,7 @@ pub(crate) fn image(tree: &Tree, time: u32) -> Option<Vec<u8>> {
         let (parent, name) = split(path);
         let number = numbers[path.as_str()];
         let inside = children.remove(path).unwrap_or_default();
-        let place = writer.folder(inside, number, numbers[parent.as_str()])?;
+        let place = writer.folder(inside, number, numbers[parent.as_str()]);
         children.entry(parent).or_default().push(Child {
             name,
             kind: 1,
@@ -194,7 +208,7 @@ pub(crate) fn image(tree: &Tree, time: u32) -> Option<Vec<u8>> {
             place,
         });
     }
-    let root = writer.folder(children.remove("").unwrap_or_default(), last, last + 1)?;
+    let root = writer.folder(children.remove("").unwrap_or_default(), last, last + 1);
 
     let inodes = out.len() as u64;
     out.extend(writer.inodes.finish());
@@ -224,4 +238,33 @@ pub(crate) fn image(tree: &Tree, time: u32) -> Option<Vec<u8>> {
     out[..96].copy_from_slice(&head);
     out.resize(out.len().next_multiple_of(4096), 0);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_folders_have_another_form() {
+        let kind = |size: usize| {
+            let mut writer = Writer {
+                time: 0,
+                inodes: Meta::default(),
+                folders: Meta::default(),
+            };
+            // Each entry takes 8 bytes and its name, and there is a header of 12 for every 256.
+            let letters = size - 3 - 2 * 12 - 400 * 8;
+            let child = |i: usize| Child {
+                name: format!("{i:0$}", letters / 400 + usize::from(i < letters % 400)),
+                kind: 2,
+                number: i as u32,
+                place: (0, 0),
+            };
+            writer.folder((0..400).map(child).collect(), 1, 2);
+            let inode = writer.inodes.piece;
+            (inode[0], inode.len())
+        };
+        assert_eq!(kind(65_535), (1, 32));
+        assert_eq!(kind(65_536), (8, 40));
+    }
 }

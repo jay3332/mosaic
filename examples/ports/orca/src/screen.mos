@@ -1,0 +1,247 @@
+//! What stands in every cell of the window, and how it looks. `view.mos` only paints it.
+
+import client.{Client, opened}
+import orca.{Port, Use}
+
+export enum Style {
+  case operator
+  case haste
+  case input
+  case output
+  case selected
+  case locked
+  /// The same letter as the one under the cursor.
+  case same
+  case plain
+}
+
+export struct Tile {
+  glyph: char
+  style: Style
+}
+
+/// One of the values below the grid.
+export struct Field {
+  /// What it is, for those who can't see where it stands.
+  name: string
+  text: string
+  style: Style = .input
+}
+
+/// The first cell to show, so that the one at `cursor` can be seen. It changes as little as it can.
+export func scrolled(first: int, cursor: int, room: int, size: int) -> int =
+  first.clamp(max(cursor - room + 1, 0), max(min(cursor, size - room), 0))
+
+func style_of(use: Use) -> Style = match use {
+  case operator => .operator
+  case haste => .haste
+  case input => .input
+  case output => .output
+}
+
+export extend Client {
+  /// What each cell is for the operators of the last frame, row by row.
+  func ports() -> List<Port?> {
+    var out: List<Port?> = List.filled(orca.cells.count, none)
+    for op in orca.runtime {
+      if orca.is_locked(op.x, op.y) { continue }
+      for port in op.shown {
+        if orca.contains(port.x, port.y) { out[port.x + orca.width * port.y] = port }
+      }
+    }
+    return out
+  }
+
+  /// Row by row. Cells with `none` stay empty.
+  func tiles() -> List<Tile?> {
+    let ports = ports()
+    let under = orca.glyph_at(cursor.x, cursor.y) ?? '.'
+    return ports.enumerated().map(pair => tile(pair.0 % orca.width, pair.0 / orca.width, pair.1, under))
+  }
+
+  func tile(x: int, y: int, port: Port?, under: char) -> Tile? {
+    let glyph = orca.glyph_at(x, y) ?? '.'
+    let is_locked = orca.is_locked(x, y)
+    let is_selected = cursor.selects(x, y)
+    let is_mark = x % grid.0 == 0 && y % grid.1 == 0
+    if glyph == '.' && port == none && !is_locked && !is_selected && !is_mark && !is_near(x, y) {
+      return none
+    }
+    let shown = if glyph != '.' {
+      glyph
+    } else if x == cursor.x && y == cursor.y {
+      if clock.paused { '~' } else { '@' }
+    } else if is_mark {
+      '+'
+    } else {
+      '.'
+    }
+    let style: Style = if is_selected {
+      .selected
+    } else if !is_locked && shown == under && under != '.' {
+      .same
+    } else if !is_locked && shown == '*' {
+      .input
+    } else if let found = port {
+      style_of(found.use)
+    } else if is_locked {
+      .locked
+    } else {
+      .plain
+    }
+    return Tile(shown, style)
+  }
+
+  /// The block between marks that the cursor is in has more marks, a quarter of it apart.
+  func is_near(x: int, y: int) -> bool {
+    let (left, top) = (cursor.x / grid.0 * grid.0, cursor.y / grid.1 * grid.1)
+    return x >= left
+      && x <= left + grid.0
+      && y >= top
+      && y <= top + grid.1
+      && x * 4 % grid.0 == 0
+      && y * 4 % grid.1 == 0
+  }
+
+  /// What the cell under the cursor is: `C-rate`.
+  func inspect() -> string {
+    if !cursor.is_single { return "multi" }
+    if let port = ports()[cursor.x + orca.width * cursor.y] { return port.label }
+    return if orca.is_locked(cursor.x, cursor.y) { "locked" } else { "empty" }
+  }
+
+  /// The cell under the cursor in words, for those who can't see it.
+  func describe() -> string =
+    "Column ${cursor.x}, row ${cursor.y}: ${orca.glyph_at(cursor.x, cursor.y) ?? '.'}, ${inspect()}"
+
+  /// The two lines below the grid. A field is as wide as the space between two marks, with one cell free.
+  func fields() -> (List<Field>, List<Field>) {
+    let width = grid.0 - 1
+    let (columns, rows) = grid
+    let size = if zoom == 1.0 { "" } else { " ${zoom.fixed(1)}" }
+    let first = [
+      Field("Cell", inspect()),
+      Field(
+        "Cursor",
+        "${cursor.x},${cursor.y}${if cursor.inserts { "+" } else { "" }}",
+        style: if cursor.inserts { .haste } else { .input },
+      ),
+      Field("Selection", "${cursor.width}:${cursor.height}"),
+      Field("Frame", "${orca.frame}f${if clock.paused { "~" } else { "" }}"),
+      Field("Sending", "|".repeated(io.count).pad_end(width, with: '.')),
+    ]
+    let second = [
+      Field("Modules", if orca.frame < 25 { "ver178" } else { "${modules.count} mods" }),
+      Field("Size", "${orca.width}x${orca.height}"),
+      Field("Marks", "$columns/$rows$size"),
+      Field(
+        "Speed",
+        clock.text(orca.frame),
+        style: if clock.follows {
+          .output
+        } else if clock.pulses {
+          .same
+        } else if clock.paused {
+          .plain
+        } else {
+          .input
+        },
+      ),
+      Field("Variables", names(width)),
+    ]
+    let cut = (field: Field) => field.with(text: field.text.slice(0, width))
+    return (first.map(cut), second.map(cut))
+  }
+
+  /// The variables of the last frame. When there are too many for the field, they pass by.
+  func names(width: int) -> string {
+    let all = orca.variables.keys.compact_map(key => key)
+    let digits = all.filter(name => name.is_digit()).sorted()
+    let text = string.from_chars(digits.concat(all.filter(name => !name.is_digit())))
+    if text.count < width { return text }
+    let start = orca.frame % text.count
+    return "${text.slice(start)}${text.slice(0, start)}".slice(0, width)
+  }
+}
+
+/// A row of the window as text, and below it a letter for each style.
+func picture(client: Client, row: int) -> (string, string) {
+  let tiles = client.tiles().slice(row * client.orca.width, (row + 1) * client.orca.width)
+  return (
+    string.from_chars(tiles.map(tile => tile?.glyph ?? ' ')),
+    tiles.map(tile => if let t = tile { t.style.name.slice(0, 2) } else { "--" }).join(" "),
+  )
+}
+
+test "an operator marks its cells" {
+  var client = opened("1C4......\n.........")
+  client.select(8, 1)
+  client.run()
+  expect picture(client, 0).1 == "ha op in -- -- -- -- -- pl"
+  expect client.tiles()[1 * 9 + 1] == Tile('0', .output)
+  client.select(0, 0)
+  expect client.inspect() == "C-rate"
+  client.select(1, 0)
+  expect client.inspect() == "Clock"
+  client.select(1, 1)
+  expect client.inspect() == "C-output"
+  client.select(5, 0)
+  expect client.inspect() == "empty"
+  client.scale(1, 0)
+  expect client.inspect() == "multi"
+}
+
+test "marks stand closer around the cursor" {
+  var client = opened("${".".repeated(20)}\n.\n.\n.\n.\n.\n.\n.\n.\n.")
+  expect picture(client, 0).0 == "~ . . . +       +   "
+  expect picture(client, 1).0.trim() == ""
+  expect picture(client, 2).0 == ". . . . .           "
+  client.play()
+  client.move(9, 0)
+  expect picture(client, 0).0 == "+       +@. . . +   "
+}
+
+test "the same letters and what is claimed" {
+  var client = opened("#aa#.a")
+  client.run()
+  client.select(5, 0)
+  expect picture(client, 0).1 == "lo lo lo lo pl se"
+  client = opened("a.a*b")
+  expect picture(client, 0).1 == "se -- sa in pl"
+}
+
+test "an operator that sends goes dark" {
+  var client = opened("D1......\n.:03C..;")
+  client.run()
+  expect client.tiles()[8 + 1]?.style == .plain && client.tiles()[8 + 2]?.style == .input
+  expect client.tiles()[8 + 7]?.style == .operator
+}
+
+test "the values below the grid" {
+  var client = opened("1V2......\n........:")
+  client.run()
+  let (first, second) = client.fields()
+  expect first.map(f => f.text) == ["V-write", "0,0", "0:0", "1f~", "......."]
+  expect second.map(f => f.text) == ["ver178", "9x2", "8/8", "120", "1"]
+  client.set_frame(100)
+  client.cursor.inserts = true
+  client.play()
+  client.change_zoom(0.0625)
+  client.change_grid(1, -9)
+  expect client.fields().0[1] == Field("Cursor", "0,0+", style: .haste)
+  expect client.fields().1.map(f => f.text) == ["0 mods", "9x2", "9/4 1.1", "120*", "1"]
+}
+
+test "names pass by when there are too many" {
+  var client = opened("bV1.aV1.2V1.1V1")
+  client.run()
+  expect client.names(7) == "12ba"
+  expect client.names(4) == "2ba1" && client.names(3) == "2ba"
+}
+
+test "a patch that is larger than the window moves with the cursor" {
+  expect scrolled(0, cursor: 9, room: 10, size: 30) == 0 && scrolled(0, cursor: 10, room: 10, size: 30) == 1
+  expect scrolled(5, cursor: 7, room: 10, size: 30) == 5 && scrolled(5, cursor: 3, room: 10, size: 30) == 3
+  // A larger window shows more of it again.
+  expect scrolled(20, cursor: 25, room: 25, size: 30) == 5 && scrolled(5, cursor: 8, room: 40, size: 30) == 0
+}
