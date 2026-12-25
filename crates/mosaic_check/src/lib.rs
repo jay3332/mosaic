@@ -28,6 +28,7 @@ mod idle;
 mod index;
 mod kept;
 mod kernels;
+mod lacking;
 mod lang;
 mod language;
 mod look;

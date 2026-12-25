@@ -415,7 +415,7 @@ func c(text: string) {
 >>   note: `value` is what it holds, or `none` after a failure
 >>   fix (likely): use `value`: 3:61 `ok` -> `value`
 >> type.not_describable 6:43 `reason`: a `JsonError` has no text
->>   note: `extend JsonError: Describable { … }` gives it
+>>   note: `reason.message` and `reason.path` give one
 >> type.unknown_member 7:18 `error`: `Result<Colors, JsonError>` has no member `error`
 >>   note: `if let .error(reason) = … { … }` takes the error out of it
 >> type.unknown_member 7:33 `err`: `Result<Colors, JsonError>` has no member `err`
