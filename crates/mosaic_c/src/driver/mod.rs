@@ -254,6 +254,7 @@ impl Build<'_> {
             command.args(compiler.dependencies(&made_needed));
         }
         command.args(compiler.compile_to(&made));
+        command.args(compiler.always_the_same(&object));
         let result = output(&mut command);
         if let Some(folder) = source {
             _ = std::fs::remove_dir_all(folder);

@@ -87,8 +87,8 @@ export service playground {
   state wanted = ""
 
   func edit(new: Code) {
-    if new.text != code.text { can_run = true }
-    code = new
+    if new.text != self.code.text { can_run = true }
+    self.code = new
   }
 
   /// Does one thing. What an address asks for meanwhile comes after it.
@@ -153,14 +153,14 @@ export service playground {
     if database.query == "" {
       database.query = storage.get(query_key(database.name)) ?? ""
     }
-    code = Code.of(database.query)
+    self.code = Code.of(database.query)
     let tables = await tables()
     can_run = database.query != "" || !tables.is_empty
     if database.query != "" {
       await execute(database.query)
     } else if let table = tables.first {
-      code = Code.of(contents_query(table))
-      await execute(code.text)
+      self.code = Code.of(contents_query(table))
+      await execute(self.code.text)
     } else {
       status = .welcome(can_share: github.account() != none)
     }
@@ -217,7 +217,7 @@ export service playground {
   async func tables() -> List<string> = names_in(await sqlite.run(tables_query))
 
   /// Runs the selected part of the text, or all of it.
-  func run() { alone(() => execute(code.query())) }
+  func run() { alone(() => execute(self.code.query())) }
 
   async func execute(text: string) {
     let sql = text.trim()
@@ -286,7 +286,7 @@ export service playground {
 
   /// Saves the database and the query as a gist, or goes to the settings if it isn't known whose.
   func save() {
-    let query = code.text.trim()
+    let query = self.code.text.trim()
     remember(query)
     let account = github.account() else { return router.push("/settings") }
     alone(async () => {

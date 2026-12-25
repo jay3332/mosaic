@@ -252,9 +252,14 @@ pub fn is_async_call(program: &Program, e: &Expr) -> bool {
     }
 }
 
-/// Whether a function starts calls that it doesn't wait for.
+/// Whether a function, or one that it makes a value of, starts calls that it doesn't wait for.
 fn starts_tasks(program: &Program, func: FuncId) -> bool {
-    struct Starts<'p>(&'p Program, bool);
+    struct Starts<'p> {
+        program: &'p Program,
+        found: bool,
+        /// Those that were looked at or will be. Functions can give themselves to others.
+        funcs: Vec<FuncId>,
+    }
     impl Visitor for Starts<'_> {
         fn expr(&mut self, e: &Expr) {
             match &e.kind {
@@ -264,19 +269,26 @@ fn starts_tasks(program: &Program, func: FuncId) -> bool {
                         _ => read::walk_expr(self, of),
                     };
                 }
-                ExprKind::Spawn(_) => self.1 = true,
-                ExprKind::Closure(func, _) => self.1 |= starts_tasks(self.0, *func),
-                _ => self.1 |= is_async_call(self.0, e),
+                ExprKind::Spawn(_) => self.found = true,
+                ExprKind::Closure(func, _) if !self.funcs.contains(func) => self.funcs.push(*func),
+                _ => self.found |= is_async_call(self.program, e),
             }
             read::walk_expr(self, e);
         }
     }
-    let FuncBody::Expr(body) = &program.funcs[func].body else {
-        return false;
+    let mut starts = Starts {
+        program,
+        found: false,
+        funcs: vec![func],
     };
-    let mut found = Starts(program, false);
-    found.expr(body);
-    found.1
+    let mut at = 0;
+    while let (false, Some(func)) = (starts.found, starts.funcs.get(at).copied()) {
+        if let FuncBody::Expr(body) = &program.funcs[func].body {
+            starts.expr(body);
+        }
+        at += 1;
+    }
+    starts.found
 }
 
 /// What one function uses.
