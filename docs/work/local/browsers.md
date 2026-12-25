@@ -3,11 +3,13 @@ Status: working
 Updated: 2026-12-25 19:58 UTC
 Paths: this report and its folder; `crates/mosaic_js/tests` where they start a browser; small corrections in `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code/view/plan.rs`, `element.rs` and `crates/mosaic_js/runtime`; `docs/design/css-mapping.md`
 
-On [the fourth machine](machine-4.md), which hands over. This is the first half: the tests run in three engines, and what they and the comparison of all examples have found so far is corrected. It can be joined as it is. The second half stands under *What is left*.
+On [the fourth machine](machine-4.md), which hands over. This is the first half: the tests run in three engines, and what they and the comparison of all examples have found so far is corrected. It can be joined as it is. What still differs stands under *What still differs in Firefox and Safari*, with a small program for each, and the second half under *What is left*.
 
 ## Done
 
 **Tests in three engines.** `MOSAIC_ENGINE=firefox`, `webkit` or `safari` runs `shows_the_same`, `every_example_is_a_page` and the `test` blocks there, with WebDriver in place of Playwright (`tests/browser/driver.mjs`). So real Safari can do the same steps, and each engine says itself which role and label something has. `MOSAIC_ALL=1` compares every example and a page with every component with the interpreter, at 1100 by 800 and at 390 by 844; `MOSAIC_ONLY=calendar` takes one of them. `every_example_is_a_page` opens each example in the usual run, in 12 s.
+
+**The three engines see the same fonts**, otherwise every width differs. Firefox's processes for pages may only read some folders, so it took another font for `assets/fonts` without a word (the driver allows that folder now), and for a page in Arabic it took one for that also for Latin letters (`fonts.conf`, the alias for `sans-serif`). Several Firefoxes at the same time each take a port of their own. And the driver asks for roles in groups, because WebKitGTK's driver breaks connections off if there are thousands.
 
 **Mistakes in pages**, each in a commit of its own:
 
@@ -44,26 +46,45 @@ On the fourth machine (4 cores, Linux, other builds beside it), with the shared 
 
 - `cargo test -p mosaic_js --no-fail-fast` in Chromium: all green but `rules_between_the_parts`, whose page with pictures isn't ready after 30 s. It is red on the shared branch too (`Whole` 51827584302, job *Web*). `states_look_as_if_written_down` was red in that run and ran again after its correction: green.
 - `cargo clippy` with `-D warnings` for `mosaic_js`, `mosaic_interp` and `mosaic_layout`, and `cargo fmt --check`: green.
-- **Not run after the last corrections:** Firefox and WebKit, and `MOSAIC_ALL=1`.
+- `cargo test -p mosaic_js --test views`: 10 of 10 green in Chromium, in Firefox 162 (195 s) and in WebKitGTK 2.52.6 (130 s). In WebKitGTK, places sideways may be 12px off in place of 6, see 3 below.
+- `MOSAIC_ALL=1` with `shows_the_same`, so all examples and the page with every component against the interpreter: this runs again now, after the last change of `fonts.conf`.
+- **Not checked:** WebKitGTK at 390 by 844, because its window doesn't get narrower than 450px. And real Safari: everything here about Safari is from WebKitGTK, which has the same engine for pages but not the same fonts, files and window.
 
-Before the last corrections, all examples were also walked through in Firefox 162 and WebKitGTK 2.52 with the same fonts and compared element by element with Chromium, at both sizes. One difference was left that isn't about fonts, see 2 below.
+## What still differs in Firefox and Safari
+
+All of it that these runs have found. The programs are in [`browsers/differs/`](browsers/differs), and each has been built and asked in all three engines.
+
+| | Program | Chromium | Firefox | WebKitGTK |
+| --- | --- | --- | --- | --- |
+| 1 | [`save.mos`](browsers/differs/save.mos): a button that writes a file. In `commander` and `syncups`, the page opens with this message | "saved" | "saved" | "undefined is not an object (evaluating 'navigator.storage.getDirectory')" |
+| 2 | [`list.mos`](browsers/differs/list.mos): a `Column(role: .list)` with buttons in it, like the records in `player` | a list | a list | a group, because no list item is inside |
+| 3 | [`labels.mos`](browsers/differs/labels.mos): "Delete account" on a button | 100.8px | 100.8px | 106.9px |
+| 4 | [`picture.mos`](browsers/differs/picture.mos): an `Image` that can't be loaded | an image with its label | its label, but no role | an image with its label |
+
+1. **Files** are the only one that takes something away from people. `runtime/src/service.js` uses `navigator.storage.getDirectory()` (`withFile`) and `createWritable()` (`writeFile`). WebKitGTK 2.52 has no `navigator.storage` at all. Safari has it, but as far as I know `createWritable` only since version 26, so somebody with an older one can read files and not save them. What to do: keep files in IndexedDB where one of the two is missing, and in any case say `FileError` in words that a person understands.
+2. **Lists without list items.** ARIA wants a `listitem` in every `list`, and WebKit takes it at its word: it says "list" when it is asked first, and "group" as soon as it has seen what is inside. So VoiceOver wouldn't say how many there are. What to do: a warning of `mosaic check` for a child of a view with the role `.list` that has another role, and `role: .list_item` around the tiles in `player`.
+3. **Widths of letters** are a matter of WebKitGTK, not of pages: it makes each letter a whole number of pixels wide. At 14px and medium weight, `e` is 9px in place of 8.2, and `l` 4 in place of 3.5. Hinting, `text-rendering` and the scale of the screen change nothing. Safari is said to have fractions there, which a run on a Mac will show. So the test allows more only for `webkit`, not for `safari`.
+4. **A picture that isn't there** is read out as its text in Firefox. This is how Firefox treats every `<img>` without a picture, and nothing is lost. With `role=img` on it, it says "image". I would leave it.
+
+In `mail`, WebKitGTK also reads the name of a message without a space between the checkbox and the sender ("…from the harborMina Okafor"). I have not found the small program for this: a plain row with a checkbox and two texts has its spaces in all three.
 
 ## What is left
 
 In this order. The tools are in [`browsers/`](browsers): `engines.mjs` writes what each element of a page is in the engine of `MOSAIC_ENGINE`, and `differ.py` compares two of them; `lists.py` compares what `shows_the_same` has written with the interpreter; `dom.mjs` and `ids.mjs` print boxes. All need `MOSAIC=<this repository>`, `NODE_PATH=$(npm root -g)`, and `xvfb-run` for Firefox and WebKitGTK.
 
-1. **Run `MOSAIC_ALL=1 cargo test -p mosaic_js --test views -- shows_the_same` again**, about three minutes. Before the last four corrections these examples still differed, for reasons that are mistakes of the comparison or of the interpreter, not of pages:
-   - `conduit`: a `Text` with a link in it is several pieces for Chromium. `look` in `shows.mjs` joins pieces of one `Text` only if nothing is between them.
-   - `glow` and `puzzles`: a `Text` that the interpreter leaves out ("No files found.", and the text in a heading). `uptime`: a text in a cell that is cut. Look at `access/walk.rs` first.
+1. **Make `MOSAIC_ALL=1 cargo test -p mosaic_js --test views -- shows_the_same` green in Chromium.** These still differ from the interpreter, for reasons that are mistakes of the comparison or of the interpreter, not of pages:
+   - The page with every component: a `Text` with a link in it is several pieces for a browser. `look` in `shows.mjs` joins pieces of one `Text` only if nothing is between them.
+   - `calendar`, `compass`, `conduit`: large headings are 6 to 10% wider in the browser. Through fontconfig it gets Inter in the shape for 14px at every size, whatever `font-optical-sizing` says, and the interpreter takes the shape for the size. An `@font-face` for tests would give both the same.
+   - `glow`: a `Text` that the interpreter leaves out ("0 documents"). Look at `access/walk.rs` first.
    - `orca`, `piano_roll`: a `Text` with a `label`. The browser says the text, the interpreter both.
-   - `sheet`: its sliders have no value, so the browser says 50. The example should give them one.
-   - `player`, `jetsnack`: pictures without a label. They are decoration, and the examples should say so.
+   - `sheet`: its sliders have no value, so Chromium says 50, and Firefox and WebKitGTK nothing. The example should give them one.
+   - `drawing_board` at 390 by 844: the page has the hidden place from which `announce` speaks, and the interpreter has none. `look` should leave out what is in `.away`.
+   - `sonner`: a message is still on its way in.
    - `stack` is random, `ray_weekend` and `seven_guis` show the time, and `sqlime` needs functions in C. They need a line in the list of what is left out.
-2. **`ray_weekend` at 390 by 844**: the button with the class `disclosure-row` is 72.6px wide in Chromium and 378px in Firefox. Perhaps the correction of roots under an `if` has mended it.
-3. **`navigator.storage`**: `runtime/src/service.js:146` and `:171` use `getDirectory()` and `createWritable()`. WebKitGTK has no `navigator.storage`, and Safari has `createWritable` only since version 26. Somebody with an older one can't save files. This is the first thing for *older versions*, whose list so far is at the end of `css-mapping.md`.
-4. **Real Safari** on GitHub's Macs: `sudo safaridriver --enable`, then `MOSAIC_ENGINE=safari cargo test -p mosaic_js --test views`. Never tried. The six points of [`safari.md`](safari.md) belong here.
-5. **A job for each engine in `whole.yml`.** Firefox: the browser and `geckodriver` are on GitHub's Ubuntu. WebKitGTK: `apt-get install webkit2gtk-driver`, and `xvfb-run -a` in front.
-6. **Phone and touch**, and the scripts that still know only Chromium: `behind.mjs`, `first.mjs`, `pixels.mjs`, `platform.mjs`, `tests/places/*.js`, `leaving.js`, `seams.js`, `css/*.js`.
+2. **The four of the table above**, files first. This is also the first thing for *older versions*, whose list so far is at the end of `css-mapping.md`.
+3. **Real Safari** on GitHub's Macs: `sudo safaridriver --enable`, then `MOSAIC_ENGINE=safari cargo test -p mosaic_js --test views`. Never tried. The six points of [`safari.md`](safari.md) belong here.
+4. **A job for each engine in `whole.yml`.** Firefox: the browser and `geckodriver` are on GitHub's Ubuntu. WebKitGTK: `apt-get install webkit2gtk-driver`, and `xvfb-run -a` in front.
+5. **Phone and touch**, and the scripts that still know only Chromium: `behind.mjs`, `first.mjs`, `pixels.mjs`, `platform.mjs`, `tests/places/*.js`, `leaving.js`, `seams.js`, `css/*.js`.
 
 ## Questions
 

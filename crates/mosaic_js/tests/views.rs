@@ -297,7 +297,7 @@ impl Item {
     fn is_at(&self, other: &Self) -> bool {
         // Glyphs are a little wider in one of them.
         let is_text = matches!(self.role.as_str(), "text" | "heading");
-        // WebKitGTK makes each letter a whole number of pixels wide, which moves what is beside it too. Safari doesn't.
+        // WebKitGTK makes each letter a whole number of pixels wide, which moves what is beside it too.
         let is_rounded = common::engine() == "webkit";
         let near = |i: usize| {
             let is_wide = i == 2 && is_text || i.is_multiple_of(2) && is_rounded;

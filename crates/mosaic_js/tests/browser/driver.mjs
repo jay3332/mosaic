@@ -140,7 +140,14 @@ const pageOf = async ({ get, post, resize }, { viewport: { width, height } }) =>
     },
     close: () => page.goto('about:blank'),
     /** What the engine itself says about elements that a script gave: `[role, label]` for each. */
-    said: elements => Promise.all(elements.map(element => Promise.all(['role', 'label'].map(what => get(`/element/${element[ELEMENT]}/computed${what}`))))),
+    async said(elements) {
+      const all = [];
+      // Not all at once: WebKitGTK's driver breaks connections off if there are too many.
+      for (let i = 0; i < elements.length; i += 50) {
+        all.push(...await Promise.all(elements.slice(i, i + 50).map(element => Promise.all(['role', 'label'].map(what => get(`/element/${element[ELEMENT]}/computed${what}`))))));
+      }
+      return all;
+    },
   };
   await page.goto('about:blank');
   await page.setViewportSize({ width, height });

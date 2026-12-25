@@ -1,0 +1,14 @@
+app Broken {
+  title = "Broken"
+  window Main(width: 400px, height: 300px) {
+    Column(gap: space.sm) {
+      Image(
+        image.url("https://example.invalid/lisbon.jpg"),
+        label: "The castle above the city",
+        width: .fill,
+        aspect: 1.5,
+      )
+      Text("After it")
+    }
+  }
+}
