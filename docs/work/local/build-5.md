@@ -1,7 +1,7 @@
 # `mosaic build` for phones and other systems
 
-Status: working
-Updated: 2026-12-25 14:42 UTC
+Status: ready
+Updated: 2026-12-25 15:16 UTC
 Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/android` and `src/services`, `adjust_layout` in `crates/mosaic_scene/src/restyle.rs`
 
 ## Done
@@ -34,3 +34,5 @@ Nothing for phones. After it: state that a page keeps while it changes, and web 
 - `known.txt` has two lines left: `ports-uptime` on the web (`css/selector.rs`, where somebody works), and `ports-sqlime` on Windows, which has no SQLite.
 - Small correction, a commit of its own: `Editors` in `CI` was red on the shared branch, because `typing.md` shows `on key(k) if …`, which belongs to a later step. The compiler doesn't read it either, so the test of the grammar leaves out designs of which only some steps are built.
 - **`MOS_INTERFACE` when the branches of the Mac are joined**: `language-4` says 16, which was meant for `library-2-grid`. `effects-4` needs none, so 18 is free: please give 18 to whichever of the two comes second. `moments-2` has 17.
+- **The job is green everywhere** ([run](https://github.com/jay3332/mosaic/actions/runs/51801507448)): all examples on Linux, macOS and Windows, one on both phones, and programs for Windows and Linux that a Mac has built. `CI` is green for the same state.
+- **`mosaic run` in a terminal didn't always say why a program had stopped** (found by `background-2`). What shows it is made on another thread, and if it was ready before the terminal had its bell, nobody read it. The window does this already. With twelve starts at once, 7 of 12 failed before, and none of 48 since (`crates/mosaic_preview/src/terminal.rs`).
