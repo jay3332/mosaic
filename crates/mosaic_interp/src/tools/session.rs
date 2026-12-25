@@ -567,6 +567,12 @@ impl Session {
         self.runtime.span_of(self.window, node)
     }
 
+    /// Every place that says something about the view of a node: where it is written, and if it is the root of a component, where that
+    /// is used, and so on, from the inside to the outside.
+    pub fn sources_of(&self, node: NodeId) -> Vec<mosaic_base::Span> {
+        self.runtime.spans_of(self.window, node)
+    }
+
     /// The scene of the window.
     pub fn scene(&mut self) -> &mut Scene {
         self.runtime.window_scene(self.window)

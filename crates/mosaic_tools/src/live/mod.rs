@@ -187,13 +187,17 @@ fn problems(session: &mut Session, origin: Origin<'_>) -> Vec<Problem> {
         problem.kind == ProblemKind::FocusRing && problem.other == Some(window)
     };
     problems.retain(|problem| !(origin.fits && is_cut(problem)));
-    let problems = problems.into_iter().map(|problem| Problem {
-        kind: problem.kind.name().to_owned(),
-        message: problem.message,
-        view: problem.node.to_u64(),
-        place: session
-            .source_of(problem.node)
-            .map(|span| origin.place(span)),
+    let problems = problems.into_iter().map(|problem| {
+        // Where it is written, or used if it is of the library, says most about what is wrong.
+        let places = session.sources_of(problem.node);
+        let is_own = |span: &&Span| origin.is_own(**span);
+        let place = places.iter().find(is_own).or(places.last());
+        Problem {
+            kind: problem.kind.name().to_owned(),
+            message: problem.message,
+            view: problem.node.to_u64(),
+            place: place.map(|span| origin.place(*span)),
+        }
     });
     problems.collect()
 }

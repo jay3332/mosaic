@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::orders::{cards, shaders};
+use common::orders::{cards, is_real, shaders};
 use common::{block_on, lists};
 
 macro_rules! tests {
@@ -10,7 +10,8 @@ macro_rules! tests {
         $(#[test]
         fn $name() {
             let shaders = shaders();
-            for (name, is_card, mut compute) in cards() {
+            for (name, _, mut compute) in cards() {
+                let is_card = is_real(&mut compute);
                 block_on(lists::$name(name, is_card, &mut compute, &shaders));
             }
         })*
@@ -22,6 +23,8 @@ tests! {
     the_first_item_that_stops
     loops_may_be_long
     structures_go_there_and_back
+    the_most_arguments
+    jobs_in_turns
     a_real_card_is_lost
     where_kernels_run
 }

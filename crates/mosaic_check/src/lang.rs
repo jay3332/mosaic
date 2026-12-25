@@ -161,7 +161,7 @@ impl Checker<'_> {
         ret: TyId,
     ) -> FuncId {
         let nowhere = Span::new(mosaic_base::FileId(0), 0, 0);
-        let info = FuncInfo::made(ModuleId(0), Owner::Made, std::rc::Rc::from([]));
+        let info = FuncInfo::made(ModuleId(0), Owner::Made, std::sync::Arc::from([]));
         let id = self.new_func(Symbol::new(name), nowhere, info);
         let func = &mut self.program.funcs[id];
         func.generics = generics;
