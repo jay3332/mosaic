@@ -182,17 +182,18 @@ const idle = run => running(run, 'idle', async program => {
 const summary = values => values.length ? { mean: mean(values), median: median(values), high: quantile(values, 0.95), slowest: quantile(values, 0.99), highest: Math.max(...values) } : null;
 
 const scroll = run => running(run, 'scroll', async program => {
-  const { event, busy, process: each, shown, pictures, ...result } = await program.next('scroll');
+  const { event, busy, process: each, shown, first, pictures, ...result } = await program.next('scroll');
   if (run.hasProbe) look(run, result);
   result.of ??= each.length;
   result.process = summary(each);
   if (busy) result.busy = summary(busy);
-  if (shown) result.shown = summary(shown.filter(time => time !== null));
+  if (first) result.first = summary(first);
   if (pictures) {
     // Lists that glide go on after the last notch, but not at full speed.
     const steady = pictures.filter(time => time < result.ms);
     result.between = summary(steady.slice(1).map((time, i) => time - steady[i]));
     result.perSecond = steady.length / result.ms * 1000;
+    result.perPicture = each.reduce((a, b) => a + b, 0) / steady.length;
   }
   if (!run.hasProbe && reading) {
     const picture = join(here, 'build', `${run.toolkit}-scrolled.png`);

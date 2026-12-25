@@ -13,6 +13,7 @@ node run.mjs --list                                  # what can be built here, a
 node run.mjs --only size,check                       # no timing
 node run.mjs --toolkits qt,slint --programs rows
 node run.mjs --samples 10                            # more certainty
+node run.mjs --only start,scroll --samples 1 --add   # one more round of these two, for a computer that can only be quiet for minutes
 node run.mjs --jobs 2                                # leaves cores for others while it builds
 node run.mjs --help
 ```
@@ -33,7 +34,7 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 
 | | | |
 |---|---|---|
-| `mosaic` | Mosaic | Whatever is [in `apps/mosaic`](apps/mosaic/README.md) |
+| `mosaic` | Mosaic | Translated to C and linked with its library. [Its README](apps/mosaic/README.md) says how, because there is no `mosaic build` yet |
 | `swiftui` | SwiftUI | `LazyVStack` in a `ScrollView`. [Its README](apps/swiftui/README.md) says why not a `List`. Only for macOS |
 | `appkit` | AppKit | `NSTableView` with views that are used again, no storyboards. Only for macOS |
 | `gtk` | GTK 4 | C, with `GtkBuilder` templates and `GtkListView` over a `GtkFilterListModel`. Only for Linux |
@@ -44,6 +45,11 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 | `slint` | Slint | `.slint` compiled into the program, `ListView`, the default style and renderer |
 | `egui` | egui | `eframe`, `ScrollArea::show_rows`. Dark unless the system says otherwise, which is its default |
 | `iced` | Iced | It has no list that only makes the rows that can be seen, so the program does it with `scrollable` and `on_scroll`, as its users do |
+
+Two of them can be made in other ways too, which are only measured when somebody names them:
+
+- **Mosaic** at the levels `speed` and `size`: `mosaic-speed`, `mosaic-size`. `mosaic` is `balanced`, which people get if they say nothing.
+- **Slint** as `slint-<renderer>[-<style>][-x11][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program. The level is `s` or `z`, as in `opt-level`. So `slint-software-x11-z` is as small as it gets.
 
 Versions are fixed: in `Cargo.toml`, `package.json` and `pubspec.yaml` and their lock files. GTK, Qt, WebKitGTK, Flutter and Xcode are the ones on the machine, and the report names them.
 
@@ -69,9 +75,11 @@ What is measured:
 - **Size**: all files of a program as a person gets it, not compressed, and without a probe. On Linux, the report also names the libraries it loads from the system, apart from those that every program with a window has (the C and C++ libraries, X11 and Wayland, OpenGL and Vulkan, fonts): somebody who doesn't have the toolkit has to install them.
 - **Start**: from the start of the process to the first picture that isn't empty, and to the complete one. That is the first picture that differs in fewer than 100 pixels (a caret) from the one that stays for a second. If a toolkit lets something fade in, such as the ring around a field that has the keyboard, it is complete after that. The files are in the caches of the system: each program was started once before. From inside, it is the time when the complete picture was given to the window server, so one or two refreshes of the display are missing.
 - **Idle**: memory, processor time, and how often threads woke up, in 5 seconds in which nothing happens, from 12 seconds after the start on. Before that, some still have something to draw: WebKitGTK lets its scroll bar fade away, and GTK gives the keyboard to the first field, whose caret blinks for 10 seconds. In `rows` also right after a letter was typed into the filter and deleted again, with a caret that blinks. This is something to draw twice a second or, where it fades, all the time. GTK stops it after 10 seconds, others never do. On Linux, memory is the proportional set size: memory that processes share is divided among them. So libraries that other programs use at the same time count less, and with few programs open, all of it counts. The report also has it without files that are mapped into memory. On macOS it is the footprint, as in Activity Monitor.
-- **Typing**: "red chair" is typed into the filter and deleted again, three times, ten keys a second, however long the program takes. From 10,000 rows down to 54 and back, there are easy and hard ones among them. The report has the processor time from one key to the next, and from outside also the time from a key to the last picture in which the list changed. Which keys must change what the window shows is known from the data. If no such picture came before the next key, that is counted.
-- **Scrolling**: 600 times, once per refresh of the display (60 a second on Linux), the wheel goes on by 100 points, which brings about three new rows into the window. The report has the processor time from one to the next, pictures per second and how even they are, and how many came late: more than one and a half refreshes after the wheel, or, from inside, after the one before. At the end, the rows in the window are read to see that they are right, and how far the list came.
-  - Under X11, a wheel only has notches, and how far one goes is up to the toolkit. So the probe first turns it by single ones and looks how far the picture moves. Then it sends as many as it takes for the same 60,000 points in the same 10 seconds, evenly spread. So all have the same rows to show in the same time, and none looks fast because it moves less.
+- **Typing**: "red chair" is typed into the filter and deleted again, three times, ten keys a second, however long the program takes. On Linux, each key comes at another moment between two refreshes. From 10,000 rows down to 54 and back, there are easy and hard ones among them. The report has the processor time from one key to the next, and from outside also the time from a key to the last picture in which the list changed. Which keys must change what the window shows is known from the data. If no such picture came before the next key, that is counted.
+- **Scrolling**: 600 times, once per refresh of the display (60 a second on Linux), the wheel goes on by 100 points, which brings about three new rows into the window. The report has the processor time from one refresh to the next, which is the work for one picture, pictures per second and how even they are, and how many came late: more than one and a half refreshes after the wheel, or, from inside, after the one before. At the end, the rows in the window are read to see that they are right, and how far the list came.
+  - Under X11, a wheel only has notches, and how far one goes is up to the toolkit. So the probe first turns it by single ones and looks how far the picture moves. Then it sends as many as it takes for the same 60,000 points in the same 10 seconds. So all have the same rows to show in the same time, and none looks fast because it moves less.
+  - The single notches, six of them, also show how long it takes until the picture begins to move when nothing else happens. While the list keeps moving, nobody can see from outside which notch a picture belongs to.
+  - Each notch comes at some moment of its share of the time, the same ones for all. At even distances, a wheel with notches of 100 points would turn at the same moment between two refreshes for the whole 10 seconds, and it would be chance which one that is.
   - Lists of Qt Quick have a highest speed, so they don't come as far. The report shows it.
 - **Memory after scrolling**: 5 seconds after it.
 
