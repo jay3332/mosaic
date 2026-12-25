@@ -1,0 +1,319 @@
+//! Pictures of what is on a stage: each by itself, or all on one sheet with labels.
+
+mod answer;
+mod pen;
+mod sheet;
+
+use mosaic_paint::{IRect, Pixmap, png};
+use mosaic_scene::Size;
+
+use self::pen::{Pen, Words};
+use self::sheet::{Cell, Room, Sheet};
+use super::{Notes, Play, Refusal, Stage, Subject, Surroundings};
+use crate::workspace::Workspace;
+
+pub use answer::{File, Rendered};
+
+/// The most pixels of a picture on its longer side, unless somebody asks for more. Models that look at pictures make larger ones
+/// smaller, and people have to scroll.
+pub const SIDE: f32 = 1568.0;
+
+/// Two pixels for each px are easier to read, as long as the picture has fewer pixels than this. More would be a waste of the room
+/// that an agent has.
+const SHARP: f32 = 600_000.0;
+
+/// What somebody would see, with each of the surroundings and in each window, ready to be painted.
+///
+/// ```
+/// use mosaic_tools::Workspace;
+/// use mosaic_tools::stage::{Shots, Subject, Surroundings};
+///
+/// let mut workspace = Workspace::in_memory("app");
+/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on click {})\n}\n")]);
+/// let subject = Subject::find(&workspace, "Save")?;
+/// let around = Surroundings::read([("size", "200x60"), ("dark", "both")])?;
+/// let mut shots = Shots::take(&workspace, &subject, &around)?;
+/// assert_eq!([shots.label(0), shots.label(1)], ["light", "dark"]);
+/// // Nobody has said how many pixels there are for each px, so there are as many as are good to look at.
+/// let sheet = shots.sheet(None);
+/// assert_eq!(sheet.scale, 2.0);
+/// assert_eq!(sheet.places[0].width(), 400);
+/// # Ok::<_, mosaic_tools::stage::Refusal>(())
+/// ```
+pub struct Shots {
+    /// What is shown.
+    pub subject: Subject,
+    /// All of them, in the order in which they were asked for.
+    pub all: Vec<Shot>,
+    /// What is around all of them, for a heading.
+    common: Vec<String>,
+    /// How many that follow each other are the same but for one thing.
+    group: usize,
+    stages: Vec<Stage>,
+    pen: Option<Pen>,
+}
+
+/// One window with some surroundings.
+#[derive(Clone, Debug)]
+pub struct Shot {
+    /// What it is called: the component, or the app with its address and the title of the window.
+    pub name: String,
+    /// What is around it.
+    pub around: Surroundings,
+    /// The size of the window.
+    pub size: Size,
+    /// What is wrong, and what is made up.
+    pub notes: Notes,
+    /// What is different about it.
+    label: Vec<String>,
+    stage: usize,
+    window: u32,
+}
+
+/// Something that was painted.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    /// The pixels.
+    pub pixels: Pixmap,
+    /// How many pixels there are for each px.
+    pub scale: f32,
+    /// Whether it would be larger if there were room.
+    pub is_smaller: bool,
+    /// Where each shot is.
+    pub places: Vec<IRect>,
+}
+
+impl Picture {
+    /// The picture as a file.
+    pub fn png(&self) -> Vec<u8> {
+        png::encode(&self.pixels)
+    }
+}
+
+impl Shots {
+    /// Shows something with each of the surroundings.
+    pub fn take(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &[Surroundings],
+    ) -> Result<Self, Refusal> {
+        let mut all: Vec<Shot> = Vec::new();
+        let mut stages = Vec::new();
+        let mut last: Option<Play> = None;
+        for around in around {
+            let play = match &last {
+                Some(play) => play.with(workspace, around)?,
+                None => Play::new(workspace, subject, around)?,
+            };
+            last = Some(play.clone());
+            let mut stage = Stage::of(play)?;
+            for window in stage.session().windows() {
+                stage.session().use_window(window);
+                all.push(Shot {
+                    name: stage.name(),
+                    around: around.clone(),
+                    size: stage.session().scene().window_size(),
+                    notes: stage.notes(),
+                    label: Vec::new(),
+                    stage: stages.len(),
+                    window,
+                });
+            }
+            stages.push(stage);
+        }
+        let mut shots = Self {
+            subject: subject.clone(),
+            all,
+            common: Vec::new(),
+            group: 1,
+            stages,
+            pen: None,
+        };
+        shots.name();
+        Ok(shots)
+    }
+
+    /// Finds out what the shots have in common, and what is different about each.
+    fn name(&mut self) {
+        let traits: Vec<_> = self.all.iter().map(Shot::traits).collect();
+        let Some(first) = traits.first() else {
+            return;
+        };
+        let mut different = Vec::new();
+        for (kind, one) in first.iter().enumerate() {
+            if traits.iter().any(|traits| traits[kind] != *one) {
+                different.push(kind);
+            } else if let Trait::Said(text) = one {
+                self.common.push(text.clone());
+            }
+        }
+        for (shot, traits) in self.all.iter_mut().zip(&traits) {
+            let texts = different.iter().map(|kind| match &traits[*kind] {
+                Trait::Said(text) | Trait::Usual(text) => text.clone(),
+            });
+            shot.label = texts.filter(|text| !text.is_empty()).collect();
+        }
+        // The first of each kind begins a row, if every row can have as many.
+        let is_first = |at: usize| match &different[..] {
+            [] | [_] => at == 0,
+            [_, rest @ ..] => rest
+                .iter()
+                .any(|kind| traits[at][*kind] != traits[at - 1][*kind]),
+        };
+        let count = traits.len();
+        let group = (1..count).find(|at| is_first(*at)).unwrap_or(count);
+        self.group = if count.is_multiple_of(group) {
+            group
+        } else {
+            count
+        };
+    }
+
+    /// What is different about a shot: `390x844, dark`. Empty if there is only one.
+    pub fn label(&self, shot: usize) -> String {
+        self.all[shot].label.join(", ")
+    }
+
+    /// All in one picture. If there is only one shot, it is that, without anything around it. Otherwise each has a label with what is
+    /// different about it.
+    ///
+    /// Without a `scale`, there are as many pixels for each px as are good to look at, and at most [`SIDE`] on the longer side.
+    pub fn sheet(&mut self, scale: Option<f32>) -> Picture {
+        if let [_] = self.all[..] {
+            return self.single(0, scale);
+        }
+        let pen = self.pen.get_or_insert_with(Pen::new);
+        let name = match self.all.first() {
+            Some(first) if self.all.iter().all(|shot| shot.name == first.name) => {
+                first.name.clone()
+            }
+            _ => self.subject.to_string(),
+        };
+        let common = format!("  {}", self.common.join(", "));
+        let title = [(name.as_str(), true), (common.as_str(), false)];
+        let title = title.map(|(text, is_strong)| Words { text, is_strong });
+        let cells = self.all.iter().map(|shot| Cell {
+            size: shot.size,
+            label: shot.label.clone(),
+        });
+        let cells: Vec<Cell> = cells.collect();
+        let mut sheet = Sheet {
+            pen: &mut *pen,
+            title: &title,
+            cells: &cells,
+            group: self.group,
+        };
+        let plan = choose(scale, |scale, room| {
+            let plan = sheet.plan(scale, room);
+            (plan.scale == scale, plan)
+        });
+        let is_dark = self.all.iter().all(|shot| shot.around.dark);
+        let mut pixels = plan.paint(pen, is_dark);
+        let places: Vec<IRect> = plan.cells.iter().map(|(place, ..)| *place).collect();
+        for (shot, place) in places.iter().enumerate() {
+            let picture = self.paint(shot, plan.scale);
+            sheet::place(&mut pixels, &picture, *place);
+        }
+        Picture {
+            pixels,
+            is_smaller: scale.is_none() && plan.scale < 1.0,
+            scale: plan.scale,
+            places,
+        }
+    }
+
+    /// One of them, without anything around it. `scale` is as for [`Self::sheet`].
+    pub fn single(&mut self, shot: usize, scale: Option<f32>) -> Picture {
+        let Size { width, height } = self.all[shot].size;
+        let used = choose(scale, |scale, room| {
+            let fits = |scale: f32| {
+                let (width, height) = ((width * scale).round(), (height * scale).round());
+                width.max(height) <= room.side && width * height <= room.pixels
+            };
+            match fits(scale) {
+                true => (true, scale),
+                false => (false, room.side / width.max(height)),
+            }
+        });
+        let pixels = self.paint(shot, used);
+        Picture {
+            is_smaller: scale.is_none() && used < 1.0,
+            scale: used,
+            places: vec![pixels.bounds()],
+            pixels,
+        }
+    }
+
+    fn paint(&mut self, shot: usize, scale: f32) -> Pixmap {
+        let Shot { stage, window, .. } = self.all[shot];
+        let session = self.stages[stage].session();
+        session.use_window(window);
+        session.rescale(scale);
+        session.picture()
+    }
+}
+
+/// Finds out how many pixels there are for each px. `plan` says what comes out of so many with so much room, and whether it fits.
+fn choose<T>(asked: Option<f32>, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
+    let room = |side, pixels| Room { side, pixels };
+    if let Some(scale) = asked {
+        return plan(scale, room(super::MOST, f32::INFINITY)).1;
+    }
+    match plan(2.0, room(SIDE, SHARP)) {
+        (true, plan) => plan,
+        (false, _) => plan(1.0, room(SIDE, f32::INFINITY)).1,
+    }
+}
+
+/// Something about a shot.
+#[derive(PartialEq)]
+enum Trait {
+    /// Worth saying in any case.
+    Said(String),
+    /// Only worth saying where others are different.
+    Usual(String),
+}
+
+impl Shot {
+    /// Everything that can be different, always in the same order.
+    fn traits(&self) -> Vec<Trait> {
+        let (around, usual) = (&self.around, Surroundings::default());
+        let of = |is_usual: bool, text: String| match is_usual {
+            true => Trait::Usual(text),
+            false => Trait::Said(text),
+        };
+        let yes = |is_it: bool, text: &str| match is_it {
+            true => Trait::Said(text.into()),
+            false => Trait::Usual(String::new()),
+        };
+        let services = around.services.iter();
+        let services = services.map(|(service, by)| format!("{service}={by}"));
+        vec![
+            of(true, String::new()),
+            Trait::Said(format!("{}x{}", self.size.width, self.size.height)),
+            match around.dark {
+                true => Trait::Said("dark".into()),
+                false => Trait::Usual("light".into()),
+            },
+            match &around.theme {
+                Some(theme) => Trait::Said(theme.clone()),
+                None => Trait::Usual("usual theme".into()),
+            },
+            of(
+                around.language == usual.language,
+                around.language.clone(),
+            ),
+            yes(around.rtl == Some(true), "from right to left"),
+            of(
+                around.text_scale == 1.0,
+                format!("text {}x", around.text_scale),
+            ),
+            yes(around.reduced_motion, "reduced motion"),
+            yes(around.touch, "touch"),
+            of(
+                around.services.is_empty(),
+                services.collect::<Vec<_>>().join(", "),
+            ),
+        ]
+    }
+}
