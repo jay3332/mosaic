@@ -18,7 +18,7 @@ pub use color::{
 pub use db::{Family, FontDb, FontError, Loader, faces};
 pub(crate) use half::{Half, Ink};
 use hvgl::Hvgl;
-pub use info::FaceInfo;
+pub use info::{FaceInfo, FontFace};
 pub use outline::OutlineSink;
 use tracking::Tracking;
 
@@ -32,6 +32,12 @@ use std::sync::{Arc, OnceLock};
 /// The bytes of a font file.
 #[derive(Clone)]
 pub struct FontData(pub(crate) Blob);
+
+impl std::fmt::Debug for FontData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FontData({} bytes)", self.0.as_ref().len())
+    }
+}
 
 impl FontData {
     /// Data that is part of the program.

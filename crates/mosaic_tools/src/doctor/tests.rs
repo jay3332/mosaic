@@ -8,6 +8,7 @@ fn system(folder: &TestFolder, os: Os) -> System {
         programs: vec![folder.join("bin")],
         libraries: vec![folder.join("lib")],
         home: Some(folder.join("home")),
+        has_source: true,
         variables: Default::default(),
     }
 }
@@ -52,6 +53,23 @@ fn an_empty_computer() {
         assert_eq!(doctor.targets[2].name, os.target());
         assert_eq!(doctor.targets.len(), 7);
     }
+}
+
+#[test]
+fn without_the_source_only_its_own_programs_are_ready() {
+    let folder = TestFolder::new(&[]);
+    let mut system = system(&folder, Os::Linux);
+    system.has_source = false;
+    let doctor = doctor(&system);
+    let lacks = |need: &&Need| need.missing.iter().any(|m| m.what == SOURCE);
+    let names: Vec<_> = doctor
+        .targets
+        .iter()
+        .filter(lacks)
+        .map(|n| n.name)
+        .collect();
+    // Without a Mac there is nothing to do for the others.
+    assert_eq!(names, ["web, exact", "windows", "android"]);
 }
 
 #[cfg(unix)]

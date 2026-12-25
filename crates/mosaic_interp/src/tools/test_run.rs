@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::{FileId, SourceMap, Span};
 use mosaic_ir::Program;
-use mosaic_text::FontDb;
+use mosaic_text::{FontData, FontDb};
 
 use crate::platform::Memory;
 use crate::{Code, Options, Runtime, Trap, Warning};
@@ -33,6 +33,8 @@ pub struct TestOptions {
     pub folders: HashMap<FileId, PathBuf>,
     /// Makes the fonts of windows.
     pub fonts: fn() -> FontDb,
+    /// The fonts of the package, which are used before those.
+    pub own_fonts: Vec<FontData>,
 }
 
 impl Default for TestOptions {
@@ -45,6 +47,7 @@ impl Default for TestOptions {
             step_limit: None,
             folders: HashMap::new(),
             fonts: FontDb::bundled,
+            own_fonts: Vec::new(),
         }
     }
 }
@@ -285,8 +288,15 @@ fn run_one(
     let run = || {
         let mut platform = Memory::default();
         platform.folders.clone_from(&options.folders);
+        let (fonts, own) = (options.fonts, options.own_fonts.clone());
         let settings = Options {
-            fonts: Rc::new(options.fonts),
+            fonts: Rc::new(move || {
+                let mut fonts = fonts();
+                for font in &own {
+                    _ = fonts.register(font.clone());
+                }
+                fonts
+            }),
             step_limit: options.step_limit,
             cancel,
             ..Options::default()
