@@ -266,10 +266,10 @@ impl Turn {
         if back == Vec3::ZERO {
             return Self::NONE;
         }
-        // Straight up or down: any side can be the upper one, so take the one that a small tilt would leave.
+        // Straight up or down: any side can be the upper one, so take the one with which right stays right.
         let right = up
             .cross(back)
-            .normalized_or(Vec3::Z.cross(back).normalized_or(Vec3::X));
+            .normalized_or((Vec3::X - back * back.x).normalized_or(Vec3::Z));
         Self::from_axes(right, back.cross(right), back)
     }
 
