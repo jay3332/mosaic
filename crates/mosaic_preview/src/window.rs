@@ -269,7 +269,8 @@ impl Windows {
             if let Some((number, size)) = shown.wanted_size() {
                 let mut views = self.views.iter();
                 if let Some(view) = views.find(|view| view.number == number) {
-                    cx.set_size(view.window, Size::new(size.width, size.height));
+                    let size = mosaic_shell::Size::new(size.width, size.height);
+                    cx.set_size(view.window, size);
                 }
             }
             let wishes = shown.wishes();
