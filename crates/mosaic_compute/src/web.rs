@@ -23,7 +23,7 @@ unsafe extern "C" {
         result: usize,
     ) -> u32;
     safe fn mc_buffer(words: usize, items: usize) -> u32;
-    fn mc_write(buffer: u32, words: *const u32, count: usize);
+    fn mc_write(buffer: u32, words: *const u32, count: usize) -> u32;
     safe fn mc_free(buffer: u32);
     fn mc_run(
         program: u32,
@@ -140,9 +140,10 @@ impl Card for Web {
         Self::made(mc_buffer(words, items)).map(Buffer)
     }
 
-    fn write(&mut self, buffer: Buffer, words: &[u32]) {
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
         // SAFETY: the page only reads these words, before it returns.
-        unsafe { mc_write(buffer.0.get(), words.as_ptr(), words.len()) };
+        let is_there = unsafe { mc_write(buffer.0.get(), words.as_ptr(), words.len()) };
+        Self::made(is_there).map(|_| ())
     }
 
     fn free(&mut self, buffer: Buffer) {

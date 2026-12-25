@@ -204,7 +204,10 @@ impl Made {
     /// Runs one of them.
     pub fn run_test(&self, test: usize) -> Result<Ended, String> {
         let done = Self::output(self.command().args(["--run", &test.to_string()]))?;
-        let errors = String::from_utf8_lossy(&done.stderr).into_owned();
+        let errors = String::from_utf8_lossy(&done.stderr);
+        // A picture that nothing shows is still a value. Only native programs say already then that nothing can show it.
+        let is_wrong = |line: &&str| !line.starts_with("image.broken: ");
+        let errors: String = errors.split_inclusive('\n').filter(is_wrong).collect();
         let stop = errors.strip_prefix("stopped: ");
         let is_only_stop =
             stop.is_some_and(|stop| stop.trim_end().ends_with(|c: char| c.is_ascii_digit()));
