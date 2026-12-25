@@ -1,6 +1,6 @@
 //! Vulkan from 1.1 on, which needs no window and no context of others.
 //!
-//! Every piece of work is a submission of its own: what was written before, the kernel, and copies of what the processor wants to know about it.
+//! Every piece of work is a submission of its own: what was written before, and the kernel.
 
 use std::ptr::null;
 use std::sync::Arc;
@@ -19,10 +19,8 @@ const MOST_BUFFERS: usize = 16;
 
 /// The memory that a piece of work shares with the processor, in bytes. First there are the numbers for all items.
 const SHARED: usize = 512;
-/// When it began and ended, with 64 bits each.
-const TIMES: usize = 256;
-/// The least position of an item that stopped.
-const LEAST: usize = TIMES + 16;
+/// The least position of an item that stopped. No card wants more than this between the places where bindings begin.
+const LEAST: usize = 256;
 /// Why it did.
 const REASON: usize = LEAST + 4;
 
@@ -53,8 +51,6 @@ struct Kernel {
 /// What a kernel needs besides its lists while it runs.
 struct Slot {
     shared: Memory,
-    /// The least position of an item that stopped, where atomic operations are fast.
-    least: Memory,
     /// For the set of its buffers.
     pool: vk::DescriptorPool,
     /// For the times when it begins and ends. Null if the card has no clock.
@@ -323,17 +319,8 @@ impl Vulkan {
         if let Some(slot) = self.spare.pop() {
             return Ok(slot);
         }
-        let shared = self.device.buffer(SHARED, Place::FromCard)?;
-        let least = match self.device.buffer(4, Place::Card) {
-            Ok(least) => least,
-            Err(error) => {
-                self.device.free(shared);
-                return Err(error);
-            }
-        };
         let mut slot = Slot {
-            shared,
-            least,
+            shared: self.device.buffer(SHARED, Place::Both)?,
             pool: vk::DescriptorPool::NULL,
             times: vk::QueryPool::NULL,
         };
@@ -386,7 +373,6 @@ impl Vulkan {
             (vk.vkDestroyQueryPool)(device, slot.times, null());
         }
         self.device.free(slot.shared);
-        self.device.free(slot.least);
     }
 
     /// Starts a kernel with a slot that nothing uses.
@@ -394,23 +380,25 @@ impl Vulkan {
         let kernel = self.kernels.get(run.program.0);
         let kernel = kernel.ok_or_else(|| gone("a kernel"))?;
         let numbers = bytes(run.numbers);
-        if numbers.len() > TIMES {
+        if numbers.len() > LEAST {
             return Err(Trouble::Refused("a kernel has too many numbers".into()));
         }
         // SAFETY: nothing uses the slot.
         let shared = unsafe { slot.shared.bytes_mut() };
         shared[..numbers.len()].copy_from_slice(numbers);
-        let part = |memory: &Memory, range| vk::DescriptorBufferInfo {
+        shared[LEAST..][..4].copy_from_slice(&u32::MAX.to_ne_bytes());
+        let part = |memory: &Memory, start: usize, size: usize| vk::DescriptorBufferInfo {
             buffer: memory.handle,
-            offset: 0,
-            range,
+            offset: start as u64,
+            range: size as u64,
         };
         let mut buffers = vec![
-            part(&slot.shared, numbers.len() as u64),
-            part(&slot.least, vk::WHOLE_SIZE),
+            part(&slot.shared, 0, numbers.len()),
+            part(&slot.shared, LEAST, 4),
         ];
         for buffer in std::iter::once(&run.out).chain(run.lists) {
-            buffers.push(part(list(&mut self.lists, *buffer)?, vk::WHOLE_SIZE));
+            let list = list(&mut self.lists, *buffer)?;
+            buffers.push(part(list, 0, list.size));
         }
         let commands = self.device.commands()?;
         let (vk, device) = (&self.device.vk, self.device.handle);
@@ -444,7 +432,6 @@ impl Vulkan {
         unsafe {
             let (count, writes) = (writes.len() as u32, writes.as_ptr());
             (vk.vkUpdateDescriptorSets)(device, count, writes, 0, null());
-            (vk.vkCmdFillBuffer)(commands, slot.least.handle, 0, 4, u32::MAX);
             let access = vk::ACCESS_SHADER_READ_BIT | vk::ACCESS_SHADER_WRITE_BIT;
             wait_for_writes(&self.device, commands, kernels, access);
             let compute = vk::PIPELINE_BIND_POINT_COMPUTE;
@@ -456,20 +443,29 @@ impl Vulkan {
                 (vk.vkCmdWriteTimestamp)(commands, kernels, slot.times, 0);
             }
             (vk.vkCmdDispatch)(commands, run.count().div_ceil(GROUP) as u32, 1, 1);
-            let copies = vk::PIPELINE_STAGE_TRANSFER_BIT;
             if self.clock != 0 {
                 (vk.vkCmdWriteTimestamp)(commands, kernels, slot.times, 1);
-                let (get, to) = (vk.vkCmdCopyQueryPoolResults, slot.shared.handle);
-                let how = vk::QUERY_RESULT_64_BIT | vk::QUERY_RESULT_WAIT_BIT;
-                get(commands, slot.times, 0, 2, to, TIMES as u64, 8, how);
             }
-            wait_for_writes(&self.device, commands, copies, vk::ACCESS_TRANSFER_READ_BIT);
         }
-        let to = (&slot.shared, LEAST);
-        copy(&self.device, commands, (&slot.least, 0), to, 4);
         let (stage, access) = (vk::PIPELINE_STAGE_HOST_BIT, vk::ACCESS_HOST_READ_BIT);
         wait_for_writes(&self.device, commands, stage, access);
         Ok(self.device.submit()?)
+    }
+
+    /// How many nanoseconds a kernel took that is done, if the card has a clock.
+    fn time(&self, slot: &Slot) -> Option<f64> {
+        if self.clock == 0 {
+            return None;
+        }
+        let mut ticks = [0u64; 2];
+        let (get, device) = (self.device.vk.vkGetQueryPoolResults, self.device.handle);
+        let (size, to) = (size_of_val(&ticks), ticks.as_mut_ptr().cast());
+        let how = vk::QUERY_RESULT_64_BIT;
+        // SAFETY: there is room for both times, which the card has written.
+        let result = unsafe { get(device, slot.times, 0, 2, size, to, 8, how) };
+        let time = ticks[1].wrapping_sub(ticks[0]) & self.clock;
+        let period = f64::from(self.device.card.limits.timestamp_period);
+        (result == vk::SUCCESS).then_some(time as f64 * period)
     }
 }
 
@@ -634,7 +630,7 @@ impl Card for Vulkan {
                     let answer = Answer {
                         stopped,
                         words: words(shared, REASON, usize::from(stopped.is_some())),
-                        time: self.time(&words(shared, TIMES, 4)),
+                        time: self.time(&slot),
                     };
                     self.spare.push(slot);
                     Ok(Some(answer))
@@ -658,16 +654,6 @@ impl Card for Vulkan {
                 What::Read(memory) => self.device.free(memory),
             }
         }
-    }
-}
-
-impl Vulkan {
-    /// Nanoseconds between two times of the card, of which each has two words.
-    fn time(&self, words: &[u32]) -> Option<f64> {
-        let ticks = |i: usize| u64::from(words[i]) | u64::from(words[i + 1]) << 32;
-        let time = ticks(2).wrapping_sub(ticks(0)) & self.clock;
-        let period = f64::from(self.device.card.limits.timestamp_period);
-        (self.clock != 0).then_some(time as f64 * period)
     }
 }
 

@@ -184,14 +184,15 @@ fn what_modules_ask_for() {
         abilities(&kernel("export func f(x: int) -> int = x / 3")),
         (false, false)
     );
-    for exact in ["x * 2 + 1", "x.abs()", "max(x, 3)"] {
+    // A remainder is computed with integers.
+    for exact in ["x * 2 + 1", "x.abs()", "max(x, 3)", "x % 3"] {
         assert_eq!(float(exact), (true, true), "{exact}");
     }
     assert_eq!(
         abilities(&kernel("export func f(x: float) -> int = x.round()")),
         (true, true)
     );
-    for other in ["x / 3", "x % 3", "x.sqrt()", "x.sin()", "x.tan()"] {
+    for other in ["x / 3", "x.sqrt()", "x.sin()", "x.tan()"] {
         assert_eq!(float(other), (true, false), "{other}");
     }
 }

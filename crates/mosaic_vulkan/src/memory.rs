@@ -22,6 +22,9 @@ const USAGE: u32 = vk::BUFFER_USAGE_TRANSFER_SRC_BIT
 pub enum Place {
     /// Where the card is fastest. The processor often can't reach it.
     Card,
+    /// Where the card is as fast, and the processor writes and reads a few numbers. Cards may have little of it, and some have none: then it is like
+    /// [`ToCard`](Self::ToCard).
+    Both,
     /// Where the processor writes what the card reads.
     ToCard,
     /// Where the card writes what the processor reads.
@@ -171,6 +174,7 @@ impl Memory {
             vk::MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk::MEMORY_PROPERTY_HOST_COHERENT_BIT;
         let wishes = match place {
             Place::Card => [vk::MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0],
+            Place::Both => [reachable | vk::MEMORY_PROPERTY_DEVICE_LOCAL_BIT, reachable],
             Place::ToCard => [reachable; 2],
             // Without a cache, reading takes 50 times as long.
             Place::FromCard => [reachable | vk::MEMORY_PROPERTY_HOST_CACHED_BIT, reachable],

@@ -39,7 +39,6 @@ pub const DESCRIPTOR_TYPE_UNIFORM_BUFFER: i32 = 6;
 pub const DESCRIPTOR_TYPE_STORAGE_BUFFER: i32 = 7;
 pub const QUERY_TYPE_TIMESTAMP: i32 = 2;
 pub const QUERY_RESULT_64_BIT: u32 = 1;
-pub const QUERY_RESULT_WAIT_BIT: u32 = 2;
 pub const DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT: u32 = 0x100;
 pub const DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT: u32 = 0x1000;
 pub const DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT: u32 = 2;
@@ -319,7 +318,7 @@ tables! {
         vkDestroyQueryPool(Device, QueryPool, *const c_void);
         vkCmdResetQueryPool(CommandBuffer, QueryPool, u32, u32);
         vkCmdWriteTimestamp(CommandBuffer, u32, QueryPool, u32);
-        vkCmdCopyQueryPoolResults(CommandBuffer, QueryPool, u32, u32, Buffer, u64, u64, u32);
+        vkGetQueryPoolResults(Device, QueryPool, u32, u32, usize, *mut c_void, u64, u32) -> i32;
         vkCmdBindPipeline(CommandBuffer, i32, Pipeline);
         vkCmdBindDescriptorSets(CommandBuffer, i32, PipelineLayout, u32, u32, *const DescriptorSet, u32, *const u32);
         vkCmdDispatch(CommandBuffer, u32, u32, u32);
