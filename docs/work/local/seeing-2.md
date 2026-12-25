@@ -34,7 +34,7 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 
 | Command | Result | Tried at |
 |---|---|---|
-| `cargo test -p mosaic_interp` | 269 pass and 1 is ignored, with all about windows. `the_end_of_a_test_can_be_seen` fails (`--test`): the small lowerer in `tests/common` doesn't know `with { dark: true }` | `4df639f84`, 18:46 |
+| `cargo test -p mosaic_interp` | 270 pass, 1 is ignored | `4df639f84`, 18:46, and `tool_runs` again at `d60bac620` after a correction in it |
 | `cargo test -p mosaic_interp --features check --test pages --test themes --test blocks --test words` | **not run**, though `runtime/page.rs` has changed | |
 | `cargo test -p mosaic_preview` | 33 pass, `how_long_answers_take` is ignored. `a_tool_uses_every_window` ran 30 times more, because it found two mistakes that didn't show each time | `c30dedafe`, 17:47 |
 | `cargo test -p mosaic_cli --test program` | 110 pass, 2 ignored | `7526d980f`, 17:35 |
