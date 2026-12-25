@@ -1,6 +1,6 @@
 # A cleared optional stays cleared in JSON
 Status: working
-Updated: 2026-12-25 10:05 UTC
+Updated: 2026-12-25 09:29 UTC
 Paths: crates/mosaic_ir/src/json.rs, the writers of JSON in mosaic_ir/src/opt, mosaic_interp, mosaic_js and mosaic_c, chapter 4
 
 ## Done
