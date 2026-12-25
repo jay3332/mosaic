@@ -1,6 +1,6 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 13:47 UTC
+Updated: 2026-12-25 14:00 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
@@ -9,7 +9,7 @@ Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere
 
 - **`local/join` is the shared branch `de9f80a0` of 13:30 with what is [below](#localjoin).** 30 files are different from it.
 - **Who corrects what.** At 11:00, 12:00 and 13:00 the cloud and I corrected the same tests. So from now on: what `Whole` finds on the shared branch is the cloud's. I do what it can't see: tests that need a real browser here, whole examples as pages, windows and in terminals, and what lies between two joined parts. What of it I have begun stands in the next line.
-- **In work here at this moment:** terminal builds of the examples, and the version of `phone` in Mosaic.
+- **In work here at this moment:** the version of `phone` in Mosaic (`site/src/first`).
 
 ## What fails
 
@@ -27,7 +27,6 @@ On `de9f80a0`, from `Whole` 51792355986. What says *corrected*, and `Tools`, `Ch
 | **Web** `golden` | `list.dev.js` and `list.release.js` were never in the repository | `6b624a25` | `mosaic_js` | cloud: `git add` |
 | **Web** `results_are_taken_apart` | expects a shorter form of a `Tristate`; the test came before the code | `6b624a25` | `mosaic_js/src/small` | cloud |
 | **Web** `shows_the_same`, `settings`, last step | Tab leads to a view below the window: Chromium puts it into the middle, the interpreter scrolls only as far as needed. Only seen in a browser | `a8fb03d1` | `mosaic_js` or the test | **question 1** |
-| **Web** `seams`: `keys` and `keys_scroll_in_tests` | `on key(k) if …` is designed, and the parser doesn't know it | `6cefacd0` | `mosaic_syntax` | cloud |
 | **Native** `blocks::*` | `settle` and `shown` of tests exist in the interpreter only (`moments`, `rest`); `focus`, `locale_views`, `drawing`; `private_user` needs `private_members` beside it; a `Button` of 20px in `lazy` | `dcc1c2a2` | `mosaic_c` | cloud, `moments-2` |
 | **Native** `apps`, `sheet` | another picture after step 35 | `6fc7bc77` | `mosaic_c` | cloud |
 | **CI**, `mosaic_compute`: `functions_do_the_same_as_in_the_interpreter` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
@@ -40,7 +39,7 @@ Each of the 40 examples with the command of the join, on Linux: `check`, `test`,
 - **Check and tests: all 40.** The interpreter shows all but `sqlime`, which calls C, `checkout`, which needs a service, and `kernels`, which has nothing to show. That is right.
 - **Web: all that are made for it build, except `uptime`** ("a condition that no selector can say": `playground-2` has it). `glow` takes 59 s, all others less than ten.
 - **Linux: all that are made for it.** `glow` takes 37 s, `uptime` 26 s, `drawing_board` 23 s. Each window is there after 0.1 s.
-- **Terminal: all that are made for it build.** Not looked at yet.
+- **Terminal: all 35 that are made for it build**, and are there after 0.01 s. Beside `mosaic run -t terminal`, in a terminal of 120 × 40, 33 of them show the same letters and colors at first, and after Tab, Down, Enter, a letter and Escape. What differs is chance: dealt games, traced rays, the time.
 - **Pictures:** 0.02 to 1.5 percent of the pixels differ, which are the edges of letters. More only where time, data from outside or the font of the system is in the picture (`ray_weekend`, `syncups`, `orca`).
 
 What the pictures and the use of the programs showed, all **corrected in the join**:
@@ -85,7 +84,7 @@ On top of `de9f80a0`:
 
 Where the cloud or `texts` had corrected the same as I, I took theirs: roots that are replaced, ids of roots, the ring in one theme, the size of texts.
 
-**How it was tested**: here, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_tools`, `mosaic_mcp`, `mosaic_bind` and `mosaic_fuzz` (`lib`, `parts`) in this state; `mosaic_js` and `mosaic_cli` run again right now, and the examples ran before the shared branch of 13:30 was in. What is red is in the table. `Whole` on the join comes next, when nobody else's stands in line.
+**How it was tested**: here, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_js` with a browser, `mosaic_tools`, `mosaic_mcp`, `mosaic_bind`, `mosaic_cli`, `mosaic_play`, `mosaic_lsp`, `mosaic_syntax` and `mosaic_fuzz` (`lib`, `parts`) in this state. The native side runs right now. The examples ran before the shared branch of 13:30 was in. What is red is in the table. `Whole` on the join comes next, when nobody else's stands in line.
 
 ## Questions
 
@@ -100,4 +99,4 @@ Answered by the code: a wrong value in an `app` or a `template` is `app.setting`
 
 ## To go on
 
-The terminal builds of the examples, in a terminal and against the interpreter. `Whole` on the join. Then `phone` in Mosaic (`site/src/first`, `document.mos` and the header), and the next branches that say `ready`. The scripts for the table of examples are only on this machine: small versions of them belong into `ci/`.
+`Whole` on the join. `phone` in Mosaic (`site/src/first`, `document.mos` and the header), and the next branches that say `ready`. The scripts for the table of examples are only on this machine: small versions of them belong into `ci/`.
