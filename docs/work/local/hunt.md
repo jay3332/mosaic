@@ -1,6 +1,6 @@
 # Hunting with random tests
 
-Status: ready
+Status: working
 Updated: 2026-12-25 12:20 UTC
 Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (the order in `render`, and what nothing used in `compass`, `uptime`, `drawing_board` and `piano_roll`), chapters 3, 5, 6, 7, 10, 15 and 20 (the answers to the questions), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
 
