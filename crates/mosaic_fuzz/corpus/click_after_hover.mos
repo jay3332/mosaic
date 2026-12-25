@@ -1,0 +1,22 @@
+// Chapter 19, "Searching": the mouse goes to the middle of the view. The box is lower without the mouse, so the rows move up while
+// the mouse is on its way to one of them, and it was the row below that heard the click.
+component App {
+  Column {
+    Box(id: "top", width: 100px, height: 40px, when hovered { set height = 60px })
+    for n in 1..4 key n {
+      Checkbox(label: "Row $n", value: false, on change(is_on) => print("$n $is_on"))
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("top").hover()
+  view.find(.checkbox, "Row 2").click()
+  view.by_id("top").hover()
+  view.find(.checkbox, "Row 3").click()
+}
+
+// prints "2 true"
+// prints "3 true"
+// ends

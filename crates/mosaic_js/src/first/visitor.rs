@@ -242,10 +242,13 @@ impl<'a> Browser<'a> {
 
     /// What `lookAround` in env.js does for the first time. It compares with what was there before, which is never the same.
     pub fn look_around(&self) -> Result<'a> {
-        let (around, theme) = (self.named("around")?, self.named("ownTheme")?);
-        let of = self.get(&theme, Symbol::new("_of"))?;
-        if !of.is_nothing() {
-            return asks("a theme that changes");
+        let around = self.named("around")?;
+        // A program that asks for nothing of its theme doesn't have it.
+        if self.runtime("ownTheme").is_some() {
+            let of = self.get(&self.named("ownTheme")?, Symbol::new("_of"))?;
+            if !of.is_nothing() {
+                return asks("a theme that changes");
+            }
         }
         let dark = self.call(&self.named("isDark")?, Vec::new())?;
         let less = matches("(prefers-reduced-motion:reduce)");

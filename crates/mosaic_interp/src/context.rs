@@ -152,6 +152,11 @@ impl Cx<'_> {
         self.runtime.request_focus(id);
     }
 
+    /// The window that `window.close` and `window.set_title` are about.
+    pub fn window(&self) -> u32 {
+        self.runtime.window_of_caller()
+    }
+
     /// The canvas of the `paint` that runs.
     pub fn canvas<R>(&mut self, f: impl FnOnce(&mut Canvas<'_>) -> R) -> Result<R, Trap> {
         let Outside::Canvas(canvas) = &mut self.outside else {

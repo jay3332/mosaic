@@ -198,7 +198,7 @@ impl<'a> Checker<'a> {
 pub(super) struct Waits {
     pub waits: bool,
     pub spawns: bool,
-    /// There is a `return` with a value.
+    /// There is a `return` with a value, or a `go`.
     pub returns: bool,
 }
 

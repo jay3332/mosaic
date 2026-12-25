@@ -12,6 +12,8 @@ use mosaic_gpu::device::{
 use mosaic_gpu::{Device, Gpu, Info, Load, Target};
 use mosaic_paint::IRect;
 
+use super::common::through;
+
 /// What was seen so far.
 #[derive(Default, Debug)]
 pub struct Seen {
@@ -23,6 +25,8 @@ pub struct Seen {
     pub draws: usize,
     /// Whether new textures are left as the driver makes them.
     pub gentle: bool,
+    /// All bytes of what is undefined, instead of noise.
+    pub fill: Option<u8>,
     /// How many calls there were.
     pub calls: usize,
     /// The context is lost at this call. From then on nothing has an effect, as with a driver.
@@ -128,6 +132,9 @@ impl Checked {
         if size > 4 {
             // Something that isn't a number is worst.
             data.fill(255);
+        }
+        if let Some(byte) = self.seen.borrow().fill {
+            data.fill(byte);
         }
         let area = IRect::new(0, 0, info.width as i32, info.height as i32);
         self.inner.write_texture(texture, 0, area, &data);
@@ -271,8 +278,10 @@ impl Device for Checked {
         assert!(all.contains(&pass.area), "{pass:?} on {all:?}");
         if pass.load == Load::Discard {
             // As undefined as it gets.
+            let fill = self.seen.borrow().fill;
+            let color = fill.map_or([1.0, 0.0, 1.0, 1.0], |byte| [f32::from(byte) / 255.0; 4]);
             self.inner.begin(&Pass {
-                load: Load::Clear([1.0, 0.0, 1.0, 1.0]),
+                load: Load::Clear(color),
                 ..*pass
             });
         } else {
@@ -371,8 +380,6 @@ impl Device for Checked {
 /// A graphics processor whose every call is checked, and whose textures have at most `limit` pixels on a side.
 pub fn checked(limit: u32) -> Option<(Gpu, Rc<RefCell<Seen>>)> {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let gpu = Gpu::offscreen_through(|device| Box::new(Checked::new(device, limit, seen.clone())))
-        .inspect_err(|reason| eprintln!("skipped: {reason}"))
-        .ok()?;
+    let gpu = through(|device| Box::new(Checked::new(device, limit, seen.clone())))?;
     Some((gpu, seen))
 }

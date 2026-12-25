@@ -203,6 +203,56 @@ component App {
     });
 }
 
+/// The nearest theme that uses templates for a component counts, with all that it uses for it: the last one is the strongest.
+#[test]
+fn several_templates_of_a_theme() {
+    let source = r#"
+template Wide for Box { set width = 40px; set height = 40px }
+template Low for Box { set height = 10px }
+template High for Box { set height = 70px }
+theme Both { use Wide for Box; use Low for Box }
+theme Turned { use Low for Box; use Wide for Box }
+theme Extended: Both { use High for Box }
+component App {
+  Column(theme: Both, align: .start) {
+    Box(id: "both")
+    Column(theme: Turned, align: .start) { Box(id: "turned") }
+    Column(theme: Extended, align: .start) { Box(id: "extended") }
+  }
+}
+"#;
+    Page::each(source, true, |page| {
+        assert_eq!(page.size("both"), (40.0, 10.0));
+        assert_eq!(page.size("turned"), (40.0, 40.0));
+        assert_eq!(page.size("extended"), (0.0, 70.0));
+    });
+}
+
+/// What a component takes for itself doesn't reach its root view, but what a template for `View` sets does.
+#[test]
+fn templates_for_any_view() {
+    let source = r#"
+template Fifty for View { set width = 50px }
+template Sixty for Bar { set width = 60px }
+component Bar {
+  property width: px = 20px
+  Box(width: width * 2, height: 10px)
+}
+component App {
+  Column(align: .start) {
+    Bar(id: "argument", width: 5px)
+    Bar(id: "own", use Sixty)
+    Bar(id: "any", use Fifty)
+    Bar(id: "both", use Fifty, width: 5px)
+  }
+}
+"#;
+    Page::each(source, true, |page| {
+        let widths = ["argument", "own", "any", "both"].map(|id| page.size(id).0);
+        assert_eq!(widths, [10.0, 120.0, 50.0, 50.0]);
+    });
+}
+
 /// One line with `.ellipsis`, unless `max_lines` says something else, and 0 is always any number.
 #[test]
 fn lines_of_a_text() {
@@ -231,6 +281,38 @@ component App {
         assert_eq!(lines(page, "head"), 3.0);
         page.act("click button");
         assert_eq!(lines(page, "head"), 1.0);
+    });
+}
+
+/// `none` counts as not given, whether an argument, a rule or a template says it, so the next weaker value counts.
+#[test]
+fn values_that_are_none() {
+    let source = r#"
+template Short for Text { set max_lines = 1 }
+template Most(most: int?) for Text { set max_lines = most }
+component App {
+  state most: int? = none
+  let words = "one two three four five six seven eight nine ten eleven twelve"
+  Column(width: 100px) {
+    Button(on click => most = if most == none { 2 } else { none }) { "More" }
+    Text(words, id: "alone", max_lines: most)
+    Text(words, id: "argument", use Short, max_lines: most)
+    Text(words, id: "rule", max_lines: 1, when most != 5 { set max_lines = most })
+    Text(words, id: "template", use Short, use Most(most))
+  }
+}
+"#;
+    Page::each(source, true, |page| {
+        let line = page.size("argument").1;
+        let lines = |page: &mut Page| {
+            ["alone", "argument", "rule", "template"].map(|id| (page.size(id).1 / line).round())
+        };
+        let [alone, others @ ..] = lines(page);
+        assert!(alone > 3.0 && others == [1.0; 3], "{alone} {others:?}");
+        page.act("click button");
+        assert_eq!(lines(page), [2.0; 4]);
+        page.act("click button");
+        assert_eq!(lines(page), [alone, 1.0, 1.0, 1.0]);
     });
 }
 

@@ -17,8 +17,9 @@ use std::rc::Rc;
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
-use super::{Canvas, Common, Desktop, Settings};
-use crate::event::{Appearance, Event, RequestId, WindowState};
+use super::exchange::{Copied, Done, TypesDone};
+use super::{Canvas, Common, Desktop, Place, Settings};
+use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
 use crate::options::{
     Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
@@ -110,7 +111,7 @@ impl X11 {
                     (self.c.x.XRefreshKeyboardMapping)(std::ptr::from_mut(event).cast());
                     return;
                 }
-                SelectionClear => return self.data.on_clear(&self.c, event.selection.selection),
+                SelectionClear => return self.data.on_clear(event.selection.selection),
                 SelectionRequest => return self.data.on_request(&self.c, &event.selection_request),
                 SelectionNotify => {
                     let queue = &mut self.common.queue;
@@ -506,14 +507,26 @@ fn create_cursor(c: &Connection, cursor: Cursor, scale: f32) -> XID {
 }
 
 impl Desktop for X11 {
-    fn common(&mut self) -> &mut Common {
-        &mut self.common
-    }
-
     fn theme_changed(&mut self) {
         for w in &self.windows {
             w.set_theme(&self.c, self.common.appearance.dark);
         }
+    }
+
+    fn copy(&mut self, what: Rc<dyn Copied>) {
+        let types = self.c.atoms(&what.types());
+        self.data
+            .copy(&self.c, Place::Clipboard, what, types, self.time);
+    }
+
+    fn read_types(&mut self, done: TypesDone) {
+        self.data.read_types(&self.c, Place::Clipboard, done);
+    }
+
+    fn read_as(&mut self, names: Vec<String>, done: Done) {
+        let types = self.c.atoms(&names);
+        self.data
+            .read_as(&self.c, Place::Clipboard, types, data::MORE_PATIENCE, done);
     }
 
     fn descriptor(&self) -> i32 {
@@ -660,8 +673,19 @@ impl Desktop for X11 {
         self.im.finish(&self.c);
         // Without this the text on the clipboard would end with us.
         if self.data.hand_over(&self.c) {
-            let end = super::now() + 1000.0;
-            while !self.data.is_handed_over() && super::now() < end && self.pump().is_ok() {
+            let start = super::now();
+            while !self.data.is_handed_over() && self.pump().is_ok() {
+                // Also gives others what is made at last.
+                let now = super::now();
+                self.data.give_up(&self.c, now, &mut self.common.queue);
+                let patience = if self.data.is_making() {
+                    10_000.0
+                } else {
+                    1000.0
+                };
+                if now >= start + patience {
+                    break;
+                }
                 if !self.flush() {
                     let mut fd = libc::pollfd {
                         fd: self.descriptor(),
@@ -669,7 +693,7 @@ impl Desktop for X11 {
                         revents: 0,
                     };
                     // SAFETY: one valid entry.
-                    unsafe { libc::poll(&raw mut fd, 1, 100) };
+                    unsafe { libc::poll(&raw mut fd, 1, 50) };
                 }
             }
         }
@@ -768,8 +792,11 @@ impl Backend for X11 {
     }
 
     fn focus(&mut self, id: WindowId) {
+        // After a click on a notification, the desktop says when it was: at the end of a name for what the user has started.
+        let given = self.common.token.take();
+        let clicked = given.and_then(|t| t.rsplit_once("_TIME")?.1.parse::<u32>().ok());
         if let Some(w) = self.window(id) {
-            let data = [1, self.time as c_long, 0, 0, 0];
+            let data = [1, clicked.unwrap_or(self.time as u32) as c_long, 0, 0, 0];
             self.c
                 .ask_manager(w.window, self.c.atoms.NET_ACTIVE_WINDOW, data);
         }
@@ -860,12 +887,27 @@ impl Backend for X11 {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
-        self.data
-            .read_clipboard(&self.c, request, &mut self.common.queue);
+        let queue = &mut self.common.queue;
+        self.data.read(&self.c, Place::Clipboard, request, queue);
     }
 
     fn write_clipboard(&mut self, text: &str) {
-        self.data.write_clipboard(&self.c, text, self.time);
+        self.data.write(&self.c, Place::Clipboard, text, self.time);
+    }
+
+    fn read_primary(&mut self, request: RequestId) {
+        if self.common.pastes_primary() {
+            let queue = &mut self.common.queue;
+            self.data.read(&self.c, Place::Primary, request, queue);
+        } else {
+            self.common.notice(Notice::Clipboard(request, None));
+        }
+    }
+
+    fn write_primary(&mut self, text: &str) {
+        if self.common.options.primary_selection {
+            self.data.write(&self.c, Place::Primary, text, self.time);
+        }
     }
 
     fn open_url(&mut self, url: &str) -> bool {
@@ -875,6 +917,10 @@ impl Backend for X11 {
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog) {
         let parent = self.parent_name(window);
         self.common.portal.open_dialog(&parent, request, dialog);
+    }
+
+    fn common(&mut self) -> &mut Common {
+        &mut self.common
     }
 
     fn appearance(&self) -> Appearance {

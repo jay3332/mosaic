@@ -93,10 +93,38 @@ component Player {
 }
 ```]
 
+=== The direction of a part <style-direction>
+
+`direction: d` in the call of a view or component does the same with the writing direction (#sec("layout-extents")): a quotation in Arabic runs from right to left on a page in English, and code from left to right everywhere. `d` is a `TextDirection`, or `none`, which changes nothing.
+
+- $d$ is in force for the view, for all of its own code and for everything that is shown inside, layers included. The nearest one counts.
+- `direction` in the other arguments and in the block of this call is $d$, and so it is in every component inside. The expression after `direction:` itself reads the direction around the call.
+- The computed values and functions of a component read the direction where the component is, not that of the view that uses them.
+- The languages of texts, numbers and dates stay what they are.
+- `direction` can only be an argument, for the same reason: what the code in a view reads must be known where the view is written.
+
+#example[The quotation begins at the right, with its line at the right of it. `Heart` asks which way it runs, and gets `.right_to_left`.
+```mosaic
+component Heart {
+  Text(if direction == .right_to_left { "right" } else { "left" })
+}
+
+component Quotation {
+  property words: string
+  Column {
+    Text("Somebody has written:")
+    Row(direction: .right_to_left, border_start: color.line, pad_start: space.md) {
+      Text(words)
+      Heart()
+    }
+  }
+}
+```]
+
 === Templates of a theme <style-theme-templates>
 
 `use T(…) for C` in a theme applies a template to every use of the component $C$ while the theme is in force. It is weaker than everything written in a call of $C$, and stronger than what $C$ sets itself.
-The nearest theme that has a `use` for $C$ counts, and the others, further up, are left out.
+The nearest theme that has a `use` for $C$ counts, and the others, further up, are left out. If it has several for $C$, all of them count, as in a call: the last one is the strongest.
 
 == Contrast <style-contrast>
 
@@ -126,14 +154,14 @@ If a color isn't opaque, it is first painted over what is behind it. The color b
 
 A #term[template] is a named list of settings for one component. `template Primary for Button { … }` declares it, and `Button(use Primary)` applies it.
 
-- After `for` stands a component, or `View`. A template for a component can set its properties and universal arguments. A template for `View` can set universal arguments, and can be used on every view.
+- After `for` stands a component, or `View`. A template for a component can set its properties and universal arguments. A template for `View` can set universal arguments, and can be used on every view. What it sets is always the universal argument, also if the component has a property with the same name.
 - Its body holds `set p = e`, `when c { … }` and `use` of other templates for the same component or for `View`. It can't contain handlers.
 - It may have parameters, with defaults, like a function. Its expressions see the parameters, the properties of the component by their names, tokens, and names of the module. They don't see the component that uses the template.
 - Templates for different components may have the same name. An import brings all of them. `use N` on a call of $C$ means the template $N$ for $C$, or if there is none, the one for `View`. What $C$ is made of doesn't matter.
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
-#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`. A value that doesn't fit is a `type.mismatch`.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme` or `direction`. A value that doesn't fit is a `type.mismatch`.]
 #error-rule("template.cycle")[A template uses itself, directly or through others.]
 #error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 
@@ -159,7 +187,7 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
 All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.
 They can be combined with `&&`, `||`, `!` and parentheses, among themselves and with other expressions of the type `bool`, but not used in any other way.
 
-`dark`, `reduced_motion`, `can_hover`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction of the window (#sec("layout-extents")). `can_hover` is `false` where the main pointer is a finger, and in a terminal; a finger is never over a view, so `hovered` is `false` for it. They can be used in conditions and in every other expression of a component.
+`dark`, `reduced_motion`, `can_hover`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction in force (#sec("style-direction")). `can_hover` is `false` where the main pointer is a finger, and in a terminal; a finger is never over a view, so `hovered` is `false` for it. They can be used in conditions and in every other expression of a component.
 
 `self.hovered`, `self.pressed` and `self.focused` are ordinary values too, of the type `bool`. They say what `hovered`, `pressed` and `focused` are for the root view of the component, so they ask whether the pointer, a press or the focus is somewhere in it. While the component has no root view, they are `false`. A text can change with the card that it stands in:
 
@@ -182,7 +210,7 @@ A name is looked up in this order: a parameter, `let` or bound name, then a prop
 
 #error-rule("style.condition")[A name of the table is used outside a condition, compared, or passed on.]
 #error-rule("style.own_name", severity: "warning")[`hovered`, `pressed` or `focused` in the condition of a rule is a parameter, a bound name or a member of the component, and not the name of the table.]
-#error-rule("style.rule_property")[A rule that depends on `hovered` or the like sets a property that isn't a universal argument or a property of a built-in view.]
+#error-rule("style.rule_property")[A rule that depends on `hovered` or the like sets a property that isn't a universal argument or a property of a built-in view, or any rule sets `theme` or `direction`.]
 
 #example[`self.width` is the width of `Toolbar`, not that of the `Row`.
 ```mosaic
@@ -204,8 +232,8 @@ Several sources can give a value to the same property $p$ of a view. This sectio
 The last one, $k_m$, is the strongest: what a component is given wins over what it does itself.
 
 #algorithm("Value of a property", takes: [a property $p$ and a view with the calls $k_1, ..., k_m$], gives: [a value])[
-  + For each call from $k_m$ down to $k_1$, except those whose component takes $p$ for itself:
-    + Look for a value in the call (below). If there is one, it is the result.
+  + For each call from $k_m$ down to $k_1$:
+    + Look for a value in the call (below). If the component of $k_i$ takes $p$ for itself, only the templates for `View` count here. If there is a value, it is the result.
     + If $k_i$ isn't $k_1$ and the component has a `semantics` that sets $p$, that is the result.
   + If the property is inherited, the result is the value for $p$ of the view around this one. For content in a `Layer`, that is the view where the layer is written. For the outermost view it is the value of the window.
   + Otherwise the result is the property's default.
@@ -215,7 +243,7 @@ The last one, $k_m$, is the strongest: what a component is given wins over what 
   + Go through the rules in the arguments, the last one first. If the condition holds and the block gives $p$ a value, that is the result.
   + If an argument gives $p$ a value, that is the result.
   + Go through the templates in the arguments, the last `use` first. For each, look for a value in the template's body. If there is one, that is the result.
-  + Look in the template that the theme uses for the component of $k$.
+  + Look in the templates that the theme uses for the component of $k$, the last `use` first.
 ]
 
 #algorithm("Value in a body or block", takes: [a property $p$ and the body of a template or rule], gives: [a value, or nothing])[
@@ -225,6 +253,11 @@ The last one, $k_m$, is the strongest: what a component is given wins over what 
 ]
 
 In words: outer before inner, arguments before templates, later before earlier, and in the same place a rule before a plain value.
+
+*`none`.* A value that is `none` counts as not given, so the next weaker one counts. A rule with `set max_lines = none` doesn't lift a limit that an argument gives; `set max_lines = 0` does, and so does `max_lines: if open { none } else { 1 }`.
+This is about universal arguments and properties of built-in views. For a property that a component declares itself, `none` is a value like any other.
+
+#error-rule("style.none", severity: "warning")[A `none` that is written out does nothing: as the value of a `set` for a universal argument or a property of a built-in view, or as such an argument when a template of the same call gives a value.]
 
 #note[A plain argument beats every rule of a template. `Button(use Primary, background: color.danger)` looks the same under the pointer. To keep the effect, write a rule next to the argument, or give the template a parameter.]
 
@@ -240,7 +273,7 @@ In words: outer before inner, arguments before templates, later before earlier, 
 
 Between two sources the order above counts, not how specific a name is: `pad` in a call wins over `pad_top` of the root view. A `pad` or `radius` gives a value to all four edges or corners.
 
-*Not by precedence.* `disabled` is true for a view if it is true for the view or for one around it. `opacity`, `scale`, `rotate` and `blur` apply to what is painted, so they act on everything inside as well.
+*Not by precedence.* `disabled` is true for a view if it is true for the view or for one around it. `opacity`, `scale`, `rotate` and `blur` apply to what is painted, so they act on everything inside as well, but not on a `Layer` that is written inside.
 
 *The window.* The outermost values of the inherited properties are `color: color.text`, `font: font.body`, `text_align: .start` and `focus_ring: color.focus`. Behind all views the window is filled with `color.surface`.
 At a view with a `theme`, the inherited `color`, `font` and `focus_ring` start again with these values, taken from this theme. Its background isn't painted by that alone.
@@ -272,7 +305,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
 
 The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`.
 
-- An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
+- An expression is #term("literal value")[a literal value] if it contains no token and no name other than those of types and functions of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
 - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 - `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
 - In an `if`, `match` or block that is the whole argument or value of a `set`, `raw` can also stand in front of the value of a branch, and of a branch in that one. Only that value is then left alone, so in `pad: if wide { raw 7px } else { 3px }` the `3px` is pointed out.

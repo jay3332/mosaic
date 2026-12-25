@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     warning(
         "asset.font",
         "The font may be missing",
-        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the package, or use one that is always there, such as `system`.",
+        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the folder `fonts` beside `mosaic.toml`, or use one that is always there, such as `system`.",
         r#"
 theme Office {
   font { title = Font(family: "Garamont", size: 28px, line: 34px) }
@@ -84,6 +84,25 @@ component Panel {
     when self.width < 600px { set gap = space.sm },
     when self.width >= 900px { set gap = space.lg },
   ) { Text("One")  Text("Two") }
+}
+"#,
+    ),
+    warning(
+        "style.none",
+        "`none` gives no value",
+        "Where the value of an argument that every view has, or of a property of a built-in view, is `none`, it counts as not given. So a `set` to `none` does nothing: what an argument or a template says still counts. `max_lines` has `0` for any number of lines. For others, write the condition where the value is given, as in `focus_group: if open { none } else { .vertical }`.",
+        r#"
+component Story {
+  property text: string
+  property open: bool = false
+  Text(text, max_lines: 3, when open { set max_lines = none })
+}
+"#,
+        r#"
+component Story {
+  property text: string
+  property open: bool = false
+  Text(text, max_lines: 3, when open { set max_lines = 0 })
 }
 "#,
     ),
@@ -315,6 +334,35 @@ component Logo { Text("Mosaic", color: color.brand) }
 app Mosaic {
   theme = Sea
   window Main(title: "Mosaic") { Logo() }
+}
+"#,
+    ),
+    warning(
+        "theme.not_dark",
+        "The theme for the dark is a light one",
+        "`dark_theme` and `terminal_dark_theme` are shown where dark colors are asked for. A theme is light unless it says `look { dark = true }`, or extends one that does. Without it, every color that the theme doesn't set itself has its light form. An app without a `dark_theme` gets the dark form of its own theme.",
+        r#"
+theme Night {
+  look { hue = 260.0 }
+}
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  dark_theme = Night
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+theme Night {
+  look { hue = 260.0  dark = true }
+}
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  dark_theme = Night
+  window Main(title: "Hello") { Hello() }
 }
 "#,
     ),

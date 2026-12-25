@@ -98,6 +98,41 @@ func e() -> Button2 needs { random } = Button2(press: () => { let _ = id() })
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
 >>   note: it calls `id`, which calls `random.id`
 
+## effects in a quantifier
+component App {
+  state n = 0
+  func up() -> bool { n += 1; return true }
+  async func wait() -> bool { return true }
+  mount {
+    let a = exists x in [1, 2] where up() { x == 5 }
+    let b = forall x in [1, 2] { await wait() && x > 0 }
+    let c = forall x in [1, 2] { exists y in [x] { up() && y > 0 } }
+    print("$a $b $c $n")
+  }
+  func helper() -> bool needs { } = forall x in [1, 2] { up() && x > 0 }
+  func sum(xs: List<int>) -> bool {
+    var sum = 0
+    return forall x in xs { if x > 0 { sum += x; sum < 10 } else { true } }
+  }
+  Text("$n ${n > 5} ${forall x in [1] { up() && x > 0 }}", on click => { print("${helper()} ${sum([1, 2])}") })
+}
+func given(xs: List<int>, act: (int) -> void) -> bool = forall x in xs { if x > 0 { act(x); true } else { true } }
+>> effect.not_pure 6:38 `up`: `up` has effects, so it can't be called in pure code
+>>   note: `up` changes a state
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 7:34 `await`: this waits, which pure code can't do
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 8:52 `up`: `up` has effects, so it can't be called in pure code
+>>   note: `up` changes a state
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> effect.not_pure 11:58 `up`: `up` has effects, so it can't be called in pure code
+>>   note: `up` changes a state
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+>> state.in_view 16:41 `up`: `up` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> effect.not_pure 18:85 `act`: this calls a function value that can have effects, which pure code can't do
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
+
 ## printing is allowed in pure functions
 func a(x: int) -> int { print("${x}"); return x }
 const b = a(3)
@@ -187,7 +222,7 @@ async func f() -> int? needs { } {
 
 ## errors that nobody looks at
 service store {
-  func check(id: int) -> Result<int, string>
+  func check(id: int) -> Result<int, string> needs { }
   async func save(text: string) -> Result<void, string>
   async func load() -> int
 }
@@ -406,7 +441,7 @@ export service store { func load(id: int) -> string }
 >>   note: `needs` tells callers and tests what a function depends on
 >>   fix (certain): add `store` to `needs`: 3:19 `` -> ` needs { store }`
 >> type.mismatch 3:33 `"1"`: this is a `string`, and an `int` is expected
->>   note: `int.parse("1")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: 3:33 `"1"` -> `1`
 
 ## waiting for something with needs in a function that does not wait
 async func load() -> int needs { clock } {

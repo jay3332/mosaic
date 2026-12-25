@@ -488,6 +488,80 @@ component Home { Text("a", width: size.mast) }
 >> type.unknown_implied 2:40 `deep`: `Extent` has nothing named `.deep`
 >>   note: it has `.auto`, `.fill`, `.hug`, `.length`, `.part` and `.weight`
 
+## a theme for the dark that doesn't say that it is dark
+theme Mine { look { hue = 40.0 } }
+theme Night: Mine {
+  look { hue = 200.0 }
+  color { surface = #000000 }
+}
+theme Terminal: TerminalTheme {
+  color {
+    accent = #8080ff
+  }
+}
+app Hello {
+  theme = Mine
+  dark_theme = Night
+  terminal_dark_theme = Terminal
+  window Main() { Column { "Hi" } }
+}
+>> theme.contrast 4:21 `#000000`: `color.text` can't be read well on `color.surface`: the contrast is 1.2, and it needs 4.5
+>>   note: nothing in `Night` says that it is dark, so the other colors are those of a light theme
+>>   note: the same goes for `color.text_muted` on `color.surface`, `color.text_danger` on `color.surface`, `color.text_success` on `color.surface`, `color.text_warning` on `color.surface` and 3 more
+>>   note: no color with this hue has enough contrast to all of them
+>> warning theme.not_dark 13:16 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   2:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 3:9 `` -> ` dark = true `
+>> warning theme.not_dark 14:25 `Terminal`: nothing in `Terminal` says that it is dark, so it is a light theme
+>>   6:7 `Terminal`: declared here
+>>   note: `terminal_dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Terminal` doesn't set
+>>   fix (likely): say that it is dark: 6:32 `` -> `\n  look { dark = true }`
+
+## a theme for the dark whose tokens stand on lines of their own
+theme Night {
+  look {
+    hue = 200.0
+  }
+}
+app Hello {
+  dark_theme = Night
+  window Main() { Column { "Hi" } }
+}
+>> warning theme.not_dark 7:16 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   1:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 2:9 `` -> `\n    dark = true`
+
+## a theme for the dark without anything
+theme Night { }
+app Hello {
+  dark_theme = Night
+  window Main() { Column { "Hi" } }
+}
+>> warning theme.not_dark 3:16 `Night`: nothing in `Night` says that it is dark, so it is a light theme
+>>   1:7 `Night`: declared here
+>>   note: `dark_theme` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `Night` doesn't set
+>>   fix (likely): say that it is dark: 1:14 `` -> ` look { dark = true }`
+
+## themes for the dark that are dark
+theme Mine { look { hue = 40.0 } }
+theme Night { look { dark = true } }
+theme Late: Night { look { hue = 10.0 } }
+app Hello {
+  theme = Mine
+  dark_theme = Late
+  terminal_dark_theme = TerminalTheme.dark
+  window Main() { Column { "Hi" } }
+}
+
+## the dark form of a theme, for the dark
+theme Mine { look { hue = 40.0 } }
+app Hello {
+  dark_theme = Mine.dark
+  window Main() { Column { "Hi" } }
+}
+
 ## a theme that says itself whether it is dark has no other form
 theme Paper {
   look { dark = false }

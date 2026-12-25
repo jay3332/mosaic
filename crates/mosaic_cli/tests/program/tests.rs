@@ -162,10 +162,11 @@ fn what_never_ends_is_stopped() {
     let folder =
         Folder::package("test \"turns\" {\n  var i = 0\n  while i >= 0 { i = (i + 1) % 7 }\n}\n");
     let text = folder.run(&["test"]).ended(1);
-    // On a busy machine the time is over before the steps are.
-    let reasons = ["this doesn't end", "the test takes longer than"];
-    let is_said = |reason| text.contains(&format!("error[program.interrupted]: {reason}"));
-    assert!(reasons.into_iter().any(is_said), "{text}");
+    // The steps decide, also on a slow machine, and not the time.
+    assert!(
+        text.contains("error[program.interrupted]: this doesn't end"),
+        "{text}"
+    );
 }
 
 #[test]

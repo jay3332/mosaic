@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::EventData;
-use crate::tests::{Fake, column, row, text};
+use crate::tests::{Fake, block, column, row, text};
 
 fn label(words: &str) -> Spec {
     text(words).p(PropId::Selectable, Value::Bool(true))
@@ -280,6 +280,47 @@ fn fields_and_texts() {
     crate::edit::press(&mut page.world.scene, ix, Point::new(5.0, 5.0), &click(1));
     assert_eq!(page.copied(), None);
     page.world.check();
+}
+
+/// What is `inert` is only there to be seen, such as a page that goes out.
+#[test]
+fn inert_texts() {
+    let inert = column()
+        .p(PropId::Inert, Value::Bool(true))
+        .with([label("second"), block(10.0, 40.0, 0)]);
+    let mut page = Page::new(column().with([label("first"), inert, label("third")]));
+    page.press(0, 1, click(1));
+    page.key("Control-a");
+    page.world.check();
+    assert_eq!(page.copied().as_deref(), Some("first\nthird"));
+    // The text that is closest to the pointer, of those that can be selected.
+    page.press(0, 1, click(1));
+    page.drag(0, 1, 6);
+    page.world.check();
+    assert_eq!(page.copied().as_deref(), Some("irst"));
+}
+
+/// Neither a word nor several texts stay selected when they get `inert`, or a view around their layer does.
+#[test]
+fn texts_that_get_inert() {
+    let texts = || [label("first"), label("second")];
+    let layer = view(NodeKind::Layer).with([column().with(texts())]);
+    for inside in [column().with(texts()), row().with([layer])] {
+        let mut page = Page::new(column().slot(PropId::Inert, 0).with([inside]));
+        let around = page.world.child(page.world.scene.root(), 0);
+        for (key, copied) in [("Shift-Left", "firs"), ("Control-a", "first\nsecond")] {
+            page.press(0, 1, click(2));
+            page.key(key);
+            page.world.check();
+            assert_eq!(page.copied().as_deref(), Some(copied));
+            page.world.set(around, 0, Value::Bool(true));
+            page.world.check();
+            assert_eq!(page.copied(), None, "{copied}");
+            page.world.set(around, 0, Value::Bool(false));
+            page.world.check();
+            assert_eq!(page.copied(), None, "{copied}");
+        }
+    }
 }
 
 /// While the pointer is held below a page, more of it comes and is selected.

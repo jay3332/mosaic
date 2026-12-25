@@ -5,7 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::node::Verdict;
-use common::{args, golden, node, path, sound, web};
+use common::{args, golden, left_out, node, path, real_packages, sound, web};
 use mosaic_bind::{JsOptions, bind_js};
 
 /// The packages in `tests/js`: the folder of each one, and the name that its `package.json` gives it.
@@ -39,7 +39,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// A project of its own for each test, with all packages in its `node_modules`.
-fn project(name: &str) -> PathBuf {
+fn own_project(name: &str) -> PathBuf {
     let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bind-{name}"));
     for (folder, name) in packages_here() {
         copy(&folder, &project.join("node_modules").join(name));
@@ -49,7 +49,7 @@ fn project(name: &str) -> PathBuf {
 
 #[test]
 fn packages() {
-    let project = project("packages");
+    let project = own_project("packages");
     let all = packages_here();
     assert!(all.len() > 4);
     for (folder, name) in all {
@@ -68,7 +68,7 @@ fn packages() {
             "{name}: not the same again"
         );
         if !node::is_there() {
-            eprintln!("{name}: not tested with Node");
+            left_out("Node isn't there");
         } else if let Verdict::NotHere(said) | Verdict::Wrong(said) =
             node::compare(&bound.library, &project, false)
         {
@@ -80,7 +80,7 @@ fn packages() {
 /// A file of the project has no version.
 #[test]
 fn files() {
-    let folder = project("files").join("node_modules/shapes");
+    let folder = own_project("files").join("node_modules/shapes");
     let options = JsOptions {
         project: folder,
         ..JsOptions::default()
@@ -97,7 +97,7 @@ fn files() {
 #[test]
 fn mistakes() {
     let options = JsOptions {
-        project: project("mistakes"),
+        project: own_project("mistakes"),
         ..JsOptions::default()
     };
     let shown = |name: &str| bind_js(name, &options).unwrap_err().to_string();
@@ -189,12 +189,12 @@ fn names(project: &Path) -> Vec<String> {
     names
 }
 
-/// Everything in a project with real packages: `MOSAIC_BIND_PROJECT=some/folder`. Nothing about them is known, except for
+/// Everything in a project with real packages. Nothing about them is known, except for
 /// what is always true.
 #[test]
 fn whole_packages() {
-    let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
-        return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
+    let Some(project) = real_packages() else {
+        return;
     };
     let has_page = node::has_page();
     for name in names(&project) {
@@ -249,11 +249,11 @@ fn whole_packages() {
 /// comments at their end, and options of the tool in one at the beginning.
 #[test]
 fn programs() {
-    let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
-        return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
+    let Some(project) = real_packages() else {
+        return;
     };
     if !node::is_there() {
-        return eprintln!("not tested: Node isn't there");
+        return left_out("Node isn't there");
     }
     let inside = |folder: PathBuf| {
         let entries = std::fs::read_dir(folder).unwrap();
@@ -264,7 +264,7 @@ fn programs() {
     if node::has_page() {
         programs.extend(inside(pages.clone()));
     } else {
-        eprintln!("those that need a page aren't tested: Playwright isn't there");
+        left_out("Playwright isn't there");
     }
     let mut wrong = Vec::new();
     for program in programs.iter().filter(|it| it.is_file()) {

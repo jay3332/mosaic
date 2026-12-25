@@ -20,9 +20,38 @@ fn all_cases_can_be_translated() {
         // The same every time.
         let again = translate(&program, &funcs, language).expect("it was a moment ago");
         assert_eq!(module.text, again.text);
+        // Only WGSL gets to NVIDIA's compiler for Vulkan, and what helps there costs time.
+        for help in ["mo_keep();", "mo_zero()"] {
+            let has_it = module.text.contains(help);
+            assert_eq!(has_it, matches!(language, Language::Wgsl), "{help}");
+        }
         if let Ok(to) = std::env::var("MOSAIC_WRITE") {
             std::fs::write(format!("{to}/all.{}", language.name()), &module.text).unwrap();
         }
+    }
+}
+
+/// Only what may be a sum is hidden from the compiler that loses products, because it costs time.
+#[test]
+fn products_of_data_stay_as_they_are() {
+    for (body, hidden) in [
+        ("a.wrapping_mul(b).wrapping_mul(b & 255) + int(c) * 3", 0),
+        ("(a >> 8) * (int(c) * b)", 0),
+        ("(a + 1) * b", 1),
+        ("(a ^ b).wrapping_mul(b.wrapping_sub(a))", 2),
+    ] {
+        let source = format!("export func it(a: int, b: int, c: uint8) -> int = {body}\n");
+        let program = compile(&source);
+        let text = |language| {
+            let module = translate(&program, &[find(&program, "it")], language);
+            module.expect("a card can do it").text
+        };
+        assert_eq!(
+            text(Language::Wgsl).matches("mo_zero()").count(),
+            hidden,
+            "{body}"
+        );
+        assert!(!text(Language::Metal).contains("mo_zero()"));
     }
 }
 
@@ -173,35 +202,66 @@ fn a_stop_says_why_and_where() {
 }
 
 /// In how many of the loops a round can skip everything, how many can only be left, and the loops.
-const LOOPS: &str = "1 1 for i in 0..<a { for j in 0..<(i & 3) { n += j } }
-1 1 for i in 1..a { for j in 0..(i & 3) { n += j } }
-1 0 for i in 0..<9 { for j in 0..<9 { if j == i { break } } }
-1 0 for i in [a, 5] { for j in [a, 5] { if j == i { return i } } }
-1 0 for i in 0..<9 { for j in 0..<9 { if i == a { panic(\"a\") } } }
-2 1 for i in 0..<9 { for j in 0..<9 { for k in 0..<a { n += k } } }
-1 1 for i in 0..<9 { n += open(i) }
-0 1 for i in 0..<a { if n == i { break } }
-0 0 for i in 0..<9 { if n == i { break }; for j in 0..<9 { n += j } }
-0 1 for i in 0..<99 { for j in 0..<99 { n = n ^ (i + j) } }";
+/// Loops, and how the shader counts them. In the order of the text:
+/// - `end`: a look at the count in each round that can end the loop, and adds the round. `skip` goes to the last number and skips the rest instead.
+/// - `+8`: so many rounds are added.
+/// - `leave`: a look that can end the function. `last` is the one before it ends anyway.
+const LOOPS: &str = "
+  for i in 0..<9 { for j in 0..<9 { n += i } }
+  for i in 0..<255 { for j in 0..<255 { n += i ^ j } }
+  for i in 0..<65536 { n += i & 1 }
+end last  for i in 0..<65537 { n += i & 1 }
++1 end +255 last  for i in 0..<256 { for j in 0..<255 { n += i ^ j } }; for i in 0..<1 { n += i }
+end last  for i in 0..<a { n += i }
+end last  for i in 0..<a { if n == i { break } }
+end +2 last  for i in 0..<a { for j in [1, 2] { n += j } }
+end +90 last  for i in 0..<a { for j in 0..<9 { for k in 0..<9 { n += k } } }
+end +1024 last  for i in 0..<a { for j in 0..<9 { n += j }; for j in 0..<1015 { n += j } }
+end +1025 leave last  for i in 0..<a { for j in 0..<9 { n += j }; for j in 0..<1016 { n += j } }
+end end +8 last  for i in 0..<a { for j in 0..<1000 { for k in 0..<8 { n += k } } }
+end +9 +4 last  for i in 0..<a { for j in 0..<9 { n += j; if n == j { for k in 0..<4 { n += k } } } }
+end +4 +5 last  for i in 0..<a { if i == n { for j in 0..<4 { n += j } } else { for j in 0..<5 { n += j } } }
+end +9 +8 last  for i in 0..<a { for j in 0..<9 { n += j }; if n == i { continue }; for j in 0..<8 { n += j } }
+end +9 +8 last  for i in 0..<a { for j in 0..<9 { n += j }; if n == i { break }; for j in 0..<8 { n += j } }
+skip +1 last  for i in 0..<a { for j in 0..<9 { if n == j { break } } }
+skip +9 +8 last  for i in 0..<a { for j in 0..<9 { for k in 0..<8 { n += k }; if n == j { break } }; for j in 0..<8 { n += j } }
+skip end last  for i in 0..<a { for j in 0..<(i & 3) { n += j } }
+skip skip end last  for i in 0..<9 { for j in 0..<9 { for k in 0..<a { n += k } } }
+skip  for i in 0..<9 { for j in 0..<9 { if j == i { break } } }
+skip +1 last last  for i in 0..<a { for j in 0..<9 { if n == j { return i } } }
+skip end last  for i in 1..a { for j in 0..(i & 3) { n += j } }
++3000 leave leave end last  for i in 0..<1000 { n += i }; for i in 0..<1000 { n += i }; for i in 0..<1000 { n += i }; for i in 0..<a { n += i }";
 
-/// What `masked_end` in `cases.mos` needs on a card of NVIDIA. If it isn't known when translating how often a loop runs, a round of the loops
-/// around it can skip everything. All others stay as they are, so that compilers can unroll them.
+fn how_it_counts(text: &str) -> String {
+    let mut found = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("if (!mo_round(") {
+            let is_end = line.ends_with("{ break; }");
+            found.push(if is_end { "end" } else { "skip" }.to_owned());
+        } else if let Some(rounds) = line.strip_prefix("run.rounds = run.rounds + ") {
+            found.push(format!("+{}", rounds.trim_end_matches("u;")));
+        } else if line.starts_with("if (mo_too_long(") {
+            found.push("leave".into());
+        } else if line.starts_with("mo_too_long(") {
+            found.push("last".into());
+        }
+    }
+    found.join(" ")
+}
+
+/// What always takes place is added at once, and nothing is counted if there can't be too many rounds. A round whose loops can end anywhere can
+/// skip everything, which `masked_end` in `cases.mos` needs on a card of NVIDIA.
 #[test]
-fn rounds_around_open_loops_can_be_skipped() {
-    for line in LOOPS.lines() {
-        let (expected, loops) = line.split_at(4);
+fn loops_count_their_rounds() {
+    for line in LOOPS.lines().skip(1) {
+        let (expected, loops) = line.split_once("  ").expect("two parts");
         let program = compile(&format!(
-            "func open(a: int) -> int {{ var n = 0; for i in 0..<a {{ n += i }}; return n }}
-export func it(a: int) -> int {{ var n = 0; {loops}; return n }}"
+            "export func it(a: int) -> int {{ var n = a; {loops}; return n }}"
         ));
         for language in Language::ALL {
             let module = translate(&program, &[find(&program, "it")], language).expect(loops);
-            let count = |end: &str| {
-                let checks = module.text.lines().filter(|l| l.contains("!mo_round("));
-                checks.filter(|l| l.contains(end)).count()
-            };
-            let found = format!("{} {} ", count(" continue; }"), count("{ break; }"));
-            assert_eq!(found, expected, "{loops}\n{}", module.text);
+            let (_, own) = module.text.split_once("f0_it(").expect("the function");
+            assert_eq!(how_it_counts(own), expected, "{loops}\n{}", module.text);
         }
     }
 }
@@ -529,4 +589,37 @@ export func long(a: float, b: float) -> float = a.multiply_add(b, 0.5)
         };
         assert_eq!(found.matches(instruction).count(), 2, "{found}");
     }
+}
+
+/// Microsoft's older compiler refuses to change an item of a list in a structure if it only knows the position when the program runs.
+#[test]
+fn lists_that_change_are_in_arrays_in_hlsl() {
+    let source = "struct Row { cells: (int, int), sum: int }
+export func it(a: int, b: int) -> int {
+  var xs = [a, b, 0]
+  var rows = [Row(cells: (a, b), sum: 0), Row(cells: (b, a), sum: 1)]
+  let before = xs
+  xs[a & 1] = b
+  rows[b & 1].sum += xs[a & 1]
+  return rows[a & 1].sum + before[b & 1]
+}";
+    let program = compile(source);
+    let text = |language| {
+        let module = translate(&program, &[find(&program, "it")], language);
+        module.expect("it only computes").text
+    };
+    let (hlsl, glsl) = (text(Language::Hlsl), text(Language::Glsl));
+    let has = |text: &str, name: &str, path: &str| {
+        let mut uses = text.split(name).skip(1);
+        uses.any(|rest| {
+            let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            rest.starts_with(path)
+        })
+    };
+    for name in ["xs_l", "rows_l"] {
+        assert!(has(&hlsl, name, "[0].at[t"), "{hlsl}");
+        assert!(!has(&hlsl, name, ".at["), "{hlsl}");
+        assert!(has(&glsl, name, ".at[t"), "{glsl}");
+    }
+    assert!(has(&hlsl, "before_l", ".at[t"), "{hlsl}");
 }

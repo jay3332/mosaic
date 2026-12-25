@@ -22,11 +22,13 @@ mod collections;
 mod compare;
 mod control;
 mod convert;
+mod css;
 mod expr;
 mod flexible;
 mod follow;
 mod func_value;
 mod gesture;
+mod grouped;
 mod heard;
 mod held;
 mod here;
@@ -41,6 +43,7 @@ mod keys;
 mod lambda;
 mod lanes;
 mod looks;
+mod loops;
 mod meant;
 mod members;
 mod mismatch;
@@ -49,6 +52,7 @@ mod names;
 mod operands;
 mod ops;
 mod optional;
+mod other_words;
 mod own_size;
 mod pattern;
 mod pattern_values;
@@ -62,6 +66,7 @@ mod shortcuts;
 mod simple;
 mod spec;
 mod stmt;
+mod sums;
 mod target;
 mod terms;
 pub(crate) mod test;
@@ -74,6 +79,7 @@ mod unused;
 mod variables;
 mod vectors;
 mod view;
+mod writable;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
@@ -199,8 +205,8 @@ struct Frame {
     is_work: bool,
     /// The lambda does something that no lambda can.
     is_wrong: bool,
-    /// `e?` returned `none` from a lambda whose result nobody has said.
-    returns_none: bool,
+    /// The first `?` that returns `none` from a lambda whose result nobody has said.
+    returns_none: Option<Span>,
     /// The last statement of the function.
     last: Option<Span>,
     /// The name behind a dot at the start of a line, if that was reported as meant for a line of its own.
@@ -438,7 +444,7 @@ impl<'c, 'a> Body<'c, 'a> {
             sync_wanted: false,
             is_work: false,
             is_wrong: false,
-            returns_none: false,
+            returns_none: None,
             last: None,
             goes_on: None,
             in_defer: false,

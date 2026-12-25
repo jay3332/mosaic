@@ -308,7 +308,7 @@ An `async computed` is #t[due] if it has been asked to reload since it was start
 
 *If it only computes*, a change of its inputs doesn't end the run that is on its way. An `async computed` only computes if its call, in the sense of the inputs above, waits for works in the background and for nothing else, calls no function of a service, sends no event and writes no cell.
 
-- While its run is on its way and an input differs, the run is #term[out of date], and $x$ stays `loading`.
+- While its run is on its way and an input differs, the run is _out of date_, and $x$ stays `loading`.
 - If the run ends then with a value $v$, `x.value` becomes $v$ and nothing else changes. After it, whatever it gives, the next run starts with the inputs of that moment.
 - When a run has been out of date for 250ms without a break, it is cancelled, and the next one starts. The clock is that of the instance.
 - `reload()` cancels a run at once.
@@ -482,6 +482,7 @@ These services are part of every target. Their functions without a body are call
 - `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
 - Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
+- `files.read_bytes(path)` and `files.write_bytes(path, data)` are `read` and `write` for what isn't text.
 - `print` isn't a service, and needs no declaration. It writes a line to the place for messages of developers.
 
 *What needs what.* Nothing outside of the program can be reached without a service or a foreign function:

@@ -57,25 +57,31 @@ impl Gen {
     /// Adds parts to a program, and their steps to its script. The result is the calls for the root
     /// view of the app.
     pub(super) fn add_scenes(&mut self, count: usize) -> (Vec<String>, Vec<String>, Vec<Action>) {
-        const KINDS: &[fn(&mut Gen, &str) -> Scene] = &[
-            Gen::boxes,
-            Gen::boxes,
-            Gen::own_layout,
-            Gen::sized,
-            Gen::styled,
-            Gen::moving,
-            Gen::layered,
-            Gen::focused,
-            Gen::keyed_view,
-            Gen::gesture,
-            Gen::scrolled,
-            Gen::dragged,
-            Gen::spans,
+        /// Each with whether it is only about sizes.
+        type Kind = (fn(&mut Gen, &str) -> Scene, bool);
+        const KINDS: &[Kind] = &[
+            (Gen::boxes, true),
+            (Gen::boxes, true),
+            (Gen::own_layout, true),
+            (Gen::sized, true),
+            (Gen::styled, false),
+            (Gen::moving, false),
+            (Gen::layered, false),
+            (Gen::focused, false),
+            (Gen::keyed_view, false),
+            (Gen::gesture, false),
+            (Gen::scrolled, true),
+            (Gen::dragged, false),
+            (Gen::spans, false),
         ];
+        let kinds: Vec<_> = (KINDS.iter())
+            .filter(|(_, is_measured)| self.set.measures || !is_measured)
+            .map(|(kind, _)| *kind)
+            .collect();
         let (mut items, mut calls, mut steps) = (vec![CORNERS.to_string()], Vec::new(), Vec::new());
         for _ in 0..count {
             let name = self.type_name();
-            let kind = *self.rng.pick(KINDS);
+            let kind = *self.rng.pick(&kinds);
             let scene = kind(self, &name);
             items.extend(scene.items);
             calls.push(format!("{name}()"));
@@ -203,9 +209,9 @@ impl Gen {
         format!("{name}({}) {{ {} }}", args.join(", "), children.join("; "))
     }
 
-    /// Statements that print where views are.
-    fn places(ids: &[String]) -> Vec<String> {
-        ids.iter()
+    /// Statements that print where views are, if that can be asked.
+    fn places(&self, ids: &[String]) -> Vec<String> {
+        (ids.iter().filter(|_| self.set.measures))
             .map(|id| format!("print(\"{id} ${{corners(view.by_id(\"{id}\").bounds)}}\")"))
             .collect()
     }
@@ -222,10 +228,10 @@ impl Gen {
     fn boxes(&mut self, name: &str) -> Scene {
         let mut ids = Vec::new();
         let root = self.tree(2, &mut ids);
-        let mut steps = Self::places(&ids);
+        let mut steps = self.places(&ids);
         if self.chance(70) {
             steps.push(self.sizes());
-            steps.extend(Self::places(&ids));
+            steps.extend(self.places(&ids));
         }
         Scene {
             items: vec![format!("component {name} {{\n  {root}\n}}")],
@@ -262,9 +268,9 @@ impl Gen {
                 children.join("\n    ")
             ),
         ];
-        let mut steps = Self::places(&ids);
+        let mut steps = self.places(&ids);
         steps.push(self.sizes());
-        steps.extend(Self::places(&ids));
+        steps.extend(self.places(&ids));
         Scene { items, steps }
     }
 
@@ -289,7 +295,7 @@ impl Gen {
                 self.one_of(SPACES)
             ),
         ];
-        let places = Self::places(&[format!("{id}_0")]);
+        let places = self.places(&[format!("{id}_0")]);
         let mut steps = places.clone();
         for _ in 0..self.rng.below(3) + 1 {
             steps.push(self.sizes());
@@ -336,14 +342,14 @@ impl Gen {
         let ids: Vec<String> = (1..=3)
             .flat_map(|i| [format!("{id}{i}"), format!("{id}{i}_in")])
             .collect();
-        let mut steps = Self::places(&ids);
+        let mut steps = self.places(&ids);
         steps.push(format!(
             "view.by_id(\"{id}{}\").hover()",
             self.rng.below(3) + 1
         ));
-        steps.extend(Self::places(&ids));
+        steps.extend(self.places(&ids));
         steps.push(format!("view.find(.switch, \"{id}\").click()"));
-        steps.extend(Self::places(&ids));
+        steps.extend(self.places(&ids));
         Scene { items, steps }
     }
 
@@ -389,7 +395,7 @@ impl Gen {
              Button(on click => numbers = numbers.take(1)) {{ \"{less}\" }}\n  }}\n}}",
             self.length(2, 12)
         )];
-        let mut steps = Self::places(&[format!("{id}0"), format!("{id}2")]);
+        let mut steps = self.places(&[format!("{id}0"), format!("{id}2")]);
         for _ in 0..self.rng.below(3) + 1 {
             let label = if self.chance(70) { &more } else { &less };
             steps.push(format!("view.find(.button, \"{label}\").click()"));
@@ -574,6 +580,11 @@ impl Gen {
         ];
         let [id, begun, ended] = [(); 3].map(|()| self.text_name());
         let least = self.length(1, 20);
+        let (at, place) = if self.set.measures {
+            ("at", " ${at.x} ${at.y}")
+        } else {
+            ("_", "")
+        };
         let claim = if self.chance(60) {
             "claim()\n      "
         } else {
@@ -596,7 +607,7 @@ impl Gen {
             format!(
                 "component {name} {{\n  Column(on pointer_down(_) => print(\"{id} down\"), on pointer_cancel(_) => print(\"{id} cancel\")) {{\n    \
                  Box(\n      id: \"{id}\", width: 200px, height: 60px, label: \"{id}\",\n      on click => print(\"{id} click\"),\n      \
-                 use {swipe}(\n        on {begun}(at) => print(\"{begun} ${{at.x}} ${{at.y}}\"),\n        \
+                 use {swipe}(\n        on {begun}({at}) => print(\"{begun}{place}\"),\n        \
                  on {ended}(moved, to) => print(\"{ended} $moved ${{to.name}}\"),\n      ),\n    )\n  }}\n}}"
             ),
         ];
@@ -651,14 +662,28 @@ impl Gen {
     /// or in links.
     fn dragged(&mut self, name: &str) -> Scene {
         let [outer, inner, off] = [(); 3].map(|()| self.text_name());
+        let (down, up) = if self.set.measures {
+            (
+                " ${p.position.x} ${p.clicks}",
+                ("pointer_up(p)", " ${p.position.x}"),
+            )
+        } else {
+            (" ${p.clicks}", ("pointer_up(_)", ""))
+        };
+        // Positions of the interpreter have less digits than those of a page.
+        let moved = if self.set.measures {
+            " ${d.phase.name} ${d.offset.x}"
+        } else {
+            " ${d.phase.name} ${(d.offset.x / 1px).round()}"
+        };
         let mut say = |view: &str| {
             let mut all = Vec::new();
             for (event, with) in [
-                ("pointer_down(p)", " ${p.position.x} ${p.clicks}"),
-                ("pointer_up(p)", " ${p.position.x}"),
+                ("pointer_down(p)", down),
+                up,
                 ("pointer_cancel(_)", ""),
                 ("hover(inside)", " $inside"),
-                ("drag(d)", " ${d.phase.name} ${d.offset.x}"),
+                ("drag(d)", moved),
                 ("double_click(_)", ""),
             ] {
                 if self.chance(45) {
@@ -683,7 +708,8 @@ impl Gen {
                 0 => format!("view.by_id(\"{inner}\").hover()"),
                 1 => format!("view.by_id(\"{inner}\").double_click()"),
                 2 => format!("view.find(.button, \"{off}\").click()"),
-                3 => format!("view.by_id(\"{outer}\").click()"),
+                // What is at its middle depends on sizes.
+                3 if self.set.measures => format!("view.by_id(\"{outer}\").click()"),
                 _ => format!(
                     "view.by_id(\"{inner}\").drag(by: Point({}px, 0px))",
                     5 * self.rng.range(-20, 20)
@@ -704,7 +730,7 @@ impl Gen {
              Text(\"{other}\", level: {}, hidden: {})\n    \
              Box(role: .slider, label: \"{other}\", focusable: true, value_now: float({word}), value_max: 10.0, height: 24px, \
              on increment => {word} += 1, on decrement => {word} -= 1)\n    \
-             Box(role: .checkbox, label: \"{id}\", checked: if {word} % 2 == 0 {{ .on }} else {{ .mixed }}, expanded: .off, hint: \"{other}\")\n  }}\n}}",
+             Box(role: .checkbox, label: \"{id}\", checked: if {word} % 2 == 0 {{ .on }} else {{ .mixed }}, expanded: false, hint: \"{other}\")\n  }}\n}}",
             self.rng.below(5),
             self.one_of(&["group", "form", "main", "list", "generic"]),
             self.rng.below(3),

@@ -127,6 +127,7 @@ impl<'a> Checker<'a> {
         let does = self.follow_calls(false);
         self.component_effects(&does);
         self.hidden_effects(&does);
+        self.quantified_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             if !self.func_waits(id) {
                 self.function_effects(id, &does);
@@ -216,9 +217,10 @@ impl<'a> Checker<'a> {
                 prints: false,
                 reads: true,
             },
-            // An `intrinsic` function of a service that has its own implementation.
+            // An `intrinsic` function of a service that has its own implementation. Others without code are only there while
+            // nothing implements the service.
             Owner::Component(comp)
-                if matches!(info.source, Source::Func(_))
+                if info.source.func().is_some_and(|ast| ast.is_intrinsic)
                     && !has_code
                     && matches!(self.comps[comp].sort, Sort::Service(_)) =>
             {
@@ -323,6 +325,29 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note(why);
             }
             self.report(diagnostic);
+        }
+    }
+
+    /// Whether an error is reported at a place already.
+    fn is_wrong_at(&self, span: Span) -> bool {
+        let mut all = self.diagnostics.iter();
+        all.any(|d| d.is_error() && d.span == span)
+    }
+
+    /// Reports effects in the condition and the body of a quantifier.
+    fn quantified_effects(&mut self, does: &[Does]) {
+        for effects in std::mem::take(&mut self.quantified) {
+            let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) else {
+                continue;
+            };
+            // The code around it may have to be pure too, and a quantifier can stand in another one.
+            if self.is_wrong_at(effect.span) {
+                continue;
+            }
+            let diagnostic = self.not_pure(effect, does);
+            self.report(diagnostic.note(
+                "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
+            ));
         }
     }
 
@@ -432,7 +457,9 @@ impl<'a> Checker<'a> {
             return;
         }
         let effects = self.funcs[id].effects.iter();
-        let Some(effect) = effects.copied().find(|e| self.is_effect(e, does)) else {
+        let mut effects = effects.copied().filter(|e| self.is_effect(e, does));
+        // An effect in a quantifier is wrong in every function.
+        let Some(effect) = effects.find(|e| !self.is_wrong_at(e.span)) else {
             return;
         };
         let mut diagnostic = self.not_pure(&effect, does);

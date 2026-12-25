@@ -18,7 +18,7 @@ Constants are evaluated while compiling, also those that nothing uses, with two 
 #error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
 #error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
-#error-rule("const.too_much", severity: "warning")[A call of a `const` function that would be evaluated while compiling needs more work than an implementation does for one constant expression, so it runs when the program gets there. There is one warning for each function.]
+#error-rule("const.too_much", severity: "warning")[A constant, or a call of a `const` function that would be evaluated while compiling, needs more work than an implementation does for one constant expression, so it is evaluated when the program gets there. There is one warning for each constant, and one for each function that is called.]
 
 ```mosaic-part
 const size = 40_000
@@ -385,7 +385,7 @@ If the rest of the chain has the type $U$, the whole has the type $U#code("?")$;
   [the same], [$T$], [returns `.error(.c(x))`, if $F$ isn't $E$ but an enum with exactly one case `c` whose payload is a single part of type $E$],
 )
 
-It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run.
+It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run. If $R$ is a refinement type, this is about its base, and what is returned must be proved to fit, as at a `return` (#code-ref("refine.unproved")).
 
 #error-rule("try.type")[Postfix `?` is used on something that is neither an optional nor a `Result`, or where the innermost function or lambda can't return what is missing.]
 #error-rule("type.not_optional")[`??` or `?.` is used on something that can't be `none`.]

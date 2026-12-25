@@ -32,6 +32,9 @@ const DRAG_STEPS: u16 = 10;
 /// The time between two moves of one that takes some, in ms.
 const DRAG_EVERY: f64 = 16.0;
 
+/// How often the mouse goes after a view that moves away when the mouse comes.
+const FOLLOWS: u8 = 3;
+
 /// How many points of each side are tried to find a part of a text.
 const GRID: u8 = 16;
 
@@ -62,7 +65,7 @@ pub(crate) fn reveal(window: &mut dyn Window, node: NodeId) -> Result<(), Trap> 
                 0.0
             }
         };
-        let left = thickness(if scene.is_rtl() {
+        let left = thickness(if scene.is_rtl_in(scroll) {
             PropId::BorderEnd
         } else {
             PropId::BorderStart
@@ -149,6 +152,16 @@ fn is_in(scene: &Scene, hit: Option<NodeId>, node: NodeId) -> bool {
     false
 }
 
+/// Whether a view that can still be seen is somewhere else than at a point.
+fn has_moved_away(scene: &Scene, node: NodeId, point: Point) -> bool {
+    has_place(scene, node)
+        && visible_part(scene, node).is_some_and(|(at, size)| {
+            let is_across = point.x >= at.x && point.x < at.x + size.width;
+            let is_down = point.y >= at.y && point.y < at.y + size.height;
+            !(is_across && is_down)
+        })
+}
+
 fn gone(scene: &Scene, node: NodeId, why: &str) -> Trap {
     let what = if is_there(scene, node) {
         name(scene, node)
@@ -198,9 +211,19 @@ impl<'w> Hands<'w> {
     }
 
     /// Puts the mouse on a view.
+    ///
+    /// Something that the mouse was on before can be smaller without it, and then the view moves. The mouse goes after it, as that
+    /// of a person does.
     pub fn hover(&mut self, node: NodeId) -> Result<Point, Trap> {
-        let at = reach(self.window, node)?;
+        let mut at = reach(self.window, node)?;
         self.mouse(PointerAction::Move, at)?;
+        for _ in 0..FOLLOWS {
+            if !has_moved_away(self.window.scene()?, node, at) {
+                break;
+            }
+            at = reach(self.window, node)?;
+            self.mouse(PointerAction::Move, at)?;
+        }
         Ok(at)
     }
 
@@ -214,16 +237,16 @@ impl<'w> Hands<'w> {
         Ok(())
     }
 
-    /// A movement of the mouse. Programs say it as they hear it: `x` goes toward the end.
-    fn movement(&mut self, by: Point) -> Result<Point, Trap> {
-        let is_mirrored = self.window.scene()?.is_rtl();
+    /// A movement of the mouse over a view. Programs say it as they hear it: `x` goes toward the end.
+    fn movement(&mut self, node: NodeId, by: Point) -> Result<Point, Trap> {
+        let is_mirrored = self.window.scene()?.is_rtl_in(node);
         Ok(Point::new(if is_mirrored { -by.x } else { by.x }, by.y))
     }
 
     /// Drags a view. This takes `over` ms in even steps, the last of them when the time is over.
     pub fn drag(&mut self, node: NodeId, by: Point, over: f64) -> Result<(), Trap> {
         let from = self.hover(node)?;
-        let by = self.movement(by)?;
+        let by = self.movement(node, by)?;
         self.mouse(PointerAction::Down, from)?;
         let takes_time = over > 0.0;
         let steps = match takes_time {
@@ -245,7 +268,7 @@ impl<'w> Hands<'w> {
     /// Turns the wheel over a view.
     pub fn scroll(&mut self, node: NodeId, delta: Point) -> Result<(), Trap> {
         let position = self.hover(node)?;
-        let delta = self.movement(delta)?;
+        let delta = self.movement(node, delta)?;
         self.window.act(&mut |scene, host, time| {
             let input = Input::Wheel {
                 time,

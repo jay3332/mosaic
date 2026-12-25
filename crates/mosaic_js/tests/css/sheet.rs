@@ -1,15 +1,16 @@
 //! What is written for a few small pages, word for word.
 
-use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
+use mosaic_abi::{Align, Extent, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
 use mosaic_ir::builder::{boolean, color, float, int, make, string};
-use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
+use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue, Widths};
 use mosaic_ir::{
-    CellId, Code, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
+    CellId, Code, CompId, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
 };
-use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, Target, ViewCss};
+use mosaic_js::css::{Count, Css, Meaning, Options, Played, Sheet, Target, ViewCss, ViewId};
 
-use super::style::{structure, value, variant};
+use super::browser;
+use super::style::{extent, structure, value, variant};
 
 /// The rules for views and tokens, without the layout style sheet.
 pub fn own(sheet: &Sheet) -> &str {
@@ -246,6 +247,7 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
         rules: Vec::new(),
     };
     let none = make(ExprKind::None, TypeTable::VOID);
+    let quick = || variant(1, [120.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec());
     let views = [
         // Turns forever.
         (
@@ -264,17 +266,32 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
             NodeKind::Row,
             with(vec![(PropId::Enter, transition(0.5, 1.0, 0.0, 0, true))]),
         ),
-        // The runtime has to see when it comes and goes.
+        // The runtime has to see when it comes and goes. Nothing about it changes by itself.
         (
             NodeKind::Column,
             with(vec![
-                (
-                    PropId::Animate,
-                    variant(1, [120.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec()),
-                ),
+                (PropId::Animate, quick()),
                 (PropId::Enter, transition(0.0, 1.0, 0.0, 0, false)),
                 (PropId::Exit, transition(0.0, 0.5, 0.0, 0, true)),
             ]),
+        ),
+        // Only what changes moves, and `z` never does.
+        (
+            NodeKind::Column,
+            Style {
+                rules: vec![StyleRule {
+                    cond: Cond::Interaction(Interaction::Hovered),
+                    values: vec![
+                        (PropId::Opacity, value(&float(0.5))),
+                        (PropId::Z, value(&int(2))),
+                        (PropId::Scale, value(&float(2.0))),
+                    ],
+                }],
+                ..with(vec![
+                    (PropId::Opacity, float(0.8)),
+                    (PropId::Animate, quick()),
+                ])
+            },
         ),
         (NodeKind::Column, with(vec![(PropId::Enter, none)])),
     ];
@@ -284,14 +301,15 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
         "@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}\
          .a{height:1lh;width:1lh;--icon:1lh}\
          @media(prefers-reduced-motion:no-preference){\
-         .a{animation:.3s linear infinite b}.b{animation:.3s linear infinite alternate a}}\
-         .c{animation:.3s linear a}\
-         .d{transition:.12s linear}\
+         .a{animation:.3s linear infinite b}.c{animation:.3s linear infinite alternate a}}\
+         .d{animation:.3s linear a}\
+         .b{opacity:.8;transition:.12s linear;transition-property:opacity,scale}\
+         @media(hover:hover){.b:hover{opacity:.5;scale:2;z-index:2}}\
          @keyframes a{0%{opacity:.5}}@keyframes b{0%{transform:rotate(-360deg)}}"
     );
     let played = |view: &ViewCss| [&view.enter, &view.exit, &view.animate].map(Clone::clone);
-    let [first @ .., column, last] = sheet.views.raw.as_slice() else {
-        panic!("five views")
+    let [first @ .., column, _, last] = sheet.views.raw.as_slice() else {
+        panic!("six views")
     };
     for view in first.iter().chain([last]) {
         assert_eq!(played(view), [None, None, None]);
@@ -419,6 +437,24 @@ fn values_that_are_missing_are_those_of_mosaic() {
         unset,
         [(&variable, true, "cover"), (&variable, true, "solid")]
     );
+
+    // Without a thickness an icon has that of its data, so nothing about it is said then.
+    let mut css = Css::new(&program, Options::default());
+    let thick = style(vec![(PropId::StrokeWidth, StyleValue::Slot(0))], vec![]);
+    let view = css.view(
+        NodeKind::Icon,
+        (&thick, &[slot]),
+        None,
+        Meaning::default(),
+        "view",
+    );
+    css.put_in_window(view);
+    let sheet = css.finish();
+    let [toggle] = sheet.views[view].toggles.as_slice() else {
+        panic!("{:?}", sheet.views[view].toggles);
+    };
+    let rule = format!(".{}{{stroke-width:", toggle.class);
+    assert!(own(&sheet).contains(&rule), "{}", own(&sheet));
 }
 
 /// The height of an icon that is as wide as what it is in comes from `::before`, and that has to know the size too when a condition brings it.
@@ -469,20 +505,175 @@ fn a_ring_that_cant_be_seen_stays_with_its_view() {
     );
 }
 
-/// Each theme says for itself whether its ring can be seen.
+/// Each theme says for itself whether its ring can be seen. Where it can't, what is inside has the one from around the view.
 #[test]
 fn a_ring_can_be_clear_in_one_theme_only() {
     let two = program(&[
         ("color.text", colors([0x1122_33ff, 0xffff_ffff])),
+        ("color.outer", colors([0x0000_ffff, 0x00ff_00ff])),
         ("color.ring", colors([0xff00_00ff, 0])),
     ]);
-    let ring = vec![(PropId::FocusRing, StyleValue::Token(TokenId(1)))];
-    let style = Style {
-        base: ring,
+    let mut css = Css::new(&two, Options::default());
+    css.element("button");
+    let mut column = |token| {
+        let style = Style {
+            base: vec![(PropId::FocusRing, StyleValue::Token(TokenId(token)))],
+            rules: Vec::new(),
+        };
+        let kind = (NodeKind::Column, (&style, &[][..]));
+        css.view(kind.0, kind.1, None, Meaning::default(), "view")
+    };
+    let (outer, inner) = (column(1), column(2));
+    css.put_in_window(outer);
+    css.put(outer, inner, Count::One);
+    let sheet = css.finish();
+    // The first rule is for light pages only.
+    let rules = "--ring:red}}@media(prefers-color-scheme:dark){.a{outline-color:#0000}}";
+    assert!(own(&sheet).ends_with(rules), "{}", own(&sheet));
+    let class = |view: ViewId| &sheet.views[view].classes[0];
+    let html = format!(
+        "<!doctype html><meta charset=utf-8><style>{}</style><body class=C><div class=\"{}\"><button id=around>around</button><div class=\"{}\">\
+         <button id=inside>inside</button></div></div>",
+        sheet.text,
+        class(outer),
+        class(inner)
+    );
+    let ring = |selector: &str, is_dark: bool, color: &str| {
+        format!(
+            r##"[{{"dark":{is_dark},"focus":"{selector}"}},{{"{selector} outline-color":"{color}","{selector} outline-style":"solid"}}]"##
+        )
+    };
+    let states = [
+        ring("#around", false, "rgb(0, 0, 255)"),
+        ring("#inside", false, "rgb(255, 0, 0)"),
+        ring("#around", true, "rgb(0, 255, 0)"),
+        ring("#inside", true, "rgb(0, 255, 0)"),
+    ];
+    seen("clear-ring", &html, &states);
+}
+
+/// Opens a page in a browser and compares what it shows, as `seen.js` says.
+fn seen(name: &str, html: &str, states: &[String]) {
+    if !browser::is_there() {
+        return;
+    }
+    let folder = browser::folder(name);
+    let states = states.join(",");
+    let html = format!("{html}<script type=\"application/json\" id=expected>[{states}]</script>\n");
+    std::fs::write(folder.join("page.html"), html).expect("a page");
+    browser::run(&folder, "seen.js");
+}
+
+fn below(width: f32) -> Cond {
+    let from = f32::NEG_INFINITY;
+    Cond::SelfWidth(Widths { from, below: width })
+}
+
+/// What a view does can depend on the width of the component around it and on that of the component that it is given to.
+#[test]
+fn a_rule_can_ask_for_the_widths_of_two_components() {
+    let program = Program::default();
+    let mut css = Css::new(&program, Options::default());
+    let view = |css: &mut Css<'_>, kind, style: &Style, comp| {
+        css.view(kind, (style, &[]), Some(comp), Meaning::default(), "view")
+    };
+    let (outer, inner) = (CompId(0), CompId(1));
+    let length = |prop, of| vec![(prop, value(&extent(of)))];
+    let wide = Style {
+        base: length(PropId::Width, Extent::Fill(1.0)),
         rules: Vec::new(),
     };
-    let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
-    // The first rule is for light pages only.
-    let rules = ".a{--ring:red}}@media(prefers-color-scheme:dark){.a{outline-color:#0000}}";
-    assert!(own(&text).ends_with(rules), "{}", own(&text));
+    let sideways = vec![(PropId::Axis, value(&variant(1, vec![])))];
+    let scroll = Style {
+        base: length(PropId::Height, Extent::Px(100.0)),
+        rules: vec![when(below(300.0), sideways)],
+    };
+    let filling = Style {
+        base: Vec::new(),
+        rules: vec![when(
+            below(700.0),
+            length(PropId::Height, Extent::Fill(1.0)),
+        )],
+    };
+    let around = view(&mut css, NodeKind::Column, &wide, outer);
+    let root = view(&mut css, NodeKind::Column, &wide, inner);
+    let scroll = view(&mut css, NodeKind::Scroll, &scroll, inner);
+    let filling = view(&mut css, NodeKind::Box, &filling, outer);
+    css.put_in_window(around);
+    css.put(around, root, Count::One);
+    css.put(root, scroll, Count::One);
+    css.put(scroll, filling, Count::One);
+    css.root(outer, around);
+    css.root(inner, root);
+    let sheet = css.finish();
+    assert_eq!(
+        own(&sheet),
+        ".c{container:a/inline-size}.d{container:b/inline-size}.a{height:100px}\
+         @container a (width<700px){.a>*{min-height:100%}}\
+         @container b (width<300px){.a{overflow:auto hidden;--kb:auto;--ke:0px;--ks:0px;--kt:auto}\
+         .a>*{flex-direction:row;height:100%;min-width:100%;width:max-content}}\
+         @container a (width<700px){@container b (width<300px){.a>*{min-height:auto}}.b{flex:1 0px}\
+         @container b (width<300px){*>*>.b{align-self:stretch;flex:none}}}"
+    );
+}
+
+/// A view of which every part of its size depends on conditions of its own has more cases than there can be rules. Nobody gets a wrong sheet then.
+#[test]
+fn too_many_conditions_are_told() {
+    let program = Program::default();
+    let sizes = [Extent::Fill(1.0), Extent::Px(10.0), Extent::Hug].map(|of| value(&extent(of)));
+    let style = |count: usize| Style {
+        base: Vec::new(),
+        rules: (0..count)
+            .map(|i| {
+                let prop = [PropId::Width, PropId::Height][i % 2];
+                when(Cond::Slot(i as u8), vec![(prop, sizes[i / 2 % 3].clone())])
+            })
+            .collect(),
+    };
+    let told = |count: usize| {
+        let mut css = Css::new(&program, Options::default());
+        let around = css.view(
+            NodeKind::Column,
+            (&Style::default(), &[]),
+            None,
+            Meaning::default(),
+            "view",
+        );
+        let view = css.view(
+            NodeKind::Box,
+            (&style(count), &[]),
+            None,
+            Meaning::default(),
+            "view",
+        );
+        css.put_in_window(around);
+        css.put(around, view, Count::One);
+        css.finish().too_much
+    };
+    assert_eq!(told(8), []);
+    assert_eq!(told(40), []);
+    assert_eq!(told(200), [ViewId(1)]);
+}
+
+/// The value of a token can be all in a page that depends on the direction.
+#[test]
+fn a_token_can_depend_on_the_direction() {
+    let origins = [Align::TopStart, Align::TopEnd].map(|align| variant(align as u32, Vec::new()));
+    let program = program(&[("origin", origins)]);
+    let origin = vec![(PropId::TransformOrigin, StyleValue::Token(TokenId(0)))];
+    let style = Style {
+        base: origin,
+        rules: Vec::new(),
+    };
+    let views = [(NodeKind::Column, style)];
+    let mirrored = Options {
+        can_mirror: true,
+        ..Options::default()
+    };
+    let text = sheet(&program, mirrored, &views);
+    let rule = "[dir=rtl]{--dir:-1;";
+    assert!(own(&text).contains(rule), "{}", own(&text));
+    let text = sheet(&program, Options::default(), &views);
+    assert!(!own(&text).contains("--dir"), "{}", own(&text));
 }

@@ -152,29 +152,35 @@ final class Files {
         new Thread("copy") {
             @Override
             public void run() {
-                final List<String> paths = new ArrayList<>();
-                for (Uri address : addresses) {
-                    try {
-                        File file = new File(folder(context), nameOf(context, address));
-                        try (InputStream in = context.getContentResolver().openInputStream(address);
-                                OutputStream out = new FileOutputStream(file)) {
-                            pour(in, out);
-                        }
-                        paths.add(file.getPath());
-                    } catch (IOException | SecurityException e) {
-                        Log.e("mosaic", "can't read " + address, e);
-                    }
-                }
+                final String[] paths = copyNow(context, addresses);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
                         if (!activity.isDestroyed()) {
-                            done.done(paths.toArray(new String[0]));
+                            done.done(paths);
                         }
                     }
                 });
             }
         }.start();
+    }
+
+    /** The same on this thread, which waits for the other program. */
+    static String[] copyNow(Context context, Uri[] addresses) {
+        List<String> paths = new ArrayList<>();
+        for (Uri address : addresses) {
+            try {
+                File file = new File(folder(context), nameOf(context, address));
+                try (InputStream in = context.getContentResolver().openInputStream(address);
+                        OutputStream out = new FileOutputStream(file)) {
+                    pour(in, out);
+                }
+                paths.add(file.getPath());
+            } catch (IOException | SecurityException e) {
+                Log.e("mosaic", "can't read " + address, e);
+            }
+        }
+        return paths.toArray(new String[0]);
     }
 
     private static void pour(InputStream in, OutputStream out) throws IOException {

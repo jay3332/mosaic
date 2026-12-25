@@ -4,9 +4,13 @@
 
 pub mod app;
 pub mod interp;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 pub mod module;
 pub mod run;
 pub mod values;
+
+pub use left_out::left_out;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +30,8 @@ pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
         .current_dir(folder)
         // The world of the interpreter's tests has no other time zone.
         .env("TZ", "UTC")
+        // And no other fonts. What there is on the computer is something else everywhere.
+        .env("FONTCONFIG_FILE", browser_fonts())
         .arg(script)
         .args(args)
         .output()
@@ -40,13 +46,22 @@ pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
     text
 }
 
+/// What tells browsers on Linux which fonts there are.
+fn browser_fonts() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/fonts.conf")
+}
+
 /// The folder of the runtime.
 pub fn runtime() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime")
 }
 
-/// Whether there is a browser for tests. `MOSAIC_BROWSER=1` says that there has to be one.
+/// Whether there is a browser for tests. `MOSAIC_BROWSER=1` says that there has to be one. `MOSAIC_ENGINE=firefox`, `webkit` or `safari` takes that one, with its
+/// driver: see `tests/browser/driver.mjs`.
 pub fn has_browser() -> bool {
+    if is_other_engine() {
+        return true;
+    }
     let check = std::process::Command::new("node")
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["-e", "require('playwright')"])
@@ -55,7 +70,22 @@ pub fn has_browser() -> bool {
     let wanted = std::env::var_os("MOSAIC_BROWSER").is_some_and(|value| value == "1");
     assert!(found || !wanted, "Playwright isn't installed");
     if !found {
-        eprintln!("not tested: Playwright isn't installed");
+        left_out("Playwright isn't installed");
     }
     found
+}
+
+/// The browser that `MOSAIC_ENGINE` asks for.
+pub fn engine() -> String {
+    let engine = std::env::var("MOSAIC_ENGINE").unwrap_or_default();
+    if engine.is_empty() {
+        "chromium".into()
+    } else {
+        engine
+    }
+}
+
+/// Whether another browser than Chromium was asked for.
+pub fn is_other_engine() -> bool {
+    engine() != "chromium"
 }

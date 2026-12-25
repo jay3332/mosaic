@@ -100,6 +100,7 @@ impl Break {
             at: None,
             count: 0,
             chained: BTreeSet::new(),
+            is_given: false,
             once: BTreeMap::new(),
         };
         if self == Self::Let {
@@ -127,6 +128,7 @@ impl Break {
             is_warning: false,
             // Without `else` the type is `void`, which can be what is reported.
             is_free: self == Self::Else,
+            others: Vec::new(),
             finder: Finder::Checker,
             right: vec![File::new("main.mos", &case.source())],
             wrong: vec![wrong],
@@ -186,6 +188,7 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
         code: Break::Constant.code(),
         is_warning: false,
         is_free: false,
+        others: Vec::new(),
         finder: Finder::Checker,
         right,
         wrong,
@@ -227,6 +230,8 @@ struct Breaker<'p> {
     count: usize,
     /// Names for the values in the middle of `a?.b`, which can't be printed alone.
     chained: BTreeSet<Id>,
+    /// The expression that is looked at is what a lambda gives.
+    is_given: bool,
     /// Variables that are assigned to once.
     once: BTreeMap<Id, (bool, u32)>,
 }
@@ -333,6 +338,8 @@ impl Change for Breaker<'_> {
         if let Kind::Chain(_, id, _) = e.kind {
             self.chained.insert(id);
         }
+        let is_lambda = matches!(&e.kind, Kind::Lambda(it) if matches!(it.body, Body::Expr(_)));
+        let is_given = std::mem::replace(&mut self.is_given, is_lambda);
         let old = self.old;
         match (self.how, &mut e.kind) {
             (Break::Name, Kind::Var(id)) => {
@@ -395,7 +402,8 @@ impl Change for Breaker<'_> {
                     e.kind = Self::raw(marked(&print::expression(old, e)));
                 }
             }
-            (Break::Else, Kind::If(choice)) => {
+            // A lambda may give nothing, and then `map` makes a list of that. The specification doesn't say yet whether it may.
+            (Break::Else, Kind::If(choice)) if !is_given => {
                 let has_value =
                     e.ty != Type::Void && matches!(choice.then.last(), Some(Stmt::Expr(_)));
                 if has_value && choice.other.is_some() && self.is_alone(e) && self.here() {

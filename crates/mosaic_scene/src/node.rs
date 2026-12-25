@@ -505,6 +505,13 @@ impl Node {
         self.own.as_ref().and_then(|own| own.apart)
     }
 
+    /// Whether what a program shows in it goes by one of its sides.
+    pub fn is_watched(&self, side: impl Fn(&Watcher) -> bool) -> bool {
+        self.own
+            .as_ref()
+            .is_some_and(|own| own.watchers.iter().any(side))
+    }
+
     /// Whether it takes up less room than it needs.
     pub fn folds(&self) -> bool {
         self.room() < 1.0
@@ -528,13 +535,19 @@ impl Node {
         };
     }
 
+    /// Whether start is at its right side, in it and for everything that it says about itself. Where it stands goes by
+    /// what is around it.
+    pub fn is_rtl(&self) -> bool {
+        self.inherited.rtl
+    }
+
     /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.
-    pub fn full_rect(&self, rtl: bool) -> Rect {
+    pub fn full_rect(&self) -> Rect {
         let mut rect = self.rect();
         if self.room() != 1.0 {
             let size = self.cache.full_size();
             // Lines start at the right then, and that is the side that stays.
-            if rtl {
+            if self.is_rtl() {
                 rect.x += rect.width - size.width;
             }
             (rect.width, rect.height) = (size.width, size.height);

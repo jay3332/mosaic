@@ -32,6 +32,8 @@ export func neg(a: int) -> int = -a
 export func bits(a: int, b: int) -> int = (a & b) | (!a ^ (b & 255))
 export func shl(a: int, b: int) -> int = a << b
 export func shr(a: int, b: int) -> int = a >> b
+// Numbers have no type of their own in HLSL.
+export func shifts_of_constants(a: int, b: int) -> int = if a < (7 >> (b & 3)) { -1000 >> (b & 7) } else { a >> (b & 31) }
 export func shifts_by_constants(a: int) -> int = (a << 3) ^ (a >> 5) ^ (a << 31) ^ (a >> 31)
 export func shift_too_far(a: int) -> int = if a > 5 { a << 32 } else { a >> 31 }
 export func by_constants(a: int) -> int = a / 7 + a % 7 + a / -3 + a % -10 + a / 2147483647
@@ -329,10 +331,17 @@ export func nested(a: uint8, b: uint8) -> int {
   }
   return count
 }
-export func too_many_rounds(a: uint8) -> int {
-  var count = 0
-  for i in 0..<1000 { for j in 0..<int(a) % 100 { count += i ^ j } }
-  return count
+// The end of this file has more loops close to the limit.
+export func rounds_far_beyond(a: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<1000 {
+    rounds += 1
+    for j in 0..<int(a) % 100 {
+      rounds += 1
+      sum += i ^ j
+    }
+  }
+  return (rounds, sum)
 }
 // The compiler for Vulkan in NVIDIA's driver 580.159.04 ended its process where a loop can end at the last 2 to 4 bits of something that
 // the loop around it counts.
@@ -388,12 +397,19 @@ export func masked_call(a: uint8, b: int) -> int {
   for i in 0..<int(a) { sum = ninths(count: i & 15, start: sum) }
   return sum
 }
-export func too_many_masked(a: uint8, b: uint8) -> int {
-  var sum = 0
+export func masked_rounds(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
   for i in 0..int(a) {
-    for j in 0..int(b) { for k in 0..<(j & 3) { sum = sum.wrapping_mul(3) ^ k } }
+    rounds += 1
+    for j in 0..int(b) {
+      rounds += 1
+      for k in 0..<(j & 3) {
+        rounds += 1
+        sum = sum.wrapping_mul(3) ^ k
+      }
+    }
   }
-  return sum
+  return (rounds, sum)
 }
 export func cases(a: int) -> int = match a {
   case 0 | 1 => 10
@@ -466,7 +482,8 @@ export func inside(ball: Ball, x: float) -> bool = ball.on && ball.at.x < px(x)
 
 // Several numbers as one value
 
-export func small_near_vectors(a: float2, b: float2, t: float) -> (float2, float2, float2) = (a + b * t, a * b, -a / 4)
+// Not `a + b * t`: if `b * t` is nearly `-a`, little is left but what 32 bits lose of the product.
+export func small_near_vectors(a: float2, b: float2, t: float) -> (float2, float2, float2) = ((a + b) * t, a * b, -a / 4)
 export func small_near_mixed(a: float3, b: float3) -> (float3, float) = (a.mix(b, 0.25), (a - b).length)
 export func small_near_directions(a: float3, b: float4) -> (float3, float4) = (a.normalized, b.normalized)
 export func small_near_middle(a: Point, b: Point) -> Point = (a + b) * 0.5
@@ -495,6 +512,274 @@ export func small_color_aurora(at: Point, size: Size, time: Duration, low: Color
 export func constant_bits(a: uint32) -> (uint32, uint32, int) = (bits_of_3 & a, !bits_of_3 ^ a, -3 >> 1)
 export func constant_shifts(a: int) -> (int, int, int) = ((-3 << 4) ^ a, (1 << 31) ^ a, (-1 >> 31) ^ a)
 export func constant_range(a: int) -> (int, bool, bool) = (-2147483648 ^ a, a == -2147483648, -2147483648 < a)
+
+// NVIDIA's compiler for Vulkan mixed up what was before a short branch and what is after, if a value in it comes from another one that
+// changes there too
+
+export func added_twice(b: int, d: bool) -> int {
+  var s = b
+  var y = b >> 16
+  let z = b ^ 7
+  if d {
+    s = s.wrapping_add(z)
+    y = s.wrapping_add(5)
+  }
+  return y.wrapping_mul(4) ^ s
+}
+export func masked_and_added(b: int, d: bool) -> int {
+  var s = b
+  var y = b >> 16
+  if d { y = y.wrapping_add(1); s = s & 3; s = s.wrapping_add(y) }
+  return (y.wrapping_mul(4) ^ s).wrapping_add(s.wrapping_add(1).wrapping_mul(7))
+}
+// The next rounds only happen if nothing was left.
+export func left_with_a_value(b: int, c: int, e: int, d: bool) -> int {
+  var x = b ^ 7
+  var y = b & 255
+  var z = c >> 16
+  let w = (b & 255) + 3
+  for _ in 0..<4 {
+    z = z.wrapping_add(5)
+    if d {
+      x = z & 3
+      break
+    }
+    y = z.wrapping_sub(w)
+  }
+  return (x.wrapping_mul(4) ^ e).wrapping_add(w * 3).wrapping_add(y.wrapping_mul(7)).wrapping_add(z.wrapping_mul(3))
+}
+// The compiler makes one branch of two that ask the same, also if they are in functions.
+export func asked_twice(b: int, c: int, e: int, d: bool) -> int {
+  var x = c
+  var y = e
+  if d { x = b.wrapping_sub(x) }
+  if d { y = x.wrapping_add(5) }
+  return y ^ x
+}
+func rest_of(b: int, x: int, d: bool) -> int = if d { b.wrapping_sub(x) } else { x }
+func after(x: int, y: int, d: bool) -> int = if d { x.wrapping_add(5) } else { y }
+export func asked_twice_in_functions(b: int, c: int, e: int, d: bool) -> int {
+  let x = rest_of(b, c, d)
+  let y = after(x, e, d)
+  return y ^ x
+}
+
+// The same compiler took products for 0 whose factors are both a sum with an even constant
+
+export func square_and_added(b: int) -> int {
+  let x = b.wrapping_mul(5).wrapping_add(65536)
+  return x.wrapping_mul(x).wrapping_add(x)
+}
+export func square_and_masked(b: int, c: int) -> int {
+  let x = b.wrapping_mul(c).wrapping_add(8)
+  return (x.wrapping_mul(x) & 255).wrapping_add(x)
+}
+export func square_and_checked(b: uint8, c: uint8) -> int {
+  let x = int(b) * (int(c) & 63) + 8
+  return ((x * x) & 255) + x
+}
+export func square_without_sign(b: uint32, c: uint32) -> uint32 {
+  let x = b.wrapping_mul(c).wrapping_add(8)
+  return (x.wrapping_mul(x) & 255).wrapping_add(x)
+}
+// The compiler makes one product with a sum of the two.
+export func products_with_the_same_factor(b: int, c: int, e: int) -> int {
+  let x = b.wrapping_mul(e).wrapping_add(8)
+  return (x.wrapping_mul(c).wrapping_add(x.wrapping_mul(8)) & 255).wrapping_add(x)
+}
+// It knows which number is left after the comparisons.
+export func product_after_comparisons(b: int, c: int, e: int) -> int {
+  let f = e & 15
+  if f > 7 && f < 9 {
+    let x = b.wrapping_mul(c).wrapping_add(f)
+    return (x.wrapping_mul(x) & 255).wrapping_add(x)
+  }
+  return f
+}
+// Nothing is masked, and the number that is added is no factor.
+export func products_of_products(b: int, c: int) -> int {
+  var x = b
+  var y = c >> 16
+  var z = b & 255
+  y = y.wrapping_mul(y).wrapping_add(x)
+  y = y.wrapping_mul(z).wrapping_add(65536)
+  x = z.wrapping_mul(y).wrapping_add(x)
+  z = y.wrapping_mul(y).wrapping_add(z)
+  x = y.wrapping_mul(z).wrapping_add(x)
+  return (y.wrapping_mul(4) ^ x).wrapping_add(z)
+}
+
+// The limit for loops
+
+// Functions with `rounds` in their name count the rounds of their loops themselves and give that first, because the interpreter has no limit. A
+// shader stops if there are more than 65,536. For the greatest `a` there are from 65,534 to 65,537, and only a few for most others.
+func rows(a: uint8) -> int = if a == 255 { 256 } else { int(a) & 15 }
+func rest(a: uint8, b: uint8, rounds: int) -> int = if a == 255 { 65534 + (int(b) & 3) - rounds } else { int(b) & 7 }
+export func rounds_in_rounds(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rows(a) {
+    rounds += 1
+    for j in 0..<200 {
+      rounds += 1
+      sum += i ^ j
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, sum)
+}
+export func rounds_at_the_end(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rest(a, b, 100) { rounds += 1 }
+  for i in 0..<10 {
+    rounds += 1
+    for j in 0..<9 {
+      rounds += 1
+      sum += i ^ j
+    }
+  }
+  return (rounds, sum)
+}
+export func rounds_with_break(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rows(a) {
+    rounds += 1
+    for j in 0..<250 {
+      rounds += 1
+      if j == i & 127 { break }
+      sum += i ^ j
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, sum)
+}
+export func rounds_with_continue(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rows(a) {
+    rounds += 1
+    if i % 3 == 1 { continue }
+    for j in 0..<150 {
+      rounds += 1
+      if (i ^ j) & 1 == 0 { continue }
+      for k in 0..1 {
+        rounds += 1
+        sum += j ^ k
+      }
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, sum)
+}
+export func rounds_until_return(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  let end = rest(a, b, 0)
+  for i in 0..<60000 {
+    rounds += 1
+    if rounds >= end { return (rounds, sum) }
+    for j in 0..<1000 {
+      rounds += 1
+      if rounds >= end { return (rounds, -sum) }
+      sum += i ^ j
+    }
+  }
+  return (0, 0)
+}
+struct Turns {
+  rounds: int
+  sum: int
+  mutating func until(x: int) -> bool {
+    for i in 0..<12 {
+      rounds += 1
+      if i == x { return true }
+      sum += i ^ x
+    }
+    return false
+  }
+}
+export func rounds_of_calls(a: uint8, b: uint8) -> (int, int) {
+  var t = Turns(rounds: 0, sum: 0)
+  for i in 0..<rows(a) {
+    t.rounds += 1
+    for j in 0..<15 {
+      t.rounds += 1
+      if i & 1 == 0 || t.until(j) { t.sum += j }
+    }
+  }
+  for i in 0..<rest(a, b, t.rounds) { t.rounds += 1 }
+  return (t.rounds, t.sum)
+}
+
+// Lists that change while a copy of them is read
+
+func mixed(xs: List<int>) -> int {
+  var sum = 0
+  for x in xs { sum = (sum * 7 + x) & 1048575 }
+  return sum
+}
+func same(xs: List<int>) -> List<int> = xs
+struct Held { count: int, all: List<int> }
+export func copy_of_changed(a: uint8, b: uint8) -> (int, int) {
+  var xs = [int(a), 2, 5, int(b), 4, 1, 8, 3, 6]
+  xs[a & 7] = 9
+  let copy = xs
+  xs[b & 7] = 77
+  let second = xs
+  xs[a & 3] = 78
+  return (copy[(a >> 3) & 7] * 1000 + second[(b >> 3) & 7], mixed(xs))
+}
+export func copy_for_a_loop(a: uint8, b: uint8) -> int {
+  var xs = [int(a), 2, 5, int(b), 4, 1, 8, 3, 6]
+  for _ in 0..<(a & 3) {
+    for x in xs { xs[1] = (xs[1] + x) & 4095 }
+  }
+  return mixed(xs)
+}
+export func copy_of_a_state(a: uint8, b: uint8) -> int {
+  var xs = [int(a), 2, 5, int(b), 4, 1, 8, 3, 6]
+  for _ in 0..<(a & 3) {
+    let old = xs
+    for k in 0..<9 { xs[k] = (old[(k + 8) % 9] + old[(k + 1) % 9]) & 4095 }
+  }
+  return mixed(xs)
+}
+export func copy_given_back(a: uint8, b: uint8) -> (int, int) {
+  var xs = [int(a), 2, 5, int(b), 4, 1, 8, 3, 6]
+  xs[a & 7] = 9
+  let copy = same(xs)
+  let held = Held(count: 3, all: xs)
+  let (four, other) = (4, xs)
+  xs[b & 7] = 77
+  let at = (a >> 3) & 7
+  return (copy[at] + held.all[at] * held.count + other[at] * four, mixed(xs))
+}
+export func copy_by_hand(a: uint8, b: uint8) -> (int, int) {
+  var xs = [int(a), 2, 5, int(b), 4, 1, 8, 3, 6]
+  var copy = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  xs[a & 7] = 9
+  for k in 0..<9 { copy[k] = xs[k] }
+  xs[b & 7] = 77
+  return (copy[(a >> 3) & 7], mixed(xs))
+}
+export func copy_of_a_row(a: uint8, b: uint8) -> int {
+  var rows = [[int(a), 2, 5], [int(b), 4, 1], [8, 3, 6]]
+  for i in 0..<3 {
+    let row = rows[(i + int(b)) % 3]
+    for j in 0..<3 {
+      for k in 0..<3 { rows[j][k] = (rows[j][k] * 3 - row[k]) & 4095 }
+    }
+  }
+  return mixed(rows[0]) + mixed(rows[1]) * 3 + mixed(rows[2]) * 5
+}
+export func copy_that_is_kept(a: uint8, b: uint8) -> (int, int) {
+  var xs = [int(a), 2, 5, int(b), 4, 1, 8, 3, 6]
+  var kept = xs
+  for n in 0..<3 {
+    var next = xs
+    for k in 0..<9 { next[k] = xs[k] + n }
+    if n == int(a & 1) { kept = next }
+    xs[(int(b) + n) & 7] = n
+  }
+  return (kept[(a >> 3) & 7], mixed(xs))
+}
 
 // What is made of constants has 64 bits until the end, as on the processor. With 32 on the way, each of these is something else.
 

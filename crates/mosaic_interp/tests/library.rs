@@ -99,11 +99,21 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
 fn check_functions(path: &str, source: &str, printed: &str) {
     let mut count = 0;
     let mut changed = String::new();
-    for line in source.lines() {
+    let mut lines = source.lines().peekable();
+    while let Some(line) = lines.next() {
         if line.starts_with("test \"") {
             changed += &format!("func test_{count}() {{");
             count += 1;
         } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            let mut what = what.to_owned();
+            let goes_on = |line: &&str| {
+                ["&&", "||"]
+                    .iter()
+                    .any(|op| line.trim_start().starts_with(op))
+            };
+            while let Some(more) = lines.next_if(goes_on) {
+                what = format!("{what}\n{more}");
+            }
             changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
         } else {
             changed += line;
@@ -174,6 +184,11 @@ fn locale_in_views() {
         include_str!("library/locale_views.mos"),
         "",
     );
+}
+
+#[test]
+fn direction_of_a_view() {
+    check("direction.mos", include_str!("library/direction.mos"), "");
 }
 
 #[test]
@@ -558,6 +573,17 @@ fn handled_events() {
 }
 
 #[test]
+fn keys_that_a_gesture_uses() {
+    let source = include_str!("library/keys_in_gestures.mos");
+    check("keys_in_gestures.mos", source, "");
+}
+
+#[test]
+fn fields_for_passwords() {
+    check("passwords.mos", include_str!("library/passwords.mos"), "");
+}
+
+#[test]
 fn pointers_that_can_hover() {
     check("can_hover.mos", include_str!("library/can_hover.mos"), "");
 }
@@ -584,6 +610,16 @@ fn the_pointer_in_a_component() {
         include_str!("library/self_hovered.mos"),
         "",
     );
+}
+
+#[test]
+fn what_goes_by_its_own_size() {
+    check("own_sizes.mos", include_str!("library/own_sizes.mos"), "");
+}
+
+#[test]
+fn where_scrolls_are() {
+    check("scrolls.mos", include_str!("library/scrolls.mos"), "");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use mosaic_ir::{CompId, Expr, ExprKind};
 use super::Css;
 use super::form::Form;
 use super::layout::frame;
-use super::look::{self, Setting, moved, would_move};
+use super::look::{self, Setting, moved};
 use super::motion::{Normal, Opacity, Transition};
 use super::slot::Part;
 use super::state::{Hole, State, Val};
@@ -91,11 +91,16 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
             continue;
         };
         let is_same = frames.all(|frame| frame == Some(first));
-        if is_same && roots().all(|root| is_container(root) && web.has_given_width(root)) {
+        if is_same && roots().all(is_container) {
             out.insert(*comp, first);
         }
     }
     out
+}
+
+/// Whether some view has a `direction` of its own, in a program that isn't always from left to right.
+pub(crate) fn turns(css: &Css<'_>) -> bool {
+    css.options.can_mirror && !given(css, PropId::Direction).is_empty()
 }
 
 /// Whether this is an icon that is mirrored in some state, on a page that may run from right to left.
@@ -244,6 +249,7 @@ pub(super) fn settings(
         case.is_none_or(|(case, _)| case == TextAlign::Justify as u32)
     };
     let has_justified = given(css, PropId::TextAlign).iter().any(is_justified);
+    let turns = turns(css);
     let mut out = HashMap::new();
     for (&node, group) in &web.group {
         let has = |view: ViewId, prop: PropId| {
@@ -281,6 +287,7 @@ pub(super) fn settings(
             .any(|view| css.views[*view].meaning.has_leaving);
         let setting = Setting {
             can_mirror: css.options.can_mirror,
+            turns,
             has_tracking,
             has_figures,
             has_apart,
@@ -400,14 +407,20 @@ fn given(css: &Css<'_>, wanted: PropId) -> Vec<Option<Expr>> {
     out
 }
 
-/// The properties that `animate` moves, if a browser would also move others that change.
-fn moves(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Option<Vec<&'static str>> {
+/// The properties that `animate` moves: those of the views themselves that change.
+fn moves(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Vec<&'static str> {
     let group = &web.group[&node];
     let blocks = || group.iter().flat_map(|view| &web.blocks[view.index()]);
     let has_motion = blocks().any(|b| b.values.iter().any(|(prop, _)| *prop == PropId::Animate));
     if !has_motion {
-        return None;
+        return Vec::new();
     }
+    // A `layout` writes the size that it gives to each of its children.
+    let mut around = group
+        .iter()
+        .filter_map(|view| web.parents.get(view))
+        .flatten();
+    let is_placed = around.any(|view| web.kind(*view) == NodeKind::Custom);
     let has_modes = css.read.themes.modes.len() > 1;
     let mut changing: BTreeSet<PropId> = BTreeSet::new();
     for block in blocks() {
@@ -422,14 +435,15 @@ fn moves(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Option<Vec<&'static 
             }
         }
     }
-    if !changing.iter().any(|prop| would_move(*prop)) {
-        return None;
+    if is_placed {
+        changing.remove(&PropId::Width);
+        changing.remove(&PropId::Height);
     }
-    let mut names: Vec<&str> = changing
-        .iter()
-        .flat_map(|prop| moved(*prop))
-        .copied()
-        .collect();
-    names.dedup();
-    Some(names)
+    let mut names = Vec::new();
+    for name in changing.iter().flat_map(|prop| moved(*prop)) {
+        if !names.contains(name) {
+            names.push(*name);
+        }
+    }
+    names
 }

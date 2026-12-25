@@ -249,8 +249,7 @@ impl Window {
     /// The first size and position.
     fn place(&self) {
         let scale = self.scale();
-        let size = self.options.size;
-        let (width, height) = self.outer(size, self.dpi());
+        let (mut width, mut height) = self.outer(self.options.size, self.dpi());
         // SAFETY: the window exists, and the structures are valid for writing.
         unsafe {
             let mut now: RECT = std::mem::zeroed();
@@ -270,6 +269,18 @@ impl Window {
                     MonitorFromWindow(self.handle, MONITOR_DEFAULTTONEAREST),
                     &raw mut info,
                 );
+                let room = info.rcWork;
+                let frame = self.outer(Size::default(), self.dpi());
+                // A monitor that the system says nothing about has a side of 0, and then the size is as asked for.
+                let px = |all: i32, frame: i32| match all {
+                    0 => 0.0,
+                    _ => ((all - frame).max(1) as f32 / scale).floor(),
+                };
+                let size = self.options.first_size(Size::new(
+                    px(room.right - room.left, frame.0),
+                    px(room.bottom - room.top, frame.1),
+                ));
+                (width, height) = self.outer(size, self.dpi());
                 x = x.min(info.rcWork.right - width).max(info.rcWork.left);
                 y = y.min(info.rcWork.bottom - height).max(info.rcWork.top);
             }

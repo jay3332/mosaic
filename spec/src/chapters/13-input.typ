@@ -26,7 +26,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`pointer_cancel`], [all], [the press has been taken away (#sec("input-claims"))],
   [`hover`], [see #sec("input-hit")], [a pointer that can hover has entered or left the view],
   [`click`], [first, or a link], [see #sec("input-controls")],
-  [`double_click`], [first], [after `click`, if `clicks` is even],
+  [`double_click`], [first], [after `click`, if `clicks` is even. It goes to a view that is in the chains of both the start and the end of the press],
   [`long_press`], [first], [the primary button or a finger has been down for 500ms, and never more than 10px away from where it started],
   [`context_menu`], [first], [the secondary button, or the menu key or Shift F10 on the focused view],
   [`drag`], [first], [see #sec("input-claims")],
@@ -49,51 +49,51 @@ Positions in `Pointer` and `Drag` are in the coordinates of the view that gets t
 The view that is _hit_ is the topmost one at a point. It doesn't matter whether it has a handler or paints anything.
 
 #algorithm("Hit", takes: [a point in the window], gives: [a view, or nothing])[
-  + Go through the layers from the front to the back, leaving out those that have `hover_only` or are attached to something `inert`. If something in the layer is hit, that is the result. If the layer is `modal`, the result is the layer itself.
+  + Go through the layers from the front to the back, leaving out those that have `hover_only`, are inside of one that has it, or are attached to something `inert`. If something in the layer is hit, that is the result. If the layer is `modal`, the result is the layer itself.
   + Otherwise the result is what is hit in the outermost view of the window.
 ]
 #algorithm("Hit in a view", takes: [a view and a point], gives: [a view, or nothing])[
   + If the view is `inert`, the result is nothing.
   + Undo the view's `rotate`, `scale`, `offset_x` and `offset_y`, and its movement by motion or `sticky`, on the point.
-  + If the view is a `Scroll` or has `clip`, and the point isn't in the part that it shows, the result is nothing.
+  + If the view is a `Scroll` or has `clip`, and the point isn't inside of its border, leave out the next step.
   + Go through the children that aren't layers in the reverse order of painting (#sec("views-builtin")). If something in a child is hit, that is the result.
   + If the point is in the view's box, the result is the view. Otherwise it is nothing.
 ]
 
-A box includes its top and start edges and excludes the bottom and end ones. So a box without width or height is never hit, and two boxes that meet are never both hit. The corners that `radius` cuts off don't belong to the box.
+A box includes its top and left edges and excludes the bottom and right ones. So a box without width or height is never hit, and two boxes that meet are never both hit. The corners that `radius` cuts off don't belong to the box.
 A view that is on its way out (#sec("views-motion-enter")) or that a `layout` hides is never hit. One with `opacity: 0%` is.
 A view that sticks out of its parent can be hit there, unless something clips it.
 
 *Hovering.* A mouse or a pen that doesn't touch hovers over the chain of the view that it hits. A finger never hovers.
 When the chain changes, first the views that were left get `hover(false)`, from the inside out, then those that were entered get `hover(true)`, from the outside in. Views in both get nothing.
-This is checked when the pointer moves, and after every frame that has changed boxes or layers. While a press is claimed (#sec("input-claims")), the chain stays as it is.
+This is checked when the pointer moves, before `pointer_move`, and after every frame that has changed boxes or layers. While a press is claimed (#sec("input-claims")), the chain stays as it is.
 
 *Inert views.* `inert: true` takes a view, everything in it and the layers attached to it out of all that a person can do: it is never hit, never has the focus, and isn't in the tree for assistive technology. It is still laid out and painted, and `when disabled` doesn't hold in it. What is behind it can be hit through it.
 
-While something is dragged over a window, the innermost view of the chain that has a handler for `drop` is `hovered`. It gets no `hover` for this.
+While something is dragged over a window, the innermost view of the chain that has a handler for `drop` is `hovered`, if it would get the `drop`. It gets no `hover` for this.
 
 A `Layer` with `hover_only` is shown while the innermost view around the pointer or the focus that such a layer is attached to is the one that it is attached to: 400ms after the pointer has come, or at once when the view gets the focus by a key. It goes away when the pointer or the focus leaves, and on any press.
 
 == Presses and claims <input-claims>
 
 A #term[press] is the time from `pointer_down` to `pointer_up` or `pointer_cancel` of one pointer. Each finger has its own.
-During a press, everything goes to the chain that was hit at its start, wherever the pointer is. This is _capture_, and needs no code.
+During a press, every event of the press goes to the chain that was hit at its start, wherever the pointer is. This is _capture_, and needs no code. The wheel and `drop` go to what is under the pointer.
 
 When a press starts:
 
 + `pointer_down` is offered to all.
 + With the primary button or a finger, and if nothing has claimed the press by now, `drag` with the phase `.started` is offered to the first. A view takes part in one drag at a time.
-+ If no handler has called `focus.to` or `focus.clear` in the meantime, the innermost view of the chain that can be focused gets the focus. If there is none, nothing has it.
++ If no handler has called `focus.to` or `focus.clear` in the meantime, the innermost view of the chain that can be focused gets the focus. If there is none, nothing has it. With a finger, this waits until a long press does something, after 500ms, or until the finger is lifted, which is before the click. If something claims the press earlier, the focus stays where it is.
 
 When the pointer has moved during a press:
 
 + `pointer_move` is offered to all.
-+ If nothing has claimed the press, and the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
++ If nothing has claimed the press, and the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, that is a `TextInput` or a `selectable` text in which a mouse or a pen selects, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
 + The view that takes part in the drag gets `drag` with the phase `.moved`.
 
 Several things can want the same press: a scroll, a drag, a gesture, a click. One of them can #term[claim] it, and only once: a view as above, a gesture with `claim()` (#sec("input-claim-call")), or the system at any time, for example to switch to another window. What isn't claimed at the end can be a click. When a press is claimed:
 
-- It belongs to the one that has claimed it, wherever the pointer goes. The view of a drag or a gesture goes on getting its events, and a `Scroll` moves with the finger.
+- It belongs to the one that has claimed it, wherever the pointer goes. The view of a drag or a gesture goes on getting its events, and a `Scroll` moves with the finger from there on, without the 10px before.
 - Everyone else that `pointer_down` has reached gets `pointer_cancel`, from the inside out, and nothing more of this press. The view that took part in the drag then gets `drag` with the phase `.cancelled`, if it isn't the one that has claimed the press.
 - There is no `click`, `double_click`, `long_press` or `context_menu` for this press.
 
@@ -114,7 +114,7 @@ When a press with the primary button or a finger ends without a claim and withou
 + If it has a handler for `click`, that runs.
 + If it then has an `href`, the link is followed: a path goes to `router.push`, as a turn of its own, and anything else is opened by the system. A program that doesn't use the service `router` ignores paths.
 
-An `href` that is followed is either a path, which begins with `/` and not with `//` or `/\`, or an address that begins with `http:`, `https:`, `mailto:`, `tel:` or `sms:`, in small or capital letters. Spaces around it don't count. With any other address, or one that contains a control character, a link leads nowhere: a click does only what its handler does. This holds on every target, also where the target would follow such a link by itself, because programs show addresses that others have written.
+An `href` that is followed is either a path, which begins with `/` and not with `//` or `/\`, or an address that begins with `http:`, `https:`, `mailto:`, `tel:` or `sms:`, in small or capital letters, with something behind it that isn't a space. Spaces around it don't count. With any other address, or one that contains a control character, a link leads nowhere: a click does only what its handler does. This holds on every target, also where the target would follow such a link by itself, because programs show addresses that others have written.
 
 #error-rule("link.nowhere", severity: "warning")[An address is written out, or begins with something that is, and leads nowhere, whatever follows. This is the value of an `href`, or of the argument of `window.open_url`, which opens no path either. An empty text is allowed: there is no link then.]
 
@@ -125,9 +125,11 @@ If the platform opens links in another window or tab with a modifier key, it doe
 Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the view `pressed`.
 
 With a finger, a long press without a handler for `long_press` in the chain runs `context_menu`. After a `long_press` or a `context_menu` by a finger there is no click.
+A finger that stops a `Scroll` that still moves is no click. It gives no focus and closes no layer either.
 If a handler for `context_menu` has run, the system's own menu isn't shown.
+The menu key and Shift F10 offer `context_menu` to the chain of the view with the focus, or else of the view that keys go to (#sec("input-keyboard")). `position` is the middle of that view, `button` is `.secondary` and `clicks` is 1.
 
-*Closing layers.* A press with the primary button or a finger that isn't claimed also closes layers. It is _outside_ a layer if neither its start nor its end hit something in the layer. The view that the layer is attached to counts as a part of it here if the layer isn't modal and is placed next to this view: its `anchor` isn't `.pointer` and doesn't begin with `window`. Before the click, go through the layers from the front to the back:
+*Closing layers.* A press with the primary button or a finger that isn't claimed also closes layers. It is _outside_ a layer if neither its start nor its end hit something in the layer. The view that the layer is attached to counts as a part of it here if the layer isn't modal and is placed next to this view: its `anchor` isn't `.pointer` and doesn't begin with `window`. Before the click, go through the layers that were shown when the press began, from the front to the back:
 
 + If the press isn't outside the layer, or if the layer is modal and another one has been told to close in this way, stop.
 + If the layer has a handler for `dismiss`, run it.
@@ -151,11 +153,15 @@ component Mail {
 == Wheel and scrolling <input-wheel>
 
 A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, or that is a `Scroll` which can still move in this direction. The view gets the event, or the `Scroll` moves.
-`delta` is in `px`. A wheel that counts lines or pages is converted with 20px and the height of the window.
+"This direction" is the axis of the longer part of the movement. A `Scroll` that moves gets all of it, as far as it has these axes. While Shift is held, a wheel that only turns up and down moves a `Scroll` sideways. A handler still gets the movement as it was.
+If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
+`delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window.
 
-A `Scroll` that has moved calls `scroll` with its new position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
+A `Scroll` that has moved, or whose content or visible part has another size than before, calls `scroll` with its position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
 A `Scroll` whose position is 0 after its first layout hasn't moved. One that starts elsewhere, because of `stick_to_end` or a position that was kept, calls `scroll` after it.
 How a scroll goes on after the finger is lifted, or bounces at its ends, is up to the platform. A `TextInput` with more text than room does the same, but never bounces. `position` is always between the limits of #sec("layout-scroll").
+
+#choice[Whether there are scroll bars is up to the platform. A press of the mouse on one moves it and reaches no view.]
 
 == Keyboard <input-keyboard>
 
@@ -168,7 +174,7 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 The handler of a `key` is the only one that can give a value, of the type `bool`:
 
 - After `=>`, an expression of the type `bool` is the value. An `if` and a `match` are such an expression if one of their blocks ends with a `bool`: then all of them have to, or leave. A statement, and a call without a result or of an async function, give `false`. A value of another type is an error (#code-ref("type.mismatch")).
-- In a block, `return e` gives `e`. If there is such a `return`, the end of the block gives `false`. A block without one is an error, and so is one that ends with a value of the type `bool`, which would be lost (#code-ref("function.missing_return")).
+- In a block, `return e` gives `e`. If there is such a `return`, or a `go` (#sec("input-gestures")), the end of the block and a `return` without a value give `false`. A block without one is an error, and so is one that ends with a value of the type `bool`, which would be lost (#code-ref("function.missing_return")).
 - A handler that contains `await` can't give a value, so it doesn't use the key (#code-ref("async.no_wait")). One that has to wait for something calls an async function without `await`, which starts a task, and gives `true`.
 
 === Keys that nobody uses <input-key-defaults>
@@ -178,18 +184,19 @@ If no handler has used the key, the first line of this table that fits applies. 
 #table(
   columns: (auto, 1fr),
   table.header[Key][Does],
+  [plain Up, Down in a `TextInput` with one line], [move the focus inside the group, if the field is in a focus group with these arrows and Shift isn't held (#sec("input-focus"))],
   [any, in a `TextInput`], [what #sec("text-editing") says, if it says something],
   [plain Enter, Space], [clicks the focused control. If the key repeats, nothing happens],
   [plain Escape], [takes the layer in front that is modal or has a handler for `dismiss`, and runs that handler. A modal layer without one stays, and those behind it too],
   [plain Tab, Shift Tab], [moves the focus to the next or the previous stop],
-  [plain arrows, Home, End in a focus group], [move the focus inside the group (#sec("input-focus"))],
+  [plain arrows of its axis, Home, End in a focus group], [move the focus inside the group (#sec("input-focus"))],
   [plain Up, and the arrow to the end of a line], [run `increment` of the focused view, if it has a handler],
   [plain Down, and the arrow to the start of a line], [run `decrement`, likewise],
-  [plain arrows, Page Up, Page Down, Home, End, Space], [scroll the innermost `Scroll` around the focused view that can still move in this direction. If there is none, it is the first one inside of the focused view that can. If nothing has the focus, the view that was pressed last takes its place, or else the layer in front or the window. With Space it is one page],
+  [plain arrows, Page Up, Page Down, Home, End, Space], [scroll the innermost `Scroll` around the focused view that can still move in this direction. If there is none, it is the first one inside of the focused view that can. If nothing has the focus, the view that was pressed last takes its place, or else the layer in front or the window. An arrow scrolls by 40px. A page is the visible part less 40px, but at least half of it. Space scrolls by a page, and Shift Space goes back],
   [everything else], [what the platform does with it],
 )
 
-A key can so do one thing only. Left and Right are those of the keyboard, and Right leads to the end of a line in a window from left to right. In a window from right to left, Left does: it goes to the next view of a focus group and runs `increment`.
+A key can so do one thing only. Left and Right are those of the keyboard, and Right leads to the end of a line where the view runs from left to right. Where it runs from right to left, Left does: it goes to the next view of a focus group and runs `increment`.
 
 `k.leads_back(direction)` is true for the plain arrow that leads to the start of a line, and `k.leads_on(direction)` for the one that leads to its end. The library's `Slider`, `SplitPane`, `Tree` and calendars go by these, so that a key moves the focus or the thumb to where it points.
 
@@ -224,7 +231,9 @@ The controls of `std/ui` are ordinary components. With the rules above and their
   [`Button`, `IconButton`, `Checkbox`, `Switch`, `MenuItem`], [Enter or Space: click],
   [`Link`], [Enter or Space: follow],
   [`Slider`], [Up or Right: one step more. Down or Left: one step less. Page Up, Page Down: ten steps. Home, End: the lowest and the highest value],
-  [`RadioGroup`, `Segments`, `Tabs`, `Rating`], [Tab: to the one that is chosen. Arrows: move the focus. Enter or Space: choose],
+  [`RadioGroup`, `Segments`], [Tab: to the one that is chosen. Arrows: choose the next or the previous one],
+  [`Tabs`], [Tab: to the one that is chosen. Arrows: move the focus. Enter or Space: choose],
+  [`Rating`], [Tab: to the star that is chosen. Left, Right: move the focus. Up, Down: one star more or less. Enter or Space: choose],
   [`Select`], [Enter, Space or Down: open. Inside, arrows move, Enter or Space chooses, and Escape closes and gives the focus back],
   [`Menu`], [arrows move, Escape closes and gives the focus back],
   [`Combobox`, `CommandPalette`], [Down, Up: the next or previous match, while typing goes on. Enter: choose. Escape: close],
@@ -233,7 +242,7 @@ The controls of `std/ui` are ordinary components. With the rules above and their
   [`Dialog`, `Sheet`], [Tab stays inside. Escape closes],
 )
 
-#note[Many systems choose a radio button or tab as soon as an arrow key reaches it. Here the focus moves alone, because choosing can load a page.]
+#note[Many systems choose a tab as soon as an arrow key reaches it. Here the focus moves alone, because a tab can load a page.]
 
 == Focus <input-focus>
 
@@ -253,7 +262,9 @@ A view can have the focus if it is a control or has `focusable: true`, and
 `tab_index: -1` leaves a view out. It can still get the focus by a press or by `focus.to`.
 While a layer is modal, Tab goes through the stops in it and in the layers in front of it, and from the last of them to the first. In a window it may go to the controls of the system in between.
 
-*Focus groups.* A view with `focus_group` and what is inside form one stop. A view belongs to the innermost group around it. The items of a group are the stops that would be in it otherwise. The one that Tab goes to is the first of these that exists:
+*Focus groups.* A view belongs to the innermost view with `focus_group` around it. The items of a group are the views that belong to it and would be stops otherwise, and together they are one stop.
+A group in a group is a stop of its own, and the arrows of the outer one pass it by. A view with `focus_group` that can have the focus itself isn't one of its items: it is a stop before them, or an item of the group around it.
+The item that Tab goes to is the first of these that exists:
 
 + the first item that is `checked` or `selected`,
 + the item that had the focus last,
@@ -265,18 +276,19 @@ Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizont
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
 *Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
-The last call in a turn wins. If there is no call, the first new view with `autofocus` gets the focus. If that can't have it, the first view in it that can is taken, as with `focus.to`: so `autofocus` works on a use of a component. It counts only when the view is made.
+The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
-If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn. Tab then goes on from its place in the tree.
+If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.
+If nothing has the focus, Tab goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop.
 
 *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
-When it goes away, and the focus is in it or nowhere, the focus returns to the view that had it before, if that can still have it.
+When any layer goes away, and the focus is in it or nowhere, the focus returns to the view that had it before it went into the layer, if that can still have it.
 
 *Before the next key.* What a turn does to the focus, by `focus.to`, `autofocus`, or a layer that comes or goes, is done before the next key, typed text or paste reaches a view, also if the window wasn't painted in between. So if a key opens a field, what is typed after it goes into the field, however fast it comes.
 
 *When it is shown.* A view with the focus is `focus_visible` if the last thing that somebody did when it got the focus was not a press with a pointer. So a window that begins with a focused view shows its ring, and a button that somebody clicks doesn't.
 
-*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
+*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, over its siblings without a higher `z`, and cut only by a `Scroll` or `clip` around it. Its corners grow as those of a shadow do in CSS: a sharp one stays sharp, and a small one grows by less. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
 The view should then show in another way that it has the focus.
 
 When a view gets the focus by a key or from code, every `Scroll` around it moves as little as needed to show all of it, or its top start corner if it is too large.

@@ -12,17 +12,16 @@ mod sizes;
 use std::collections::HashMap;
 
 use mosaic_abi::{EventId, NodeKind, PropId};
-use mosaic_base::{Idx, IndexVec, define_index};
+use mosaic_base::{Idx, IndexVec, Span, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
-use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    BlockId, CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program,
-    ThemeId, View,
+    CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program, ThemeId,
+    View,
 };
 
 use super::element::{Element, case, constant};
 use crate::Options;
-use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
+use crate::css::{self, Choice, Count, Css, Meaning, ViewCss, ViewId};
 use items::Item;
 use loose::Loose;
 pub(in crate::code) use search::{is_view, outermost};
@@ -64,6 +63,47 @@ pub(in crate::code) struct UsePlan<'p> {
     pub outer: Option<(Layer<'p>, Style)>,
     /// What became of each root, in the order of [`Plan::roots`].
     pub views: Vec<(NodeIx, ViewId)>,
+    /// When each of them is there: a component can be empty, or show one of several things.
+    there: Vec<There>,
+    /// How many choices decide that.
+    choices: u32,
+}
+
+/// How often a view is in what is around it, and in which cases.
+#[derive(Clone, Debug)]
+struct There {
+    count: Count,
+    choices: Vec<Choice>,
+}
+
+impl There {
+    fn of(item: &Item) -> Self {
+        Self {
+            count: item.count,
+            choices: item.choices.clone(),
+        }
+    }
+
+    /// The same for the root of a component that an item calls, whose own choices get the numbers from `free` on.
+    fn inside(&self, around: &Item, free: u32) -> Self {
+        // Each of many decides for itself.
+        let own = self.choices.iter().filter(|_| around.count != Count::Many);
+        let own = own.map(|(choice, case)| (free + choice, *case));
+        Self {
+            count: match (around.count, self.count) {
+                (Count::One, count) | (count, Count::One) => count,
+                (Count::Maybe, Count::Maybe) => Count::Maybe,
+                _ => Count::Many,
+            },
+            choices: around.choices.iter().copied().chain(own).collect(),
+        }
+    }
+}
+
+/// The first number that no choice of these items has.
+fn free_choice(items: &[Item]) -> u32 {
+    let choices = items.iter().flat_map(|item| &item.choices);
+    choices.map(|(choice, _)| choice + 1).max().unwrap_or(0)
 }
 
 /// Something that can be in a place.
@@ -103,6 +143,8 @@ pub(in crate::code) struct Plan<'p> {
     pub text: Option<ViewId>,
     pub views: IndexVec<ViewId, ViewCss>,
     pub sheet: String,
+    /// Views whose style has more conditions at once than a sheet can say.
+    pub too_much: Vec<Span>,
     /// Components that ask for their own size, and what they use of it.
     pub sized: HashMap<CompId, Sides>,
     /// The boxes that stand for the roots of components until their size is known.
@@ -148,11 +190,12 @@ impl<'p> Plan<'p> {
             text: None,
             views: IndexVec::new(),
             sheet: String::new(),
+            too_much: Vec::new(),
             sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
         };
-        let mut styles = Styles::new(program);
+        let mut styles = Styles::for_queries(program);
         plan.collect(&mut styles);
         for comp in program
             .comps
@@ -351,6 +394,8 @@ impl<'p> Plan<'p> {
             usage,
             outer,
             views: Vec::new(),
+            there: Vec::new(),
+            choices: 0,
         });
         self.uses_at.insert(address(usage), id);
         for (cell, code) in &usage.props {
@@ -467,9 +512,10 @@ impl<'p> Plan<'p> {
         }
         for id in self.nodes.indices() {
             let parent = self.nodes[id].view;
+            let mut free = free_choice(&self.nodes[id].children);
             for item in &self.nodes[id].children {
-                for view in self.views_of(item.what) {
-                    sheet.put_where(parent, view, item.count, &item.choices);
+                for (view, there) in self.shown(item, &mut free) {
+                    sheet.put_where(parent, view, there.count, &there.choices);
                 }
             }
         }
@@ -511,8 +557,22 @@ impl<'p> Plan<'p> {
             sheet.element(name);
         }
         let sheet = sheet.finish();
+        self.too_much = (sheet.too_much.iter())
+            .map(|view| self.place_of(*view).unwrap_or_default())
+            .collect();
         self.views = sheet.views;
         self.sheet = sheet.text;
+    }
+
+    /// Where a view is written.
+    fn place_of(&self, view: ViewId) -> Option<Span> {
+        let node = self.nodes.iter().find(|of| of.view == view);
+        let usage = || {
+            let is_it = |of: &&UsePlan<'_>| of.views.iter().any(|(_, own)| *own == view);
+            self.uses.iter().find(is_it)
+        };
+        node.map(|of| of.node.span)
+            .or_else(|| usage().map(|of| of.usage.span))
     }
 
     /// Makes the views of a call, after those of the calls that its component is made of.
@@ -523,12 +583,19 @@ impl<'p> Plan<'p> {
         let comp = self.uses[id].usage.comp;
         let items = self.roots.get(&comp).cloned().unwrap_or_default();
         let mut roots: Vec<(NodeIx, ViewId)> = Vec::new();
+        let (mut there, mut free) = (Vec::new(), free_choice(&items));
         for item in items {
             match item.what {
-                What::Node(node) => roots.push((node, self.nodes[node].view)),
+                What::Node(node) => {
+                    roots.push((node, self.nodes[node].view));
+                    there.push(There::of(&item));
+                }
                 What::Use(inner) if inner != id => {
                     self.view_of_use(inner, sheet);
-                    roots.extend(self.uses[inner].views.iter().copied());
+                    let inner = &self.uses[inner];
+                    roots.extend(inner.views.iter().copied());
+                    there.extend(inner.there.iter().map(|there| there.inside(&item, free)));
+                    free += inner.choices;
                 }
                 What::Use(_) | What::Text => {}
             }
@@ -547,6 +614,25 @@ impl<'p> Plan<'p> {
             }
         }
         self.uses[id].views = roots;
+        self.uses[id].there = there;
+        self.uses[id].choices = free;
+    }
+
+    /// The views that an item can stand for, and when each of them is there. `free` is the first number that no choice around it has.
+    fn shown(&self, item: &Item, free: &mut u32) -> Vec<(ViewId, There)> {
+        let mut out = Vec::new();
+        if let What::Use(id) = item.what {
+            let of = &self.uses[id];
+            let each = of.views.iter().zip(&of.there);
+            out.extend(each.map(|((_, view), there)| (*view, there.inside(item, *free))));
+            *free += of.choices;
+        }
+        for view in self.views_of(item.what) {
+            if !out.iter().any(|(known, _)| *known == view) {
+                out.push((view, There::of(item)));
+            }
+        }
+        out
     }
 
     fn views_of(&self, what: What) -> Vec<ViewId> {

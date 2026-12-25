@@ -68,7 +68,9 @@ impl Group {
             | P::Blur
             | P::BackdropBlur => Self::Look,
             P::Blend | P::Scale | P::Rotate | P::TransformOrigin => Self::Look,
-            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme => Self::Inherited,
+            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme | P::Direction => {
+                Self::Inherited
+            }
             P::Lazy | P::StickToEnd | P::Anchor | P::HoverOnly | P::Modal => Self::Content,
             P::Text | P::Overflow | P::MaxLines | P::Underline | P::Strikethrough => Self::Content,
             P::TextDirection | P::Wrap | P::Raise | P::Mirror => Self::Content,
@@ -109,6 +111,13 @@ pub(crate) struct Entry {
     pub prop: PropId,
     rule: u16,
     pub source: Source,
+}
+
+impl Entry {
+    /// Whether it counts for a node for which these rules hold.
+    pub fn applies(&self, holding: &Holding) -> bool {
+        self.rule == ALWAYS || holding.has(self.rule)
+    }
 }
 
 /// A condition, and which groups have entries under it.
@@ -295,9 +304,7 @@ impl Stack {
         group: Group,
         holding: &'a Holding,
     ) -> impl DoubleEndedIterator<Item = &'a Entry> {
-        self.entries(group)
-            .iter()
-            .filter(|e| e.rule == ALWAYS || holding.has(e.rule))
+        self.entries(group).iter().filter(|e| e.applies(holding))
     }
 
     /// Completes the bits from [`holding`](Self::holding) with the rules that have none.

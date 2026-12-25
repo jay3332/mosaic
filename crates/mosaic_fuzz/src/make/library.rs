@@ -391,17 +391,20 @@ impl Gen {
                 self.lib_either(on, ["abs", "sign"], Vec::new(), INT)
             }
             2 => {
-                let on = self.fixed_of(&INT, d);
                 match self.rng.below(3) {
                     0 => {
-                        let by = self.expr(&INT, 0);
+                        let (on, by) = (self.fixed_of(&INT, d), self.expr(&INT, 0));
                         self.lib(on, "modulo", vec![by], INT)
                     }
                     1 => {
+                        let on = self.fixed_of(&INT, d);
                         let args = vec![self.expr(&INT, d.min(1)), self.expr(&INT, d.min(1))];
                         self.lib(on, "clamp", args, INT)
                     }
                     _ => {
+                        // One that doesn't fit is a mistake if all of it is constant, and so is a number in front that stops.
+                        // 215 to the power of 4 still fits.
+                        let on = Expr::binary(Op::Rem, self.expr(&INT, 0), Expr::int(216));
                         let by = Expr::int(self.rng.range(0, 4));
                         self.lib(on, "pow", vec![by], INT)
                     }

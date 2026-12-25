@@ -1,0 +1,82 @@
+//! Where a scroll is after something else has changed, and the views that stick in it.
+
+component Log {
+  state lines = 5
+  Scroll(axis: .both, id: "log", label: "log", size: 60px, stick_to_end: true, on click => lines += 1) {
+    for i in 0..<lines key i { Box(id: "line $i", width: 200px, height: 20px) }
+  }
+}
+
+test "a new line is seen, however far the scroll is sideways" {
+  for by in [0px, 2px, 100px] {
+    let v = render Log() at (60px, 60px)
+    v.by_id("log").scroll(by: Point(by, 0px))
+    v.by_id("log").click()
+    expect v.by_id("line 5").bounds.y == 40px
+  }
+}
+
+test "a new line isn't seen by somebody who reads an older one" {
+  let v = render Log() at (60px, 60px)
+  v.by_id("log").scroll(by: Point(0px, -20px))
+  v.by_id("log").click()
+  expect v.by_id("line 5").bounds.y == 80px
+}
+
+layout Pages(shown: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[shown].place(x: 0px, y: 0px, width: limits.width, height: 100px)
+    return Size(limits.width, 100px)
+  }
+}
+
+component Book {
+  state page = 0
+  state long = true
+  Column {
+    Box(id: "turn", label: "turn", height: 24px, on click => page = 1 - page)
+    Box(id: "cut", label: "cut", height: 24px, on click => long = false)
+    Pages(shown: page) {
+      Scroll(id: "first") {
+        Box(id: "text", height: if long { 1000px } else { 250px })
+      }
+      Text("second")
+    }
+  }
+}
+
+test "a page that comes back is where it was" {
+  let v = render Book() at (200px, 148px)
+  v.by_id("first").scroll(by: Point(0px, 300px))
+  expect v.by_id("text").bounds.y == -252px
+  v.by_id("turn").click()
+  v.by_id("turn").click()
+  expect v.by_id("text").bounds.y == -252px
+}
+
+test "a page that comes back shorter is at its end" {
+  let v = render Book() at (200px, 148px)
+  v.by_id("first").scroll(by: Point(0px, 300px))
+  v.by_id("turn").click()
+  v.by_id("cut").click()
+  v.by_id("turn").click()
+  expect v.by_id("text").bounds.y == -102px
+}
+
+component Headers {
+  Scroll(id: "all") {
+    Column(id: "outer", sticky: .top) {
+      Box(height: 10px)
+      Box(id: "inner", height: 10px, sticky: .top)
+      Box(height: 20px)
+    }
+    Box(height: 300px)
+  }
+}
+
+test "what sticks moves what sticks in it" {
+  let v = render Headers() at (100px, 100px)
+  v.by_id("all").scroll(by: Point(0px, 15px))
+  expect v.by_id("outer").bounds.y == 0px
+  expect v.by_id("inner").bounds.y == 10px
+}

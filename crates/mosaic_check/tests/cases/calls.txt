@@ -520,7 +520,7 @@ component B {
 >> type.mismatch 7:21 `3`: this is an `int`, and a `px` is expected
 >>   fix (likely): give it the unit `px`: 7:22 `` -> `px`
 >> type.mismatch 7:24 `2px`: this is a `px`, and an `int` is expected
->>   fix (likely): divide by `1px`, and round: 7:24 `2px` -> `((2px) / 1px).round()`
+>>   fix (likely): write `2`: 7:24 `2px` -> `2`
 >> type.mismatch 7:29 `"a"`: this is a `string`, and a `bool` is expected
 >> type.mismatch 10:30 `2px`: `Border` takes `color` before `width`
 >>   fix (certain): put them in this order: 10:30 `2px` -> `color.text`, 10:35 `color.text` -> `2px`
@@ -547,3 +547,52 @@ func main() {
 }
 >> function.duplicate_parameter 2:22 `a`: there are two parameters with the name `a`
 >>   2:14 `a`: the first one is here
+
+## fields that are called as if they gave a changed copy
+component App {
+  state shown = true
+  Column {
+    if shown { Text("a", enter: .fade.with_parent()) }
+    if shown { Text("b", enter: .fade.with_parent(true)) }
+    if shown { Text("c", enter: Transition.fade.with_parent()) }
+    if shown { Text("d", enter: .fade.delay(30ms)) }
+  }
+}
+struct Style { bold: bool = false; size: int = 3 }
+extend Style { const plain: Style = Style() }
+func use(s: Style) { print("${s.size}") }
+func a(s: Style) { if s.bold() { print("a") } }
+func b(s: Style) { use(s.bold()) }
+func c(s: Style?) { if let c = s?.size(4) { use(c) } }
+func d(s: Style) -> int = s.bold().size
+func e(s: Style) -> int = s.size()
+func f(s: Style) -> string = s.size()
+func g() -> Style = .plain.size(5)
+func h(s: Style) { let t = s.bold(); print("$t") }
+func i(s: Style) -> float = s.size().to_float()
+>> call.not_callable 4:39 `with_parent`: `with_parent` is a `bool`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 4:39 `with_parent` -> `with`, 4:50 `()` -> `(with_parent: true)`
+>> call.not_callable 5:39 `with_parent`: `with_parent` is a `bool`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 5:39 `with_parent` -> `with`, 5:51 `` -> `with_parent: `
+>> call.not_callable 6:49 `with_parent`: `with_parent` is a `bool`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 6:49 `with_parent` -> `with`, 6:60 `()` -> `(with_parent: true)`
+>> call.not_callable 7:39 `delay`: `delay` is a `Duration`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 7:39 `delay` -> `with`, 7:45 `` -> `delay: `
+>> call.not_callable 13:25 `bold`: `bold` is a `bool`, not a function
+>>   fix (certain): remove the parentheses: 13:29 `()` -> ``
+>> call.not_callable 14:26 `bold`: `bold` is a `bool`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 14:26 `bold` -> `with`, 14:30 `()` -> `(bold: true)`
+>> call.not_callable 15:35 `size`: `size` is an `int`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 15:35 `size` -> `with`, 15:40 `` -> `size: `
+>> call.not_callable 16:29 `bold`: `bold` is a `bool`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 16:29 `bold` -> `with`, 16:33 `()` -> `(bold: true)`
+>> call.not_callable 17:29 `size`: `size` is an `int`, not a function
+>>   fix (certain): remove the parentheses: 17:33 `()` -> ``
+>> call.not_callable 18:32 `size`: `size` is an `int`, not a function
+>>   note: `size` without the parentheses gives the `int`
+>> call.not_callable 19:28 `size`: `size` is an `int`, not a function
+>>   fix (likely): use `with`, which gives a changed copy: 19:28 `size` -> `with`, 19:33 `` -> `size: `
+>> call.not_callable 20:30 `bold`: `bold` is a `bool`, not a function
+>>   fix (certain): remove the parentheses: 20:34 `()` -> ``
+>> call.not_callable 21:31 `size`: `size` is an `int`, not a function
+>>   note: `size` without the parentheses gives the `int`

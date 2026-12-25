@@ -24,6 +24,8 @@ pub(super) struct Val {
     /// Reads something that can still change.
     pub varies: bool,
     pub known: Option<Known>,
+    /// Data as it was read, a constant, or a product of these: no compiler can see a sum in it. See [`Body::factors`].
+    pub is_data: bool,
 }
 
 impl Val {
@@ -33,6 +35,7 @@ impl Val {
             shape,
             varies: false,
             known: None,
+            is_data: false,
         }
     }
 
@@ -80,6 +83,8 @@ pub(super) struct Body<'a, 'l> {
     pub shapes: IndexVec<LocalId, Option<Shape>>,
     /// The numbers of those that name a constant.
     pub known: IndexVec<LocalId, Option<Known>>,
+    /// Whether what they get first is data as it was read.
+    pub data: IndexVec<LocalId, bool>,
     /// Declarations at the start.
     pub top: String,
     /// The statements being written.
@@ -90,6 +95,14 @@ pub(super) struct Body<'a, 'l> {
     /// Constant lists that this function uses, by the function that makes them.
     pub constants: Vec<(String, String)>,
     pub loops: Loops,
+    /// Where the last loop is that has been written or begun, or the call of a function with one.
+    pub last_loop: Option<Span>,
+    /// Rounds that it takes to make those constant lists.
+    pub for_constants: u32,
+    /// Loops are counted, and nothing else sees the count after this function.
+    pub is_entry: bool,
+    /// Whether a parameter is or has a list.
+    takes_lists: bool,
     ret: Option<Shape>,
     /// The first parameter, if its last value is part of the result.
     this: Option<Shape>,
@@ -111,12 +124,17 @@ impl<'a, 'l> Body<'a, 'l> {
             owner,
             shapes: locals.iter().map(|_| None).collect(),
             known: locals.iter().map(|_| None).collect(),
+            data: locals.iter().map(|_| false).collect(),
             top: String::new(),
             out: String::new(),
             dead: false,
             span: Span::default(),
             constants: Vec::new(),
             loops: Loops::default(),
+            last_loop: None,
+            for_constants: 0,
+            is_entry: false,
+            takes_lists: false,
             ret: None,
             this: None,
             temps: 0,
@@ -139,20 +157,23 @@ impl<'a, 'l> Body<'a, 'l> {
         false
     }
 
-    /// Translates everything, and gives the text of the function.
+    /// Translates everything, and gives the text of the function. `gets_data` says that its arguments are data as it was read.
     pub fn function(
         mut self,
         origin: Origin<'a>,
         params: Vec<Shape>,
         number: usize,
+        gets_data: bool,
     ) -> Option<(Instance, String)> {
         let problems = self.cx.problems.len();
         self.this = origin.changes_self.then(|| params[0]);
+        self.takes_lists = params.iter().any(|shape| self.cx.shapes.has_list(*shape));
         let mut header = Vec::new();
         let mut copies = String::new();
         for (i, shape) in params.iter().enumerate() {
             let local = LocalId(i as u32);
             self.shapes[local] = Some(*shape);
+            self.data[local] = gets_data && !(origin.changes_self && i == 0);
             if matches!(shape, Shape::Void | Shape::Never) {
                 continue;
             }
@@ -179,7 +200,14 @@ impl<'a, 'l> Body<'a, 'l> {
         let whole = self.whole(ret);
         let name = format!("f{number}_{}", plain(origin.name.as_str()));
         let ty = self.cx.shapes.name(whole).to_owned();
+        self.loops.always = self.loops.always.saturating_add(self.for_constants);
+        self.loops.unseen = self.loops.unseen.saturating_add(self.for_constants);
         let mut text = copies + &self.top + &self.out;
+        // Those of a constant are left to the functions that read it, so that it can still be made only once in each.
+        if !origin.is_constant && self.loops.always > 0 {
+            text.insert_str(0, &added(self.loops.always));
+            self.loops.always = 0;
+        }
         // Some languages want to see that every way through ends with a result.
         let last = text.trim_end().lines().next_back();
         if ty != "void" && !last.is_some_and(|line| line.starts_with("return ")) {
@@ -219,15 +247,16 @@ impl<'a, 'l> Body<'a, 'l> {
         let ret = self.same(self.ret.unwrap_or(value.shape), value.shape);
         self.ret = Some(ret);
         let whole = self.whole(ret);
+        let this = |shape| self.given(&Val::new(self.name(LocalId(0)), shape));
         let text = match (self.this, ret) {
             (_, Shape::Error) => String::new(),
-            (None, _) => value.text.clone(),
-            (Some(_), Shape::Void) => self.name(LocalId(0)),
-            (Some(_), _) => format!(
+            (None, _) => self.given(value),
+            (Some(shape), Shape::Void) => this(shape),
+            (Some(shape), _) => format!(
                 "make_{}({}, {})",
                 self.cx.shapes.name(whole),
-                self.name(LocalId(0)),
-                value.text
+                this(shape),
+                self.given(value)
             ),
         };
         // A structure that nothing says anything about is still a value.
@@ -236,8 +265,17 @@ impl<'a, 'l> Body<'a, 'l> {
         } else {
             format!("return {text};")
         };
+        if self.is_entry
+            && let Some(last) = self.last_loop
+        {
+            let span = std::mem::replace(&mut self.span, last);
+            let look = self.look();
+            self.emit(&format!("{look};"));
+            self.span = span;
+        }
         self.emit(&text);
         self.loops.left = true;
+        self.loops.doubts += 1;
         self.dead = true;
     }
 
@@ -274,11 +312,13 @@ impl<'a, 'l> Body<'a, 'l> {
         }
     }
 
-    /// Runs `f` with an empty text, and gives what it wrote, and whether nothing gets to its end.
+    /// Runs `f` with an empty text, and gives what it wrote, and whether nothing gets to its end. It is for what doesn't always happen.
     pub fn apart<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (String, bool, T) {
         let out = std::mem::take(&mut self.out);
         let dead = self.dead;
+        self.loops.doubts += 1;
         let result = f(self);
+        self.loops.doubts -= 1;
         let out = std::mem::replace(&mut self.out, out);
         let ends = std::mem::replace(&mut self.dead, dead);
         (out, ends, result)
@@ -301,8 +341,11 @@ impl<'a, 'l> Body<'a, 'l> {
             }
             shape => {
                 let name = self.temp();
-                self.declare(&name, shape, &value.text);
-                Val::new(name, shape)
+                self.declare(&name, &value);
+                Val {
+                    is_data: value.is_data,
+                    ..Val::new(name, shape)
+                }
             }
         }
     }
@@ -316,9 +359,25 @@ impl<'a, 'l> Body<'a, 'l> {
         }
     }
 
-    pub fn declare(&mut self, name: &str, shape: Shape, text: &str) {
-        let ty = self.cx.shapes.name(shape).to_owned();
+    pub fn declare(&mut self, name: &str, value: &Val) {
+        let ty = self.cx.shapes.name(value.shape).to_owned();
+        let text = self.copied(value, value.varies);
         self.emit(&format!("{ty} {name} = {text};"));
+    }
+
+    /// The text of a value that goes into a variable. `changes` says whether what it is read from can change while the variable is read: then
+    /// `Shapes::aparts` says why lists are special. What a function gives never does, because that has gone through [`Self::given`].
+    pub fn copied(&self, value: &Val, changes: bool) -> String {
+        if changes && self.cx.shapes.has_list(value.shape) && !value.text.ends_with(')') {
+            format!("mo_apart({})", value.text)
+        } else {
+            value.text.clone()
+        }
+    }
+
+    /// The same for what leaves the function, alone or in a structure. A parameter is a copy of something that can change later.
+    pub fn given(&self, value: &Val) -> String {
+        self.copied(value, value.varies || self.takes_lists)
     }
 
     /// The name of a local in the shader.
@@ -345,6 +404,11 @@ impl<'a, 'l> Body<'a, 'l> {
         }
         values
     }
+}
+
+/// A statement for rounds of loops that nothing has counted yet.
+pub(super) fn added(rounds: u32) -> String {
+    format!("run.rounds = run.rounds + {rounds}u;\n")
 }
 
 /// Whether an expression changes a local. What it calls can't.

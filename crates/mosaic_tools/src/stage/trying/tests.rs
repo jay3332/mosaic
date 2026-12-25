@@ -1,18 +1,78 @@
+use mosaic_base::json::Json;
+use mosaic_live::{Lost, Moment, Program, Question, Until, Wait};
+
+use super::super::seen::ALL;
 use super::{Attempt, Steps, Tried};
-use crate::stage::{Subject, Surroundings};
+use crate::stage::{Play, Stage, Subject, Surroundings};
 use crate::{Answer, Workspace};
 
-fn attempt(text: &str) -> Attempt {
+fn stage(text: &str) -> Stage {
     let mut workspace = Workspace::in_memory("app");
     workspace.set_modules(&[("a.mos", text)]);
-    let subject = Subject::find(&workspace, "App").unwrap();
-    Attempt::begin(&workspace, &subject, &Surroundings::default()).unwrap()
+    let subject = match text.contains("\napp ") {
+        true => Subject::App(None),
+        false => Subject::find(&workspace, "App").unwrap(),
+    };
+    let play = Play::new(&workspace, &subject, &Surroundings::default()).unwrap();
+    Stage::of(play).unwrap()
 }
 
+/// A stage that is asked and answers with text, as a program that is running does it.
+struct Far(Stage);
+
+impl Program for Far {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        let read = |text: &str| Json::parse(text).expect("it is JSON");
+        let question = Question::read(&read(&question.text())).map_err(Lost::Broken)?;
+        let answer = self.0.ask(&question)?;
+        let (text, pixels) = answer.text();
+        Moment::read(&read(&text), pixels.to_vec()).map_err(Lost::Broken)
+    }
+}
+
+fn far(text: &str) -> Attempt<Far> {
+    let mut stage = stage(text);
+    stage.begin_try();
+    let around = Some(Surroundings::default());
+    Attempt::with(Far(stage), None, ALL, around).unwrap()
+}
+
+/// Tries a program on a stage, and once more from far away. The answer is the same.
 fn tried(text: &str, actions: &str) -> Tried {
-    let mut attempt = attempt(text);
-    attempt.act_all(&Steps::read(actions).unwrap(), true);
-    attempt.end()
+    let steps = Steps::read(actions).unwrap();
+    let (mut near, mut far) = (Attempt::on(stage(text)), far(text));
+    near.act_all(&steps, true);
+    far.act_all(&steps, true);
+    let (near, far) = (near.end(), far.end());
+    assert_eq!(far.json().to_string(), near.json().to_string());
+    assert_eq!(far.text(Default::default()), near.text(Default::default()));
+    near
+}
+
+/// A program that goes on by itself: half a second passes before each question.
+struct Runs {
+    stage: Stage,
+    /// How often somebody has asked for all views.
+    looks: usize,
+}
+
+impl Program for Runs {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        let wait = Wait {
+            until: Until::Over,
+            within: 500.0,
+        };
+        self.stage.ask(&Question {
+            wait: Some(wait),
+            ..Question::default()
+        })?;
+        self.looks += usize::from(question.look.is_some());
+        let moment = self.stage.ask(question)?;
+        Ok(Moment {
+            is_still: false,
+            ..moment
+        })
+    }
 }
 
 /// The lines about states after one click on "Go".
@@ -134,14 +194,19 @@ component App {
 
 #[test]
 fn a_film() {
-    let mut attempt =
-        attempt("component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n");
+    let text = "component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n";
+    let mut attempt = Attempt::on(stage(text));
     let steps = Steps::read("click \"Go\"; click \"Go\"").unwrap();
-    attempt.begin_film(&steps, None);
+    attempt.begin_film(&steps, None).unwrap();
     attempt.act_all(&steps, false);
     let mut film = attempt.end_film().unwrap();
     assert_eq!(film.count(), 3);
     let sheet = film.sheet();
+    let mut far = far(text);
+    far.begin_film(&steps, None).unwrap();
+    far.act_all(&steps, false);
+    let same = far.end_film().unwrap().sheet();
+    assert!(same.pixels == sheet.pixels && same.places == sheet.places);
     assert_eq!(sheet.places.len(), 3);
     let sizes = [0, 1, 2].map(|at| {
         (
@@ -153,6 +218,47 @@ fn a_film() {
     // The window is higher than the button, but the pictures aren't.
     let (width, height) = sizes[0];
     assert!(height < width / 2, "{sizes:?}");
+}
+
+/// All views of a large window take the longest, so they are only asked for once more if something can't be done, because it may be
+/// different by now.
+#[test]
+fn a_program_that_goes_on_by_itself() {
+    let text = "\
+component App {
+  consume clock
+  state count = 0
+  state is_late = false
+  Column {
+    Button(\"Add\", on click => count += 1)
+    if is_late { Button(\"Late\", on click => count += 10) }
+  }
+  watch count {
+    if count == 1 {
+      await clock.sleep(1s)
+      is_late = true
+    }
+  }
+}
+";
+    let mut stage = stage(text);
+    stage.begin_try();
+    let mut program = Runs { stage, looks: 0 };
+    let mut attempt = Attempt::running(&mut program, None).unwrap();
+    let steps = Steps::read("click \"Add\"; click \"Late\"; click \"Later\"").unwrap();
+    attempt.act_all(&steps, true);
+    let tried = attempt.end();
+    let refused = |at: usize| tried.steps[at].refused.as_deref();
+    assert_eq!([refused(0), refused(1)], [None; 2]);
+    assert!(refused(2).is_some_and(|why| why.contains("There is button \"Late\"")));
+    let states = |at: usize| {
+        let states = tried.steps[at].states.iter();
+        states.map(|state| state.name.as_str()).collect::<Vec<_>>()
+    };
+    assert_eq!(states(0), ["App.count"]);
+    // It came by itself after the first click.
+    assert_eq!(states(1), ["App.is_late", "App.count"]);
+    assert_eq!(program.looks, 5);
 }
 
 #[test]
@@ -175,13 +281,8 @@ app Two {
   window Sound(width: 300px, height: 100px) { Second() }
 }
 ";
-    let mut workspace = Workspace::in_memory("app");
-    workspace.set_modules(&[("a.mos", text)]);
-    let around = Surroundings::default();
-    let mut attempt = Attempt::begin(&workspace, &Subject::App(None), &around).unwrap();
     let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
-    attempt.act_all(&Steps::read(steps).unwrap(), false);
-    let tried = attempt.end();
+    let tried = tried(text, steps);
     let windows: Vec<_> = tried
         .steps
         .iter()

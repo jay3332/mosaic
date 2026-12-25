@@ -116,7 +116,7 @@ Without a display the clock stands still between commands, it is always the same
 | | Linux, BSD | Windows | macOS, iOS | Android | Web |
 |---|---|---|---|---|---|
 | `http` | libcurl | WinHTTP | NSURLSession | HttpURLConnection | `fetch` |
-| `notifications` | D-Bus | a balloon | UserNotifications | NotificationManager | `Notification` |
+| `notifications` | D-Bus | a toast, or a balloon from a terminal | UserNotifications | NotificationManager | `Notification` |
 | `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
 | `storage` | one file | one file | one file | one file | `localStorage` |
 

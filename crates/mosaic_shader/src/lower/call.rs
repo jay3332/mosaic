@@ -109,12 +109,16 @@ impl<'a> Body<'a, '_> {
         let Shape::Int(ty) = a.shape else {
             return Val::error();
         };
-        let args = [a.clone(), b.clone()];
-        let of = |text: String| Val::of(text, a.shape, &[a, b]);
-        let symbol = match name.rsplit('_').next() {
-            Some("add") => "+",
-            Some("sub") => "-",
-            _ => "*",
+        let is_product = name.ends_with("_mul");
+        let (symbol, args) = match name.rsplit('_').next() {
+            Some("add") => ("+", [a.clone(), b.clone()]),
+            Some("sub") => ("-", [a.clone(), b.clone()]),
+            _ => ("*", self.factors(a, b)),
+        };
+        let [a, b] = &args;
+        let of = |text: String| Val {
+            is_data: is_product && a.is_data && b.is_data,
+            ..Val::of(text, a.shape, &[a, b])
         };
         match (ty, name.starts_with("wrapping")) {
             (IntTy::I32, _) => of(call_text(&format!("mo_{name}"), &args)),
@@ -170,7 +174,10 @@ impl<'a> Body<'a, '_> {
                     "color.blue" => 8,
                     _ => 0,
                 };
-                Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                Val {
+                    is_data: color.is_data,
+                    ..Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                }
             }
             ("layer.at", [_, at]) => {
                 let fields: Vec<_> = (0..2)
@@ -208,8 +215,9 @@ impl<'a> Body<'a, '_> {
                 match count.known {
                     Some(Known::Int(count @ 0..=65_536)) => {
                         let shape = self.cx.shapes.list(item.shape, count as u32);
-                        let name = format!("make_{}", self.cx.shapes.name(shape));
-                        self.pin(Val::new(call_text(&name, &args[1..]), shape))
+                        let name = self.cx.shapes.name(shape);
+                        let text = format!("make_{name}({})", self.given(item));
+                        self.pin(Val::new(text, shape))
                     }
                     _ => self.unsupported(
                         "a list whose number of items isn't a constant",

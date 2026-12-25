@@ -85,12 +85,18 @@ struct Item {
     anchor: Anchor,
     /// Moves the node after layout.
     offset: Point,
+    /// What is in it runs against the direction of the component.
+    turned: bool,
     parent: Option<u32>,
     children: Vec<u32>,
     cache: NodeCache,
     shown: Shown,
     /// The height of a line, if it is a field with several of them.
     one_line: Option<f32>,
+    /// What it shows goes by its width.
+    uses_width: bool,
+    /// The same for its height.
+    uses_height: bool,
 }
 
 /// A view in an example, with everything that layout needs.
@@ -278,11 +284,14 @@ impl Arena {
             style,
             anchor: *only(&node.style.anchor, "the anchor of a layer")?,
             offset: Point::new(offset(&node.style.offset_x)?, offset(&node.style.offset_y)?),
+            turned: truth(&m.g.turned(id), "a view has another direction")?,
             parent,
             children: Vec::new(),
             cache: NodeCache::default(),
             shown,
             one_line,
+            uses_width: node.uses_width,
+            uses_height: node.uses_height,
         });
         if let Some(parent) = parent {
             self.items[parent as usize].children.push(at);
@@ -349,15 +358,20 @@ impl Arena {
                         Point::default(),
                         window,
                         item.style.gap,
-                        false,
+                        item.parent.is_some_and(|p| self.items[p as usize].turned),
                     );
                     placed.at
                 }
                 (_, None) => Point::default(),
                 (_, Some(around)) => {
                     let stuck = sticky_shift(self, index as u32, Point::default(), false);
+                    let offset = if item.turned {
+                        -item.offset.x
+                    } else {
+                        item.offset.x
+                    };
                     Point::new(
-                        around.x + own.x + item.offset.x + stuck.x,
+                        around.x + own.x + offset + stuck.x,
                         around.y + own.y + item.offset.y + stuck.y,
                     )
                 }
@@ -420,6 +434,9 @@ impl Tree for Arena {
     fn style(&self, id: u32) -> &LayoutStyle {
         &self.items[id as usize].style
     }
+    fn is_rtl(&self, id: u32, _: bool) -> bool {
+        self.items[id as usize].turned
+    }
     fn parent(&self, id: u32) -> Option<u32> {
         self.items[id as usize].parent
     }
@@ -458,6 +475,12 @@ impl Tree for Arena {
     }
     fn one_line(&self, id: u32) -> Option<f32> {
         self.items[id as usize].one_line
+    }
+    fn uses_width(&self, id: u32) -> bool {
+        self.items[id as usize].uses_width
+    }
+    fn uses_height(&self, id: u32) -> bool {
+        self.items[id as usize].uses_height
     }
     fn arrange(&self, _: u32, _: &mut Children<'_, Self>, limits: Size) -> Size {
         // Not reached: a view with a `layout` isn't laid out here.

@@ -1,21 +1,23 @@
-//! Pictures of what is on a stage: each by itself, or all on one sheet with labels.
+//! Pictures of what is in a window: each by itself, or all on one sheet with labels.
 
 mod answer;
 mod film;
 mod pen;
 mod sheet;
+mod still;
 #[cfg(test)]
 mod tests;
 
 use std::ops::Range;
 
-use mosaic_interp::tools::Session;
+use mosaic_live::{Lost, Moment, Program};
 use mosaic_paint::{IRect, Pixmap, png};
 use mosaic_scene::Size;
 
 use self::pen::{Pen, Words};
 use self::sheet::{Cell, Placed, Room, Sheet};
-use super::{Notes, Play, Refusal, Stage, Subject, Surroundings};
+use self::still::{Still, most_of, paint};
+use super::{Notes, Play, Refusal, Stage, Subject, Surroundings, seen};
 use crate::workspace::Workspace;
 
 pub use answer::{File, Rendered};
@@ -60,15 +62,17 @@ const SHARP: f32 = 600_000.0;
 /// # Ok::<_, mosaic_tools::stage::Refusal>(())
 /// ```
 pub struct Shots {
-    /// What is shown.
-    pub subject: Subject,
+    /// What all of them are called together.
+    pub title: String,
     /// All of them, in the order in which they were asked for.
     pub all: Vec<Shot>,
     /// What is around all of them, for a heading.
     common: Vec<String>,
     /// How many that follow each other are the same but for one thing.
     group: usize,
-    stages: Vec<Stage>,
+    programs: Vec<Box<dyn Program>>,
+    /// The most pixels for each px that there are.
+    most: f32,
     pen: Option<Pen>,
 }
 
@@ -85,7 +89,10 @@ pub struct Shot {
     pub notes: Notes,
     /// What is different about it.
     label: Vec<String>,
-    stage: usize,
+    /// How far down its views reach, if nothing is in front of them.
+    bottom: Option<f32>,
+    /// Which of the programs it is in.
+    program: usize,
     window: u32,
 }
 
@@ -187,8 +194,7 @@ impl Shots {
         subject: &Subject,
         around: &[Surroundings],
     ) -> Result<Self, Refusal> {
-        let mut all: Vec<Shot> = Vec::new();
-        let mut stages = Vec::new();
+        let mut shots = Self::new(subject.to_string());
         let mut last: Option<Play> = None;
         for around in around {
             let play = match &last {
@@ -197,30 +203,71 @@ impl Shots {
             };
             last = Some(play.clone());
             let mut stage = Stage::of(play)?;
-            for window in stage.session().windows() {
-                stage.session().use_window(window);
-                all.push(Shot {
-                    name: stage.name(),
-                    around: around.clone(),
-                    size: stage.session().scene().window_size(),
-                    notes: stage.notes(),
-                    label: Vec::new(),
-                    stage: stages.len(),
-                    window,
-                });
+            let moments = seen::each_window(&mut stage, None, None);
+            let moments = moments.expect("a stage always answers");
+            // The end of a test can have others than were asked for.
+            let around = stage.play().around.clone();
+            let has_failed_test = stage.has_failed_test();
+            shots.add(Box::new(stage), moments, Some(&around));
+            if has_failed_test {
+                // With something else around it, it would only fail again.
+                break;
             }
-            stages.push(stage);
         }
-        let mut shots = Self {
-            subject: subject.clone(),
-            all,
-            common: Vec::new(),
-            group: 1,
-            stages,
-            pen: None,
-        };
         shots.name();
         Ok(shots)
+    }
+
+    /// Shows a program that is running: one of its windows, or all of them. It is only asked now, so everything is from the same moment.
+    ///
+    /// # Errors
+    /// When it doesn't answer.
+    pub fn running(program: &mut dyn Program, window: Option<u32>) -> Result<Self, Lost> {
+        let still = Still::take(program, window)?;
+        let mut shots = Self::new(still.name());
+        let moments = still.moments.clone();
+        shots.add(Box::new(still), moments, None);
+        shots.name();
+        Ok(shots)
+    }
+
+    fn new(title: String) -> Self {
+        Self {
+            title,
+            all: Vec::new(),
+            common: Vec::new(),
+            group: 1,
+            programs: Vec::new(),
+            most: f32::INFINITY,
+            pen: None,
+        }
+    }
+
+    /// Adds the windows of a program. `around` is what is around it, if that isn't up to the program to say.
+    fn add(
+        &mut self,
+        program: Box<dyn Program>,
+        moments: Vec<Moment>,
+        around: Option<&Surroundings>,
+    ) {
+        for mut moment in moments {
+            let mut windows = moment.windows.iter();
+            let Some(window) = windows.find(|window| window.number == moment.window) else {
+                continue;
+            };
+            self.most = self.most.min(most_of(&moment));
+            self.all.push(Shot {
+                name: super::heading(&moment),
+                around: around.cloned().unwrap_or_else(|| super::around(&moment)),
+                size: Size::new(window.size[0], window.size[1]),
+                bottom: window.bottom,
+                label: Vec::new(),
+                program: self.programs.len(),
+                window: window.number,
+                notes: Notes::of(&mut moment),
+            });
+        }
+        self.programs.push(program);
     }
 
     /// Finds out what the shots have in common, and what is different about each.
@@ -307,7 +354,9 @@ impl Shots {
 
     fn single_that(&mut self, shot: usize, fit: Fit) -> Picture {
         let size = self.all[shot].size;
-        let scale = choose(fit, |scale, room| scale_of_one(size, scale, room));
+        let scale = choose(fit, self.most, |scale, room| {
+            scale_of_one(size, scale, room)
+        });
         let is_free = !matches!(fit, Fit::Exact(_));
         if is_free && scale < SMALL && size.height > size.width {
             let sheet = self.sheet_of(shot..shot + 1, fit);
@@ -335,7 +384,7 @@ impl Shots {
         let some = &self.all[shots.clone()];
         let name = match &some[0].name {
             name if some.iter().all(|shot| shot.name == *name) => name.clone(),
-            _ => self.subject.to_string(),
+            _ => self.title.clone(),
         };
         let mut common = self.common.clone();
         if let [only] = some {
@@ -363,6 +412,7 @@ impl Shots {
         let is_dark = some.iter().all(|shot| shot.around.dark);
         let group = if some.len() == 1 { 1 } else { self.group };
         let mut pen = self.pen.take().unwrap_or_else(Pen::new);
+        let most = self.most;
         let mut plan = |cells: &[Cell]| {
             let mut sheet = Sheet {
                 pen: &mut pen,
@@ -370,7 +420,7 @@ impl Shots {
                 cells,
                 group,
             };
-            choose(fit, |scale, room| {
+            choose(fit, most, |scale, room| {
                 let plan = sheet.plan(scale, room);
                 (plan.scale == scale, plan)
             })
@@ -452,22 +502,18 @@ impl Shots {
 
     /// A shot down to a height in px.
     fn paint(&mut self, shot: usize, scale: f32, height: f32) -> Pixmap {
-        let session = self.session(shot);
-        session.rescale(scale);
-        session.picture_down_to(height)
-    }
-
-    fn session(&mut self, shot: usize) -> &mut Session {
-        let Shot { stage, window, .. } = self.all[shot];
-        let session = self.stages[stage].session();
-        session.use_window(window);
-        session
+        let shot = &self.all[shot];
+        let program = &mut *self.programs[shot.program];
+        let painted = paint(program, shot.window, scale, Some(height));
+        // They are on a stage or were there before, so they always answer.
+        let picture = painted.ok().and_then(|(_, picture)| picture);
+        picture.unwrap_or_else(|| Pixmap::new(1, 1))
     }
 
     /// Where the views of a shot end, if so much is empty below them that nobody has to see it.
     fn empty_below(&mut self, shot: usize) -> Option<f32> {
         let height = self.all[shot].size.height;
-        let from = super::bottom(self.session(shot))?.max(0.0).ceil();
+        let from = self.all[shot].bottom?.max(0.0).ceil();
         let end = from + EDGE;
         if !is_mostly_empty(from, height) {
             return None;
@@ -479,8 +525,9 @@ impl Shots {
     }
 }
 
-/// Finds out how many pixels there are for each px. `plan` says what comes out of so many with so much room, and whether it fits.
-fn choose<T>(fit: Fit, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
+/// Finds out how many pixels there are for each px, but at most `most`. `plan` says what comes out of so many with so much room, and whether
+/// it fits.
+fn choose<T>(fit: Fit, most: f32, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
     let room = |side, pixels| Room {
         width: side,
         height: side,
@@ -488,12 +535,12 @@ fn choose<T>(fit: Fit, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
     };
     match fit {
         Fit::Good => {}
-        Fit::Exact(scale) => return plan(scale, room(super::MOST, f32::INFINITY)).1,
-        Fit::Within(scale, room) => return plan(scale, room).1,
+        Fit::Exact(scale) => return plan(scale.min(most), room(super::MOST, f32::INFINITY)).1,
+        Fit::Within(scale, room) => return plan(scale.min(most), room).1,
     }
-    match plan(2.0, room(SIDE, SHARP)) {
+    match plan(2.0_f32.min(most), room(SIDE, SHARP)) {
         (true, plan) => plan,
-        (false, _) => plan(1.0, room(SIDE, f32::INFINITY)).1,
+        (false, _) => plan(1.0_f32.min(most), room(SIDE, f32::INFINITY)).1,
     }
 }
 

@@ -11,7 +11,7 @@ impl App for Program {
     fn start(&mut self, cx: &mut Shell);                                  // open windows
     fn event(&mut self, cx: &mut Shell, window: WindowId, event: Event);  // pointer, wheel, key, IME, resize, focus, close, drop …
     fn frame(&mut self, cx: &mut Shell, window: WindowId, target: Target<'_>) -> Damage;
-    // Optional: wake (timers and other threads), notice (dialogs, clipboard, appearance, lifecycle), title, accessibility
+    // Optional: wake (timers and other threads), notice (dialogs, clipboard, appearance, lifecycle, notifications), title, accessibility
 }
 ```
 
@@ -27,6 +27,11 @@ impl App for Program {
   and change to it when another thread has got it ready, so the first frame never waits for a driver. Metal on macOS and
   iOS, OpenGL on Linux, BSD and Windows.
 - **Text input**: tell `set_text_input` about the focused field. Text then arrives as `Ime` events or as the `text` of keys, never as both.
+- **Only when asked for**: after `watch_session` the program hears `Notice::Sleep`, `Wake` and `Ending`, and the system waits a few seconds until it has
+  saved. `show_notification` gives each notification a number, to replace or withdraw it, and to hear that it was clicked, which button, or that it was
+  closed. The system asks the user for the permission at the first one. A program that calls neither has nothing of their code in it.
+- **The clipboard** has text (`write_clipboard`, `read_clipboard`), or for programs that want more the same thing in several forms at once:
+  `offer_clipboard` takes text, HTML, a PNG, files, and types of the program's own by their name. What is large can be an `Offer::later`, which is only made when somebody pastes it (iOS asks for it right after the copy). `clipboard_forms` says what is there without reading it, and `read_clipboard_as` asks for one form.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
 
 Features: `accessibility` (on), `x11` and `wayland` (on; Linux needs at least one), `gpu` (off).
@@ -38,26 +43,27 @@ one codegen unit, `panic = "abort"`, stripped.
 
 | Size in bytes | empty Rust program | winit 0.30 + softbuffer 0.4 | mosaic_shell without accessibility | with accessibility |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 713,536 | 891,760 |
-| Linux x86-64, only X11 / only Wayland | | | 549,896 / 620,936 | |
-| Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
+| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 751,240 | 929,440 |
+| Linux x86-64, only X11 / only Wayland | | | 577,608 / 644,680 | |
+| Windows x86-64 (gnu) | 245,760 | 461,824 | 314,880 | 504,320 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |
 | iOS arm64 | | | 387,648 | 556,164 |
 | Android arm64 (`.so`) | | | 409,760 | 551,912 |
 
 winit has no accessibility. On Linux its usual companion is accesskit_unix, a program with only that has 1,950,608 bytes and 112 crates. These numbers
-were made on Linux, those for Apple and Android without the SDKs, with every symbol of the system left open. The same program built where it runs, by
+were made on Linux, those for Apple and Android without the SDKs, with every symbol of the system left open. Those for Apple and Android are from before the clipboard in several forms, which
+adds 1 kB on Android and nothing on Apple's. The same program built where it runs, by
 `tools/measure.py` on machines of GitHub with Rust 1.100:
 
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,728 | 818,176 | 5.6 ms | | 6.6 MB, 3.0 |
-| Windows Server 2025 (msvc) | 103,936 | 178,176 | 361,984 | 58 ms | 77 ms | 23.3 MB, 5.4 |
-| macOS 26, arm64 | 285,904 | 389,104 | 527,840 | 302 ms | 267 ms | 82.0 MB, 17.6 |
-| iOS, arm64 | | 403,992 | 556,168 | | | |
-| Android, arm64 (`.so`) | | 438,184 | 578,568 | | | |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 752,120 | 930,176 | 5.6 ms | | 6.6 MB, 3.0 |
+| Windows Server 2025 (msvc) | 103,936 | 181,248 | 365,568 | 58 ms | 77 ms | 23.3 MB, 5.4 |
+| macOS 26, arm64 | 285,904 | 423,936 | 579,136 | 302 ms | 267 ms | 82.0 MB, 17.6 |
+| iOS, arm64 | | 404,144 | 556,320 | | | |
+| Android, arm64 (`.so`) | | 440,424 | 580,952 | | | |
 
-The sizes for Ubuntu there are older than what GNOME and KDE needed, which is 75 kB for both systems together. The start is the median of 20, with
+What nobody calls isn't in a program: one that shows notifications and hears of sleep is 28 kB larger on Linux. The start is the median of 20, with
 accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
 An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.1 to 1.9
@@ -75,11 +81,11 @@ takes 0.5 to 1.1 ms without a window manager on X11, 8 ms with openbox, and 0.2 
 little about Windows.
 
 Why not winit: on Linux it is most of the size of a small program, and everywhere we would still have to add dialogs, file drops in Wayland, content
-age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 36,000 lines of Rust with tests, and 1,300 of Java.
+age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 47,000 lines of Rust with tests, and 1,600 of Java.
 
 - **Linux, FreeBSD**: one thread that waits in `ppoll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
   starts everywhere, and falls back from Wayland to X11. Pixels go through shared memory, on X11 with Present for the rhythm. D-Bus for preferences,
-  dialogs (portal, else zenity or kdialog) and accessibility is a small client of our own in `src/unix/bus.rs`, and `src/unix/access` is an adapter from
+  dialogs (portal, else zenity or kdialog), notifications, sleep and accessibility is a small client of our own in `src/unix/bus.rs`, and `src/unix/access` is an adapter from
   accesskit_consumer to AT-SPI. Preferences come from the portal, and without one from `gsettings` in GNOME and `kdeglobals` in KDE, and change while
   a program runs in both cases. Title bars are KDE's own there. In GNOME they are ours, with the buttons, their order and the clicks that the user has
   set. `MOSAIC_TITLE_BAR=own` shows ours everywhere, and `MOSAIC_DISPLAY=x11` or `wayland` chooses the system.
@@ -106,8 +112,9 @@ GNOME 50.1 and KWin 6.6.4. GNOME 46.0 and KWin 5.27.11 ran in a container with U
 
 The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
 waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus and fcitx5 on X11, the Wayland
-protocol on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
-animate, dialogs and preferences, light and dark, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
+protocol on sway, the Japanese ones of Windows and macOS), clipboards in all their forms in both directions, long and short, and with programs that never answer or never end, what is selected and pasted with the
+middle button on Linux, files dragged from a GTK window, two windows that
+animate, dialogs and preferences, light and dark, notifications that are clicked, replaced and closed, sleep and the end of a session, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
 Windows also has fingers and pens that the system plays and a display whose scale changes, macOS a second one with 2
 pixels in a point, and the iPad a window that the user makes smaller.
 
@@ -117,7 +124,7 @@ Machines can't tell whether these are right, so try them with `examples/probe.rs
 lines list the environment variables that make it run by itself, and its keys.
 
 - **Everywhere**: a real display with 120 Hz or more, because the second one of the Mac says that it has 120 and shows 60, and the emulator of Android
-  gets to 70; a computer that sleeps and wakes, displays that are plugged in and out, dragging files in, and listening to the screen reader: the tests
+  gets to 70; a computer that really sleeps and wakes, a user who really logs out while a program saves, displays that are plugged in and out, dragging files in, and listening to the screen reader: the tests
   only read what it would.
 - **Linux**: GNOME and KDE with a graphics card and real displays, KWin 6.7 and later, fingers, pens, wheels with fine steps and trackpads of real
   devices (the end of a movement on a trackpad in GNOME can't be played), Plasma's panel, fractional scales on X11 that change while a window moves
@@ -130,7 +137,7 @@ lines list the environment variables that make it run by itself, and its keys.
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
+`cargo test -p mosaic_shell`. Tests whose programs are missing say `left out: …` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
 display servers and message buses and leave the desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
 permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
 `MOSAIC_SCREEN=folder` they leave pictures there.
@@ -163,10 +170,10 @@ On Debian or Ubuntu everything is there after
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
     dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
     gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland breeze \
-    gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace
+    gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace dunst mako-notifier gjs
 ```
 
-The last two lines are for GNOME and KDE. `plasma-workspace` is only there for Klipper, KDE's clipboard manager.
+The last two lines are for GNOME and KDE, and for notifications. `plasma-workspace` is only there for Klipper, KDE's clipboard manager.
 
 In Wine, with an X server of its own:
 
@@ -205,6 +212,20 @@ app, and its manifest has
 </activity>
 ```
 
+and, for programs that call `offer_clipboard` with more than text and HTML, beside the activity
+
+```xml
+<provider
+    android:name="dev.mosaic.Clipboard"
+    android:authorities="name.of.the.package.clipboard"
+    android:exported="false"
+    android:grantUriPermissions="true" />
+```
+
+with the name of the package in front of `.clipboard`. Without it only text and HTML are copied, and the log says so. For notifications from Android 13 on it has
+`<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />` beside `<application>`. Without it nobody sees
+them, and the program hears `Refused`.
+
 Code shrinkers need `-keep class dev.mosaic.** { *; }`. A transparent window needs a translucent theme. `run` returns at once, and the program starts with
 the activity and ends with it, while the process may stay and start another. The back gesture arrives as `NamedKey::Back`, also when there is nothing to
 go back to: then the program closes its window.
@@ -216,6 +237,11 @@ go back to: then the program closes its window.
 | Wayland | No position of windows, neither to ask nor to set, and no icon. Only the first seat is used. Where the desktop leaves title bars to programs (GNOME), one is drawn, and `App::title` draws its text. |
 | X11 | Transparency needs a compositor. |
 | Linux | `run` returns an error when the display server ends, also when the user logs out. A copied text stays after the program ends if the desktop has a clipboard manager (KDE) or keeps it itself (GNOME). For that the program waits up to half a second at its end. |
+| The middle button | On Linux it pastes what was selected last, in any program. A program takes part in that with `Options::primary_selection`: it gives what the user has selected to `write_primary_selection`, and calls `read_primary_selection` when the middle button is pressed over a text field. Without the option, nothing connects to it. The text goes when the program ends. GNOME has it turned off from version 50 on, and then there is nothing to read. Other systems don't have it. |
+| `accent`, `text_scale` | The system only tells them, and nothing changes by itself. iOS, Android before 12 and GNOME before 47 have no accent color, and macOS has no text size for all programs. For GNOME in X11 the text size is a part of the scale already, so it is 1 there. |
+| The clipboard in several forms | A program that only copies and pastes text starts nothing for it. **Windows** and **macOS** have one thread for it from the first use on, because other programs can hold up whoever reads. Another program has a limited time, 20 to 30 seconds without progress and at most two minutes, and may give 256 MB at most, on phones 64 MB. What is a picture is checked, but not whether HTML is harmless: that is for the program that shows it. On **Windows** a picture is also there as `CF_DIBV5` for older programs, and their bitmaps are read as PNG, as TIFF is on **macOS**. **After the program ends** the last system knows is there: on Windows and macOS what was promised is made then, for at most ten seconds, on Linux the desktop decides, and on Android only text and HTML stay. **Files** are the paths of the system. On phones they are copies when they come from others, of any size. There a copied file shows as its type, such as `image/png`, and reading `Files` gives it, too. **Reading** what another program has copied shows a notice on Android 12 and later, and a question on iOS 16 and later. `clipboard_forms` doesn't. **iOS** itself waits when a text field gets the focus while another program has promised a picture and never gives it, and the window waits with it. `read_clipboard` waits on the thread of the window on iOS, and on Android when no text is there but an address. |
+| Sleep and the end of the session | Only after `watch_session`: before that nothing listens. **Linux**: logind, whose sleep and shutdown wait for the program, for 5 seconds if nobody has set another time; the session managers of GNOME and Xfce; the portal in a sandbox, which knows nothing of sleep; SIGTERM and SIGHUP; and the end of the display server. KDE in Wayland has no word of its own for logging out: it closes the windows, so `CloseRequested` comes first. **Windows** waits about 2 seconds at sleep and 5 at the end, and installers that end programs say the same. **macOS** waits 30 seconds at sleep. A program that watches is not asked with `CloseRequested` when the user logs out. **Phones** say `Suspended`, which is all that they have. |
+| Notifications | Nothing is connected, loaded or asked before the first one. Text is never markup: what a server on **Linux** would take for some is escaped. Linux has the service of the desktop, or the portal in a sandbox, which doesn't tell that a notification was closed. Some services there show no buttons; then a click is all that comes. **Windows** has toasts. The first one writes the name of the program into the registry, under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId`, because without it Windows shows none, and only five buttons fit. When a toast goes to the list by itself, nothing is told. **macOS** shows those of a program that isn't in a bundle with `osascript`: no buttons, and nothing comes after `Shown`. From a bundle it asks the user, as **iOS** and **Android** 13 do, but a bundle in a temporary folder is refused without a question. One that comes soon after another one may be only in the list of macOS, and not on the screen. On phones a click on a button brings the program to the front, too. A click on a notification of an earlier run only starts the program. |
 | macOS | Control and a click is a secondary click. The title bar becomes light and dark with the system. A hidden or covered window gets no frames. A click that starts a move, a dialog or a menu goes on after the call. |
 | Phones | One window. Its size, limits, maximizing, focus and moving do nothing. `Suspended` means that the surface goes away, `Resumed` that it is back. |
 | iOS | Keys that type arrive as text and as `Process` keys without a character, because the system's keyboards decide what they mean. Files that are dropped are copies. `quit` ends the process, which users take for a crash. |

@@ -1,5 +1,7 @@
 //! Plays a person with the events of a window, without one, and looks at the pixels that a window would have.
 
+mod live;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -7,8 +9,10 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use mosaic_abi::Role;
+use mosaic_live::Places;
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::Ask;
+use mosaic_shell::accesskit::{Action, ActionRequest, Node, NodeId, TreeUpdate};
 use mosaic_shell::{Button, Key, Metrics, NamedKey, Point, Pointer, Size, Wheel, WheelUnit};
 use mosaic_text::FontDb;
 use mosaic_tools::Workspace;
@@ -16,8 +20,9 @@ use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::{self, Surroundings};
 
 use super::*;
+use crate::access::Told;
 use crate::preview::PATIENCE;
-use crate::source::{Bell, Source, load};
+use crate::source::{self, Bell, Source, load};
 use crate::world::Place;
 
 /// Longer than anything here takes, also on a computer with much to do.
@@ -59,6 +64,8 @@ impl Drop for Folder {
 struct Screen {
     shown: Shown,
     news: Receiver<News>,
+    /// Rings when something is there that nobody has done yet.
+    bell: Bell,
     pixels: Pixmap,
     now: f64,
     /// Where the program keeps its things.
@@ -67,6 +74,11 @@ struct Screen {
 
 impl Screen {
     fn new(path: &Path, data: &Path) -> Self {
+        Self::open(path, data, None)
+    }
+
+    /// The same with a door for tools, which find it in these places.
+    fn open(path: &Path, data: &Path, places: Option<&Places>) -> Self {
         let (workspace, subject): (Workspace, _) = stage::open(path.to_str()).unwrap();
         let source = Source {
             workspace,
@@ -74,7 +86,12 @@ impl Screen {
             subject,
             around: Surroundings::default(),
         };
-        let (news, orders, _) = load(source, true);
+        let hello = source::hello(&source.workspace, &source.subject);
+        let (news, orders, bell) = load(source, true);
+        let live = places.map(|places| {
+            let live = Live::open_in(places, hello, &bell, false);
+            live.expect("nobody else can open the folder")
+        });
         let around = Around {
             look: Look::default(),
             fonts: Rc::new(FontDb::new),
@@ -87,26 +104,34 @@ impl Screen {
             },
             dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
             stack: 1 << 20,
+            trace: Trace::default(),
         };
         let mut screen = Self {
-            shown: Shown::new(around, orders, false),
+            shown: Shown::new(around, orders, false, live),
             news,
+            bell,
             pixels: Pixmap::new(1200, 800),
             // The clocks of systems don't start at 0.
             now: 5_000_000.0,
             data: data.to_owned(),
         };
-        screen.event(Event::Resized(Metrics {
-            size: Size::new(600.0, 400.0),
-            scale: 2.0,
-            width: 1200,
-            height: 800,
-            ..Metrics::default()
-        }));
+        screen.resize(600, 400);
         // The program, and what shows problems.
         screen.read();
         screen.read();
         screen
+    }
+
+    /// Gives the window this size, with two pixels for each px.
+    fn resize(&mut self, width: u32, height: u32) {
+        self.pixels = Pixmap::new(width * 2, height * 2);
+        self.event(Event::Resized(Metrics {
+            size: Size::new(width as f32, height as f32),
+            scale: 2.0,
+            width: width * 2,
+            height: height * 2,
+            ..Metrics::default()
+        }));
     }
 
     /// Waits until something has come of the files, and shows it.
@@ -128,7 +153,12 @@ impl Screen {
 
     /// Paints only what a frame has changed, and compares it with a picture of everything.
     fn frame(&mut self) {
+        let number = self.shown.pane().number;
         let frame = self.shown.frame(self.now);
+        if self.shown.pane().number != number {
+            // A tool has closed it.
+            return;
+        }
         for part in &frame.moves {
             part.apply(&mut self.pixels);
         }
@@ -137,7 +167,7 @@ impl Screen {
             self.shown
                 .paint(&mut renderer.paint(&mut self.pixels, area), area);
         }
-        let mut whole = Pixmap::new(1200, 800);
+        let mut whole = Pixmap::new(self.pixels.width(), self.pixels.height());
         let all = whole.bounds();
         self.shown.paint(&mut renderer.paint(&mut whole, all), all);
         assert!(whole == self.pixels, "a part of the picture is old");
@@ -145,11 +175,16 @@ impl Screen {
 
     fn pass(&mut self, ms: f64) {
         let end = self.now + ms;
-        while let Some(next) = self.shown.next().filter(|next| *next <= end) {
-            self.now = next.max(self.now + 1000.0 / 60.0);
+        while let Some(due) = self.shown.next() {
+            // What moves asks for each picture of the display, and not for a time.
+            let next = due.max(self.now + 1000.0 / 60.0);
+            if next > end {
+                break;
+            }
+            self.now = next;
             self.frame();
         }
-        self.now = self.now.max(end);
+        self.now = end;
     }
 
     fn place(&mut self, role: Role, label: &str) -> Point {
@@ -164,6 +199,12 @@ impl Screen {
     }
 
     fn click(&mut self, role: Role, label: &str) {
+        self.press(role, label);
+        self.pass(500.0);
+    }
+
+    /// The same without letting any time pass.
+    fn press(&mut self, role: Role, label: &str) {
         let position = self.place(role, label);
         for (phase, button) in [
             (PointerPhase::Move, None),
@@ -178,7 +219,6 @@ impl Screen {
                 ..Pointer::default()
             }));
         }
-        self.pass(500.0);
     }
 
     fn key(&mut self, named: NamedKey, text: &str) {
@@ -203,7 +243,7 @@ impl Screen {
     }
 
     fn is_covered(&self) -> bool {
-        self.shown.over.is_some()
+        self.shown.pane().over.is_some()
     }
 }
 
@@ -281,6 +321,55 @@ fn a_changed_program_goes_on() {
     assert!(screen.has("Now it is 3"));
 }
 
+const NOTES: &str = "struct Note { title: string }
+enum Kind { case plain  case big(size: int) }
+export component App {
+  state notes: List<Note> = []
+  state kind = Kind.plain
+  Column {
+    Button(on click => { notes.push(Note(title: \"n${notes.count}\")); kind = .big(4) }) { \"Add\" }
+    for note in notes key note.title { Text(\"It is ${note.title}\") }
+    match kind {
+      case .plain => Text(\"plain\")
+      case .big(size) => Text(\"big $size\")
+    }
+  }
+}
+";
+
+#[test]
+fn what_is_new_in_a_type_has_its_default() {
+    let folder = Folder::new("defaults", NOTES);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    screen.click(Role::Button, "Add");
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("It is n1") && screen.has("big 4"));
+    let more = NOTES
+        .replace("title: string }", "title: string  stars: int = 5 }")
+        .replace("size: int)", "size: int, more: int = 6)")
+        .replace(
+            ".big(size) => Text(\"big $size\")",
+            ".big(size, more) => Text(\"big $size $more\")",
+        )
+        .replace(
+            "Text(\"It is ${note.title}\")",
+            "Text(\"It is ${note.title} with ${note.stars}\")",
+        );
+    folder.write(&more);
+    screen.read();
+    assert!(screen.has("It is n1 with 5"));
+    assert!(screen.has("big 4 6"));
+    // Without a default nobody knows what it is, so this state starts again, and the other one stays.
+    folder.write(
+        &more
+            .replace("stars: int = 5", "stars: int = 5  size: int")
+            .replace("title: \"n", "size: 1, title: \"n"),
+    );
+    screen.read();
+    assert!(!screen.has("It is n1 with 5"));
+    assert!(screen.has("big 4 6"));
+}
+
 #[test]
 fn mistakes_lie_over_the_program_until_they_are_corrected() {
     let folder = Folder::new("mistakes", LIST);
@@ -309,6 +398,58 @@ fn mistakes_lie_over_the_program_until_they_are_corrected() {
     screen.read();
     assert!(!screen.is_covered());
     assert!(screen.has("It is 2"));
+}
+
+/// The names that a screen reader hears of, with a new title only where the tree begins.
+fn names(update: &TreeUpdate) -> Vec<String> {
+    let label = |(_, node): &(NodeId, Node)| node.label().or(node.value()).map(str::to_owned);
+    update.nodes.iter().filter_map(label).collect()
+}
+
+#[test]
+fn screen_readers_hear_of_what_lies_on_top() {
+    let folder = Folder::new("access", LIST);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    let mut told = Told::default();
+    let all = told.all(&mut screen.shown, "Tried").unwrap();
+    assert!(
+        names(&all).contains(&"Tried".to_owned()),
+        "the window has a name"
+    );
+    assert!(names(&all).contains(&"Add".to_owned()));
+    let add = all
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Add"));
+    let press = ActionRequest {
+        action: Action::Click,
+        target_tree: all.tree_id,
+        target_node: add.unwrap().0,
+        data: None,
+    };
+    screen.event(Event::Accessibility(Box::new(press)));
+    assert!(screen.has("It is 1"));
+    // After that, only what is new.
+    let new = told.changes(&mut screen.shown, "Tried").unwrap();
+    assert!(names(&new).contains(&"It is 1".to_owned()));
+    assert!(new.nodes.len() < all.nodes.len() / 2);
+    assert!(told.changes(&mut screen.shown, "Tried").is_none());
+
+    folder.write(&LIST.replace("height: 200px", "hight: 200px"));
+    screen.read();
+    let wrong = names(&told.changes(&mut screen.shown, "Tried").unwrap());
+    assert!(
+        wrong.contains(&"There is a mistake".to_owned()),
+        "{wrong:?}"
+    );
+    assert!(
+        !wrong.contains(&"Add".to_owned()),
+        "the program is behind it"
+    );
+    screen.key(NamedKey::Escape, "");
+    screen.pass(1000.0);
+    let again = names(&told.changes(&mut screen.shown, "Tried").unwrap());
+    assert!(again.contains(&"Add".to_owned()) && again.contains(&"It is 1".to_owned()));
 }
 
 #[test]
@@ -434,6 +575,30 @@ fn all_files_of_a_program_are_watched() {
     assert!(screen.has("mistake"));
 }
 
+/// Nothing in the code changes, only what its words look like.
+#[test]
+fn a_font_is_there_as_soon_as_its_file_is() {
+    let main = "export component App {\n  Text(\"Wide\", font: Font(family: \"Source Sans 3\", size: 40px, line: 48px))\n}\n";
+    let folder = Folder::new("fonts", main);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    let before = screen.pixels.clone();
+    let own = folder.0.join("fonts/any name.ttf");
+    fs::create_dir_all(own.parent().unwrap()).unwrap();
+    let font = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../spec/assets/fonts/SourceSans3-Black.ttf"
+    );
+    fs::copy(font, &own).unwrap();
+    screen.read();
+    assert!(
+        before != screen.pixels,
+        "the font of the package isn't used"
+    );
+    fs::remove_file(own).unwrap();
+    screen.read();
+    assert!(before == screen.pixels, "a font stays without its file");
+}
+
 #[test]
 fn a_picture_that_was_missing_corrects_the_program() {
     let main = "export component App {\n  Column {\n    Text(\"Covers\")\n    Image(asset(\"covers/one.png\"), label: \"One\")\n  }\n}\n";
@@ -452,3 +617,5 @@ fn a_picture_that_was_missing_corrects_the_program() {
     screen.read();
     assert!(screen.has("There is a mistake"));
 }
+
+mod windows;

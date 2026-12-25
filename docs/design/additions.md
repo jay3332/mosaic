@@ -641,7 +641,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 - A lambda with as many parameters as the tuple that it gets has parts takes it apart: `.filter((i, name) => …)` (32).
 - Where a `View` is expected, `{ … }` is a view, for every argument and not only for `children`: `actions: { Button(…) … }` (68).
-- `direction` can be read everywhere, like `dark` (36). `clock.utc_offset(at:)` can too, and views follow it when the person travels (31).
+- `direction` can be read everywhere, like `dark` (36). As an argument, `direction: .right_to_left` turns a view with all that is in it, and what is inside reads that one. `clock.utc_offset(at:)` can too, and views follow it when the person travels (31).
 - `inert: true` takes a view and all in it out of everything but the layout and the picture: no presses, no focus, not in the tree for screen readers. Like `inert` in HTML (24).
 - `Drag.claimed`: the drag has taken the press, so no click will follow (34).
 - `focus.back()`: to where the focus was before this component took it (43).
@@ -737,7 +737,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Sticky views (36, 37) | They lie above their siblings, unless these have a larger `z`. What they cover doesn't count as visible when something is scrolled into view | Nobody wants to see lines through a heading |
 | Going to a place (39) | An address with `#part` scrolls to the view with this `id`, so that it is at the top, below what sticks there. `focus.to` scrolls as little as possible, as before | |
 | Layers (L 5, L 6, L 20) | A layer that belongs to a view stays 8px away from the edges of the window, if there is room. It begins with the looks of texts of the window, not with those around the place where it is written. It grows out of its anchor: `transform_origin` that nobody has set is the corner or the middle of the edge that touches the anchor | The library had to repair each of these in four places |
-| Lengths from the own size (59) | A length that is made from `self.width` counts like a percentage: for the natural width as if it weren't there, for the least width as 0. The same for heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
+| Lengths from the own size (59) | A component that uses `self.width` counts for the widths around it as if it showed nothing, only with its padding, border and limits. The same for `self.height` and heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
 | `min_height` where space is unlimited (60) | What fills in a `Scroll` is at least as high as its content needs. `min_height` can only add to that. The same sideways | "At least" must not hide the end of a page. In CSS it is the same |
 | Weights in a row as wide as its content (L 12) | Its natural width is the largest `natural width / weight` of the children that fill, times all their weights, and the others beside it | Two halves of equal width need twice the wider one |
 | Limits (72, L 14) | `min_width` and the others also take percentages. The larger limit gives way to the smaller one: `min_width: 256px, max_width: 100%` is "256px, but never more than there is" | It changes the case where both are set and contradict each other. Until now the least size won, and nobody has asked for that |

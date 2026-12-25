@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Collects the codes of diagnostics that the crates and the design use, for appendix C.
+"""Collects the codes of diagnostics that the crates use, for appendix C.
 
-    python3 spec/diagnostics.py            writes spec/src/generated/codes.typ and says how the three sources differ
+    python3 spec/diagnostics.py            writes spec/src/generated/codes.typ and says how the crates, the chapters and the design differ
     python3 spec/diagnostics.py --check    fails when that file isn't what the sources give
 
 A code is used by the crates where a diagnostic is made: in `Diagnostic::error("…"`, `::warning(` and `::new(`, and in
-calls of functions that pass their parameter `code` on to these. Tests don't count. The design uses a code where it is
-written in backticks and its first part is that of a known code, or where it stands alone in parentheses or after "error". What a code means comes from `CODES` in
-crates/mosaic_*/src/codes.rs, and from the entries in crates/mosaic_check/src/codes/.
+calls of functions that pass their parameter `code` on to these. Tests don't count. What a code means comes from `CODES` in
+crates/mosaic_*/src/codes.rs, and from the entries in crates/mosaic_check/src/codes/. Something without a meaning there isn't a code
+of a diagnostic, but a warning of a running program, or a name such as `self.width`.
+The design uses a code where it is written in backticks and its first part is that of a known code, or where it stands alone in
+parentheses or after "error". Only what this prints has these: many of them are planned, or names of something else.
 """
 
 import argparse
@@ -49,7 +51,7 @@ def in_crates():
         for name, params in re.findall(r"\bfn (\w+)(?:<[^>(]*>)?\(([^)]*)\)", text):
             names = [p.split(":")[0].strip().removeprefix("mut ") for p in params.split(",") if p.strip()]
             names = [n for n in names if n not in ("self", "&self", "&mut self")]
-            if "code" in names and "Diagnostic" != name:
+            if "code" in names:
                 helpers[name] = names.index("code")
     found = {}
     skip = r"(?:\s|//[^\n]*\n)*"
@@ -66,7 +68,9 @@ def in_crates():
             if f"{name}(" not in text:
                 continue
             before = rf"(?:[^,()\"]*,){{{index}}}" if index else ""
-            uses += [("error", code) for code in re.findall(rf'\b{name}\({before}{skip}"({CODE})"', text)]
+            # `Diagnostic::warning` is one of them.
+            severity = "warning" if name == "warning" else "error"
+            uses += [(severity, code) for code in re.findall(rf'\b{name}\({before}{skip}"({CODE})"', text)]
         for severity, code in uses:
             entry = found.setdefault(code, {"severity": set(), "crates": set()})
             entry["severity"].add(severity)
@@ -106,7 +110,7 @@ def in_design(known):
     for path in sorted((ROOT / "docs/design").glob("*.md")):
         text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
         for code in re.findall(rf"`({CODE})`", text):
-            if code not in MEMBERS and code.split(".")[1] not in ("md", "mos") and (code.split(".")[0] in groups or f"(`{code}`)" in text or f"error `{code}`" in text):
+            if code not in MEMBERS and code.split(".")[1] not in ("md", "mos", "rs") and (code.split(".")[0] in groups or f"(`{code}`)" in text or f"error `{code}`" in text):
                 found.setdefault(code, set()).add(path.name)
     return found
 
@@ -128,20 +132,17 @@ def generate():
     errors, stops = in_text()
     known = errors | stops | set(crates) | set(texts)
     design = in_design(known)
-    others = sorted((set(crates) | set(design)) - errors - stops)
+    others = sorted((set(crates) & set(texts)) - errors - stops)
     lines = [
-        "// Made by spec/diagnostics.py from crates/ and docs/design.",
+        "// Made by spec/diagnostics.py from crates/.",
         "// Don't edit: run `python3 spec/diagnostics.py`.",
         "",
         "/// Codes without a rule in the chapters: code, whether it is a warning, what it means.",
         "#let other-codes = (",
     ]
     for code in others:
-        severity = crates.get(code, {"severity": {"error"}})["severity"]
-        meaning = texts.get(code, "")
-        if code not in crates:
-            meaning = f"Only in the design, in `{'`, `'.join(sorted(design[code]))}`, for something that this text doesn't cover."
-        lines.append(f'  ("{code}", {str(severity == {"warning"}).lower()}, [{prose(meaning)}]),')
+        is_warning = crates[code]["severity"] == {"warning"}
+        lines.append(f'  ("{code}", {str(is_warning).lower()}, [{prose(texts[code])}]),')
     lines += [")", ""]
     report = {
         "in the crates, without a rule": sorted(set(crates) - errors - stops),

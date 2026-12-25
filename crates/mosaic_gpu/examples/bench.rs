@@ -407,13 +407,11 @@ impl<'a> Painters<'a> {
                 }
                 r.device().submit();
                 let commands = since(start);
-                let card = match &self.timer {
-                    Some(timer) => timer.wait(),
-                    None => {
-                        finish(r, self.target);
-                        None
-                    }
-                };
+                let ask = || self.timer.as_ref().and_then(Timer::wait);
+                let card = ask().or_else(|| {
+                    finish(r, self.target);
+                    ask()
+                });
                 if i >= FIRST {
                     times.commands.add(commands);
                     times.whole.add(since(start));
@@ -538,7 +536,7 @@ fn once(how: &str, screen: Screen) -> Result<(), String> {
         // What another thread does, and then what the thread that paints does.
         let start = Instant::now();
         let prepared = (how == "prepared").then(|| {
-            let work = || Prepared::new(true, &AtomicBool::new(false));
+            let work = || Prepared::new(None, true, &AtomicBool::new(false));
             std::thread::scope(|s| s.spawn(work).join())
         });
         steps.push(since(start));

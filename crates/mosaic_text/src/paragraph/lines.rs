@@ -100,8 +100,9 @@ pub(super) struct Fragment {
 }
 
 impl Run {
-    /// Some characters of it on a line.
+    /// Some characters of it on a line. Their glyphs have to be in the order that the level asks for.
     fn fragment(&self, chars: Range<u32>, glyphs: (u32, u32), extra: bool, level: u8) -> Fragment {
+        let rtl = level % 2 == 1;
         Fragment {
             start: chars.start,
             end: chars.end,
@@ -111,11 +112,16 @@ impl Run {
             width: 0.0,
             style: self.style,
             font: self.font,
-            rtl: self.rtl(),
-            simple: self.simple,
+            rtl,
+            simple: self.simple && !rtl,
             level,
             kind: self.kind,
         }
+    }
+
+    /// True if characters of it are read the other way on a level, as spaces at the end of a line can be.
+    fn is_turned(&self, level: u8) -> bool {
+        (self.level ^ level) & 1 == 1
     }
 }
 
@@ -525,15 +531,23 @@ impl Paragraph {
     /// Finds the height and the baseline of a line whose fragments are in place.
     fn finish_line(&self, block: usize, start: u32, cut: &Cut, first: usize, top: f32) -> Line {
         let b = &self.blocks[block];
+        let hard = cut.end >= b.len();
         let (mut above, mut below) = (self.looks[0].above, self.looks[0].below);
         let usual = self.looks[0].text.line;
-        for f in &self.fragments[first..] {
-            let look = &self.looks[f.style as usize];
+        let mut count = |style: u16| {
+            let look = &self.looks[style as usize];
             // Another font has its baseline elsewhere. That alone doesn't make lines uneven.
             if look.text.line > usual {
                 above = above.max(look.above);
                 below = below.max(look.below);
             }
+        };
+        for f in &self.fragments[first..] {
+            count(f.style);
+        }
+        // A line break is on the line that it ends.
+        if hard && b.newline != 0 {
+            count(b.newline_style);
         }
         Line {
             block: block as u32,
@@ -542,7 +556,7 @@ impl Paragraph {
             ink: cut.ink,
             first: b.start,
             fragments: (first as u32, self.fragments.len() as u32),
-            hard: cut.end >= b.len(),
+            hard,
             rtl: self.shaped(block).base == 1,
             stretch: 0.0,
             x: 0.0,
@@ -721,12 +735,8 @@ impl Paragraph {
             let tail = if ellipsis { Tail::Ellipsis } else { Tail::None };
             // Not "word …" but "word…". Otherwise, spaces after the last character hang.
             let b = &self.blocks[block];
-            let (ink, end) = if ellipsis {
-                let ink = b.trim(from, end);
-                (ink, ink)
-            } else {
-                (end, b.skip_spaces(end))
-            };
+            let ink = b.trim(from, end);
+            let end = if ellipsis { ink } else { b.skip_spaces(end) };
             let (fragments, extra) = (self.fragments.len(), self.extra.len());
             let width = self.place_in(db, block, from, ink, end, tail, limit);
             if width <= limit || ink <= least {
@@ -959,12 +969,19 @@ impl Paragraph {
         } else {
             glyphs_of(glyphs, run.rtl(), from..to)
         };
-        let glyphs = (
+        let mut glyphs = (
             run.glyphs.0 + glyphs.start as u32,
             run.glyphs.0 + glyphs.end as u32,
         );
+        let turned = run.is_turned(level);
+        if turned && let Some(shaped) = &self.blocks[block].shaped {
+            let first = self.extra.len() as u32;
+            let kept = &shaped.glyphs[glyphs.0 as usize..glyphs.1 as usize];
+            self.extra.extend(kept.iter().rev());
+            glyphs = (first, self.extra.len() as u32);
+        }
         self.fragments
-            .push(run.fragment(from..to, glyphs, false, level));
+            .push(run.fragment(from..to, glyphs, turned, level));
         self.reshape(db, block, run, to..end, on, level);
     }
 
@@ -993,9 +1010,13 @@ impl Paragraph {
             let glyphs = &mut self.extra[first as usize..];
             signs::narrow(&shaped.signs, glyphs, run.rtl(), &range, &on.line, on.half);
         }
+        let turned = run.is_turned(level);
+        if turned {
+            self.extra[first as usize..].reverse();
+        }
         let glyphs = (first, self.extra.len() as u32);
         self.fragments.push(Fragment {
-            simple,
+            simple: simple && !turned,
             ..run.fragment(range, glyphs, true, level)
         });
     }

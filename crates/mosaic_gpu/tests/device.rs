@@ -10,7 +10,7 @@ mod textures;
 
 use mosaic_gpu::device::{
     Attribute, BufferKind, Cull, Depth, Draw, Edge, Filter, Format, Layout, Mix, Pass,
-    PipelineInfo, Primitive, Shader, TextureInfo,
+    PipelineInfo, Primitive, Shader, Spirv, TextureInfo,
 };
 use mosaic_gpu::{Device, Load, Target};
 use mosaic_paint::IRect;
@@ -23,10 +23,19 @@ const ALL: IRect = IRect {
     bottom: SIZE as i32,
 };
 
+/// The shaders of these tests as `ci/spirv.py` has packed them, and which of them these are.
+const fn words(vertices: usize, pixels: usize) -> Spirv<'static> {
+    Spirv::Packed(include_bytes!("shaders/packed.spv"), vertices, Some(pixels))
+}
+
 /// x, y and z go from -1 to 1. Up is up, and small z is near.
 const SPACE: Shader = Shader {
-    glsl: SPACE_GLSL,
+    glsl: [
+        concat!("#define GL\n", include_str!("shaders/space.vert")),
+        include_str!("shaders/space.frag"),
+    ],
     metal: &[SPACE_METAL],
+    spirv: words(0, 1),
 };
 
 const SPACE_METAL: &str = "
@@ -44,24 +53,13 @@ const SPACE_METAL: &str = "
          return in.tint * n.u[0];
      }";
 
-const SPACE_GLSL: [&str; 2] = [
-    "layout(location = 0) in vec3 at;
-     layout(location = 1) in vec4 color;
-     layout(location = 2) in vec2 offset;
-     out vec4 tint;
-     void main() {
-         tint = color;
-         gl_Position = vec4(at + vec3(offset, 0.0), 1.0);
-         gl_Position.y *= -target.z;
-     }",
-    "in vec4 tint;
-     out vec4 result;
-     void main() { result = tint * u[0]; }",
-];
-
 const FULL: Shader = Shader {
-    glsl: FULL_GLSL,
+    glsl: [
+        include_str!("shaders/full.vert"),
+        include_str!("shaders/full.frag"),
+    ],
     metal: &[FULL_METAL],
+    spirv: words(2, 3),
 };
 
 const FULL_METAL: &str = "
@@ -79,25 +77,11 @@ const FULL_METAL: &str = "
          return t.sample(s, in.uv * n.u[0].z) * n.u[0].w;
      }";
 
-const FULL_GLSL: [&str; 2] = [
-    "out vec2 uv;
-     void main() {
-         uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-         gl_Position = place(uv * u[0].xy);
-     }",
-    "in vec2 uv;
-     out vec4 result;
-     void main() { result = texture(t0, uv * u[0].z) * u[0].w; }",
-];
-
 /// White if the third number is negative, also if it is a zero.
 const SIGN: Shader = Shader {
-    glsl: [
-        FULL_GLSL[0],
-        "out vec4 result;
-         void main() { result = vec4(floatBitsToInt(u[0].z) < 0); }",
-    ],
+    glsl: [FULL.glsl[0], include_str!("shaders/sign.frag")],
     metal: &[SIGN_METAL],
+    spirv: words(4, 5),
 };
 
 const SIGN_METAL: &str = "
@@ -402,14 +386,10 @@ fn ways_to_mix() {
 /// Covers everything, from the right if `u[0].z` says so, in a color that tells which side is seen.
 const SIDES: Shader = Shader {
     glsl: [
-        "void main() {
-             vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-             p.x = abs(u[0].z - p.x);
-             gl_Position = place(p * u[0].xy);
-         }",
-        "out vec4 result;
-         void main() { result = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }",
+        include_str!("shaders/sides.vert"),
+        include_str!("shaders/sides.frag"),
     ],
+    spirv: words(6, 7),
     metal: &["
          vertex float4 vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
              float2 p = float2(i & 1, i >> 1);
@@ -528,10 +508,11 @@ fn what_is_wrong_with_a_shader() {
         let error = r.device().pipeline(&PipelineInfo {
             shader: Shader {
                 glsl: [
-                    FULL_GLSL[0],
+                    FULL.glsl[0],
                     "out vec4 result;\nvoid main() { result = nonsense; }",
                 ],
                 metal: &["fragment float4 fragment_main() { return nonsense; }"],
+                spirv: Spirv::None,
             },
             layouts: &[],
             primitive: Primitive::Strip,
@@ -541,7 +522,13 @@ fn what_is_wrong_with_a_shader() {
             format: Some(Format::Rgba8),
             samples: 1,
         });
-        assert!(error.is_err_and(|e| e.contains("nonsense")));
+        // The device for Vulkan doesn't read texts.
+        let right = if common::is_vulkan() {
+            "no words"
+        } else {
+            "nonsense"
+        };
+        assert!(error.is_err_and(|e| e.contains(right)));
     })
     .unwrap();
 }
@@ -768,11 +755,11 @@ fn an_empty_buffer_is_harmless() {
     .unwrap();
 }
 
-/// Metal ends the program if it is asked for one of these.
-#[cfg(target_vendor = "apple")]
+/// Metal ends the program if it is asked for one of these, and with Vulkan anything may happen. OpenGL refuses them itself.
 #[test]
 fn impossible_textures_are_refused() {
-    let Some(gpu) = common::gpu() else {
+    let is_asked = cfg!(target_vendor = "apple") || common::is_vulkan();
+    let Some(gpu) = common::gpu().filter(|_| is_asked) else {
         return;
     };
     gpu.with_renderer(|r| {
@@ -890,6 +877,114 @@ fn what_is_gone_is_left_out() {
             [0; (SIZE * SIZE) as usize]
         );
         assert_eq!(d.read(there, ALL), [0xff00_ff00; (SIZE * SIZE) as usize]);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+/// A mesh or a shadow that is gone takes no memory, although the pipelines and pictures that used it last are still there.
+#[test]
+fn memory_is_given_back_at_once() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    if !gpu.info().software || common::resident() == 0 {
+        return common::left_out("only software has everything in the memory of the process");
+    }
+    const PART: u32 = 1 << 20;
+    const PARTS: u32 = 160;
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let color = d.texture(&info(Format::Rgba8, 1));
+        let pipelines = [0, 1].map(|_| {
+            d.pipeline(&PipelineInfo {
+                shader: SPACE,
+                layouts: &[Layout {
+                    stride: 36,
+                    instances: false,
+                    attributes: &[
+                        (Attribute::Float(3), 0),
+                        (Attribute::Float(4), 12),
+                        (Attribute::Float(2), 28),
+                    ],
+                }],
+                primitive: Primitive::Triangles,
+                mix: Mix::Replace,
+                depth: Depth::Ignore,
+                cull: Cull::None,
+                format: Some(Format::Rgba8),
+                samples: 1,
+            })
+            .unwrap()
+        });
+        let part = vec![0; PART as usize];
+        let [large, small] = [PARTS, 1].map(|n| {
+            let buffer = d.buffer(BufferKind::Vertices, n * PART);
+            for i in 0..n {
+                d.write_buffer(buffer, i * PART, &part);
+            }
+            buffer
+        });
+        let draw = |d: &mut dyn Device, i: usize, buffer| {
+            d.begin(&pass(color, Load::Clear(RED), ALL));
+            d.draw(&Draw {
+                pipeline: pipelines[i],
+                uniforms: &[[1.0; 4]],
+                textures: &[],
+                buffers: &[(buffer, 0)],
+                indices: None,
+                clip: ALL,
+                count: 3,
+                instances: 1,
+            });
+            d.end();
+            d.read(Target::Texture(color), CORNER);
+        };
+        let is_free = |before: usize| {
+            let now = common::resident();
+            println!("{before} kB, then {now}");
+            now + 100_000 < before
+        };
+        draw(d, 0, large);
+        draw(d, 1, small);
+        let before = common::resident();
+        d.free_buffer(large);
+        draw(d, 1, small);
+        assert!(is_free(before), "vertices");
+
+        // 144 MB each.
+        let far = d.texture(&TextureInfo::new(6000, 6000, Format::Depth));
+        let picture = d.texture(&TextureInfo::new(6000, 6000, Format::Rgba8));
+        let all = IRect::new(0, 0, 6000, 6000);
+        d.begin(&Pass {
+            depth: Some(far),
+            ..pass(picture, Load::Clear(RED), all)
+        });
+        d.end();
+        d.read(Target::Texture(picture), CORNER);
+        draw(d, 1, small);
+        let before = common::resident();
+        d.free_texture(far);
+        draw(d, 1, small);
+        assert!(is_free(before), "distances");
+        // The picture can still be used, with other distances and without.
+        let other = d.texture(&TextureInfo::new(6000, 6000, Format::Depth));
+        for depth in [None, Some(other), None] {
+            d.begin(&Pass {
+                depth,
+                ..pass(picture, Load::Clear(GREEN), all)
+            });
+            d.end();
+            let pixels = d.read(Target::Texture(picture), CORNER);
+            assert!(pixels.iter().all(|p| *p == 0xff00_ff00));
+        }
+        for texture in [color, picture, other] {
+            d.free_texture(texture);
+        }
+        d.free_buffer(small);
+        for pipeline in pipelines {
+            d.free_pipeline(pipeline);
+        }
         assert_eq!(d.check(), None);
     })
     .unwrap();

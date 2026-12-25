@@ -47,7 +47,7 @@ const ON_MACHINES: [&str; 2] = ["float.multiply_add", "float32.multiply_add"];
 
 /// Makes intrinsics of functions that the backend has, instead of their bodies.
 pub fn leave_to_machine(program: &mut Program) {
-    for func in &mut program.funcs {
+    for func in program.funcs.iter_mut() {
         if ON_MACHINES.contains(&func.name.as_str()) {
             func.body = FuncBody::Intrinsic(func.name);
         }

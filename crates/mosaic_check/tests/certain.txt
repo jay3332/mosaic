@@ -20,6 +20,7 @@ context.not_consumed: let `…` use `…`
 event.unknown: use `…`
 explore.target: use `…`
 function.missing_return: return it
+gesture.claim: call it
 gesture.claim: call it in a lambda
 import.unknown_item: import it from `…`
 import.unused: remove `…` from the import
@@ -33,6 +34,7 @@ match.always: write a comma
 match.missing_dot: add the dot
 match.pattern_type: leave out the case
 match.payload: leave out the parentheses, which matches any payload
+name.not_a_value: write `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: leave out `…`

@@ -48,7 +48,7 @@ Most views are one element. A few are two or three: text that is cut or has a `t
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
-.limit > *:empty { display: none; }
+.limit > .B:empty { display: none; }
 .cl { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
@@ -80,6 +80,7 @@ Most views are one element. A few are two or three: text that is cut or has a `t
 /* Widths. */
 .R > .m { flex: 0 1 auto; }
 .R > .w { flex-shrink: 0; }
+.rel > .w { flex-grow: 1; }
 .fx { --fx: 1; }
 .fy { --fy: 1; }
 .R > .fx { flex: var(--fx) 1 0%; }
@@ -163,7 +164,7 @@ canvas:not(.pic) { contain: size; }
 .C:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .pic:not(.w, .hx, .as) { width: 100%; }
 
 /* Layers. --gx and --gy are what stays free at the edges of the window, --aw and --ah the size that percentages are of. */
-.L { position: fixed; inset-block: 0 auto; inset-inline: 0 auto; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
+.L { position: fixed; inset: 0 auto auto 0; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
 .L { width: max-content; max-width: calc(100% - var(--gx)); max-height: calc(100% - var(--gy)); }
 .L.lx { width: 100%; }
 .L.ly { height: 100% !important; }
@@ -196,6 +197,7 @@ Words used in the tables:
 - An `Image` **covers** when its height is `.fill` or `%`.
 - The **frame** is padding and border together, along one axis. For a `Scroll`, whose padding is inside of what scrolls, it is the border alone.
 - px in `width` and `height` of an `Icon` are those of its drawing. **Add the frame first.** All tables here mean the sum.
+- A view **goes by its width** when it is the root view of a component that uses `self.width`, also through calls. What it shows has no say in that width. An `Image` or `Icon` needs an element around it for that, which has the width and is the root then.
 - *Content fills x*, *content fills y*, *content holds a scroll* and *can be cut short* are explained under [What a view says about its content](#what-a-view-says-about-its-content). The content of a vertical `Scroll` holds one: itself.
 
 **Width.** The first line that applies:
@@ -203,7 +205,7 @@ Words used in the tables:
 | `width` | and | Classes | Values |
 |---|---|---|---|
 | own | height is px, `Image` without `aspect` | `w wr` | `width: max-content` with `min_width` in a `Box` or `Grid` |
-| own | height is px, has a ratio | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`. An `Icon` without `aspect` has `width: H - Y + X` |
+| own | height is px, has a ratio, and it doesn't go by its width | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`. An `Icon` without `aspect` has `width: H - Y + X` |
 | own | `Icon` | `w` | `width:` its size plus the frame |
 | own | `Image` that covers | `fx` | |
 | `.auto` | content fills x | `fx` | |
@@ -251,6 +253,8 @@ Words used in the tables:
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
+| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along. A `Grid` also has `contain-intrinsic-inline-size: 0px`, or the lengths among its `columns` would still count. Not for a `<canvas>`: the style sheet gives it `contain: size` |
+| It goes by its height and is in a `Column` or `Scroll` | | `flex-basis: 0px`, because the `0%` of the style sheet is the height of the content where nothing around has a height, and `min-height: 0px` without a `min_height` |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
 | Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 
@@ -271,6 +275,8 @@ Words used in the tables:
 | `.bottom_start` `.bottom` `.bottom_end` | `start` `center` `end` | `end` | `end` |
 
 `normal` stretches like `stretch`, but not pictures. For `align_self: .stretch`, an `Image` or `Icon` needs `--ay: start`, and `--ax: start` with `wr`. An `Image` with `aspect` whose width is `.auto` and height its own needs `width: auto`. A `<canvas>` needs `--ay: stretch`.
+
+In a `Scroll`, `safe center` and `safe end` take the place of `center` and `end`, because nobody can scroll to what is before the start of the content.
 
 ### Containers
 
@@ -367,7 +373,7 @@ An `Icon` of two elements that fills or is filled along a `Row`, `Flow` or horiz
 
 ### Text and its directions
 
-There are two directions: that of the page, and that of a text ([chapter 12](../../spec/src/chapters/12-text.typ)). The page has `dir="rtl"` on `<html>` or it doesn't, and that decides where children, padding and the lines of a text begin. A text runs as its first letter does, on every page: "+12%" and "Hello!" look the same everywhere.
+There are two directions: that of the page, and that of a text ([chapter 12](../../spec/src/chapters/12-text.typ)). The page has `dir="rtl"` on `<html>` or it doesn't, a view with a `direction` has a `dir` of its own, and that decides where children, padding and the lines of a text begin. A text runs as its first letter does, on every page: "+12%" and "Hello!" look the same everywhere.
 HTML knows only one direction for both, so a few rules take them apart.
 
 | Where | CSS | What it does |
@@ -387,7 +393,16 @@ Three custom properties say what a page that runs from the right has the other w
 [dir=rtl] [dir=ltr] { --dir: 1; --start: left; --end: right }
 ```
 
-What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
+In a program in which a view can have a `direction`, these say again on which side its lines begin, because `text-align` is inherited as the side that it was further out:
+
+```css
+[dir=ltr] { text-align: var(--al, left); text-align-last: var(--ll, auto) }
+[dir=rtl] { text-align: var(--ar, right); text-align-last: var(--lr, auto) }
+```
+
+`--al` and `--ar` are what the nearest `text_align` is in both directions, and `--ll` and `--lr` the same for the last line. Without a `text_align` anywhere they are left out, and `--ll` and `--lr` without `.justify`. A token for `text_align` that is `.start` or `.end` in one theme and something else in another one keeps the side that it has around the part, because a custom property is worked out where the theme begins. So does one for `transform_origin`.
+
+What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test or a view sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
 
 The margins of an `<input>` with a `text_direction` are the only ones that need more thought: `margin-inline-start` is on the side where *its* lines begin, and the padding that it covers is on the sides of the *page*. If `pad_start` and `pad_end` are `S` and `E`, and `D` is 1 for a text from the left and -1 for one from the right:
 
@@ -408,9 +423,11 @@ Lines have these rules besides:
 | `font` of a `Span` whose `line` is higher | nothing more |
 | `font` of a `Span`, where it isn't known which is higher | `line-height: clamp(0px, (20px - 1lh) * 1e5, 20px)` for a line of 20px. In `line-height`, `1lh` is a line of the element around it, so this is 0 or 20px |
 
-**Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline-start`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
+**Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
 
 - In CSS the content of the element is empty, so its widths are given to it: `display: grid; grid-template-columns: minmax(Lpx, Npx)`. `N`, the natural width, is what `arrange` returns with unlimited width, or the natural width of the widest child when that is unlimited too. `L` is the least width of the widest child, or 0 with `clip`.
+- To find out how wide a child wants to be, it gets `width: max-content` for a moment. One with `w` has a width of its own, and nothing is written over that. `arrange` reads that from `flex-grow`, which does nothing in a grid. A width or height in `%`, or a weight, isn't written for a child here, because a custom layout gives no size that it could be a part of: `w` is always a length.
+- A size of its own can change, and is then in the `style` of the element, where `arrange` writes too. So what `arrange` writes is `!important`, and everything else there is from the program.
 - Children that aren't placed get `visibility: hidden` and no size.
 - The height is what `arrange` returns with that width and unlimited height, or the natural height of the highest child when that is unlimited too. Then it runs once more with this height.
 - A custom layout has no baseline, and its children say nothing about filling or scrolling.
@@ -498,7 +515,7 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 | all others | | |
 
 - `--aw` and `--ah` are what percentages in `width` and `height` are of. The style sheet sets them to the window without that space. For the anchors that refer to the parent, and only for those, the script sets them to the size of the parent in px before it measures the layer.
-- The script also sets `inset-inline-start` and `inset-block-start`, as `mosaic_layout::place_layer` finds them: beside the parent, on the other side when it doesn't fit and there is more room, and inside the window. They have no influence on the size.
+- The script also sets `left` and `top`, as `mosaic_layout::place_layer` finds them: beside the parent, on the other side when it doesn't fit and there is more room, and inside the window. They have no influence on the size.
 - An element with `popover`, or a `<dialog>`, needs a rule that hides it while it is closed, as `.C` wins over the browser's: `[popover]:not(:popover-open, :modal) { display: none }`.
 
 ## What a view says about its content
@@ -518,11 +535,13 @@ An `.auto` size may act as `.fill`, and views that hold a `Scroll` or are cut ma
 | `Scroll(axis: .both)` | no | no | yes |
 | anything else | no | no | no |
 
+The content of a view that goes by its width fills x, whatever it is.
+
 **About the view** itself, as its parent sees it. The main axis of the parent is x for `Row`, `Flow` and a horizontal `Scroll`, both for `Box` and `Grid`, and y for the others. *Filled x* and *filled y* mean that `fill` is set and applies to that axis.
 
 | Fact | True when |
 |---|---|
-| Fills x | filled x, or width `.fill`, or width `.auto` and its content fills x — but not when it has a ratio and its height is px |
+| Fills x | filled x, or width `.fill`, or width `.auto` and its content fills x — but not when it has a ratio and its height is px, unless it goes by its width |
 | Fills y | filled y, or height `.fill`, or height `.auto` and its content fills y — but not when it has a ratio |
 | Holds a scroll | its content holds one, and filled y or the height is neither px nor `%` nor own with a ratio |
 
@@ -532,6 +551,7 @@ An `Image` that covers, or is filled y, is different: it fills x only for a pare
 
 - It has `clip` and isn't an `Image` or `Icon`.
 - It is a `TextInput` with several lines.
+- It goes by its height: it is the root view of a component that uses `self.height`.
 - Its content holds a scroll.
 - It is a `Column`, `Layer` or `Scroll`, and a child whose height is neither px nor `%` nor own with a ratio can be cut short.
 - It is a `Row` or `Box`, and such a child can be, and gets its height from there: it fills y, holds a scroll, or has the height `.auto` and is stretched.
@@ -545,7 +565,8 @@ An `Image` that covers, or is filled y, is different: it fills x only for a pare
 - **A slot or a `for`** in a container whose size isn't `.auto` needs nothing, because the facts end there.
 - **`when` with conditions that CSS checks itself** (`hovered`, `window.width`) can't change classes. The rule contains what the style sheet says for the classes that the view would have, for the kind of the parent, and resets what it says for the ones it wouldn't. If that would change what the parent is told, the condition is checked in JavaScript instead.
 - **`self.hovered`**, `self.pressed` and `self.focused` ask about the outermost view of the component, so they are selectors in front of the class: `.c:hover .t { color: … }`, with `:active` and `:focus-within`, where `.c` is the class of that view in this component. `:hover` stands in `@media (hover: hover)`, as for `hovered`. That works for the look of views which the component writes itself, as long as no second instance of it can stand between `.c` and `.t`: a component that contains itself, also through a slot, needs `>` for each step, or the script. For values that decide which views there are, and in code, the script listens to `pointerenter`, `pointerleave`, `focusin` and `focusout` of the outermost element.
-- **Queries for `self.width`** need `container-type: inline-size`, which makes the natural and least width of the content 0. Use it only when nothing around the view asks for them: its width is px, or every container around it, up to one of a fixed width, stretches or fills. Otherwise use a `ResizeObserver`.
+- **`animate`** is a `transition` that names the properties of the view itself that change anywhere in the program. `all` would also move what only a browser can move (`z-index`, `aspect-ratio`), what is inherited from a view that changes at once, and what the script writes: the place of a layer, and where a `layout` puts a child and whether it hides it. The own `width` and `height` of a child of a `layout` change at once, because the same two properties say how large the `layout` makes it.
+- **Queries for `self.width`** need `container-type: inline-size`, which makes the natural and least width of the content 0. The layout does the same with every component that uses `self.width`, so queries give the same answer wherever it stands. A `ResizeObserver` is only for what CSS can't decide: which views there are, and code. Such a view needs `contain: inline-size` all the same, or its content would decide the width that it goes by.
 
 ## Properties and their CSS
 
@@ -607,7 +628,7 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`-webkit-line-clamp: 99999`.** Where lines aren't broken, `text-overflow` ends each of them with "…". In a `-webkit-box`, Chromium does that only for lines that `line-clamp` counts, and with `none` it counts none.
 - **`text-align: var(--start, left)`, not `match-parent`.** That would say the same without a custom property, but Chromium knows it only as `-webkit-match-parent`.
 
-All sides in the style sheet are logical, so the rest of a page from right to left needs nothing but `dir="rtl"`.
+All sides in the style sheet are logical, so the rest of a page from right to left needs nothing but `dir="rtl"`. Only layers go by `left` and `top`, because the script finds their place in the window.
 
 ## Where a browser differs
 
@@ -643,4 +664,4 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
   - Where the content of a `Scroll` scrolls itself and has padding: a width of `100%` with `aspect` is that without the padding.
 
 **Older versions.** The browsers of the last two years (since Chrome 131, Firefox 133, Safari 18.2) have everything that the style sheet uses except `field-sizing`, which came with Firefox 152 and Safari 26.2. Before, a script has to set the height of a `<textarea>` to that of its text: `scrollHeight` minus the padding, after setting it to `auto`.
-In still older ones, the first to be missing are `popover` (Chrome 114, Firefox 125, Safari 17) and `safe` in alignments (Chrome 115, Safari 17.6): without it the browser ignores the whole value, and `.center` and `.end` of `justify` do nothing.
+In still older ones, the first to be missing are `popover` (Chrome 114, Firefox 125, Safari 17) and `safe` in alignments (Chrome 115, Safari 17.6): without it the browser ignores the whole value, and `.center` and `.end` of `justify`, and of `align_self` in a `Scroll`, do nothing.

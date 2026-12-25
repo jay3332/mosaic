@@ -519,7 +519,7 @@ func g(b: Block) -> bool = b is .heading("a")
 >> call.arguments 7:75 `)`: `line` also needs `a: int`
 >>   3:13 `a`: declared here
 >> type.unknown_implied 7:79 `plain`: `Block` has nothing named `.plain`
->>   note: it has `.both`, `.heading`, `.line` and `.word`
+>>   note: it has `.line`, `.heading`, `.both` and `.word`
 >> name.not_a_value 7:86 `.word`: the case `word` of `Block` has a payload, so it needs one here
 >>   4:13 `text`: declared here
 >>   note: it takes `text: string`
@@ -780,7 +780,7 @@ func double(m: Meter) -> float = m * 2.0
 >> bind.type 16:32 `text`: this is a `History<string>`, and `value` is a `string`
 >>   fix (likely): bind its `value`: 16:36 `` -> `.value`
 >> type.operator 20:34 `m * 2.0`: `*` doesn't work between a `Meter` and a number
->>   note: what is in it is its `value`, as in `m.value`
+>>   fix (likely): use its `value`: 20:34 `m` -> `m.value`
 
 ## lengths and angles where a number is expected
 theme A { look { hue = 90deg } }

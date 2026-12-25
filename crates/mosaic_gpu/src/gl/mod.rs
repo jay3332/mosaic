@@ -34,8 +34,14 @@ pub struct Gl {
     info: Info,
     /// Whether it is OpenGL ES, and the version.
     embedded: bool,
+    /// What the driver needs before each text.
+    first: &'static str,
     version: (u32, u32),
     lost: bool,
+    /// Whether memory was asked for since errors were read last.
+    asked: bool,
+    /// The first error that [`Device::check`] hasn't told.
+    error: Enum,
     buffers: Slots<GlBuffer>,
     textures: Slots<GlTexture>,
     pipelines: Slots<GlPipeline>,
@@ -86,6 +92,8 @@ struct State {
     depth: Option<Depth>,
     cull: Option<(Cull, bool)>,
     scissor: Option<[Int; 4]>,
+    /// Whether windows have been painted on.
+    window: bool,
     /// The pass that is going on.
     pass: Option<Pass>,
 }
@@ -150,7 +158,8 @@ impl Gl {
     ///
     /// # Safety
     /// `find` must return null or a function of OpenGL by its name, for a context that is current now and whenever the
-    /// device is used or dropped.
+    /// device is used or dropped. The device remembers what is bound, so whoever else uses that context, such as a second
+    /// device, has to bind everything again afterwards.
     #[cfg(not(target_arch = "wasm32"))]
     pub unsafe fn load(find: &mut dyn FnMut(&CStr) -> *const c_void) -> Result<Self, String> {
         // SAFETY: the caller promises the same.
@@ -212,8 +221,11 @@ impl Gl {
             api,
             info: Info::default(),
             embedded: false,
+            first: "",
             version: (0, 0),
             lost: false,
+            asked: false,
+            error: 0,
             buffers: Slots::new(),
             textures: Slots::new(),
             pipelines: Slots::new(),
@@ -228,6 +240,7 @@ impl Gl {
                 depth: None,
                 cull: None,
                 scissor: None,
+                window: false,
                 pass: None,
             },
             #[cfg(not(target_arch = "wasm32"))]
@@ -248,11 +261,16 @@ impl Gl {
             return Err(format!("the driver is too old: {version}"));
         }
         (gl.embedded, gl.version) = (embedded, number);
+        #[cfg(not(target_arch = "wasm32"))]
+        if confuses_copies(&version) {
+            gl.first = "#define mo_more 1\n";
+        }
         let name = gl.text(c::RENDERER);
         let driver = format!("{}, {version}", gl.text(c::VENDOR));
         gl.info = Info {
             software: is_software(&name),
-            max_texture: gl.number(c::MAX_TEXTURE_SIZE).max(2048) as u32,
+            // Some have 32768, but nothing here paints further than this.
+            max_texture: gl.number(c::MAX_TEXTURE_SIZE).clamp(2048, 16384) as u32,
             float_targets: !embedded || gl.has("GL_EXT_color_buffer_float"),
             max_samples: gl.number(c::MAX_SAMPLES).max(1) as u32,
             window: Format::Rgba8,
@@ -263,6 +281,9 @@ impl Gl {
         gl!(gl.glPixelStorei(c::UNPACK_ALIGNMENT, 1));
         gl!(gl.glEnable(c::SCISSOR_TEST));
         gl!(gl.glDisable(c::DITHER));
+        // What went wrong before doesn't matter here.
+        gl.read_errors();
+        (gl.lost, gl.error) = (false, 0);
         Ok(gl)
     }
 
@@ -316,12 +337,12 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         } else {
             FRAGMENT
         };
-        let parts = [version, COMMON, help, text];
+        let parts = [version, self.first, COMMON, help, text];
         let texts = parts.map(|p| p.as_ptr().cast::<c_char>());
         let lengths = parts.map(|p| p.len() as Int);
         let shader = gl!(self.glCreateShader(kind));
-        // Four pointers to texts, with their lengths, which are copied.
-        gl!(self.glShaderSource(shader, 4, texts.as_ptr(), lengths.as_ptr()));
+        // Five pointers to texts, with their lengths, which are copied.
+        gl!(self.glShaderSource(shader, 5, texts.as_ptr(), lengths.as_ptr()));
         gl!(self.glCompileShader(shader));
         let mut ok = 0;
         gl!(self.glGetShaderiv(shader, c::COMPILE_STATUS, &raw mut ok));
@@ -446,6 +467,23 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         Err(String::from_utf8_lossy(&log).into_owned())
     }
 
+    /// Reads all errors, and keeps the first one for [`Device::check`].
+    fn read_errors(&mut self) {
+        self.asked = false;
+        // There may be several, but a lost context never stops to have them.
+        for _ in 0..16 {
+            let error = gl!(self.glGetError());
+            if error == 0 {
+                break;
+            }
+            // From then on nothing is certain, neither what is painted nor what is in textures.
+            self.lost |= error == c::OUT_OF_MEMORY;
+            if self.error == 0 {
+                self.error = error;
+            }
+        }
+    }
+
     fn use_program(&mut self, program: Name) {
         if self.state.program != program {
             self.state.program = program;
@@ -496,7 +534,10 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
     /// The framebuffer for painting on a target, and its size. Nothing if the texture is gone, because 0 would be the window.
     fn framebuffer(&mut self, target: Target) -> Option<(Name, (u32, u32))> {
         let texture = match target {
-            Target::Window(width, height) => return Some((0, (width, height))),
+            Target::Window(width, height) => {
+                self.choose_buffer();
+                return Some((0, (width, height)));
+            }
             Target::Texture(texture) => texture,
         };
         let t = self.textures.get(texture.0)?;
@@ -541,6 +582,22 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
             return Some((framebuffer, size));
         }
         Some((t.framebuffer, size))
+    }
+
+    /// Makes sure that painting on a window changes the picture that is shown next.
+    ///
+    /// OpenGL that isn't ES decides that when a context becomes current for the first time, which ours do without any
+    /// window. Then it is nothing, or the picture that is shown already, and stays so with every window.
+    fn choose_buffer(&mut self) {
+        if self.embedded || std::mem::replace(&mut self.state.window, true) {
+            return;
+        }
+        self.use_framebuffer(0);
+        gl!(self.glBindFramebuffer(c::READ_FRAMEBUFFER, 0));
+        let back = c::BACK_LEFT;
+        // SAFETY: as in `gl!`, with one enumeration to read.
+        unsafe { (self.api.glDrawBuffers)(1, &raw const back) };
+        gl!(self.glReadBuffer(c::BACK));
     }
 
     fn use_framebuffer(&mut self, name: Name) {
@@ -668,6 +725,18 @@ fn owned(text: *const c_char) -> String {
         .into_owned()
 }
 
+/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What `mosaic_shader` writes does something
+/// about it if `mo_more` is 1: see `aparts` in its `shape.rs`.
+#[cfg(not(target_arch = "wasm32"))]
+fn confuses_copies(version: &str) -> bool {
+    let Some((_, mesa)) = version.split_once("Mesa ") else {
+        return false;
+    };
+    let mut numbers = mesa.split(|c: char| !c.is_ascii_digit());
+    let [a, b, c] = [(); 3].map(|()| numbers.next().and_then(|n| n.parse().ok()).unwrap_or(0));
+    ((23, 1, 0)..=(26, 1, 4)).contains(&(a, b, c))
+}
+
 /// Whether a renderer of this name does its work on the processor.
 fn is_software(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
@@ -718,6 +787,10 @@ impl Device for Gl {
     }
 
     fn is_lost(&mut self) -> bool {
+        // Not each time, because a browser has to wait for another process.
+        if self.asked {
+            self.read_errors();
+        }
         if !self.lost
             && let Some(status) = self.api.glGetGraphicsResetStatus
         {
@@ -728,17 +801,8 @@ impl Device for Gl {
     }
 
     fn check(&mut self) -> Option<String> {
-        let mut first = 0;
-        // There may be several, but a lost context never stops to have them.
-        for _ in 0..16 {
-            let error = gl!(self.glGetError());
-            if error == 0 {
-                break;
-            }
-            if first == 0 {
-                first = error;
-            }
-        }
+        self.read_errors();
+        let first = std::mem::take(&mut self.error);
         (first != 0).then(|| format!("OpenGL error {first:#x}"))
     }
 
@@ -752,6 +816,7 @@ impl Device for Gl {
             c::STATIC_DRAW
         };
         gl!(self.glBufferData(target, size as isize, null(), usage));
+        self.asked = true;
         Buffer(self.buffers.add(GlBuffer { name, kind, size }))
     }
 
@@ -778,6 +843,9 @@ impl Device for Gl {
 
     fn free_buffer(&mut self, buffer: Buffer) {
         if let Some(b) = self.buffers.take(buffer.0) {
+            // The vertex array of a pipeline would keep its memory until something else is drawn with it.
+            let target = self.use_buffer(b.kind, b.name);
+            gl!(self.glBufferData(target, 0, null(), c::STATIC_DRAW));
             gl!(self.glDeleteBuffers(1, &raw const b.name));
             // Another buffer may get the same name.
             for p in self.pipelines.all.iter_mut().flatten() {
@@ -836,6 +904,7 @@ impl Device for Gl {
                 ));
             }
         }
+        self.asked = true;
         Texture(self.textures.add(GlTexture {
             name,
             info: *info,
@@ -903,12 +972,19 @@ impl Device for Gl {
             }
         }
         if t.info.format == Format::Depth {
-            // Framebuffers that aren't in use keep it alive. They must not take another one with the same name for it.
-            for other in self.textures.all.iter_mut().flatten() {
-                if other.depth == t.name {
-                    other.depth = Name::MAX;
+            // Framebuffers would keep its memory, and take another one with the same name for it.
+            let before = self.state.target;
+            for i in 0..self.textures.all.len() as u32 {
+                let other = Texture(NonZeroU32::MIN.saturating_add(i));
+                if let Some(o) = self.textures.get(other.0)
+                    && o.depth == t.name
+                {
+                    let framebuffer = o.framebuffer;
+                    self.use_framebuffer(framebuffer);
+                    self.attach_depth(other, None);
                 }
             }
+            self.use_framebuffer(before);
         }
     }
 
@@ -1253,6 +1329,31 @@ mod tests {
             "zink Vulkan 1.3(NVIDIA)",
         ] {
             assert!(!is_software(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn some_versions_confuse_copies() {
+        for version in [
+            "4.6 (Core Profile) Mesa 23.1.0",
+            "OpenGL ES 3.2 Mesa 23.2.1-1ubuntu3.1~22.04.4",
+            "OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5",
+            "4.6 (Compatibility Profile) Mesa 24.2.0-devel (git-7d6b4b1c3a)",
+            "4.6 (Core Profile) Mesa 26.1.4",
+        ] {
+            assert!(confuses_copies(version), "{version}");
+        }
+        for version in [
+            "3.3 (Core Profile) Mesa 23.0.4",
+            "4.6 (Core Profile) Mesa 26.1.5",
+            "OpenGL ES 3.2 Mesa 26.2.4-1ubuntu1~26.04.1",
+            "4.6.0 NVIDIA 580.159.04",
+            "OpenGL ES 3.2 V@0615.80",
+            "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+            "Mesa",
+            "",
+        ] {
+            assert!(!confuses_copies(version), "{version}");
         }
     }
 }

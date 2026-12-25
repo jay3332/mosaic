@@ -11,7 +11,7 @@ fn collect(folder: &Path, found: &mut BTreeSet<String>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect(&path, found);
-        } else if path.file_name().is_some_and(|n| n != "codes.rs") {
+        } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("codes.rs") {
             let text = std::fs::read_to_string(&path).unwrap();
             for part in text.split('"') {
                 let name = part

@@ -270,6 +270,10 @@ impl Element {
                 .and_then(known)
                 .filter(|_| !facts.takes_text || role != Some(R::TextField));
             out.is_stop = other_stop && !facts.takes_text;
+            // Chromium tells assistive technology of a picture without a name.
+            if facts.kind == NodeKind::Canvas && role.is_none() && !out.sets_role && !out.is_stop {
+                out.role = Some("none");
+            }
             return out;
         }
         if facts.kind == NodeKind::Layer {
@@ -337,9 +341,8 @@ impl Element {
                 let level = facts.level.unwrap_or(2);
                 out.tag = ["h1", "h2", "h3", "h4", "h5", "h6"][level as usize - 1];
             }
-            Some(R::List) if inside.is_list && !is_text => {
-                (out.tag, out.role) = ("ul", None);
-            }
+            // Without bullets, Safari takes a `<ul>` for a list only if its role says so too.
+            Some(R::List) if inside.is_list && !is_text => out.tag = "ul",
             Some(R::ListItem) => out.can_be_item = true,
             Some(R::Main) => (out.tag, out.role) = ("main", None),
             Some(R::Navigation) => (out.tag, out.role) = ("nav", None),

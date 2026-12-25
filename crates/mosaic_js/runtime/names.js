@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
 ];
 
 /**
@@ -17,6 +17,7 @@ export const reserved = 'x y z r d x1 x2 y1 y2 cx cy dx dy rx ry fx fy fr k1 k2 
 export const parts = {
   SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
   THEME: 'code that reads values of the theme in force (`startThemes`)',
+  WAYS: 'views with a `direction` of their own',
   DIRECTION: 'texts in several languages, one of which is written from right to left',
   TASKS: 'async functions (`start`)',
   WATCH: '`watch`, or `followHistory`',
@@ -57,5 +58,6 @@ export const parts = {
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
   DEV: 'development builds',
 };

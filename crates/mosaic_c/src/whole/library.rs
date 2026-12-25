@@ -26,18 +26,26 @@ pub enum Front {
 pub enum Library<'a> {
     /// This file. It was made for the same target, with everything that the program needs.
     File(&'a Path),
+    /// The same, without and with the renderer for graphics cards. An installed `mosaic` may not have the second.
+    Ready(&'a Path, Option<&'a Path>),
     /// Cargo builds it from the source of Mosaic, which is in this folder.
     Source(&'a Path),
 }
 
 /// The crates that the library is made of.
 const CRATES: &[&str] = &[
-    "abi", "base", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell", "text",
-    "tui",
+    "abi", "base", "gpu", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell",
+    "text", "tui",
 ];
 
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> String {
+fn features(
+    system: System,
+    fronts: &[Front],
+    has_card: bool,
+    tests: bool,
+    is_library: bool,
+) -> String {
     if tests {
         return "test,shaping,images".to_owned();
     }
@@ -71,11 +79,40 @@ fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> 
             Front::Hidden => all.extend(["headless", "bundled-fonts"]),
         }
     }
+    if has_card {
+        all.push("gpu");
+    }
     all.join(",")
 }
 
+#[test]
+fn installed_libraries_have_what_programs_need() {
+    let script = include_str!("../../../../tools/libraries.py");
+    for (name, system, front) in [
+        ("WINDOW", System::MacOs, Front::Window),
+        ("WINDOW", System::Windows { gnu: false }, Front::Window),
+        ("WINDOW_LINUX", System::Linux { musl: false }, Front::Window),
+        ("TERMINAL", System::MacOs, Front::Terminal),
+        ("TERMINAL", System::Linux { musl: false }, Front::Terminal),
+    ] {
+        let plain = features(system, &[front], false, false, false);
+        if front == Front::Window {
+            let with_card = features(system, &[front], true, false, false);
+            assert_eq!(with_card, format!("{plain},gpu"), "as the script writes it");
+        }
+        let line = format!("\n{name} = \"{plain}\"\n");
+        assert!(script.contains(&line), "tools/libraries.py has no{line}");
+    }
+}
+
 /// What the linker needs besides the library.
-pub(super) fn needs(system: System) -> &'static [&'static str] {
+pub(super) fn needs(system: System, has_card: bool) -> impl Iterator<Item = &'static str> {
+    let is_apple = matches!(system, System::MacOs | System::Ios { .. });
+    let metal = (has_card && is_apple).then_some("-Wl,-framework,Metal");
+    of_all(system).iter().copied().chain(metal)
+}
+
+fn of_all(system: System) -> &'static [&'static str] {
     match system {
         System::Linux { .. } => &["-lm", "-lpthread", "-ldl"],
         System::Android => &["-shared", "-landroid", "-llog", "-ldl", "-lm"],
@@ -126,11 +163,17 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
+        has_card: bool,
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
         let root = match self {
             Self::File(path) => return Ok(path.to_owned()),
+            Self::Ready(_, None) if has_card => return Err(Error::NoRenderer),
+            Self::Ready(plain, card) => {
+                let path = card.filter(|_| has_card).unwrap_or(plain);
+                return Ok(path.to_owned());
+            }
             Self::Source(root) => root,
         };
         let level = match level {
@@ -140,7 +183,8 @@ impl Library<'_> {
             Optimize::Memory => "memory",
         };
         let tests = options.tests;
-        let features = features(target.system, fronts, tests, options.library.is_some());
+        let is_library = options.library.is_some();
+        let features = features(target.system, fronts, has_card, tests, is_library);
         let mut parts = vec![
             target.rust_name().to_owned(),
             level.to_owned(),

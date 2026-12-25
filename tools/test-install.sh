@@ -30,6 +30,21 @@ wants "Begin with: mosaic new hello" env PATH="$HOME/.local/bin:$PATH" sh -c "ca
 PATH="$HOME/.local/bin:$PATH"
 wants "" mosaic new hello
 wants "no problems" mosaic check hello
+# Linked with what came along: there is no source here, and Rust isn't asked.
+mkdir no-rust
+for name in cargo rustc python3; do printf '#!/bin/sh\necho "$0 was asked"\nexit 1\n' > no-rust/$name && chmod +x no-rust/$name; done
+wants "" env PATH="$work/no-rust:$PATH" mosaic build hello --target terminal --out in-terminal
+[ "$ended" = 0 ]
+[ -x in-terminal/hello ]
+wants "" env PATH="$work/no-rust:$PATH" mosaic build hello --out in-window
+[ "$ended" = 0 ]
+# One with the renderer for graphics cards, which is a library of its own, and what it says where that isn't.
+cp -R hello with-card
+{ echo 'renderer = "gpu"' && cat hello/mosaic.toml; } > with-card/mosaic.toml
+wants "" env PATH="$work/no-rust:$PATH" mosaic build with-card --out with-renderer
+[ "$ended" = 0 ]
+find "$HOME/.local/lib/mosaic" -name libmosaic_rt_gpu.a -exec rm {} +
+fails "needs the renderer for graphics cards" env PATH="$work/no-rust:$PATH" mosaic build with-card --out without-renderer
 
 mkdir other damaged unlisted
 printf '#!/bin/sh\necho other 1\n' > other/mosaic

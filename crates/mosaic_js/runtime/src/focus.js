@@ -34,8 +34,9 @@ export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
 export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]')
   && !isBehind(el)                                                                                                  //?LAYER
 );
-/** Where Tab stops in some elements, which may be inside of each other. */
-export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
+/** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
+export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
+  .sort((a, b) => (a.tabIndex || 1 / 0) - (b.tabIndex || 1 / 0) || 0);
 /** To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. Asking whether one can be seen would lay out the page once more. */
 export const giveFocus = el => {
   const list = focusables([el]);
@@ -104,7 +105,7 @@ export const defaultKey = (e, nodes) => {
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
   // More is up, and where the line goes on.
-  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored() ? el._more : el._less), true;   //?STEPS
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored(el) ? el._more : el._less), true;   //?STEPS
   return false;
 };
 
@@ -116,7 +117,7 @@ export const moveInGroup = (el, key) => {
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
   if (!group || key < 7 || key > 12 || el.localName === 'textarea'
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
-  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored()) ? -1 : 1);
+  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
   if (!items.length) return false;
   giveFocus(items.at(to % items.length));
   return true;

@@ -61,6 +61,11 @@ pub(crate) trait Card {
     /// What it is called, with the version of the driver: costs are remembered for it.
     fn name(&self) -> &str;
 
+    /// Whether it is only a program that does the work of a card on the processor. Then the processor is faster without it.
+    fn is_software(&self) -> bool {
+        is_software(self.name())
+    }
+
     /// How long the shortest way there and back takes, in nanoseconds.
     fn latency(&self) -> f64;
 
@@ -91,6 +96,24 @@ pub(crate) trait Card {
 
     /// Nobody will ask for this any more.
     fn forget(&mut self, ticket: Ticket);
+}
+
+/// Whether a card of this name does its work on the processor. `mosaic_gpu` knows the same names.
+fn is_software(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "llvmpipe",
+        "softpipe",
+        "swrast",
+        "swiftshader",
+        "software",
+        "gdi generic",
+        "basic render",
+        "lavapipe",
+        "openswr",
+    ]
+    .iter()
+    .any(|part| name.contains(part))
 }
 
 /// Things with numbers, which are used again.

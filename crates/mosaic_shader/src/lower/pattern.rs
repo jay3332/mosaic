@@ -162,6 +162,9 @@ impl<'a> Body<'a, '_> {
     pub fn bind(&mut self, pattern: &Pattern, value: &Val) {
         self.introduce(pattern, value.shape, false);
         self.assign_names(pattern, &value.text, value.shape);
+        if let Pattern::Bind(PatternVar::Local(local)) = pattern {
+            self.data[*local] = value.is_data;
+        }
     }
 
     pub fn is(&mut self, value: &'a Expr, pattern: &'a Pattern) -> Val {
@@ -229,7 +232,7 @@ impl<'a> Body<'a, '_> {
         let result = self.room(shape);
         let open = self.temp();
         // The last arm has to match if no other does, and an arm needs to know whether one before it did.
-        self.declare(&open, Shape::Bool, "true");
+        self.declare(&open, &Val::new("true", Shape::Bool));
         let last = done.len() - 1;
         for (i, (test, guard, steps, ends, value)) in done.into_iter().enumerate() {
             let is_last = i == last && guard.is_none();

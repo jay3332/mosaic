@@ -57,7 +57,7 @@ test "a float32 has the functions of a float" {
 test "the sine of a float32 is the nearest one for angles of any size" {
   expect (100000000.0).to_float32().sin() == (0.931639016).to_float32()
   expect (1e22).to_float32().sin() == (-0.734081507).to_float32()
-    && (-1e22).to_float32().sin() == (0.734081507).to_float32()
+  expect (-1e22).to_float32().sin() == (0.734081507).to_float32()
   expect (1.0987114376326584e31).to_float32().sin() == (-0.358435929).to_float32()
   expect (3.4028234663852886e38).to_float32().sin() == (-0.521876514).to_float32()
   expect float.infinity.to_float32().sin().is_nan()

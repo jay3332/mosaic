@@ -141,7 +141,7 @@ export extend float {
     let size = (self * b).abs()
     if size > 1e-270 && size < 1e290 && self.abs() < 1e290 && b.abs() < 1e290 && c.abs() < 1e290 {
       let (sum, rest, last) = product_plus(self, b, c)
-      return nearest(sum, rest, last)
+      return nearest_to_three(sum, rest, last)
     }
     if !(self.abs() < float.infinity && b.abs() < float.infinity) || self == 0.0 || b == 0.0 {
       return self * b + c
@@ -297,7 +297,7 @@ func product_plus(a: float, b: float, c: float) -> (float, float, float) {
   return (sum, left, least)
 }
 /// The number nearest to such three. That is `sum`, unless `rest` is half of the way to the next one, and `last` goes there too.
-func nearest(sum: float, rest: float, last: float) -> float {
+func nearest_to_three(sum: float, rest: float, last: float) -> float {
   let next = sum + rest * 2.0
   return if have_one_sign(rest, last) && next - sum == rest * 2.0 { next } else { sum }
 }
@@ -314,7 +314,7 @@ func far_product_plus(a: float, b: float, c: float) -> float {
   let (sum, rest, last) = product_plus(x, y, if is_below == (c < 0.0) { part } else { -part })
   if sum == 0.0 { return 0.0 }
   let sign = if sum < 0.0 { -1.0 } else { 1.0 }
-  var result = nearest(sum, rest, last) * sign
+  var result = nearest_to_three(sum, rest, last) * sign
   if k < -800 {
     // Below 2.2e-308, numbers are equally far apart. `large` is so large that the next number after it is that far.
     let large = power_of_two(-1022 - k)

@@ -105,7 +105,7 @@ impl Scene {
     }
 
     /// The rules that hold for a node, by its bits.
-    fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
+    pub(crate) fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
         stack.all_holding(node.rules, |rule| self.facts(node, ix, stack).hold(rule))
     }
 
@@ -535,7 +535,10 @@ impl Scene {
     fn update_inherited(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let from = match node.parent {
-            NIL => Rc::default(),
+            NIL => Rc::new(Inherited {
+                rtl: self.rtl,
+                ..Inherited::default()
+            }),
             parent => self.nodes[parent].inherited.inside(),
         };
         let from = match node.own_theme() {
@@ -593,6 +596,7 @@ impl Scene {
             old.color != new.color,
         );
         let resizes = old.text.line != new.text.line;
+        let turns = old.rtl != new.rtl;
         match node.kind {
             NodeKind::Text | NodeKind::Span | NodeKind::TextInput => {
                 if reshapes {
@@ -615,7 +619,33 @@ impl Scene {
         if ring {
             self.mark_paint(ix, Flags::REPAINT);
         }
+        if turns {
+            self.turn_round(ix);
+        }
         self.dirty_children(ix, dirty::INHERITED);
+    }
+
+    /// Start is at the other side of a node than before.
+    fn turn_round(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if let Some(scroll) = node.scroll_mut() {
+            scroll.offset.x = -scroll.offset.x;
+        }
+        if let Content::Canvas(drawing) = &mut node.content {
+            drawing.outdate();
+            self.mark_redraw(ix);
+        }
+        // Some icons are shown the other way round.
+        if self.nodes[ix].kind == NodeKind::Icon {
+            self.dirty(ix, dirty::CONTENT);
+        }
+        self.mark_layout(ix, true);
+        if !self.nodes[ix].has(Flags::FRESH) {
+            // Where it was painted can't be told from how it is now.
+            self.damage.all();
+            self.recount();
+            crate::access::moved(self);
+        }
     }
 
     fn make_inherited(&mut self, ix: u32, from: &Rc<Inherited>) -> Inherited {
@@ -715,7 +745,7 @@ impl Scene {
             } else {
                 own
             };
-            let mirrored = self.rtl && mirror && icon.mirrored;
+            let mirrored = self.nodes[ix].is_rtl() && mirror && icon.mirrored;
             let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,

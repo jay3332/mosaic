@@ -3,11 +3,12 @@
 //! A piece can't be interrupted, so its size has to be right before it starts. It follows from how long the pieces before took. Most cards say that
 //! themselves. With the others there are only the moments at which somebody looked: work that is done now ended at some time since the last look, and
 //! the next one began then. That gives two times, and the right one is between them. Taking a time that is too short would make the next piece too long.
+//! If a program waits, both are the same, because it goes on as soon as the work is done.
 //!
 //! A card does many items at the same time, so some of them take as long as one. A larger piece never takes longer for each item than a smaller one did,
 //! if the items are alike, but it may take a thousand times less.
 
-use crate::costs::learn;
+use crate::costs::Time;
 
 /// How long one piece of the work should take, in nanoseconds. A card can't be interrupted, and also paints the screen, and the
 /// processor has other things to do between two pieces.
@@ -26,8 +27,9 @@ pub(crate) struct Pace {
     most: f64,
     /// How long the smallest piece took that there can be. A piece takes as long as its longest item, so others don't take much less.
     floor: f64,
-    /// The same for deciding where a list goes, where a busy moment of the card must change little.
-    pub start: f64,
+    /// The same for deciding where a list goes, where a busy moment of the card must change little. It is between these two.
+    pub start: Time,
+    pub limit: Time,
     /// The numbers that all items of the last list got.
     same: Vec<u32>,
 }
@@ -39,7 +41,8 @@ impl Default for Pace {
             least: 0.0,
             most: f64::INFINITY,
             floor: 0.0,
-            start: 0.0,
+            start: Time::default(),
+            limit: Time::default(),
             same: Vec::new(),
         }
     }
@@ -63,10 +66,20 @@ impl Pace {
 
     /// The card took a time between these two for so many items. It can't do fewer at once if `is_smallest`.
     pub fn learn(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
-        let floor = if is_smallest { least } else { 0.0 };
-        self.floor = self.floor.min(most).max(floor);
-        learn(&mut self.start, floor);
-        self.start = self.start.min(most);
+        if is_smallest {
+            if least > 0.0 {
+                // Looks that say less exactly how long it took don't speak against what was seen before.
+                self.floor = self.start.learn(least.max(self.start.last.min(most)));
+            }
+            self.limit.learn(most);
+        }
+        self.floor = self.floor.min(most);
+        self.start.at_most(most);
+        self.limit.at_most(most);
+        if self.start.known == 0.0 {
+            // The only measurement that says at least how long may be the one that took too long.
+            self.start.at_most(self.limit.guess());
+        }
         let [first, last] = [least, most].map(|time| time / items as f64);
         // What was known before still holds if it fits. But a larger piece may have taken less for each item, and something else may have kept the card
         // busy, so the least time has to be seen again and again.
@@ -78,6 +91,16 @@ impl Pace {
             (first, last)
         };
         self.items = items;
+    }
+
+    /// The same for what was left at the end of a list. If that didn't take longer than a larger piece before, its items aren't more expensive: the card
+    /// does so many at once. Otherwise the next list would begin with pieces that are too small, and end like this one.
+    pub fn learn_last(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
+        let before = (self.items, self.least, self.most);
+        self.learn(items, is_smallest, least, most);
+        if items < before.0 && most <= before.2 * before.0 as f64 {
+            (self.items, self.least, self.most) = before;
+        }
     }
 
     /// How many items take as long as `wish`. None if nothing is known.
@@ -117,7 +140,7 @@ impl Looks {
         times
     }
 
-    /// The first piece wasn't done at `now`.
+    /// The first piece wasn't done at `now`, or only just then.
     pub fn not_done(&mut self, now: f64) {
         self.last = now;
     }
@@ -145,6 +168,7 @@ mod tests {
     #[test]
     fn long_items_go_together() {
         let mut pace = Pace::default();
+        pace.learn(64, true, 10e6, 10e6);
         pace.learn(64, true, 10e6, 10e6);
         assert_eq!(pace.items(PIECE), 96);
         pace.learn(96, false, 10e6, 10e6);
@@ -187,13 +211,46 @@ mod tests {
         let mut pace = Pace::default();
         pace.learn(64, true, 4e3, 4e3);
         pace.learn(64, true, 2e6, 2e6);
-        assert_eq!((pace.start, pace.floor), (4.5e3, 2e6));
+        assert_eq!((pace.start.known, pace.floor), (4e3, 4e3));
+        // Twice is no accident.
+        pace.learn(64, true, 2e6, 2e6);
+        assert_eq!((pace.start.known, pace.floor), (4.5e3, 2e6));
         pace.learn(1000, false, 4e3, 4e3);
-        assert_eq!((pace.start, pace.floor), (4e3, 4e3));
+        assert_eq!((pace.start.known, pace.floor), (4e3, 4e3));
         // Nobody knows more than that it was no longer.
         pace = Pace::default();
         pace.learn(64, true, 0.0, 16e6);
-        assert_eq!(pace.start, 0.0);
+        assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 16e6));
+        pace.learn(1000, false, 0.0, 9e6);
+        assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 9e6));
+        // Four looks were in the first piece and two in the second, which may have taken as long.
+        pace = Pace::default();
+        pace.learn(64, true, 8e6, 12e6);
+        pace.learn(64, true, 4e6, 12e6);
+        assert_eq!((pace.start.known, pace.floor), (8e6, 8e6));
+        assert_eq!(pace.items(PIECE), 106);
+        pace.learn(64, true, 4e6, 6e6);
+        assert_eq!(pace.floor, 6e6);
+        // Something else came between the looks at one of two pieces, and the other one shows that it was too long.
+        pace = Pace::default();
+        pace.learn(64, true, 0.0, 7e3);
+        pace.learn(64, true, 5e6, 5e6);
+        assert_eq!((pace.start.guess(), pace.limit.known), (7e3, 7e3));
+    }
+
+    /// Whoever waits knows when each piece was done, and so how long it took.
+    #[test]
+    fn waiting_gives_one_time() {
+        let mut looks = Looks::default();
+        looks.start(100.0);
+        looks.not_done(150.0);
+        looks.not_done(1100.0);
+        assert_eq!(looks.done(1100.0, 120.0), (1000.0, 1000.0));
+        looks.not_done(1200.0);
+        looks.not_done(1500.0);
+        assert_eq!(looks.done(1500.0, 1210.0), (400.0, 400.0));
+        // This one was done before somebody asked.
+        assert_eq!(looks.done(1800.0, 0.0), (0.0, 300.0));
     }
 
     /// Two pieces that are done at the same look: neither took nearly no time.
@@ -210,6 +267,20 @@ mod tests {
         looks.not_done(5000.0);
         // The second piece may have begun right after the look that saw the first one at work.
         assert_eq!(looks.done(6000.0, 0.0), (1500.0, 3000.0));
+    }
+
+    /// The short end of a list takes as long as a larger piece, if the card does both at once.
+    #[test]
+    fn the_end_of_a_list_says_little() {
+        let mut pace = Pace::default();
+        pace.learn_last(100, false, 4e5, 4e5);
+        assert_eq!(pace.items(PIECE), 1500);
+        pace.learn(400, false, 4e5, 4e5);
+        pace.learn_last(100, false, 4e5, 4e5);
+        assert_eq!(pace.items(PIECE), 6000);
+        // These items do take longer.
+        pace.learn_last(100, false, 8e5, 8e5);
+        assert_eq!(pace.items(PIECE), 750);
     }
 
     /// Looks that are far from each other say little, but nothing that was known is lost.

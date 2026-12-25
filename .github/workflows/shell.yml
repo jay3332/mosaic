@@ -2,10 +2,15 @@ name: Windows and input
 
 on:
   workflow_dispatch:
+    inputs:
+      part:
+        description: What to run
+        type: choice
+        options: [everything, mosaic run]
   push:
     # `main` only moves to commits that ran here as the shared branch.
     branches: ["claude/**"]
-    paths: [crates/mosaic_shell/**, .github/workflows/shell.yml]
+    paths: [crates/mosaic_shell/**, crates/mosaic_preview/tests/everywhere/**, .github/workflows/shell.yml]
 
 concurrency:
   group: shell-${{ github.ref }}
@@ -23,6 +28,7 @@ env:
 jobs:
   desktop:
     name: ${{ matrix.os }}
+    if: inputs.part != 'mosaic run'
     strategy:
       fail-fast: false
       matrix:
@@ -42,10 +48,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils \
             sway swaybg grim labwc weston wl-clipboard dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
             gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland breeze gir1.2-ibus-1.0 \
-            fcitx5 fcitx5-pinyin plasma-workspace
+            fcitx5 fcitx5-pinyin plasma-workspace dunst mako-notifier gjs
       - run: mkdir -p screen
       - if: matrix.os == 'macos-latest'
         run: sw_vers; system_profiler SPHardwareDataType SPDisplaysDataType | grep -v UUID; pmset -g assertions || true
+      # These machines are set up without it.
       # One after the other, and heard at once, so that the last words of a program that crashes aren't lost.
       - run: cargo test -p mosaic_shell --no-fail-fast -- --nocapture --test-threads=1
       - if: failure() && matrix.os == 'macos-latest'
@@ -105,6 +112,7 @@ jobs:
 
   ios:
     name: ${{ matrix.device }} simulator
+    if: inputs.part != 'mosaic run'
     strategy:
       fail-fast: false
       matrix:
@@ -127,6 +135,7 @@ jobs:
 
   android:
     name: Android ${{ matrix.api }} emulator
+    if: inputs.part != 'mosaic run'
     strategy:
       fail-fast: false
       matrix:
@@ -162,3 +171,59 @@ jobs:
             screen/*.log
             emulator.log
           retention-days: 3
+
+  # What a person does with `mosaic run`, in a window and in a terminal, and then `tree`, `render` and `try`.
+  run:
+    name: mosaic run on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest }
+          - { system: macos, os: macos-latest }
+          - { system: windows, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool imagemagick x11-utils dbus libglib2.0-bin at-spi2-core \
+            python3-gi gir1.2-atspi-2.0
+      - run: cargo build -p mosaic_cli
+      - name: What Python needs
+        run: |
+          $(command -v python3 || command -v python) -m venv --system-site-packages "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/python/Scripts" >> "$GITHUB_PATH"
+          PATH="$RUNNER_TEMP/python/bin:$RUNNER_TEMP/python/Scripts:$PATH"
+          python -m pip -q install -r crates/mosaic_preview/tests/everywhere/requirements.txt
+      - run: python crates/mosaic_preview/tests/everywhere/everywhere.py target/debug/mosaic${{ matrix.system == 'windows' && '.exe' || '' }} ${{ matrix.system }}
+      - name: The pictures, small, for those who only see this log
+        if: always()
+        run: python crates/mosaic_shell/tools/show.py ${{ matrix.system }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-${{ matrix.system }}
+          path: ${{ matrix.system }}
+          retention-days: 3
+
+  same:
+    name: The same on all three
+    needs: run
+    if: always() && needs.run.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: run-*
+      - run: |
+          python3 -m venv python && python/bin/pip -q install pillow
+          python/bin/python crates/mosaic_preview/tests/everywhere/everywhere.py --compare run-linux run-macos run-windows

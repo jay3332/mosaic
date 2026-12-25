@@ -1,0 +1,53 @@
+/// A rule about `self.width` is about the component in which it is written, as code is, wherever the view is shown. `Page` is 600 px wide, and 400 px
+/// after the click. `Half` watches a width of its own around the views that it is given, which is always 300 px. The code is the last one, because a
+/// style sheet knows the width before a script does.
+component App {
+  state size = 600px
+  Column {
+    Text("shrink", on click => size = 400px)
+    Box(width: size) { Page() }
+  }
+}
+
+component Page {
+  Box(width: 100%) {
+    Half {
+      Box(width: 100%, pad: 10px, when self.width < 500px { set pad = 20px }) { Shown(name: "a rule") }
+      Shown(name: "a call", pad: 10px, when self.width < 500px { set pad = 20px })
+      Box(width: 100%, pad: if self.width < 500px { 20px } else { 10px }) { Shown(name: "code") }
+    }
+  }
+}
+
+component Half {
+  property children: View
+  Column(width: 300px) { children }
+  mount { print("half is ${(self.width / 1px).round()} wide") }
+}
+
+component Shown {
+  property name: string
+  Box(width: 100%) { Inside(name) }
+}
+
+component Inside {
+  property name: string
+  Box(width: 100%)
+  mount { print("$name gives ${(self.width / 1px).round()}") }
+  watch self.width { print("$name gives ${(self.width / 1px).round()} now") }
+}
+
+test "a rule in a view that is given" {
+  let view = render App()
+  view.find(.button, "shrink").click()
+}
+
+/* log
+half is 300 wide
+a rule gives 280
+a call gives 280
+code gives 280
+a rule gives 260 now
+a call gives 260 now
+code gives 260 now
+*/

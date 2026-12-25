@@ -1,9 +1,11 @@
-//! Commands that show a program without a window: `tree`, and what `render` has in common with it.
+//! Commands that show a program: `tree`, and what others have in common with it.
 //!
-//! What they have in common is here too: finding what to show, and the options for what is around it. To add such a command, take
-//! [`options`], [`WHAT`], [`open`] and [`surroundings`], and give a [`Refusal`] to [`refused`].
+//! All of them take something that is shown by itself, without a window, or a program that is running. Finding which one is meant is here, and
+//! the options for what is around it. To add such a command, take [`options`], [`WHAT`], [`open`] and [`surroundings`], give a [`Refusal`] to
+//! [`refused`], and ask [`has_its_own`] for a program that is running.
 
-use mosaic_tools::stage::{self, Refusal, Seen, Setting, Subject, Surroundings};
+use mosaic_tools::live::{self, Meant};
+use mosaic_tools::stage::{self, Refusal, Seen, Setting, Surroundings};
 use mosaic_tools::{Exit, Failure, Workspace};
 
 use crate::arguments::{Argument, Call, Opt, Value};
@@ -13,10 +15,27 @@ use crate::output::Output;
 /// What is shown.
 pub const WHAT: Argument = Argument {
     name: "what",
-    about: "A file, a component or `file.mos:Component`, or an address of the app such as `/users/1`. Without it, the app",
+    about: "A file, a component or `file.mos:Component`, or an address of the app such as `/users/1`. Without it, the app. A number or a \
+            name of `mosaic apps` is a program that is running",
     value: Value::PathOr("what", complete::components),
     needed: false,
     many: false,
+};
+
+/// Says that a program is meant that is running.
+pub const LIVE: Opt = Opt {
+    name: "live",
+    letter: None,
+    about: "The program that is running and was started from this file or folder, or from here",
+    value: None,
+};
+
+/// Says that a test is meant.
+pub const TEST: Opt = Opt {
+    name: "test",
+    letter: None,
+    about: "What this test has on the screen at its end, or where it fails: its name, or a part that no other has",
+    value: Some(Value::Word("name", complete::tests)),
 };
 
 /// How many options there are for what is around a program.
@@ -77,9 +96,41 @@ const fn is(a: Setting, b: Setting) -> bool {
     a.len() == b.len()
 }
 
-/// The program and what to show of it.
-pub fn open(call: &Call) -> Result<(Workspace, Subject), Failure> {
-    stage::open(call.names().first().map(String::as_str))
+/// The program that is meant, or the test in it.
+pub fn open(call: &Call) -> Result<Meant, Failure> {
+    let words = call.names();
+    let what = words.first().map(String::as_str);
+    let Some(test) = call.value(TEST.name) else {
+        return live::open(what, call.has(LIVE.name));
+    };
+    if call.has(LIVE.name) || what.is_some_and(live::is_number) {
+        let message = "a test runs by itself, and not in a program that is running";
+        return Err(Failure::usage(message).hint("Leave out what names the program."));
+    }
+    let (workspace, subject) = stage::open_test(what, &test)?;
+    Ok(Meant::Stage(Box::new(workspace), subject))
+}
+
+/// A program that is running has its own window, colors and language, so nobody can ask for others.
+pub fn has_its_own(call: &Call) -> Result<(), Failure> {
+    let settings = Setting::ALL.iter().map(|setting| setting.name);
+    let mut given = settings.filter(|name| call.has(name));
+    let Some(name) = given.find(|name| *name != Setting::SCALE.name) else {
+        return Ok(());
+    };
+    let failure = Failure::usage(format!(
+        "`--{name}` is for something that is shown by itself, and this program is running"
+    ));
+    Err(failure.hint(match name {
+        "after" => "`mosaic try` does something with it.",
+        "size" => "`mosaic try 1 'resize 390x844'` makes its window that large.",
+        _ => "`mosaic run` can start it with other surroundings.",
+    }))
+}
+
+/// What the options say if there can be only one of each.
+pub fn one(call: &Call) -> Result<Surroundings, Failure> {
+    one_window(call, "a program is tried")
 }
 
 /// What the options say about what is around the program: several for several sizes, or for light and dark.
@@ -89,6 +140,20 @@ pub fn surroundings(call: &Call) -> Result<Vec<Surroundings>, Failure> {
         .filter(|(name, _)| Setting::ALL.iter().any(|s| s.name == *name));
     let given: Vec<(&str, String)> = given.collect();
     Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))
+}
+
+/// The same for a command that needs one window: `doing` is what it does there, for the message.
+pub fn one_window(call: &Call, doing: &str) -> Result<Surroundings, Failure> {
+    match &surroundings(call)?[..] {
+        [one] => Ok(one.clone()),
+        many => {
+            let failure = Failure::usage(format!(
+                "{doing} in one window, and these are {}",
+                many.len()
+            ));
+            Err(failure.hint("Give one `--size`, and `--dark` without `both`."))
+        }
+    }
 }
 
 /// Says why something can't be shown.
@@ -105,12 +170,17 @@ pub fn refused(
 
 pub fn tree(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let all = surroundings(call)?;
-    let (workspace, subject) = open(call)?;
-    match Seen::look(&workspace, &subject, &all) {
-        Ok(mut seen) => {
-            seen.with_places = call.has("source");
-            output.answer(&seen)
+    let seen = match open(call)? {
+        Meant::Running(mut program) => {
+            has_its_own(call)?;
+            Seen::running(&mut program, None).map_err(live::failure)
         }
-        Err(refusal) => refused(refusal, &workspace, output),
-    }
+        Meant::Stage(workspace, subject) => match Seen::look(&workspace, &subject, &all) {
+            Ok(seen) => Ok(seen),
+            Err(refusal) => return refused(refusal, &workspace, output),
+        },
+    };
+    let mut seen = seen?;
+    seen.with_places = call.has("source");
+    output.answer(&seen)
 }

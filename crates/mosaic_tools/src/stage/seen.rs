@@ -1,12 +1,51 @@
 //! The answer of `mosaic tree`.
 
 use mosaic_base::json::Json;
+use mosaic_live::{Look, Lost, Moment, Paint, Program, Question};
 use mosaic_scene::Size;
 
 use super::{Notes, Play, Refusal, Stage, Subject, Surroundings, Tree};
 use crate::answer::{Answer, Exit};
+use crate::report::count;
 use crate::style::{Style, printable};
 use crate::workspace::Workspace;
+
+/// Asks about the window that a question names, or about each that is open.
+fn ask_each(program: &mut dyn Program, mut question: Question) -> Result<Vec<Moment>, Lost> {
+    let is_one = question.window.is_some();
+    let mut moments = vec![program.ask(&question)?];
+    let numbers = moments[0].windows.iter().map(|window| window.number);
+    let others = numbers.filter(|number| !is_one && *number != moments[0].window);
+    for number in others.collect::<Vec<_>>() {
+        question.window = Some(number);
+        moments.push(program.ask(&question)?);
+    }
+    Ok(moments)
+}
+
+/// What there is to know about one window of a program or about each, without its views, and maybe with a picture.
+pub(super) fn each_window(
+    program: &mut dyn Program,
+    window: Option<u32>,
+    paint: Option<Paint>,
+) -> Result<Vec<Moment>, Lost> {
+    let question = Question {
+        window,
+        notes: true,
+        paint,
+        ..Question::default()
+    };
+    ask_each(program, question)
+}
+
+/// Said below the heading of a program that is older than its files.
+pub(super) const OLD: &str = "The files have mistakes since they were changed, so this is the program before that. `mosaic check` says them.";
+
+/// Every view of a window, however many there are.
+pub(super) const ALL: Look = Look {
+    inside: None,
+    most: u32::MAX,
+};
 
 /// What somebody would see, once for each of the surroundings and each window.
 ///
@@ -25,8 +64,6 @@ use crate::workspace::Workspace;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Seen {
-    /// What was looked at.
-    pub subject: Subject,
     /// All of them, in the order in which they were asked for.
     pub sights: Vec<Sight>,
     /// Whether text also says where each view is in the source. Programs always get that.
@@ -46,6 +83,10 @@ pub struct Sight {
     pub tree: Tree,
     /// What is wrong, and what is made up.
     pub notes: Notes,
+    /// How many views were too far from the window to be told.
+    pub left_out: u32,
+    /// The files have been changed since, but have mistakes now, so this is a program that runs on as it was before.
+    pub is_old: bool,
 }
 
 impl Seen {
@@ -63,10 +104,23 @@ impl Seen {
                 None => Play::new(workspace, subject, around)?,
             };
             last = Some(play.clone());
-            sights.extend(Sight::all(&mut Stage::of(play)?));
+            let mut stage = Stage::of(play)?;
+            sights.extend(Sight::all(&mut stage));
+            if stage.has_failed_test() {
+                // With something else around it, it would only fail again.
+                break;
+            }
         }
         Ok(Self {
-            subject: subject.clone(),
+            sights,
+            with_places: false,
+        })
+    }
+
+    /// Looks at a program that is running: at one of its windows, or at all.
+    pub fn running(program: &mut dyn Program, window: Option<u32>) -> Result<Self, Lost> {
+        let sights = Sight::every(program, window, &Look::default(), None)?;
+        Ok(Self {
             sights,
             with_places: false,
         })
@@ -81,28 +135,44 @@ impl Seen {
 impl Sight {
     /// Every window that a stage has now.
     pub fn all(stage: &mut Stage) -> Vec<Self> {
-        let windows = stage.session().windows();
-        let first = windows.first().copied();
-        let sights = windows.iter().map(|window| {
-            stage.session().use_window(*window);
-            Self::of(stage)
-        });
-        let sights = sights.collect();
-        if let Some(first) = first {
-            stage.session().use_window(first);
-        }
-        sights
+        let around = stage.play().around.clone();
+        let sights = Self::every(stage, None, &ALL, Some(&around));
+        sights.expect("a stage always answers")
     }
 
-    /// The window that a stage is about now.
-    pub fn of(stage: &mut Stage) -> Self {
-        Self {
-            name: stage.name(),
-            size: stage.session().scene().window_size(),
-            tree: stage.tree(),
-            notes: stage.notes(),
-            around: stage.play().around.clone(),
-        }
+    /// Every window of a program, or only this one. `around` is what is around it, if that isn't up to the program to say.
+    fn every(
+        program: &mut dyn Program,
+        window: Option<u32>,
+        look: &Look,
+        around: Option<&Surroundings>,
+    ) -> Result<Vec<Self>, Lost> {
+        let question = Question {
+            window,
+            look: Some(look.clone()),
+            notes: true,
+            ..Question::default()
+        };
+        let moments = ask_each(program, question)?.into_iter();
+        Ok(moments
+            .filter_map(|moment| Self::of(moment, around))
+            .collect())
+    }
+
+    /// The window that an answer is about, if it is still open.
+    fn of(mut moment: Moment, around: Option<&Surroundings>) -> Option<Self> {
+        let window = moment.windows.iter();
+        let window = window.clone().find(|one| one.number == moment.window)?;
+        let [width, height] = window.size;
+        Some(Self {
+            name: super::heading(&moment),
+            size: Size::new(width, height),
+            around: around.cloned().unwrap_or_else(|| super::around(&moment)),
+            tree: Tree::of(&moment.views),
+            left_out: moment.left_out,
+            is_old: moment.is_old,
+            notes: Notes::of(&mut moment),
+        })
     }
 
     /// `InviteRow 390x64, dark`. `props` are those that are different from the others.
@@ -125,7 +195,7 @@ impl Answer for Seen {
     fn text(&self, style: Style) -> String {
         let mut out = String::new();
         let trees = self.sights.iter().map(|sight| match self.with_places {
-            true => sight.tree.with_places(&sight.notes.sources),
+            true => sight.tree.with_places(),
             false => sight.tree.to_string(),
         });
         let trees: Vec<String> = trees.collect();
@@ -142,6 +212,9 @@ impl Answer for Seen {
                 out.push('\n');
             }
             out.push_str(&style.bold(&heading(at)));
+            if sight.is_old {
+                out.push_str(&format!("\n{OLD}"));
+            }
             let same = trees[..at]
                 .iter()
                 .position(|tree| *tree == trees[at] && !tree.is_empty());
@@ -152,6 +225,10 @@ impl Answer for Seen {
                     out.push_str(&trees[at]);
                     if trees[at].is_empty() && sight.notes.stop.is_none() {
                         out.push_str("  nothing is shown\n");
+                    }
+                    if sight.left_out > 0 {
+                        let views = count(sight.left_out as usize, "view");
+                        out.push_str(&format!("  {views} far from the window not shown\n"));
                     }
                 }
             }
@@ -175,8 +252,14 @@ impl Answer for Seen {
                 ("around".into(), around.join(", ").into()),
                 ("width".into(), f64::from(sight.size.width).into()),
                 ("height".into(), f64::from(sight.size.height).into()),
-                ("tree".into(), sight.tree.json(&sight.notes.sources)),
+                ("tree".into(), sight.tree.json()),
             ];
+            if sight.left_out > 0 {
+                fields.push(("views_left_out".into(), sight.left_out.into()));
+            }
+            if sight.is_old {
+                fields.push(("is_old".into(), true.into()));
+            }
             fields.extend(sight.notes.json());
             Json::Obj(fields)
         });

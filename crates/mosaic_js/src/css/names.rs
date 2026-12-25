@@ -11,13 +11,13 @@ use super::view::{View, ViewId};
 use super::when::What;
 
 /// Classes that the runtime has.
-const CLASSES_OF_RUNTIME: [&str; 6] = ["away", "drag", "g", "e", "leaves", "ad"];
+const CLASSES_OF_RUNTIME: [&str; 8] = ["away", "drag", "g", "e", "es", "ep", "leaves", "ad"];
 
 /// Custom properties with a meaning of their own.
-const PROPERTIES: [&str; 34] = [
+const PROPERTIES: [&str; 38] = [
     "no", "ring", "caret", "hint", "picked", "scrim", "dir", "paint", "edge-x", "edge-y", "fade",
     "fx", "fy", "fl", "ax", "ay", "ratio", "icon", "by", "least", "span", "in", "col", "n", "gx",
-    "gy", "aw", "ah", "kt", "kb", "ks", "ke", "x", "y",
+    "gy", "aw", "ah", "kt", "kb", "ks", "ke", "x", "y", "al", "ar", "ll", "lr",
 ];
 
 /// The names that everything got.

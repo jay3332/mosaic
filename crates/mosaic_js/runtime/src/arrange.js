@@ -1,28 +1,37 @@
 // `layout`: children are placed by the program. The element is a grid with `position: relative`, and its children have `position: absolute; grid-area: 1/1`,
 // which puts them relative to its content box.
+import { isMirrored } from './event.js';
+import { sizeOf } from './scroll.js';
 import { now, turn, turnInFrame } from './tree.js';
 
 /** The size that `px.unlimited` is. */
 export const UNLIMITED = 1000000000;
 export const childOf = el => {
-  const style = el.style, wants = {}, by = word => {
-    if (wants[word] === undefined) style.width = word, style.height = '', wants[word] = parseFloat(getComputedStyle(el).width) || 0;
+  // What is written here is `!important`, so everything else is from the program. `flex-grow` does nothing here: the style sheet says with it that the
+  // view has a width of its own, which it keeps whatever is in it.
+  const style = el.style, wants = {}, own = el._own ||= {}, hasWidth = +getComputedStyle(el).flexGrow;
+  for (const name of ['width', 'height']) if (!style.getPropertyPriority(name)) own[name] = style[name];
+  const set = (name, value) => style.setProperty(name, value ?? own[name], value ? 'important' : '');
+  const by = word => {
+    if (wants[word] === undefined) set('width', hasWidth ? null : word), set('height'), wants[word] = parseFloat(getComputedStyle(el).width) || 0;
     return wants[word];
   };
   const measure = width => {
-    style.width = (width === undefined ? by('max-content') : Math.max(width, 0)) + 'px';
-    style.height = '';
-    const { width: w, height: h } = getComputedStyle(el);
-    return { $width: parseFloat(w) || 0, $height: parseFloat(h) || 0 };
+    set('width', width !== undefined ? Math.max(width, 0) + 'px' : hasWidth ? null : by('max-content') + 'px');
+    set('height');
+    const [$width, $height] = sizeOf(el);
+    return { $width, $height };
   };
   const child = {
     $width: 0,
     $height: 0,
     $place(x, y, width, height) {
       const size = measure(width);
-      if (height !== undefined) style.height = (size.$height = Math.max(height, 0)) + 'px';
+      if (height !== undefined) set('height', (size.$height = Math.max(height, 0)) + 'px');
       // NaN is no place.
-      style.insetInlineStart = (x || 0) + 'px';
+      style.insetInline = (x || 0) + 'px auto';
+      // The sides are those of the child, and its place is from where the children begin.                                   //?WAYS
+      if (isMirrored(el) !== isMirrored(el.parentNode)) style.insetInline = `auto ${x || 0}px`;   //?WAYS
       style.top = (y || 0) + 'px';
       child.$width = size.$width;
       child.$height = size.$height;
@@ -46,7 +55,7 @@ export const roomIn = el => {
  * gives is called, because something that the program reads has changed. `fixed` is 1 when nothing around it asks how wide the content is, 2 when the height comes from outside, 3 for both.
  */
 export const arranging = (el, fixed, arrange) => {
-  let width, height, heights = new Map;
+  let width, height, sizes = new Map;
   const run = () => {
     if (!el.isConnected) return;
     const style = el.style, all = Array.from(el.children, childOf), widest = f => Math.max(0, ...all.map(f));
@@ -72,19 +81,24 @@ export const arranging = (el, fixed, arrange) => {
       if (!ends) own = undefined;
     }
     if (own === undefined || Math.abs(own - height) > .1) go(width, height);
-    for (const c of all) {
-      c._el.style.visibility = c._placed ? '' : 'hidden';
-      heights.set(c._el, c.$height);
-    }
+    for (const c of all) c._el.style.visibility = c._placed ? '' : 'hidden';
+    for (const c of all) sizes.set(c._el, sizeOf(c._el));
     width = el.offsetWidth;
     height = el.offsetHeight;
   };
-  const sizes = new ResizeObserver(entries => {
-    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : Math.abs(heights.get(target) - parseFloat(getComputedStyle(target).height)) > .1)) turnInFrame(run);
+  const isOther = child => {
+    const [w, h] = sizeOf(child), [oldW, oldH] = sizes.get(child) || [];
+    return Math.abs(oldW - w) > .1 || Math.abs(oldH - h) > .1;
+  };
+  const observer = new ResizeObserver(entries => {
+    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : isOther(target))) turnInFrame(run);
   });
-  const observe = () => { for (const child of el.children) sizes.observe(child) };
-  sizes.observe(el);
-  new MutationObserver(() => { turn(run), observe() }).observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['class'] });
+  const observe = () => { for (const child of el.children) observer.observe(child) };
+  observer.observe(el);
+  const changes = new MutationObserver(() => { turn(run), observe() });
+  // What the observers say in the end.                                                              //?LOOKED
+  el._arrange = () => (changes.takeRecords().length || [...el.children].some(isOther)) && (turn(run), observe(), true);   //?LOOKED
+  changes.observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'dir'] });
   const again = () => now._first.push([0, run]);
   again();
   now._first.push([0, observe]);
