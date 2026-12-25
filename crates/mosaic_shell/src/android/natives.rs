@@ -236,6 +236,7 @@ fn low_memory(env: &mut Env, this: JObject) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)] // They are what the activity declares.
 fn appearance(
     env: &mut Env,
     _: JObject,
