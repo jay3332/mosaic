@@ -53,15 +53,19 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | Part | What it does |
 |---|---|
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
+| `page`, `page-dev` | The same for programs with an interface: a page of a release and for development, whose test clicks and types in a small stand-in for a browser |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
 | `c-gcc`, `c-dev` | C of a release by GCC, and C for development by clang |
 
 The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 
-They run programs without an interface: the generators can say so for more, and what they can't run yet is left out and not a finding.
+All but `page` run programs without an interface. The generators can say what they can't make yet: such a program is left out and not a finding.
+
+`page` compares what a program does: what it prints, the texts in it, what a screen reader is told, and how it stops. The stand-in is `crates/mosaic_js/runtime/dom`. It knows sizes only roughly, so programs that ask for them can differ, and how a page looks is a question for the tests in a real browser.
 
 ```sh
 cargo run --release -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c
+cargo run --release -p mosaic_fuzz --features js -- run ui --count 1000 --parts interp,page
 ```
 
 ## Adding a backend
@@ -75,7 +79,7 @@ pub trait Backend {
 }
 ```
 
-A backend that needs the checked program, or starts a compiler that is better started once for many, returns `true` from `wants_checked` and has `run_checked`, which gets up to 32 programs that were checked together: `Accepted::program` is the IR of all of them, `Accepted::levels` has it optimized, and `Accepted::file` says which functions are whose. It gives `None` for a program that it can't run yet. `compare/js.rs` and `compare/c.rs` do this with `compare/batch.rs`, which builds one program of all functions, looks for the one that breaks a build, and goes on after one that ends the process.
+A backend that needs the checked program, or starts a compiler that is better started once for many, returns `true` from `wants_checked` and has `run_checked`, which gets up to 32 programs that were checked together: `Accepted::program` is the IR of all of them, `Accepted::levels` has it optimized, and `Accepted::file` says which functions are whose. It gives `None` for a program that it can't run yet. `compare/js.rs`, `compare/page.rs` and `compare/c.rs` do this with `compare/batch.rs`, which builds one program of all functions, looks for the one that breaks a build, and goes on after one that ends the process.
 
 - `Job::source` is the only file of the program. Its last item is a `test` that shows the component `Job::app`, does the steps and prints what matters. `Job::script` has the same steps as data, for a backend that can't run tests. `Job::main` is the function that does everything in a `pure` program, for a backend that can't show components.
 - `Outcome::lines` are the texts given to `print`, in order.
