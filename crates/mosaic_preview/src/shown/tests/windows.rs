@@ -63,8 +63,10 @@ impl Desk {
         for wish in self.screen.shown.wishes() {
             match wish {
                 Wish::Close(number) => {
-                    assert!(self.screen.shown.use_window(number));
-                    self.screen.shown.close();
+                    // A tool that closes one has closed it already.
+                    if self.screen.shown.use_window(number) {
+                        self.screen.shown.close();
+                    }
                 }
                 Wish::Title(number, title) => self.titles.push((number, title)),
                 _ => {}
@@ -117,6 +119,10 @@ impl Desk {
     fn paint_due(&mut self) -> bool {
         let mut is_due = false;
         for name in self.open() {
+            if !self.open().contains(&name) {
+                // A tool has closed it while another one was painted.
+                continue;
+            }
             let screen = self.to(&name);
             if screen.shown.next().is_some_and(|next| next <= screen.now) {
                 screen.frame();

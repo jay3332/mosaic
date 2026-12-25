@@ -151,7 +151,12 @@ impl Screen {
 
     /// Paints only what a frame has changed, and compares it with a picture of everything.
     fn frame(&mut self) {
+        let number = self.shown.pane().number;
         let frame = self.shown.frame(self.now);
+        if self.shown.pane().number != number {
+            // A tool has closed it.
+            return;
+        }
         for part in &frame.moves {
             part.apply(&mut self.pixels);
         }

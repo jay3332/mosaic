@@ -76,6 +76,8 @@ pub struct Preview {
     has_more: bool,
     /// What is behind shows through: this lies over another one.
     is_clear: bool,
+    /// What it wants from the system, and nobody has done yet.
+    wishes: Vec<Wish>,
     /// How the clocks here differ from UTC, now and in half a year, and when to look again.
     offsets: Option<([f64; 2], f64)>,
 }
@@ -170,6 +172,7 @@ impl Preview {
             warned: 0,
             has_more: false,
             is_clear: false,
+            wishes: Vec::new(),
             offsets: None,
         };
         preview.begin_anew();
@@ -289,9 +292,8 @@ impl Preview {
         self.session.component().is_some()
     }
 
-    /// Closes the window. If it is the first one, the program ends.
-    pub fn close(&mut self) {
-        let number = self.session.window();
+    /// Closes the window with this number. If it is the first one, the program ends.
+    pub fn close(&mut self, number: u32) {
         self.run(|session| session.runtime().close(number));
         self.settle();
     }
@@ -499,6 +501,12 @@ impl Preview {
 
     /// What the program wants from the window since the last call.
     pub fn wishes(&mut self) -> Vec<Wish> {
+        self.hear_wishes();
+        std::mem::take(&mut self.wishes)
+    }
+
+    /// Notes what the program wants now, and what it calls its windows.
+    fn hear_wishes(&mut self) {
         let wishes = self.desk.wishes();
         for wish in &wishes {
             if let Wish::Title(number, title) = wish
@@ -507,7 +515,7 @@ impl Preview {
                 view.title = Some(title.clone());
             }
         }
-        wishes
+        self.wishes.extend(wishes);
     }
 
     /// Does something for a tool as a person would in this window, and says why if that can't be done.
@@ -517,19 +525,33 @@ impl Preview {
         let refused = during(dog, || live::act(&mut self.session, origin, act));
         self.paint_all();
         self.settle();
+        self.hear_wishes();
+        let closed = |wish: &Wish| match wish {
+            Wish::Close(number) if *number > 0 => Some(*number),
+            _ => None,
+        };
+        // The tool may ask again before anybody could do what the program wants, and must not see them then.
+        let closed: Vec<u32> = self.wishes.iter().filter_map(closed).collect();
+        closed.into_iter().for_each(|number| self.close(number));
         refused
     }
 
     /// What a tool wants to know about the program as it is now.
     pub fn tell(&mut self, journal: &Journal, question: &Question, now: f64) -> Moment {
+        self.hear_wishes();
         let is_open = self.use_window(asked_about(question));
         // Everything has its place then.
         let frame = self.frame(now);
         let moved = frame.moves.iter().map(|moved| moved.area);
         self.view().unpainted.extend(moved.chain(frame.damage));
         let origin = origin(&self.session, &self.sources, self.is_touched());
-        let nothing = Question::default();
-        let asked = if is_open { question } else { &nothing };
+        // What has happened until a window was closed is told also then.
+        let rest = Question {
+            since: question.since,
+            notes: question.notes,
+            ..Question::default()
+        };
+        let asked = if is_open { question } else { &rest };
         let mut moment = live::tell(&mut self.session, origin, journal, asked);
         moment.name = self.name();
         moment.around = self.around();

@@ -500,6 +500,10 @@ impl App for Windows {
             return self.after(cx);
         }
         shown.pass(now);
+        // A tool can have closed it just now.
+        let Some(shown) = self.shown_in(window) else {
+            return self.after(cx);
+        };
         if shown.event(event, now) {
             cx.request_frame(window);
         }
@@ -511,6 +515,10 @@ impl App for Windows {
             return Damage::NONE;
         };
         let frame = shown.frame(target.time);
+        if self.shown_in(window).is_none() {
+            self.after(cx);
+            return Damage::NONE;
+        }
         let changed = self.paint(&mut target, &frame);
         if std::mem::take(&mut self.is_first) {
             let number = self.shown.as_ref().and_then(Shown::number);

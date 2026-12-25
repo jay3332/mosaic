@@ -143,7 +143,7 @@ impl Shown {
             return self.end();
         }
         if let Some(program) = &mut self.program {
-            program.close();
+            program.close(number);
         }
         self.panes.remove(self.at);
         self.has_other_windows = true;
@@ -448,7 +448,17 @@ impl Shown {
         // As long as nothing has come of the files, tools wait for it like everybody.
         if self.program.is_some() || self.trouble.is_some() {
             live.serve(self.program.as_mut(), self.trouble.as_ref(), now);
-            // Their questions may have been about another window.
+            // What they did can have closed a window, and they can have asked about another one.
+            let open = self.program.as_ref().map(Preview::windows);
+            if let Some(open) = open.filter(|open| open.len() < self.panes.len()) {
+                let number = self.pane().number;
+                self.panes.retain(|pane| {
+                    pane.number == 0 || open.iter().any(|(number, _)| *number == pane.number)
+                });
+                let at = self.panes.iter().position(|pane| pane.number == number);
+                self.at = at.unwrap_or(0);
+                self.has_other_windows = true;
+            }
             self.turn_to(self.at);
             self.look_for_stop(now);
         }
@@ -526,7 +536,8 @@ impl Shown {
         all.reduce(f64::min)
     }
 
-    /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it.
+    /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it. Nothing if a tool has closed the
+    /// window meanwhile. Then everything is about the first one.
     pub fn frame(&mut self, time: f64) -> Frame {
         let over = &mut self.panes[self.at].over;
         let mut frame = match (&mut self.program, over) {
@@ -547,7 +558,11 @@ impl Shown {
             (None, None) => Frame::default(),
         };
         self.look_for_stop(time);
+        let number = self.pane().number;
         self.serve(time);
+        if self.pane().number != number {
+            return Frame::default();
+        }
         if let Some(program) = &mut self.program {
             // What is painted is the program as it is after that.
             frame.damage.extend(program.changed_since());
