@@ -1,7 +1,7 @@
 # two million steps, and plain text in patterns
-Status: working
-Updated: 2026-12-25 14:35 UTC
-Paths: this report, `crates/mosaic_check/src/ahead.rs`, `evaluate.rs` and `eval.rs` in `crates/mosaic_ir/src/opt`, `std/core/regex.mos`, `examples/ports/jless/README.md`, chapter 5 of `spec`
+Status: ready
+Updated: 2026-12-25 15:03 UTC
+Paths: this report, `crates/mosaic_check/src/ahead.rs`, `evaluate.rs` and `eval.rs` in `crates/mosaic_ir/src/opt`, `std/core/regex.mos`, `examples/ports/jless/README.md`, a program for the new code in `crates/mosaic_fuzz`, chapter 5 of `spec`, a number in `docs/design/websites.md`
 
 ## Done
 
@@ -50,4 +50,43 @@ In the interpreter, 0.9 MB, 10,000 matches, in `release`, with a load of about 1
 | jless, a word that isn't there | 320 to 450 ms | 8 ms |
 | jless, `"id": \d+` | 360 to 650 ms | 375 ms, the same way as before |
 
+A text and a pattern that make the search compare as much as it can, 99 times `a` and a `b` in nothing but `a`: 5 ms for each MB in Node, 10 ms with the search of the runtime in C, and twice as much for twice the text.
+
 ## How it was tested
+
+On the Apple M1 Max, beside other builds, with the shared branch at `ab4539ea` merged in. "The shared branch" is a copy of that commit, tested in the same way.
+
+**What passes**
+
+- `regex.mos` has three new tests: 30 patterns in 17 texts, with and without `ignore_case`, find the same as `(?:p)|(?:p)`, which goes step by step; which patterns are plain; and what a match of one has. They run in the interpreter, optimized and not, in JavaScript and in compiled C.
+- `const_funcs.txt` has three cases for the warning: once for each function, with type parameters and functions of traits, and 1,999,999 rounds without it and 2,000,000 with it. The wording for a function of the library I only looked at once, with a pattern of 2,304 different sets.
+- `mosaic_ir`, `mosaic_fuzz`, `mosaic_lsp`; `library`, `blocks` of `mosaic_interp --features check`; `golden`, `tests` and `library` of `mosaic_js`; `blocks_of_the_library` of `mosaic_c`, with one thread.
+- The 114 tests of jless. Clippy for `mosaic_ir`, `mosaic_check` and `mosaic_interp`. `spec/check_grammar.py`, `spec/diagnostics.py --check`.
+
+**What is red, here and on the shared branch alike**
+
+- `mosaic_check`: `certain` (`type.unknown_member: use … alone` is new) and 6 cases of `golden`, the same ones.
+- `mosaic_tools`: `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`.
+- `mosaic_cli` without the two tests that open windows: `gallery::choices` in the terminal.
+
+**Red once, only here**: `gallery::layers` in the terminal, with all of `mosaic_cli` at once. It passed alone, two times out of two. On the shared branch it was `running::an_endless_loop_is_stopped` that failed instead, so I take both for a matter of time on a busy machine.
+
+**What I haven't run**: the two tests of `mosaic_cli` that open windows, the other programs of `mosaic_c`, `mosaic_prove`, other systems than macOS on arm64.
+
+## Questions
+
+1. **Shall a constant that is too much work get the warning too?** You wrote of calls, so `const a: int = rounds(100_000_000)` says nothing and costs the same at each check. I would warn there too, once for each constant. Meanwhile it stays as it is.
+
+## For others
+
+Nothing.
+
+## To go on
+
+As you wrote in your last message, I added nothing else. From the order before that, these are left:
+
+1. `const func` in the completion of the editor server.
+2. Other functions of the library that stop because of an argument. I have looked at none yet.
+3. A number in the name of the folder of `loaded` in `codes/tests/mod.rs`.
+
+And one that I found: a pattern with `ignore_case` and letters outside of ASCII isn't computed when the program is checked, because the evaluator doesn't know their other case. It works, but it is read at each call, and a mistake in it is only found when the program runs.
