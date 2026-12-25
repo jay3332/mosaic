@@ -702,6 +702,7 @@ dependencies = [
  "mosaic_base",
  "mosaic_check",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_package",
  "mosaic_syntax",
  "terminal_size",

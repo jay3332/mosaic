@@ -688,6 +688,45 @@ fn forms_go_by_what_is_shown() {
     );
 }
 
+/// What `mosaic languages --add` writes.
+#[test]
+fn translators_start_with_the_forms_of_their_language() {
+    for (tag, text, expected) in [
+        (
+            "de",
+            "A: $count files | $count",
+            r#"{ one = "", other = "" }"#,
+        ),
+        (
+            "ru",
+            "A: $count files | $count",
+            r#"{ one = "", few = "", many = "" }"#,
+        ),
+        // "1,0 Sterne" is like all others.
+        ("de", "A: $stars stars | $stars.1", r#""""#),
+        ("ja", "A: $count files | $count", r#""""#),
+        (
+            "ru",
+            "A: ${count}個のファイル | $count",
+            r#"{ one = "", few = "", many = "" }"#,
+        ),
+        // Nothing is counted.
+        ("de", "A: Page $page | $page", r#""""#),
+        ("de", "A: $size (large) | $size", r#""""#),
+        // Somebody has to decide which one it goes by.
+        ("de", "A: $done of $count files | $done $count", r#""""#),
+        ("de", "A: $count photos | $count female male", r#""""#),
+        ("de", "A: $name left", r#""""#),
+        ("xx", "A: $count files | $count", r#""""#),
+    ] {
+        assert_eq!(
+            used(text, 0).to_fill(tag).to_string(),
+            expected,
+            "{tag} {text}"
+        );
+    }
+}
+
 #[test]
 fn files_are_named_after_languages() {
     let check = |tag: &str, expected: &str| {

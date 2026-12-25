@@ -29,7 +29,7 @@ impl Checker<'_> {
             Texts::default()
         };
         let packages = project.packages.iter();
-        let files: IndexVec<PackageId, Vec<File>> = packages
+        let mut files: IndexVec<PackageId, Vec<File>> = packages
             .map(|package| self.files_of(package, &texts))
             .collect();
         let own = self.own_language(&project.packages[root]).unwrap_or(USUAL);
@@ -46,6 +46,7 @@ impl Checker<'_> {
             self.speak(&texts, &files);
         }
         self.texts = texts;
+        self.translations = std::mem::take(&mut files[root]);
     }
 
     /// Reads the translations of a package.

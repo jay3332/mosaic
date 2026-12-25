@@ -18,6 +18,7 @@ pub mod files;
 pub mod fix;
 pub mod format;
 pub mod icons;
+pub mod languages;
 pub mod new;
 pub mod outline;
 pub mod position;

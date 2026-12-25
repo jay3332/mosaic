@@ -44,8 +44,16 @@ impl<'c, 'a> Flow<'c, 'a> {
                 }),
                 _ => None,
             });
+            let mut numbers: Vec<Number> = numbers.collect();
+            // One number can stand in a text twice.
+            let mut seen = Vec::new();
+            numbers.retain(|number| {
+                let is_new = !seen.contains(&number.hole);
+                seen.push(number.hole.clone());
+                is_new
+            });
             list.push(Used {
-                numbers: numbers.collect(),
+                numbers,
                 scope: scope(module.ast, at),
                 at,
                 cases: found.cases.as_deref().unwrap_or_default().to_vec(),

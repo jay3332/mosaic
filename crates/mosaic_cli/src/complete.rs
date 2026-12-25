@@ -159,6 +159,23 @@ pub fn dependencies() -> Vec<(String, String)> {
         .collect()
 }
 
+/// The languages with a file in the package around the current folder.
+pub fn languages() -> Vec<(String, String)> {
+    let known = open().map_or(Vec::new(), |workspace| {
+        mosaic_tools::languages::known(&workspace)
+    });
+    known
+        .into_iter()
+        .map(|language| (language.tag, language.name))
+        .collect()
+}
+
+/// All languages that there are.
+pub fn all_languages() -> Vec<(String, String)> {
+    let all = mosaic_tools::languages::all().into_iter();
+    all.map(|language| (language.tag, language.name)).collect()
+}
+
 /// All names in the documentation.
 pub fn names() -> Vec<(String, String)> {
     let of = |library: Library| {
@@ -171,14 +188,19 @@ pub fn names() -> Vec<(String, String)> {
         });
         pages.collect()
     };
+    match open() {
+        Some(workspace) => of(Library::of(&workspace)),
+        None => of(Library::new(&Project::new())),
+    }
+}
+
+/// The package around the current folder.
+fn open() -> Option<Workspace> {
     // A key that is pressed must not wait for the network, and must not write a file.
     let loader = Loader {
         offline: true,
         save_lock: false,
         ..Loader::default()
     };
-    match Workspace::open_with(".".as_ref(), loader) {
-        Ok(workspace) => of(Library::of(&workspace)),
-        Err(_) => of(Library::new(&Project::new())),
-    }
+    Workspace::open_with(".".as_ref(), loader).ok()
 }

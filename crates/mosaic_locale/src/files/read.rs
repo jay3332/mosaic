@@ -521,7 +521,7 @@ impl Reader<'_> {
                 "in {}, `{}` is for {}",
                 self.language(),
                 case.name(),
-                numbers(needed),
+                needed.examples(),
             ));
         }
         around
@@ -584,14 +584,14 @@ impl Reader<'_> {
             "{} needs the form `{}`, for {}",
             self.language(),
             first.form.name(),
-            numbers(first),
+            first.examples(),
         );
         let mut error = Diagnostic::error(FORM, at, message);
         for needed in &lacking[1..] {
             error = error.note(format!(
                 "and `{}`, for {}",
                 needed.form.name(),
-                numbers(needed)
+                needed.examples()
             ));
         }
         self.problems.push(error);
@@ -737,15 +737,4 @@ impl Reader<'_> {
 fn number(key: &str) -> Option<u64> {
     let is_number = !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit());
     is_number.then(|| key.parse().ok()).flatten()
-}
-
-/// `1, 21, 31, …`
-fn numbers(needed: &Needed) -> String {
-    let more = if needed.numbers.len() < 3 {
-        ""
-    } else {
-        ", …"
-    };
-    let numbers: Vec<&str> = needed.numbers.iter().map(|n| n.text.as_str()).collect();
-    numbers.join(", ") + more
 }

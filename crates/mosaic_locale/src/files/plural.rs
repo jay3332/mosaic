@@ -30,6 +30,13 @@ impl Needed {
     pub fn is_for_one(&self) -> bool {
         self.numbers.len() == 1
     }
+
+    /// `1, 21, 31, …`
+    pub fn examples(&self) -> String {
+        let numbers: Vec<&str> = self.numbers.iter().map(|n| n.text.as_str()).collect();
+        let more = if numbers.len() < 3 { "" } else { ", …" };
+        numbers.join(", ") + more
+    }
 }
 
 /// The forms for numbers in a language. Nothing for one without a table.

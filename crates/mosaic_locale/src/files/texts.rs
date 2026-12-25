@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use mosaic_base::Span;
 
-use super::message::{Hole, Message};
-use super::read::Said;
+use super::message::{Hole, Message, Part};
+use super::plural::needed;
+use super::read::{Case, Forms, Said};
 
 /// A text of a program, at one of its places. The checker finds them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +107,32 @@ impl Used {
         numbers
             .find(|number| number.hole == *hole)
             .map(|number| number.shown)
+    }
+
+    /// What a translator starts with in a language: `""`, or an empty text for each form that the language has for the number in the
+    /// text. That is only for a text about so many of something, `$count files`, and not for `Page $page` or one with several numbers.
+    pub fn to_fill(&self, tag: &str) -> Said {
+        let [number] = self.numbers.as_slice() else {
+            return Said::Nothing;
+        };
+        let mut parts = self.text.parts().windows(2);
+        let is_counted = parts.any(|parts| match parts {
+            [Part::Hole(hole), Part::Text(text)] => {
+                *hole == number.hole && text.trim_start().starts_with(char::is_alphabetic)
+            }
+            _ => false,
+        });
+        let needed = needed(tag, number.shown);
+        if !is_counted || needed.len() < 2 || !self.cases.is_empty() {
+            return Said::Nothing;
+        }
+        let forms = needed
+            .iter()
+            .map(|needed| (Case::Form(needed.form), Said::Nothing));
+        Said::Forms(Forms {
+            by: None,
+            cases: forms.collect(),
+        })
     }
 
     /// Whether a translation tells what to show here, whatever the values are. One with forms for `by` does so only where the program
