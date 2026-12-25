@@ -291,13 +291,14 @@ draw ChartPlot(
   }
 }
 
-/// Numbers beside a chart, each with its middle at its value.
-layout ChartNumbers(parts: List<float>, named: bool) {
+/// Numbers beside a chart, each with its middle at its value, and none wider than `most`.
+layout ChartNumbers(parts: List<float>, named: bool, most: px) {
   func arrange(children: Children, limits: Limits) -> Size {
-    let width = children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b))
+    let width = min(children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b)), most)
     let place = ChartPlace(Size(width, limits.height), count: 1, named: named)
     for (i, child) in children.enumerated() {
-      child.place(x: width - child.natural_width, y: place.y(parts[i]).rounded() - 8px)
+      let wide = min(child.natural_width, width)
+      child.place(x: width - wide, y: place.y(parts[i]).rounded() - 8px, width: wide)
     }
     return Size(width, limits.height)
   }
@@ -376,9 +377,9 @@ export component Chart {
     if series.count > 1 {
       Flow(gap: space.lg, line_gap: space.xs, font: font.caption, color: color.text_muted, hidden: true) {
         for (i, one) in series.enumerated() {
-          Row(gap: raw 6px) {
+          Row(gap: raw 6px, min_width: 0px) {
             SeriesMark(index: i)
-            one.name
+            Text(one.name, min_width: 0px)
           }
         }
       }
@@ -392,10 +393,12 @@ export component Chart {
       ChartNumbers(
         parts: scale.marks.map(m => scale.part(m)),
         named: !names.is_empty,
+        // There is always room for the chart itself.
+        most: window.width * 0.35,
         font: font.caption.numeric,
         color: color.text_muted,
       ) {
-        for mark in scale.marks { Text(format(mark), overflow: .clip) }
+        for mark in scale.marks { Text(format(mark), overflow: .ellipsis) }
       }
       Box(
         fill: true,
@@ -541,8 +544,19 @@ export component Donut {
       for (i, part) in parts.enumerated() {
         Row(gap: space.sm) {
           SeriesMark(index: i)
-          Text(part.0, fill: true, color: color.text_muted)
-          Text(format(part.1), font: font.small.numeric, pad_start: space.sm)
+          // Words break only when they are longer than this.
+          Text(
+            part.0,
+            fill: true,
+            min_width: min(font.small.measure(part.0).width, 96px),
+            color: color.text_muted,
+          )
+          Text(
+            format(part.1),
+            font: font.small.numeric,
+            min_width: min(space.sm + font.small.numeric.measure(format(part.1)).width, 120px),
+            pad_start: space.sm,
+          )
         }
       }
     }
