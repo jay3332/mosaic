@@ -152,6 +152,9 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
         Tristate::Unset => {}
         state => node.set_expanded(state != Tristate::Off),
     }
+    if item.several {
+        node.set_multiselectable();
+    }
     if item.selected || is_chosen(item.role) {
         node.set_selected(item.selected);
     }

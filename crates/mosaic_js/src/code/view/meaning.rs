@@ -149,6 +149,10 @@ impl<'p> Gen<'p> {
             };
             // ARIA has a role of its own for entries of a menu that can be checked. In others it doesn't allow the attribute.
             let is_entry = prop == P::Checked && element.role == Some("menuitem");
+            // Lists say that several of their entries can be chosen, which only these know.
+            let is_choice = prop == P::Checked
+                && (element.sets_role || matches!(element.role, Some("option" | "treeitem")));
+            let set_chosen = is_choice.then(|| self.of_runtime("setChosen"));
             // What the property of the DOM gets for a value of the program.
             let is_native = matches!(attribute.html, "disabled" | "inert");
             let convert = |g: &mut Self, value: js::Expr| -> js::Expr {
@@ -226,6 +230,12 @@ impl<'p> Gen<'p> {
                     let (more, value) = self.apart(|g| convert(g, value));
                     stmts.extend(more);
                     let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+                    if let Some(set) = set_chosen {
+                        self.set_when_new(stmts, value, bits, None, |value| {
+                            js::Expr::call(set, vec![n, value], Span::default())
+                        });
+                        continue;
+                    }
                     // What the element says before the first change.
                     let first = (is_native && html.is_some()).then_some(js::Expr::Bool(false));
                     self.set_when_new(stmts, value, bits, first, |value| match attribute.dom {

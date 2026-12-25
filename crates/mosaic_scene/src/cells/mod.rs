@@ -496,6 +496,7 @@ impl<'a> CellWalk<'a> {
                     opacity: self.opacity,
                     color: node.inherited.color,
                     turn: node.look.rotate + node.extra().map_or(0.0, |extra| extra.rotate),
+                    mirrored: icon.mirrored,
                 });
             }
             Content::Canvas(drawing) => {

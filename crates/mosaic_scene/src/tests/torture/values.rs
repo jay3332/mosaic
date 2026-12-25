@@ -287,6 +287,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
             path: pick(r, &["M4 12l5 5L20 6", "M3 3h18v18h-18z", "", "nonsense"]).into(),
             stroke: pick(r, &[2.0, 0.0]),
             fill_rule: pick(r, &[crate::FillRule::NonZero, crate::FillRule::EvenOdd]),
+            mirrors: r.below(2) == 0,
         })),
         P::Animate => Value::Motion(Rc::new(motion(r, any))),
         P::Enter | P::Exit => Value::Transition(Rc::new(transition(r, any))),

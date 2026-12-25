@@ -340,7 +340,7 @@ Where there is little room, a view with `area` gets lower, down to one line: `--
 
 **Image** is an `<img>`. It says how the picture fits into its box with `object-fit`, and which part stays or where it stands with `object-position`, out of its `align`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
-**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below.
+**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below. The `<path>` of an icon that `mirrors` has the attribute `data-m`, and one rule turns all of them around on a page from right to left: `[data-m]{transform:scaleX(var(--dir,1));transform-origin:50%}`. It is only in the style sheet of a program that has such an icon and can be shown from right to left.
 
 **Canvas** is a `<canvas>`. The style sheet has the rules that make it ask for no room, whatever its `width` and `height` attributes are. With `aspect` it is two elements, because browsers size replaced elements with a ratio by other rules: the view is a `<div>` that also has the class `rel`, and the `<canvas>` in it has the class `over`.
 

@@ -362,6 +362,8 @@ pub struct Icon {
     pub stroke: f64,
     /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
+    /// Painted as in a mirror where lines begin on the right.
+    pub mirrors: bool,
 }
 
 /// `mos_image`: a picture, which the program only counts.
