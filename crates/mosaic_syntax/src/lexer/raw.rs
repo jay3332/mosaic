@@ -53,7 +53,10 @@ impl Lexer<'_> {
                 .unwrap_or(rest.len()),
         };
         let quotes = marks.quotes().as_bytes();
-        let mut from = 0;
+        // Nothing is looked for a second time in the same text, which could have many of these.
+        let (fewest, before) = self.no_marks_before[usize::from(marks.is_long)];
+        let has_none = marks.hashes >= fewest && inside + limit <= before;
+        let mut from = if has_none { limit } else { 0 };
         while let Some(at) = rest[from..limit].iter().position(|b| *b == b'"') {
             let at = from + at;
             let after = rest[at..limit].strip_prefix(quotes);
@@ -63,6 +66,9 @@ impl Lexer<'_> {
                 return true;
             }
             from = at + 1;
+        }
+        if !has_none {
+            self.no_marks_before[usize::from(marks.is_long)] = (marks.hashes, inside + limit);
         }
         self.unclosed_raw(marks, start, inside + limit);
         true

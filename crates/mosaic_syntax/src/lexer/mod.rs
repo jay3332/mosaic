@@ -73,6 +73,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         strings: Vec::new(),
         unclosed_at: None,
         no_raw_end_before: 0,
+        no_marks_before: [(0, 0); 2],
         lone_returns: None,
     };
     lexer.run()
@@ -92,6 +93,8 @@ struct Lexer<'a> {
     unclosed_at: Option<usize>,
     /// Up to here no `r"\"` from another language ends. See [`Lexer::end_after_prefix`].
     no_raw_end_before: usize,
+    /// Up to here no string with this many `#` or more ends, for those with one quote and with three. See [`Lexer::raw_string`].
+    no_marks_before: [(usize, usize); 2],
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
