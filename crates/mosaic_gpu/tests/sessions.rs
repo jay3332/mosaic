@@ -17,7 +17,7 @@ use mosaic_scene::Size;
 fn start(source: &str, size: Size, scale: f32) -> Session {
     let project = Project::single("main.mos", source);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }

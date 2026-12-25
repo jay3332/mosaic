@@ -6,9 +6,9 @@ Turns a program (`mosaic_ir`, after `mono` and `opt`) into JavaScript, HTML and 
 ```text
 program ─ Facts ─ Gen ─────────────── Script ─ small ─ write ─ app.js, app.js.map
                    │                    │
-                   ├ code/ functions    └ runtime.rs adds what is used of runtime/src
-                   ├ views  (open)
-                   └ css/   style sheet
+                   ├ code/       functions   └ runtime.rs adds what is used of runtime/src
+                   ├ code/view/  Plan ─ css/ ─ app.css
+                   └ index.html
 ```
 
 ## Where things are
@@ -35,10 +35,12 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
 | `tasks.rs` | Async functions, tasks, and who gets the hidden parameter `o` |
 | `testing.rs` | The list of the tests, with what each has after `with` |
-| `members.rs` | Cells, functions and effects of components and services, and whole services |
+| `members.rs` | Cells, functions and effects of components and services |
+| `members/cells.rs`, `members/services.rs` | What the code of an instance knows about its cells; whole services, and calls of them |
+| `calls.rs` | Which cells of services functions read, also through other functions |
 | `locale.rs` | Functions that need the tables of languages, and the constant with those that a program uses |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
-| `views.rs` | The door to the generator of views |
+| `view/` | Views, see below |
 
 `src/small/` goes through a finished script, only in release:
 
@@ -67,29 +69,42 @@ program ─ Facts ─ Gen ─────────────── Script �
 - A kernel always runs its reference. Functions of `Lanes` exist only inside of its other versions, so they are never reached.
 - Everything is generated in the order of the program or of its first use, and never in the order of a hash map.
 
-## For the generator of views
+## Views
 
-These places are open:
+`runtime/README.md` says what the generated code of views looks like. It is made in two passes:
 
-- `Entry::App` in `src/output.rs`: the start of an app, its files, prerendering, the base path. `Options::prerender`, `base_path` and `fidelity` aren't
-  read by anything yet.
-- `src/code/views.rs`: a function for each thing in code that needs views: tokens, themes, views as values, `render`, handlers of events, and the
-  functions of the library for windows and canvases, and `dark`, `theme` and the like after the `with` of a test.
-- `Gen::missing`: `views.rs` uses it now. Nothing should be left of it at the end.
+1. `view/plan.rs` looks at the whole program: every node and every call of a component that can be shown (`plan/search.rs`), what can be directly in
+   what (`items`), which element each node is (`element.rs`, `plan/elements.rs`), and the style of each node for `css/`. Then the style sheet is
+   finished, and all classes are known.
+2. `view/component.rs` generates a function for each component, `(up, …properties, …events) => instance`.
 
-A component is a function `(up, …properties) => …`, and so is a service. `Gen::instance` in `members.rs` makes one without views, and shows the order:
+| File | What it does |
+|---|---|
+| `view/mod.rs` | `Frame`: the statements of one block, sorted into `first`, `make`, `update` and `last` |
+| `view/component.rs` | Instances, blocks and their properties |
+| `view/uses.rs` | Calls of components, and what a call gives to the root of the component |
+| `view/attrs.rs`, `view/meaning.rs` | Nodes: classes and values of styles; attributes, ARIA, focus, links |
+| `view/html.rs` | Templates, and variables for the nodes in them |
+| `view/place.rs` | `if`, `match`, `for` and slots: places whose content changes |
+| `view/values.rs` | Views as values, `render`, routes |
+| `view/events.rs` | Handlers |
+| `view/special.rs` | Text fields, pictures, icons, scrolls, layers, `theme:`, `enter`, `exit` and `animate` |
+| `view/attached.rs` | Gestures, and what fills a `layout`, a `draw` or a platform view |
+| `view/surroundings.rs` | Contexts, themes, the size of a component, `mount` and `watch` |
+| `view/facts.rs` | What is asked about the whole program, such as which properties ever change |
+| `view/start.rs` | The start of an app or of tests, `index.html`, windows |
 
-1. `open(comp, o)` begins the body of an instance. `cells()` gives what is known about its cells.
-2. `cells().bind(cell, read)` says how a cell is read, for properties and for what a block gives (`for`, `if let`, loaded parts).
-   `cells().set_bits(cell, bits)` says what is told to views when it changes.
-3. `declare_cell(cell)` for each cell that belongs to the block, in order. `declare_functions()` puts functions that were used so far.
-4. `code(Some(comp), code, want)` for the code of a property or style. `sources(comp, cell, seen)` gives the bits that a cell depends on.
-5. `declare_effects(comp)` for `mount`, `watch` and the like, then `close(outer)`, which gives the statements.
+Some rules:
 
-`context_name(id)` and `service_name(id)` say under which name `provide`, `setContext` and `serve` have to put a context or service, and
-`default_maker(comp)` gives the function that makes an implementation with its default properties.
+- A cell gets a bit only if something that can change it is there and something reads it. A piece of `update` runs when one of its bits is set, and
+  with `-1` when the block is made. So there is no second code for the first time.
+- What is generated for a node that a piece makes (`is_late`) goes into pieces after it, never into `make`.
+- A place knows whether it is where the root of a component is (`at_root`). Only there `self.width` is measured, and only there a call can add
+  arguments. A view that is a value (`let x = { … }`) is at the root if a place at the root shows it, wherever it is written.
+- What only some calls add to a root (a role, `on click`, `focusable`) is set by those calls. It never decides the element for all of them (`Sure`).
 
-`Gen::of_runtime(name)` and `Gen::call(name, args, at)` use the runtime. `Gen::same(ty)` gives the function that says whether a value has changed.
+Not there yet: `Options::prerender` and `Options::fidelity` aren't read by anything. The page is empty until the script has run, all routes share one
+`index.html`, and `Exact` regions are shown like all others. `runAdopted` in the runtime is ready for a page that is there already.
 
 ## Tests
 
@@ -101,8 +116,13 @@ A component is a function `(up, …properties) => …`, and so is a service. `Ge
 | `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`. `UPDATE=1` writes the files |
+| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `MOSAIC_ALL=1` takes all programs. It needs Playwright |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
 | `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |
 
 `SEEDS=20000 FIRST_SEED=5000` tries more random programs. A failure says which seed it was and where the script is.
 `RUN=name` lets two runs of the same test work at the same time, each in its own folder.
+
+`tests/browser/` runs what was built, also by hand: `node run.mjs tests <folder> [part of a name]` runs test blocks, `node run.mjs open <folder>`
+says what the console says, and `node shows.mjs <folder> 900x700 'click button "Save"; press enter'` prints what assistive technology gets.
+`cargo run -p mosaic_js --example build -- <file> <folder> --dev --tests` makes such a folder.

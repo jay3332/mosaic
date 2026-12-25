@@ -1,0 +1,20 @@
+// Chapter 4, JSON: 1000 arrays and objects can be inside each other. A case without values is a string, and none of them.
+
+enum Deep {
+  case end
+  case more(Deep)
+}
+
+func deep(count: int) -> Deep {
+  var value: Deep = .end
+  for _ in 0..<count { value = .more(value) }
+  return value
+}
+
+func main() {
+  print("${json.encode(deep(1000)).count}")
+  print("${json.encode(deep(1001)).count}")
+}
+
+// prints "9005"
+// stops with program.too_deep

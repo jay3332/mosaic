@@ -16,7 +16,7 @@ use mosaic_scene::Size;
 /// Compiles a project, which must have no mistakes.
 fn compile(project: &Project, options: &MonoOptions) -> Program {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -344,7 +344,11 @@ fn services() {
 
 #[test]
 fn seams() {
-    check("seams.mos", include_str!("library/seams.mos"), "undone");
+    check(
+        "seams.mos",
+        include_str!("library/seams.mos"),
+        "undone\nheard the last word",
+    );
 }
 
 const ANSWERS: &str =

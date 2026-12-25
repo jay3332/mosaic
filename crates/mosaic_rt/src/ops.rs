@@ -239,6 +239,18 @@ impl Ops {
         self.waiting.len() > self.frames.len() + crate::services::watch::waiting()
     }
 
+    /// The tickets of everything that the program waits for, in no order.
+    #[cfg(feature = "test")]
+    pub fn all(&self) -> impl Iterator<Item = Ticket> {
+        self.waiting.keys().copied()
+    }
+
+    /// Whether the program still waits for this.
+    #[cfg(feature = "test")]
+    pub fn waits(&self, ticket: Ticket) -> bool {
+        self.waiting.contains_key(&ticket)
+    }
+
     pub fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {
         let op = self.waiting.remove(&ticket)?;
         self.tickets.remove(&op);

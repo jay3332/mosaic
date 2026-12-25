@@ -11,15 +11,20 @@ export const scrollPosition = el => ({
   $content: { $width: el.scrollWidth, $height: el.scrollHeight },
 });
 export const onScroll = (el, f) => el.addEventListener('scroll', () => turn(f, scrollPosition(el)), { passive: true });
-/** `stick_to_end`. `el` is the element that scrolls. */
-export const stickToEnd = el => {
+/** `stick_to_end`. `el` is the element that scrolls. Gives a function that says whether it does so, for a value that changes. */
+export const stickToEnd = (el, sticks = true) => {
   let end = true;
-  const follow = () => { if (end) el.scrollTop = el.scrollHeight };
+  // Tests don't wait for the browser to tell about sizes.
+  const follow = el._follow = () => { if (end && sticks) el.scrollTop = el.scrollHeight };
   el.addEventListener('scroll', () => { end = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 }, { passive: true });
   const sizes = new ResizeObserver(follow), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
   each([el, ...el.children], 'observe');
   // Where the content scrolls itself, any of its children can grow, and there can be new ones.
   new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe')))).observe(el, { childList: true });
+  return is => {
+    sticks = is;
+    follow();
+  };
 };
 
 /** The size of an element's box, without transforms. */

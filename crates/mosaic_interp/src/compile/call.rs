@@ -539,6 +539,7 @@ impl<'p> Compiler<'p> {
                     d,
                     block: *block,
                     hops,
+                    is_view: !matches!(self.program.types.get(e.ty), Ty::Func { .. }),
                 });
             }
             ExprKind::MakeService(comp, props) => {

@@ -1,0 +1,8 @@
+// Chapter 5, "Constant expressions": a constant is computed at build time, also with quantifiers.
+
+const some: bool = forall x in [5, 7] where x > 9 { x == 0 }
+const known: int = if some { panic("it stops") } else { 1 }
+
+func main() { print("$some $known") }
+
+// error const.stops in line 4

@@ -164,8 +164,9 @@ fn every_example_runs() {
                     play.wait_for(why);
                     return;
                 }
-                play.session
-                    .wait_until("a picture", |t| !t.text().is_empty());
+                play.session.wait_until("a picture", |t| {
+                    t.is_on_other_page() && !t.text().is_empty()
+                });
                 play.rest(300);
                 let first = play.screen().text();
                 assert!(!first.contains("The program starts when"), "{first}");
