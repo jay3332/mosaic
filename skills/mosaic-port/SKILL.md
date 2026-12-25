@@ -27,15 +27,18 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 - **Everything from outside** (time, chance, files, the network, sound, sensors) is a `service`. Where Mosaic has none, write one whose default does something harmless, and say so in the README.
 - **What outlives a screen** begins in a function of a service that isn't `async`. A task ends with whoever called it.
 - **Clocks**: count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time.
+- **Work that takes seconds** stops the window. Put it into a struct that can stop after each step, `mutating func go_on(steps: int)`, and call that in a loop with `let _ = await clock.frame()`, inside of `watch is_working { while is_working { … } }`.
 - **`await` on a line of its own**: `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
 - **Sizes and counts that get smaller**: look for each place that keeps a position in them, such as a cursor. Reading outside of a list stops the program.
 - **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
 - **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`. Too large an `int` stops the program, so clamp what comes from people and files before you calculate with it.
+- **Angles**: `atan2`, `asin`, `acos` and `atan` give radians as a `float`. Write `y.atan2(x) * (180.0 / float.pi) * 1deg`. Don't take the advice `deg(…)`, and don't run `mosaic fix` before: it makes 1.57deg out of a right angle.
 - **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there.
 - **JSON from a server**: a field has the name that stands in the text. Don't follow the advice to rename `tagList` to `tag_list`, or nothing is read any more.
 - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
 - **What comes from people**: escape a name before it goes into an address or a path. Give `href` only addresses that begin with `https://`, `http://` or `mailto:`. Try a name of 80 letters in each title, row and button.
 - **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
+- **Compare with something that you didn't write**: the examples of a specification, files of expected output, or the original itself with random input. Your own tests only ask what you have thought of.
 
 Go through the original once more at the end, file by file: each behavior is in the port, or in the README's list of what is different, with the reason.
 
