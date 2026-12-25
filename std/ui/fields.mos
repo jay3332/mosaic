@@ -88,6 +88,8 @@ export template Outline(
 }
 
 /// One line of text. `input: .password` and `.new_password` bring a button that shows what is typed.
+///
+/// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
 export component TextField {
   property label: string
   property value: string

@@ -219,6 +219,8 @@ export component Breadcrumbs {
 }
 
 /// Content of a comfortable width in the middle of the screen, with a title.
+///
+/// It is as high as what is in it. `SidebarLayout` scrolls it; without one, `Scroll(width: .fill, height: .fill) { Page(…) { … } }` does.
 export component Page {
   property title: string
   property subtitle: string = ""
@@ -226,7 +228,7 @@ export component Page {
   property back: (() -> void)? = none
   /// Buttons beside the title.
   property actions: View? = none
-  /// Of the page, which stays in the middle. Forms and text are easier to read in a narrower one, such as `720px`.
+  /// Of the page with its room at the sides, which stays in the middle. Forms and text are easier to read in a narrower one, such as `720px`.
   property max_width: px = 960px
   property children: View
 

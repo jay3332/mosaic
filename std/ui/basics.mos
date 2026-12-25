@@ -5,12 +5,19 @@ export component Spacer {
   Box(fill: true, hidden: true)
 }
 
-/// A hairline between things.
+/// A hairline between things. `Divider(label: "or")` has a word in its middle.
 export component Divider {
   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.
   property axis: Axis = .horizontal
+  property label: string = ""
   if axis is .vertical {
     Box(width: 1px, align_self: .stretch, background: color.line, role: .separator)
+  } else if label != "" {
+    Row(role: .separator, label: label, gap: space.md) {
+      Box(fill: true, min_width: space.lg, height: 1px, background: color.line)
+      Text(label, hidden: true, font: font.small, color: color.text_muted, text_align: .center)
+      Box(fill: true, min_width: space.lg, height: 1px, background: color.line)
+    }
   } else {
     Box(height: 1px, background: color.line, role: .separator)
   }
@@ -454,6 +461,8 @@ export component Stat {
   property change: string = ""
   /// The color of the change. Whether more is good is up to you.
   property tone: Tone = .neutral
+  /// What the number is compared with, or what it is for, such as "$5,279 the week before".
+  property note: string = ""
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(gap: space.sm, line_gap: 0px, align: .baseline) {
@@ -471,6 +480,9 @@ export component Stat {
           },
         )
       }
+    }
+    if note != "" {
+      Text(note, font: font.small.numeric, color: color.text_muted)
     }
   }
 }
