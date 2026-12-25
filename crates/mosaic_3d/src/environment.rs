@@ -354,8 +354,11 @@ impl Panorama {
 enum Source {
     Even(Vec3),
     Studio,
-    Sky { sun: Vec3 },
-    Panorama(Panorama),
+    Sky {
+        sun: Vec3,
+    },
+    /// Empty when the sheet is there: that is all that is needed of it, and it can take hundreds of megabytes.
+    Panorama(Mutex<Panorama>),
 }
 
 /// Light that comes from all around.
@@ -448,7 +451,7 @@ impl Environment {
     /// If the size doesn't match the number of pixels, or is too large.
     pub fn panorama(picture: Panorama) -> Result<Arc<Self>, Error> {
         picture.check()?;
-        Ok(Self::new(Source::Panorama(picture)))
+        Ok(Self::new(Source::Panorama(Mutex::new(picture))))
     }
 
     /// A number that no other environment of this program has.
@@ -468,7 +471,10 @@ impl Environment {
             Source::Even(light) => return vec![*light; SHEET_WIDTH * SHEET_ROWS],
             Source::Studio => Square::new(size, studio),
             Source::Sky { sun } => Square::new(size, |d| sky(d, *sun)),
-            Source::Panorama(picture) => picture.square(size),
+            Source::Panorama(picture) => {
+                let mut picture = picture.lock().unwrap_or_else(|e| e.into_inner());
+                std::mem::take(&mut *picture).square(size)
+            }
         };
         let mut smaller = vec![sharp];
         while smaller[smaller.len() - 1].size > 8 {
@@ -606,6 +612,21 @@ mod tests {
             let r = (1.0 - y * y).sqrt();
             vec3(r * c as f32, y, r * s as f32)
         })
+    }
+
+    #[test]
+    fn panoramas_go_when_the_sheet_is_there() {
+        let white = Panorama {
+            width: 4,
+            height: 2,
+            pixels: vec![Vec3::ONE; 8],
+        };
+        let e = Environment::panorama(white).unwrap();
+        assert!((falling(e.sheet(), Vec3::Y) - Vec3::ONE).length() < 1e-3);
+        let Source::Panorama(picture) = &e.source else {
+            panic!("it was made of one");
+        };
+        assert_eq!(picture.lock().unwrap().pixels.capacity(), 0);
     }
 
     #[test]
