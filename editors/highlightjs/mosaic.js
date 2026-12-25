@@ -25,8 +25,9 @@ export default function mosaic(hljs) {
   const VALUE_AHEAD = re`(?=[ \t]+(?:${NOT_INFIX}[\p{L}_\d"'#(\[]|\.(?!\.)|-(?![\s=>])|!(?!=)))`;
   const anyOf = words => `(?:${words.replaceAll(' ', '|')})`;
   const keywords = [
-    anyOf('as async await break case const continue defer else enum export extend for func if import in is let match '
+    anyOf('async await break case const continue defer else enum export extend for func if import in is let match '
       + 'return spawn struct trait var while') + re`${END}(?!\s*:)`,
+    re`(?<=${WORD}[ \t]+)as(?=[ \t]+${NOT_INFIX}[\p{L}_])`,
     anyOf('across app component computed consume context draw event exists explore forall gesture go impl intrinsic '
       + 'kernel layout mutating on out platform private property provide pure render service state static template theme type '
       + 'use vary window') + NAME_AHEAD,

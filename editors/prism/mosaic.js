@@ -28,8 +28,9 @@
   }
 
   var keywords = [
-    anyOf('as async await break case const continue defer else enum export extend for func if import in is let match ' +
+    anyOf('async await break case const continue defer else enum export extend for func if import in is let match ' +
       'return spawn struct trait var while') + END + '(?!\\s*:)',
+    '(?<=(?:^|' + WORD + ')[ \\t]+)as(?=[ \\t]+' + NOT_INFIX + '(?:$|[\\p{L}_]))',
     anyOf('across app component computed consume context draw event exists explore forall gesture go impl intrinsic ' +
       'kernel layout mutating on out platform private property provide pure render service state static template theme type ' +
       'use vary window') + NAME_AHEAD,
@@ -53,13 +54,14 @@
 
   // Code in `${…}` may hold strings that hold code, and comments hold comments. Expressions can't count, so four levels
   // are written out. The alternatives begin differently, which keeps the search short when something isn't closed.
-  var code = '(?:[^"{}])*';
+  var plain = '[^"\'{}/]|\\/(?!\\*)|\\/\\*[^]{0,500}?\\*\\/|\'(?:\\\\.|[^\'\\\\\\n])*\'';
+  var code = '(?:' + plain + ')*';
   var comment = '[^*/]|\\*(?!\\/)|\\/(?!\\*)';
   for (var i = 0; i < 4; i++) {
-    code = '(?:[^"{}]|\\{' + code + '\\}|"(?:\\\\.|[^"\\\\$\\n]|\\$(?!\\{)|\\$\\{' + code + '\\})*")*';
+    code = '(?:' + plain + '|\\{' + code + '\\}|"(?:\\\\.|[^"\\\\$\\n]|\\$(?!\\{)|\\$\\{' + code + '\\})*")*';
     comment = '[^*/]|\\*(?!\\/)|\\/(?!\\*)|\\/\\*(?:' + comment + ')*\\*\\/';
   }
-  var line = code.replace(/\[\^"\{\}\]/g, '[^"{}\\n]');
+  var line = code.replaceAll('[^"\'{}/]', '[^"\'{}/\\n]').replaceAll('[^]{', '[^\\n]{');
 
   var interpolation = {
     pattern: new RegExp('(^|[^\\\\])(?:\\$\\{' + code + '\\}|\\$' + NAME + ')', 'u'),

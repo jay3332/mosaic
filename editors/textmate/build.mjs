@@ -33,10 +33,10 @@ const TYPE_ARGUMENTS = re`<[\w\s<>,.?()\-]*>`;
 const CALL_AHEAD = re`(?=(?:${TYPE_ARGUMENTS})?\()`;
 const COMPONENT_AHEAD = re`(?=(?:${TYPE_ARGUMENTS})?(?:\(|[ \t]*\{))`;
 
-/** Code in `${…}` up to its closing brace, with strings that may hold code in turn. */
+/** Code in `${…}` up to its closing brace, with characters, comments, and strings that may hold code in turn. */
 export const INTERPOLATED = [
-  re`(?<code>(?:[^"(){}\[\]]`, re`"(?:[^"\\$]|\\.|\$(?!\{)|\$\{\g<code>\})*"`, re`\{\g<code>\}`, re`\(\g<code>\)`,
-  re`\[\g<code>\])*)`,
+  re`(?<code>(?:[^"'(){}\[\]/]`, re`/(?!\*)`, re`/\*.*?\*/`, re`'(?:[^'\\]|\\.)*'`,
+  re`"(?:[^"\\$]|\\.|\$(?!\{)|\$\{\g<code>\})*"`, re`\{\g<code>\}`, re`\(\g<code>\)`, re`\[\g<code>\])*)`,
 ].join('|');
 
 /**
@@ -369,14 +369,14 @@ const repository = {
       ...['template', 'layout', 'draw', 'gesture', 'platform', 'app'].map(k =>
         declaration(k, UPPER, `entity.name.type.${k}`)),
       {
-        match: re`${START}(service)[ \t]+(?:(${UPPER})|(${LOWER}))(?:[ \t]+(for)[ \t]+(${UPPER}))?`,
+        match: re`${START}(service)[ \t]+${NOT_INFIX}(?:(${UPPER})|(${LOWER}))(?:[ \t]+(for)[ \t]+(${UPPER}))?`,
         captures: captures(
           'storage.type.service', 'entity.name.type.service', 'variable.other.service', 'keyword.other.for',
           'entity.name.type',
         ),
       },
       {
-        begin: re`${START}(type)[ \t]+(${NAME})(?!\s*[.(:])`,
+        begin: re`${START}(type)[ \t]+${NOT_INFIX}(${NAME})(?!\s*[.(:])`,
         beginCaptures: captures('storage.type.type', 'entity.name.type'),
         end: re`(?=//|;|\}|\bwhere\b|$)`,
         patterns: [

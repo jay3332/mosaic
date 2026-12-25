@@ -18,6 +18,7 @@ const characters = ['a', '"', '\'', '\n', '\u{41}', '👍']
 const money = "$5, $ 5, $$ and $"
 const simple = "Hello, $name! $first$last.name $self.x $Type"
 const nested = "${if a { "one ${b["key"]} two" } else { "}" }} three ${[1, 2].map(x => "$x").join(", ")}"
+const special = "x ${a.split('"')} and ${'}'} and ${/* } */ 1} y" // a comment
 const block = """
   Several "lines"
     of ""text"", $name and ${items.map(i => {

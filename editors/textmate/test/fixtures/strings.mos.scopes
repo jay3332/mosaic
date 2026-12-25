@@ -194,6 +194,39 @@ const nested = "${if a { "one ${b["key"]} two" } else { "}" }} three ${[1, 2].ma
     )  string.quoted.double punctuation.section.parens.end
     }  string.quoted.double punctuation.definition.template-expression.end
     "  string.quoted.double punctuation.definition.string.end
+const special = "x ${a.split('"')} and ${'}'} and ${/* } */ 1} y" // a comment
+    const  storage.type.const
+    special  variable.other.constant
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    x  string.quoted.double
+    ${  string.quoted.double punctuation.definition.template-expression.begin
+    a  string.quoted.double variable.other.readwrite
+    .  string.quoted.double punctuation.accessor
+    split  string.quoted.double entity.name.function.member
+    (  string.quoted.double punctuation.section.parens.begin
+    '  string.quoted.double string.quoted.single punctuation.definition.string.begin
+    "  string.quoted.double string.quoted.single
+    '  string.quoted.double string.quoted.single punctuation.definition.string.end
+    )  string.quoted.double punctuation.section.parens.end
+    }  string.quoted.double punctuation.definition.template-expression.end
+    and  string.quoted.double
+    ${  string.quoted.double punctuation.definition.template-expression.begin
+    '  string.quoted.double string.quoted.single punctuation.definition.string.begin
+    }  string.quoted.double string.quoted.single
+    '  string.quoted.double string.quoted.single punctuation.definition.string.end
+    }  string.quoted.double punctuation.definition.template-expression.end
+    and  string.quoted.double
+    ${  string.quoted.double punctuation.definition.template-expression.begin
+    /*  string.quoted.double comment.block punctuation.definition.comment.begin
+    }  string.quoted.double comment.block
+    */  string.quoted.double comment.block punctuation.definition.comment.end
+    1  string.quoted.double constant.numeric.decimal
+    }  string.quoted.double punctuation.definition.template-expression.end
+    y  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    //  comment.line.double-slash punctuation.definition.comment
+    a comment  comment.line.double-slash
 const block = """
     const  storage.type.const
     block  variable.other.constant
