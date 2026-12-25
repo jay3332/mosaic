@@ -13,25 +13,38 @@ use crate::{IntTy, Ty, const_intrinsics as c, intrinsics::normalized};
 /// Longest text and list made while compiling. Whoever has less time stops before that, because every item is work.
 pub(super) const LONGEST: usize = 10_000_000;
 
-/// Characters whose case is the same in every version of Unicode from 10 to 17, and whether they are letters: Latin, Greek, Cyrillic, Hebrew, Arabic,
-/// Hindi, Thai, Chinese, Japanese and Korean, with the signs and pictures that people write between them.
-const SETTLED: [(char, char); 16] = [
-    ('\0', '\u{17f}'),
-    ('\u{300}', '\u{344}'),
-    ('\u{386}', '\u{3ce}'),
-    ('\u{400}', '\u{4ff}'),
-    ('\u{5d0}', '\u{5ea}'),
-    ('\u{60c}', '\u{6ff}'),
-    ('\u{900}', '\u{97f}'),
-    ('\u{e00}', '\u{e5b}'),
-    ('\u{1e00}', '\u{1eff}'),
-    ('\u{2010}', '\u{205e}'),
-    ('\u{20a0}', '\u{20bf}'),
-    ('\u{2190}', '\u{23ff}'),
-    ('\u{3000}', '\u{30ff}'),
-    ('\u{4e00}', '\u{9fa5}'),
-    ('\u{ac00}', '\u{d7a3}'),
-    ('\u{1f300}', '\u{1f64f}'),
+/// Characters whose case is the same in every version of Unicode from 10 to 17, and whether they are letters: those of most languages, with the signs
+/// and pictures that people write between them. What is missing here is rare, or has changed, such as Georgian, which has capital letters since 11.
+const SETTLED: [(char, char); 29] = [
+    ('\0', '\u{19a}'),
+    ('\u{19c}', '\u{263}'),
+    ('\u{296}', '\u{362}'),
+    ('\u{370}', '\u{55e}'),
+    ('\u{561}', '\u{587}'),
+    ('\u{589}', '\u{5ee}'),
+    ('\u{5f0}', '\u{7fc}'),
+    ('\u{8d4}', '\u{9fd}'),
+    ('\u{9ff}', '\u{b54}'),
+    ('\u{b56}', '\u{c03}'),
+    ('\u{c05}', '\u{c3b}'),
+    ('\u{c3d}', '\u{c5b}'),
+    ('\u{c5e}', '\u{cdb}'),
+    ('\u{cde}', '\u{cf2}'),
+    ('\u{cf4}', '\u{d03}'),
+    ('\u{d05}', '\u{d80}'),
+    ('\u{d82}', '\u{e85}'),
+    ('\u{ecf}', '\u{f81}'),
+    ('\u{f84}', '\u{1062}'),
+    ('\u{1100}', '\u{135e}'),
+    ('\u{1735}', '\u{180e}'),
+    ('\u{1e00}', '\u{2c2e}'),
+    ('\u{2c60}', '\u{312e}'),
+    ('\u{3130}', '\u{31ba}'),
+    ('\u{31c0}', '\u{4db5}'),
+    ('\u{4dc0}', '\u{9fea}'),
+    ('\u{ac00}', '\u{fbc1}'),
+    ('\u{fbc3}', '\u{ffff}'),
+    ('\u{1f000}', '\u{1faff}'),
 ];
 
 fn is_settled(c: char) -> bool {

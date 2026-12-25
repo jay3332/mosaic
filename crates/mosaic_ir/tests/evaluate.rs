@@ -166,8 +166,9 @@ fn text() {
     gives("\"ABC\"", |b| {
         intrinsic(b, "string.upper", vec![string("aBc")], T::STR)
     });
-    gives("\"GRÖSSE – 日本 🍚\"", |b| {
-        intrinsic(b, "string.upper", vec![string("Größe – 日本 🍚")], T::STR)
+    gives("\"GRÖSSE – CƠM, ভ, 日本 🧑\"", |b| {
+        let text = string("Größe – cơm, ভ, 日本 🧑");
+        intrinsic(b, "string.upper", vec![text], T::STR)
     });
     gives("\"οδός\"", |b| {
         intrinsic(b, "string.lower", vec![string("ΟΔΌΣ")], T::STR)
