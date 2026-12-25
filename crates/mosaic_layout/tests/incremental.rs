@@ -236,10 +236,7 @@ fn nothing_changes_without_an_edit() {
             layout.changed_style(id);
             layout.changed_content(id);
         }
-        let mut moved = layout.update(&arena, &roots, window, false).to_vec();
-        // What is inside a view that a `layout` hides has no box that counts.
-        let shown: Vec<u32> = roots.iter().flat_map(|&root| arena.shown(root)).collect();
-        moved.retain(|id| shown.contains(id));
+        let moved = layout.update(&arena, &roots, window, false);
         assert!(moved.is_empty(), "seed {seed}: {moved:?} reported");
     }
 }

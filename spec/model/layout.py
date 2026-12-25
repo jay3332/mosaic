@@ -547,12 +547,13 @@ def check(line):
     root.kind = "Column"
     give_width(root, d["window"][0])
     arrange(root, d["window"][1], True)
+    def inside(v): return [v] + [x for c in v.children for x in inside(c)]
     def walk(v, W):
         x, y, w, h = v.box
         if d["rtl"] and not v.hidden: x = W - x - w
         r = v.d["rect"]
         if v.hidden != v.d["hidden"]: return [(v, "hidden")]
-        if v.hidden: return []
+        if v.hidden: return [(c, (0, 0, 0, 0), c.d["rect"]) for c in inside(v) if any(c.d["rect"])]
         bad = [(v, (x, y, w, h), r)] if any(abs(a - b) > 0.02 for a, b in zip((x, y, w, h), r)) else []
         for c in v.children: bad += walk(c, w)
         return bad

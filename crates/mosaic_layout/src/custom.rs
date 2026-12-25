@@ -67,6 +67,8 @@ impl<T: Tree> Children<'_, T> {
                 cache.clear(Flags::WIDTHS);
             }
             self.layout.measure(self.tree, id);
+            // That gives boxes to what is inside.
+            self.layout.hidden.push(id);
         }
         Size {
             width,
@@ -138,7 +140,11 @@ impl<I: Copy + Eq> Layout<I> {
             Cow::Borrowed(all)
         };
         for &child in ids.iter() {
-            tree.cache(child).set(Flags::HIDDEN);
+            let cache = tree.cache(child);
+            if !cache.is_hidden() {
+                self.hidden.push(child);
+                cache.set(Flags::HIDDEN);
+            }
         }
         let style = tree.style(id);
         let mut size = Size::default();
