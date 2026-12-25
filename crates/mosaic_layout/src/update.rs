@@ -10,7 +10,7 @@ use crate::{
     heights::{Line, column_item},
     tree::{Flags, length},
     wants::{Main, Model, Place, Tall, Wants},
-    widths::is_leaf,
+    widths::{around_children, is_leaf},
 };
 
 /// Computes layout. Keeps the memory it works with, so use one for the life of a tree.
@@ -30,8 +30,6 @@ pub struct Layout<I> {
     pub(crate) trying: u32,
     window: Size,
     pub(crate) rtl: bool,
-    /// How many `layout`s are running inside each other.
-    pub(crate) nesting: u32,
     pub(crate) too_deep: Option<I>,
 
     // Working memory of the passes.
@@ -58,7 +56,6 @@ impl<I> Default for Layout<I> {
             trying: 0,
             window: Size::default(),
             rtl: false,
-            nesting: 0,
             too_deep: None,
             order: Vec::new(),
             items: Vec::new(),
@@ -115,7 +112,7 @@ impl<I: Copy + Eq> Layout<I> {
         self.changed.retain(|(other, _)| *other != id);
     }
 
-    /// A `layout` that didn't run because it was inside 64 others. Its children are hidden.
+    /// A `layout` that the last update didn't run because it is inside 64 others. Its children are hidden.
     pub fn too_deep(&self) -> Option<I> {
         self.too_deep
     }
@@ -219,6 +216,10 @@ impl<I: Copy + Eq> Layout<I> {
             if tree.kind(root) == NodeKind::Layer {
                 cache.set(Flags::LAYER);
             }
+            if cache.around.replace(0) != 0 {
+                // It was in a `layout` before.
+                cache.clear(Flags::VALID);
+            }
             if (all || !cache.has(Flags::VALID)) && !cache.has(Flags::ON_PATH) {
                 cache.set(Flags::ON_PATH);
                 self.found.push((root, cache.height.get()));
@@ -302,11 +303,12 @@ impl<I: Copy + Eq> Layout<I> {
             return;
         }
         let Some((parent, main)) = parent else {
-            self.refresh_content(tree, id);
+            self.refresh_content(tree, id, 0);
             return;
         };
+        let around = around_children(tree.kind(parent), tree.cache(parent));
         let before = seen(tree, id, main);
-        self.refresh_content(tree, id);
+        self.refresh_content(tree, id, around);
         if cache.has(Flags::CHANGED) || seen(tree, id, main) != before {
             tree.cache(parent).clear(Flags::VALID);
         }

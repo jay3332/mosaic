@@ -69,3 +69,38 @@ fn asking_for_a_size_moves_nothing() {
     assert_eq!(arena.rect(inner).width, 99.0);
     assert_eq!(arena.rect(small).x, 89.0);
 }
+
+#[test]
+fn the_65th_layout_never_runs() {
+    let mut arena = Arena::default();
+    let mut at = None;
+    for _ in 0..80 {
+        at = Some(program(&mut arena, at, Program::Stack));
+    }
+    let text = arena.text(79, &[20.0, 30.0]);
+    let first_hidden = |arena: &Arena| arena.nodes.iter().position(|node| node.cache.is_hidden());
+    let mut layout = Layout::new();
+    // Whatever was known before, and however wide the window is.
+    for (width, word) in [(500.0, 20.0), (30.0, 20.0), (30.0, 70.0), (500.0, 5.0)] {
+        arena.nodes[text as usize].words.widths[0] = word;
+        layout.changed_content(text);
+        layout.update(&arena, &[0], window(width, 100.0), false);
+        assert_eq!(first_hidden(&arena), Some(65));
+        assert_eq!(arena.rect(64).height, 0.0);
+    }
+
+    // The same inside of fewer others, where all of it runs, and back.
+    arena.nodes[19].children.clear();
+    arena.nodes[20].parent = None;
+    layout.changed_content(19);
+    layout.update(&arena, &[20], window(500.0, 100.0), false);
+    assert_eq!((first_hidden(&arena), layout.too_deep()), (None, None));
+    arena.nodes[19].children.push(20);
+    arena.nodes[20].parent = Some(19);
+    layout.changed_content(19);
+    layout.update(&arena, &[0], window(500.0, 100.0), false);
+    assert_eq!(
+        (first_hidden(&arena), layout.too_deep()),
+        (Some(65), Some(64))
+    );
+}

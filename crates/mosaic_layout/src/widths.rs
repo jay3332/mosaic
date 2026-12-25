@@ -5,6 +5,7 @@ use mosaic_abi::{Extent, NodeKind};
 use crate::{
     Layout, LayoutStyle, NodeCache, SLACK, TEXT_INPUT_WIDTH, Tree, UNLIMITED, Widths,
     child::{Child, Rooms, inside, part_of_room},
+    custom::DEEPEST,
     flex::{self, Item},
     heights::leaf_height,
     tree::{Flags, at_least, if_so, length, positive},
@@ -16,9 +17,21 @@ pub(crate) fn is_leaf(kind: NodeKind) -> bool {
     Model::of(kind, &LayoutStyle::default()) == Model::Leaf
 }
 
+/// How many `layout`s the children of a node are inside of.
+#[inline]
+pub(crate) fn around_children(kind: NodeKind, cache: &NodeCache) -> u8 {
+    let around = cache.around.get();
+    if kind == NodeKind::Custom {
+        DEEPEST.min(around + 1)
+    } else {
+        around
+    }
+}
+
 impl<I: Copy + Eq> Layout<I> {
-    /// Finds the content widths of `top` and of everything inside that doesn't have them yet.
-    pub(crate) fn refresh_content<T: Tree<Id = I>>(&mut self, tree: &T, top: I) {
+    /// Finds the content widths of `top`, which is inside of this many `layout`s, and of everything inside that doesn't have them yet.
+    pub(crate) fn refresh_content<T: Tree<Id = I>>(&mut self, tree: &T, top: I, around: u8) {
+        tree.cache(top).around.set(around);
         let from = self.order.len();
         self.order.push((top, false));
         while self.order.len() > from {
@@ -33,9 +46,17 @@ impl<I: Copy + Eq> Layout<I> {
                 continue;
             }
             *children_done = true;
+            let around = around_children(kind, tree.cache(id));
             for &child in tree.children(id).iter().rev() {
                 let cache = tree.cache(child);
-                if cache.has(Flags::INTRINSIC) || cache.has(Flags::LAYER) {
+                if cache.has(Flags::LAYER) {
+                    continue;
+                }
+                if cache.around.replace(around) != around {
+                    // It was somewhere else before.
+                    cache.clear(Flags::VALID);
+                }
+                if cache.has(Flags::INTRINSIC) {
                     continue;
                 }
                 match tree.kind(child) {
@@ -435,8 +456,11 @@ impl<I: Copy + Eq> Layout<I> {
         }
         let size = self.run_custom(tree, id, UNLIMITED, UNLIMITED);
         // Trying it out moved the children around.
-        tree.cache(id)
-            .clear(Flags::WIDTHS.and(Flags::HEIGHT).and(Flags::ARRANGED));
+        let cache = tree.cache(id);
+        cache.clear(Flags::WIDTHS.and(Flags::HEIGHT).and(Flags::ARRANGED));
+        if cache.around.get() >= DEEPEST {
+            return Widths::default();
+        }
         if size.width < UNLIMITED / 2.0 {
             most.natural = size.width.max(most.least);
         }

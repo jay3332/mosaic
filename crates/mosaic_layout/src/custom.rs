@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// How many `layout`s may be inside each other. Each one runs program code on the stack.
-const DEEPEST: u32 = 64;
+pub(crate) const DEEPEST: u8 = 64;
 
 /// The children of a `layout`, for the program to measure and place.
 pub struct Children<'a, T: Tree> {
@@ -145,8 +145,7 @@ impl<I: Copy + Eq> Layout<I> {
         let style = tree.style(id);
         let mut size = Size::default();
         self.trying += 1;
-        if self.nesting < DEEPEST {
-            self.nesting += 1;
+        if tree.cache(id).around.get() < DEEPEST {
             let mut children = Children {
                 layout: self,
                 tree,
@@ -156,7 +155,6 @@ impl<I: Copy + Eq> Layout<I> {
                 lead_y: style.lead_y(),
             };
             size = tree.arrange(id, &mut children, Size { width, height });
-            self.nesting -= 1;
         } else {
             self.too_deep = Some(id);
         }

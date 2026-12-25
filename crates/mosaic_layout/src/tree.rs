@@ -186,6 +186,8 @@ pub struct NodeCache {
     /// See [`NodeCache::wants`].
     wants_values: Cell<(f32, f32)>,
     wants_cases: Cell<u8>,
+    /// How many `layout`s it is inside of, up to 64. Known with its content widths.
+    pub(crate) around: Cell<u8>,
     /// Grid column.
     pub(crate) column: Cell<u16>,
     /// Grid row, or line of a flow.
