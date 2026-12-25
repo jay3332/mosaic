@@ -2,7 +2,9 @@
 
 /// The result of something that can fail.
 export enum Result<T, E> {
+  /// It worked, and gave this value.
   case ok(T)
+  /// It failed, for this reason.
   case error(E)
 
   /// The value, or `none` after a failure.
@@ -24,10 +26,31 @@ export enum Result<T, E> {
   }
 }
 
-/// Something being loaded, as given by `async computed`.
+/// Something being loaded, as given by `async computed`. Each case has a view of its own:
+///
+/// ```mosaic
+/// component Note {
+///   property path: string
+///   consume files
+///   async computed text = files.read(path)
+///
+///   match text {
+///     case loading => Skeleton(rows: 3)
+///     case failed(e) => ErrorNote(message: e.message, on retry => text.reload())
+///     case ready(text) => Text(text)
+///   }
+/// }
+/// ```
+///
+/// In the component with the `async computed`, its name has two members more. `text.reload()` loads it again. `text.value` is
+/// what was loaded last, or `none` before that. It stays while it is loaded again and after a failure, so that a view with
+/// `text.value ?? ""` doesn't get empty in between. A `Load` that is given to another component has only its cases.
 export enum Load<T, E> {
+  /// On its way, for the first time or again.
   case loading
+  /// It couldn't be loaded, for this reason. Impossible if the function doesn't give a `Result`.
   case failed(E)
+  /// It is there.
   case ready(T)
 
   /// Changes a loaded value and keeps the other cases as they are.
@@ -40,8 +63,11 @@ export enum Load<T, E> {
 
 /// How two values are ordered.
 export enum Order {
+  /// The first belongs before the second.
   case less
+  /// Neither belongs before the other.
   case equal
+  /// The first belongs after the second.
   case greater
 
   /// The opposite order.
@@ -57,19 +83,22 @@ export enum Order {
 
 /// Values that can be sorted and compared with `<`.
 export trait Comparable {
+  /// `.less` if this one belongs before `other`.
   func compare(other: Self) -> Order
 }
 
 /// Values that can appear in string interpolation.
 export trait Describable {
+  /// What stands in a text for `"$value"`.
   func describe() -> string
 }
 
-/// A position, or a movement.
+/// A position, or a movement. `y` grows downward.
 export struct Point {
   x: px
   y: px
 
+  /// The corner that positions are counted from, or no movement.
   const zero: Point = Point(0px, 0px)
 
   /// Straight-line distance to `other`.
@@ -89,6 +118,7 @@ export struct Size {
   width: px
   height: px
 
+  /// No width and no height.
   const zero: Size = Size(0px, 0px)
   /// The middle.
   computed center: Point = Point(width / 2, height / 2)
@@ -98,7 +128,9 @@ export struct Size {
 
 /// A rectangle.
 export struct Rect {
+  /// Left edge.
   x: px
+  /// Top edge.
   y: px
   width: px
   height: px
@@ -135,7 +167,9 @@ export enum Direction {
 
 /// Where lines of text start. `dark`, `direction` and `reduced_motion` are set like contexts in tests.
 export enum TextDirection {
+  /// As in English. The start is on the left.
   case left_to_right
+  /// As in Arabic and Hebrew. The start is on the right, and layouts are the other way round.
   case right_to_left
 }
 
@@ -149,11 +183,15 @@ export enum Fidelity {
   case exact
 }
 
-/// What a finished app favors: the setting `optimize`.
+/// What a finished app favors: the setting `optimize`. It never changes what the app does.
 export enum Optimize {
+  /// Some of each. The default.
   case balanced
+  /// Runs faster, even if the app gets larger.
   case speed
+  /// Gets smaller, even if some things take longer.
   case size
+  /// Needs less memory while it runs.
   case memory
 }
 
