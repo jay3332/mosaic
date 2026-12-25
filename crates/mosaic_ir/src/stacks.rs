@@ -211,8 +211,8 @@ fn of_window(program: &Program, window: Window) -> PileId {
     };
     match dark {
         _ if !window.is_dark => whole(light, None),
-        Some(dark) if dark != light => whole(dark, None),
-        // One for both.
-        _ => whole(light, Some(true)),
+        // An app can name the same theme twice, and then it is as it is written in both.
+        Some(dark) => whole(dark, None),
+        None => whole(light, Some(true)),
     }
 }

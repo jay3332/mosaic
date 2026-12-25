@@ -237,3 +237,19 @@ fn without_an_app() {
         "App: BaseDark, Inner: BaseDark, Other: BaseDark"
     );
 }
+
+/// An app that names one light theme for both has light windows only, as the built programs do.
+#[test]
+fn one_theme_for_both() {
+    let source = "theme Paper: Base { color { accent = #0a5f7a } }\n\
+                  app Main { theme = Paper\n dark_theme = Paper\n window Main { App() } }\n\
+                  component App { Text(if look.dark { \"dark\" } else { \"light\" }) }";
+    let program = program(&Project::single("app.mos", source)).expect("it is right");
+    let stacks = Stacks::of(&program);
+    let windows = Window::ALL.map(|window| stacks.name(&program, stacks.window(window)));
+    assert_eq!(windows[..2], ["Paper", "Paper"]);
+    for is_dark in [false, true] {
+        let shown = start(&program, is_dark).tree();
+        assert!(shown.contains("light"), "dark: {is_dark}, {shown}");
+    }
+}
