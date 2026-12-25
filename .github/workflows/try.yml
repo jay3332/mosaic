@@ -65,6 +65,12 @@ jobs:
           done
           echo "PARTS=$parts" >> "$GITHUB_ENV"
           echo "FEATURES=$features" >> "$GITHUB_ENV"
+      # `views` and `css` compare with Chromium, and leave everything out without it.
+      - if: runner.os == 'Linux' && contains(env.PARTS, 'mosaic_js')
+        run: |
+          npm install --no-save --prefix crates/mosaic_js playwright
+          npx --prefix crates/mosaic_js playwright install --with-deps chromium
+          echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
       - run: cargo test $PARTS $FEATURES --no-fail-fast
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings

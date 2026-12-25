@@ -649,7 +649,7 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
   [maps], [an object with the keys as strings, in order],
   [`Instant`, `Date`, `Time`], [a string: `"2026-12-25T09:30:00.250Z"`, `"2026-12-25"` and `"09:30:00"`, as `iso` gives them. `decode` takes every text that `parse` takes, see below],
   [`json.Json`], [the value that it stands for: `null` for `.null`, a number for `.number`, and so on],
-  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out, but not a `.null` in a `Json?`],
+  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out, but not a `.null` in a `Json?`. A field with a default that isn't written as `none` is `null` instead, because one that is left out would get the default when it is read],
   [an enum without payloads], [the name of the case, as a string],
   [another enum], [the name of the case as a string if it has no payload. Otherwise an object with one entry: its key is the name of the case; its value is the part, if there is one without a name, and otherwise an object with the names of the parts, or their positions `"0"`, `"1"`, … ],
 )
