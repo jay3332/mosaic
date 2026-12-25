@@ -592,3 +592,61 @@ component Page {
 >>   note: `mosaic icons garbage` looks for icons by what they show or mean
 >> type.unknown_implied 5:11 `picture`: `IconData` has nothing named `.picture`
 >>   note: for this there is `.image`, `.images`, `.image_down` or `.image_minus`; `mosaic icons picture` shows them all
+
+## what a function takes, instead of its name
+component Keys {
+  Box(focusable: true, label: "k", on key(k) {
+    if k.key == .enter { print("a") }
+    if k.key != "Escape" { print("a") }
+    if k.key == "Plus" { print("a") }
+    match k.key { case .enter => print("a")  case _ => {} }
+    if k.keyCode == 13 { print("a") }
+    return false
+  }) { "x" }
+}
+func a(names: List<string>) -> bool = names.item == "a"
+func b(name: string) -> bool = name.prefix("a")
+>> type.unknown_member 3:10 `key`: `Key` has no member `key`
+>>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
+>>   fix (likely): use `is`: 3:8 `k.key == .enter` -> `k.is(.enter)`
+>> type.unknown_member 4:10 `key`: `Key` has no member `key`
+>>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
+>>   fix (likely): use `is`: 4:8 `k.key != "Escape"` -> `!k.is(.escape)`
+>> type.unknown_member 5:10 `key`: `Key` has no member `key`
+>>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
+>> type.unknown_member 6:13 `key`: `Key` has no member `key`
+>>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
+>>   fix (likely): use `named`: 6:13 `key` -> `named`
+>> type.unknown_member 7:10 `keyCode`: `Key` has no member `keyCode`
+>>   note: `k.is(.enter)` says which key it is, and `k.text` is what it types.
+>> type.unknown_member 11:45 `item`: `List<string>` has no member `item`
+>>   note: `contains(…)` takes an `item`
+>> type.unknown_member 12:37 `prefix`: `string` has no member `prefix`
+>>   note: a `string` has `trim_prefix`
+
+## the label is a part of the name
+func a(day: Date) -> Date = day.plus(days: 3)
+func b(day: Date) -> Date = day.plus(month: 3)
+func c(day: Date) -> Date = day.minus(days: 3)
+func d(day: Date) -> Date = day.plus(days: 3, months: 4)
+func e(day: Date) -> Date = day.plus(3)
+func f(day: Date, other: Date) -> int = day.since(other)
+struct Timer { left: int  func wait_seconds(seconds: int) -> Timer = self.with(left: seconds) }
+func g(timer: Timer) -> Timer = timer.wait(seconds: 3)
+func h(day: Date) -> Date = day.plus(days: max(3, 4))
+>> type.unknown_member 1:33 `plus`: `Date` has no member `plus`
+>>   fix (certain): use `plus_days`: 1:33 `plus(days: ` -> `plus_days(`
+>> type.unknown_member 2:33 `plus`: `Date` has no member `plus`
+>>   fix (likely): use `plus_months`: 2:33 `plus(month: ` -> `plus_months(`
+>> type.unknown_member 3:33 `minus`: `Date` has no member `minus`
+>>   note: `plus_days` takes `days`
+>> type.unknown_member 4:33 `plus`: `Date` has no member `plus`
+>>   note: `plus_days` takes `days`
+>> type.unknown_member 5:33 `plus`: `Date` has no member `plus`
+>>   note: a `Date` has `plus_days` and `plus_months`
+>> type.unknown_member 6:45 `since`: `Date` has no member `since`
+>>   note: a `Date` has `days_since`
+>> type.unknown_member 8:39 `wait`: `Timer` has no member `wait`
+>>   fix (likely): use `wait_seconds`: 8:39 `wait(seconds: ` -> `wait_seconds(`
+>> type.unknown_member 9:33 `plus`: `Date` has no member `plus`
+>>   fix (certain): use `plus_days`: 9:33 `plus(days: ` -> `plus_days(`

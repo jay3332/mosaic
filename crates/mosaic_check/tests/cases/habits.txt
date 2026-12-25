@@ -278,6 +278,7 @@ component Page { Mark(tint: color.accent) }
 >> type.unknown_member 5:12 `fillStyle`: `Canvas` has no member `fillStyle`
 >>   note: what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.
 >> type.unknown_member 6:12 `fill`: `Canvas` has no member `fill`
+>>   note: a `Canvas` has `fill_circle`, `fill_path` and `fill_rect`
 >> type.unknown_member 7:12 `fillRect`: `Canvas` has no member `fillRect`
 >>   note: `canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.
 >> type.unknown_member 8:12 `strokeCircle`: `Canvas` has no member `strokeCircle`

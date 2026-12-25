@@ -422,6 +422,7 @@ impl<'a> Body<'_, 'a> {
                 self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
             self.c
                 .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
+            self.with_other_words(object.span, value.ty, name);
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)

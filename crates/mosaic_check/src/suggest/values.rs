@@ -442,6 +442,11 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "`entries` is written without parentheses, as are `keys` and `values`.",
     ),
     near("iter_keys", "keys", ""),
+    near(
+        "keyCode",
+        "is",
+        "`k.is(.enter)` says which key it is, and `k.text` is what it types.",
+    ),
     // Changing
     same("push_back", "push"),
     near(
