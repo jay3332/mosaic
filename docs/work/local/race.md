@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 09:21 UTC
+Updated: 2026-12-25 09:35 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -24,6 +24,19 @@ There are numbers, but they aren't here: first somebody checks whether the compa
 Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. With 100 components, all seven pages of both previews were looked at beside each other, also after the same clicks and keys: choosing, filtering, searching, adding, editing, saving and removing. Both show the same at every step, apart from what the README names. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
 
 Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, and those of Slint with its default and with the software renderer at every level, also with X11 alone and without support for screen readers. The other renderers and the styles are being built.
+
+## For whoever checks the comparison
+Small programs. What could be unfair, and what is known about it:
+
+1. **There is no graphics card on the private display.** OpenGL is Mesa's there, on the processor, and most of the time that Slint needs with femtovg and skia is that of Mesa's threads. Its software renderers paint in the same way as Mosaic's programs, so only these can be compared there. Nobody may say that Mosaic is faster than Slint with a card before both ran on a display with one.
+2. **What is in the file.** Mosaic's programs have X11, Wayland and accessibility, and can't be made without them. In Slint this is `slint-<renderer>` without `-x11` and `-least`. Slint's programs for desktops can always read PNG, JPEG, WebP and SVG (`i-slint-backend-winit` asks for it), and Mosaic's only have what they use.
+3. **Levels.** `mosaic-size` builds the standard library of Rust again, without messages for panics. `mosaic` doesn't, and nothing like it was done for Slint, whose documentation doesn't name it.
+4. **Fonts.** Each takes the one that it finds for the system. On this computer Mosaic takes Ubuntu, and Slint DejaVu Sans. The rows have letters of 16 points in Mosaic and of 12 in Slint. At its start Slint asks fontconfig about all fonts, so it takes longer where there are more of them. Here there are 453.
+5. **The wheel.** `winit` 0.30.13 counts a notch that comes through XTEST twice, when the button goes down and when it comes up. So it is 120 points here, and would be 60 with a real wheel. The probe measures it and sends as many as it takes for the same way in the same time. Slint's list begins to move one refresh later, because its first picture is the beginning of the movement.
+6. **When nothing happens**, a thread of Slint wakes up twice a second. It belongs to the crate `blocking` 1.7.0, through which `zbus` 5.19.0 opens every connection to D-Bus, and it never ends. Without accessibility it is there too, because Slint asks the desktop for its colors. So it isn't a matter of the message bus without services that the private display has.
+7. **Memory.** Both share one picture of the window with the X server, and half of it is counted in each program.
+8. **The X server's work** isn't in the numbers. It was looked at by hand while the list scrolls, and neither of them leaves work to it that the other one does itself.
+9. The rows for all toolkits in Rust are made as `String` first and then copied into what the toolkit wants, once, at the start.
 
 ## Questions
 None yet.
