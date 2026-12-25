@@ -164,6 +164,18 @@ export func chosen_early(a: float32, b: float32) -> bool {
   if a < b { return false }
   return true
 }
+// Only the other case does something, so a compiler jumps if it is true, or does it with the opposite comparison.
+export func chosen_otherwise(a: float32, b: float32) -> int {
+  var sum = 0
+  if a < b { } else { sum += 1 }
+  if a <= b { } else { sum += 2 }
+  if a > b { } else { sum += 4 }
+  if a >= b { } else { sum += 8 }
+  if a == b { } else { sum += 16 }
+  if a != b { } else { sum += 32 }
+  if a is 0.5..2.0 { } else { sum += 64 }
+  return sum
+}
 export func chosen_second(a: float32, b: float32, c: float32) -> int = if a < b { 1 } else if b < c { 2 } else { 3 }
 export func chosen_number(a: float32, b: float32, c: float32) -> (float32, float32) = (if a < b { a } else { c }, if a >= b { c } else { b })
 export func chosen_half(a: float) -> int = if a < 0.5 { 0 } else { 1 }

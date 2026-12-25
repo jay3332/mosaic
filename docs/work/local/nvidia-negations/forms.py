@@ -86,6 +86,8 @@ USES = {
     "!early": ("r = !early(X) ? 1u : 0u;", lambda x, y: x),
     "!(!X&&!Y)": ("r = !(!X && !Y) ? 1u : 0u;", lambda x, y: x or y),
     "!(!X||!Y)": ("r = !(!X || !Y) ? 1u : 0u;", lambda x, y: x and y),
+    "only else": ("r = 7u; if (X) { } else { r = 1u; }", lambda x, y: 7 if x else 1),
+    "only else +": ("r = 7u; if (X) { } else { r += 1u; }", lambda x, y: 7 if x else 8),
     # Bodies that no compiler makes a choice of, so it has to jump, and turns the condition around for that.
     "jump": (WORK + "if (X) { r = 1u; FIRST } else { r = 2u; SECOND } END", lambda x, y: 1 if x else 2),
     "jump if": (WORK + "r = 2u; if (X) { r = 1u; FIRST } END", lambda x, y: 1 if x else 2),

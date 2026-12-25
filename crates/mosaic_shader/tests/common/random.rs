@@ -160,8 +160,12 @@ impl Gen {
             9..=11 => {
                 let condition = self.value(Kind::Bool, 2);
                 self.line(indent, &format!("if {condition} {{"));
-                self.block(depth - 1, indent + 1);
-                if self.rng.below(2) == 0 {
+                // Compilers like to turn the condition around if there is only the other case.
+                let is_empty = self.rng.below(4) == 0;
+                if !is_empty {
+                    self.block(depth - 1, indent + 1);
+                }
+                if is_empty || self.rng.below(2) == 0 {
                     self.line(indent, "} else {");
                     self.block(depth - 1, indent + 1);
                 }
