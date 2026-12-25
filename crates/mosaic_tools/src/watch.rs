@@ -3,8 +3,9 @@
 //! The system tells when something happens to a file, and then this looks at it. What was told is only a reason to look: what counts is what is
 //! found. So a change is noticed a few milliseconds after a file was saved, however many there are, and nothing is done while nothing happens.
 //!
-//! Not everything is told everywhere, such as on network disks. There this also looks at all files again and again. A look at a thousand files takes
-//! a few milliseconds, and the pause between two grows with the time that one takes, so that waiting needs about two percent of a processor at most.
+//! Not everything is told everywhere, such as on network disks. There this also looks at all files again and again. A look at a thousand files
+//! takes a few milliseconds, and the pause between two grows with the time that one takes, so that waiting needs about two percent of a
+//! processor at most.
 
 use std::collections::BTreeMap;
 use std::fs::{self, FileType, Metadata};
@@ -34,7 +35,7 @@ const RECENT: Duration = Duration::from_millis(2500);
 /// Notices when files change.
 #[derive(Debug)]
 pub struct Watcher {
-    /// Files and folders to look at.
+    /// Files and folders to look at, sorted. A program can have thousands of them, and for each message this looks for the few that it is about.
     places: Vec<PathBuf>,
     /// Which files in folders count.
     filter: fn(&Path) -> bool,
@@ -60,8 +61,9 @@ struct State {
 
 impl Watcher {
     /// Remembers how the files are now. `filter` says which files in folders count; hidden ones never do.
-    pub fn new(places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
+    pub fn new(mut places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
         let start = Instant::now();
+        places.sort();
         let known = look(&places, filter, &BTreeMap::new());
         Self {
             places,
@@ -84,7 +86,8 @@ impl Watcher {
     }
 
     /// Looks at other files from now on. What has changed in those that were there before is still noticed.
-    pub fn set_places(&mut self, places: Vec<PathBuf>) {
+    pub fn set_places(&mut self, mut places: Vec<PathBuf>) {
+        places.sort();
         if places == self.places {
             return;
         }
@@ -127,11 +130,16 @@ impl Watcher {
             let before = before.take_while(|(place, _)| place.starts_with(there));
             let before: BTreeMap<_, _> = before.map(|(p, state)| (p.clone(), *state)).collect();
             let mut now = BTreeMap::new();
-            for place in self.places.iter().filter(|place| place.starts_with(there)) {
+            let from = self.places.partition_point(|place| place < there);
+            let below = self.places[from..].iter();
+            for place in below.take_while(|place| place.starts_with(there)) {
                 at(place, self.filter, &before, &mut now);
             }
-            let is_inside = |place: &PathBuf| there != place && there.starts_with(place);
-            if self.places.iter().any(is_inside)
+            let is_place = |path: &Path| {
+                let found = self.places.binary_search_by(|p| p.as_path().cmp(path));
+                found.is_ok()
+            };
+            if there.ancestors().skip(1).any(is_place)
                 && let Ok(data) = fs::symlink_metadata(there)
             {
                 inside(
