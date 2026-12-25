@@ -95,3 +95,25 @@ func shell(home: string) -> string {
 >>   fix (likely): keep it as text: 3:23 `` -> `\`
 >> name.unknown 3:29 `price`: there is no name `price` here
 >>   note: `$` puts a value into a text, and the character itself is written `\$`
+
+## texts in which nothing is special
+const name = "Ada"
+const pattern = #"\d+ "$name" ${name}"#
+const same: bool = pattern == "\\d+ \"\$name\" \${name}"
+const count: int = #"{name}"#
+component A { Text(#"C:\new"#); Text(on: #"a"#); let a = #"b"# }
+func path(of: string) -> bool = match of { case #"C:\"# => true case #"C:\"# => false case _ => false }
+>> warning syntax.interpolation 3:50 `{name}`: `{name}` is plain text here; interpolation is `${name}`
+>>   fix (likely): add `$`: 3:50 `` -> `$`
+>> type.mismatch 4:20 `#"{name}"#`: this is a `string`, and an `int` is expected
+>>   note: `int.parse(#"{name}"#)` reads a number, and gives `none` for other texts
+>> component.root 5:33 `Text(on: #"a"#)`: a component has one root view, and this is another one
+>>   5:15 `Text(#"C:\new"#)`: the first one is here
+>>   fix (likely): put it all into a `Column`: 5:15 `Text(#"C:\new"#); Text(on: #"a"#)` -> `Column { Text(#"C:\new"#); Text(on: #"a"#) }`
+>> component.unknown_argument 5:38 `on`: `Text` has no property `on`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>> warning name.unused 5:54 `a`: nothing uses the name `a`
+>>   fix (certain): use `_` where a value isn't needed: 5:54 `a` -> `_`
+>> warning match.unreachable 6:70 `#"C:\"#`: no value gets here, because the arms before match all of them
+>>   6:49 `#"C:\"#`: this matches them
+>>   fix (likely): remove the arm: 6:65 `case #"C:\"# => false` -> ``

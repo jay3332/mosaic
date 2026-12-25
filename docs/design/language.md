@@ -53,6 +53,7 @@ static mutating as at out close`. Names start with an upper-case letter for type
 | Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `4kb` `1mb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (two) |
 | String | `"Hi $name, ${a + b}"` | `string` |
 | Multi-line string | `"""` … `"""` | `string`; common indentation (that of the closing quotes counts, blank lines don't) and the first newline are removed |
+| Text in which nothing is special | `#"\d+ "quoted" $5"#`, `#"""` … `"""#` | `string`; no escapes, and no values can stand in it. With `"#` inside: one more `#` on both sides |
 | Char | `'a'` `'\u{1F600}'` | `char` |
 | Color | `#2bc0de` `#2bc0dec0` | `Color` |
 | Bool, empty | `true` `false` `none` | `bool`, `T?` |

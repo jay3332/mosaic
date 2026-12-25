@@ -47,7 +47,7 @@ export const TOP = [
   re`^(?=(?:(?:export|async|pure|intrinsic)[ \t]+)*(?:`,
   [
     re`(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct`,
-    re`template|theme|trait|type|app)[ \t]+[\p{L}_<]`, re`test[ \t]+"`, re`import[ \t]+[\p{L}_])`,
+    re`template|theme|trait|type|app)[ \t]+[\p{L}_<]`, re`test[ \t]+#*"`, re`import[ \t]+[\p{L}_])`,
   ].join('|'),
   ')',
 ].join('');
@@ -126,6 +126,20 @@ const repository = {
 
   strings: {
     patterns: [
+      {
+        name: 'string.quoted.other.raw.mosaic',
+        begin: '(#+)"""',
+        beginCaptures: { 0: { name: 'punctuation.definition.string.begin.mosaic' } },
+        end: re`"""\1`,
+        endCaptures: { 0: { name: 'punctuation.definition.string.end.mosaic' } },
+      },
+      {
+        name: 'string.quoted.other.raw.mosaic',
+        begin: '(#+)"',
+        beginCaptures: { 0: { name: 'punctuation.definition.string.begin.mosaic' } },
+        end: re`"\1|$`,
+        endCaptures: { 0: { name: 'punctuation.definition.string.end.mosaic' } },
+      },
       {
         name: 'string.quoted.triple.mosaic',
         begin: '"""',

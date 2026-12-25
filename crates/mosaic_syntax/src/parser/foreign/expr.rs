@@ -381,7 +381,17 @@ impl Parser<'_> {
         if matches!(prefix.name.as_str(), "f" | "F") {
             self.python_braces(&mut edits);
         }
-        let note = if prefix.name == "f" || prefix.name == "s" {
+        let is_raw = matches!(prefix.name.as_str(), "r" | "R");
+        let text = self.slice(self.tok.span);
+        if is_raw && self.at(T::Str) && !self.tok.broken && text.starts_with('"') {
+            // Its text stays as it is.
+            edits[0].text.push('#');
+            let end = self.tok.span.end;
+            edits.push(self.edit(end, end, "#"));
+        }
+        let note = if is_raw {
+            "In `#\"…\"#` nothing is special, neither `\\` nor `$`."
+        } else if prefix.name == "f" || prefix.name == "s" {
             "Every string interpolates `$name` and `${expression}`."
         } else {
             "Every string is written the same way; `\\` starts an escape."
@@ -396,7 +406,9 @@ impl Parser<'_> {
             .note(note)
             .fix_edits(
                 FixStatus::Certain,
-                if edits_braces {
+                if edits_braces && is_raw {
+                    "write `#\"…\"#`".to_owned()
+                } else if edits_braces {
                     "write a Mosaic string".to_owned()
                 } else {
                     format!("remove `{}`", prefix.name)

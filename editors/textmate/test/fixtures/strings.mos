@@ -34,3 +34,8 @@ const in_hex = 0xc2..0xdf
 const in_binary = 0b00..0b11
 const colors = [#ffffff, #1a73e8, #1a73e880]
 const constants = (true, false, none, self.none, a.true)
+const pattern = f(#"\d+ "quoted" $5 ${b}"#, 2px)
+const more = ##"a "# \"## + #""# + #2bc0de
+const lines = #"""
+  func "b" $c \
+  """# + 1

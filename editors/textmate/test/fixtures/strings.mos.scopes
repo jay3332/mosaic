@@ -354,3 +354,39 @@ const constants = (true, false, none, self.none, a.true)
     .  punctuation.accessor
     true  variable.other.property
     )  punctuation.section.parens.end
+const pattern = f(#"\d+ "quoted" $5 ${b}"#, 2px)
+    const  storage.type.const
+    pattern  variable.other.constant
+    =  keyword.operator.assignment
+    f  entity.name.function
+    (  punctuation.section.parens.begin
+    #"  string.quoted.other.raw punctuation.definition.string.begin
+    \d+ "quoted" $5 ${b}  string.quoted.other.raw
+    "#  string.quoted.other.raw punctuation.definition.string.end
+    ,  punctuation.separator
+    2  constant.numeric.decimal
+    px  keyword.other.unit
+    )  punctuation.section.parens.end
+const more = ##"a "# \"## + #""# + #2bc0de
+    const  storage.type.const
+    more  variable.other.constant
+    =  keyword.operator.assignment
+    ##"  string.quoted.other.raw punctuation.definition.string.begin
+    a "# \  string.quoted.other.raw
+    "##  string.quoted.other.raw punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    #"  string.quoted.other.raw punctuation.definition.string.begin
+    "#  string.quoted.other.raw punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    #2bc0de  constant.other.color.rgb-value.hex
+const lines = #"""
+    const  storage.type.const
+    lines  variable.other.constant
+    =  keyword.operator.assignment
+    #"""  string.quoted.other.raw punctuation.definition.string.begin
+  func "b" $c \
+    func "b" $c \  string.quoted.other.raw
+  """# + 1
+    """#  string.quoted.other.raw punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    1  constant.numeric.decimal

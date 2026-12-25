@@ -315,3 +315,21 @@ component A { consume b pure }
 import a.b as c
 ---
 test { }
+---
+const a = #"b"
+---
+const a = ##"b"#
+---
+const a = #"b"##
+---
+const a = "b"#
+---
+const a = #"b
+c"#
+---
+const a = #"""b"#
+---
+const a = "${#"""b
+c"""#}"
+---
+const a = r"\d"
