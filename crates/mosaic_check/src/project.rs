@@ -291,6 +291,11 @@ impl Project {
         (self.packages.len() > 1).then_some(PackageId(1))
     }
 
+    /// The package of a file.
+    pub fn package(&self, file: FileId) -> PackageId {
+        self.files[FileIx(file.0)].package
+    }
+
     /// The name of a package.
     pub fn package_name(&self, package: PackageId) -> &str {
         &self.packages[package].name

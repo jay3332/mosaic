@@ -267,11 +267,11 @@ fn nothing_is_said_twice() {
     session.client.until("the mistake", |client| {
         shown(client, &a) == ["type.mismatch"]
     });
-    let before = session.client.published;
+    let before = session.client.published.len();
     session.replace("func g() { }\n");
     session.codes();
     session.replace("func g() {  }\n");
     session.codes();
     // Only the document that has changed hears something, once for each version.
-    assert_eq!(session.client.published, before + 2);
+    assert_eq!(session.client.published.len(), before + 2);
 }

@@ -6,10 +6,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::{mem, thread};
 
 use mosaic_base::source::SourceFile;
-use mosaic_base::{FileId, Span};
+use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_check::{
     Checked, Definition, DefinitionId, Here, LOOK_STACK, LibraryCode, Look, Meaning, Project,
-    SemanticIndex, get_ready, look_on_this_thread,
+    SemanticIndex, begin_on_this_thread, get_ready, look_on_this_thread,
 };
 use mosaic_ir::{FuncBody, Program, TyId, print};
 
@@ -134,8 +134,19 @@ pub struct Done {
     pub package: u64,
     /// The number of its changes when the job started.
     pub changes: u64,
-    /// `None` if it was stopped.
-    pub analysis: Option<Arc<Analysis>>,
+    /// What it is.
+    pub found: Found,
+}
+
+/// See [`Done`].
+#[derive(Debug)]
+pub enum Found {
+    /// What is wrong with the code of these files by itself. Everything else comes later.
+    Early(Arc<Project>, Vec<Diagnostic>),
+    /// The job is done.
+    Everything(Arc<Analysis>),
+    /// The job was stopped.
+    Nothing,
 }
 
 /// The thread that checks whole packages, one after the other.
@@ -178,19 +189,28 @@ impl Background {
                         library: LibraryCode::Used(&[]),
                         ..Look::default()
                     };
+                    let tell = |found| {
+                        done(Done {
+                            package: job.package,
+                            changes: job.changes,
+                            found,
+                        })
+                    };
                     let is_stopped = job.stop.load(Ordering::Relaxed);
-                    let looked = (!is_stopped)
-                        .then(|| look_on_this_thread(&job.project, &look_at))
+                    let begun = (!is_stopped)
+                        .then(|| begin_on_this_thread(&job.project, &look_at))
                         .flatten();
+                    let looked = begun.and_then(|begun| {
+                        tell(Found::Early(job.project.clone(), begun.early().to_vec()));
+                        begun.finish()
+                    });
                     let analysis =
                         looked.map(|looked| Analysis::new(job.project.clone(), looked.checked));
                     let (analysis, _code) = analysis.unzip();
-                    let is_wanted = done(Done {
-                        package: job.package,
-                        changes: job.changes,
-                        analysis: analysis.map(Arc::new),
+                    let found = analysis.map_or(Found::Nothing, |analysis| {
+                        Found::Everything(Arc::new(analysis))
                     });
-                    if !is_wanted {
+                    if !tell(found) {
                         break;
                     }
                 }

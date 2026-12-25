@@ -1,5 +1,5 @@
 //! What is kept from one check for the next ones never shows: after each change of a project, everything that is said about it is what a check
-//! from the beginning says.
+//! from the beginning says. And what is said early, about everything or about one file, is still there in the end.
 //!
 //! `ROUNDS=100000 SEED=7 cargo test --release -p mosaic_check --test kept` makes more changes, `ONLY=sqlime` stays in one package,
 //! `ALSO=/a:/b` adds packages, and `RUN=12` repeats one run.
@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use common::changes::{changed, difference, packages, pieces, words};
 use common::dice::{Dice, number};
-use mosaic_base::{FileId, Span};
-use mosaic_check::{Checked, LibraryCode, Look, Looked, Project, load, look};
+use mosaic_base::{Diagnostic, FileId, Span};
+use mosaic_check::{Checked, LibraryCode, Look, Looked, Project, begin_on_this_thread, load, look};
 use mosaic_ir::{Program, TyId, TypeTable};
 
 /// How many changes are made to a package, one after the other.
@@ -62,6 +62,15 @@ impl Work {
         };
         let there: Vec<_> = self.files.iter().filter_map(there).collect();
         dice.pick(&there).cloned()
+    }
+
+    /// One of the library's files.
+    fn library(&self, dice: &mut Dice) -> Option<(FileId, Arc<str>)> {
+        let files: Vec<FileId> = self.project.files().collect();
+        let files = files.into_iter().filter(|f| self.project.is_std(*f));
+        let files: Vec<FileId> = files.collect();
+        let file = *dice.pick(&files)?;
+        Some((file, self.project.sources().file(file).text.clone()))
     }
 
     /// Changes something, and says what.
@@ -125,11 +134,7 @@ impl Work {
                 return format!("a file comes: {path}");
             }
             15 => {
-                let library: Vec<FileId> = self.project.files().collect();
-                let library = library.into_iter().filter(|f| self.project.is_std(*f));
-                let library: Vec<FileId> = library.collect();
-                let file = *dice.pick(&library).expect("the library");
-                let text = self.project.sources().file(file).text.clone();
+                let (file, text) = self.library(dice).expect("the library");
                 new.push((file, changed(&text, dice)));
                 "the library"
             }
@@ -314,6 +319,43 @@ fn compare(project: &Project, what: Look) -> Result<(), String> {
     Ok(())
 }
 
+/// Says what is different if somebody hears something early about a file that is not what everybody hears in the end: from a look at
+/// everything, or from one at this file.
+fn compare_early(project: &Project, file: Option<FileId>) -> Result<(), String> {
+    let begin = |files| {
+        let what = Look {
+            files,
+            library: LibraryCode::Used(&[]),
+            ..Look::default()
+        };
+        begin_on_this_thread(project, &what).expect("nothing stops it")
+    };
+    let everything = begin(None);
+    let early = everything.early().to_vec();
+    if let Some(file) = file {
+        let about = |all: &[Diagnostic]| -> Vec<Diagnostic> {
+            let about = all.iter().filter(|d| d.span.file == file);
+            about.cloned().collect()
+        };
+        let (alone, all) = (about(begin(Some(&[file])).early()), about(&early));
+        same("early messages of a look at one file", &alone, &all)?;
+    }
+    let checked = everything.finish().expect("nothing stops it").checked;
+    let mut all = checked.diagnostics;
+    all.retain(|d| d.is_early);
+    same("early messages", &early, &all)
+}
+
+fn same(what: &str, early: &[Diagnostic], all: &[Diagnostic]) -> Result<(), String> {
+    if early == all {
+        return Ok(());
+    }
+    let shown = difference(&format!("{all:#?}"), &format!("{early:#?}"));
+    Err(format!(
+        "{what} differ from what is said in the end:\n{shown}"
+    ))
+}
+
 /// Compares everything that can be asked now.
 fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
     let library = match dice.one_in(12) {
@@ -325,7 +367,12 @@ fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
         ..Look::default()
     };
     compare(&work.project, everything)?;
-    let Some((file, text)) = work.pick(dice) else {
+    let picked = match dice.one_in(8) {
+        // Somebody reads the library.
+        true => work.library(dice),
+        false => work.pick(dice),
+    };
+    let Some((file, text)) = picked else {
         return Ok(());
     };
     // What an editor asks, about a word or not.
@@ -336,7 +383,10 @@ fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
         at: at.map(|at| Span::new(file, at.start as u32, at.end as u32)),
         ..Look::default()
     };
-    compare(&work.project, one)
+    compare(&work.project, one)?;
+    // Of other packages only the outside matters, and nobody shows what is wrong with their code.
+    let is_own = Some(work.project.package(file)) == work.project.root();
+    compare_early(&work.project, Some(file).filter(|_| is_own))
 }
 
 /// Changes a package step by step. Says what went wrong, if something did.

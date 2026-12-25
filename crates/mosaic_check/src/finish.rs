@@ -218,8 +218,38 @@ impl<'a> Checker<'a> {
         modules.map(|m| self.modules[*m].file).collect()
     }
 
+    /// Finishes what was found by now, when all code is checked. Whatever comes later is added to it and never changes it, so that somebody
+    /// who reads it needn't wait: a message can come late, but it may not come and go.
+    pub fn say_early(&mut self) {
+        // Something that is found later can use what nothing seems to use now, or explain it.
+        self.diagnostics
+            .iter_mut()
+            .for_each(|d| d.is_early = !is_unused(d));
+        let found = self.diagnostics.clone();
+        self.diagnostics.retain(|d| d.is_early);
+        if self.diagnostics.iter().any(asks_for_uses) {
+            self.index.settle();
+        }
+        self.leave_out_uses_of_misfits();
+        self.finish_diagnostics();
+        self.early = std::mem::replace(&mut self.diagnostics, found);
+    }
+
+    /// Finishes everything else.
+    pub fn say_all(&mut self) {
+        self.leave_out_uses_of_misfits();
+        if self.look.files.is_none() {
+            self.unused_declarations();
+        }
+        self.finish_diagnostics();
+        let early = std::mem::take(&mut self.early);
+        self.diagnostics.retain(|d| !d.is_early);
+        self.diagnostics.splice(..0, early);
+        self.sort_diagnostics();
+    }
+
     /// Leaves out what only follows from something else, adds what the parser found, and sorts by place.
-    pub fn finish_diagnostics(&mut self) {
+    fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
         let partial = self.partly_checked();
         let lost = self.without_items();
@@ -240,7 +270,6 @@ impl<'a> Checker<'a> {
         let dead: Vec<Span> = dead.map(|edit| edit.span).collect();
         self.diagnostics.retain(|d| {
             let at = d.span;
-            let is_unused = matches!(d.code, "import.unused" | "name.unused" | "needs.unused");
             let follows = confused
                 .iter()
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
@@ -257,7 +286,7 @@ impl<'a> Checker<'a> {
                 "name.unknown" | "type.unknown_member" | "import.unknown_item" | "component.root"
             ) && lost.contains(&at.file);
             let missing_import = d.code == "name.unknown" && self.broken.imports.contains(&at.file);
-            let is_moot = is_unused
+            let is_moot = is_unused(d)
                 && (partial.contains(&at.file)
                     || wrong.contains(&(at.file, at.start))
                     || dead.iter().any(|dead| is_inside(at, *dead)));
@@ -266,19 +295,29 @@ impl<'a> Checker<'a> {
         self.rename_uses();
         self.diagnostics.iter_mut().for_each(with_articles);
         for file in self.project.files() {
-            let mistakes = self.project.mistakes(file);
-            self.diagnostics.extend(mistakes.iter().cloned());
+            let mistakes = self.project.mistakes(file).iter().cloned();
+            self.diagnostics.extend(mistakes.map(|d| Diagnostic {
+                is_early: true,
+                ..d
+            }));
         }
+        self.sort_diagnostics();
+        self.once_for_each_fix();
+    }
+
+    /// Brings diagnostics into the order of their places, each of them once.
+    fn sort_diagnostics(&mut self) {
         self.diagnostics
             .sort_by_key(|d| (d.span.file, d.span.start, d.span.end, d.code));
         self.diagnostics
             .dedup_by(|a, b| a.code == b.code && a.span == b.span && a.message == b.message);
-        self.once_for_each_fix();
     }
 
     /// Two errors that the same change repairs are one mistake, such as a `let` that is assigned twice. The first one shows
     /// the places of the others.
     fn once_for_each_fix(&mut self) {
+        // What was said early stands already.
+        self.diagnostics.sort_by_key(|d| !d.is_early);
         let mut firsts: Map<(Span, String), usize> = Map::default();
         let mut kept: Vec<Diagnostic> = Vec::with_capacity(self.diagnostics.len());
         for diagnostic in self.diagnostics.drain(..) {
@@ -307,6 +346,7 @@ impl<'a> Checker<'a> {
             });
         }
         self.diagnostics = kept;
+        self.sort_diagnostics();
     }
 
     /// Another name for a definition is written at all of its uses too.
@@ -336,6 +376,16 @@ impl<'a> Checker<'a> {
             }
         }
     }
+}
+
+/// Whether something only says that nothing uses a name.
+fn is_unused(d: &Diagnostic) -> bool {
+    matches!(d.code, "import.unused" | "name.unused" | "needs.unused")
+}
+
+/// Whether somebody looks for all uses of a name, or for the type of a value, to say this well.
+fn asks_for_uses(d: &Diagnostic) -> bool {
+    matches!(d.code, "name.reserved" | "type.mismatch")
 }
 
 /// Writes "an" before types and names that need it, which are put into messages in many places.

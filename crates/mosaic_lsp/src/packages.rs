@@ -20,6 +20,20 @@ use crate::uri;
 /// More old checks than this aren't kept, even if somebody always waits for an answer.
 const MOST_OLD: usize = 8;
 
+/// When more files than this change at once, nobody looks at each of them before everything is checked.
+const MOST_CHANGED: usize = 3;
+
+/// What a check has said, and about which state of the files.
+#[derive(Debug)]
+pub struct Said {
+    /// The number of changes before it.
+    changes: u64,
+    /// The files as they were.
+    pub project: Arc<Project>,
+    /// What was wrong with them.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 /// A package or single file that is open.
 pub struct Package {
     /// A number that no other one gets.
@@ -35,6 +49,18 @@ pub struct Package {
     near: Vec<(FileId, Arc<Analysis>)>,
     /// Checks from before the last changes. They are freed when nobody waits for an answer.
     old: Vec<Arc<Analysis>>,
+    /// The files that have changed since something was said about them.
+    unsaid: Vec<FileId>,
+    /// What was said about one file since everything was checked, before somebody who has changed it had to wait for that.
+    first: Vec<(FileId, Said)>,
+    /// What the last check of everything has said about code by itself.
+    early: Option<Said>,
+    /// What else it has said.
+    late: Option<Said>,
+    /// The number of changes when files got the numbers that they have now. What was said before that is about others.
+    numbered: u64,
+    /// The editor still shows what was said before that. The next check of everything replaces it at once, and nothing is said until then.
+    is_renumbered: bool,
     /// It has changed since the last check began.
     pub is_due: bool,
     /// The check that is running, and what ends it.
@@ -64,6 +90,12 @@ impl Package {
             full: None,
             near: Vec::new(),
             old: Vec::new(),
+            unsaid: Vec::new(),
+            first: Vec::new(),
+            early: None,
+            late: None,
+            numbered: 0,
+            is_renumbered: false,
             is_due: false,
             running: None,
             fresh: Instant::now(),
@@ -88,7 +120,20 @@ impl Package {
         }
     }
 
-    fn changed(&mut self) {
+    /// Notes that a file has changed that somebody works on, or that anything can have changed.
+    fn changed(&mut self, file: Option<FileId>) {
+        let project = self.project();
+        // Of other packages only the outside matters.
+        let is_own = |file: &FileId| {
+            let mut code = project.files();
+            Some(project.package(*file)) == project.root() && code.any(|code| code == *file)
+        };
+        match file.filter(is_own) {
+            Some(file) if self.unsaid.contains(&file) => {}
+            Some(file) if self.unsaid.len() < MOST_CHANGED => self.unsaid.push(file),
+            // The next check of everything says it.
+            _ => self.unsaid.clear(),
+        }
         self.changes += 1;
         self.project = None;
         if self.old.len() > MOST_OLD {
@@ -97,6 +142,15 @@ impl Package {
         let near = self.near.drain(..).map(|(_, near)| near);
         self.old.extend(near);
         self.is_due = true;
+    }
+
+    /// Notes that everything was read from the disk again, which can give files other numbers.
+    fn read_again(&mut self) {
+        self.changed(None);
+        self.numbered = self.changes;
+        self.is_renumbered = self.early.take().is_some() || self.is_renumbered;
+        self.late = None;
+        self.first.clear();
     }
 
     /// Gives what isn't needed any more, for somebody who has the time to free it.
@@ -134,16 +188,80 @@ impl Package {
         (*changes == self.changes).then_some(full)
     }
 
-    /// The last check of everything, which can be older than the files, until [`Self::take_old`] is called.
-    pub fn last_full(&self) -> Option<&Arc<Analysis>> {
-        self.full.as_ref().map(|(_, full)| full)
-    }
-
-    /// Keeps the result of a check.
-    pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) {
+    /// Keeps the result of a check. False if it is about files that aren't there any more.
+    pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) -> bool {
+        if changes < self.numbered {
+            self.old.push(analysis);
+            return false;
+        }
+        self.is_renumbered = false;
+        let late = analysis.checked.diagnostics.iter().filter(|d| !d.is_early);
+        self.late = Some(Said {
+            changes,
+            project: analysis.project.clone(),
+            diagnostics: late.cloned().collect(),
+        });
         let old = self.full.replace((changes, analysis));
         self.old.extend(old.map(|(_, old)| old));
         self.fresh = Instant::now();
+        true
+    }
+
+    /// Keeps what a check of everything says before it is done. False if nobody can hear that yet.
+    pub fn set_early(
+        &mut self,
+        changes: u64,
+        project: Arc<Project>,
+        diagnostics: Vec<Diagnostic>,
+    ) -> bool {
+        if changes < self.numbered {
+            return false;
+        }
+        // What was said about a file after a later change is newer.
+        self.first.retain(|(_, first)| first.changes > changes);
+        if changes == self.changes {
+            self.unsaid.clear();
+        }
+        self.early = Some(Said {
+            changes,
+            project,
+            diagnostics,
+        });
+        !self.is_renumbered
+    }
+
+    /// A file that has changed and that nobody has said anything about yet, if it is one of those that somebody works on.
+    pub fn next_unsaid(&self) -> Option<FileId> {
+        // Without the last check of everything, nobody knows what to say about the others.
+        let is_known = self.early.is_some() && !self.is_renumbered;
+        self.unsaid.first().copied().filter(|_| is_known)
+    }
+
+    /// Keeps what [`Self::near`] says about a file, which is what the next check of everything says about its code too.
+    pub fn say_first(&mut self, file: FileId, near: &Analysis) {
+        self.unsaid.retain(|unsaid| *unsaid != file);
+        let all = near.checked.diagnostics.iter();
+        let own = all.filter(|d| d.is_early && d.span.file == file);
+        let said = Said {
+            changes: self.changes,
+            project: near.project.clone(),
+            diagnostics: own.cloned().collect(),
+        };
+        self.first.retain(|(of, _)| *of != file);
+        self.first.push((file, said));
+    }
+
+    /// What is wrong with the files, as far as somebody has said it, with the files as they were then.
+    pub fn said(&self) -> impl Iterator<Item = (&Project, &Diagnostic)> {
+        fn all(said: &Said) -> impl Iterator<Item = (&Project, &Diagnostic)> {
+            let all = said.diagnostics.iter();
+            all.map(|diagnostic| (&*said.project, diagnostic))
+        }
+        let first = self.first.iter().flat_map(|(_, said)| all(said));
+        let is_newer = |file: FileId| self.first.iter().any(|(of, _)| *of == file);
+        let early = self.early.iter().flat_map(all);
+        let early = early.filter(move |(_, d)| !is_newer(d.span.file));
+        first.chain(early).chain(self.late.iter().flat_map(all))
     }
 
     /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to. A check of
@@ -196,7 +314,7 @@ impl Package {
             && matches!(workspace.refresh(), Ok(true))
         {
             self.is_other = true;
-            self.changed();
+            self.read_again();
         }
     }
 }
@@ -368,13 +486,11 @@ impl Packages {
             let Content::Disk(workspace) = &mut package.content else {
                 continue;
             };
-            let old = workspace.file_at(path).map(|file| {
-                let file = workspace.sources().file(file);
-                file.text.clone()
-            });
+            let file = workspace.file_at(path);
+            let old = file.map(|file| workspace.sources().file(file).text.clone());
             if workspace.set_text(path, text.clone()) {
                 if old.as_deref() != Some(&**text) {
-                    package.changed();
+                    package.changed(file);
                 }
                 return true;
             }
@@ -395,7 +511,7 @@ impl Packages {
             {
                 let file = own_file(project);
                 project.set_file(file, document.text.clone());
-                package.changed();
+                package.changed(Some(file));
                 return;
             }
         }
@@ -411,7 +527,7 @@ impl Packages {
                 {
                     match workspace.forget_text(path) {
                         Ok(false) => {}
-                        Ok(true) => package.changed(),
+                        Ok(true) => package.read_again(),
                         // Its files are gone. It ends with its last document.
                         Err(_) => package.folders.clear(),
                     }

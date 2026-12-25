@@ -3,22 +3,29 @@
 use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_syntax::ast::{
-    Const, Func, FuncBody, Import, Item, ItemKind, Member, MemberKind, Module, Param, ThemeEntry,
-    TypeKind, TypeMember,
+    Const, ExternItem, Func, FuncBody, Import, Item, ItemKind, Member, MemberKind, Module, Param,
+    ThemeEntry, TypeKind, TypeMember,
 };
+use mosaic_syntax::token::TokenKind;
 
 use crate::hash::{Map, Set};
 use crate::project::{FileIx, PackageId, Project};
 
 /// The files that a few files need: the library, what they import, and what the declarations in there mention. Also themes,
 /// whose tokens are known everywhere, the app, of which there is only one, and what extends a type that is among all that.
-pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
+///
+/// What is said about these files must be the same as if all were there. So those join that something can be said about: files that have
+/// a name which is written here, because an import could be missing, and files with functions that change what they are called on,
+/// because all functions with such a name count as one of them.
+pub(crate) fn needed(project: &Project, of: &Set<FileId>) -> Set<FileId> {
     let mut finder = Finder {
         project,
         paths: Map::with_capacity_and_hasher(project.files.len(), Default::default()),
         found: Set::default(),
         open: Vec::new(),
     };
+    let written = written(project, of);
+    let own: Vec<(PackageId, &str)> = own_paths(project, of);
     // Themes, the app, and what extends the library. Others wait until the type is known to be needed.
     let mut extending = Vec::new();
     let root = project.root();
@@ -30,7 +37,17 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
             finder.found.insert(file);
             continue;
         }
+        let last = path.rsplit('/').next().unwrap_or(path);
+        let clashes = |own: &(PackageId, &str)| own.0 == entry.package && is_same(own.1, path);
+        if written.contains(&Symbol::new(last)) || own.iter().any(clashes) {
+            finder.add(file);
+        }
         for item in &project.tree(file).items {
+            let mut has_written = false;
+            names(item, &mut |name| has_written |= written.contains(&name));
+            if has_written || changes_itself(item) {
+                finder.add(file);
+            }
             match &item.kind {
                 ItemKind::Theme(_) => finder.add(file),
                 ItemKind::App(_) if root.is_none_or(|root| entry.package == root) => {
@@ -71,6 +88,105 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
         if finder.open.is_empty() {
             return finder.found;
         }
+    }
+}
+
+/// All names that are written in some files, with those in strings.
+fn written(project: &Project, files: &Set<FileId>) -> Set<Symbol> {
+    let mut found = Set::default();
+    for file in files.iter().filter(|file| !project.is_std(**file)) {
+        let text = &project.sources.file(*file).text;
+        for token in &project.parsed(*file).tokens {
+            if token.kind.is_word() || token.kind == TokenKind::StrName {
+                let word = &text[token.span.start as usize..token.span.end as usize];
+                found.insert(Symbol::new(word.trim_start_matches('$')));
+            }
+        }
+    }
+    found
+}
+
+/// The packages of some files, with their paths as they are imported.
+fn own_paths<'a>(project: &'a Project, files: &Set<FileId>) -> Vec<(PackageId, &'a str)> {
+    let files = files.iter().filter(|file| !project.is_std(**file));
+    let paths = files.map(|file| {
+        let entry = &project.files[FileIx(file.0)];
+        let path = without_ending(&entry.path).unwrap_or(&entry.path);
+        (entry.package, path)
+    });
+    paths.collect()
+}
+
+/// Whether two paths are the same on systems that don't tell upper from lower case.
+fn is_same(a: &str, b: &str) -> bool {
+    let lower = |text: &str| {
+        text.chars()
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    a.eq_ignore_ascii_case(b) || !(a.is_ascii() && b.is_ascii()) && lower(a) == lower(b)
+}
+
+/// The names that an item gives to its module, as in [`crate::collect`].
+fn names(item: &Item, out: &mut impl FnMut(Symbol)) {
+    let name = match &item.kind {
+        ItemKind::Import(_) | ItemKind::Extend(_) | ItemKind::Test(_) | ItemKind::Explore(_) => {
+            return;
+        }
+        ItemKind::Extern(of) => {
+            for item in &of.items {
+                out(match item {
+                    ExternItem::Type { name, .. } | ExternItem::Const(_, name, _) => name.name,
+                    ExternItem::Struct(_, of) => of.name.name,
+                    ExternItem::Func(of, _) => of.name.name,
+                });
+            }
+            return;
+        }
+        ItemKind::Const(of) => of.name,
+        ItemKind::Func(of) => of.name,
+        ItemKind::Kernel(of) => of.name,
+        ItemKind::Struct(of) => of.name,
+        ItemKind::Enum(of) => of.name,
+        ItemKind::Alias(of) => of.name,
+        ItemKind::Trait(of) => of.name,
+        ItemKind::IntrinsicType(name, _) => *name,
+        ItemKind::Context(of) => of.name,
+        ItemKind::Service(of) => of.name,
+        ItemKind::Component(of) => of.name,
+        ItemKind::Layout(of) | ItemKind::Draw(of) => of.name,
+        ItemKind::Platform(of) => of.name,
+        ItemKind::Template(of) => of.name,
+        ItemKind::Theme(of) => of.name,
+        ItemKind::Gesture(of) => of.name,
+        ItemKind::App(of) => of.name,
+    };
+    out(name.name);
+}
+
+/// Whether an item has functions that change what they are called on.
+fn changes_itself(item: &Item) -> bool {
+    let types = |members: &[TypeMember]| {
+        let mut members = members.iter();
+        members.any(|member| matches!(member, TypeMember::Func(func) if func.is_mutating))
+    };
+    let instances = |members: &[Member]| {
+        let mut members = members.iter();
+        members.any(|member| matches!(&member.kind, MemberKind::Func(func) if func.is_mutating))
+    };
+    match &item.kind {
+        ItemKind::Struct(of) => types(&of.members),
+        ItemKind::Enum(of) => types(&of.members),
+        ItemKind::Extend(of) => types(&of.members),
+        ItemKind::Trait(of) => of.funcs.iter().any(|func| func.is_mutating),
+        ItemKind::Service(of) => instances(&of.members),
+        ItemKind::Component(of) => instances(&of.members),
+        ItemKind::Gesture(of) => instances(&of.members),
+        ItemKind::Extern(of) => {
+            let mut items = of.items.iter();
+            items.any(|item| matches!(item, ExternItem::Func(func, _) if func.is_mutating))
+        }
+        _ => false,
     }
 }
 

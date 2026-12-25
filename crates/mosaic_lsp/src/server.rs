@@ -13,7 +13,7 @@ use mosaic_base::obj;
 use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
 
-use crate::analysis::{Background, Done, Job};
+use crate::analysis::{Background, Done, Found, Job};
 use crate::completion::Offered;
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
@@ -44,11 +44,16 @@ pub(crate) enum Event {
 
 /// Which requests wait for an answer, and which of them nobody wants any more.
 #[derive(Default)]
-struct Waiting(Mutex<HashMap<String, Arc<AtomicBool>>>);
+struct Waiting {
+    requests: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Something has come from the client since the server has looked last.
+    is_new: AtomicBool,
+}
 
 impl Waiting {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<AtomicBool>>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        let requests = self.requests.lock();
+        requests.unwrap_or_else(PoisonError::into_inner)
     }
 
     fn add(&self, id: &Json) {
@@ -153,6 +158,7 @@ fn listen(mut input: impl BufRead, events: &Sender<Event>, waiting: &Waiting) {
             Err(error) => Event::Closed(Some(error.to_string())),
         };
         let is_end = matches!(event, Event::Closed(_));
+        waiting.is_new.store(true, Ordering::Relaxed);
         if events.send(event).is_err() || is_end {
             return;
         }
@@ -195,6 +201,7 @@ impl<W: Write> Server<W> {
     fn run(&mut self, incoming: &Receiver<Event>) -> io::Result<bool> {
         let mut queue: VecDeque<Event> = VecDeque::new();
         loop {
+            self.waiting.is_new.store(false, Ordering::Relaxed);
             queue.extend(incoming.try_iter());
             let event = match queue.pop_front() {
                 Some(event) => event,
@@ -203,6 +210,9 @@ impl<W: Write> Server<W> {
                         self.background.free(package.take_old());
                     }
                     self.start_checks();
+                    if self.look_first()? {
+                        continue;
+                    }
                     match self.wait(incoming) {
                         Some(event) => event,
                         None => return Ok(false),
@@ -573,11 +583,44 @@ impl<W: Write> Server<W> {
         }
     }
 
+    /// Looks at a file that has changed, or says what is wrong with it, so that nobody has to wait for everything else. Gives whether there
+    /// was something to do. When something new comes in between, that is more urgent.
+    fn look_first(&mut self) -> io::Result<bool> {
+        let mut packages = self.packages.iter_mut();
+        let next = packages.find_map(|package| Some((package.next_unsaid()?, package)));
+        let Some((file, package)) = next else {
+            return Ok(false);
+        };
+        let is_new = &self.waiting.is_new;
+        if let Ok(near) = package.near(file, is_new)
+            && !is_new.load(Ordering::Relaxed)
+        {
+            package.say_first(file, &near);
+            let number = package.number;
+            self.say(number)?;
+        }
+        Ok(true)
+    }
+
+    /// Tells the client what is known now of a package, where that is different.
+    fn say(&mut self, package: u64) -> io::Result<()> {
+        let messages =
+            self.published
+                .update(&self.packages, package, &self.documents, &self.client);
+        self.publish(messages)
+    }
+
     /// Takes in the result of a check.
     fn checked(&mut self, done: Done) -> io::Result<()> {
         let Some(package) = self.packages.numbered(done.package) else {
             return Ok(());
         };
+        if let Found::Early(project, diagnostics) = done.found {
+            return match package.set_early(done.changes, project, diagnostics) {
+                true => self.say(done.package),
+                false => Ok(()),
+            };
+        }
         if package
             .running
             .as_ref()
@@ -585,17 +628,16 @@ impl<W: Write> Server<W> {
         {
             package.running = None;
         }
-        let Some(analysis) = done.analysis else {
+        let Found::Everything(analysis) = done.found else {
             return Ok(());
         };
-        package.set_full(done.changes, analysis);
+        if !package.set_full(done.changes, analysis) {
+            return Ok(());
+        }
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);
-        let messages =
-            self.published
-                .update(&self.packages, done.package, &self.documents, &self.client);
-        self.publish(messages)?;
+        self.say(done.package)?;
         let documents = self.documents.values();
         let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));
         if !is_current || !is_other && own.count() < 2 {

@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use mosaic_base::{FileId, Span};
 
 use crate::checker::Checker;
+use crate::hash::Set;
 use crate::language::Notes;
 use crate::look::Look;
 use crate::project::{ONLY_STD, Project};
@@ -86,8 +87,8 @@ static KEPT: [LazyLock<Checker<'static>>; 2] = [
 ];
 
 impl<'a> Checker<'a> {
-    /// A checker that knows the library of a project.
-    pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+    /// A checker that knows the library of a project, and checks the code of these files, or of all.
+    pub fn new(project: &'a Project, look: Look<'a>, files: Option<Set<FileId>>) -> Self {
         let has_notes = Notes::are_needed(project);
         // Somebody can have changed the library, or ask about a place in it.
         let at = look.at.filter(|at| project.is_std(at.file));
@@ -99,6 +100,7 @@ impl<'a> Checker<'a> {
         checker.project = project;
         checker.used = Used::new(&look);
         checker.look = look;
+        checker.looked_at = files;
         checker
     }
 

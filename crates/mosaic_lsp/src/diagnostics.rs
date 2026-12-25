@@ -1,10 +1,12 @@
 //! What is wrong, as the client shows it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::source::SourceFile;
 use mosaic_base::{Diagnostic, FileId, Severity, Span, obj};
+use mosaic_check::Project;
 
 use crate::documents::{Document, difference};
 use crate::packages::{Package, Packages};
@@ -20,7 +22,7 @@ pub struct Published {
 }
 
 impl Published {
-    /// Takes in the last check of a package, and gives the messages about files in which something is different now.
+    /// Takes in what is known of a package now, and gives the messages about files in which something is different.
     pub fn update(
         &mut self,
         packages: &Packages,
@@ -31,27 +33,29 @@ impl Published {
         let Some(package) = packages.with_number(number) else {
             return Vec::new();
         };
-        let mut found: BTreeMap<String, Vec<Json>> = BTreeMap::new();
+        let mut found: BTreeMap<String, Vec<(Span, Json)>> = BTreeMap::new();
         let mut places = Places {
             packages,
             package,
             known: HashMap::new(),
         };
-        for diagnostic in package.problems().iter().chain(
-            package
-                .last_full()
-                .iter()
-                .flat_map(|full| &full.checked.diagnostics),
-        ) {
+        let problems = package.problems().iter();
+        let problems = problems.map(|problem| (package.project(), problem));
+        for (project, diagnostic) in problems.chain(package.said()) {
             let file = diagnostic.span.file;
             if !package.can_edit(file) {
                 continue;
             }
             if let Some(uri) = places.uri(file) {
-                let shown = json(&mut places, diagnostic, client);
-                found.entry(uri).or_default().push(shown);
+                let shown = json(&mut places, project, diagnostic, client);
+                let at = now(package, project, diagnostic.span);
+                found.entry(uri).or_default().push((at, shown));
             }
         }
+        let found = found.into_iter().map(|(uri, mut all)| {
+            all.sort_by_key(|(at, _)| at.start);
+            (uri, all.into_iter().map(|(_, shown)| shown).collect())
+        });
         // Every version of an open document hears something, even that nothing is different.
         let mut versions: HashMap<&str, i64> = HashMap::new();
         if package.full().is_some() {
@@ -59,7 +63,7 @@ impl Published {
             let own = documents.filter(|document| packages.number_of(document) == Some(number));
             versions.extend(own.map(|document| (document.uri.as_str(), document.version)));
         }
-        self.replace(number, found, &versions)
+        self.replace(number, found.collect(), &versions)
     }
 
     /// Forgets a package, and gives the messages that take back what was said about its files.
@@ -120,15 +124,14 @@ impl Published {
     }
 }
 
-/// Where a place of the last check is now, if its file has changed since then.
-fn now(package: &Package, span: Span) -> Span {
-    let project = package.project();
-    let Some(checked) = package.last_full().filter(|_| package.full().is_none()) else {
-        return span;
-    };
-    let old = &checked.source(span.file).text;
-    let new = &project.sources().file(span.file).text;
-    moved(old, new, span)
+/// Where a place is now, if its file has changed since the project was like this.
+fn now(package: &Package, project: &Project, span: Span) -> Span {
+    let old = &project.sources().file(span.file).text;
+    let new = &package.project().sources().file(span.file).text;
+    match Arc::ptr_eq(old, new) {
+        true => span,
+        false => moved(old, new, span),
+    }
 }
 
 /// Where a place is after a change of the text around it.
@@ -163,10 +166,10 @@ impl Places<'_> {
     }
 }
 
-fn json(places: &mut Places, diagnostic: &Diagnostic, client: &Client) -> Json {
+fn json(places: &mut Places, project: &Project, diagnostic: &Diagnostic, client: &Client) -> Json {
     let package = places.package;
     let file = |id: FileId| -> &SourceFile { package.project().sources().file(id) };
-    let place = |span: Span| range(file(span.file), now(package, span));
+    let place = |span: Span| range(file(span.file), now(package, project, span));
     let mut message = diagnostic.message.clone();
     for note in &diagnostic.notes {
         message.push('\n');

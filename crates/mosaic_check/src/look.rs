@@ -2,11 +2,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use mosaic_base::{FileId, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, Span, Symbol};
 use mosaic_ir::{Ty, TyId, TypeTable};
 
 use crate::checker::{Checked, Checker};
 use crate::decl::{Def, ModuleId, TypeDef};
+use crate::hash::Set;
 use crate::index::DefinitionId;
 use crate::project::Project;
 use crate::syms::sym;
@@ -16,7 +17,8 @@ use crate::types::{TypeScope, Wanted};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Look<'a> {
     /// The code of these files is checked. Of all others only what can be seen from outside is known, so the diagnostics
-    /// and the program are incomplete. The index has everything about these files, and all definitions of others.
+    /// and the program are incomplete. The index has everything about these files, and all definitions of others. Files whose code can
+    /// have the reason for a mistake in these are checked as well.
     pub files: Option<&'a [FileId]>,
     /// A name for which [`Looked::here`] tells what could stand in its place. It should be one that doesn't exist, because
     /// the program is checked with it. An empty span asks only for the call around it.
@@ -220,8 +222,47 @@ pub const LOOK_STACK: usize = 256 << 20;
 /// The same as [`look`] for callers whose thread has a stack of [`LOOK_STACK`] bytes. One that looks again and again is faster with
 /// this, because the allocator keeps its memory ready.
 pub fn look_on_this_thread(project: &Project, look: &Look) -> Option<Looked> {
+    begin_on_this_thread(project, look)?.finish()
+}
+
+/// Does the first half of [`look_on_this_thread`], for somebody who doesn't want to wait for what needs the whole program.
+///
+/// ```
+/// # use mosaic_check::{Look, Project, begin_on_this_thread};
+/// let project = Project::single("a.mos", "const a = b\nconst c: int = 2147483647 + 1\n");
+/// let begun = begin_on_this_thread(&project, &Look::default()).unwrap();
+/// assert_eq!(begun.early()[0].code, "name.unknown");
+/// let checked = begun.finish().unwrap().checked;
+/// assert_eq!(checked.diagnostics.len(), 2);
+/// ```
+pub fn begin_on_this_thread<'a>(project: &'a Project, look: &Look<'a>) -> Option<Begun<'a>> {
     project.parse_all();
-    Checker::new(project, *look).run()
+    let mut files: Option<Set<FileId>> = look.files.map(|files| files.iter().copied().collect());
+    loop {
+        let checker = Checker::new(project, *look, files.clone()).code()?;
+        let reasons = checker.reasons_elsewhere();
+        // Whoever asks what could stand in a place gets no diagnostics from it.
+        if reasons.is_empty() || look.at.is_some() {
+            return Some(Begun(checker));
+        }
+        files.get_or_insert_default().extend(reasons);
+    }
+}
+
+/// A look that has checked all code that it looks at, but not yet what needs the whole program.
+pub struct Begun<'a>(Checker<'a>);
+
+impl Begun<'_> {
+    /// What is wrong with the code by itself. This is final: [`Self::finish`] finds others, and gives these unchanged among them, with
+    /// [`Diagnostic::is_early`]. A look at one file says the same about it as a look at everything.
+    pub fn early(&self) -> &[Diagnostic] {
+        &self.0.early
+    }
+
+    /// Does the rest. `None` if it was stopped.
+    pub fn finish(self) -> Option<Looked> {
+        self.0.finish()
+    }
 }
 
 impl Checker<'_> {
@@ -235,7 +276,8 @@ impl Checker<'_> {
     /// Whether the code of a module is checked.
     pub fn is_looked_at(&self, module: ModuleId) -> bool {
         let file = self.modules[module].file;
-        self.look.files.is_none_or(|files| files.contains(&file))
+        let files = self.looked_at.as_ref();
+        files.is_none_or(|files| files.contains(&file))
     }
 
     /// Whether an editor asks what could stand in the place of this name.

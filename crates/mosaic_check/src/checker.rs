@@ -117,10 +117,14 @@ pub(crate) struct Checker<'a> {
     pub known: Known,
     /// What an editor asks.
     pub look: Look<'a>,
+    /// The files whose code is checked, or all: those of [`Look::files`], and others that something can depend on.
+    pub looked_at: Option<Set<FileId>>,
     /// The answer.
     pub here: Here,
     pub program: Program,
     pub diagnostics: Vec<Diagnostic>,
+    /// Those that are final already: see [`Self::say_early`].
+    pub early: Vec<Diagnostic>,
     pub index: SemanticIndex,
 
     pub modules: IndexVec<ModuleId, Module<'a>>,
@@ -283,9 +287,11 @@ impl<'a> Checker<'a> {
             project,
             known: Known::default(),
             look,
+            looked_at: None,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
+            early: Vec::new(),
             index: SemanticIndex::default(),
             modules: IndexVec::new(),
             tree: ModuleTree::default(),
@@ -370,13 +376,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Does everything. `None` if it was stopped.
-    pub fn run(mut self) -> Option<Looked> {
+    /// Checks code. Everything that is wrong with it by itself is in [`Self::early`] then. `None` if it was stopped.
+    pub fn code(mut self) -> Option<Self> {
         // Names, then types, then code: each step only needs what the ones before it have found.
         let project = self.project;
         let mut files: Vec<FileId> = project.files().filter(|f| !project.is_std(*f)).collect();
         self.take_syntax(&files);
-        if let Some(looked_at) = self.look.files {
+        if let Some(looked_at) = &self.looked_at {
             let needed = crate::needed::needed(project, looked_at);
             files.retain(|file| needed.contains(file));
         }
@@ -392,41 +398,50 @@ impl<'a> Checker<'a> {
         if self.is_stopped() {
             return None;
         }
-        // The rest is about the whole program.
+        self.say_early();
+        Some(self)
+    }
+
+    /// Does the rest, which is about the whole program. `None` if it was stopped.
+    pub fn finish(mut self) -> Option<Looked> {
+        let steps: [fn(&mut Self); _] = [
+            Self::finish_themes,
+            Self::finish_specs,
+            Self::kernels_in_themselves,
+            Self::effects,
+            Self::endless_copies,
+            Self::type_circles,
+            Self::constants,
+            Self::tell_handled,
+            Self::finish_sized,
+            Self::finish_apps,
+            Self::what_targets_have,
+            Self::unused_imports,
+            Self::drop_shapes,
+            Self::drop_template_shapes,
+            |c| mosaic_ir::effects::compute(&mut c.program),
+            Self::stale_lambdas,
+            Self::lost_changes,
+            Self::check_themes,
+            Self::idle_watches,
+            Self::unheard_events,
+            Self::component_rules,
+            Self::primitives,
+            Self::shaders,
+            Self::languages,
+            Self::compute_calls,
+        ];
         if self.look.files.is_none() {
-            self.finish_themes();
-            self.finish_specs();
-            self.kernels_in_themselves();
-            self.effects();
-            self.endless_copies();
-            self.type_circles();
-            self.constants();
-            self.tell_handled();
-            self.finish_sized();
-            self.finish_apps();
-            self.what_targets_have();
-            self.unused_imports();
-            self.drop_shapes();
-            self.drop_template_shapes();
-            mosaic_ir::effects::compute(&mut self.program);
-            self.stale_lambdas();
-            self.lost_changes();
-            self.check_themes();
-            self.idle_watches();
-            self.unheard_events();
-            self.component_rules();
-            self.primitives();
-            self.shaders();
-            self.languages();
-            self.compute_calls();
+            for step in steps {
+                step(&mut self);
+                if self.is_stopped() {
+                    return None;
+                }
+            }
         }
         self.check_literals();
         self.index.finish();
-        self.leave_out_uses_of_misfits();
-        if self.look.files.is_none() {
-            self.unused_declarations();
-        }
-        self.finish_diagnostics();
+        self.say_all();
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,

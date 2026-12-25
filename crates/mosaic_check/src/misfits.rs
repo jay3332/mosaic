@@ -3,7 +3,7 @@
 //! Either the type or the value is wrong. If it is the type, all uses of the name are right, and each of them would get an
 //! error too. So nothing is said about the uses before it is decided.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span, Symbol};
 use mosaic_ir::{Ty, TyId};
 use mosaic_syntax::ast::{self, ExprKind, FuncBody, ItemKind, MemberKind, StmtKind, TypeMember};
 
@@ -35,7 +35,7 @@ impl<'a> Checker<'a> {
         if wrong.is_empty() || self.diagnostics.len() < 2 {
             return;
         }
-        let mut typed = std::mem::take(&mut self.typed_lets);
+        let mut typed = self.typed_lets.clone();
         let mut found: Vec<(ModuleId, Typed<'a>)> = Vec::new();
         for (id, module) in self.modules.iter_enumerated() {
             if !wrong.iter().any(|span| span.file == module.file) {
@@ -57,6 +57,42 @@ impl<'a> Checker<'a> {
                 self.leave_out_uses(module, &typed, ty);
             }
         }
+    }
+
+    /// Files that this look leaves out, but whose code can have the reason for something that is wrong here: a name with a written type
+    /// that its value doesn't fit, whose uses [`Self::leave_out_uses_of_misfits`] says nothing about.
+    pub(crate) fn reasons_elsewhere(&self) -> Set<FileId> {
+        let mut found = Set::default();
+        let Some(files) = &self.looked_at else {
+            return found;
+        };
+        let mut about: Vec<&Diagnostic> = self.early.iter().collect();
+        about.retain(|d| is_about_types(d) && files.contains(&d.span.file));
+        if about.is_empty() {
+            return found;
+        }
+        let references = self.index.references.iter().chain(&self.index.arguments);
+        for (used, id) in references {
+            let file = self.index.definitions[*id].span.file;
+            let is_left_out = !files.contains(&file) && !self.project.is_std(file);
+            if is_left_out && about.iter().any(|d| self.is_about(d, used)) {
+                found.insert(file);
+            }
+        }
+        found
+    }
+
+    /// Whether something is wrong with the use of a name.
+    fn is_about(&self, d: &Diagnostic, used: &Span) -> bool {
+        // `step: 1`, `left = 25min` and `left.clock_text()`, where the name stands before what is wrong.
+        let is_near =
+            used.file == d.span.file && (used.end..used.end + NEAR).contains(&d.span.start);
+        let is_before = || {
+            let sources = self.project.sources();
+            let between = sources.slice(Span::new(used.file, used.end, d.span.start));
+            matches!(between.trim(), ":" | "=" | "." | "?.")
+        };
+        is_inside(*used, d.span) || is_near && is_before()
     }
 
     /// The type that a value has where it doesn't fit.
@@ -103,23 +139,13 @@ impl<'a> Checker<'a> {
             "type.operator" if is_number && d.message.contains("has no negative") => true,
             _ => d.message.contains(&quoted),
         };
-        let is_about = |d: &Diagnostic, used: &Span| {
-            // `step: 1`, `left = 25min` and `left.clock_text()`, where the name stands before what is wrong.
-            let is_near =
-                used.file == d.span.file && (used.end..used.end + NEAR).contains(&d.span.start);
-            let is_before = || {
-                let between = sources.slice(Span::new(used.file, used.end, d.span.start));
-                matches!(between.trim(), ":" | "=" | "." | "?.")
-            };
-            is_inside(*used, d.span) || is_near && is_before()
-        };
         let follows = |d: &Diagnostic| {
-            (d.code.starts_with("type.") || d.code == "bind.type")
+            is_about_types(d)
                 && !typed
                     .values
                     .iter()
                     .any(|value| is_inside(d.span, value.span))
-                && uses.iter().any(|used| is_about(d, used))
+                && uses.iter().any(|used| self.is_about(d, used))
                 && fits(d)
         };
         let (left_out, mut kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.diagnostics)
@@ -156,6 +182,11 @@ impl<'a> Checker<'a> {
             self.modules[module].names.contains_key(&name) || self.prelude.contains_key(&name)
         })
     }
+}
+
+/// Whether something is wrong with a type, which can follow from another mistake.
+fn is_about_types(d: &Diagnostic) -> bool {
+    d.code.starts_with("type.") || d.code == "bind.type"
 }
 
 /// The names with a written type and a value in an item.

@@ -1,4 +1,5 @@
-//! Random edits: nothing panics, and the server knows the same afterwards as one that starts with the result.
+//! Random edits: nothing panics, the server knows the same afterwards as one that starts with the result, and what it says at once is still
+//! right when everything is checked.
 
 use std::collections::BTreeMap;
 
@@ -282,6 +283,112 @@ fn edits_leave_no_trace() {
     std::thread::scope(|scope| {
         for seed in [0x9e37_79b9_7f4a_7c15, 0x2545_f491_4f6c_dd1d] {
             scope.spawn(move || run(seed, rounds));
+        }
+    });
+}
+
+const LIST: &str = r#"import helper.{Seed, sow}
+import main.{Bed, words}
+
+const FEW: int = 2
+
+/// All beds.
+export component Beds {
+  property seeds: List<Seed> = []
+  computed many = seeds.count > FEW
+  Column {
+    if many { Text(words(.rain(mm: 1.0))) }
+    for seed in seeds key seed.name { Bed(seeds: sow(seed)) }
+  }
+}
+
+app Garden {
+  id: "com.example.garden"
+  Window(title: "Garden") { Beds(seeds: sow(Seed(name: "🌱"))) }
+}
+"#;
+
+/// Whatever the server says about a change before everything is checked must be said in the end too, or have been there before. A message can
+/// come late, but it may not come and go.
+fn watch(seed: u64, rounds: usize) {
+    let whole = [("helper", HELPER), ("main", MAIN), ("list", LIST)];
+    let folder = Folder::package(&whole.map(|(name, text)| match name {
+        "helper" => ("helper.mos", text),
+        "main" => ("main.mos", text),
+        _ => ("list.mos", text),
+    }));
+    let uris = whole.map(|(name, _)| folder.uri(&format!("src/{name}.mos")));
+    let mut texts = whole.map(|(_, text)| text.to_owned());
+    let mut client = Client::new(&[&folder]);
+    for (uri, text) in uris.iter().zip(&texts) {
+        client.open(uri, text);
+    }
+    let mut random = Random(seed);
+    let mut quick = 0;
+    for _ in 0..rounds {
+        for uri in &uris {
+            client.codes(uri);
+        }
+        // The answer comes after everything that was said until then.
+        client.about("foldingRange", &uris[0]).expect("ranges");
+        let before = client.diagnostics.clone();
+        client.published.clear();
+        let file = random.next(3);
+        let text = &mut texts[file];
+        if random.next(4) == 0 {
+            whole[file].1.clone_into(text);
+        } else {
+            let start = random.place(text);
+            let mut end = start + random.next(8);
+            while !text.is_char_boundary(end.min(text.len())) {
+                end += 1;
+            }
+            text.replace_range(
+                start..end.min(text.len()),
+                PIECES[random.next(PIECES.len())],
+            );
+        }
+        client.replace(&uris[file], text);
+        client.codes(&uris[file]);
+        client.about("foldingRange", &uris[0]).expect("ranges");
+        for said in &client.published {
+            let uri = said.get("uri").and_then(Json::as_str).expect("a uri");
+            let all =
+                |of: Option<&Json>| of.map_or_else(Vec::new, |of| list(of, "diagnostics").to_vec());
+            let (mut old, mut new) = (all(before.get(uri)), all(client.diagnostics.get(uri)));
+            quick += usize::from(said.get("version").is_none());
+            for message in list(said, "diagnostics") {
+                if let Some(same) = new.iter().position(|other| other == message) {
+                    new.remove(same);
+                    continue;
+                }
+                // Places move with the text.
+                let is_old = |other: &Json| {
+                    ["code", "message"].map(|key| other.get(key))
+                        == ["code", "message"].map(|key| message.get(key))
+                };
+                match old.iter().position(is_old) {
+                    Some(same) => drop(old.remove(same)),
+                    None => panic!(
+                        "{message} came and went in {uri} after a change of {}:\n{}\nthen {}",
+                        uris[file], texts[file], client.diagnostics[uri]
+                    ),
+                }
+            }
+        }
+    }
+    // Somebody who types needn't wait for the check of everything.
+    assert!(quick > rounds / 4, "{quick} in {rounds} rounds");
+    assert!(client.end());
+}
+
+#[test]
+fn nothing_comes_and_goes() {
+    let rounds = std::env::var("MOSAIC_ROUNDS").ok();
+    let rounds = rounds.and_then(|rounds| rounds.parse().ok()).unwrap_or(150);
+    std::thread::scope(|scope| {
+        for seed in [0x9e37_79b9_7f4a_7c15, 0x2545_f491_4f6c_dd1d] {
+            scope.spawn(move || watch(seed, rounds));
         }
     });
 }

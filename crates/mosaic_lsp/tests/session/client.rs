@@ -89,9 +89,9 @@ pub struct Client {
     next: i64,
     answers: HashMap<i64, Answer>,
     dropped: HashSet<i64>,
-    /// The last diagnostics of every file, and how often there were some.
+    /// The last diagnostics of every file, and all that there were.
     pub diagnostics: HashMap<String, Json>,
-    pub published: usize,
+    pub published: Vec<Json>,
     /// Everything else that the server has said or asked.
     pub said: Vec<Json>,
     versions: HashMap<String, i64>,
@@ -175,7 +175,7 @@ impl Client {
             answers: HashMap::new(),
             dropped: HashSet::new(),
             diagnostics: HashMap::new(),
-            published: 0,
+            published: Vec::new(),
             said: Vec::new(),
             versions: HashMap::new(),
             server_info: Json::Null,
@@ -251,7 +251,7 @@ impl Client {
             (Some("textDocument/publishDiagnostics"), _) => {
                 let params = message.get("params").expect("params");
                 let uri = params.get("uri").and_then(Json::as_str).expect("a uri");
-                self.published += 1;
+                self.published.push(params.clone());
                 self.diagnostics.insert(uri.to_owned(), params.clone());
             }
             _ => {

@@ -98,6 +98,8 @@ pub struct Diagnostic {
     pub fixes: Vec<Fix>,
     /// Structured details as key and JSON text, such as the counterexample of a failed proof.
     pub data: Vec<(&'static str, String)>,
+    /// It was known as soon as the code of its file was checked. Others need the whole program, which takes longer.
+    pub is_early: bool,
 }
 
 impl Diagnostic {
@@ -117,6 +119,7 @@ impl Diagnostic {
             notes: Vec::new(),
             fixes: Vec::new(),
             data: Vec::new(),
+            is_early: false,
         }
     }
     /// Makes an error.
