@@ -370,6 +370,7 @@ dependencies = [
  "mosaic_gpu",
  "mosaic_image",
  "mosaic_paint",
+ "mosaic_vulkan",
 ]
 
 [[package]]
@@ -488,11 +489,14 @@ dependencies = [
  "libc",
  "mosaic_base",
  "mosaic_check",
+ "mosaic_gpu",
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_spirv",
+ "mosaic_vulkan",
  "objc2",
  "objc2-foundation",
  "objc2-metal",

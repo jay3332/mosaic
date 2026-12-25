@@ -6,9 +6,9 @@ use std::ptr::null;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::memory::Memory;
+use crate::memory::{Memory, Tenants};
 use crate::shared::{Open, Shared};
-use crate::{Buffer, Card, Error, Place, vk};
+use crate::{Buffer, Card, Error, Part, Place, vk};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +27,8 @@ struct Batch {
     commands: vk::CommandBuffer,
     /// Says when they are done.
     fence: vk::Fence,
+    #[cfg(feature = "check")]
+    clock: crate::check::Clock,
 }
 
 /// A way to use a card, with one queue, in which everything starts in order. It has what it shares with the others for this card, too: [`Shared`].
@@ -102,14 +104,48 @@ impl Device {
 
     /// Gives a buffer back when everything is done that was submitted or collected with it.
     pub fn free(&mut self, buffer: Buffer) {
-        let last = self.submitted + u64::from(self.open.is_some());
-        self.freed.push_back((last, buffer));
+        self.freed.push_back((self.last(), buffer));
         self.clean();
     }
 
+    /// Takes memory of the card for an image that needs this. Images aren't there for the processor.
+    ///
+    /// # Errors
+    /// If there is none.
+    pub fn memory(&mut self, needs: &vk::MemoryRequirements) -> Result<Part, Error> {
+        self.check()?;
+        let Shared { vk, handle, .. } = &*self.shared;
+        let place = (Place::Card, Tenants::Images);
+        let taken = self.memory.take(vk, *handle, needs, place);
+        self.note(taken.map(|(part, _)| part))
+    }
+
+    /// Gives memory back at once, so what was in it has to be destroyed, and the card done with it.
+    pub fn free_memory(&mut self, part: Part) {
+        let Shared { vk, handle, .. } = &*self.shared;
+        self.memory.give(vk, *handle, part);
+    }
+
+    /// Whether there are commands that wait for [`submit`](Self::submit).
+    pub fn is_collecting(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// The number of the submission that has everything until now, which perhaps only gets it later.
+    pub fn last(&self) -> u64 {
+        self.submitted + u64::from(self.is_collecting())
+    }
+
     /// The number of the last submission that is known to be done.
-    fn done(&self) -> u64 {
+    pub fn done(&self) -> u64 {
         self.submitted - self.running.len() as u64
+    }
+
+    /// Gives back the memory that is kept for later, although nothing is in it.
+    pub fn trim(&mut self) {
+        self.clean();
+        let Shared { vk, handle, .. } = &*self.shared;
+        self.memory.rest(vk, *handle);
     }
 
     /// Destroys what nobody uses any more.
@@ -134,7 +170,8 @@ impl Device {
             return Ok(batch.commands);
         }
         self.look()?;
-        let batch = match self.idle.pop() {
+        #[cfg_attr(not(feature = "check"), allow(unused_mut))]
+        let mut batch = match self.idle.pop() {
             Some(batch) => batch,
             None => {
                 let made = self.batch();
@@ -156,7 +193,14 @@ impl Device {
         };
         let commands = batch.commands;
         match self.note(begun) {
-            Ok(_) => self.open = Some(batch),
+            Ok(_) => {
+                #[cfg(feature = "check")]
+                // SAFETY: the card is done with the batch.
+                unsafe {
+                    batch.clock.begin(&self.shared, commands);
+                }
+                self.open = Some(batch);
+            }
             Err(error) => {
                 self.idle.push(batch);
                 return Err(error);
@@ -171,6 +215,8 @@ impl Device {
             pool: vk::CommandPool::NULL,
             commands: vk::CommandBuffer::NULL,
             fence: vk::Fence::NULL,
+            #[cfg(feature = "check")]
+            clock: crate::check::Clock::new(),
         };
         let pool = vk::CommandPoolCreateInfo {
             queue_family_index: self.kind,
@@ -219,6 +265,8 @@ impl Device {
     unsafe fn destroy(&self, batch: &Batch) {
         // SAFETY: the caller promises that nothing uses them. Commands go with their pool, and nothing happens where something is missing.
         unsafe {
+            #[cfg(feature = "check")]
+            batch.clock.destroy(&self.shared);
             (self.vk.vkDestroyFence)(self.handle, batch.fence, null());
             (self.vk.vkDestroyCommandPool)(self.handle, batch.pool, null());
         }
@@ -238,6 +286,11 @@ impl Device {
             p_command_buffers: &raw const commands,
             ..Default::default()
         };
+        #[cfg(feature = "check")]
+        // SAFETY: its begin is in these commands.
+        unsafe {
+            batch.clock.end(&self.shared, commands);
+        }
         let queue = self.shared.queue();
         // SAFETY: the card is done with this fence, and everything that the structure points to lives until the call returns.
         let started = unsafe {
@@ -317,7 +370,12 @@ impl Device {
         let result =
             unsafe { (self.vk.vkWaitForFences)(self.handle, 1, fence, 1, wait.as_nanos() as u64) };
         if self.note(Error::check(result))? != vk::TIMEOUT {
-            self.idle.extend(self.running.pop_front());
+            #[cfg_attr(not(feature = "check"), allow(unused_mut))]
+            if let Some(mut batch) = self.running.pop_front() {
+                #[cfg(feature = "check")]
+                batch.clock.read(&self.shared);
+                self.idle.push(batch);
+            }
             (self.asked, self.waited) = (None, Duration::ZERO);
             return Ok(true);
         }

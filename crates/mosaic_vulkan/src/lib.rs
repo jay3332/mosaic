@@ -38,7 +38,7 @@ use std::fmt;
 
 pub use card::Card;
 pub use device::Device;
-pub use memory::{Buffer, Place};
+pub use memory::{Buffer, Part, Place};
 pub use shared::Shared;
 
 /// Why something didn't work.
@@ -67,6 +67,14 @@ impl Error {
             _ => Err(Self::Refused(format!("Vulkan has the error {result}"))),
         }
     }
+}
+
+/// What the validation layer has said since the last time. Nothing without the feature `check`.
+pub fn messages() -> Vec<String> {
+    #[cfg(feature = "check")]
+    return check::messages();
+    #[cfg(not(feature = "check"))]
+    Vec::new()
 }
 
 impl fmt::Display for Error {
