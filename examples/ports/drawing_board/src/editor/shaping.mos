@@ -1,0 +1,253 @@
+//! Drawing rectangles, diamonds, ellipses and freehand lines, and the eraser.
+
+import editor.editor.{Editor, Held, Touch}
+import editor.locks.{squared}
+import editor.style.{Tool}
+import elements.binding.{with_points}
+import elements.board.{Board}
+import elements.element.{Element, Kind}
+import elements.hits.{outer_group}
+import vec.{Segment, Vec}
+
+export extend Editor {
+  mutating func press_to_shape(touch: Touch, kind: Kind) {
+    select_none()
+    let place = near(camera.on_board(touch.place), touch.held)
+    let element = style.element(kind, at: place, id: dice.id(), seed: dice.seed())
+    board.put(element)
+    new = element.id
+    act = .making
+  }
+
+  /// Shift makes squares and circles, and Alt draws around the place that was pressed.
+  mutating func shape(touch: Touch) {
+    let origin = near(camera.on_board(grab.touch.place), touch.held)
+    let pull = near(camera.on_board(touch.place), touch.held).minus(origin)
+    let way = if touch.held.shift { squared(pull) } else { pull }
+    if way.x == 0.0 || way.y == 0.0 { return }
+    let (width, height) = (way.x.abs(), way.y.abs())
+    let left = if way.x < 0.0 { origin.x - width } else { origin.x }
+    let top = if way.y < 0.0 { origin.y - height } else { origin.y }
+    board.change(new ?? "", e => if touch.held.alt {
+      e.with(x: origin.x - width, y: origin.y - height, width: width * 2.0, height: height * 2.0)
+    } else {
+      e.with(x: left, y: top, width: width, height: height)
+    })
+  }
+
+  mutating func release_shape() {
+    let id = new ?? ""
+    new = none
+    // A click draws nothing, and the tool stays.
+    if board.get(id)?.is_nothing != false {
+      board.remove([id])
+      return pass_over()
+    }
+    rest()
+    if !keeps_tool { select_one(id) }
+    commit()
+  }
+
+  // Freehand
+
+  mutating func press_to_ink(touch: Touch) {
+    select_none()
+    let place = camera.on_board(touch.place)
+    let is_simulated = touch.pressure == 0.5
+    let element = style.element(.freehand, at: place, id: dice.id(), seed: dice.seed())
+    board.put(element.with(
+      points: [.zero],
+      pressing: element.pressing.with(
+        is_simulated: is_simulated,
+        streamline: if touch.hold == .mouse { 0.5 } else { 0.2 },
+        values: if is_simulated { [] } else { [touch.pressure] },
+      ),
+    ))
+    new = element.id
+    act = .inking
+  }
+
+  mutating func ink(touch: Touch, is_last: bool = false) {
+    let element = board.get(new) else { return }
+    let first = element.points.first ?? .zero
+    var place = camera.on_board(touch.place).minus(element.at)
+    if is_last {
+      // A click makes a dot.
+      if place == first { place = place.plus(Vec(0.0001, 0.0001)) }
+    } else {
+      if place == element.points.last { return }
+    }
+    let points = element.points.concat([place])
+    let size = grown_size(element, place)
+    board.put(element.with(
+      points: points,
+      width: size.x,
+      height: size.y,
+      version: element.version + 1,
+      pressing: if element.pressing.is_simulated {
+        element.pressing
+      } else {
+        element.pressing.with(values: element.pressing.values.concat([touch.pressure]))
+      },
+    ))
+  }
+
+  mutating func release_ink(touch: Touch) {
+    ink(touch, is_last: true)
+    let id = new ?? ""
+    new = none
+    board.change(id, e => {
+      let line = e.with(points: if e.is_loop(camera.zoom) { closed_at_start(e.points) } else { e.points })
+      return with_points(line, line.points)
+    })
+    commit()
+  }
+
+  // Erasing
+
+  mutating func press_to_erase(touch: Touch) {
+    let place = camera.on_board(touch.place)
+    trail = [place]
+    doomed = []
+    doom(under(place).map(e => e.id), restores: false)
+    act = .erasing
+  }
+
+  /// Everything that the way crosses goes. With Alt, it comes back.
+  mutating func erase(touch: Touch) {
+    let place = camera.on_board(touch.place)
+    let way = Segment(trail.last ?? place, place)
+    trail = trail.concat([place])
+    let zoom = camera.zoom
+    let now = board
+    doom(
+      now.all.filter(e => !e.is_locked && !e.is_label && now.is_crossed(e, way, zoom)).map(e => e.id),
+      restores: touch.held.alt,
+    )
+  }
+
+  /// A group goes as a whole.
+  mutating func doom(ids: List<string>, restores: bool) {
+    for id in ids {
+      let element = board.get(id) else { continue }
+      let group = outer_group(element, open: none)
+      let all = if let name = group { board.in_group(name).map(e => e.id) } else { [id] }
+      for part in board.with_labels(Set.from(all)).to_list() {
+        if restores { doomed.remove(part) } else { doomed.insert(part) }
+      }
+    }
+  }
+
+  mutating func release_eraser() {
+    let gone = doomed
+    doomed = []
+    trail = []
+    if gone.is_empty { return }
+    board.remove(gone)
+    select(selection)
+    commit()
+  }
+}
+
+func closed_at_start(points: List<Vec>) -> List<Vec> = points.take(points.count - 1).concat([points[0]])
+
+/// The size with one more point. Looking at all points each time would be slow for long lines.
+func grown_size(element: Element, place: Vec) -> Vec {
+  // The corner is where the line began, so the size only tells how far it goes.
+  return Vec(max(element.width, place.x.abs()), max(element.height, place.y.abs()))
+}
+
+func editor_with(boxes: List<Element>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(boxes))
+  return editor
+}
+
+func pull(editor: Editor, from: Vec, to: Vec, held: Held = Held()) -> Editor {
+  var next = editor
+  next.press(Touch(from, held: held))
+  next.move(Touch(to, held: held, time: 50.0))
+  next.release(Touch(to, held: held, time: 60.0))
+  return next
+}
+
+const card = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0)
+
+test "rectangle: should draw with a pull, and select what was drawn" {
+  for tool in [Tool.rectangle, Tool.diamond, Tool.ellipse] {
+    var editor = editor_with([])
+    editor.take(tool)
+    editor = pull(editor, from: Vec(30.0, 20.0), to: Vec(60.0, 70.0))
+    let made = editor.board.all[0]
+    expect (made.x, made.y, made.width, made.height) == (30.0, 20.0, 30.0, 50.0)
+    expect editor.chosen == [made.id] && editor.tool == .selection
+    expect editor.history.past.count == 1
+  }
+}
+
+test "should not create an element on a click, and keep the tool" {
+  var editor = editor_with([])
+  editor.take(.rectangle)
+  editor = pull(editor, from: Vec(30.0, 20.0), to: Vec(30.0, 20.0))
+  expect editor.board.all.is_empty && editor.tool == .rectangle && editor.history.past.is_empty
+}
+
+test "Shift draws a square, and Alt draws from the center" {
+  var editor = editor_with([])
+  editor.take(.rectangle)
+  let square =
+    pull(editor, from: Vec(100.0, 100.0), to: Vec(40.0, 120.0), held: Held(shift: true)).board.all[0]
+  expect (square.x, square.y, square.width, square.height) == (40.0, 100.0, 60.0, 60.0)
+  let around =
+    pull(editor, from: Vec(100.0, 100.0), to: Vec(110.0, 120.0), held: Held(alt: true)).board.all[0]
+  expect (around.x, around.y, around.width, around.height) == (90.0, 80.0, 20.0, 40.0)
+}
+
+test "shapes snap to the grid, but not with Control" {
+  var editor = editor_with([])
+  editor.has_grid = true
+  editor.take(.ellipse)
+  let near = pull(editor, from: Vec(33.0, 18.0), to: Vec(75.0, 89.0)).board.all[0]
+  expect (near.x, near.y, near.width, near.height) == (40.0, 20.0, 40.0, 60.0)
+  let free = pull(editor, from: Vec(33.0, 18.0), to: Vec(75.0, 89.0), held: Held(control: true)).board.all[0]
+  expect free.x == 33.0 && free.width == 42.0
+}
+
+test "a freehand line isn't selected, and the tool stays" {
+  var editor = editor_with([])
+  editor.take(.freehand)
+  editor.press(Touch(Vec(10.0, 10.0)))
+  for x in [12.0, 20.0, 20.0, 5.0] { editor.move(Touch(Vec(x, 30.0))) }
+  editor.release(Touch(Vec(5.0, 40.0)))
+  let line = editor.board.all[0]
+  expect line.points.count == 5 && line.width == 15.0 && line.height == 30.0
+  expect editor.tool == .freehand && editor.chosen == []
+  expect line.pressing.is_simulated && line.pressing.values.is_empty
+}
+
+test "a pen has a pressure for every point" {
+  var editor = editor_with([])
+  editor.take(.freehand)
+  editor.press(Touch(.zero, hold: .pen, pressure: 0.2))
+  editor.move(Touch(Vec(30.0, 0.0), hold: .pen, pressure: 0.7))
+  editor.release(Touch(Vec(40.0, 0.0), hold: .pen, pressure: 0.3))
+  let line = editor.board.all[0]
+  expect line.pressing.values == [0.2, 0.7, 0.3] && line.pressing.streamline == 0.2
+}
+
+test "the eraser takes what it crosses, with its group" {
+  var editor = editor_with([
+    card.with(groups: ["g"]),
+    card.with(id: "b", x: 200.0, groups: ["g"]),
+    card.with(id: "c", x: 400.0),
+  ])
+  editor.take(.eraser)
+  editor.press(Touch(Vec(-20.0, 50.0)))
+  editor.move(Touch(Vec(20.0, 50.0)))
+  expect editor.doomed.to_list() == ["a", "b"] && editor.board.all.count == 3
+  editor.move(Touch(Vec(-20.0, 50.0), held: Held(alt: true)))
+  expect editor.doomed.to_list() == []
+  editor.move(Touch(Vec(20.0, 50.0)))
+  editor.release(Touch(Vec(20.0, 50.0)))
+  expect editor.board.all.map(e => e.id) == ["c"] && editor.history.past.count == 1
+}

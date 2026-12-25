@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use common::{Random, check_invariants, parse_text, thread_time};
 use mosaic_base::FileId;
+use mosaic_syntax::tree::Tree;
 use mosaic_syntax::{MAX_DEPTH, parse_expr, parse_type};
 
 /// Pieces that put something inside something else, or could be read that way.
@@ -306,36 +307,82 @@ const PREFIXES: &[&str] = &[
     "const a: ",
 ];
 
+/// Says how long the text for a number of pieces takes, if twice as many take much more than twice as long.
+fn slow_growth(name: &str, text: impl Fn(usize) -> String) -> Option<String> {
+    let time = |count: usize| {
+        let text = text(count);
+        if std::env::var_os("SHOW").is_some() {
+            eprintln!("{name} × {count}");
+        }
+        let start = thread_time();
+        let parsed = parse_text(&text);
+        let time = thread_time() - start;
+        if let Err(problem) = check_invariants(&text, &parsed) {
+            panic!("{name} × {count}: {problem}");
+        }
+        time
+    };
+    time(300);
+    // What grows with the square takes at least this long for 16,000 pieces.
+    if time(16_000) < Duration::from_millis(250) {
+        return None;
+    }
+    // Twice the input may take twice the time, with a margin. Other programs share the caches with this one, so the
+    // shortest of several runs counts.
+    let shortest = |count| (0..5).map(|_| time(count)).min().unwrap();
+    let (once, twice) = (shortest(8_000), shortest(16_000));
+    (twice > once * 3).then(|| format!("{name}: {once:?}, then {twice:?}"))
+}
+
+/// Long lines and long lists of what other languages write: a beginning, then each piece many times, one after the
+/// other. Each of them once took time that grew with the square.
+const LONG: &[&[&str]] = &[
+    &["", "#[] "],
+    &["", "#[a b "],
+    &["const a = ", "`${ ", "", "\n"],
+    &["const a = ", "\"\"\"${ ", "", "\n"],
+    &["const a = \"", "\\u{"],
+    &["func f() { match x { ", "1: a "],
+    &["component A { ", "<a/> "],
+    &["component A { ", "<a b=\"\\q\"/>\n"],
+    &["func f() {\n", "fn(a\n"],
+    &["", "func A() {\n"],
+    &["const a: L = [", "{\"a\": 1}, "],
+    &["const a = f(", "{a: 1, b}, "],
+    &["const a: L = [", "a for a in b, "],
+    &["func f() {\n", "f\"{a}\"\n"],
+    &["", "interface A\n"],
+    &["func f() {", " { }", " {\n", "}\n{\n"],
+    &["", "  ", "func f() {\n", "func a\n"],
+    &["func f() { ", "for (a b c : "],
+    &["const a = [", "r\"\\\" "],
+];
+
+/// Forms with a beginning that is written once.
+#[test]
+fn long_lines_and_lists() {
+    let mut slow = Vec::new();
+    for parts in LONG {
+        slow.extend(slow_growth(&parts.join("|"), |count| {
+            let part = |(i, part): (usize, &&str)| part.repeat(if i % 2 == 0 { 1 } else { count });
+            parts.iter().enumerate().map(part).collect()
+        }));
+    }
+    // Each has another name.
+    slow.extend(slow_growth("impl a0 = 1 impl a1 = 1", |count| {
+        let impls = (0..count).map(|i| format!("impl a{i} = 1 "));
+        format!("kernel k() -> int {{ {} }}", impls.collect::<String>())
+    }));
+    assert!(slow.is_empty(), "{}", slow.join("\n"));
+}
+
 #[test]
 fn repeated_pieces() {
     let mut slow = Vec::new();
     for piece in PIECES {
         for prefix in PREFIXES {
-            let time = |count: usize| {
-                let text = format!("{prefix}{}", piece.repeat(count));
-                if std::env::var_os("SHOW").is_some() {
-                    eprintln!("{prefix}{piece} × {count}");
-                }
-                let start = thread_time();
-                let parsed = parse_text(&text);
-                let time = thread_time() - start;
-                if let Err(problem) = check_invariants(&text, &parsed) {
-                    panic!("{prefix}{piece} × {count}: {problem}");
-                }
-                time
-            };
-            time(300);
-            // What grows with the square takes at least this long for 16,000 pieces.
-            if time(16_000) < Duration::from_millis(250) {
-                continue;
-            }
-            // Twice the input may take twice the time, with a margin. Other programs share the caches with this
-            // one, so the shortest of several runs counts.
-            let shortest = |count| (0..5).map(|_| time(count)).min().unwrap();
-            let (once, twice) = (shortest(8_000), shortest(16_000));
-            if twice > once * 3 {
-                slow.push(format!("{prefix}{piece}: {once:?}, then {twice:?}"));
-            }
+            let text = |count: usize| format!("{prefix}{}", piece.repeat(count));
+            slow.extend(slow_growth(&format!("{prefix}{piece}"), text));
         }
     }
     assert!(slow.is_empty(), "{}", slow.join("\n"));
@@ -412,4 +459,179 @@ fn the_limit() {
         .map(|d| d.code)
         .collect();
     assert_eq!(codes, ["syntax.too_deep", "syntax.same_line"]);
+}
+
+/// Things around something else, with what comes after it.
+const AROUND: &[(&str, &str)] = &[
+    ("(", ") + 1"),
+    ("[", "][0]"),
+    ("{ a: ", " }.b"),
+    ("a[() => { ", " }] ??= 1"),
+    ("a[() => { ", " }] ||= 1"),
+    ("a[() => { ", " }] <<= 1"),
+    ("a[() => { ", " }] += 1"),
+    ("a[() => { ", " }]++"),
+    ("a[() => { ", " }] = b = 1"),
+    ("a[() => { ", " }] := 1"),
+    ("a[() => { ", " }]: int = 1"),
+    ("f(() => { ", " }) { b }"),
+    ("f(() => { ", " }) { x in b }"),
+    ("f(() => { ", " }) ?? return 1"),
+    ("f { x in ", " }"),
+    ("f { x in ", " } { x in b }"),
+    ("let a = f { x in ", " } ?? return 1"),
+    ("Some(() => { ", " })"),
+    ("(() => { ", " }).await"),
+    ("(() => { ", " }) ** 2"),
+    ("(() => { ", " })!.b"),
+    ("(() => { ", " }) ? 1 : 2"),
+    ("a ? (() => { ", " }) : 2"),
+    ("a ? 1 : (() => { ", " })"),
+    ("throw () => { ", " }"),
+    ("guard (() => { ", " }) else { b }"),
+    ("if (() => { ", " }) { b }"),
+    ("if a { ", " } else { b }"),
+    ("if a { b } elif (() => { ", " }) { b }"),
+    ("while (() => { ", " }) { b }"),
+    ("for x in range(() => { ", " }, 2) { b }"),
+    ("for x in enumerate(() => { ", " }) { b }"),
+    ("for (let i = (() => { ", " }); i < 1; i++) { b }"),
+    ("for (x of (() => { ", " })) { b }"),
+    ("match (() => { ", " }) { case a: b; c }"),
+    ("match a { case b: ", "; c }"),
+    ("match a { b => { ", " } default: c }"),
+    ("[(() => { ", " }) for x in a]"),
+    ("[b for x in (() => { ", " })]"),
+    ("func f(a: int) { ", " }"),
+    ("function f(a) { ", " }"),
+    ("func(x) { ", " }"),
+    ("|x| { ", " }"),
+    ("lambda x: (() => { ", " })"),
+    ("A(b) { c: () => { ", " } }"),
+    ("A { b: () => { ", " }, d }"),
+    ("A { on click => { ", " }, d }"),
+    ("A { set b = () => { ", " } }"),
+    ("try { ", " } catch (e) { b }"),
+    ("\"${(() => { ", " })}\""),
+    ("f\"{(() => { ", " })}\""),
+    ("<A b={() => { ", " }}/>"),
+    ("{a && <A>{() => { ", " }}</A>}"),
+    ("return (() => { ", " })"),
+    ("_ = (() => { ", " })"),
+    ("provide a = 1, b = (() => { ", " }) { c }"),
+    ("render (() => { ", " }) with { }"),
+];
+
+/// How many nodes a tree has.
+fn size(tree: &Tree) -> usize {
+    1 + tree.children.iter().map(size).sum::<usize>()
+}
+
+/// Nothing is in the tree twice, which would double it with every level.
+#[test]
+fn trees_grow_with_their_source() {
+    let mut grown = Vec::new();
+    for (open, close) in AROUND {
+        let measure = |levels: usize| {
+            let text = format!(
+                "func f() {{\n{}a{}\n}}",
+                open.repeat(levels),
+                close.repeat(levels)
+            );
+            let parsed = parse_text(&text);
+            if let Err(problem) = check_invariants(&text, &parsed) {
+                panic!("{text}: {problem}");
+            }
+            size(&Tree::from(&parsed.module))
+        };
+        let few = measure(6);
+        let more = measure(12);
+        if more > few * 3 {
+            grown.push(format!("{open}…{close}: {few}, then {more}"));
+            continue;
+        }
+        let many = measure(48);
+        if many > few * 12 {
+            grown.push(format!("{open}…{close}: {few}, then {many}"));
+        }
+    }
+    assert!(grown.is_empty(), "{}", grown.join("\n"));
+}
+
+/// What goes on and on: the beginning, what is repeated, and the end.
+const CHAINS: &[(&str, &str, &str)] = &[
+    ("func f() { provide a = 1", ", a = 1", " { b } }"),
+    (
+        "func f() { provide a = 1",
+        ", a = 1",
+        " { if a { if b { c } } } }",
+    ),
+    ("const a = b", " + b", ""),
+    ("const a = b", " ** b", ""),
+    ("const a = b", " ?? b", ""),
+    ("const a = b", " and b", ""),
+    ("const a = b", " as b", ""),
+    ("const a = b", " is b", ""),
+    ("const a = b", " ? b : b", ""),
+    ("const a = b", ".b", ""),
+    ("const a = b", "?.b(1)", ""),
+    ("const a = b", "->b", ""),
+    ("const a = b", "::b", ""),
+    ("const a = b", ".await", ""),
+    ("const a = b", "!", ""),
+    ("const a = b", "?", ""),
+    ("const a = b", "[0]", ""),
+    ("const a = b", "(0)", ""),
+    ("const a = b", " { x in c }", ""),
+    ("const a = b", " with { c: 1 }", ""),
+    ("const a: b", "?", " = c"),
+    ("const a: b", "[]", " = c"),
+    ("const a: b", " | none", " = c"),
+    ("const a: ", "(b) -> ", "c = d"),
+    ("func f() { if a { b }", " else if a { b }", " }"),
+    ("func f() { if a { b }", " elif a { b }", " }"),
+    ("func f() { a", " = a", " }"),
+    ("func f() { let a = 1", ", a = 1", " }"),
+    ("func f() { match a { case b", " | b", " => c } }"),
+    ("component A { B()", " { b: 1 }", " }"),
+    ("component A { B()", "\n{ b }", " }"),
+    ("component A { ", "watch a => ", "b }"),
+];
+
+/// How many nodes are inside one another.
+fn depth(tree: &Tree) -> usize {
+    1 + tree.children.iter().map(depth).max().unwrap_or(0)
+}
+
+/// Whoever goes through a tree relies on the limit, because a stack that overflows can't be caught.
+#[test]
+fn long_chains_are_no_deeper_than_the_limit() {
+    // One level of nesting is up to four nodes of the printed tree.
+    let deepest = MAX_DEPTH as usize * 4 + 16;
+    let around = AROUND.iter().map(|(open, close)| {
+        let count = MAX_DEPTH as usize * 2;
+        format!(
+            "func f() {{ {}a{} }}",
+            open.repeat(count),
+            close.repeat(count)
+        )
+    });
+    let chains = CHAINS
+        .iter()
+        .map(|(start, piece, end)| format!("{start}{}{end}", piece.repeat(3_000)));
+    let texts: Vec<String> = chains.chain(around).collect();
+    let walk = move || {
+        for text in &texts {
+            let shown = &text[..text.len().min(60)];
+            let parsed = parse_text(text);
+            check_invariants(text, &parsed).unwrap_or_else(|e| panic!("{shown}: {e}"));
+            let tree = Tree::from(&parsed.module);
+            let depth = depth(&tree);
+            assert!(depth <= deepest, "{shown}: {depth} levels");
+            let copy = parsed.module.clone();
+            assert!(!format!("{copy:?}{tree}").is_empty());
+        }
+    };
+    let thread = std::thread::Builder::new().stack_size(8 << 20);
+    thread.spawn(walk).unwrap().join().unwrap();
 }

@@ -34,6 +34,8 @@ pub(super) enum Defaults {
     /// The number is that of the first parameter after `self`.
     Func(FuncId, u32),
     Struct(StructId),
+    /// The number counts only the fields that others than its module know.
+    Known(StructId),
 }
 
 /// The arguments of a call.
@@ -178,16 +180,23 @@ impl<'a> Body<'_, 'a> {
             .collect();
         let ret = self.c.subst(sig.ret, &unknowns, callee.this);
 
+        let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
-        if let (Ty::Infer(i), Some(want)) = (self.c.kind(ret), from_want) {
+        let mut without_none = None;
+        if let (Ty::Infer(i), Some(below)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
             if slot.is_none() {
-                *slot = Some(want);
+                *slot = Some(below);
+                without_none = want.filter(|want| *want != below);
             }
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        if let Some(want) = without_none {
+            self.result_without_none(&sig, want, given, marks_of_lambdas);
+        }
 
         for arg in &args {
             let bad = arg.found.as_ref().is_some_and(|e| self.c.has_error(e.ty));
@@ -207,6 +216,11 @@ impl<'a> Body<'_, 'a> {
         if !failed {
             self.check_bounds(&sig, &type_args, given);
             self.c.no_painter_from_action(given.name, ret, &type_args);
+        }
+
+        if self.c.diagnostics.len() >= marks + 2 {
+            let types: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &found)).collect();
+            self.other_order(&sig, &args, &types, marks);
         }
 
         // Everything has its final type now.
@@ -616,6 +630,12 @@ impl<'a> Body<'_, 'a> {
             Defaults::None => return Expr::new(ExprKind::Error, ty, span),
             Defaults::Func(func, first) => DefaultOf::Param(func, first + param),
             Defaults::Struct(id) => DefaultOf::Field(id, param),
+            Defaults::Known(id) => {
+                let fields = self.c.structs[id].ast.fields.iter().enumerate();
+                let mut known = fields.filter(|(_, field)| !field.is_private);
+                let (field, _) = known.nth(param as usize).expect("a field for each one");
+                DefaultOf::Field(id, field as u32)
+            }
         };
         self.use_default(of, type_args, ty, span)
     }

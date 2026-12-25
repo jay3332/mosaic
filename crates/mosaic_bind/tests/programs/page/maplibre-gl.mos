@@ -1,0 +1,14 @@
+import maplibre_gl.{
+  lng_lat_lat, lng_lat_lng, map_get_center, map_get_zoom, map_remove, map_set_zoom, new_lng_lat, new_map, MapOptions,
+}
+
+func run_map() -> string {
+  let map = new_map(MapOptions(container: "place", center: new_lng_lat(12.0, 48.0), zoom: 4.0))
+  let center = map_get_center(map)
+  let before = map_get_zoom(map)
+  let after = map_get_zoom(map_set_zoom(map, 6.0))
+  map_remove(map)
+  return "${lng_lat_lng(center)} ${lng_lat_lat(center)} $before $after"
+}
+
+// run_map: 12 48 4 6

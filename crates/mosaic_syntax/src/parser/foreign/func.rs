@@ -55,7 +55,7 @@ impl Parser<'_> {
 
     /// `func f {`
     #[cold]
-    pub(in super::super) fn missing_params(&mut self) {
+    pub(in super::super) fn missing_params(&mut self, what: &str) {
         if !matches!(self.tok.kind, T::LBrace | T::Arrow | T::Eq | T::Colon) {
             self.expected("`(` and the parameters");
             return;
@@ -65,7 +65,7 @@ impl Parser<'_> {
             Diagnostic::error(
                 "syntax.expected",
                 at,
-                "a function has parentheses, even without parameters",
+                format!("a {what} has parentheses, even without parameters"),
             )
             .fix(FixStatus::Certain, "add `()`", at, "()")
         });
@@ -232,7 +232,11 @@ impl Parser<'_> {
             let message = format!("a parameter is written `name: T`, without `{word}`");
             let note = (word != "_")
                 .then_some("Parameters never change; copy one with `var` to change it.");
-            self.drop_word("syntax.parameter", message, note);
+            if matches!(word, "inout" | "ref") {
+                self.drop_meaning("syntax.parameter", message, note);
+            } else {
+                self.drop_word("syntax.parameter", message, note);
+            }
         }
         false
     }
@@ -240,6 +244,12 @@ impl Parser<'_> {
     #[cold]
     fn receiver_param(&mut self, skip: usize) {
         let start = self.tok.span;
+        let changes = skip == 2;
+        let before = self.tokens[..self.pos].iter().rev();
+        let func = before
+            .take_while(|t| t.kind.is_word() || t.kind == T::LParen)
+            .find(|t| t.kind == T::Func || FUNC_WORDS.contains(&self.slice(t.span)));
+        let func = func.map(|t| t.span.start);
         for _ in 0..=skip {
             self.bump();
         }
@@ -249,14 +259,26 @@ impl Parser<'_> {
         } else {
             span.end
         };
-        let edit = self.edit(start.start, end, "");
+        let mut edits = vec![self.edit(start.start, end, "")];
+        let mut title = "remove it";
+        let is_mutating = func.is_some_and(|at| {
+            let before = self.text[..at as usize].trim_end();
+            before.ends_with("mutating")
+        });
+        if let Some(func) = func
+            && changes
+            && !is_mutating
+        {
+            edits.insert(0, self.edit(func, func, "mutating "));
+            title = "write `mutating func`";
+        }
         self.report(
             Diagnostic::error(
                 "syntax.parameter",
                 span,
                 "functions in a type have `self` without declaring it",
             )
-            .fix_edits(FixStatus::Certain, "remove it", vec![edit])
+            .fix_edits(FixStatus::Certain, title, edits)
             .note("A function that changes it is a `mutating func`."),
         );
     }
@@ -301,7 +323,8 @@ impl Parser<'_> {
         let (first, second) = (self.tok.span, self.nth_token(1).span);
         let (a, b) = (self.slice(first), self.slice(second));
         if self.nth(2) == T::Colon {
-            self.drop_word(
+            // Those who call it may use the first one.
+            self.drop_meaning(
                 "syntax.parameter",
                 format!("a parameter has one name, so `{a}` can't be here"),
                 None,
@@ -353,7 +376,7 @@ impl Parser<'_> {
 
     /// `int x` as a struct field.
     #[cold]
-    pub(in super::super) fn misordered_field(&mut self) -> Field {
+    pub(in super::super) fn misordered_field(&mut self, is_private: bool) -> Field {
         let param = if self.nth(1).is_name() && self.nth(2) == T::Colon {
             // `var`-like words are gone, so the first one is a word such as `field` or `property`.
             let message = format!("a field is written `name: T`, without `{}`", self.word());
@@ -365,6 +388,7 @@ impl Parser<'_> {
         };
         Field {
             docs: None,
+            is_private,
             name: param.name,
             ty: param.ty.unwrap_or_else(|| self.missing_type()),
             default: param.default,

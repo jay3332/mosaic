@@ -1,0 +1,268 @@
+//! The browser for instruments: groups on the left, and the instruments of a group on the right.
+
+import desk.{desk}
+import editor.{editor}
+import instrument_draft.{InstrumentDraft}
+import instruments.{Category, categories, drum_kits, instrument_name}
+import midi.{ChannelMessage, bank_lsb, bank_msb}
+import patch.{Patch}
+import playback.{playback}
+import track.{Track}
+
+const banks_key: string = "piano_roll.banks"
+
+func draft_of(track: Track, others: List<Track>, event: int?, position: int) -> InstrumentDraft {
+  let taken = others.compact_map(t => t.channel)
+  let channel = track.channel ?? 0
+  if let id = event, let event = track.event(id) {
+    let patch = track.patch_at(event.tick)
+    // Two programs can be at one tick, so this one says its number itself.
+    return InstrumentDraft.of(patch.with(program: event.program ?? patch.program), channel, taken)
+  }
+  return InstrumentDraft.of(track.patch_at(position), channel, taken)
+}
+
+func patch_messages(patch: Patch) -> List<ChannelMessage> = [
+  .controller(number: bank_msb, value: patch.msb),
+  .controller(number: bank_lsb, value: patch.lsb),
+  .program_change(patch.program),
+]
+
+export component InstrumentBrowser {
+  property track_id: int
+  /// The program that is changed. Without one, it is the one where the player is.
+  property event_id: int?
+  consume desk
+  consume editor
+  consume playback
+  consume storage
+
+  computed track: Track = editor.song.track(track_id) ?? Track()
+
+  state draft: InstrumentDraft = draft_of(
+    editor.song.track(track_id) ?? Track(),
+    editor.song.tracks.filter(t => t.id != track_id),
+    event_id,
+    playback.position,
+  )
+  state has_heard = false
+  /// The same at the next start.
+  state shows_banks = storage.get(banks_key) == "yes"
+
+  func send(channel: int, patch: Patch) {
+    for message in patch_messages(patch) { playback.send(channel, message) }
+  }
+
+  /// Plays it for half a second, unless the song plays.
+  func hear() {
+    has_heard = true
+    send(draft.channel, draft.patch)
+    if !playback.is_playing {
+      playback.start_preview(if draft.is_rhythm { 38 } else { 64 }, time: 500ms, on_channel: draft.channel)
+    }
+  }
+
+  /// The channel gets what the song has there: the old instrument, or the new one after OK.
+  func send_song_patch() {
+    let same = editor.song.tracks.filter(t => t.channel == draft.channel)
+    let owner = same.find(t => t.id == track_id) ?? same.first
+    send(draft.channel, owner?.patch_at(playback.position) ?? Patch())
+    has_heard = false
+  }
+
+  func set_rhythm(to: bool) {
+    if has_heard { send_song_patch() }
+    draft.set_rhythm(to)
+  }
+
+  func show_banks(to: bool) {
+    shows_banks = to
+    storage.set(banks_key, if to { "yes" } else { "no" })
+  }
+
+  func cancel() {
+    if has_heard { send_song_patch() }
+    desk.close_question()
+  }
+
+  func close() {
+    send_song_patch()
+    desk.close_question()
+  }
+
+  func finish() {
+    let patch = draft.patch
+    let channel = draft.channel
+    let position = playback.position
+    if channel != track.channel { playback.silence_channel(track.channel ?? 0) }
+    editor.begin()
+    editor.edit(track_id, track => {
+      var changed = track.with(channel: channel)
+      if let id = event_id {
+        changed.set_patch(id, patch)
+      } else {
+        let _ = changed.set_patch_at(position, patch)
+      }
+      return changed
+    })
+    close()
+  }
+
+  func insert() {
+    let patch = draft.patch
+    let channel = draft.channel
+    let position = playback.position
+    editor.begin()
+    editor.edit(track_id, track => {
+      var changed = track.with(channel: channel)
+      let _ = changed.insert_patch_at(position, patch)
+      return changed
+    })
+    close()
+  }
+
+  func delete() {
+    let id = event_id else { return }
+    editor.begin()
+    editor.edit(track_id, track => {
+      var changed = track
+      changed.remove_program(id)
+      return changed
+    })
+    close()
+  }
+
+  Dialog(
+    title: "Select Instrument",
+    width: 660px,
+    on close => cancel(),
+    actions: Row(gap: space.sm) {
+      if event_id == none {
+        Button(on click => insert()) { "Insert" }
+      } else {
+        Button(on click => delete()) { "Delete" }
+      }
+      Button(use Primary, on click => finish()) { "OK" }
+    },
+  ) {
+    Flow(gap: space.lg, align: .start) {
+      ChoiceList(
+        label: "Categories",
+        count: if draft.is_rhythm { 1 } else { categories.count },
+        chosen: draft.category,
+        name: i => category(i).name,
+        icon: i => category(i).icon,
+        on choose(i) {
+          draft.choose_category(i)
+          hear()
+        },
+      )
+      ChoiceList(
+        label: "Instruments",
+        count: draft.programs.count,
+        chosen: draft.programs.index_of(draft.patch.program) ?? 0,
+        name: i => name(draft.programs[i]),
+        on choose(i) {
+          draft.choose(draft.programs[i])
+          hear()
+        },
+      )
+    }
+    Flow(gap: space.lg) {
+      Checkbox(
+        min_height: 24px,
+        label: "Rhythm Track",
+        value: draft.is_rhythm,
+        on change(to) => set_rhythm(to),
+      )
+      Spacer()
+      Checkbox(min_height: 24px, label: "Banks", value: shows_banks, on change(to) => show_banks(to))
+    }
+    if shows_banks {
+      Flow(gap: space.lg) {
+        NumberField(
+          label: "Bank MSB",
+          value: draft.patch.msb,
+          high: 127,
+          on change(v) => set_bank(draft.patch.with(msb: v)),
+        )
+        NumberField(
+          label: "Bank LSB",
+          value: draft.patch.lsb,
+          high: 127,
+          on change(v) => set_bank(draft.patch.with(lsb: v)),
+        )
+      }
+    }
+  }
+
+  func set_bank(to: Patch) {
+    draft.patch = to
+    hear()
+  }
+
+  func category(index: int) -> Category = if draft.is_rhythm { drum_kits } else { categories[index] }
+  func name(program: int) -> string = instrument_name(Patch(program: program), draft.is_rhythm)
+}
+
+/// One choice out of a long list. The arrow keys choose, so one hears each instrument on the way.
+component ChoiceList {
+  property label: string
+  property count: int
+  property chosen: int
+  property name: (int) -> string
+  property icon: ((int) -> IconData)? = none
+  event choose(index: int)
+  consume focus
+
+  func step(by: int) {
+    let next = chosen + by
+    if next < 0 || next >= count { return }
+    choose(next)
+    focus.to("option $next")
+  }
+
+  Column(gap: space.sm, fill: true, min_width: 240px) {
+    Text(label, font: font.label, color: color.text)
+    Scroll(height: 340px, border: color.line, radius: radius.md, background: color.surface) {
+      Column(
+        pad: space.sm,
+        role: .list_box,
+        label: label,
+        focus_group: .vertical,
+        on key(k) {
+          if k.is(.up) {
+            step(by: -1)
+          } else if k.is(.down) {
+            step(by: 1)
+          } else {
+            return false
+          }
+          return true
+        },
+      ) {
+        for index in 0..<count key index {
+          Row(
+            id: "option $index",
+            height: control.entry,
+            pad_x: space.sm,
+            gap: space.sm,
+            align: .center,
+            radius: radius.sm,
+            role: .option,
+            label: name(index),
+            selected: index == chosen,
+            background: if index == chosen { color.accent } else { .clear },
+            color: if index == chosen { color.on_accent } else { color.text },
+            cursor: .pointer,
+            when hovered { set background = if index == chosen { color.accent } else { color.hover } },
+            on click => choose(index),
+          ) {
+            if let icon = icon { Icon(icon(index), size: control.icon) }
+            Text(name(index), fill: true, max_lines: 1, overflow: .ellipsis)
+          }
+        }
+      }
+    }
+  }
+}

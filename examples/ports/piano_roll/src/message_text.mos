@@ -1,0 +1,27 @@
+//! Messages in words, for the window.
+
+import controllers.{controller_name}
+import midi.{ChannelMessage, Message}
+import scales.{note_name}
+
+export func message_text(message: Message) -> string = match message {
+  case channel(channel, what) => "CH ${channel + 1}  ${words(what)}"
+  case meta(_) => "Meta"
+  case _ => "System"
+}
+
+func words(message: ChannelMessage) -> string = match message {
+  case note_on(number, velocity) => "Note On ${note_name(number)} $velocity"
+  case note_off(number, _) => "Note Off ${note_name(number)}"
+  case note_aftertouch(number, value) => "Aftertouch ${note_name(number)} $value"
+  case controller(number, value) => "${controller_name(number)} $value"
+  case program_change(program) => "Program ${program + 1}"
+  case channel_aftertouch(value) => "Aftertouch $value"
+  case pitch_bend(value) => "Pitch Bend ${value - 8192}"
+}
+
+test "messages in words" {
+  expect message_text(.channel(0, .note_on(number: 60, velocity: 80))) == "CH 1  Note On C4 80"
+  expect message_text(.channel(9, .controller(number: 7, value: 100))) == "CH 10  Volume 100"
+  expect message_text(.channel(1, .pitch_bend(8192))) == "CH 2  Pitch Bend 0"
+}

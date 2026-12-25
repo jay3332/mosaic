@@ -304,7 +304,12 @@ component Forecast {
       case failed(e) => Text(e.message)
       case ready(days) => Week(days: days)
     }
-    Link("Weather data by Open-Meteo.com", href: "https://open-meteo.com", font: font.small, align_self: .start)
+    Link(
+      "Weather data by Open-Meteo.com",
+      href: "https://open-meteo.com",
+      font: font.small,
+      align_self: .start,
+    )
   }
 }
 
@@ -904,7 +909,12 @@ component Forecast {
       case failed(e) => ErrorNote(message: e.message, on retry => week.reload())
       case ready(days) => Week(days: days)
     }
-    Link("Weather data by Open-Meteo.com", href: "https://open-meteo.com", font: font.small, align_self: .start)
+    Link(
+      "Weather data by Open-Meteo.com",
+      href: "https://open-meteo.com",
+      font: font.small,
+      align_self: .start,
+    )
   }
 }
 

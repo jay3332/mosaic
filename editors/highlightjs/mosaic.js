@@ -28,7 +28,7 @@ export default function mosaic(hljs) {
     anyOf('as async await break case const continue defer else enum export extend for func if import in is let match '
       + 'return spawn struct trait var while') + re`${END}(?!\s*:)`,
     anyOf('across app component computed consume context draw event exists explore forall gesture go impl intrinsic '
-      + 'kernel layout mutating on out platform property provide pure render service state static template theme type '
+      + 'kernel layout mutating on out platform private property provide pure render service state static template theme type '
       + 'use vary window') + NAME_AHEAD,
     anyOf('assert bind budget expect given judge key raw verify when where') + VALUE_AHEAD,
     anyOf('needs spec targets with') + re`(?=[ \t]*\{)`,
@@ -55,6 +55,7 @@ export default function mosaic(hljs) {
   const STRING = {
     scope: 'string',
     variants: [
+      { match: /(#+)(?:"""[^]*?"""|"(?!"")[^\n]*?")\1/ },
       { begin: /"""/, end: /"""/, contains: [...TEXT, interpolation(/\$\{/)] },
       // One without its end stops at the line break, and so does an interpolation: then it is text.
       { begin: /"/, end: /"|$/, contains: [...TEXT, interpolation(/\$\{(?=[^\n]*\})/)] },

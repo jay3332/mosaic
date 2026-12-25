@@ -12,6 +12,8 @@ enum TokenType {
     LINE_BREAK,
     STRING_TEXT,
     MULTILINE_STRING_TEXT,
+    RAW_STRING,
+    RAW_MULTILINE_STRING,
     INTERPOLATION_OPEN,
     BLOCK_COMMENT_REST,
     DOC_TEXT,
@@ -69,6 +71,51 @@ static bool scan_doc_text(TSLexer *lexer) {
 
 static bool skip_code(TSLexer *lexer, int32_t close, bool multiline, unsigned depth);
 
+// What `skip_raw_string` found.
+enum Raw {
+    NOT_RAW,
+    RAW_ON_LINE,
+    RAW_OVER_LINES,
+};
+
+// After `hashes` times `#`, or none yet: moves past `#"…"#` or `#"""…"""#`, which may have more `#` on both sides. One that isn't closed ends with its line
+// or the file.
+static enum Raw skip_raw_string(TSLexer *lexer, unsigned hashes) {
+    while (lexer->lookahead == '#') {
+        advance(lexer);
+        hashes++;
+    }
+    unsigned quotes = 0;
+    while (quotes < 3 && lexer->lookahead == '"') {
+        advance(lexer);
+        quotes++;
+    }
+    if (hashes == 0 || quotes == 0) {
+        return NOT_RAW;
+    }
+    bool multiline = quotes == 3;
+    // Of `#""#`, the second quote may close the string already.
+    unsigned found = quotes == 2 ? 1 : 0;
+    unsigned needed = multiline ? 3 : 1;
+    while (!lexer->eof(lexer) && (multiline || !is_break(lexer->lookahead))) {
+        if (lexer->lookahead == '#' && found >= needed) {
+            unsigned closing = 0;
+            while (closing < hashes && lexer->lookahead == '#') {
+                advance(lexer);
+                closing++;
+            }
+            if (closing == hashes) {
+                break;
+            }
+            found = 0;
+            continue;
+        }
+        found = lexer->lookahead == '"' ? found + 1 : 0;
+        advance(lexer);
+    }
+    return multiline ? RAW_OVER_LINES : RAW_ON_LINE;
+}
+
 // After an opening quote: moves past the string. False when it isn't closed on its line.
 static bool skip_string(TSLexer *lexer, unsigned depth) {
     while (!lexer->eof(lexer) && !is_break(lexer->lookahead)) {
@@ -111,6 +158,13 @@ static bool skip_code(TSLexer *lexer, int32_t close, bool multiline, unsigned de
                 break;
             case '"':
                 closed = skip_string(lexer, depth + 1);
+                break;
+            case '#':
+                // The first one is behind already.
+                if (lexer->lookahead == '#' || lexer->lookahead == '"') {
+                    enum Raw raw = skip_raw_string(lexer, 1);
+                    closed = raw == RAW_ON_LINE || (raw == RAW_OVER_LINES && multiline);
+                }
                 break;
             case '}':
             case ')':
@@ -277,7 +331,7 @@ static enum Follower follower_of(const char *word) {
     static const char *const BEFORE_NAMES[] = {
         "app",    "component", "computed",  "consume", "context", "draw",   "event", "exists",   "explore",
         "extern", "forall",    "gesture",   "go",      "intrinsic", "kernel", "layout", "mutating", "on",
-        "platform", "property", "provide",  "pure",    "render",  "service", "state", "static",  "template",
+        "platform", "private", "property", "provide",  "pure",    "render",  "service", "state", "static",  "template",
         "theme",  "type",      "use",
     };
     static const char *const BEFORE_VALUES[] = {"bind", "expect", "raw", "watch", "when"};
@@ -300,7 +354,10 @@ static bool is_followed(TSLexer *lexer, enum Follower follower, bool is_expect) 
     }
     int32_t c = lexer->lookahead;
     if (follower == STRING_FOLLOWS) {
-        return c == '"';
+        while (lexer->lookahead == '#') {
+            advance(lexer);
+        }
+        return lexer->lookahead == '"';
     }
     if (is_name_start(c)) {
         char next[WORD_SIZE];
@@ -418,8 +475,8 @@ static bool at_continuation(TSLexer *lexer) {
     }
 }
 
-// Line breaks that end statements, and contextual keywords that are names.
-static bool scan_words_and_breaks(TSLexer *lexer, bool break_valid, bool word_valid) {
+// Line breaks that end statements, strings in which nothing is special, and contextual keywords that are names.
+static bool scan_words_and_breaks(TSLexer *lexer, bool break_valid, bool word_valid, const bool *valid_symbols) {
     bool found = false;
     lexer->mark_end(lexer);
     for (;;) {
@@ -452,6 +509,12 @@ static bool scan_words_and_breaks(TSLexer *lexer, bool break_valid, bool word_va
         // Empty, before the white space.
         lexer->result_symbol = LINE_BREAK;
         return !at_continuation(lexer);
+    }
+    if (lexer->lookahead == '#') {
+        enum Raw raw = skip_raw_string(lexer, 0);
+        lexer->mark_end(lexer);
+        lexer->result_symbol = raw == RAW_OVER_LINES ? RAW_MULTILINE_STRING : RAW_STRING;
+        return raw != NOT_RAW && valid_symbols[lexer->result_symbol];
     }
     return word_valid && scan_word_name(lexer);
 }
@@ -498,5 +561,5 @@ bool tree_sitter_mosaic_external_scanner_scan(void *payload, TSLexer *lexer, con
             return scan_member_name(lexer);
         }
     }
-    return scan_words_and_breaks(lexer, valid_symbols[LINE_BREAK], valid_symbols[WORD_NAME]);
+    return scan_words_and_breaks(lexer, valid_symbols[LINE_BREAK], valid_symbols[WORD_NAME], valid_symbols);
 }

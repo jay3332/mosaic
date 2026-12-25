@@ -14,9 +14,7 @@ export component HeartButton {
     icon: .heart,
     label: "$action (${article.favorites})",
     hint: article.title,
-    checked: if article.favorited { .on } else { .off },
-    background: if article.favorited { color.accent_soft } else { .clear },
-    color: if article.favorited { color.on_accent_soft } else { color.text_muted },
+    active: article.favorited,
     on click => click(),
   ) {
     if words { "$action (${article.favorites})" } else { "${article.favorites}" }
@@ -30,10 +28,7 @@ export component FollowButton {
   let on = author.bond is .following
   let words = if on { "Unfollow ${author.username.text}" } else { "Follow ${author.username.text}" }
 
-  Button(
-    use Small,
-    icon: if on { .check } else { .plus },
-    checked: if on { .on } else { .off },
-    on click => click(),
-  ) { Text(words, overflow: .ellipsis) }
+  Button(use Small, icon: if on { .check } else { .plus }, active: on, on click => click()) {
+    Text(words, overflow: .ellipsis)
+  }
 }

@@ -154,6 +154,12 @@ const SERVICE: &[Word] = &[
     word("watch", "watch $0", "Runs after a value has changed"),
 ];
 
+const PRIVATE: Word = word(
+    "private",
+    "private $0",
+    "A member that only this file knows",
+);
+
 const TYPE: &[Word] = &[
     word("func", "func $0", "A function of the values"),
     word(
@@ -343,9 +349,9 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
             words.collect()
         }
         Place::Member(Inside::Component) => COMPONENT.iter().chain(VIEWS).collect(),
-        Place::Member(Inside::Service) => SERVICE.iter().collect(),
-        Place::Member(Inside::Struct | Inside::Extend) => TYPE.iter().collect(),
-        Place::Member(Inside::Enum) => [CASE].into_iter().chain(TYPE).collect(),
+        Place::Member(Inside::Service) => SERVICE.iter().chain([&PRIVATE]).collect(),
+        Place::Member(Inside::Struct | Inside::Extend) => TYPE.iter().chain([&PRIVATE]).collect(),
+        Place::Member(Inside::Enum) => [CASE].into_iter().chain(TYPE).chain([&PRIVATE]).collect(),
         Place::Member(Inside::Trait | Inside::Primitive) => vec![FUNC],
         Place::Member(Inside::Template) => vec![SET, WHEN, USE],
         Place::Member(Inside::Theme) => vec![USE, FUNC],

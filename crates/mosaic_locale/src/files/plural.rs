@@ -43,7 +43,7 @@ pub fn needed(tag: &str) -> Vec<Needed> {
 
 /// The form of each number from 0 on.
 fn of_numbers(tag: &str) -> Vec<Form> {
-    let Some(table) = data::table(tag) else {
+    let Some(table) = data::forms(tag) else {
         return Vec::new();
     };
     let locale = Locale::new(table, tag);
@@ -54,7 +54,7 @@ fn of_numbers(tag: &str) -> Vec<Form> {
 
 /// All forms of a language, also those for fractions and millions.
 pub(super) fn all(tag: &str) -> Vec<Form> {
-    data::table(tag).map_or(Form::ALL.into(), |table| {
+    data::forms(tag).map_or(Form::ALL.into(), |table| {
         Locale::new(table, tag).forms().collect()
     })
 }

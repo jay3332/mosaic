@@ -1,0 +1,39 @@
+//! What a beat can say, and the moment it says it.
+
+/// The states in the order of the numbers that the original gives them: 0 to 3.
+export enum Status {
+  case down
+  case up
+  /// It failed, and will be asked again before it counts as down.
+  case pending
+  case maintenance
+
+  /// For monitors that are upside down: up is bad. The other two stay.
+  computed flipped: Status = match self {
+    case up => .down
+    case down => .up
+    case _ => self
+  }
+}
+
+/// One answer to "is it up?".
+export struct Beat {
+  status: Status
+  at: Instant
+  message: string = ""
+  /// How long the answer took, in ms. Groups have none, and neither does what didn't answer.
+  ping: float? = none
+  /// The status changed in a way that somebody wants to know. These are the events in the tables.
+  important: bool = false
+  /// How often it was asked again since it was last up.
+  retries: int = 0
+  /// How often it was down since somebody was told.
+  downs: int = 0
+}
+
+test "only up and down can be turned around" {
+  expect Status.up.flipped is .down
+  expect Status.down.flipped is .up
+  expect Status.pending.flipped is .pending
+  expect Status.maintenance.flipped is .maintenance
+}

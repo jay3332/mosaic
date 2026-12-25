@@ -1,0 +1,231 @@
+//! Lines that look as if drawn by hand, from roughjs. A line is drawn twice, each time a bit beside where it should be.
+//!
+//! The order in which random numbers are drawn is part of the result. Changing it changes every drawing there is.
+
+import sloppy.random.{Random}
+import vec.{Vec}
+
+/// One step of a line.
+export enum Op {
+  case move(Vec)
+  case line(Vec)
+  case curve(Vec, Vec, Vec)
+
+  /// Where it leads.
+  computed end: Vec = match self {
+    case move(p) => p
+    case line(p) => p
+    case curve(_, _, p) => p
+  }
+}
+
+/// How the inside of a shape is painted.
+export enum Fill {
+  case solid
+  case hachure
+  case cross_hatch
+  case zigzag
+}
+
+/// How a shape is drawn.
+export struct Hand {
+  seed: int = 1
+  /// 0 is exact, and 1 what a careful person does.
+  roughness: float = 1.0
+  /// How well an ellipse keeps to its size, up to 1.
+  curve_fitting: float = 0.95
+  /// Draws each line once, for dashes.
+  is_single: bool = false
+  /// Lines end exactly at the corners.
+  keeps_corners: bool = false
+  /// How to fill the shape, if at all.
+  fill: Fill? = none
+  has_outline: bool = true
+  stroke_width: float = 1.0
+  hachure_angle: float = -41.0
+  /// Between two lines of a fill. Below 0 it follows from `stroke_width`.
+  hachure_gap: float = -1.0
+}
+
+/// How far a hand misses its aim at most, before roughness.
+const largest_miss = 2.0
+/// How much rougher a solid fill is than its outline.
+const fill_gain = 0.8
+
+/// What `ellipse` needs to know about its size.
+export struct Radii {
+  x: float
+  y: float
+  step: float
+}
+
+export struct Sketcher {
+  hand: Hand
+  random: Random
+
+  static func with_hand(hand: Hand) -> Sketcher =
+    Sketcher(hand, Random(if hand.seed == 0 { 1 } else { hand.seed }))
+
+  mutating func between(low: float, high: float, gain: float = 1.0) -> float =
+    hand.roughness * gain * (random.next() * (high - low) + low)
+
+  mutating func miss(by: float, gain: float = 1.0) -> float = between(-by, by, gain)
+
+  mutating func near(place: Vec, by: float, gain: float = 1.0) -> Vec {
+    let x = place.x + miss(by, gain)
+    return Vec(x, place.y + miss(by, gain))
+  }
+
+  /// A line, or only the first of its two strokes.
+  mutating func line(from: Vec, to: Vec, single: bool? = none) -> List<Op> {
+    let first = stroke(from, to, is_second: false)
+    return if single ?? hand.is_single { first } else { first.concat(stroke(from, to, is_second: true)) }
+  }
+
+  mutating func stroke(from: Vec, to: Vec, is_second: bool) -> List<Op> {
+    let squared = from.distance_squared(to)
+    let length = squared.sqrt()
+    // Long lines would look wild otherwise.
+    let gain =
+      if length < 200.0 { 1.0 } else if length > 500.0 { 0.4 } else { -0.0016668 * length + 1.233334 }
+    let reach = if largest_miss * largest_miss * 100.0 > squared { length / 10.0 } else { largest_miss }
+    let by = if is_second { reach / 2.0 } else { reach }
+    let bend_at = 0.2 + random.next() * 0.2
+    let bow_x = miss(largest_miss * (to.y - from.y) / 200.0, gain)
+    let bow_y = miss(largest_miss * (from.x - to.x) / 200.0, gain)
+    let start = if hand.keeps_corners { from } else { near(from, by, gain) }
+    let way = to.minus(from)
+    let one = Vec(bow_x + from.x + way.x * bend_at, bow_y + from.y + way.y * bend_at)
+    let two = Vec(bow_x + from.x + 2.0 * way.x * bend_at, bow_y + from.y + 2.0 * way.y * bend_at)
+    let out = near(one, by, gain)
+    let into = near(two, by, gain)
+    let end = if hand.keeps_corners { to } else { near(to, by, gain) }
+    return [.move(start), .curve(out, into, end)]
+  }
+
+  /// Lines from point to point.
+  mutating func lines(points: List<Vec>, closed: bool = false) -> List<Op> {
+    if points.count < 2 { return [] }
+    var ops: List<Op> = []
+    for i in 1..<points.count { ops.append(line(points[i - 1], points[i])) }
+    if closed && points.count > 2 { ops.append(line(points[points.count - 1], points[0])) }
+    return ops
+  }
+
+  /// A curve through all of the points.
+  mutating func curve(points: List<Vec>) -> List<Op> {
+    let first = curve_stroke(points, 1.0 + hand.roughness * 0.2)
+    if hand.is_single { return first }
+    // The second stroke has numbers of its own.
+    var second = self.with(random: Random(wrapping_add(random_seed(), 1)))
+    return first.concat(second.curve_stroke(points, 1.5 * (1.0 + hand.roughness * 0.22)))
+  }
+
+  func random_seed() -> int = if hand.seed == 0 { 1 } else { hand.seed }
+
+  mutating func curve_stroke(points: List<Vec>, by: float) -> List<Op> {
+    if points.count == 1 {
+      let from = near(points[0], by)
+      return line(from, near(points[0], by))
+    }
+    var places = [near(points[0], by)]
+    for p in points { places.push(near(p, by)) }
+    places.push(near(points[points.count - 1], by))
+    return through(places)
+  }
+
+  /// The radii of an ellipse, and how far apart the points on it are.
+  mutating func radii(width: float, height: float) -> Radii {
+    let (a, b) = (width / 2.0, height / 2.0)
+    let round = (float.pi * 2.0 * ((a * a + b * b) / 2.0).sqrt()).sqrt()
+    let steps = max(9.0, 9.0 / 200.0.sqrt() * round).ceil()
+    let loose = 1.0 - hand.curve_fitting
+    let x = a.abs() + miss(a.abs() * loose)
+    return Radii(x, b.abs() + miss(b.abs() * loose), float.pi * 2.0 / float(steps))
+  }
+
+  /// An ellipse, and points on it that a fill can use.
+  mutating func ellipse(center: Vec, radii: Radii) -> (List<Op>, List<Vec>) {
+    let overlap = radii.step * between(0.1, between(0.4, 1.0))
+    let (around, core) = ellipse_points(center, radii, 1.0, overlap)
+    let first = through(around)
+    if hand.is_single || hand.roughness == 0.0 { return (first, core) }
+    let (again, _) = ellipse_points(center, radii, 1.5, 0.0)
+    return (first.concat(through(again)), core)
+  }
+
+  mutating func ellipse_points(center: Vec, radii: Radii, by: float, overlap: float) -> (
+    List<Vec>,
+    List<Vec>,
+  ) {
+    let at = (angle: float, part: float, off: Vec) =>
+      Vec(off.x + center.x + part * radii.x * angle.cos(), off.y + center.y + part * radii.y * angle.sin())
+    var core: List<Vec> = []
+    if hand.roughness == 0.0 {
+      let step = radii.step / 4.0
+      var angle = 0.0
+      while angle <= float.pi * 2.0 {
+        core.push(at(angle, 1.0, .zero))
+        angle += step
+      }
+      let after = [at(0.0, 1.0, .zero), at(step, 1.0, .zero)]
+      return ([at(-step, 1.0, .zero)].concat(core).concat(after), core)
+    }
+    let start = miss(0.5) - float.pi / 2.0
+    let before = at(start - radii.step, 0.9, near(.zero, by))
+    var angle = start
+    while angle < float.pi * 2.0 + start - 0.01 {
+      core.push(at(angle, 1.0, near(.zero, by)))
+      angle += radii.step
+    }
+    let end = at(start + float.pi * 2.0 + overlap * 0.5, 1.0, near(.zero, by))
+    let past = at(start + overlap, 0.98, near(.zero, by))
+    let last = at(start + overlap * 0.5, 0.9, near(.zero, by))
+    return ([before].concat(core).concat([end, past, last]), core)
+  }
+
+  /// One curve of a path that goes on from `from`.
+  mutating func curve_to(from: Vec, out: Vec, into: Vec, to: Vec) -> List<Op> {
+    var ops: List<Op> = []
+    for i in 0..<if hand.is_single { 1 } else { 2 } {
+      let by = largest_miss + 0.3 * float(i)
+      ops.push(.move(if i == 0 || hand.keeps_corners { from } else { near(from, largest_miss) }))
+      let end = if hand.keeps_corners { to } else { near(to, by) }
+      let first = near(out, by)
+      ops.push(.curve(first, near(into, by), end))
+    }
+    return ops
+  }
+
+  /// Straight lines from point to point, for a solid fill.
+  mutating func polygon(points: List<Vec>) -> List<Op> {
+    if points.count < 3 { return [] }
+    var ops: List<Op> = [.move(near(points[0], largest_miss))]
+    for p in points.drop(1) { ops.push(.line(near(p, largest_miss))) }
+    return ops
+  }
+
+  /// The same hand and the same numbers for a solid fill, which is one rougher stroke.
+  func for_fill() -> Sketcher = self.with(hand: hand.with(
+    is_single: true,
+    roughness: if hand.roughness == 0.0 { 0.0 } else { hand.roughness + fill_gain },
+  ))
+}
+
+/// Curves through the places after the first and before the last, which only say from where and to where it goes.
+export func through(places: List<Vec>) -> List<Op> {
+  var ops: List<Op> = [.move(places[1])]
+  if places.count == 3 {
+    ops.push(.curve(places[1], places[2], places[2]))
+    return ops
+  }
+  for i in 1..<places.count - 2 {
+    let (before, from, to, after) = (places[i - 1], places[i], places[i + 1], places[i + 2])
+    ops.push(.curve(
+      Vec(from.x + (to.x - before.x) / 6.0, from.y + (to.y - before.y) / 6.0),
+      Vec(to.x + (from.x - after.x) / 6.0, to.y + (from.y - after.y) / 6.0),
+      to,
+    ))
+  }
+  return ops
+}

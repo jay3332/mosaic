@@ -414,8 +414,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     pub(super) fn instance_member(&mut self, member: &InstanceName, span: Span) -> Target<'a> {
-        self.c.index.refer(span, member.def);
         let name = self.c.index.definitions[member.def].name;
+        if let Some(comp) = self.comp()
+            && self.is_private_elsewhere(member, comp, Ident { name, span })
+        {
+            return Target::Error;
+        }
+        self.c.index.refer(span, member.def);
         if let Some(comp) = self.comp() {
             self.c.comps[comp].used.insert(name);
         }

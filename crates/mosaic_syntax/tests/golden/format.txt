@@ -949,3 +949,69 @@ const c: ui.Color = d
 const a: ((int) -> int?)? = none
 const b: List<(string, int)>? = none
 const c: ui.Color = d
+
+=== raw strings
+component A { Text( #"a  "b"  \"# )
+      Text(#"""
+        a  \
+          """b"""
+        """#) }
+const b=match c{case #"\d"#=>d}
+---
+component A {
+  Text(#"a  "b"  \"#)
+  Text(#"""
+    a  \
+      """b"""
+    """#)
+}
+const b = match c { case #"\d"# => d }
+
+=== signs that need their space
+const a = 100 .0
+const b = f(100
+  .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent?
+      .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+---
+const a = 100 .0
+const b = f(100 .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent? .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+
+=== private members
+struct A { private  a:int=1
+ /// Doc.
+  private   b :int
+private static func d(){}
+private computed c:int=3 }
+struct B { private a: int, private: int }
+service s { private  property a:int
+private state b:int;private async computed c=d()
+ /// Doc.
+ private func e() }
+---
+struct A {
+  private a: int = 1
+  /// Doc.
+  private b: int
+  private static func d() {}
+  private computed c: int = 3
+}
+struct B { private a: int, private: int }
+service s {
+  private property a: int
+  private state b: int
+  private async computed c = d()
+  /// Doc.
+  private func e()
+}

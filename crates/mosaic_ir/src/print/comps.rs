@@ -28,6 +28,11 @@ impl<'a> Printer<'a> {
                 }
             }
         }
+        if let Some(pixel) = &c.pixel {
+            self.out
+                .push_str(if pixel.behind { " effect " } else { " pixel " });
+            self.func_name(pixel.func);
+        }
         if c.exported {
             self.out.push_str(" export");
         }

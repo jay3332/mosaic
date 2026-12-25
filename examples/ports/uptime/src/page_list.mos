@@ -1,0 +1,129 @@
+//! All status pages, and the way to a new one.
+
+import config.{config}
+import pieces.{Confirm, Panel}
+import places.{Place, go}
+import public_page.{PublicPage}
+import texts
+
+export component PageList {
+  consume config, router, toasts
+  state deleting: PublicPage? = none
+
+  Page(
+    title: texts.status_pages,
+    actions: Button(use Primary, icon: .plus, on click => go(.add_page)) { texts.new_page },
+  ) {
+    if config.pages.is_empty {
+      EmptyState(title: texts.no_pages, text: texts.no_pages_text, icon: .panels_top_left)
+    } else {
+      RowList(
+        items: config.pages.sorted(p => p.title.lower()),
+        key: p => "${p.id}",
+        row: p => PageRow(p, on delete => deleting = p),
+      )
+    }
+    if let page = deleting {
+      Confirm(
+        title: texts.ask_delete_page,
+        text: page.title,
+        action: texts.delete,
+        on answer {
+          config.delete_page(page.id)
+          toasts.show(texts.deleted_done, tone: .success)
+        },
+        on close => deleting = none,
+      )
+    }
+  }
+}
+
+component PageRow {
+  property page: PublicPage
+  event delete()
+  consume router
+  // The list cuts off what sticks out of a row, so the ring around the link needs a little room
+  Row(width: .fill, pad: space.xs, pad_end: space.md, when hovered { set background = color.hover }) {
+    Row(
+      role: .link,
+      label: page.title,
+      href: Place.page(page.slug).path,
+      fill: true,
+      min_width: 0px,
+      pad: space.md,
+      gap: space.md,
+      radius: radius.md,
+      cursor: .pointer,
+      on click => go(.page(page.slug)),
+    ) {
+      Initial(page.title)
+      Column(fill: true, min_width: 0px) {
+        Text(page.title, font: font.label, overflow: .ellipsis)
+        Text(Place.page(page.slug).path, font: font.small, color: color.text_muted, overflow: .ellipsis)
+      }
+    }
+    IconButton(icon: .trash, label: "${texts.delete} ${page.title}", on click => delete())
+  }
+}
+
+/// The first letter of a page, where the original has a picture that somebody uploads.
+export component Initial {
+  property title: string
+  Box(
+    size: 40px,
+    radius: radius.md,
+    background: color.accent_soft,
+    color: color.on_accent_soft,
+    font: font.heading,
+    align: .center,
+    hidden: true,
+  ) { title.trim().slice(0, 1).upper() }
+}
+
+export component AddPage {
+  consume config, router, toasts
+  state name = ""
+  state slug = ""
+  state error = ""
+
+  func finish() {
+    match config.add_page(name, slug) {
+      case ok(made) {
+        toasts.show(texts.added_done, tone: .success)
+        router.replace("${Place.page(made).path}?edit")
+      }
+      case error(message) => error = message
+    }
+  }
+
+  Page(title: texts.add_new_page) {
+    Panel(spacing: space.lg) {
+      TextField(
+        label: texts.page_name,
+        value: name,
+        error: if name.trim() == "" { error } else { "" },
+        autofocus: true,
+        on change(text) {
+          name = text
+          error = ""
+        },
+        on submit => finish(),
+      )
+      TextField(
+        label: texts.slug,
+        value: slug,
+        placeholder: "ferries",
+        hint: texts.slug_hint,
+        error: if name.trim() == "" { "" } else { error },
+        on change(text) {
+          slug = text
+          error = ""
+        },
+        on submit => finish(),
+      )
+      Row(justify: .end) {
+        Button(use Primary, on click => finish()) { texts.next }
+      }
+    }
+  }
+}

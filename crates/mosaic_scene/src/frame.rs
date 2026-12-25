@@ -473,6 +473,7 @@ impl Scene {
             let same = matches!(&node.content, Content::Canvas(old) if **old == drawing);
             if !same {
                 node.content = Content::Canvas(Box::new(drawing));
+                self.find_backdrop(ix);
                 self.mark_paint(ix, Flags::REPAINT);
             }
         }

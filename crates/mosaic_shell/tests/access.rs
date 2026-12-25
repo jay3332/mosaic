@@ -17,7 +17,7 @@ fn reader() -> Option<(String, PathBuf)> {
         return None;
     }
     if !Path::new(LAUNCHER).exists() {
-        eprintln!("skipped: {LAUNCHER} is not installed");
+        skipped(format_args!("{LAUNCHER} is not installed"));
         return None;
     }
     Some((python(&script)?, script))

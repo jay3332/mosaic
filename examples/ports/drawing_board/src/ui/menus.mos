@@ -1,0 +1,190 @@
+//! The menu of the program, and the one that a right click or a long press opens.
+
+import editor.commands_list.{Command, keys_of}
+import elements.colors.{canvas_picks}
+import elements.hits.{Boxing}
+import ui.desk.{Shade, desk}
+import ui.parts.{Island, Part}
+import ui.picker.{ColorField, PickerButton}
+
+/// A command in a menu, with its keys. Without anything to do, it is gray.
+component Entry {
+  consume desk
+  property command: Command
+  property is_apple: bool
+  property icon: IconData? = none
+  property text: string = ""
+  MenuItem(
+    text: if text == "" { command.label } else { text },
+    icon: icon,
+    keys: keys_of(command, is_apple),
+    danger: command == .delete || command == .clear,
+    disabled: !desk.editor.can(command),
+    on click => desk.perform(command),
+  )
+}
+
+/// The menu at the top.
+export component MainMenu {
+  consume desk
+  property is_apple: bool
+  property is_narrow: bool
+  state is_open = false
+  state is_picking = false
+
+  Island {
+    Box(pad: raw 2px) {
+      IconButton(icon: .menu, label: "Menu", expanded: is_open, on click => is_open = !is_open)
+      if is_open {
+        Menu(label: "Menu", width: 264px, on close => is_open = false) {
+          Entry(command: .open, icon: .folder_open, is_apple: is_apple)
+          Entry(command: .save, icon: .download, is_apple: is_apple)
+          Entry(command: .help, icon: .circle_question_mark, is_apple: is_apple)
+          Entry(command: .clear, icon: .trash, is_apple: is_apple)
+          MenuLine()
+          Column(pad: space.sm, gap: space.md) {
+            Part(title: "Theme") {
+              Segments(
+                label: "Theme",
+                options: Shade.cases,
+                name: shade => shade.name.capitalized(),
+                value: desk.shade,
+                on change(shade) => desk.set_shade(shade),
+              )
+            }
+            Part(title: "Canvas background") {
+              Row(gap: raw 6px) {
+                for pick in canvas_picks {
+                  ColorField(
+                    value: pick,
+                    is_chosen: desk.editor.background == pick,
+                    on choose => desk.set(.canvas(pick)),
+                  )
+                }
+                PickerButton(
+                  title: "Canvas background",
+                  value: desk.editor.background,
+                  is_open: is_picking,
+                  of_background: true,
+                  anchor: if is_narrow { .below } else { .after },
+                  on change(color) => desk.set(.canvas(color)),
+                  on open(next) => is_picking = next,
+                )
+              }
+            }
+          }
+          MenuLine()
+          MenuItem(
+            text: "Tool lock",
+            keys: "Q",
+            checked: desk.editor.keeps_tool,
+            on click => desk.toggle_lock(),
+          )
+          MenuItem(
+            text: "Grid",
+            keys: keys_of(.grid, is_apple),
+            checked: desk.editor.has_grid,
+            on click => desk.perform(.grid),
+          )
+          MenuItem(
+            text: "Arrow binding",
+            checked: desk.editor.binds,
+            on click => desk.set_binds(!desk.editor.binds),
+          )
+          MenuItem(
+            text: "Snap to midpoints",
+            checked: desk.editor.snaps_to_middles,
+            on click => desk.set_snaps(!desk.editor.snaps_to_middles),
+          )
+          MenuItem(
+            text: "Toolbar hints",
+            checked: desk.shows_hints,
+            on click => desk.set_hints(!desk.shows_hints),
+          )
+          if desk.editor.has_seen_pen {
+            MenuItem(
+              text: "Pen mode - prevent touch",
+              checked: desk.editor.is_pen_only,
+              on click => desk.set_pen_only(!desk.editor.is_pen_only),
+            )
+          }
+          Column(pad: space.sm, gap: space.md) {
+            Part(title: "Select on") {
+              Segments(
+                label: "Select on",
+                options: Boxing.cases,
+                name: way => if way == .contain { "Wrap" } else { "Overlap" },
+                value: desk.editor.boxing,
+                on change(way) => desk.set_boxing(way),
+              )
+            }
+            Part(title: "Input") {
+              Segments(
+                label: "Input",
+                options: [false, true],
+                name: zooms => if zooms { "Mouse" } else { "Trackpad" },
+                value: desk.editor.zooms_by_wheel,
+                on change(zooms) => desk.set_wheel(zooms),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// The menu at the pointer. What can't be done with the selection isn't there.
+export component PointerMenu {
+  consume desk
+  property is_apple: bool
+
+  /// Leaves out what makes no sense now, and lines that would stand alone.
+  computed parts: List<List<Command>> = (if desk.menu_has_elements { for_elements } else { for_board })
+    .map(part => part.filter(c => c == .paste || c == .grid || desk.editor.can(c)))
+    .filter(part => !part.is_empty)
+
+  if let at = desk.menu {
+    Box(offset_x: 1px * at.x, offset_y: 1px * at.y, size: 1px) {
+      Menu(label: "Commands", width: 240px, on close => desk.close_menu()) {
+        for (i, part) in parts.enumerated() key part[0].label {
+          if i > 0 { MenuLine() }
+          for command in part key command.label {
+            Entry(
+              command: command,
+              is_apple: is_apple,
+              text: if command == .lock && desk.selected.any(e => e.is_locked) { "Unlock" } else { "" },
+            )
+          }
+        }
+        if !desk.menu_has_elements {
+          MenuItem(
+            text: "Arrow binding",
+            checked: desk.editor.binds,
+            on click => desk.set_binds(!desk.editor.binds),
+          )
+          MenuItem(
+            text: "Snap to midpoints",
+            checked: desk.editor.snaps_to_middles,
+            on click => desk.set_snaps(!desk.editor.snaps_to_middles),
+          )
+        }
+      }
+    }
+  }
+}
+
+const for_elements: List<List<Command>> = [
+  [.cut, .copy, .paste, .copy_words],
+  [.copy_style, .paste_style],
+  [.group, .ungroup, .toggle_fit, .bind_text, .unbind_text, .wrap_text],
+  [.to_back, .backward, .forward, .to_front],
+  [.align_left, .center_level, .align_right],
+  [.align_top, .center_upright, .align_bottom],
+  [.spread_level, .spread_upright],
+  [.flip_level, .flip_upright],
+  [.edit_line, .duplicate, .lock],
+  [.delete],
+]
+
+const for_board: List<List<Command>> = [[.paste], [.select_all, .unlock_all, .fit_all], [.grid]]

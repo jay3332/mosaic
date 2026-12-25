@@ -38,8 +38,8 @@ one codegen unit, `panic = "abort"`, stripped.
 
 | Size in bytes | empty Rust program | winit 0.30 + softbuffer 0.4 | mosaic_shell without accessibility | with accessibility |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 639,016 | 818,288 |
-| Linux x86-64, only X11 / only Wayland | | | 509,048 / 544,888 | |
+| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 713,536 | 891,760 |
+| Linux x86-64, only X11 / only Wayland | | | 549,896 / 620,936 | |
 | Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |
 | iOS arm64 | | | 387,648 | 556,164 |
@@ -57,8 +57,8 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 | iOS, arm64 | | 403,992 | 556,168 | | | |
 | Android, arm64 (`.so`) | | 438,184 | 578,568 | | | |
 
-The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
-system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
+The sizes for Ubuntu there are older than what GNOME and KDE needed, which is 75 kB for both systems together. The start is the median of 20, with
+accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
 An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.1 to 1.9
 s (Android 15) from the launcher's intent to the first frame, and 36 and 27 MB of memory (PSS). Ten seconds of waiting cost 0.00 ms of processor time
@@ -90,7 +90,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 ## What was tested where
 
-`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub.
+`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. GNOME and KDE are the exception: until the workflow installs them,
+their tests have only run by hand, in a container with Ubuntu 24.04, whose versions are GNOME 46.0 and KWin 5.27.11. The newer ones came from NixOS.
 
 | | |
 | --- | --- |
@@ -129,8 +130,8 @@ lines list the environment variables that make it run by itself, and its keys.
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass. They start their own display servers and message buses and leave the
-desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
+`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
+display servers and message buses and leave the desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
 permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
 `MOSAIC_SCREEN=folder` they leave pictures there.
 
@@ -219,6 +220,7 @@ go back to: then the program closes its window.
 | Phones | One window. Its size, limits, maximizing, focus and moving do nothing. `Suspended` means that the surface goes away, `Resumed` that it is back. |
 | iOS | Keys that type arrive as text and as `Process` keys without a character, because the system's keyboards decide what they mean. Files that are dropped are copies. `quit` ends the process, which users take for a crash. |
 | Android | Files that are chosen, dropped or opened are copies in the cache; a saved file is copied to its place when the program closes it. No folders can be chosen, the answer is empty. |
+| Snap | Files that are dropped into a strict one may arrive with paths that it can't open. It is not taken for a sandbox as Flatpak is, where the portal gives other paths. Nobody has tried it. |
 | AT-SPI | Text, value, selection, actions and components, but not the interfaces for documents, links and pictures. |
 
 ## Maintenance

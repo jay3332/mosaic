@@ -127,7 +127,9 @@ impl Parser<'_> {
 
     /// True when the braces at `open` directly hold or return a view.
     fn shows_views(&mut self, open: usize) -> bool {
-        let close = self.pair(open).unwrap_or(self.tokens.len() - 1);
+        // One that isn't closed would reach to the end of the file, and so would the next.
+        let last = self.tokens.len() - 1;
+        let close = self.pair(open).unwrap_or(last.min(open + 256));
         let mut depth = 0u32;
         for i in open + 1..close {
             let token = self.tokens[i];
@@ -182,6 +184,7 @@ impl Parser<'_> {
             }
             if let Some(stmt) = self.one_stmt() {
                 members.push(Member {
+                    is_private: false,
                     docs: None,
                     span: stmt.span,
                     kind: MemberKind::View(stmt),
@@ -634,6 +637,7 @@ impl Parser<'_> {
             ),
         );
         out.push(Member {
+            is_private: false,
             docs: None,
             span,
             kind: MemberKind::State(Const {

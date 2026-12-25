@@ -159,6 +159,11 @@ impl<'p> Compiler<'p> {
             });
             return self.result_at(window, 0, ty, want);
         }
+        if self.source.facts.quick_math
+            && let Some(quick) = intrinsics::quick_math(func.name.as_str())
+        {
+            return self.call_native(id, quick, args, ty, want);
+        }
         match &func.body {
             FuncBody::Intrinsic(name) => self.call_library(id, name.as_str(), args, ty, want),
             FuncBody::Kernel(kernel) => {
@@ -230,10 +235,10 @@ impl<'p> Compiler<'p> {
         ty: TyId,
         want: Option<Register>,
     ) -> Register {
-        let start = self.top;
         let name = normalized(name);
         // Those worth an instruction of their own.
         if let [a, rest @ ..] = args {
+            let start = self.top;
             let d = want.unwrap_or_else(|| self.fresh(self.repr(ty)));
             let mark = self.top;
             if self.instruction(&name, a, rest, d) {
@@ -246,6 +251,18 @@ impl<'p> Compiler<'p> {
             self.broken(&format!("the library function `{name}` doesn't exist"));
             return want.unwrap_or_else(|| self.fresh(self.repr(ty)));
         };
+        self.call_native(id, what, args, ty, want)
+    }
+
+    fn call_native(
+        &mut self,
+        id: FuncId,
+        what: Intrinsic,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
+        let start = self.top;
         let (v, n) = self.values_in_a_row(args);
         let k = self.library_index(id, what);
         self.emit(Op::Library { k, v, n });
@@ -255,15 +272,10 @@ impl<'p> Compiler<'p> {
     fn instruction(&mut self, name: &str, a: &'p Expr, rest: &'p [Expr], d: Register) -> bool {
         match (name, rest, d) {
             ("list.at", [i], _) => {
+                let above = self.top.values;
                 let list = self.operand(a, &[i]);
                 let (list, i) = (self.value(list), self.number_of(i));
-                match d {
-                    Register::N(d) => self.emit(Op::ItemN { d, list, i }),
-                    _ => {
-                        let d = self.value(d);
-                        self.emit(Op::Item { d, list, i });
-                    }
-                }
+                self.read_item(d, list, i, list >= above);
             }
             ("list.count", [], Register::N(d)) => {
                 let s = self.value_of(a);
@@ -304,7 +316,7 @@ impl<'p> Compiler<'p> {
     ) -> Register {
         let func = &self.program.funcs[id];
         let start = self.top;
-        let target = self.target(place);
+        let target = self.target(place, args);
         let library = match &func.body {
             FuncBody::Intrinsic(name) => Some(normalized(name.as_str())),
             _ => None,
@@ -312,9 +324,14 @@ impl<'p> Compiler<'p> {
         if let (Some("list.push"), Some(list), [item]) =
             (library.as_deref(), self.in_place(&target), args)
         {
-            let s = self.new_value();
-            self.value_into(item, s);
-            self.emit(Op::Push { list, s });
+            if let Repr::Number(class) = self.repr(item.ty) {
+                let s = self.number_of(item);
+                self.emit(Op::PushN { list, s, class });
+            } else {
+                let s = self.new_value();
+                self.value_into(item, s);
+                self.emit(Op::Push { list, s });
+            }
             self.top = start;
             return Register::None;
         }

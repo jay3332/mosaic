@@ -1,0 +1,16 @@
+//! Numbers that people type into dialogs.
+
+/// A whole number, or none when the text isn't one. The minus sign of typeset text counts too.
+export func read_whole(text: string) -> int? = int.parse(text.trim().replace("−", with: "-"))
+
+export func read_number(text: string) -> float? =
+  float.parse(text.trim().replace("−", with: "-").replace(",", with: "."))
+
+test "numbers as they are typed" {
+  expect read_whole(" 12 ") == 12
+  expect read_whole("−3") == -3
+  expect read_whole("") == none
+  expect read_whole("1.5") == none
+  expect read_number("1,5") == 1.5
+  expect read_number("x") == none
+}

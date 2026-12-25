@@ -12,7 +12,7 @@ A grid of letters that makes music. Every letter is an operator: `A` adds the le
 | --- | --- | --- | --- |
 | Original | 18 `.js` files in `desktop/sources/scripts/` | 3,216 | 2,573 |
 | Mosaic, app | 16 files in `src/`, without the `test` blocks | 2,373 | 1,807 |
-| Mosaic, tests | the `test` blocks in the same files | 880 | 857 |
+| Mosaic, tests | the `test` blocks in the same files | 882 | 858 |
 
 The original has no tests. `main.js` for Electron, the page and the style sheet aren't counted.
 
@@ -170,8 +170,7 @@ Kept, though it looks odd: a place outside of the grid isn't a free cell. `:03C`
 ## How it was tested
 
 - `mosaic check` finds no problems, and `mosaic fmt` has nothing to change.
-- 96 tests ran and passed. They cover every operator with its edges, notes and their ends, the clock, all commands, the cursor, the keys, the colors of the cells, and files.
-- 7 tests that render the window have not run, because Mosaic can't run such tests yet.
+- 103 tests ran and passed. They cover every operator with its edges, notes and their ends, the clock, all commands, the cursor, the keys, the colors of the cells, and files. 7 of them render the window: a patch that plays and sends its notes, the space bar, another device that gives the beat, the prompt, a lower window, and the guide.
 - The rules were compared with a second version of them, a model in Python that was written from the original's code in a second reading. 5,000 random patches of up to 40 by 14 cells ran for up to 40 frames, many of them with notes and commands. The letters, claimed cells, ports, speed, cursor and all 36,460 messages were the same. So were the grid, the cursor and the marks after 3,000 random rows of up to 40 keys. Of seven wrong rules that were put in on purpose, these comparisons found five, and the tests of the port the other two. The model isn't in this folder, and it has two differences on purpose, which are in the list above: `write:a;0;0`, and knobs above 127. The original itself wasn't run.
 - The window was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 390, 780 and 1,280 px and in a low window: the guide, a patch that is opened and plays, a selection, the prompt, and zoom. It looks like the picture in the original's repository, apart from the letter spacing. Nobody has heard it.
 

@@ -253,7 +253,8 @@ impl Probe {
         if last == TokenKind::Async {
             return Some(Next::Async);
         }
-        if self.around.starts_line {
+        // `private` is a name, too, but a member goes on behind it.
+        if self.around.starts_line || last == TokenKind::Private {
             return None;
         }
         let ends_value = last.is_name()
@@ -471,7 +472,11 @@ impl Probe {
             || matches!(
                 before,
                 None | Some(
-                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semi | TokenKind::FatArrow
+                    TokenKind::LBrace
+                        | TokenKind::RBrace
+                        | TokenKind::Semi
+                        | TokenKind::FatArrow
+                        | TokenKind::Private
                 )
             )
     }
@@ -779,7 +784,8 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             {
                 // A `$` that nothing follows yet is text.
                 let before = &text[..offset as usize];
-                if !before.ends_with('$') || before.ends_with("\\$") {
+                let is_raw = text[span.start as usize..].starts_with('#');
+                if is_raw || !before.ends_with('$') || before.ends_with("\\$") {
                     return None;
                 }
             }

@@ -160,6 +160,18 @@ fn places() {
             assert_eq!(Place::parse(&written), Err(expected.clone()), "{written}");
         }
     }
+    // `git` reads a line break from these, and whoever knows the passwords would be asked for those of `b.c`.
+    for written in [
+        "https://%0dhost=b.c%0D@d.e/x",
+        "https://ana%0ahost=b.c@d.e/x",
+        "https://ana%00@d.e/x",
+        "https://d.e/x%0Dhost=b.c",
+        "https://d.e/x%1f",
+        "https://d.e/x%7Fy",
+    ] {
+        assert!(!is_address(written), "{written}");
+        assert!(Place::parse(written).is_err(), "{written}");
+    }
     // Only names of computers are a danger, not those of folders.
     assert!(is_address("https://a.b/-c@-d"));
     // They go to `ssh`, and from there to other programs, which may ask a shell.
@@ -189,6 +201,7 @@ fn places() {
         "file:///home/ana/x",
         "file:///C:/Users/ana/x",
         "file:///home//ana%2fx",
+        "https://a.b/100%25/é%20%7e%",
     ] {
         assert!(is_address(url), "{url}");
     }
@@ -245,6 +258,8 @@ fn addresses_of_others() {
         "file:///%2Fserver/x",
         "file://%2fhome/x",
         "file:///%5cserver/x",
+        "file:///??/UNC/server/x",
+        "file:///%3F%3f/UNC/server/x",
         "http://-oProxyCommand=x/c",
         "http:///x",
         "ftp://a.b/c",
