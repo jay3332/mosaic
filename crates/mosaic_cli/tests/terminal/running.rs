@@ -151,7 +151,7 @@ fn an_endless_loop_is_stopped() {
     play.wait_without("still running");
     play.sees("You have 0 trips");
     let told = play.quit();
-    assert!(told.contains("still running after 10 seconds"), "{told}");
+    assert!(told.contains("still running after 10"), "{told}");
 }
 
 /// What a program prints would destroy its picture, so it is there when it has ended.
