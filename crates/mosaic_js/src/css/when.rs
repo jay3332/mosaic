@@ -441,8 +441,13 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
 const MOST_SETS: usize = 1500;
 
 /// Whether there are more sets than [`sets`] has found.
-pub(crate) const fn is_cut(sets: &[Set]) -> bool {
-    sets.len() >= MOST_SETS
+pub(crate) fn is_cut(sets: &[Set]) -> bool {
+    sets.len() >= most_sets()
+}
+thread_local! { pub(crate) static FULL: Cell<bool> = const { Cell::new(false) }; }
+fn most_sets() -> usize {
+    if FULL.get() { return MOST_SETS }
+    std::env::var("FEW_SETS").map_or(MOST_SETS, |n| n.parse().unwrap())
 }
 
 /// Conditions that hold together.
@@ -478,7 +483,7 @@ pub(crate) fn sets(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) ->
     while done < all.len() {
         for i in 0..whens.len() {
             // The rest would only be looked at to be left out, and there are more than a million ways to combine 20 conditions.
-            if all.len() == MOST_SETS {
+            if all.len() >= most_sets() {
                 return all;
             }
             let Set { on, from } = &all[done];

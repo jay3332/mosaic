@@ -586,6 +586,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let mut all = sets(&whens, &is_near);
         let is_many = is_cut(&all);
         if is_many {
+            // A set also says again what its blocks hide. So everything that has to do with one of them, also through others, has to be in the set:
+            // a later block that isn't would be undone.
+            let part = connected(blocks, &joint);
+            let is_near =
+                |on: &[usize], i: usize| on.iter().any(|j| part[some[i]] == part[some[*j]]);
             all = self.shown(view, &whens, &is_near, &|on, i| {
                 let on: Vec<usize> = on.iter().map(|j| some[*j]).collect();
                 is_hidden(&on, some[i])
@@ -621,13 +626,34 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             let with = [on, &[i]].concat();
             !with.iter().any(|j| is_hidden(&with, *j))
         };
+        super::when::FULL.set(true);
         let mut all = sets(whens, &|on, i| is_next(on, i) && is_seen(on, i));
         if is_cut(&all) {
             self.web.give_up(view);
         }
+        super::when::FULL.set(false);
         all.sort_by(|a, b| a.on.iter().rev().cmp(b.on.iter().rev()));
         all
     }
+}
+
+/// The same number for blocks that have a property or one of these groups in common, also through others.
+fn connected(blocks: &[Block], joint: &[u128]) -> Vec<usize> {
+    let is_near = |a: usize, b: usize| {
+        let mut props = blocks[a].values.iter().map(|(prop, _)| prop);
+        joint[a] & joint[b] != 0
+            || props.any(|prop| blocks[b].values.iter().any(|(other, _)| other == prop))
+    };
+    let mut part: Vec<usize> = (0..blocks.len()).collect();
+    for a in 0..blocks.len() {
+        for b in (0..a).filter(|b| !blocks[a].is_always() && !blocks[*b].is_always()) {
+            if part[a] != part[b] && is_near(a, b) {
+                let (old, new) = (part[a], part[b]);
+                part.iter_mut().filter(|p| **p == old).for_each(|p| *p = new);
+            }
+        }
+    }
+    part
 }
 
 /// Whether some conditions can hold at the same time as a set with nothing hidden in it: each is in the set or hidden by it.

@@ -109,6 +109,7 @@ impl Content {
 
 /// Of up to so many conditions of one view, every choice is written down. For more there are [`super::cases`].
 const MOST: usize = 12;
+fn few() -> usize { std::env::var("FEW_CONDS").map_or(MOST, |n| n.parse().unwrap()) }
 
 const SIZE: &[PropId] = &[
     PropId::Width,
@@ -543,11 +544,11 @@ impl<'a, 'p> Web<'a, 'p> {
         // the condition much shorter: without that, it says of everything inside that it doesn't fill the height.
         let is_open = |does: &Inside, says| says == Change::CutStretched && does.cut_short;
         let (mut blocks, mut whens) = self.conditions(view, props);
-        if whens.len() > MOST {
+        if whens.len() > few() {
             blocks = self.joined(blocks, props);
             whens = whens_of(&blocks, props);
         }
-        let content = if whens.len() <= MOST {
+        let content = if whens.len() <= few() {
             let rows = self.table(view, (&blocks, &whens), &does);
             Content(FACTS.map(|(get, says)| {
                 let rows = rows.iter().map(|row| {
