@@ -234,7 +234,10 @@ pub(crate) fn leaf_height<T: Tree>(tree: &T, id: T::Id) {
                 (style.inset_x(), style.lead_y())
             };
             let lines = tree.content_lines(id, positive(cache.width.get() - inset));
-            baseline = lines.baseline.map_or(f32::NAN, |b| b + lead);
+            baseline = match lines.baseline {
+                Some(b) if !b.is_nan() => b.clamp(-UNLIMITED, UNLIMITED) + lead,
+                _ => f32::NAN,
+            };
             length(lines.height)
         }
         NodeKind::Image if cache.has(Flags::PICTURE) => {

@@ -292,6 +292,30 @@ fn an_endless_edge_of_a_scroll_leaves_its_baseline_a_number() {
 }
 
 #[test]
+fn an_endless_baseline_of_a_text() {
+    for ascent in [f32::INFINITY, f32::NEG_INFINITY, f32::MAX, f32::NAN] {
+        for kind in [NodeKind::Row, NodeKind::Flow, NodeKind::Grid] {
+            let style = LayoutStyle {
+                align: Some(Align::Baseline),
+                ..LayoutStyle::default()
+            };
+            let mut arena = Arena::default();
+            arena.add(None, kind, style);
+            for _ in 0..2 {
+                let text = arena.text(0, &[5.0]);
+                arena.nodes[text as usize].words.ascent = ascent;
+            }
+            arena.add(Some(0), NodeKind::Canvas, LayoutStyle::default());
+            arena.layout(0, WINDOW, false);
+            for id in 0..4 {
+                let y = arena.rect(id).y;
+                assert!(y.abs() <= UNLIMITED, "{kind:?} {ascent} {id}: {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn sizes_that_multiply_stop_at_the_largest() {
     use NodeKind::*;
     // Ten times as large as the view around it, 40 times.
