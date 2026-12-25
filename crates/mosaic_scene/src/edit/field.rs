@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use mosaic_abi::{Axis, Interaction, NodeKind, PropId, TextDirection};
+use mosaic_abi::{Axis, Interaction, NodeKind, PropId, Sticky, TextDirection};
 use mosaic_text::unicode::{Graphemes, Props};
 use mosaic_text::{Cursor, Rect};
 
@@ -511,8 +511,13 @@ pub(super) fn show(scene: &mut Scene, ix: u32, part: Rect) {
         && let Some(parent) = scene.nodes.parent(at)
     {
         let rect = scene.nodes[at].rect();
-        part.x += rect.x;
-        part.y += rect.y;
+        // With `sticky`, it can be seen somewhere else than where it belongs.
+        let stuck = match scene.nodes[at].layout.sticky {
+            Sticky::Off => Point::default(),
+            _ => scene.stuck_by(at),
+        };
+        part.x += rect.x + stuck.x;
+        part.y += rect.y + stuck.y;
         at = parent;
         let node = &scene.nodes[at];
         let Some(scroll) = node.scroll() else {
