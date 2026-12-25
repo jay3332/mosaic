@@ -198,9 +198,13 @@ fn references() {
         "shapes.mos:7 corners",
     ];
     assert_eq!(uses(&mut session, "shape.cor‸ners }", true), expected);
+    // What the library itself does with something of the library isn't there.
+    let texts = uses(&mut session, "Te‸xt(", false);
+    assert!(texts.iter().all(|place| place.starts_with("main.mos:")));
     // Once everything is checked, that is used, with the same result.
     session.codes();
     assert_eq!(uses(&mut session, "shape.cor‸ners }", true), expected);
+    assert_eq!(uses(&mut session, "Te‸xt(", false), texts);
     assert_eq!(uses(&mut session, "shape.cor‸ners }", false).len(), 4);
     assert_eq!(
         uses(&mut session, "var cor‸ners", false),

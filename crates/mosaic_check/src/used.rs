@@ -8,7 +8,7 @@ use crate::checker::{Checked, Checker, Mention};
 use crate::comps::Sort;
 use crate::decl::{ModuleId, Owner};
 use crate::hash::Set;
-use crate::look::{Look, on_large_stack};
+use crate::look::{LibraryCode, Look, look};
 use crate::project::Project;
 
 /// What checked code uses of the library.
@@ -28,6 +28,20 @@ pub(crate) struct Used {
     wanted: Set<Symbol>,
     /// What the themes of the program need was looked for.
     has_shaded: bool,
+}
+
+impl Used {
+    /// For somebody who looks at some files only their code is checked, whether they are of the library or not.
+    pub fn new(look: &Look) -> Self {
+        match look.library {
+            LibraryCode::Used(names) if look.files.is_none() => Self {
+                is_on: true,
+                wanted: names.iter().map(|name| Symbol::new(name)).collect(),
+                ..Self::default()
+            },
+            _ => Self::default(),
+        }
+    }
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
@@ -62,14 +76,11 @@ pub fn diagnose(project: &Project) -> Checked {
 /// assert!(mono_with(checked.program, &options).is_ok());
 /// ```
 pub fn check_for(project: &Project, library: &[&str]) -> Checked {
-    project.parse_all();
-    let looked = on_large_stack(|| {
-        let mut checker = Checker::new(project, Look::default());
-        checker.used.is_on = true;
-        checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
-        checker.run()
-    });
-    looked.expect("nothing stops it").checked
+    let used = Look {
+        library: LibraryCode::Used(library),
+        ..Look::default()
+    };
+    look(project, &used).expect("nothing stops it").checked
 }
 
 impl Checker<'_> {

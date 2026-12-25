@@ -21,8 +21,14 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     let declaration = analysis.definition(id).span;
     let with_declaration = question.params.at("context.includeDeclaration");
     let with_declaration = with_declaration.and_then(Json::as_bool) != Some(false);
+    let project = &question.project;
+    let is_in_library = project.is_std(question.file());
     let found = analysis.index().references_to(id);
-    let found = found.filter(|span| !span.is_empty() && (with_declaration || *span != declaration));
+    let found = found.filter(|span| match *span == declaration {
+        true => with_declaration && !span.is_empty(),
+        // Which of the library's code was checked is chance.
+        false => !span.is_empty() && (is_in_library || !project.is_std(span.file)),
+    });
     let found = found.filter_map(|span| question.location(span));
     Ok(Json::Arr(found.collect()))
 }

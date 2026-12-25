@@ -23,6 +23,20 @@ pub struct Look<'a> {
     pub at: Option<Span>,
     /// The work ends early, without a result, when this becomes true.
     pub stop: Option<&'a AtomicBool>,
+    /// How much of the library's code is checked when [`Look::files`] says nothing.
+    pub library: LibraryCode<'a>,
+}
+
+/// How much of the code of the standard library is checked. What can be seen from outside is always known.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum LibraryCode<'a> {
+    /// Everything.
+    #[default]
+    All,
+    /// What the program uses, and components, service implementations and functions with these names whether it uses them or not. The
+    /// library has no mistakes, so the diagnostics are the same. What is left out has no code in the program, and the index has no
+    /// references from there.
+    Used(&'a [&'a str]),
 }
 
 /// What [`look`] gives.
@@ -171,7 +185,7 @@ pub struct Parameter {
 /// let file = project.find("a.mos").unwrap();
 /// let end = text.len() as u32;
 /// let at = Some(Span::new(file, end - 2, end));
-/// let looked = look(&project, &Look { files: Some(&[file]), at, stop: None }).unwrap();
+/// let looked = look(&project, &Look { files: Some(&[file]), at, ..Look::default() }).unwrap();
 /// assert_eq!(looked.here.choices[0].name, "size");
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {

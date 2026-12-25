@@ -65,8 +65,8 @@ pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
 pub use look::{
-    Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,
-    look_on_this_thread,
+    Called, Choice, ChoiceKind, Here, LOOK_STACK, LibraryCode, Look, Looked, Origin, Parameter,
+    look, look_on_this_thread,
 };
 pub use package::load;
 pub use project::{PackageId, Project};

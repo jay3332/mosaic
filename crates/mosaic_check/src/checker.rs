@@ -350,7 +350,7 @@ impl<'a> Checker<'a> {
             mutating: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
-            used: crate::used::Used::default(),
+            used: crate::used::Used::new(&look),
             homeless: Set::default(),
             without_trait: Vec::new(),
             unbound: Set::default(),

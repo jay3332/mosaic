@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
@@ -22,9 +22,6 @@ use crate::packages::{Package, Packages};
 use crate::protocol::{Client, Problem, uri as uri_of};
 use crate::tokens::Colored;
 use crate::{capabilities, requests, transport, uri};
-
-/// How long nothing has to change before a package is checked.
-const PAUSE: Duration = Duration::from_millis(25);
 
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
@@ -187,19 +184,9 @@ impl<W: Write> Server<W> {
                 None => {
                     self.start_checks();
                     self.packages.iter_mut().for_each(Package::clean);
-                    match self.next_check() {
-                        None => match incoming.recv() {
-                            Ok(event) => event,
-                            Err(_) => return Ok(false),
-                        },
-                        Some(time) => {
-                            let left = time.saturating_duration_since(Instant::now());
-                            match incoming.recv_timeout(left) {
-                                Ok(event) => event,
-                                Err(RecvTimeoutError::Timeout) => continue,
-                                Err(RecvTimeoutError::Disconnected) => return Ok(false),
-                            }
-                        }
+                    match incoming.recv() {
+                        Ok(event) => event,
+                        Err(_) => return Ok(false),
                     }
                 }
             };
@@ -513,22 +500,10 @@ impl<W: Write> Server<W> {
 
     // Checking
 
-    /// When the next check is due.
-    fn next_check(&self) -> Option<Instant> {
-        let packages = self.packages.iter();
-        // One that waits for the end of another check is started when that is done.
-        let packages = packages.filter(|p| p.running.is_none() || p.fresh.elapsed() <= OLD);
-        packages.filter_map(|p| Some(p.due? + PAUSE)).min()
-    }
-
     /// Starts the checks that are due.
     fn start_checks(&mut self) {
-        let now = Instant::now();
         let mut missing = Vec::new();
-        for package in self.packages.iter_mut() {
-            if package.due.is_none_or(|due| due + PAUSE > now) {
-                continue;
-            }
+        for package in self.packages.iter_mut().filter(|p| p.is_due) {
             if let Some((_, stop)) = &package.running {
                 if package.fresh.elapsed() > OLD {
                     // It goes on. The next one starts when it is done.
@@ -536,7 +511,7 @@ impl<W: Write> Server<W> {
                 }
                 stop.store(true, Ordering::Relaxed);
             }
-            package.due = None;
+            package.is_due = false;
             let stop = Arc::new(AtomicBool::new(false));
             package.running = Some((package.changes, stop.clone()));
             self.background.check(Job {

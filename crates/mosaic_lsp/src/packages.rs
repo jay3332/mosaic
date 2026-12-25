@@ -35,8 +35,8 @@ pub struct Package {
     near: Vec<(FileId, Arc<Analysis>)>,
     /// Those from before the last changes. They are freed when nobody waits for an answer.
     old: Vec<(FileId, Arc<Analysis>)>,
-    /// When it should be checked.
-    pub due: Option<Instant>,
+    /// It has changed since the last check began.
+    pub is_due: bool,
     /// The check that is running, and what ends it.
     pub running: Option<(u64, Arc<AtomicBool>)>,
     /// When the last check was finished, or the first one was asked for.
@@ -64,7 +64,7 @@ impl Package {
             full: None,
             near: Vec::new(),
             old: Vec::new(),
-            due: None,
+            is_due: false,
             running: None,
             fresh: Instant::now(),
             folders: Vec::new(),
@@ -95,7 +95,7 @@ impl Package {
             self.old.clear();
         }
         self.old.append(&mut self.near);
-        self.due = Some(Instant::now());
+        self.is_due = true;
     }
 
     /// Frees what isn't needed any more.
@@ -133,9 +133,10 @@ impl Package {
         old.map(|(_, old)| old)
     }
 
-    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to.
+    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to. A check of
+    /// everything has only a part of the library's code.
     pub fn near(&mut self, file: FileId, stop: &AtomicBool) -> Result<Arc<Analysis>, Problem> {
-        if let Some(full) = self.full() {
+        if let Some(full) = self.full().filter(|_| !self.project().is_std(file)) {
             return Ok(full.clone());
         }
         if let Some((_, near)) = self.near.iter().find(|(of, _)| *of == file) {
@@ -297,7 +298,7 @@ impl Packages {
         let number = self.next;
         self.next += 1;
         let mut package = Package::new(number, content);
-        package.due = Some(Instant::now());
+        package.is_due = true;
         self.list.push(package);
         self.list.last_mut().expect("it was added")
     }

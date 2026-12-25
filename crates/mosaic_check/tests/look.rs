@@ -27,7 +27,7 @@ fn at(text: &str) -> Looked {
         &Look {
             files: Some(&[file]),
             at: Some(Span::new(file, start as u32, end as u32)),
-            stop: None,
+            ..Look::default()
         },
     );
     looked.expect("nobody stops it")
@@ -197,7 +197,7 @@ fn types_and_items() {
         &Look {
             files: Some(&[file]),
             at,
-            stop: None,
+            ..Look::default()
         },
     );
     assert_eq!(own(&looked.expect("nobody stops it")), ["one func void"]);
@@ -290,8 +290,7 @@ fn one_file_is_like_all_files() {
             &project,
             &Look {
                 files: Some(&[file]),
-                at: None,
-                stop: None,
+                ..Look::default()
             },
         );
         let one = known(&project, &one.expect("nobody stops it").checked, file);
