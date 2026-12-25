@@ -309,8 +309,8 @@ layout SideBySide(gap: px) {
 
 /// One thing in a `Timeline`.
 export struct TimelineItem {
-  title: string
-  text: string = ""
+  title: Words
+  text: Words = ""
   /// Before the title, as short as it can be: `08:12`, or `12 March`.
   time: string = ""
   /// `.accent` for where it is now, and the others for what went well or badly. Say it in the words, too.

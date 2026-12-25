@@ -179,6 +179,7 @@ impl Speak<'_> {
             locals: std::mem::replace(&mut self.locals, outer),
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 }
