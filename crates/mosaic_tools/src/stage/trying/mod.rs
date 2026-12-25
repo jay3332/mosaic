@@ -5,6 +5,8 @@ mod changes;
 mod outside;
 mod refusal;
 mod steps;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 
@@ -15,7 +17,7 @@ use mosaic_ir::{CompId, TyId};
 use mosaic_scene::{NodeId, Place, Problem, ProblemKind, Size};
 
 use self::changes::called;
-use super::{Notes, Play, Refusal, Stage, Stop, Subject, Surroundings, Tree};
+use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Stop, Subject, Surroundings, Tree};
 use crate::workspace::Workspace;
 
 pub use changes::{Changes, Moved, Part, ViewChange};
@@ -53,6 +55,7 @@ pub struct Attempt {
     seen: Seen,
     /// The window is as high as it has to be, because nobody said how high it is.
     fits: bool,
+    film: Option<Film>,
     tried: Tried,
 }
 
@@ -93,6 +96,8 @@ pub struct Tried {
     pub tree: Tree,
     /// Whether text also has the tree at the end. Programs always get it.
     pub with_tree: bool,
+    /// Pictures that were made. What is on them is numbered like the actions, from 1. 0 is before the first one.
+    pub files: Vec<File>,
 }
 
 /// One action, and everything that it changed.
@@ -180,6 +185,7 @@ impl Attempt {
             notes,
             tree: Tree::default(),
             with_tree: false,
+            files: Vec::new(),
         };
         seen.problems = kinds(&tried.notes);
         seen.tree = all(&mut stage);
@@ -189,8 +195,33 @@ impl Attempt {
             stage,
             seen,
             fits,
+            film: None,
             tried,
         }
+    }
+
+    /// Takes a picture now and after each action from now on. How many actions there are decides how large pictures can be on one sheet,
+    /// unless there is a `scale`.
+    pub fn begin_film(&mut self, steps: &Steps, scale: Option<f32>) {
+        let before = self.tried.steps.len();
+        let numbered = steps.all.iter().zip(before + 1..);
+        let mut labels = vec!["at the start".to_owned()];
+        labels.extend(numbered.map(|(told, at)| format!("{at} {}", told.text)));
+        let mut film = Film::new(&mut self.stage, &labels, scale);
+        film.take(&mut self.stage, &labels[0]);
+        self.film = Some(film);
+    }
+
+    /// The pictures since [`begin_film`](Self::begin_film), and takes no more.
+    pub fn end_film(&mut self) -> Option<Film> {
+        self.film.take()
+    }
+
+    /// A picture of the window as it is now, with as many pixels as are good to look at if there is no `scale`.
+    pub fn picture(&mut self, scale: Option<f32>) -> Picture {
+        let mut film = Film::new(&mut self.stage, &[], scale);
+        film.take(&mut self.stage, "");
+        film.single(0)
     }
 
     /// The program.
@@ -272,6 +303,11 @@ impl Attempt {
         self.seen.focus = focus;
         self.seen.problems = kinds(&notes);
         self.seen.next = next;
+        if let Some(film) = &mut self.film {
+            let end = if step.is_done() { "" } else { ": can't be done" };
+            let label = format!("{} {}{end}", self.tried.steps.len() + 1, step.action);
+            film.take(&mut self.stage, &label);
+        }
         self.tried.notes = notes;
         self.tried.steps.push(step);
         self.tried.steps.last().expect("it was added")

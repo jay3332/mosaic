@@ -32,6 +32,15 @@ pub(super) struct Room {
     pub pixels: f32,
 }
 
+impl Room {
+    /// For pictures that are painted already.
+    pub const ENDLESS: Self = Self {
+        width: f32::INFINITY,
+        height: f32::INFINITY,
+        pixels: f32::INFINITY,
+    };
+}
+
 /// Where everything goes, in pixels.
 pub(super) struct Plan {
     pub width: i32,
@@ -50,7 +59,8 @@ pub(super) struct Sheet<'a> {
     /// The name of what is shown, and what is around all of it.
     pub title: &'a [Words<'a>],
     pub cells: &'a [Cell],
-    /// How many pictures that follow each other belong into a row, such as all sizes in light colors.
+    /// How many pictures that follow each other belong into a row, such as all sizes in light colors. 0 if they are only one
+    /// after the other.
     pub group: usize,
 }
 
@@ -63,6 +73,7 @@ impl Sheet<'_> {
         for columns in 1..=count.min(24) {
             // Rows that begin with something else than those above them are hard to read.
             let is_even = columns == 1
+                || group == 0
                 || columns == group
                 || columns.is_multiple_of(group) && count.is_multiple_of(columns);
             let likes = match (is_even, count % columns) {

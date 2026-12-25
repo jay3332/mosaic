@@ -10,5 +10,6 @@ mod lsp;
 mod render;
 mod seeing;
 mod shells;
+mod trying;
 mod usage;
 mod watch;
