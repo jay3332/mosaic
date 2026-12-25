@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 10:04 UTC
+Updated: 2026-12-25 10:22 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -13,7 +13,8 @@ Paths: `bench/large` (new), `bench/native`
 **Small programs**, `bench/native`:
 
 - The counter, the to-do list and the 10,000 rows are written in Mosaic, in `apps/mosaic`, and become native programs. There is no `mosaic build` yet, so `run.mjs` calls an example of `mosaic_c` that does the same (`crates/mosaic_c/examples/build.rs`). It builds and measures them like every other toolkit, at the levels `balanced`, `speed` and `size`.
-- Slint 1.19.1, the newest version, in every way that its documentation offers: its default, each renderer alone, each style, X11 alone, and the two levels for size. One more way leaves out support for screen readers, only to see how small it gets.
+- Slint 1.19.1, the newest version, in the ways that its documentation offers: its default, each renderer alone, X11 alone, and the two levels for size. One more way leaves out support for screen readers, only to see how small it gets. `build.mjs` can make the styles too, but only `material` was tried, with the counter, where size, start and memory are the same as with the default one.
+- `node compare.mjs <results.json>` writes a table of Mosaic against Slint, number by number. Mosaic is always made as people get it, and for each number the way of Slint counts that is best at it. Where the rounds of both overlap, it says so.
 - While a list scrolls, nobody can see from outside which turn of the wheel a picture belongs to. The number for it only said at which moment between two refreshes the wheel happened to turn: five runs of the same program gave from 2 to 16 ms. Now the wheel and the keys come at some moment of each refresh, the same ones for every toolkit, and the time to a picture is taken from single notches while nothing else moves.
 - `run.mjs` takes single parts (`--only start,idle`) and adds rounds to those that are there (`--add`), so that a computer that others use is only kept quiet for a few minutes at a time. The report names the command.
 - Programs on a virtual display can't reach the desktop of the computer any more: no Wayland, no message bus with services, Mesa instead of the driver of the card.
@@ -23,7 +24,7 @@ There are numbers, but they aren't here: first somebody checks whether the compa
 ## How it was tested
 Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. With 100 components, all seven pages of both previews were looked at beside each other, also after the same clicks and keys: choosing, filtering, searching, adding, editing, saving and removing. Both show the same at every step, apart from what the README names. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
 
-Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, and those of Slint with its default, with each renderer alone, and with the software renderer at every level, also with X11 alone and without support for screen readers. The styles are being built.
+Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, and those of Slint with its default, with each renderer alone, with the software renderer at every level, also with X11 alone and without support for screen readers, and in the style `material`. Of the 40 examples of this repository, 33 become native programs in the same way. `compass`, `drawing_board` and `jetsnack` need `canvas.clip_rect`, which `docs/work/local/build-2.md` on the shared branch knows, `sqlime` needs the headers of SQLite, and `checkout`, `invite_row` and `kernels` show nothing alone.
 
 ## For whoever checks the comparison
 Small programs. What could be unfair, and what is known about it:
