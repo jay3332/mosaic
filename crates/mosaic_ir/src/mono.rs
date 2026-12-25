@@ -99,7 +99,7 @@ pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box
         return Err(error);
     }
     let mut new = m.finish();
-    locale::resolve(&mut new);
+    locale::resolve(&mut new, options.keep_all);
     text::record(&mut new);
     effects::compute(&mut new);
     Ok(new)
