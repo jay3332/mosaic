@@ -142,9 +142,12 @@ fn numbered(number: u32) -> Result<Connection, Failure> {
     let places = Places::usual().ok_or_else(off)?;
     Connection::open(&places, number).map_err(|lost| match lost {
         Lost::Nobody => {
-            let failure = Failure::usage(format!("no program that is running has the number {number}"));
+            let failure = Failure::usage(format!(
+                "no program that is running has the number {number}"
+            ));
             match &apps(&places).found[..] {
-                [] => failure.hint("`mosaic run` starts a program, and `mosaic apps` lists those that run."),
+                [] => failure
+                    .hint("`mosaic run` starts a program, and `mosaic apps` lists those that run."),
                 found => failure.hint(format!("These are running: {}.", list(found))),
             }
         }
@@ -153,7 +156,10 @@ fn numbered(number: u32) -> Result<Connection, Failure> {
 }
 
 fn off() -> Failure {
-    let message = format!("`{}` is `off`, so no program lets tools in", mosaic_live::VARIABLE);
+    let message = format!(
+        "`{}` is `off`, so no program lets tools in",
+        mosaic_live::VARIABLE
+    );
     Failure::usage(message).hint("Remove this variable, and start the program again.")
 }
 
@@ -209,7 +215,9 @@ impl Running {
         let silent = apps.silent.iter();
         Self {
             apps: apps.found.iter().map(app).collect(),
-            silent: silent.map(|(number, why)| (*number, why.to_string())).collect(),
+            silent: silent
+                .map(|(number, why)| (*number, why.to_string()))
+                .collect(),
             closed: apps.closed.clone(),
         }
     }
@@ -220,7 +228,13 @@ impl Answer for Running {
         let row = |app: &App| {
             let hello = &app.hello;
             let what = shown(&place_of(hello));
-            [hello.number.to_string(), hello.name.clone(), hello.target.clone(), age(app.age), what]
+            [
+                hello.number.to_string(),
+                hello.name.clone(),
+                hello.target.clone(),
+                age(app.age),
+                what,
+            ]
         };
         let rows: Vec<_> = self.apps.iter().map(row).collect();
         let column = |at: usize| rows.iter().map(|row| width(&row[at])).max().unwrap_or(0);
@@ -245,11 +259,15 @@ impl Answer for Running {
             out.push_str(&format!("{number}  {}\n", printable(why)));
         }
         if out.is_empty() {
-            out.push_str("nothing is running that tools can look at. `mosaic run` starts a program\n");
+            out.push_str(
+                "nothing is running that tools can look at. `mosaic run` starts a program\n",
+            );
         }
         for (folder, why) in &self.closed {
             let folder = shown(folder);
-            out.push_str(&format!("There may be more: {folder} can't be opened: {why}\n"));
+            out.push_str(&format!(
+                "There may be more: {folder} can't be opened: {why}\n"
+            ));
         }
         out
     }
@@ -265,7 +283,8 @@ impl Answer for Running {
                 "seconds" => age.as_secs(),
             }
         };
-        let silent = |(number, why): &(u32, String)| obj! { "number" => *number, "why" => why.as_str() };
+        let silent =
+            |(number, why): &(u32, String)| obj! { "number" => *number, "why" => why.as_str() };
         let closed = |(folder, why): &(PathBuf, String)| {
             obj! { "folder" => folder.to_string_lossy().as_ref(), "why" => why.as_str() }
         };
@@ -321,8 +340,14 @@ mod tests {
         };
         let text = running.text(Style::default());
         let lines: Vec<&str> = text.lines().collect();
-        assert!(lines[0].starts_with("1   Board  ") && lines[0].contains("  window  5 s  "), "{text}");
-        assert!(lines[1].starts_with("12  Mail\u{fffd}[2J  window  2 h  "), "{text}");
+        assert!(
+            lines[0].starts_with("1   Board  ") && lines[0].contains("  window  5 s  "),
+            "{text}"
+        );
+        assert!(
+            lines[1].starts_with("12  Mail\u{fffd}[2J  window  2 h  "),
+            "{text}"
+        );
         assert!(lines[1].ends_with("mail.mos"), "{text}");
         assert_eq!(lines[2], "3  it hangs");
     }

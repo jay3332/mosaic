@@ -67,10 +67,7 @@ pub(super) fn covered(refused: &Refused, view: Option<u64>, seen: &Seen) -> Opti
     let view = view?;
     let items = items(&seen.moment.views);
     let one = items.iter().find(|one| one.view == view)?;
-    let line = refused
-        .hit
-        .iter()
-        .find_map(|hit| seen.tree.line_of(*hit))?;
+    let line = refused.hit.iter().find_map(|hit| seen.tree.line_of(*hit))?;
     if line.view.node.to_u64() == view {
         return None;
     }

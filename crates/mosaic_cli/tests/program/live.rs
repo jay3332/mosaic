@@ -102,7 +102,11 @@ impl Drop for Running {
 #[test]
 fn a_program_is_found_seen_and_used() {
     let folder = Folder::package(BOARD);
-    assert!(run(&folder, &["apps"]).ended(0).starts_with("nothing is running"));
+    assert!(
+        run(&folder, &["apps"])
+            .ended(0)
+            .starts_with("nothing is running")
+    );
     let mut program = Running::start(&folder, &[]);
     assert_eq!(program.number(), "1");
     let apps = run(&folder, &["apps"]).ended(0);
@@ -116,13 +120,20 @@ fn a_program_is_found_seen_and_used() {
     assert!(tree.starts_with("Board "), "{tree}");
     assert!(tree.contains("Text \"Paint the door\""), "{tree}");
     assert!(tree.ends_with("problems: none\n"), "{tree}");
-    for words in [&["tree", "board"][..], &["tree", "--live"], &["tree", "src/main.mos", "--live"]] {
+    for words in [
+        &["tree", "board"][..],
+        &["tree", "--live"],
+        &["tree", "src/main.mos", "--live"],
+    ] {
         assert_eq!(run(&folder, words).ended(0), tree, "{words:?}");
     }
 
     let actions = "type \"Title\" \"Ship it\"; click button \"Add\"";
     let tried = run(&folder, &["try", "1", actions]).ended(0);
-    assert!(tried.contains("Cards.title: \"\" -> \"Ship it\"\n"), "{tried}");
+    assert!(
+        tried.contains("Cards.title: \"\" -> \"Ship it\"\n"),
+        "{tried}"
+    );
     assert!(tried.contains("+ Text \"Ship it\""), "{tried}");
     // It goes on with that, unlike something that is shown by itself.
     let state = run(&folder, &["state", "1", "Cards.cards"]).ended(0);
@@ -132,7 +143,10 @@ fn a_program_is_found_seen_and_used() {
     assert!(set.contains("Cards.filter: .mine -> .all\n"), "{set}");
     assert!(set.contains("+ Text \"All of them\""), "{set}");
     let tree = run(&folder, &["tree", "1"]).ended(0);
-    assert!(tree.contains("All of them") && tree.contains("Ship it"), "{tree}");
+    assert!(
+        tree.contains("All of them") && tree.contains("Ship it"),
+        "{tree}"
+    );
     // The one from the files is as it always was.
     let own = run(&folder, &["tree"]).ended(0);
     assert!(!own.contains("Ship it"), "{own}");
@@ -146,7 +160,11 @@ fn a_program_is_found_seen_and_used() {
     drop(program);
     let ran = run(&folder, &["tree", "1"]);
     assert_eq!(ran.code, Some(2), "{ran:?}");
-    assert!(ran.err.contains("no program that is running has the number 1"), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("no program that is running has the number 1"),
+        "{ran:?}"
+    );
 }
 
 #[test]
@@ -155,7 +173,10 @@ fn a_change_of_the_files_is_there_for_tools_too() {
     let mut program = Running::start(&folder, &[]);
     program.number();
     run(&folder, &["try", "1", "type \"Title\" \"Ship it\""]).ended(0);
-    folder.write("src/main.mos", BOARD.replace("Text(card)", "Text(\"* $card\")"));
+    folder.write(
+        "src/main.mos",
+        BOARD.replace("Text(card)", "Text(\"* $card\")"),
+    );
     program.wait_for("loaded");
     let tree = run(&folder, &["tree", "1"]).ended(0);
     assert!(tree.contains("Text \"* Paint the door\""), "{tree}");
@@ -202,12 +223,28 @@ fn what_makes_no_sense_for_a_running_program() {
             assert!(ran.err.contains(expected), "{words:?} {ran:?}");
         }
     };
-    fails(&["tree", "board"], &["2 programs fit `board`", "1 is Board from", "2 is Board from"]);
+    fails(
+        &["tree", "board"],
+        &[
+            "2 programs fit `board`",
+            "1 is Board from",
+            "2 is Board from",
+        ],
+    );
     fails(&["tree", "7"], &["has the number 7", "1 is Board"]);
-    fails(&["tree", "1", "--dark"], &["`--dark` is for something that is shown by itself"]);
-    fails(&["try", "mail", "--live", "press enter"], &["`mail`", "1 is Board"]);
+    fails(
+        &["tree", "1", "--dark"],
+        &["`--dark` is for something that is shown by itself"],
+    );
+    fails(
+        &["try", "mail", "--live", "press enter"],
+        &["`mail`", "1 is Board"],
+    );
     fails(&["state", "1", "Card"], &["`Card`", "There is `Cards`"]);
     let ran = run(&folder, &["try", "1", "click button \"Remove\""]);
     assert_eq!(ran.code, Some(1), "{ran:?}");
-    assert!(ran.out.contains("can't be done: no button \"Remove\""), "{ran:?}");
+    assert!(
+        ran.out.contains("can't be done: no button \"Remove\""),
+        "{ran:?}"
+    );
 }

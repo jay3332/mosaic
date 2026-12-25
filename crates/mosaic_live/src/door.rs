@@ -353,7 +353,11 @@ mod tests {
         };
         say(&patience.json());
         say(&Question::default().json());
-        let mut hear = || wire::read(&mut line, wire::ANSWER, None).expect("somebody writes").0;
+        let mut hear = || {
+            wire::read(&mut line, wire::ANSWER, None)
+                .expect("somebody writes")
+                .0
+        };
         hear();
         wakes.recv().expect("a question");
         program(&door);

@@ -499,7 +499,11 @@ impl Found {
         let count = all.len();
         let nth = refusal::target_of(action).and_then(|target| named(target).1);
         if let Some(nth) = nth {
-            all = nth.checked_sub(1).and_then(|at| all.get(at).copied()).into_iter().collect();
+            all = nth
+                .checked_sub(1)
+                .and_then(|at| all.get(at).copied())
+                .into_iter()
+                .collect();
             fields.clear();
         }
         Self { all, fields, count }

@@ -6,8 +6,8 @@ use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction, PointerKind, Size,
-    Str,
+    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Size, Str,
 };
 
 use super::action::{Action, Keys, Target};

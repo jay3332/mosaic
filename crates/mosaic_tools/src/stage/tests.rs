@@ -248,10 +248,18 @@ service Fine for http {
 fn nothing_gets_out() {
     let small = workspace(&[("main.mos", LETTERS)]);
     let mut stage = open_one(&small, "Letters", &[]);
-    assert!(words(&mut stage).contains("waiting"), "{}", words(&mut stage));
+    assert!(
+        words(&mut stage).contains("waiting"),
+        "{}",
+        words(&mut stage)
+    );
     assert_eq!(stage.unanswered(), ["GET https://example.com/letters"]);
     let mut fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
-    assert!(words(&mut fine).contains("there: 200"), "{}", words(&mut fine));
+    assert!(
+        words(&mut fine).contains("there: 200"),
+        "{}",
+        words(&mut fine)
+    );
     let text = refused(&small, "Letters", &[("with", "http=Fin")]);
     assert!(
         text.contains("nothing called `Fin`") && text.contains("`Fine`"),
@@ -335,13 +343,25 @@ fn state_stays_after_an_edit() {
     let mut small = workspace(&[("main.mos", &source("Clicked"))]);
     let mut stage = open_one(&small, "Count", &[]);
     stage.session().act(&click()).unwrap();
-    assert!(words(&mut stage).contains("Clicked 1"), "{}", words(&mut stage));
+    assert!(
+        words(&mut stage).contains("Clicked 1"),
+        "{}",
+        words(&mut stage)
+    );
     small.set_modules(&[("main.mos", &source("Pressed"))]);
     stage.reload(&small).unwrap();
-    assert!(words(&mut stage).contains("Pressed 1"), "{}", words(&mut stage));
+    assert!(
+        words(&mut stage).contains("Pressed 1"),
+        "{}",
+        words(&mut stage)
+    );
     small.set_modules(&[("main.mos", "component Count { Text(1 + \"\") }")]);
     assert!(matches!(stage.reload(&small), Err(Refusal::Errors(_))));
-    assert!(words(&mut stage).contains("Pressed 1"), "{}", words(&mut stage));
+    assert!(
+        words(&mut stage).contains("Pressed 1"),
+        "{}",
+        words(&mut stage)
+    );
 }
 
 /// A component around the current route shows it, also by itself.

@@ -39,8 +39,7 @@ pub(super) fn each_window(
 }
 
 /// Said below the heading of a program that is older than its files.
-pub(super) const OLD: &str =
-    "The files have mistakes since they were changed, so this is the program before that. `mosaic check` says them.";
+pub(super) const OLD: &str = "The files have mistakes since they were changed, so this is the program before that. `mosaic check` says them.";
 
 /// Every view of a window, however many there are.
 pub(super) const ALL: Look = Look {

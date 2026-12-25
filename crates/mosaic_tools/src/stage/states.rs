@@ -62,7 +62,9 @@ impl States {
             return Ok(states);
         }
         let all = Self::ask(program, "").map_err(live::failure)?.instances;
-        let failure = Failure::usage(format!("nothing that is shown and has a state is called `{name}`"));
+        let failure = Failure::usage(format!(
+            "nothing that is shown and has a state is called `{name}`"
+        ));
         let mut names: Vec<&str> = all.iter().map(|one| component(&one.name)).collect();
         names.dedup();
         Err(match names.is_empty() {
@@ -94,7 +96,11 @@ impl States {
     ///
     /// # Errors
     /// When this doesn't say what to set, or several components have it.
-    pub fn set(program: &mut dyn Program, component: Option<&str>, text: &str) -> Result<Steps, Failure> {
+    pub fn set(
+        program: &mut dyn Program,
+        component: Option<&str>,
+        text: &str,
+    ) -> Result<Steps, Failure> {
         let example = "Write it like `mosaic state 1 Board 'filter = .mine'`.";
         let Some((cell, value)) = text.split_once('=') else {
             let failure = Failure::usage(format!("`{text}` doesn't say what to set"));
@@ -113,8 +119,12 @@ impl States {
                     [] => cell.to_owned(),
                     [one] => format!("{}.{cell}", one.path),
                     [first, .., last] => {
-                        let failure = Failure::usage(format!("several components have a state `{cell}`"));
-                        let hint = format!("Say which one, from `{}` to `{}`: `Board 'filter = .mine'`.", first.name, last.name);
+                        let failure =
+                            Failure::usage(format!("several components have a state `{cell}`"));
+                        let hint = format!(
+                            "Say which one, from `{}` to `{}`: `Board 'filter = .mine'`.",
+                            first.name, last.name
+                        );
                         return Err(failure.hint(hint));
                     }
                 }
@@ -122,7 +132,9 @@ impl States {
         };
         let text = format!("set {name} {value}");
         let action = Action::Set(name, Given::Json(value));
-        Ok(Steps { all: vec![Told { action, text }] })
+        Ok(Steps {
+            all: vec![Told { action, text }],
+        })
     }
 }
 
@@ -155,9 +167,16 @@ impl Answer for States {
         if self.is_old {
             out.push_str(&format!("{OLD}\n"));
         }
-        for same in self.instances.chunk_by(|a, b| component(&a.name) == component(&b.name)) {
+        for same in self
+            .instances
+            .chunk_by(|a, b| component(&a.name) == component(&b.name))
+        {
             // A few more are no longer than saying so.
-            let shown = if same.len() > SAME + 5 { SAME } else { same.len() };
+            let shown = if same.len() > SAME + 5 {
+                SAME
+            } else {
+                same.len()
+            };
             for instance in &same[..shown] {
                 out.push_str(&format!("{}\n", printable(&instance.name)));
                 let cells = instance.cells.iter();
@@ -189,7 +208,10 @@ impl Answer for States {
                 ("type".into(), cell.ty.as_str().into()),
                 ("value".into(), cell.value.as_str().into()),
             ];
-            fields.extend(cell.count.map(|count| ("count".into(), (count as u64).into())));
+            fields.extend(
+                cell.count
+                    .map(|count| ("count".into(), (count as u64).into())),
+            );
             Json::Obj(fields)
         };
         let instance = |one: &Instance| {
@@ -202,7 +224,10 @@ impl Answer for States {
         let mut fields = vec![
             ("ok".to_owned(), Json::from(self.exit() == Exit::Fine)),
             ("name".into(), self.name.as_str().into()),
-            ("states".into(), Json::Arr(self.instances.iter().map(instance).collect())),
+            (
+                "states".into(),
+                Json::Arr(self.instances.iter().map(instance).collect()),
+            ),
         ];
         fields.extend((self.left_out > 0).then(|| ("left_out".into(), self.left_out.into())));
         fields.extend(self.is_old.then(|| ("is_old".into(), true.into())));
@@ -263,7 +288,9 @@ component Row {
     }
 
     fn text(name: &str) -> String {
-        States::of(&mut stage(), name).unwrap().text(Style::default())
+        States::of(&mut stage(), name)
+            .unwrap()
+            .text(Style::default())
     }
 
     #[test]
@@ -296,7 +323,9 @@ Row[\"b\"]
         assert!(text("Row[\"b\"]").contains("title: \"b\""));
         assert!(!text("Row[\"b\"]").contains("title: \"a\""));
         assert_eq!(text("Row").matches("draft").count(), 2);
-        let path = States::of(&mut stage(), "Row[\"b\"]").unwrap().instances[0].path.clone();
+        let path = States::of(&mut stage(), "Row[\"b\"]").unwrap().instances[0]
+            .path
+            .clone();
         assert_eq!(text(&path), text("Row[\"b\"]"));
         // Long values are only whole for whoever asks for one.
         let long = "x".repeat(LONGER + 1);
@@ -306,7 +335,10 @@ Row[\"b\"]
         };
         assert!(!shown("Board") && shown("Board.title"));
         let failure = States::of(&mut stage(), "Bord").unwrap_err();
-        assert!(failure.hints[0].contains("`todos`, `Board`, `Row`"), "{failure:?}");
+        assert!(
+            failure.hints[0].contains("`todos`, `Board`, `Row`"),
+            "{failure:?}"
+        );
     }
 
     /// What `state` shows can be written back, and it is the same as with an action.
@@ -334,16 +366,31 @@ Row[\"b\"]
         let text = tried(Some("Board"), "chosen = 7");
         assert!(text.contains("Board.chosen: none -> 7"), "{text}");
         let text = tried(Some("todos"), "left = 2");
-        assert!(text.contains("todos.left: 3 -> 2") && text.contains("Mine 2 2"), "{text}");
+        assert!(
+            text.contains("todos.left: 3 -> 2") && text.contains("Mine 2 2"),
+            "{text}"
+        );
         let text = tried(Some("Row[\"b\"]"), "draft = \"!\"");
         assert!(text.contains("\"b!\""), "{text}");
         // Properties are the program's own, but for those of what is shown by itself.
         let text = tried(None, "title = \"Yours\"");
         assert!(text.contains("Yours 3 2"), "{text}");
         for (component, set, expected) in [
-            (Some("Row"), "draft = \"!\"", "2 components are called `Row`, from `Row[\"a\"]` to `Row[\"b\"]`"),
-            (Some("Board"), "color = 1", "`Board` has no state `color`. It has `filter`, `cards`, `chosen`"),
-            (Some("Bord"), "filter = .all", "nothing on the screen is called `Bord`"),
+            (
+                Some("Row"),
+                "draft = \"!\"",
+                "2 components are called `Row`, from `Row[\"a\"]` to `Row[\"b\"]`",
+            ),
+            (
+                Some("Board"),
+                "color = 1",
+                "`Board` has no state `color`. It has `filter`, `cards`, `chosen`",
+            ),
+            (
+                Some("Bord"),
+                "filter = .all",
+                "nothing on the screen is called `Bord`",
+            ),
             (Some("Board"), "filter = 3", "this can't be `filter`"),
         ] {
             let text = tried(component, set);

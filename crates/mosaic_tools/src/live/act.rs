@@ -174,9 +174,9 @@ pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Option<Refus
     };
     let is_gone = session.find(&Target::View(view)).is_empty();
     let scene = session.scene();
-    let middle = scene.visible_part(view).map(|(at, size)| {
-        Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
-    });
+    let middle = scene
+        .visible_part(view)
+        .map(|(at, size)| Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0));
     let hit = middle.and_then(|middle| scene.view_at(middle));
     Some(Refused {
         hit: super::around(session, hit),

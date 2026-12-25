@@ -58,7 +58,14 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
                 Ok(attempt) => attempt,
                 Err(refusal) => return seeing::refused(refusal, &workspace, output),
             };
-            go(attempt, &steps, pictures, render::usual_folder(&workspace), call, output)
+            go(
+                attempt,
+                &steps,
+                pictures,
+                render::usual_folder(&workspace),
+                call,
+                output,
+            )
         }
     }
 }

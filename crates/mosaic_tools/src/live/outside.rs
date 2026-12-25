@@ -148,7 +148,9 @@ impl<P: Platform> Platform for Watched<P> {
     fn store(&mut self, key: &str, value: Option<&Str>) {
         match value {
             Some(value) => self.trace.note("stored", || format!("{key:?} = {value}")),
-            None => self.trace.note("removed from storage", || format!("{key:?}")),
+            None => self
+                .trace
+                .note("removed from storage", || format!("{key:?}")),
         }
         self.inner.store(key, value);
     }
@@ -228,7 +230,9 @@ mod tests {
         let request = Request::FileChanged(Str::new("a.txt"));
         platform.start(OperationId(8), request).expect("it starts");
         let news = trace.take().into_iter();
-        let news: Vec<_> = news.map(|one| format!("{} {}", one.kind, one.what)).collect();
+        let news: Vec<_> = news
+            .map(|one| format!("{} {}", one.kind, one.what))
+            .collect();
         assert_eq!(
             news,
             [
