@@ -291,7 +291,8 @@ fn services() {
     );
 }
 
-const ANSWERS: &str = "files\nhttp\nnot found\nThere is a file with this name already\none\n3 bytes\ngone\n200 hello";
+const ANSWERS: &str =
+    "files\nhttp\nnot found\nThere is a file with this name already\none\n3 bytes\ngone\n200 hello";
 
 #[test]
 fn answers() {
