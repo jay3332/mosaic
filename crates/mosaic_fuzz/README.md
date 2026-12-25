@@ -45,7 +45,7 @@ cargo run --profile quick -p mosaic_fuzz -- run facts --count 20000 --shrink    
 cargo run --profile quick -p mosaic_fuzz -- show facts 42                       # one program, with what is known about each value in it
 ```
 
-A finding is named after the ways in which the program has changed the value (`Ways` in `src/facts/mod.rs`), such as `wrong value: conditions`. `--only` and `--without` choose them. `tests/facts/open.txt` lists what the checker still gets wrong. Whoever corrects one takes it out there.
+A finding is named after the ways in which the program has changed the value (`Ways` in `src/facts/mod.rs`), such as `wrong value: conditions`. `--only` and `--without` choose them. `tests/facts/open.txt` lists what the checker still gets wrong, and `tests/facts/refused.txt` right programs that it doesn't take yet. Whoever corrects one takes it out there.
 
 ## Parts
 
