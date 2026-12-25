@@ -671,7 +671,8 @@ impl Tile<'_> {
     /// Puts a triangle over what is there already.
     fn blend(&mut self, bins: &Bins, t: u32) {
         let triangle = &bins.triangles[t as usize];
-        if !self.steps.go_on(1 + self.around(triangle).pixels()) {
+        // For very small ones, most of the work is to begin.
+        if !self.steps.go_on(4 + self.around(triangle).pixels()) {
             return;
         }
         let mut last = None;

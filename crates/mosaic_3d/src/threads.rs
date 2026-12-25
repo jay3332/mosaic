@@ -10,8 +10,8 @@ pub(crate) fn threads() -> usize {
 }
 
 /// After so many steps a thread asks again whether to go on. A step is about as much as shading one pixel, so this takes a
-/// few milliseconds.
-const OFTEN: usize = 1 << 14;
+/// millisecond or two, and ten where there are many lights.
+const OFTEN: usize = 1 << 12;
 
 /// Threads for a picture, and who says whether it is still wanted.
 pub(crate) struct Work<'a> {
@@ -79,7 +79,7 @@ impl<'a> Work<'a> {
     }
 }
 
-/// Counts what one thread does, so that it asks whether to go on every few milliseconds, whatever it does.
+/// Counts what one thread does, so that it often asks whether to go on, whatever it does.
 pub(crate) struct Steps<'a> {
     work: &'a Work<'a>,
     left: usize,

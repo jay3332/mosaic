@@ -447,7 +447,9 @@ fn in_order<'a>(
     for i in order(far.iter().copied()) {
         let draw = &visible[i];
         let own = &mut all[draw.layer as usize];
-        own.bounds = own.bounds.union(draw.bounds);
+        if draw.layer != 0 {
+            own.bounds = own.bounds.union(draw.bounds);
+        }
         if draw.material.is_transparent() {
             own.rest.push(i);
         } else {

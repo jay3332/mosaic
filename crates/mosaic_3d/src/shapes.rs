@@ -49,12 +49,15 @@ impl Recipe {
 
     /// How often the number of corners can be halved, if the shape is placed like this and a unit takes so many pixels.
     pub fn level(&self, world: &Matrix, size: f32) -> usize {
-        let axes = vec3(world.x.length(), world.y.length(), world.z.length());
-        let radius = (axes * self.round * size).abs().largest();
+        // Squares, because this is asked for everything in every picture, and roots take longer than all the rest.
+        let square = |v: Vec3| v.dot(v);
+        let axes = vec3(square(world.x), square(world.y), square(world.z));
+        let radius = (axes * self.round * self.round).largest() * size * size;
         // A line between two of n corners is r (1 - cos(pi / n)) away from the circle, which is nearly r pi^2 / (2 n^2).
         let fits = |level: usize| {
             let n = (AROUND >> level) as f32;
-            radius * PI * PI <= OFF * 2.0 * n * n
+            let largest = OFF * 2.0 / (PI * PI) * n * n;
+            radius <= largest * largest
         };
         (1..=LEVELS).rev().find(|&level| fits(level)).unwrap_or(0)
     }
