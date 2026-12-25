@@ -65,10 +65,6 @@ impl<'a> Checker<'a> {
             let ty = self.index.type_of(value.span)?;
             return (!self.has_error(ty)).then_some(ty);
         }
-        let last = |block: &'a ast::Block| match block.stmts.last().map(|stmt| &stmt.kind) {
-            Some(StmtKind::Expr(e)) => Some(e),
-            _ => None,
-        };
         match &value.kind {
             ExprKind::Paren(e) => self.type_that_is_there(e, wrong),
             ExprKind::If(i) => self.type_that_is_there(last(&i.then)?, wrong),
@@ -228,7 +224,7 @@ fn function<'a>(func: &'a ast::Func, out: &mut Vec<Typed<'a>>) {
 fn type_members<'a>(members: &'a [TypeMember], out: &mut Vec<Typed<'a>>) {
     for member in members {
         match member {
-            TypeMember::Const(_, of) => constant(of, out),
+            TypeMember::Const { decl, .. } => constant(decl, out),
             TypeMember::Computed {
                 name, ty, value, ..
             } => one(name.span, ty, value.as_ref(), out),
@@ -277,12 +273,17 @@ fn returned_in<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
     }
 }
 
+/// The value of a block.
+fn last(block: &ast::Block) -> Option<&ast::Expr> {
+    match block.stmts.last().map(|stmt| &stmt.kind) {
+        Some(StmtKind::Expr(e)) => Some(e),
+        _ => None,
+    }
+}
+
 /// Whether a value has another type than the one that is needed, in each of its branches.
 fn fits_nowhere(value: &ast::Expr, wrong: &Set<Span>) -> bool {
-    let last = |block: &ast::Block| match block.stmts.last().map(|stmt| &stmt.kind) {
-        Some(StmtKind::Expr(e)) => fits_nowhere(e, wrong),
-        _ => false,
-    };
+    let last = |block: &ast::Block| last(block).is_some_and(|e| fits_nowhere(e, wrong));
     wrong.contains(&value.span)
         || match &value.kind {
             ExprKind::Paren(e) => fits_nowhere(e, wrong),

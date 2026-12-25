@@ -145,6 +145,15 @@ impl<'a> Body<'_, 'a> {
                 (Ty::Int(_), Ty::Float | Ty::Dim(_)) | (Ty::Float | Ty::Dim(_), Ty::Int(_)) => {
                     diagnostic = diagnostic.note("`to_float()` gives the nearest `float`");
                 }
+                (Ty::Float, Ty::Float32) | (Ty::Float32, Ty::Float) => {
+                    let side = if x == TypeTable::FLOAT { b } else { a };
+                    let new = wrap(self, side, "float");
+                    let title = "make both a `float`";
+                    diagnostic = diagnostic.fix(FixStatus::Likely, title, side.span, new);
+                }
+                (Ty::Dim(_), Ty::Dim(_)) if x != y && [x, y].contains(&TypeTable::RATIO) => {
+                    diagnostic = diagnostic.note(PERCENT);
+                }
                 (Ty::Dim(_), Ty::Dim(_)) => {
                     diagnostic = diagnostic.note(if x == y {
                         "a product of two of them would have another unit; multiply by a number"

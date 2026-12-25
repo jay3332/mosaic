@@ -327,7 +327,7 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     (
         "examples/settings.mos",
         [900, 700],
-        r#"click switch "Weekly summary"; click radio "Dark"; press tab; press tab"#,
+        r#"click radio "Dark"; press tab; press tab"#,
     ),
 ];
 

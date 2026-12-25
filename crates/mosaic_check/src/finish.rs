@@ -116,11 +116,18 @@ impl Broken {
     /// The innermost statement or item around each mistake.
     fn confused(&self) -> Vec<Span> {
         let places = self.places.values().flatten().chain(&self.before);
-        let around = places.filter_map(|place| {
-            let units = self.units.iter().filter(|unit| {
-                unit.file == place.file && unit.start <= place.start && place.start <= unit.end
-            });
-            units.min_by_key(|unit| unit.len()).copied()
+        // A mistake where one ends and the next one starts can belong to either of them.
+        let around = places.flat_map(|place| {
+            let innermost = |is_around: fn(u32, &Span) -> bool| {
+                let units = self.units.iter();
+                units
+                    .filter(|unit| unit.file == place.file && is_around(place.start, unit))
+                    .min_by_key(|unit| unit.len())
+                    .copied()
+            };
+            let before = innermost(|at, unit| unit.start < at && at <= unit.end);
+            let after = innermost(|at, unit| unit.start <= at && at < unit.end);
+            before.into_iter().chain(after)
         });
         let mut confused: Vec<Span> = around.collect();
         let is_in = |declared: Span| confused.iter().any(|unit| is_inside(declared, *unit));
@@ -217,12 +224,13 @@ impl<'a> Checker<'a> {
         let confused = self.broken.confused();
         let partial = self.partly_checked();
         let lost = self.without_items();
-        // What is wrong itself isn't unused as well.
+        // What is wrong itself, or what a mistake is about, isn't unused as well.
         let wrong: Set<(FileId, u32)> = self
             .diagnostics
             .iter()
             .filter(|d| d.is_error())
-            .map(|d| (d.span.file, d.span.start))
+            .flat_map(|d| d.labels.iter().map(|label| label.span).chain([d.span]))
+            .map(|at| (at.file, at.start))
             .collect();
         // Nor is what stands in code that nothing gets to.
         let dead = self

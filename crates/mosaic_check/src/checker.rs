@@ -246,8 +246,8 @@ pub(crate) struct Checker<'a> {
     pub without_trait: Vec<(TyId, usize)>,
     /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
     pub unbound: Set<(ModuleId, Symbol)>,
-    /// Names of a `let` or `var` with a written type, and their values.
-    pub typed_lets: Vec<(Span, &'a ast::Expr)>,
+    /// Names of a `let` or `var` with a written type, the types and the values.
+    pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
     flags: Vec<Flags>,
 }
 

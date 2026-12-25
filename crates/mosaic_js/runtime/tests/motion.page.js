@@ -391,7 +391,8 @@ test('springs: an interrupted movement goes on with its speed', async () => {
   set(['c', 'a', 'b']);
   const [c] = of('c');
   await until(() => c._gliding);
-  // It stays where it was after 80 ms: on a slow machine it could already be on its way back in the next frame.
+  // It is where it is after 80 ms, however fast the machine is: at the start it wouldn't move at all, and later it could be on its way back already.
+  c._gliding._animation.currentTime = 80;
   Object.defineProperty(c._gliding, '_start', { get: () => document.timeline.currentTime - 80 });
   set(['a', 'b', 'c']);
   // It was going up: it goes on that way before it turns around.

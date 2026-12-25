@@ -119,8 +119,7 @@ fn programs_of_the_fuzzer() {
                     .funcs
                     .iter_enumerated()
                     .find(|(_, f)| f.span.file == file && f.name.as_str() == main)?;
-                // One that writes numbers for people gets the language from the component that calls it.
-                (func.1.params == 0).then_some((i, func.0))
+                Some((i, func.0))
             })
             .collect();
         let mut program = Program::clone(&whole.fast);

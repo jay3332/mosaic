@@ -105,7 +105,10 @@ Some rules:
 - A component that is all of the window knows its size from the start: that of the window. Every other one shows what depends on `self.width` only after
   the browser has measured it, so this part isn't in the first screen either.
 - A property that never gets another value has no bit, and is read like a constant. `facts.rs` finds out which ones do. A code that reads locals of the
-  code around it, as those of views that are values do, counts as one that changes.
+  code around it, as those of views that are values do, counts as one that changes, and so does one that reads tokens that depend on the theme.
+- A condition between tokens (`if on { color.accent } else { color.line }`) gives their names, `var(--color-accent)`, and doesn't follow the theme. What
+  is calculated from a token follows it, also through a `computed`.
+- What a program sets for all four sides alike (`border`, `pad`, `radius`) is one assignment (`css/print.rs`, `sides_at_once`).
 - Text that this crate writes is read with `read::own_expression`, and never with `read::expression`: only then properties such as `_tag` get their short
   names in release builds.
 - What only some calls add to a root (a role, `on click`, `focusable`) is set by those calls. It never decides the element for all of them (`Sure`).
@@ -117,6 +120,7 @@ machine for JavaScript, with nodes but without a layout, and writes the nodes as
 So nothing is written down twice, and there can be no node that the script doesn't expect: this is checked by running it a second time with the HTML.
 
 - `/` and each `route` without parameters get a file: `about/index.html`. `Output::empty` says which of them are empty, and why.
+- A style sheet of up to 16 kB is inside of the pages, so that they don't wait for a second file. A larger one is `app.css`.
 - A program in which nothing can ever happen after its first screen has no script.
 - What the visitor decides has a likely value, and a condition at the end of the page: nothing is stored, the language is American English, the window
   is 1280 × 800, and it isn't an Apple device. Whoever it isn't right for gets an empty page, as without a first screen. For numbers only
