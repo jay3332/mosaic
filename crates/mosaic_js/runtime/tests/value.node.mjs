@@ -34,6 +34,10 @@ test('float', () => wanted.float.forEach(([hex, digits, fixed, text, percent, ..
   same([n.round, n.floor, n.ceil, n.truncate, n.intFrom].map(f => orNull(() => f(x))), rest, x);
 }));
 test('reading numbers', () => wanted.parse.forEach(([text, int, x]) => same([orNull(() => n.parseInt32(text)), orNull(() => n.parseFloat64(text))], [int, x && float(x)], JSON.stringify(text))));
+test('many spaces in the middle of a text', () => {
+  const text = 'a' + ' '.repeat(3e5) + 'b', start = performance.now();
+  same(t.trim(` ${text}\u3000\u0085`), text), same(performance.now() - start < 2000, true);
+});
 test('text', () => wanted.text.forEach(([s, p, w, a, b, count, slice, index, upper, lower, replace, split, trim, order]) => {
   same([t.count(s), t.slice(s, a, b), t.indexOf(s, p, a) ?? null, s.toUpperCase(), s.toLowerCase(), t.replace(s, p, w), t.split(s, p), t.trim(s), Math.sign(t.compareText(s, p))],
     [count, slice, index, upper, lower, replace, split, trim, order], JSON.stringify([s, p, w, a, b]));

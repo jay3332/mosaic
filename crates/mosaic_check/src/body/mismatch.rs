@@ -16,8 +16,12 @@ use crate::text::{char_as_text, has_word, in_text, is_inside};
 const DIVIDE: &str = "divide with a fraction";
 
 impl<'a> Body<'_, 'a> {
-    /// Whether one of the names in a type was reported to be there twice, so that the types are the same for whoever wrote it.
-    fn is_there_twice(&self, ty: &str) -> bool {
+    /// Whether two types only differ because a name in them was reported to be there twice, so that they are the same for
+    /// whoever wrote it.
+    pub(super) fn is_there_twice(&self, ty: &str, other: &str) -> bool {
+        if ty != other {
+            return false;
+        }
         let twice = self
             .c
             .diagnostics
@@ -32,7 +36,7 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
-        if from == wanted && self.is_there_twice(&from) {
+        if self.is_there_twice(&from, &wanted) {
             return;
         }
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
@@ -361,6 +365,9 @@ impl<'a> Body<'_, 'a> {
         if self.is_color(target)
             && let Some((status, new)) = color_of_number(&text)
         {
+            // As a color, it isn't too large.
+            let is_about_it = |d: &Diagnostic| d.code == "number.range" && d.span == span;
+            self.c.diagnostics.retain(|d| !is_about_it(d));
             return replace(diagnostic, status, format!("write `{new}`"), new);
         }
         if base == TypeTable::STR && self.is_shortcut(target) {
