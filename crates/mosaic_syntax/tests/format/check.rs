@@ -228,7 +228,12 @@ pub fn long_lines(text: &str) -> Vec<String> {
         let width = text
             .get(start..code_ends)
             .map_or(0, |code| code.chars().count());
-        if breaks && width > WIDTH {
+        // `("name", "a long text")` stays on one line, because breaking it wouldn't make the text shorter.
+        let quotes = line.replace("\\\"", "");
+        let is_entry = quotes.trim_end().trim_end_matches(',').ends_with("\")")
+            && quotes.contains("\", \"")
+            && quotes.matches('"').count() == 4;
+        if breaks && width > WIDTH && !is_entry {
             found.push(line.trim_end().to_owned());
         }
         start = end;
