@@ -1,44 +1,27 @@
-# Hover, definitions and completion for the page
+# Hover, definitions and completion for the playground
 Status: working
 Updated: 2026-12-25 15:01 UTC
-Paths: `crates/mosaic_lsp`, `crates/mosaic_play`, `playground`
+Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
-The page is the playground. Its compiler, `mosaic.wasm`, answers what editors ask the language server.
-
-## Done
-Nothing yet.
+Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
 
 ## The interface
 
-**In the module.** A request with `ask` in place of `do`, and `files`, `gone` and `packages` as in all others:
+- **`mosaic_lsp`**: `pub struct Answers` with `Answers::new()` and `fn ask(&mut self, message: Json) -> Vec<Json>`, beside `serve`: one message in, those that the server sends for it out. No thread, no clock, no files of a disk, no environment. `serve` uses the same code for the answers. `mosaic_play` gives it its files as they are, parsed and maybe checked, and doesn't copy them.
+- **`mosaic_play`** has one more request, in the form of all others: `{ "do": "ask", "message": <message>, "files"?: [{ "path", "text" }, …] }`, with the answer `{ "ok": true, "said": [<message>, …] }`. As in every request, `files` are set before anything else, and without them the question is about those that are there. The page always sends them: after a stop the module is a new one that knows nothing, and a question about completion comes *before* the check of the same text, because somebody waits for it. Files that are the same as before cost nothing.
+- The uri of a file is `play:///<path>`, such as `play:///main.mos`. Files of the library are `mosaic-std:/…`, and `workspace/textDocumentContent` with `{ uri }` gives their text as `{ text }`. In both, everything but letters, digits and `/-._~` is written as `%20`.
+- **Nobody sends `initialize`, `initialized` or `textDocument/didOpen`.** `mosaic_play` makes its `Answers` with what the page can do: `snippetSupport`, `labelDetailsSupport`, `insertReplaceSupport`, Markdown for documentation, `labelOffsetSupport`, and `textDocumentContent`. Places count in UTF-16.
+- The page asks `textDocument/hover`, `textDocument/definition`, `textDocument/completion` (with `context`), `completionItem/resolve`, `textDocument/signatureHelp` and `workspace/textDocumentContent`. The first two also about files of the library, with their `mosaic-std:` uri. What else `mosaic lsp` knows about a document works as well: `references`, `documentHighlight`, `rename`, …
+- `said` has only the answer: `result` or `error` with the `id`. A `result` that is `null` means that there is nothing.
+- `requests` in the answer to `version` has `ask`. Without it, the page has no hover and no completion, and the rest works.
 
-```js
-compiler.ask({ files, ask: { jsonrpc: '2.0', id: 7, method: 'textDocument/hover', params: { textDocument: { uri: 'play:///main.mos' }, position: { line: 3, character: 8 } } } })
-// { ok: true, said: [{ jsonrpc: '2.0', id: 7, result: { contents: { kind: 'markdown', value: '…' }, range: { start, end } } }] }
-```
+More about the answers:
 
-- **Nothing has to be opened first**, and there is no `initialize`: every file that the module has is there as `play:///<path>`, and every question can be the first one of a new module. What isn't a letter, a digit or one of `/-._~` is written as `%20` in a path, which is what `encodeURIComponent` does for each part of it.
-- A message with an `id` gets one answer with it, `result` or `error` (`{ code, message }`), as in the protocol. `null` means that there is nothing. Messages without an `id` get nothing.
-- **Positions** are `line` and `character`, both from 0, in UTF-16 units, so `character` is a place in the string of the line.
-- **What the module takes for granted** about the page, as `initialize` would say it: `snippetSupport`, `workspace.textDocumentContent`, and nothing else. So:
-  - An entry of `completion` has `label`, `kind`, `sortText`, `textEdit` (`{ range, newText }`), and maybe `filterText`, `detail`, `documentation`, `additionalTextEdits` (an import), `data`, `insertTextFormat`.
-  - With `insertTextFormat: 2`, the text has `$0` once, where the cursor comes. There are no other placeholders. Lines after the first are indented like the line where it is inserted.
-  - `documentation` is markdown, or a color such as `#3366ff` alone.
-- **`completion`** gives `{ isIncomplete, items }`, in the order in which they are shown. The page asks when a word begins, or after one of `.`, space, `(`, `,`, `:`, `{`, `$`, with `context: { triggerKind: 2, triggerCharacter }`. Without `isIncomplete`, more letters of the same word only make the list shorter, which the page can do by itself; asking again gives the same and is cheap.
-- **`completionItem/resolve`** takes an entry as it came, and gives it back with `documentation`. It knows the entries of the last list only. An entry with `documentation` already has nothing to be asked for.
-- **`signatureHelp`**: `{ signatures: [{ label, documentation, parameters: [{ label: [from, to], documentation }] }], activeSignature, activeParameter }`, or `null`.
-- **`definition`**: `{ uri, range }`, or a list of them, or `null`. In the library, it is `mosaic-std:/ui/button.mos`. Its text comes from `workspace/textDocumentContent` with `{ uri }`, which gives `{ text }`. Hover and definition also work with such a `uri`, for a page that shows the file.
-- All other requests of the protocol that `mosaic lsp` answers work in the same way, if they are about a document: `references`, `documentHighlight`, `rename`, …
-
-**In Rust.** `mosaic_lsp::Answers`, beside `serve`, which uses it for its own answers:
-
-```rust
-let mut answers = Answers::new();
-answers.set_program(project);           // all files of the program, shared and not copied
-let said: Vec<Json> = answers.ask(message);
-```
-
-No thread, no clock, no disk, no environment.
+- An entry of `completion` has `label`, `kind`, `sortText`, `textEdit` (`{ newText, insert, replace }`), and maybe `filterText`, `labelDetails.description`, `detail`, `documentation`, `additionalTextEdits` (an import), `data`, `insertTextFormat`. They come in the order in which they are shown. With `insertTextFormat: 2`, the text has `$0` once, where the cursor comes, and no other placeholders. Its later lines have to be indented like the line in which it is inserted. `documentation` is `{ kind: "markdown", value }`, or a color such as `"#3366ff"` alone.
+- The page asks when a word begins, or after one of `.`, space, `(`, `,`, `:`, `{`, `$`, with `context: { triggerKind: 2, triggerCharacter }`. Without `isIncomplete`, more letters of the same word only make the list shorter, which the page can do by itself. Asking again is right, too, and cheap.
+- `completionItem/resolve` takes an entry of the last list as it came, and gives it back with `documentation`. Entries without `data` have nothing more to tell.
+- `signatureHelp` gives `{ signatures: [{ label, documentation, parameters: [{ label: [from, to], documentation }], activeParameter }], … }`, or `null`.
 
 ## To go on
-- `mosaic.wasm` with this isn't there yet.
+
+**The server**: `mosaic.wasm` with `ask` isn't there yet.
