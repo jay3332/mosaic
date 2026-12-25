@@ -521,7 +521,7 @@ impl<'a> Checker<'a> {
         }
         match self.why_unfit(ty, name.name, values, env) {
             Some(WhyUnfit::Lacks(arg, of)) => {
-                let diagnostic = self.lacks_trait(name, arg, of, env);
+                let diagnostic = self.lacks_trait(ty, name, arg, of, env);
                 self.report(diagnostic);
                 return;
             }
@@ -752,8 +752,15 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Says that a function can't be used because the type argument `arg` lacks a trait.
-    fn lacks_trait(&mut self, name: Ident, arg: TyId, of: TraitId, env: &Env) -> Diagnostic {
+    /// Says that a function of `ty` can't be used because the type argument `arg` lacks a trait.
+    fn lacks_trait(
+        &mut self,
+        ty: TyId,
+        name: Ident,
+        arg: TyId,
+        of: TraitId,
+        env: &Env,
+    ) -> Diagnostic {
         let shown = self.show(arg);
         let wanted = self.program.traits[of].name;
         let diagnostic = Diagnostic::error(
@@ -764,7 +771,17 @@ impl<'a> Checker<'a> {
                 name.name
             ),
         );
-        self.with_trait(diagnostic, arg, (of, &[]), name.span, env)
+        let diagnostic = self.how_to_have(diagnostic, arg, (of, &[]), name.span, env);
+        // `max_by` for `max`.
+        let by = Symbol::new(&format!("{}_by", name.name));
+        if self.value_members(ty, by, env).is_empty() {
+            return diagnostic;
+        }
+        let key = match &self.parts_with(arg, (of, &[]), name.span, env)[..] {
+            [one] => format!("x.{one}"),
+            _ => "…".to_owned(),
+        };
+        diagnostic.note(format!("`{by}(x => {key})` works without it"))
     }
 
     /// For `items.sorted()`, if only `items.sorted(by: …)` can be used because the items can't be compared.
@@ -775,7 +792,7 @@ impl<'a> Checker<'a> {
         env: &Env,
     ) -> Option<Diagnostic> {
         match self.why_unfit(ty, name.name, true, env) {
-            Some(WhyUnfit::Lacks(arg, of)) => Some(self.lacks_trait(name, arg, of, env)),
+            Some(WhyUnfit::Lacks(arg, of)) => Some(self.lacks_trait(ty, name, arg, of, env)),
             _ => None,
         }
     }

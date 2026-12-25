@@ -54,7 +54,7 @@ impl Checker<'_> {
         })
     }
 
-    /// `e.key == "Enter"` and `e.code == "KeyS"`.
+    /// `e.key == "Enter"`, `e.key == .enter`, `match e.key` and `e.code == "KeyS"`.
     fn compared_key(
         &self,
         diagnostic: &Diagnostic,
@@ -63,17 +63,17 @@ impl Checker<'_> {
         word: &str,
     ) -> Diagnostic {
         let diagnostic = diagnostic.clone().note(KEY);
-        let rest = self
-            .project
-            .sources
-            .file(name.span.file)
-            .text
-            .get(name.span.end as usize..);
+        let code = &self.project.sources.file(name.span.file).text;
+        let rest = code.get(name.span.end as usize..);
         let Some((is_not, text, len)) = rest.and_then(compared_with) else {
-            return diagnostic;
+            let before = code.get(..key.start as usize).unwrap_or_default();
+            return match before.trim_end().ends_with("match") {
+                true => diagnostic.fix(FixStatus::Likely, "use `named`", name.span, "named"),
+                false => diagnostic,
+            };
         };
         let object = self.text(key);
-        let new = if let Some(named) = named_key(text) {
+        let new = if let Some(named) = named_key(&text.replace('_', " ")) {
             let not = if is_not { "!" } else { "" };
             format!("{not}{object}.is(.{named})")
         } else {
@@ -98,12 +98,18 @@ impl Checker<'_> {
     }
 }
 
-/// Reads ` == "Enter"`: whether it is a `!=`, the text, and how long all of it is.
+/// Reads ` == "Enter"` or ` == .enter`: whether it is a `!=`, the text or the name, and how long all of it is.
 fn compared_with(rest: &str) -> Option<(bool, &str, u32)> {
     let after = rest.trim_start_matches(' ');
     let is_not = after.starts_with("!=");
     let after = after.strip_prefix(if is_not { "!=" } else { "==" })?;
-    let after = after.trim_start_matches(' ').strip_prefix('"')?;
+    let after = after.trim_start_matches(' ');
+    if let Some(after) = after.strip_prefix('.') {
+        let len = after.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        let (name, after) = after.split_at(len.unwrap_or(after.len()));
+        return Some((is_not, name, (rest.len() - after.len()) as u32));
+    }
+    let after = after.strip_prefix('"')?;
     let (text, after) = after.split_once('"')?;
     let is_plain = !text.contains(['\\', '$', '\n']);
     is_plain.then_some((is_not, text, (rest.len() - after.len()) as u32))
