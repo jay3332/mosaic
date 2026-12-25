@@ -7,7 +7,7 @@ Paths: crates/mosaic_cli, crates/mosaic_tools/src/prove, docs/design/tools.md
 `mosaic prove [path]` with `--watch` and `--json`, on top of `local/test-command`: for each component with a `spec` and each kernel, how many statements are proved, tested, refuted, unknown or about nothing. What isn't proved is shown as `check` shows problems, and the exit code is 1 then, also for unknown.
 
 ## How it was tested
-Tests in `mosaic_tools` and `mosaic_cli`. By hand on all 39 programs in `examples` with the build of `c2f6281c`: 0.2 to 4.1 s each.
+Run 51750588424 (`Try`, `mosaic_cli` and `mosaic_tools`, commit `c7439847`): 250 tests pass and 3 fail, the same three as in [`test-command`](test-command.md), which the shared branch has without this work. No run is green until that is. By hand on all 40 programs in `examples` with the build of `c2f6281c`: 0.2 to 4.1 s each.
 
 ## For others
 Specs in `examples` that aren't proved, so that `mosaic prove` ends with 1 there:
