@@ -30,7 +30,7 @@ Members can be written in any order and mixed with views. A member can be used b
 *The root view.* The views in the body of a component are its root block. It must show exactly one thing, the #term("root view")[root view]:
 
 + Of the statements among the members, exactly one isn't a `let`. This is the root statement.
-+ The root statement is a call of a component, a string, a call of a function that returns a `View` and whose own result fits this list, or an `if`, `match` or `provide`.
++ The root statement is a call of a component, a string, a call of a function that returns a `View` or a `ScenePart` and whose own result fits this list, or an `if`, `match` or `provide`.
 + Each block of such an `if`, `match` or `provide` holds `let`s and at most one other statement, which fits this list too.
 
 A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches.
@@ -88,7 +88,7 @@ Whenever the owner's views are updated, the property gets the new value of its a
   $Gamma tack C#code("(") p_1 #code(":") e_1 #code(",") ... #code(")") : code("View")$,
 )
 
-In words: a call of a component is a `View` if each argument fits the type of its property and every property without a default has an argument.
+In words: a call of a component is a `View` if each argument fits the type of its property and every property without a default has an argument. If the component is a thing in space, it is a `ScenePart` instead (#sec("space-kinds")).
 Implicit conversions apply (#sec("types-conversions")).
 
 - The first property declared may be given without its name, as the first argument: `Text("Hi")`. All others need their name.
@@ -102,7 +102,7 @@ Implicit conversions apply (#sec("types-conversions")).
 #error-rule("component.default")[The default of a property uses a state, a computed value or a service.]
 #error-rule("component.assign_property")[A property is assigned to.]
 
-*Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
+*Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot]. So is one with `ScenePart` in the place of `View`, and all that follows holds for it too.
 
 - What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
 - A slot of type `View` without an argument and without a default is empty: it shows nothing. All other types need a default or an argument, also `View?`.

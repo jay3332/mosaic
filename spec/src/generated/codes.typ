@@ -115,6 +115,8 @@
   ("self.width", false, []),
   ("service.generic", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("site.address", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
+  ("space.px", false, [Only in the design, in #raw("space.md"), for something that this text doesn't cover.]),
+  ("space.surface", false, [Only in the design, in #raw("space.md"), for something that this text doesn't cover.]),
   ("storage.failed", false, []),
   ("storage.full", false, []),
   ("storage.get", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),

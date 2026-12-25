@@ -154,6 +154,14 @@ const INSTEAD: [(&[&str], Instead); 15] = [
     ),
 ];
 
+/// A view of this kind where only the other kind can stand.
+fn out_of_place(kind: ViewKind, span: Span, message: String) -> Diagnostic {
+    match kind {
+        ViewKind::Flat => Diagnostic::error("space.flat", span, message),
+        ViewKind::Thing => Diagnostic::error("space.outside", span, message),
+    }
+}
+
 /// For messages.
 fn word(kind: ViewKind) -> &'static str {
     match kind {
@@ -190,11 +198,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Reports a view where one of another kind belongs.
     fn wrong_kind(&mut self, kind: ViewKind, holds: Holds<'a>, what: &str, span: Span) {
-        let code = match kind {
-            ViewKind::Flat => "space.flat",
-            ViewKind::Thing => "space.outside",
-        };
-        if self.is_beside(code, span) {
+        if kind == ViewKind::Thing && self.is_beside(span) {
             return;
         }
         let message = format!(
@@ -202,7 +206,7 @@ impl<'a> Body<'_, 'a> {
             word(kind),
             words(holds.kind)
         );
-        let mut diagnostic = Diagnostic::error(code, span, message);
+        let mut diagnostic = out_of_place(kind, span, message);
         if let Some(written) = holds.written {
             diagnostic = self.with_type(diagnostic, written, holds.kind, kind);
         }
@@ -213,8 +217,8 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
-    /// Whether the same was just said of the view before this one. Then its fix is for both.
-    fn is_beside(&mut self, code: &str, span: Span) -> bool {
+    /// Whether the thing before this one was just reported for standing here. Then its fix is for both.
+    fn is_beside(&mut self, span: Span) -> bool {
         let module = self.env.module;
         let Some(last) = self.c.diagnostics.last() else {
             return false;
@@ -223,8 +227,7 @@ impl<'a> Body<'_, 'a> {
         let Some(before) = before.map(|edit| edit.span) else {
             return false;
         };
-        let is_next = last.code == code
-            && code == "space.outside"
+        let is_next = last.code == "space.outside"
             && before.file == span.file
             && before.end <= span.start
             && self
@@ -355,19 +358,13 @@ impl<'a> Body<'_, 'a> {
             return;
         };
         let holds = self.holds.kind;
-        let diagnostic = Diagnostic::error(
-            match kind {
-                ViewKind::Flat => "space.flat",
-                ViewKind::Thing => "space.outside",
-            },
-            span,
-            format!(
-                "`{name}` holds {}, and only {} can stand here",
-                words(kind),
-                words(holds)
-            ),
-        )
-        .label(written, "this type says what it holds");
+        let message = format!(
+            "`{name}` holds {}, and only {} can stand here",
+            words(kind),
+            words(holds)
+        );
+        let diagnostic = out_of_place(kind, span, message);
+        let diagnostic = diagnostic.label(written, "this type says what it holds");
         let diagnostic = self.with_type(diagnostic, written, kind, holds);
         self.report(diagnostic);
     }

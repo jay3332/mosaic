@@ -122,8 +122,8 @@ So a new version of a dependency or of the library never changes which module an
 
 === The prelude <declarations-prelude>
 
-The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
-In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
+The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`, and all of `ui/scene3d.mos`. The former are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere, and `import json` is allowed and changes nothing.
+The latter is the standard module `scene3d` (#sec("space")). Its items have to be imported, as in `import scene3d.{Mesh, Scene3D}`, because most programs use none of them and give such names to types of their own. In 0.1 there are no other standard modules with a name. The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>
 

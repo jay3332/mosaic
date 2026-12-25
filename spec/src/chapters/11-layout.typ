@@ -89,6 +89,7 @@ $N(v)$ and $L(v)$ are those of the content. $n(v)$ and $l(v)$ are what $v$ count
   [`Scroll` both ways], [largest $n(c)$], [$L(v)$ is the border alone],
   [`Grid`], [see #sec("layout-grid")], [see #sec("layout-grid")],
   [`layout`, `draw`, `platform`], [see #sec("layout-custom")], [see #sec("layout-custom")],
+  [`Scene3D`], [320], [0],
   [`Image`, `Icon`], [see #sec("layout-pictures")], [see #sec("layout-pictures")],
 )
 
@@ -103,7 +104,7 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 - In a `Box`, if $X$ isn't a length and `min_width` is set, $l(c) = max("min_width", "frame"_x (c))$.
 - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
 
-*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
+*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, for a `draw` it is $"inset"_y$, and for a `Scene3D` it is 240 and $"inset"_y$.
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
 *Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.

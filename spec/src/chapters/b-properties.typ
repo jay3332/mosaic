@@ -1,5 +1,5 @@
 #import "../lib/spec.typ": *
-#import "../generated/properties.typ": argument-types, events, properties
+#import "../generated/properties.typ": argument-types, events, properties, space-types, things
 
 = Properties <appendix-properties>
 
@@ -18,6 +18,14 @@ A default in slanted type isn't a value that a program could write. _unset_ mean
 
 `children: View` of `Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Text` and `Layer` isn't in the table.
 
+== Arguments of things in space <appendix-properties-things>
+
+What `Scene3D` has besides the universal arguments, and all that things accept (#sec("space-kinds")). A thing has no events. All of these change at once, also when `animate` is set.
+
+#things
+
+`children: ScenePart` of `Scene3D`, `Group` and `Mesh` isn't in the table.
+
 == Built-in events <appendix-properties-events>
 
 #Sec("input-events") says when each is sent and to which view.
@@ -29,3 +37,7 @@ A default in slanted type isn't a value that a program could write. _unset_ mean
 The types that the tables above name, without their functions and constants. An enum's constants, such as `Extent.fill`, are described where the type is used.
 
 #argument-types
+
+Those of the table about things in space:
+
+#space-types
