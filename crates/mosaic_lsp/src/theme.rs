@@ -28,6 +28,7 @@ enum Value {
     Bool(bool),
     Color(u32),
     Numbers(Rc<[f64]>),
+    Colors(Rc<[u32]>),
 }
 
 /// How a statement ends.
@@ -149,11 +150,19 @@ impl<'a> Look<'a> {
             ExprKind::Paren(e) => of(e)?,
             ExprKind::Name(name) => names.get(name)?.clone(),
             ExprKind::List(items) => {
-                let number = |e| match of(e)? {
-                    Value::Number(n) => Some(n),
+                let items: Vec<Value> = items.iter().map(of).collect::<Option<_>>()?;
+                let number = |item: &Value| match item {
+                    Value::Number(n) => Some(*n),
                     _ => None,
                 };
-                Value::Numbers(items.iter().map(number).collect::<Option<_>>()?)
+                let color = |item: &Value| match item {
+                    Value::Color(color) => Some(*color),
+                    _ => None,
+                };
+                match items.iter().map(number).collect() {
+                    Some(numbers) => Value::Numbers(numbers),
+                    None => Value::Colors(items.iter().map(color).collect::<Option<_>>()?),
+                }
             }
             ExprKind::Index(list, at) => match (of(list)?, of(at)?) {
                 (Value::Numbers(list), Value::Number(at)) => Value::Number(*list.get(at as usize)?),
@@ -167,7 +176,12 @@ impl<'a> Look<'a> {
                     let value = self.tokens.get(&(*group, name.name))?;
                     self.value(value, &Names::new(), depth + 1)?
                 }
-                _ => return None,
+                _ => match (of(object)?, name.name.as_str()) {
+                    (Value::Color(color), "lightness") => Value::Number(color::lightness(color)),
+                    (Value::Color(color), "chroma") => Value::Number(color::chroma(color)),
+                    (Value::Color(color), "hue") => Value::Number(color::hue(color)),
+                    _ => return None,
+                },
             },
             ExprKind::Unary(op, e) => match (op, of(e)?) {
                 (UnaryOp::Not, Value::Bool(b)) => Value::Bool(!b),
@@ -407,6 +421,25 @@ impl<'a> Look<'a> {
             "lighter" => lighter(number(&["amount"], 0)?),
             "darker" => lighter(-number(&["amount"], 0)?),
             "faded" => faded(on, number(&["opacity"], 0)?),
+            "readable_on" => {
+                let params = ["behind", "least"];
+                let Value::Colors(behind) = self.arg(args, &params, 0, names, depth)? else {
+                    return None;
+                };
+                let least = number(&params, 1).unwrap_or(4.5);
+                let worst = |front: u32| {
+                    let contrasts = behind.iter().map(|back| color::contrast(*back, front));
+                    contrasts.fold(21.0, f64::min)
+                };
+                let steps = (1..100).map(|step| f64::from(step) / 100.0);
+                let mut near = std::iter::once(on)
+                    .chain(steps.flat_map(|step| [lighter(-step), lighter(step)]));
+                near.find(|color| worst(*color) >= least)
+                    .unwrap_or_else(|| match worst(0x0000_00ff) > worst(0xffff_ffff) {
+                        true => 0x0000_00ff,
+                        false => 0xffff_ffff,
+                    })
+            }
             "readable" => {
                 let candidates = [0xffff_ffff, 0x0b0c_0eff];
                 let mut good = candidates.into_iter();
@@ -494,6 +527,7 @@ fn binary(op: BinaryOp, a: Value, b: Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use mosaic_ir::const_intrinsics::color::color_hex;
+    use mosaic_ir::{Const, ExprKind};
 
     use super::*;
 
@@ -505,6 +539,42 @@ mod tests {
         assert!(colors.len() > 30);
         for (group, name) in colors {
             assert!(look.color(group, name).is_some(), "color.{name}");
+        }
+    }
+
+    /// What is worked out here from the text is what the checker computes.
+    #[test]
+    fn colors_are_those_of_the_checker() {
+        for theme in [
+            "",
+            "theme T: Base { look { dark = true  vividness = 0.1 } }",
+            "theme T: Base { color { accent = #0a5f7a } }",
+            "theme T: Base { look { dark = true } color { accent = #8a8a8a } }",
+        ] {
+            let name = if theme.is_empty() { "Base" } else { "T" };
+            let project = Project::single("a.mos", format!("{theme}\napp A {{ theme = {name} }}"));
+            let program = mosaic_check::check(&project).program;
+            let mut themes = program.themes.iter_enumerated();
+            let (id, _) = themes.find(|(_, theme)| theme.name == name).unwrap();
+            let look = Look::of(&project);
+            let mut count = 0;
+            for entry in mosaic_check::token_values(&program, &[id]) {
+                let value = entry.values[0].value.as_ref().map(|value| &value.kind);
+                let Some(ExprKind::Const(Const::Color(right))) = value else {
+                    continue;
+                };
+                let (group, name) = entry.name.as_str().split_once('.').unwrap();
+                let found = look.color(Symbol::new(group), Symbol::new(name));
+                let found = found.map(color_hex);
+                assert_eq!(
+                    found,
+                    Some(color_hex(*right)),
+                    "{} in `{theme}`",
+                    entry.name
+                );
+                count += 1;
+            }
+            assert!(count > 30, "{count}");
         }
     }
 

@@ -72,7 +72,7 @@ export enum Label {
 export enum Paint {
   /// Write a `Color`.
   case solid(Color)
-  /// Colors along a line. 0deg points up and 90deg toward the right.
+  /// Colors along a line. 0deg points up and 90deg toward the right, also where one writes from right to left.
   case linear(angle: deg, stops: List<Stop>)
   /// Colors outward from a point, given as parts of the box, up to `radius` times its longer side.
   case radial(x: Ratio, y: Ratio, radius: Ratio, stops: List<Stop>)
@@ -268,6 +268,9 @@ export struct IconData {
   stroke: float = 2.0
   /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
   fill_rule: FillRule = .nonzero
+  /// Shown the other way round where the layout runs from right to left, as an arrow to the next page is. An `Icon`
+  /// with `mirror: false` stays as it is.
+  mirrored: bool = false
 }
 
 /// What is inside a path that goes around something more than once, as in SVG. (abi)
@@ -354,6 +357,16 @@ export enum Overflow {
   case ellipsis
   /// Breaks only where the text itself does, and is cut at the edge without a sign.
   case clip
+}
+
+/// Where the lines of a text can break. (abi)
+export enum TextWrap {
+  /// Wherever its language allows it, once a line is full. The default.
+  case auto
+  /// The same, but so that up to six lines are about equally long. For titles, and for a few words in the middle.
+  case balance
+  /// Only where the text has a line break of its own.
+  case off
 }
 
 /// Where the lines of a text stand within its width. It moves nothing in a text that is only as wide as its words. (abi)
@@ -678,6 +691,22 @@ export extend Color {
   /// White or nearly black, whichever is easier to read on this color. Always at least 4.5:1.
   func readable() -> Color =
     if contrast(#ffffff) >= 4.5 { #ffffff } else if contrast(#0b0c0e) >= 4.5 { #0b0c0e } else { #000000 }
+  /// This color if it can be read on all of `behind`. Otherwise the nearest one with the same hue that can, darker or lighter. `least` is
+  /// the contrast that it needs: 4.5 for text, and 3.0 for icons and lines. If no color of this hue is enough, it is black or white.
+  func readable_on(behind: List<Color>, least: float = 4.5) -> Color {
+    // How well a color can be read where it is worst.
+    let worst = (front: Color) => behind.fold(21.0, (so_far, back) => min(so_far, back.contrast(front)))
+    if worst(self) >= least { return self }
+    // Both in turn, so that a white that is a little too weak becomes white, and not black.
+    for step in 1..100 {
+      let amount = float(step) / 100.0
+      let below = darker(amount)
+      if worst(below) >= least { return below }
+      let above = lighter(amount)
+      if worst(above) >= least { return above }
+    }
+    return if worst(#000000) > worst(#ffffff) { #000000 } else { #ffffff }
+  }
   /// WCAG contrast with `other`, 1 to 21.
   intrinsic func contrast(other: Color) -> float
   /// `#rrggbb`, or `#rrggbbaa` when not opaque.

@@ -128,7 +128,7 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
                 services: services(&program),
                 ..Setup::default()
             };
-            (setup.look.dark, setup.look.rtl) = (dark, rtl);
+            (setup.look.dark, setup.look.rtl) = (dark, Some(rtl));
             let name = format!("{path} {} {width} dark {dark} rtl {rtl}", comp.name);
             let platform = Box::new(Memory::default());
             let mut session = match Session::start(program.clone(), platform, setup, options()) {

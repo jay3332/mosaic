@@ -163,6 +163,17 @@ fn sliders() {
         assert!(stage.key(key));
         assert_eq!(stage.log(), [event], "{key:?}");
     }
+    // From right to left, the line goes on to the left, and up is still more.
+    stage.scene.set_rtl(true);
+    for (key, event) in [
+        (NamedKey::Up, "b increment"),
+        (NamedKey::Left, "b increment"),
+        (NamedKey::Down, "b decrement"),
+        (NamedKey::Right, "b decrement"),
+    ] {
+        assert!(stage.key(key));
+        assert_eq!(stage.log(), [event], "{key:?}");
+    }
 }
 
 #[test]

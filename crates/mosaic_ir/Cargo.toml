@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 mosaic_base.workspace = true
 mosaic_abi.workspace = true
+mosaic_locale.workspace = true
 
 [lints]
 workspace = true
