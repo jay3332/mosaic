@@ -61,6 +61,8 @@ Motion takes no time in a test: transitions, `enter` and `exit` are at their end
 
 `TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives `16ms`. `utc_offset` is `0s`.
 
+Work in the background (#sec("async-background")) is done when the action ends that has started it, as everything else that waits for nothing. `TestClock(work: d)` lets it take time instead: each work arrives $d$ after its call, by this clock, and works that are due at the same time arrive in the order of their calls.
+
 #algorithm("Advance a test clock", takes: [a time $d >= 0$])[
   + Let $e$ be the time of the clock $+ d$.
   + While a timer of this clock is due at $e$ or before:

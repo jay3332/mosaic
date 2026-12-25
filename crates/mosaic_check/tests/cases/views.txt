@@ -628,6 +628,26 @@ component Main {
 >> warning link.nowhere 28:40 `"about"`: `"about"` leads nowhere
 >>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
 
+## a loop over views of functions that show each other
+component Memory { state n = 0; Text("$n", on click => n += 1) }
+struct Item { id: int, count: int }
+component Branch {
+  property items: List<Item>
+  func one(n: int) -> View { if n > 0 { two(n - 1) } }
+  func two(n: int) -> View { if n > 0 { one(n - 1) } else { Memory() } }
+  func three(n: int) -> View { if n > 0 { three(n - 1) } }
+  Column {
+    for item in items { one(item.count) }
+    for item in items { two(item.count) }
+    for item in items { three(item.count) }
+  }
+}
+component Page { Branch([], label: "a") }
+>> view.key 9:5 `for item in items`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 9:22 `` -> ` key item.id`
+>> view.key 10:5 `for item in items`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 10:22 `` -> ` key item.id`
+
 ## positions need no key
 struct Task { name: string, done: bool }
 struct Own { computed indices: List<int> = [1, 2] }

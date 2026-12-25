@@ -98,6 +98,9 @@ impl Runtime {
             }
             inst.watches.borrow_mut().push(known);
         }
+        if plan.title.is_some() {
+            self.titled.push(Rc::downgrade(scope));
+        }
         inst.looked.set(self.now.now());
         if !plan.mounts.is_empty() {
             inst.is_fresh.set(true);

@@ -21,7 +21,7 @@ They are often the same, but not for what is passed to another component: in `Ca
 
 Members can be written in any order and mixed with views. A member can be used before the place where it is declared; the first value of a `state` is the exception (#sec("components-state")).
 
-*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a group of tokens such as `color` (#sec("style-tokens")); a member; a name of the module (#sec("declarations-lookup")).
+*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a member; a group of tokens such as `color` (#sec("style-tokens")); a name of the module (#sec("declarations-lookup")). If a member has the name of a group, `color.accent` is still the token, provided that the group has one called `accent`. Everything else, such as `color` alone or `color.faded(50%)`, means the member.
 `self.name` always means the member. `self` alone isn't a value.
 
 #error-rule("component.duplicate_member")[Two members have the same name.]
@@ -386,3 +386,41 @@ If `running` is `true` from the start, nothing counts: a `watch` doesn't run for
 Its arguments are the universal arguments of the group "Meaning" (#sec("views-arguments")). They act as if they were the last arguments of the root view, whichever is shown: they win over what the root view sets itself, and arguments where the component is used win over them.
 
 #error-rule("component.semantics")[A component has more than one `semantics`, or one with an argument that isn't in the group "Meaning".]
+
+== Page <components-page>
+
+`page(title: "Menu", description: "What we cook this month.")` says what is true of the page that the component is shown on. A page is what a window shows. This has no layout and no effect, and each argument can be left out.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Argument][Type][Meaning],
+  [`title`], [`string`], [The title of the window, on every target],
+  [`description`], [`string`], [What the page is about, in a sentence or two, for search engines and wherever people link to it],
+  [`picture`], [`image?`], [What is shown where people link to it. `none` means that there is no picture],
+  [`listed`], [`bool`], [`false`: search engines don't list the page],
+  [`about`], [`Json?`], [Structured data, as search engines read it],
+  [`also`], [`List<string>`], [Addresses of other forms of the page, such as `/feed.xml`],
+)
+
+*Which one counts.* For each fact, the last component in tree order that says it. A component comes before what it shows, so an inner one wins over the one around it. If no component says a `title`, it is that of the window (#sec("apps-windows")).
+At the end of each turn, a window whose title is another one now gets it. The other facts are for whoever reads the page as a file: a running program doesn't change them.
+
+`page` is a word only in front of a bracket at the start of a member. Everything else can have this name, also a property.
+
+#error-rule("component.page")[A component has more than one `page`, or one with an argument that isn't in this table or has no name.]
+
+#example[The window is called "Mail", "(2) Mail" while there are two unread letters, and "Rice that never sticks" while that letter is open.
+```mosaic
+component Mail {
+  state unread = 2
+  state open: string? = none
+  page(title: if unread == 0 { "Mail" } else { "($unread) Mail" })
+  if let name = open { Letter(name) } else { Text("Choose a letter") }
+}
+
+component Letter {
+  property name: string
+  page(title: name)
+  Heading(name)
+}
+```]

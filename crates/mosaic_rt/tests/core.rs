@@ -93,14 +93,25 @@ fn order() {
 /// The library is an owner of the pictures that nodes show, until they show others or go.
 #[test]
 fn pictures() {
-    let source = std::path::Path::new(common::CRATE).join("tests/c/pictures.c");
+    own("pictures");
+}
+
+/// What a node shows until the picture is decoded that it should show, in whatever order they come.
+#[test]
+fn late() {
+    own("late");
+}
+
+/// Runs a program of this library.
+fn own(name: &str) {
+    let source = std::path::Path::new(common::CRATE).join(format!("tests/c/{name}.c"));
     let Some(built) = program(&source) else {
         return;
     };
-    let found = output("pictures", &command(&built).output().expect("it starts"));
-    common::expect("pictures", &found);
+    let found = output(name, &command(&built).output().expect("it starts"));
+    common::expect(name, &found);
     if common::has("valgrind") {
-        let found = output("pictures", &checked(&built).output().expect("it starts"));
-        common::expect("pictures", &found);
+        let found = output(name, &checked(&built).output().expect("it starts"));
+        common::expect(name, &found);
     }
 }
