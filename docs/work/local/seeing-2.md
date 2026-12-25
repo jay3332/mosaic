@@ -1,7 +1,7 @@
 # Seeing, second part
 Status: working
 Updated: 2026-12-25 14:58 UTC
-Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic_tools/src/{stage,run}`, and for icons `crates/mosaic_check/{build.rs,src/{icons,project,used}.rs}`
+Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic_tools/src/{stage,run}`, for icons `crates/mosaic_check/{build.rs,src/{icons,project,used}.rs}`, and for windows what stands under *For others*
 
 ## Done
 - `tools.md` has every option of `tree`, `render` and `try` as they are built. Each example in it was tried with the command.
@@ -9,7 +9,16 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - `Project::parsed` still gives whole files. So editors, `mosaic icons`, `mosaic docs` and `mosaic build` have all icons as before, and nothing changed in `mosaic_tools`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_play`.
 - The plan had a table of places in the build script. Now that only lists the 156 icons whose names the library has itself, and the places are found line by line, which takes 3 million instructions.
 
-### What it costs
+- **`mosaic run` shows all windows of an app**, as chapter 20 says: each with its title, sizes, focus and state, all with the same services. Closing the first one ends the program, and the others go on without one that is closed. See *Several windows*.
+
+### Several windows
+- **A change that is saved** shows in all windows. They keep their place, size, state and focus, by the name of the `window`. A new one opens, one that is gone from the source closes, and another `title`, `width` or `min_width` counts at once.
+- **What somebody has closed stays closed** until the program begins anew. Otherwise it would come back with each change that is saved.
+- **What is wrong lies over all windows, and goes away in all of them** when it is put away in one. A mistake is about the program: every window then shows the last version that worked, and after a stop none goes on. Over one window alone, the others would look right though they are old or dead, and nobody who writes in an editor sees which one is in front.
+- **In a terminal there is only the first window**, because the spec says so and the built program does the same. Nothing of the others runs. `mosaic run` says that once, and how to see another one: `mosaic run <file>:<Component>`. Keys for going from one window to the next would show something that the program never has there.
+- `--size` is for the first window. The others have what the program says.
+
+### What the icons cost
 Release builds, with others compiling at the same time (load 15 to 25 on 4 cores): the best of 30 runs, and instructions from `valgrind --tool=callgrind`. The build before is `85a613d03`, and the one after has the shared branch of 14:03 in it too.
 
 | | Instructions, millions | Processor, ms | Memory, MB |
@@ -23,7 +32,7 @@ Release builds, with others compiling at the same time (load 15 to 25 on 4 cores
 
 A wrong icon costs more now, because its check starts again. The clock says nothing here: it differs by more than that from run to run. `mosaic.wasm` wasn't built again, so nobody has measured the playground.
 
-### How it was tested
+### How the icons were tested
 With the shared branch at `ab4539ea9`, on Linux only.
 
 - New tests in `icons.rs`: every icon that is left has the same tree, with the same places, as in the whole file; the library and five examples give the same messages and the same code with some of the icons as with all; eight kinds of wrong names get the same help; two programs in one process have their own icons, also after a change.
@@ -44,11 +53,24 @@ With the shared branch at `ab4539ea9`, on Linux only.
 1. The board's answer to `seeing` speaks of previews and samples of tests, "which the checker knows since this morning". I don't find them: `mosaic_syntax` has no item for them on the shared branch at `6fc7bc77`, nor on `local/language-3` and `local/language-4`, and `language.md` and chapter 19 only say that properties without a value get a sample. Which form is meant, and on which branch is it? Until there is an answer I do the rest.
 
 ## To go on
-In this order:
-1. More than the first window of an app in `mosaic run`.
-2. Previews and samples, when question 1 has an answer.
+Previews and samples, when question 1 has an answer.
 
 The tools of `mosaic mcp` are in `local/live`, so they are not done here.
 
 ## For others
+**Changed in `mosaic_interp`**, because `run` can't do without it. Each of these makes it do what built programs do already:
+- In a terminal, only the first window of an app is made.
+- `window.close()` and `window.set_title()` are about the window of the component that calls them. They always meant the first one, so *Close* in a second window ended the program, in `mosaic try` too.
+- `Session::reload` and `Runtime::change_program` keep the size and the focus of each window, and closed ones closed. `Runtime::windows` still has those that a stop at the start has left without content.
+- `Runtime::is_stale` says whether a window needs a frame.
+
+**Whoever joins `local/live`** (tried with `git merge-tree` at `4ab7d9742`, not built). `Shown` and `Preview` have several windows now, and everything is about one of them, as in `Session`: `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`).
+- `unpainted` and `title` of `Preview` belong into `View`. A tool that makes frames has to set `is_painted` to false in all of them: that is `paint_all`, in place of `is_new`.
+- `Preview::tell` calls `use_window(question.window)`. Then the refusal "this window isn't open" and `windows.retain(number == 0)` can go, here and in `live.rs`, and each title comes from its own `View`.
+- `Shown::arrange` replaces `is_new = true; has_turned = true` after a program is loaded, and `is_another` comes after it. `Live::next` is only needed for the first window.
+- `wanted_size` in `window.rs` is for one window: ask it in the loop over `views` in `after`, and let it say which.
+- `hidden.rs` shows only the first window. It needs a loop over `shown.windows()`, with a size for each, wherever `has_other_windows()` says so, like `arrange` in `window.rs`, and `Wish::Close(number)` has to close that one.
+
+**`mosaic_shell` and `mosaic_rt`**: a window without `width` and `height` is 960 by 640, with `run` and when it is built. The table in chapter 20 says 1280 by 800.
+
 **Whoever joins `local/race-editor-2`**: it makes the names and types of the library once for the process, with all icons, and changes the same lines of `project.rs`, `used.rs`, `collect.rs` and `finish.rs`. Both fit together if what is kept has every file of the library but the icons, and `declare` gets these with the files of the program: from `used_icons` where only the used code of the library is checked, and whole otherwise. A command that checks once then wins from this branch, and a server that checks again and again from that one. Nobody has tried it.
