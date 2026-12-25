@@ -763,3 +763,61 @@ let e = render C() at }
     note: A function without parameters is written `() => …`.
 5:20 error syntax.same_line at `at`: expected an operator or a new line, but found `at`
     fix (Likely): separate the statements
+
+=== `needs` before the result, and twice
+func f() needs { a } -> int { 1 }
+func g() needs { a } needs { b } { }
+func h() -> int needs { a } { 1 }
+extend A { func g() -> int needs { a } needs { b } }
+---
+1:10 error syntax.expected at `needs { a }`: `needs` follows the type of the result
+    fix (Certain): change the order
+2:22 error syntax.expected at `needs { b }`: a function has one list after `needs`
+    2:10 it is here, and takes the others, too
+4:40 error syntax.missing_body at `needs`: `g` needs a body: `= expression` or `{ … }`
+---
+func f() -> int needs { a } { 1 }
+func g() needs { a } needs { b } { }
+func h() -> int needs { a } { 1 }
+extend A { func g() -> int needs { a } needs { b } }
+2:22 error syntax.expected at `needs { b }`: a function has one list after `needs`
+    2:10 it is here, and takes the others, too
+4:40 error syntax.missing_body at `needs`: `g` needs a body: `= expression` or `{ … }`
+
+=== bounds after `where`
+func f<T>(a: T) where T: Show { }
+func g<K, V: A>(a: T) -> int where K: Show + B<V>, V: C { 1 }
+func h<K, V>(a: T) -> int where K: Show + B, V: C = 2
+func h(a: T) where { }
+---
+1:17 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+2:30 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+3:27 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+4:14 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+---
+func f<T: Show>(a: T) { }
+func g<K, V: A>(a: T) -> int where K: Show + B<V>, V: C { 1 }
+func h<K: Show + B, V: C>(a: T) -> int = 2
+func h(a: T) where { }
+2:30 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+4:14 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+
+=== `async` after the parameters
+func f() async throws -> int { 1 }
+static func f(a: int) async { 1 }
+---
+1:10 error syntax.modifier at `async`: `async` stands in front of `func`
+    fix (Certain): move it
+1:16 error syntax.try at `throws`: a function that can fail returns a `Result<T, E>`
+    note: Inside, `return .ok(value)` or `return .error(reason)`.
+2:1 error syntax.modifier at `static`: only functions inside a type can be `static`
+    fix (Certain): remove `static`
+2:23 error syntax.modifier at `async`: `async` stands in front of `func`
+    fix (Certain): move it
+---
+async func f() throws -> int { 1 }
+async func f(a: int) { 1 }
+1:16 error syntax.try at `throws`: a function that can fail returns a `Result<T, E>`
+    note: Inside, `return .ok(value)` or `return .error(reason)`.
