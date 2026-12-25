@@ -79,6 +79,7 @@ type.mismatch: write it without quotes
 type.not_optional: replace `…` first
 type.not_optional: use `…`
 type.not_optional: use `…` alone
+type.not_optional: use `…` alone and no `…`
 type.not_optional: write `…`
 type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
