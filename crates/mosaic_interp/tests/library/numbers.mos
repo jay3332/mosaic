@@ -45,6 +45,24 @@ test "numbers are rounded" {
   expect (3).pow(4) == 81
 }
 
+test "a float32 has the functions of a float" {
+  let x = (2.25).to_float32()
+  expect x.sqrt() == 1.5 && x.floored() == 2.0
+  expect (-x).abs() == x && x.abs() == x
+  expect x.clamp(0.0, 1.0) == 1.0 && x.clamp(3.0, 4.0) == 3.0 && x.clamp(0.0, 4.0) == x
+  expect x.lerp(4.25, 0.5) == 3.25
+  expect !x.is_nan() && (-x).sqrt().is_nan()
+  expect "${(2.0).to_float32().sqrt()}" == "1.4142135"
+}
+
+test "angles that people know are exact" {
+  expect 30deg.sin() == 0.5 && 150deg.sin() == 0.5 && (-30deg).sin() == -0.5 && 210deg.sin() == -0.5
+  expect 60deg.cos() == 0.5 && 120deg.cos() == -0.5 && (-60deg).cos() == 0.5 && 420deg.cos() == 0.5
+  expect 60deg.sin() == 30deg.cos() && 60deg.sin() == (3.0).sqrt() / 2.0
+  expect 45deg.tan() == 1.0 && 135deg.tan() == -1.0 && (-45deg).tan() == -1.0 && 225deg.tan() == 1.0
+  expect 45deg.sin() == (0.5).sqrt() && 0deg.tan() == 0.0
+}
+
 test "numbers around their ends" {
   expect wrapping_add(int.greatest, 1) == int.least
   expect wrapping_sub(int.least, 1) == int.greatest

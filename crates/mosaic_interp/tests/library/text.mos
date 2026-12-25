@@ -71,3 +71,9 @@ test "what stands at a position" {
   expect "éa//".has("//", at: 2) && "ab".has("", at: 1) && "ab".has("ab", at: 0)
   expect !"ab".has("a", at: -1) && !"ab".has("bc", at: 1) && !"ab".has("a", at: int.greatest)
 }
+
+test "spaces at one end" {
+  expect "  a b\t\n".trim_start() == "a b\t\n" && "  a b\t\n".trim_end() == "  a b"
+  expect " \n ".trim_start() == "" && " \n ".trim_end() == "" && "".trim_start() == "" && "".trim_end() == ""
+  expect "é|".trim_start() == "é|" && "|é".trim_end() == "|é"
+}

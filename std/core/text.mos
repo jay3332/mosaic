@@ -33,6 +33,13 @@ export extend string {
   intrinsic func split(separator: string) -> List<string>
   /// Without spaces and line breaks at both ends.
   intrinsic func trim() -> string
+  /// Without spaces and line breaks at the start.
+  func trim_start() -> string {
+    let kept = "${self}|".trim()
+    return kept.slice(0, kept.count - 1)
+  }
+  /// Without spaces and line breaks at the end.
+  func trim_end() -> string = "|$self".trim().slice(1)
 
   /// True when `part` appears in it.
   func contains(part: string) -> bool = index_of(part) != none
